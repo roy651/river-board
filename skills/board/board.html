@@ -254,6 +254,10 @@ input.line:focus-visible, select.line:focus-visible { outline: 2px solid var(--a
 .said .txt p, .said .txt ul, .said .txt ol { margin: 0 0 6px; }
 .said .txt ul, .said .txt ol { padding-left: 20px; }
 .said .txt > :last-child { margin-bottom: 0; }
+.files, .pending { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.thumb img { display: block; max-width: 160px; max-height: 120px; border: 1px solid var(--line); border-radius: 4px; }
+.filechip { display: inline-flex; gap: 6px; align-items: baseline; padding: 2px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; color: var(--fg); text-decoration: none; }
+.pendingfile { display: inline-flex; align-items: flex-start; gap: 2px; }
 code.inline { font-family: var(--mono); font-size: 12.5px; background: var(--surface); border-radius: 3px; padding: 0 3px; }
 .wait { font-size: 13px; color: var(--muted); }
 details.fold > summary { cursor: pointer; color: var(--muted); font-size: 13px; }
@@ -393,6 +397,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
       <select class="line" id="nsSession"></select>
     </div>
     <textarea id="nsText" placeholder="What you want done, what you already know, and what you want back"></textarea>
+    <div id="nsFiles"></div>
     <div class="row"><button class="primary" type="submit" id="nsSend">Send to Claude</button><button type="button" id="nsCancel">Cancel</button></div>
   </form>
   <section>
@@ -414,7 +419,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
 const COLLECTIONS = ["streams", "items", "log", "talk", "reads", "meta", "pins"];
 const state = { db: null, canWrite: true, viewerId: null, streams: [], items: [], log: [], talk: [], reads: [], meta: [], pins: [], loaded: 0, error: "" };
-const drafts = {};          // key -> { reply, choice }
+const drafts = {};          // key -> { reply, choice, files }
 const editing = new Set();  // sent items the operator reopened
 const tabs = {};            // stream id -> "updates" | "needs" | "talk" | "pins"
 const expanded = {};        // stream id -> true | false, the operator's explicit choice
@@ -939,10 +944,80 @@ function pinnable(node, stream, source, text) {
   }
   return wrap;
 }
-function said(who, text, cls, choice) { const d = el("div", "said" + (cls ? " " + cls : "")); d.append(el("div", "who", who), replyText(choice, text)); return d; }
-function logTalk(stream, item, kind, text) {
-  if (!text || !stream) return;
-  state.db.collection("talk").add({ stream, item: item || "", who: "you", kind, text, at: new Date().toISOString() }).catch(() => {});
+// Files the person pastes or drops into a reply box. Each is uploaded at once to the board's server, which keeps it
+// under .claude/board/attachments/ and answers {id, name, type, size}. A box's uploads wait in its draft's `files`
+// until the reply is sent, which stores them as `files` on the document it writes. PNG, JPEG, GIF and WebP show as
+// thumbnails, any other file as a chip with its name and size. The server serves only those four images inline.
+const FILE_MAX_BYTES = 25 * 1024 * 1024;
+function isImageFile(f) { return /\.(png|jpg|gif|webp)$/.test(String(f.id)); }
+function fileSize(bytes) { return bytes < 1024 ? bytes + " B" : bytes < 1048576 ? Math.round(bytes / 1024) + " KB" : (bytes / 1048576).toFixed(1) + " MB"; }
+// Listens for files pasted or dropped into the box. A paste or drop without files keeps its usual effect, and so does
+// a paste that also holds text: copying from Word, Pages or Excel puts a picture of the selection beside the text.
+// A refused file leaves its reason in the draft's `fileNote`, shown under the box. `uploading` counts the files still
+// on their way, and the box's Send waits until it is 0, so no file arrives after its reply was sent.
+function acceptFiles(box, draft, redraw) {
+  if (!window.board || !window.board.attach) return;
+  const take = async (files) => {
+    draft.uploading = (draft.uploading || 0) + files.length; redraw();
+    for (const file of files) {
+      if (file.size > FILE_MAX_BYTES) draft.fileNote = file.name + " was not attached: a file may be at most 25 MB.";
+      else {
+        try { draft.files.push(await window.board.attach(file)); draft.fileNote = ""; }
+        catch (e) { draft.fileNote = file.name + " was not attached: " + (e && e.message || "unknown error") + "."; }
+      }
+      draft.uploading--; redraw();
+    }
+  };
+  const filesOf = (transfer) => Array.from(transfer && transfer.files || []);
+  const hasText = (transfer) => !!(transfer && transfer.getData && transfer.getData("text/plain"));
+  box.addEventListener("paste", (ev) => { const files = filesOf(ev.clipboardData); if (files.length && !hasText(ev.clipboardData)) { ev.preventDefault(); return take(files); } });
+  box.addEventListener("dragover", (ev) => { if (ev.dataTransfer && Array.from(ev.dataTransfer.types || []).includes("Files")) ev.preventDefault(); });
+  box.addEventListener("drop", (ev) => { const files = filesOf(ev.dataTransfer); if (files.length) { ev.preventDefault(); return take(files); } });
+}
+// One file: an image as a thumbnail that opens the full image in a new tab, any other file as a chip that downloads
+// it under its original name.
+function fileLink(f) {
+  const a = el("a", isImageFile(f) ? "thumb" : "filechip"); a.href = window.board.attachmentUrl(f.id);
+  if (isImageFile(f)) { a.target = "_blank"; a.rel = "noopener"; a.title = f.name || ""; const img = el("img"); img.src = a.href; img.alt = f.name || "image"; a.append(img); }
+  else { a.download = f.name || f.id; a.append(el("span", null, f.name || f.id), el("span", "wait", fileSize(f.size || 0))); }
+  return a;
+}
+// The files of a reply. A page without the board's server (no window.board) shows only how many there are.
+function fileLinks(files) {
+  const box = el("div", "files");
+  if (!window.board || !window.board.attachmentUrl) box.append(el("span", "wait", files.length + (files.length === 1 ? " file" : " files") + ", on the local board only"));
+  else box.append(...files.map(fileLink));
+  return box;
+}
+// Under a reply box: the files uploaded for it so far, each with a cross that takes it off the reply (the file stays
+// on the server), and the reason the last file was refused.
+function pendingFiles(draft, redraw) {
+  const wrap = el("div", "pending");
+  for (const f of draft.files) {
+    const one = el("span", "pendingfile"); const x = el("button", "small", "\u00d7"); x.type = "button";
+    x.title = "Take " + (f.name || "this file") + " off the reply"; x.setAttribute("aria-label", x.title);
+    x.addEventListener("click", () => { draft.files = draft.files.filter(g => g !== f); redraw(); });
+    one.append(fileLink(f), x); wrap.append(one);
+  }
+  if (draft.uploading) wrap.append(el("div", "wait", "Uploading " + draft.uploading + (draft.uploading === 1 ? " file…" : " files…")));
+  if (draft.fileNote) wrap.append(el("div", "err", draft.fileNote));
+  return wrap;
+}
+function said(who, text, cls, choice, files) {
+  const d = el("div", "said" + (cls ? " " + cls : "")); d.append(el("div", "who", who), replyText(choice, text));
+  if (Array.isArray(files) && files.length) d.append(fileLinks(files));
+  return d;
+}
+function logTalk(stream, item, kind, text, files) {
+  const withFiles = Array.isArray(files) && files.length > 0;
+  if ((!text && !withFiles) || !stream) return;
+  state.db.collection("talk").add(Object.assign({ stream, item: item || "", who: "you", kind, text, at: new Date().toISOString() }, withFiles ? { files } : {})).catch(() => {});
+}
+// A reply's fields. `files` is written when there are some, or to clear those a changed reply took off.
+function replyPatch(d, item) {
+  const patch = { choice: d.choice, reply: d.reply };
+  if (d.files.length || item.files) patch.files = d.files;
+  return patch;
 }
 function fail(e) { state.error = "Could not save: " + (e && e.message || "unknown error") + ". Your text is still in the box."; render(); }
 
@@ -951,7 +1026,7 @@ async function sendItem(item, patch, button) {
   try {
     await state.db.doc("items/" + item.id).update(Object.assign({ status: "answered", repliedAt: new Date().toISOString() }, patch));
     delete drafts[item.id]; editing.delete(item.id);
-    logTalk(item.stream, item.id, patch.choice === "done" ? "click" : "reply", [patch.choice, patch.reply].filter(Boolean).join("\n"));
+    logTalk(item.stream, item.id, patch.choice === "done" ? "click" : "reply", [patch.choice, patch.reply].filter(Boolean).join("\n"), patch.files);
   } catch (e) { fail(e); }
 }
 
@@ -966,17 +1041,17 @@ function renderItem(item) {
   card.append(head);
   if (item.blocks && !closed) card.append(renderBlocks(item.blocks, { stream: item.stream, item: item.id }));
   if (sent || closed) {
-    if (item.choice || item.reply) card.append(said("You", item.reply, null, item.choice));
+    if (item.choice || item.reply || (item.files && item.files.length)) card.append(said("You", item.reply, null, item.choice, item.files));
     if (item.answer) card.append(said("Claude", item.answer, "claude"));
     if (sent) {
       const row = el("div", "row"); row.append(el("span", "wait", unseen(item) ? "Sent, waiting for Claude." : "Claude has read this and is working on it."));
-      const edit = el("button", "small", "Change"); edit.addEventListener("click", () => { editing.add(item.id); drafts[item.id] = { reply: item.reply || "", choice: item.choice || "" }; render(); });
+      const edit = el("button", "small", "Change"); edit.addEventListener("click", () => { editing.add(item.id); drafts[item.id] = { reply: item.reply || "", choice: item.choice || "", files: (item.files || []).slice() }; render(); });
       row.append(edit); card.append(row);
     }
     return card;
   }
   if (item.answer) card.append(said("Claude", item.answer, "claude"));
-  const d = drafts[item.id] || (drafts[item.id] = { reply: "", choice: "" });
+  const d = drafts[item.id] || (drafts[item.id] = { reply: "", choice: "", files: [] });
   if (Array.isArray(item.options) && item.options.length) {
     const opts = el("div", "opts");
     for (const o of item.options) {
@@ -990,11 +1065,13 @@ function renderItem(item) {
   const ta = el("textarea"); ta.id = "reply-" + item.id; ta.placeholder = "Anything you want to say on this, also something the card does not ask"; ta.value = d.reply;
   ta.setAttribute("aria-label", "Reply to: " + (item.title || ""));
   ta.addEventListener("input", () => { d.reply = ta.value; });
-  card.append(ta);
+  acceptFiles(ta, d, render);
+  card.append(ta, pendingFiles(d, render));
   const row = el("div", "row actions");
-  const s = el("button", "primary", "Send"); s.addEventListener("click", () => { if (d.choice || d.reply.trim()) sendItem(item, { choice: d.choice, reply: d.reply }, s); });
+  const s = el("button", "primary", "Send"); s.disabled = d.uploading > 0;
+  s.addEventListener("click", () => { if (!d.uploading && (d.choice || d.reply.trim() || d.files.length)) return sendItem(item, replyPatch(d, item), s); });
   row.append(s);
-  if (item.kind === "action") { const done = el("button", null, "Mark done"); done.addEventListener("click", () => sendItem(item, { choice: "done", reply: d.reply }, done)); row.append(done); }
+  if (item.kind === "action") { const done = el("button", null, "Mark done"); done.disabled = d.uploading > 0; done.addEventListener("click", () => { if (!d.uploading) return sendItem(item, Object.assign(replyPatch(d, item), { choice: "done" }), done); }); row.append(done); }
   card.append(row);
   return card;
 }
@@ -1083,11 +1160,16 @@ function updatesFace(s, f) {
   if (s.owner) face.append(el("div", "wait", "Session " + s.owner + (waits(s.owner) ? " is listening." : " reads replies at its next turn.")));
   const dk = "ask:" + s.id;
   const ask = el("textarea"); ask.id = "ask-" + s.id; ask.placeholder = "Write to Claude about this stream: a question, a decision, a correction"; ask.setAttribute("aria-label", "Note on " + (s.title || s.id));
-  ask.value = (drafts[dk] && drafts[dk].reply) || ""; ask.addEventListener("input", () => { drafts[dk] = { reply: ask.value }; });
-  const b = el("button", null, "Send");
+  const draft = drafts[dk] || (drafts[dk] = { reply: "", files: [] });
+  ask.value = draft.reply; ask.addEventListener("input", () => { draft.reply = ask.value; });
+  acceptFiles(ask, draft, render);
+  const b = el("button", null, "Send"); b.disabled = draft.uploading > 0;
   b.addEventListener("click", async () => {
-    const text = ask.value.trim(); if (!text) return; b.disabled = true;
-    try { await state.db.collection("items").add({ stream: s.id, kind: "question", askedBy: "you", title: text.slice(0, 90), reply: text, status: "answered", order: Date.now(), repliedAt: new Date().toISOString() }); delete drafts[dk]; logTalk(s.id, "", "note", text); }
+    const text = ask.value.trim(); if (draft.uploading) return;
+    if (!text) { if (draft.files.length) { draft.fileNote = "Write a line: it becomes the title."; render(); } return; }
+    b.disabled = true;
+    const files = draft.files.length ? { files: draft.files } : {};
+    try { await state.db.collection("items").add(Object.assign({ stream: s.id, kind: "question", askedBy: "you", title: text.slice(0, 90), reply: text, status: "answered", order: Date.now(), repliedAt: new Date().toISOString() }, files)); delete drafts[dk]; logTalk(s.id, "", "note", text, draft.files); }
     catch (e) { fail(e); }
   });
   const row = el("div", "row actions"); row.append(b);
@@ -1096,7 +1178,7 @@ function updatesFace(s, f) {
     a.addEventListener("click", async () => { a.disabled = true; try { await state.db.doc("streams/" + s.id).update({ archived: !s.archived }); } catch (e) { fail(e); } });
     row.append(a);
   }
-  face.append(ask, row);
+  face.append(ask, pendingFiles(draft, render), row);
   return face;
 }
 
@@ -1120,7 +1202,9 @@ function talkFace(s) {
     who.append(document.createTextNode(" · " + showTime(t.at, "stamp") + " " + zoneLabel(logTime(t.at)) + " · " + (kinds[t.kind] || t.kind || "") + (item && t.who !== "claude" ? " on: " : "")));
     if (item && t.who !== "claude") who.append(zoneTimes(item.title || ""));
     const parts = t.who !== "claude" ? splitChoice(t.text || "", item) : { choice: "", reply: t.text || "" };
-    d.append(who, replyText(parts.choice, parts.reply)); box.append(pinnable(d, s.id, { from: "talk", talk: t.id }, t.text || ""));
+    d.append(who, replyText(parts.choice, parts.reply));
+    if (Array.isArray(t.files) && t.files.length) d.append(fileLinks(t.files));
+    box.append(pinnable(d, s.id, { from: "talk", talk: t.id }, t.text || ""));
   }
   face.append(box); return face;
 }
@@ -1844,19 +1928,30 @@ function newStreamOwner() {
 const newForm = document.getElementById("newForm");
 document.getElementById("newStream").addEventListener("click", () => { newForm.hidden = !newForm.hidden; if (!newForm.hidden) document.getElementById("nsTitle").focus(); });
 document.getElementById("nsCancel").addEventListener("click", () => { newForm.hidden = true; });
+// The form is drawn once, not by render(), so its files are drawn on their own.
+const newStreamDraft = { files: [] };
+function drawNewStreamFiles() {
+  document.getElementById("nsFiles").replaceChildren(pendingFiles(newStreamDraft, drawNewStreamFiles));
+  document.getElementById("nsSend").disabled = newStreamDraft.uploading > 0;
+}
+acceptFiles(document.getElementById("nsText"), newStreamDraft, drawNewStreamFiles);
 newForm.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const title = document.getElementById("nsTitle").value.trim(), text = document.getElementById("nsText").value.trim();
+  if (newStreamDraft.uploading) return;
+  if (!text && newStreamDraft.files.length) { newStreamDraft.fileNote = "Write a line: it becomes the title."; drawNewStreamFiles(); return; }
   if (!title || !text || !state.db) return;
   const btn = document.getElementById("nsSend"); btn.disabled = true;
   try {
     const at = new Date().toISOString();
     const no = await takeNumber();
     const ref = await state.db.collection("streams").add(Object.assign({ no, title, state: "idle", createdBy: "you", order: 0.1, summary: "Opened by you. Waiting for Claude to pick it up.", updated: at.slice(5, 16).replace("T", " "), updatedAt: at, readAt: at }, newStreamOwner()));
-    await state.db.collection("items").add({ stream: ref.id, kind: "question", askedBy: "you", title: text.slice(0, 90), reply: text, status: "answered", order: Date.now(), repliedAt: at });
-    logTalk(ref.id, "", "note", text);
+    const files = newStreamDraft.files.length ? { files: newStreamDraft.files } : {};
+    await state.db.collection("items").add(Object.assign({ stream: ref.id, kind: "question", askedBy: "you", title: text.slice(0, 90), reply: text, status: "answered", order: Date.now(), repliedAt: at }, files));
+    logTalk(ref.id, "", "note", text, newStreamDraft.files);
     expanded[ref.id] = true; tabs[ref.id] = "updates";
     document.getElementById("nsTitle").value = ""; document.getElementById("nsText").value = ""; newForm.hidden = true;
+    newStreamDraft.files = []; newStreamDraft.fileNote = ""; drawNewStreamFiles();
   } catch (e) { fail(e); }
   btn.disabled = false;
 });

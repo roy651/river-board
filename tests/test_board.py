@@ -414,6 +414,137 @@ class ServerTest(BoardTest):
         self.assertIn("already runs", second.stderr)
 
 
+class AttachmentTest(BoardTest):
+    """Files pasted or dropped into a reply box: POST /api/attach keeps them, GET /api/attachments/<id> serves them."""
+
+    SAMPLES = [("image/png", "shot.png", b"\x89PNG\r\n\x1a\n" + bytes(range(256))),
+               ("image/jpeg", "photo.jpeg", b"\xff\xd8\xff\xe0" + bytes(range(200))),
+               ("image/gif", "anim.gif", b"GIF89a" + bytes(100)),
+               ("image/webp", "pic.webp", b"RIFF\x00\x00\x00\x00WEBPVP8 " + bytes(50)),
+               ("application/pdf", "résumé final.pdf", b"%PDF-1.4 tiny"),
+               ("text/csv", "rows.csv", b"a,b\n1,2\n"),
+               ("application/zip", "bundle.zip", b"PK\x03\x04" + bytes(30)),
+               ("", "no type", b"plain bytes")]
+    IMAGES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
+
+    def attach(self, body, content_type, name="", token=None, headers=None):
+        """A raw upload as the page sends it: the file's bytes as the body, its name percent-encoded in X-File-Name."""
+        connection = http.client.HTTPConnection("127.0.0.1", self.info["port"], timeout=30)
+        sent = {"X-Board-Token": self.info["token"] if token is None else token, "X-File-Name": quote(name)}
+        if content_type:
+            sent["Content-Type"] = content_type
+        sent.update(headers or {})
+        connection.request("POST", "/api/attach", body=body, headers=sent)
+        response = connection.getresponse()
+        answer = json.loads(response.read() or b"{}")
+        connection.close()
+        return response.status, answer
+
+    def fetch(self, file_id, token=None):
+        """GET an attachment with the token in the query only, as an img tag or a link sends it."""
+        connection = http.client.HTTPConnection("127.0.0.1", self.info["port"], timeout=30)
+        connection.request("GET", "/api/attachments/" + file_id + "?token=" + quote(self.info["token"] if token is None else token, safe=""))
+        response = connection.getresponse()
+        body = response.read()
+        connection.close()
+        return response.status, dict(response.getheaders()), body
+
+    def raw_attach(self, declared_length, body):
+        """An upload over a bare socket, so the Content-Length can differ from the bytes sent. Returns the status."""
+        connection = socket.create_connection(("127.0.0.1", self.info["port"]), timeout=30)
+        head = ("POST /api/attach HTTP/1.1\r\nHost: 127.0.0.1:" + str(self.info["port"]) + "\r\nX-Board-Token: " + self.info["token"] +
+                "\r\nContent-Type: image/png\r\nContent-Length: " + str(declared_length) + "\r\n\r\n")
+        connection.sendall(head.encode() + body)
+        connection.shutdown(socket.SHUT_WR)
+        status_line = connection.makefile("rb").readline()
+        connection.close()
+        return int(status_line.split()[1])
+
+    def stored(self):
+        folder = self.project / ".claude/board/attachments"
+        return sorted(path.name for path in folder.iterdir()) if folder.exists() else []
+
+    def test_every_type_is_stored_and_served_back_byte_equal(self):
+        self.start_server()
+        for content_type, name, body in self.SAMPLES:
+            status, answer = self.attach(body, content_type, name)
+            self.assertEqual(status, 200, (content_type, answer))
+            self.assertEqual((answer["name"], answer["type"], answer["size"]), (name, content_type or "application/octet-stream", len(body)))
+            self.assertRegex(answer["id"], r"^[a-z0-9]{20}(\.[a-z0-9]{1,8})?$")
+            self.assertEqual((self.project / ".claude/board/attachments" / answer["id"]).read_bytes(), body)
+            status, headers, served = self.fetch(answer["id"])
+            self.assertEqual((status, served), (200, body), content_type)
+            self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+            if content_type in self.IMAGES:
+                # Images keep their type's extension and are served inline as that type.
+                self.assertTrue(answer["id"].endswith("." + {"image/jpeg": "jpg"}.get(content_type, content_type[6:])), answer["id"])
+                self.assertEqual(headers["Content-Type"], content_type)
+                self.assertNotIn("Content-Disposition", headers)
+            else:
+                self.assertEqual((headers["Content-Type"], headers["Content-Disposition"]), ("application/octet-stream", "attachment"))
+        ids = self.stored()
+        self.assertEqual(len(ids), len(self.SAMPLES))
+        self.assertEqual(sorted(i.rsplit(".", 1)[1] for i in ids if "." in i), ["csv", "gif", "jpg", "pdf", "png", "webp", "zip"])
+        # A name with a path keeps only its last part.
+        self.assertEqual(self.attach(b"x", "text/plain", "../../evil.txt")[1]["name"], "evil.txt")
+
+    def test_html_and_svg_come_back_as_attachments(self):
+        self.start_server()
+        for content_type, name, body in [("text/html", "page.html", b"<script>fetch('/api/docs/items')</script>"),
+                                         ("image/svg+xml", "logo.svg", b'<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>')]:
+            status, answer = self.attach(body, content_type, name)
+            self.assertEqual(status, 200)
+            status, headers, served = self.fetch(answer["id"])
+            self.assertEqual((status, served), (200, body))
+            self.assertEqual(headers["Content-Type"], "application/octet-stream", name)
+            self.assertEqual(headers["Content-Disposition"], "attachment", name)
+            self.assertEqual(headers["X-Content-Type-Options"], "nosniff", name)
+
+    def test_size_limit(self):
+        self.start_server()
+        limit = board_server.MAX_ATTACHMENT
+        self.assertEqual(limit, 25 * 1024 * 1024)
+        status, answer = self.attach(bytes(limit), "application/octet-stream", "full.bin")
+        self.assertEqual((status, answer["size"]), (200, limit))
+        self.assertEqual(self.raw_attach(limit + 1, b"\x89PNG"), 413)
+        self.assertEqual(len(self.stored()), 1)
+
+    def test_refused_uploads_write_nothing(self):
+        self.start_server()
+        self.assertEqual(self.raw_attach(1000, b"\x89PNG only part"), 400)   # shorter than its Content-Length
+        self.assertEqual(self.attach(b"", "image/png", "empty.png")[0], 400)
+        for token in ["", "wrong"]:
+            self.assertEqual(self.attach(b"\x89PNG", "image/png", "a.png", token=token)[0], 403)
+        self.assertEqual(self.attach(b"\x89PNG", "image/png", "a.png", headers={"Origin": "http://localhost:3000"})[0], 403)
+        self.assertEqual(self.stored(), [])
+
+    def test_bad_content_length_is_refused(self):
+        self.start_server()
+        for path in ["/api/write", "/api/attach"]:
+            for length in ["-1", "abc", None]:
+                connection = socket.create_connection(("127.0.0.1", self.info["port"]), timeout=5)
+                head = "POST " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + str(self.info["port"]) + "\r\nX-Board-Token: " + self.info["token"] + "\r\nContent-Type: image/png\r\n"
+                connection.sendall((head + ("Content-Length: " + length + "\r\n" if length else "") + "\r\n").encode())
+                status_line = connection.makefile("rb").readline()   # a server stuck on the read would time out here
+                connection.close()
+                self.assertIn(b" 400 ", status_line, (path, length))
+        self.assertEqual(self.stored(), [])
+
+    def test_only_ids_the_server_gave_are_served(self):
+        self.start_server()
+        status, answer = self.attach(b"\x89PNG", "image/png", "a.png")
+        self.assertEqual(self.fetch(answer["id"], token="")[0], 403)
+        self.assertEqual(self.fetch(answer["id"], token="wrong")[0], 403)
+        (self.project / ".claude/board/attachments/notes.txt").write_text("not an id the server gave")
+        self.write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "T"}})
+        for bad in ["..%2Fserver.json", "..%2Fdata%2Fmeta%2Fboard.json", "../server.json", "%2E%2E", "notes.txt",
+                    answer["id"].upper(), answer["id"] + "%00", "%2Fetc%2Fpasswd"]:
+            status, _, body = self.fetch(bad)
+            self.assertEqual(status, 404, bad)
+            self.assertNotIn(b"token", body)
+            self.assertNotIn(b'"title"', body)
+
+
 class PageTest(BoardTest):
     """Every data action the page makes, as the stand-in sends it. No browser is involved here."""
 
@@ -1399,12 +1530,14 @@ console.log(JSON.stringify(result));
 
     def test_page_renders_a_resume_line(self):
         page = PAGE.read_text()
-        script = self.structure_script() + "\n".join(page_function(name) for name in ["timed", "updatesFace", "talkFace"]) + """
+        script = self.structure_script() + "\n".join(page_function(name) for name in ["timed", "updatesFace", "talkFace", "acceptFiles", "pendingFiles"]) + """
 Date.now = () => Date.UTC(2026, 11, 8, 12, 0);
 applyZone("UTC");
 document.createTextNode = (text) => String(text);
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 const drafts = {}, talkAll = new Set();
+const render = () => {};
+globalThis.window = globalThis;  // no board server here, so the reply box takes no files
 const pinnable = (node) => node;
 const waits = () => false;
 const hostile = "<img src=x onerror=1>";
@@ -1702,6 +1835,139 @@ console.log(JSON.stringify({ alone, two, chosen, keptOnRedraw: [keptOnRedraw.val
         self.assertIn('<label class="sub" for="nsSession">Session</label>', page)
 
 
+    def test_page_pasted_files_are_uploaded_sent_and_shown(self):
+        self.start_server()
+        self.write({"op": "set", "collection": "items", "doc_id": "i1", "data": {"stream": "s1", "status": "open", "kind": "decision", "title": "Pick"}})
+        page = PAGE.read_text()
+        consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
+        names = ["timed", "unseen", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
+                 "fileLinks", "pendingFiles", "renderItem", "talkFace"]
+        script = self.NODE_PRELUDE + """
+const token = process.argv[4];
+const writes = [];
+globalThis.fetch = (path, options) => { if (options && options.method === "POST" && path === "/api/write") writes.push(JSON.parse(options.body)); return realFetch(base + path, options); };
+eval(fs.readFileSync(standInPath, "utf8"));
+""" + self.structure_script() + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
+FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
+FakeNode.prototype.addEventListener = function (name, fn) { (this.handlers = this.handlers || {})[name] = fn; };
+document.createTextNode = (text) => String(text);
+applyZone("UTC");
+const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
+const state = { db: null, items: [], talk: [] };
+const drafts = {}, editing = new Set(), talkAll = new Set();
+const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, fail = (e) => { throw e; };
+let renders = 0; function render() { renders++; }
+const read = async (path) => (await realFetch(base + path, { headers: { "X-Board-Token": token } })).json();
+(async () => {
+  state.db = await window.claude.use("db");
+  const item = { id: "i1", stream: "s1", status: "open", kind: "decision", title: "Pick" };
+  const box = all(renderItem(item)).find(n => n.tag === "textarea");
+  let prevented = 0; const event = (files, key) => ({ [key]: { files }, preventDefault: () => prevented++ });
+  // A pasted image, a second pasted image, a dropped PDF, a plain text paste and a file over 25 MB.
+  await box.handlers.paste(event([new File([Uint8Array.from([137, 80, 78, 71, 1, 2, 3])], "shot.png", { type: "image/png" })], "clipboardData"));
+  await box.handlers.paste(event([new File([Uint8Array.from([137, 80, 78, 71, 9])], "extra.png", { type: "image/png" })], "clipboardData"));
+  await box.handlers.drop(event([new File(["%PDF-1.4 tiny"], "notes.pdf", { type: "application/pdf" })], "dataTransfer"));
+  box.handlers.paste(event([], "clipboardData"));
+  await box.handlers.paste(event([new File([new Uint8Array(25 * 1024 * 1024 + 1)], "huge.bin")], "clipboardData"));
+  const uploaded = drafts.i1.files.slice();
+  // The second card draws the uploads under the box, with the refusal. The cross takes extra.png off the reply.
+  let card = renderItem(item);
+  const pending = card.querySelectorAll(".pending")[0];
+  const shownPending = pending.children.map(c => c.className === "err" ? ["err", textOf(c)] : [c.children[0].className, textOf(c.children[1])]);
+  pending.children[1].children[1].handlers.click();
+  card = renderItem(item);
+  drafts.i1.reply = "see attached";
+  await all(card).find(n => n.tag === "button" && textOf(n) === "Send").handlers.click();
+  await new Promise(resolve => setTimeout(resolve, 300));  // logTalk does not wait for its write
+  const stored = (await read("/api/docs/items/i1")).data;
+  const talk = (await read("/api/docs/talk")).docs.map(d => d.data);
+  // The sent reply, and its transcript line, show the image as a thumbnail and the PDF as a chip.
+  const links = (n) => n.querySelectorAll(".files")[0].children.map(a => [a.className, a.href, a.target || "", a.download || "", textOf(a), a.children.map(c => c.tag === "img" ? c.src : "")]);
+  state.items = [Object.assign({ id: "i1" }, stored)]; state.talk = talk.map((t, n) => Object.assign({ id: "t" + n }, t));
+  console.log(JSON.stringify({ prevented, uploaded, shownPending, afterRemove: uploaded.length, sentWrite: writes.find(w => w.writes[0].op === "update").writes[0].data,
+    stored, talk, sentLinks: links(renderItem(state.items[0])), talkLinks: links(talkFace({ id: "s1", title: "S" })) }));
+})();
+"""
+        result = self.run_node(script, self.info["token"])
+        # Four handled events are files; the text paste keeps its default.
+        self.assertEqual(result["prevented"], 4)
+        png, extra, pdf = result["uploaded"]
+        self.assertEqual([(f["name"], f["type"], f["size"]) for f in result["uploaded"]], [("shot.png", "image/png", 7), ("extra.png", "image/png", 5), ("notes.pdf", "application/pdf", 13)])
+        self.assertEqual(result["shownPending"], [["thumb", "×"], ["thumb", "×"], ["filechip", "×"], ["err", "huge.bin was not attached: a file may be at most 25 MB."]])
+        # The sent write carries the remaining files' ids, and the item and its transcript line keep them.
+        self.assertEqual(result["sentWrite"]["files"], [png, pdf])
+        self.assertEqual(result["sentWrite"]["reply"], "see attached")
+        self.assertEqual(result["stored"]["files"], [png, pdf])
+        self.assertEqual([t["files"] for t in result["talk"]], [[png, pdf]])
+        url = lambda f: "/api/attachments/" + f["id"] + "?token=" + quote(self.info["token"], safe="")
+        expected = [["thumb", url(png), "_blank", "", "", [url(png)]], ["filechip", url(pdf), "", "notes.pdf", "notes.pdf13 B", ["", ""]]]
+        self.assertEqual(result["sentLinks"], expected)
+        self.assertEqual(result["talkLinks"], expected)
+        # The file taken off the reply stays on the server; the refused one never reached it.
+        self.assertEqual(len(list((self.project / ".claude/board/attachments").iterdir())), 3)
+
+
+    def test_page_send_waits_for_uploads_and_text_paste_stays_text(self):
+        page = PAGE.read_text()
+        consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
+        names = ["timed", "unseen", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
+                 "fileLinks", "pendingFiles", "renderItem", "updatesFace"]
+        script = self.structure_script() + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
+FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
+FakeNode.prototype.addEventListener = function (name, fn) { (this.handlers = this.handlers || {})[name] = fn; };
+document.createTextNode = (text) => String(text);
+applyZone("UTC");
+globalThis.window = globalThis;
+// Each upload waits until the test releases it.
+const release = [];
+window.board = { attach: (f) => new Promise(done => release.push(() => done({ id: "abcdefghij0123456789.png", name: f.name, type: f.type, size: f.size }))),
+                 attachmentUrl: (id) => "/api/attachments/" + id + "?token=t" };
+const writes = [];
+const state = { items: [], talk: [], db: { doc: (path) => ({ update: async (data) => { writes.push([path, data]); } }),
+                                           collection: (name) => ({ add: async (data) => { writes.push([name, data]); return { id: "new" }; } }) } };
+const drafts = {}, editing = new Set(), talkAll = new Set();
+const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, waits = () => false, fail = (e) => { throw e; };
+function render() {}
+const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
+const button = (node, label) => all(node).find(n => n.tag === "button" && textOf(n) === label);
+(async () => {
+  const item = { id: "i1", stream: "s1", status: "open", kind: "decision", title: "Pick" };
+  const box = all(renderItem(item)).find(n => n.tag === "textarea");
+  const png = new File([Uint8Array.from([1, 2, 3])], "shot.png", { type: "image/png" });
+  let prevented = 0;
+  // A paragraph copied from Word: the clipboard holds its text and a picture of it. It pastes as text.
+  box.handlers.paste({ clipboardData: { files: [png], getData: (kind) => kind === "text/plain" ? "a paragraph" : "" }, preventDefault: () => prevented++ });
+  const textPaste = { prevented, uploads: release.length };
+  // A picture alone uploads. While it travels, Send is disabled, says why, and a click sends nothing.
+  drafts.i1.reply = "see";
+  const pasting = box.handlers.paste({ clipboardData: { files: [png], getData: () => "" }, preventDefault: () => prevented++ });
+  let card = renderItem(item);
+  const during = [button(card, "Send").disabled, textOf(card.querySelectorAll(".pending")[0])];
+  await button(card, "Send").handlers.click();
+  const writesDuring = writes.length;
+  release.forEach(done => done()); await pasting;
+  card = renderItem(item);
+  const after = [button(card, "Send").disabled, textOf(card.querySelectorAll(".pending")[0])];
+  await button(card, "Send").handlers.click();
+  const sent = writes.slice();
+  // A note on a card with files and no text is not sent, and says why.
+  drafts["ask:s1"] = { reply: "", files: [{ id: "bcdefghij0123456789a.pdf", name: "notes.pdf", type: "application/pdf", size: 13 }] };
+  await button(updatesFace({ id: "s1", title: "S" }, { unread: false }), "Send").handlers.click();
+  console.log(JSON.stringify({ textPaste, prevented, during, writesDuring, after, sent, askNote: drafts["ask:s1"].fileNote, askWrites: writes.length - sent.length }));
+})();
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result["textPaste"], {"prevented": 0, "uploads": 0})
+        self.assertEqual(result["prevented"], 1)
+        self.assertEqual(result["during"], [True, "Uploading 1 file…"])
+        self.assertEqual(result["writesDuring"], 0)
+        self.assertEqual(result["after"], [False, "×"])
+        self.assertEqual(result["sent"][0][0], "items/i1")
+        self.assertEqual([f["id"] for f in result["sent"][0][1]["files"]], ["abcdefghij0123456789.png"])
+        self.assertEqual(result["askNote"], "Write a line: it becomes the title.")
+        self.assertEqual(result["askWrites"], 0)
+
+
 class CliTest(BoardTest):
     def test_waiter_wakes_only_for_its_own_cards(self):
         self.start_server()
@@ -1873,6 +2139,22 @@ class CliTest(BoardTest):
         lines = self.start_waiter().communicate(timeout=15)[0].splitlines()
         self.assertEqual(lines[0], "1 reply waits. 1 parked card is due. echoReplies: on.")
         self.assertEqual([json.loads(line).get("item", json.loads(line)["stream"]) for line in lines[1:]], ["i1", "late"])
+
+    def test_waiter_prints_the_paths_of_a_replys_files(self):
+        self.start_server()
+        files = [{"id": "abcdefghij0123456789.png", "name": "shot.png", "type": "image/png", "size": 7},
+                 {"id": "bcdefghij0123456789a.pdf", "name": "notes.pdf", "type": "application/pdf", "size": 13},
+                 {"id": "../../server.json", "name": "not an id the server gives", "type": "text/plain", "size": 1}]
+        self.restore_write({"op": "set", "collection": "streams", "doc_id": "talk", "data": {"no": 2, "title": "Talk", "state": "you"}},
+                           {"op": "set", "collection": "items", "doc_id": "i1", "data": {"stream": "talk", "status": "answered", "reply": "see", "repliedAt": "2026-12-07T10:00:00Z", "files": files}},
+                           {"op": "set", "collection": "items", "doc_id": "i2", "data": {"stream": "talk", "status": "answered", "reply": "plain", "repliedAt": "2026-12-07T10:00:01Z"}})
+        lines = [json.loads(line) for line in self.start_waiter().communicate(timeout=15)[0].splitlines()[1:]]
+        by_item = {line["item"]: line for line in lines}
+        folder = (self.project / ".claude" / "board" / "attachments").resolve()
+        self.assertEqual(by_item["i1"]["files"], [{"path": str(folder / "abcdefghij0123456789.png"), "name": "shot.png", "type": "image/png"},
+                                                  {"path": str(folder / "bcdefghij0123456789a.pdf"), "name": "notes.pdf", "type": "application/pdf"}])
+        self.assertTrue(all(Path(f["path"]).is_absolute() for f in by_item["i1"]["files"]))
+        self.assertNotIn("files", by_item["i2"])
 
     def test_status_and_check_for_parked_cards(self):
         # A card parked before the fields existed, and an archived one: the server would refuse to park them now.

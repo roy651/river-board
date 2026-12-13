@@ -81,6 +81,17 @@ class MirrorPageTest(unittest.TestCase):
         # A leading letter goes only when it is the letter the list shows at that place.
         self.assertIn('<ol type="A"><li>approve</li><li>later</li><li>drop</li><li>A: not its letter</li><li>Eat later</li></ol>', page)
 
+    def test_files_show_as_a_count_only(self):
+        files = [{"id": "abcdefghij0123456789.png", "name": "secret-shot.png", "type": "image/png", "size": 7},
+                 {"id": "bcdefghij0123456789a.pdf", "name": "secret-notes.pdf", "type": "application/pdf", "size": 13}]
+        write_docs(self.data, [("items", "open1", {"stream": "ask", "status": "open", "askedBy": "claude", "title": "Which way?", "order": 1, "files": files}),
+                               ("items", "open2", {"stream": "wait", "status": "open", "askedBy": "claude", "title": "One file", "order": 1, "files": files[:1]})])
+        page = mirror.build(self.data, NOW)[0]
+        self.assertIn('<p class="muted">(2 files, on the local board only)</p>', page)
+        self.assertIn('<p class="muted">(1 file, on the local board only)</p>', page)
+        for hidden in ["abcdefghij0123456789", "bcdefghij0123456789a", "secret-shot", "secret-notes", "attachments", "<img", "data:"]:
+            self.assertNotIn(hidden, page)
+
     def test_card_text_is_escaped(self):
         write_docs(self.data, [("streams", "ask", {"no": 35, "title": "Card that asks", "state": "you",
                                                    "blocks": [{"t": "note", "label": "Draft", "v": "<script>alert(1)</script> & more"}]})])

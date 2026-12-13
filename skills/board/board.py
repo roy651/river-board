@@ -53,7 +53,7 @@ from urllib.parse import quote
 
 import mirror
 import snapshot
-from board_server import parkable, plugin_version, registry_dir
+from board_server import ATTACHMENT_NAME, parkable, plugin_version, registry_dir
 
 HERE = Path(__file__).resolve().parent
 STREAM_TIMEOUT = 30       # seconds without a line from the server, pings included, before the waiter reconnects
@@ -523,11 +523,19 @@ def wait(folder, session):
             print("The session that started this waiter is gone. Nothing to read.")
             sys.exit(2)
         board, replies, due, compact, copy, versions = result
-        print_wake(meta_board(board), replies, due, compact, copy, versions)
+        print_wake(meta_board(board), replies, due, compact, copy, versions, board_dir(project) / "attachments")
         return
 
 
-def print_wake(meta, replies, due, compact, copy, versions):
+def reply_files(item, attachments):
+    """The files the person sent with a reply, as {path, name, type}, so the session can open each. An entry whose id
+    is not one the server gives is left out, so no path outside the attachments folder is printed."""
+    files = item.get("files") if isinstance(item.get("files"), list) else []
+    return [{"path": str(attachments / f["id"]), "name": f.get("name"), "type": f.get("type")}
+            for f in files if isinstance(f, dict) and isinstance(f.get("id"), str) and ATTACHMENT_NAME.fullmatch(f["id"])]
+
+
+def print_wake(meta, replies, due, compact, copy, versions, attachments):
     echo = "on" if meta.get("echoReplies") is True else "off"
     counts = []
     if replies:
@@ -545,6 +553,9 @@ def print_wake(meta, replies, due, compact, copy, versions):
         fields = {"card": card_name(card), "stream": card["id"], "item": item["id"], "kind": item.get("kind"),
                   "askedBy": item.get("askedBy"), "title": item.get("title"), "choice": item.get("choice"),
                   "reply": item.get("reply"), "repliedAt": item.get("repliedAt"), "version": versions["items"].get(item["id"])}
+        files = reply_files(item, attachments)
+        if files:
+            fields["files"] = files
         print(json.dumps(fields, ensure_ascii=False))
     for card in due:
         fields = {"card": card_name(card), "stream": card["id"], "waitingOn": card.get("waitingOn"), "due": card.get("due"),

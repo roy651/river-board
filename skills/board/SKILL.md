@@ -247,7 +247,8 @@ The person can tick "Publish a read-only copy to claude.ai" in the cog, off by d
 is one private page on the person's claude.ai account, to read on a phone: the board's title, the time it was
 written, and every card that is not done and not archived, with its state, news, next, what a parked card waits on
 and its due time, its findings, and its open items with their recommendation and their options as a lettered list.
-It holds no transcript, closed item, log, pin or archived card. It is a copy for reading: the local board stays the
+It holds no transcript, closed item, log, pin or archived card, and no attached file: an ask with files says "(N
+files, on the local board only)" instead. It is a copy for reading: the local board stays the
 only store, and the person answers by typing to the session. The copy is private to the person's claude.ai account;
 the session cannot change who sees it.
 
@@ -306,7 +307,8 @@ project folder, or for a joined session the folder named by its pointer's `board
 
 Say in the chat where the files are. The md files are a copy for reading. Never read the board's state back from
 them. The data files stay the source of truth. The only way back is "Restore from a snapshot", into an empty board.
-The json does not keep document versions.
+The json does not keep document versions. Files attached to replies, in `.claude/board/attachments/`, are not part
+of a snapshot: the `files` entries are kept, the files themselves are not.
 
 ## Restore from a snapshot
 
@@ -356,8 +358,8 @@ change.
 | `meta` | `compact` | `request` (a counter, one up per press) and `requestedAt`, written by the page's Compact button; `handled` (the request number answered), `handledAt`, `ctxAtReady`, `state` (`ready` or `hold`) and `note`, written by the home session (see "Compact request") |
 | `meta` | `mirror` | `wanted` (`true` or `false`) and `wantedAt`, written by the page's cog; `state` (`published` or `off`), `url`, `slug`, `version`, `publishedAt`, `hash`, `handledWanted` (the `wanted` value last acted on), `handledAt` and, when publishing failed, `error`, written by the home session (see "Read-only copy on claude.ai") |
 | `streams` | one per work stream, a short stable id | `no` (the card number, see "Card numbers"), `order`, `title`, `state`, `summary`, `news`, `running`, `blocked`, `next`, `blocks`, `updated`, `updatedAt`, `archived`, on a parked card `waitingOn`, `due`, `atDue` and `dueHandled` (see "Parked cards"), `unparkedAt` (stamped by the server when the card leaves parking), `titleBy` (`you` after the person renamed the card from the page), and optional `readAt` (marks the card read up to that time) and `owner` (the name of the session that owns the card) |
-| `items` | one per thing that needs the person | `order`, `stream`, `kind`, `title`, `blocks`, `options`, `recommend`, `status`, `askedBy`, `answer`, `seenAt`, `updated` (short time text beside the title). The page writes `choice`, `reply`, `repliedAt` |
-| `talk` | one per line of a stream's transcript | `stream`, `item`, `who` (`you` or `claude`), `kind`, `text`, `at` |
+| `items` | one per thing that needs the person | `order`, `stream`, `kind`, `title`, `blocks`, `options`, `recommend`, `status`, `askedBy`, `answer`, `seenAt`, `updated` (short time text beside the title). The page writes `choice`, `reply`, `repliedAt`, and `files` (`{id, name, type, size}` per file attached to the reply; the file is `.claude/board/attachments/<id>`) |
+| `talk` | one per line of a stream's transcript | `stream`, `item`, `who` (`you` or `claude`), `kind`, `text`, `at`, and on the person's lines `files` as on the item |
 | `log` | one per event that belongs to no card: the title or the countdowns changed, a snapshot restored, a card number repaired | `at`, `text` |
 | `reads` | one per stream, written by the page only | `at`: when the person last pressed "Mark read" |
 | `pins` | one per pin, written by the page only | `stream`, `text`, `from` (`block`, `talk` or `selection`), `block` (the block's index in the card's or the item's blocks), `item` (when the block is an item's), `talk` (the transcript line's id), `at`, and `by` (the id of who pinned, when the page could read it) |
@@ -445,6 +447,9 @@ and Claude's own check. So:
   `if_version` (the waiter prints it, `board.py get items <id>` gives it otherwise). If the stamp is refused, the
   person changed the reply in between: read the item again and stamp the new version. The page then shows "Claude
   has read this".
+- A reply can carry files the person pasted or dropped into the box (`files` on the item, each `{id, name, type,
+  size}`). The waiter's line for it then holds `"files"`, each with its absolute `path`, original `name` and `type`:
+  open each file (an image with Read) before acting on the reply.
 - Then read `meta/board.echoReplies` (the waiter's first line gives it). When it is `true`, show each reply in the
   chat before acting on it, one block per reply: **Stream**, **Context** (what it answers: an ask from Claude, the
   person's own question, a decision, a finding), **Reply** (their choice and their text, verbatim). When it is

@@ -42,6 +42,14 @@ PING_SECONDS = 10
 MAX_BODY = 20 * 1024 * 1024
 ID_LETTERS = string.ascii_lowercase + string.digits
 ISO_START = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
+# Files the person pastes or drops into a reply box. Each is one file in <project>/.claude/board/attachments/, named
+# by a random id and an extension: the image's for the four image types, else the original name's when it is plain.
+# Any type is kept, at most 25 MB each. Only the four image types are served inline. Every other file is served as a
+# download, so nothing uploaded can run as a page on the board's address, where it could read the token.
+INLINE_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
+MAX_ATTACHMENT = 25 * 1024 * 1024
+ATTACHMENT_NAME = re.compile(r"[a-z0-9]{20}(\.[a-z0-9]{1,8})?")
+PLAIN_EXTENSION = re.compile(r"\.([a-z0-9]{1,8})$")
 
 # Put in front of board.html when it is served. It gives the page the same `window.claude.use("db")` it had on
 # claude.ai, over this server, plus `window.board.onListening` for the header's listening state.
@@ -117,6 +125,16 @@ STAND_IN = """
     onListening(callback) { listeningListeners.push(callback); callback(listening); },
     meters: () => call("GET", "/api/meters"),
     ping: () => call("GET", "/api/ping"),
+    // Uploads a pasted or dropped file as it is, and gives back {id, name, type, size}. The server checks its size.
+    async attach(file) {
+      const headers = { "Content-Type": file.type || "application/octet-stream", "X-File-Name": encodeURIComponent(file.name || ""), "X-Board-Token": TOKEN };
+      const response = await fetch("/api/attach", { method: "POST", headers, body: file });
+      const answer = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(answer.error || "the board's server answered " + response.status);
+      return answer;
+    },
+    // An img tag sends no header, so the token goes in the query, as it does for the event stream.
+    attachmentUrl: (id) => "/api/attachments/" + encodeURIComponent(id) + "?token=" + encodeURIComponent(TOKEN),
   };
 })();
 """
@@ -451,6 +469,8 @@ class Handler(BaseHTTPRequestHandler):
             with store.lock:
                 home_claude_id = store.claude_ids.get(store.home_session())
             self.send_json(200, read_meters(store.data_dir.parent, home_claude_id))
+        elif len(parts) == 3 and parts[:2] == ["api", "attachments"]:
+            self.send_attachment(unquote(parts[2]))
         elif len(parts) == 3 and parts[:2] == ["api", "docs"] and parts[2] in COLLECTIONS:
             self.send_json(200, {"docs": store.listing(parts[2])})
         elif len(parts) == 4 and parts[:2] == ["api", "docs"] and parts[2] in COLLECTIONS:
@@ -463,6 +483,9 @@ class Handler(BaseHTTPRequestHandler):
             raise Refused(404, "no such address")
 
     def route_post(self, url):
+        if url.path == "/api/attach":
+            self.send_json(200, self.save_attachment())
+            return
         body = self.read_json()
         if url.path == "/api/write":
             writes = body.get("writes")
@@ -478,8 +501,16 @@ class Handler(BaseHTTPRequestHandler):
         else:
             raise Refused(404, "no such address")
 
+    def content_length(self):
+        """The body's length from Content-Length. A missing, negative or non-numeric value is refused, since a read of a
+        negative length would wait for the connection to close."""
+        text = (self.headers.get("Content-Length") or "").strip()
+        if not (text.isascii() and text.isdigit()):
+            raise Refused(400, "the request needs a Content-Length of 0 or more")
+        return int(text)
+
     def read_json(self):
-        length = int(self.headers.get("Content-Length") or 0)
+        length = self.content_length()
         if length > MAX_BODY:
             raise Refused(413, "request too large")
         try:
@@ -489,6 +520,52 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(body, dict):
             raise Refused(400, "the body must be a JSON object")
         return body
+
+    def save_attachment(self):
+        """Keeps the file in the body as a new file in the attachments folder. Returns its id, its original name (from
+        the X-File-Name header, percent-encoded), its type and its size. Refuses an empty or oversize body, and a body
+        shorter than its Content-Length, with nothing written."""
+        kind = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() or "application/octet-stream"
+        name = Path(unquote(self.headers.get("X-File-Name") or "")).name
+        name = "".join(letter for letter in name if letter.isprintable())[:200] or "file"
+        length = self.content_length()
+        if length > MAX_ATTACHMENT:
+            raise Refused(413, "a file may be at most 25 MB")
+        data = self.rfile.read(length)
+        if length == 0 or len(data) != length:
+            raise Refused(400, "the file did not arrive whole")
+        plain = PLAIN_EXTENSION.search(name.lower())
+        extension = INLINE_TYPES.get(kind) or (plain.group(1) if plain else "")
+        folder = self.server.store.data_dir.parent / "attachments"
+        folder.mkdir(exist_ok=True)
+        while True:
+            file_id = "".join(secrets.choice(ID_LETTERS) for _ in range(20)) + ("." + extension if extension else "")
+            if not (folder / file_id).exists():
+                break
+        temporary = folder / (file_id + ".tmp")
+        temporary.write_bytes(data)
+        os.replace(temporary, folder / file_id)
+        return {"id": file_id, "name": name, "type": kind, "size": length}
+
+    def send_attachment(self, file_id):
+        """Serves one file of the attachments folder. An id that is not one the server gave is refused, so no path can
+        reach outside the folder. A PNG, JPEG, GIF or WebP is served inline as that image type. Anything else, SVG and
+        HTML included, is served as a download of plain bytes."""
+        path = self.server.store.data_dir.parent / "attachments" / file_id
+        if not ATTACHMENT_NAME.fullmatch(file_id) or not path.is_file():
+            raise Refused(404, "no such attachment")
+        body = path.read_bytes()
+        image = next((kind for kind, extension in INLINE_TYPES.items() if file_id.endswith("." + extension)), None)
+        self.send_response(200)
+        self.send_header("Content-Type", image or "application/octet-stream")
+        if not image:
+            self.send_header("Content-Disposition", "attachment")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        # An id is never given twice, so the browser may keep the file.
+        self.send_header("Cache-Control", "private, max-age=31536000, immutable")
+        self.end_headers()
+        self.wfile.write(body)
 
     def send_json(self, status, payload):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")

@@ -66,6 +66,9 @@ To update to a new version later, in this order:
   "New since you last read" as "Back from park"; `board.py check` names a card that left parking without one.
 - **Parked cards carry no open ask**: `board.py check` names a parked card that still has an open or answered item.
 - **Checks on every write**: `board.py set`, `update` and `batch` print the check's findings for the cards they wrote.
+- **Files in replies**: paste or drop any file into a reply box, a note on a card or the New work stream form, up to
+  25 MB each. It uploads at once and shows under the box with a cross to take it off. Images (PNG, JPEG, GIF, WebP)
+  show as thumbnails, other files as a chip with name and size. Claude opens each file before acting on the reply.
 - **Structure in replies**: Claude's transcript lines and answers, and your own replies, show paragraphs, bullet
   and numbered lists, `inline code`, and fenced blocks as code boxes with a Copy button.
 - **Findings that stay current**: the server stamps when a card's Updates and findings were last written, and
@@ -125,6 +128,12 @@ You never start or stop the server. `/board` starts it and opens the page once. 
 minutes with no page open and no waiter. A new server keeps the last one's address, so an open page reconnects by
 itself. After a plugin update, the next `board.py` command of the updated plugin restarts a server older than it, and the page
 reconnects the same way. It refuses requests from any other web page on your machine.
+
+Attached files go to `POST /api/attach` (the file's bytes as the body) and are kept as
+`.claude/board/attachments/<id>`; `GET /api/attachments/<id>` serves them back. Both need the board's token, like
+every other route. Only PNG, JPEG, GIF and WebP are served inline; every other file is served as a download, so
+nothing uploaded can run as a page on the board's address. A file's address holds the board's token, so it
+shows in the browser's history and in a downloaded file's "where from" details. Snapshots do not include the files.
 
 ## Requirements
 

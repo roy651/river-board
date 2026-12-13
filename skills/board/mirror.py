@@ -3,7 +3,7 @@ the board's data folder. `board.py mirror` writes it to .claude/board/mirror/ind
 publishes that file. Nothing here publishes, starts the server or writes a document.
 
 The page is phone first, needs no script, and holds only card text: no token, no server address, no transcript, no
-closed item, no archived or done card.
+closed item, no archived or done card, and no attached file (only their number).
 """
 
 import hashlib
@@ -176,6 +176,10 @@ def ask_html(item, number=None):
     if item.get("recommend"):
         parts.append("<p><b>Recommended:</b> " + esc(item["recommend"]) + "</p>")
     parts.append(blocks_html(item.get("blocks")))
+    # Files stay on the local board: the copy names how many, never a file, its name or its path.
+    files = item.get("files")
+    if isinstance(files, list) and files:
+        parts.append('<p class="muted">(' + str(len(files)) + (" file" if len(files) == 1 else " files") + ", on the local board only)</p>")
     options = item.get("options")
     if isinstance(options, list) and options:
         # Lettered, so the person can answer "W35 A".
