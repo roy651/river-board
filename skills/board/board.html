@@ -1020,13 +1020,14 @@ function rankOf(s) { return heldRead && heldRead.id === s.id ? heldRead.rank : f
 const STATE_ORDER = ["you", "running", "blocked", "idle", "parked", "done"];
 // Within a state, cards with the "new" pill first. Then parked cards by due time, soonest first (so an overdue card
 // leads), those without a readable due last; other cards need the person first, then have news, then the rest. Then
-// the session's order.
+// the card updated last first, then the session's order.
 function streamOrder(a, b) {
   const group = (s) => { const n = STATE_ORDER.indexOf(String(s.state || "idle")); return n < 0 ? STATE_ORDER.indexOf("idle") : n; };
   const unread = (s) => (heldRead && heldRead.id === s.id ? heldRead.unread : facts(s).unread) ? 0 : 1;
   const due = (s) => { const t = logTime(s.due); return isFinite(t) ? t : Infinity; };
   const inGroup = a.state === "parked" ? due(a) - due(b) : rankOf(a) - rankOf(b);  // Infinity - Infinity is NaN, which falls through
-  return group(a) - group(b) || unread(a) - unread(b) || inGroup || (a.order || 0) - (b.order || 0);
+  const latestFirst = String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+  return group(a) - group(b) || unread(a) - unread(b) || inGroup || latestFirst || (a.order || 0) - (b.order || 0);
 }
 // The archive keeps the order it had: need the person first, then news, then the rest, then the session's order.
 function archiveOrder(a, b) { return rankOf(a) - rankOf(b) || (a.order || 0) - (b.order || 0); }

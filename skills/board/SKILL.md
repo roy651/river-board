@@ -10,7 +10,7 @@ stream to it, and the person answers on it, per item, instead of in one long cha
 renderer: all content lives in the board's documents, never in the page's HTML. It orders the cards by state (`you`,
 `running`, `blocked`, `idle`, `parked`, `done`); within a state, cards with news for the viewer come first, then
 parked cards by `due` (soonest first, those without a readable `due` last) and other cards with an open item
-before the rest, then `order`. When the order changes while the person reads, the card they look at stays in place.
+before the rest, then the card updated last (`updatedAt`), then `order`. When the order changes while the person reads, the card they look at stays in place.
 
 A small server, `board_server.py` in this skill's folder, serves the page from this machine, one server per
 project, on 127.0.0.1 only. Each document is a file, `.claude/board/data/<collection>/<id>.json` in the project

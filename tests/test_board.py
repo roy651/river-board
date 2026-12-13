@@ -732,6 +732,20 @@ console.log(JSON.stringify({
         # card shown, then the first card shown.
         self.assertEqual(result["anchor"], ["B", "B", "y", "x", None])
 
+    def test_page_puts_the_card_updated_last_first_in_its_group(self):
+        script = self.order_script() + """
+Date.now = () => Date.UTC(2026, 11, 13, 12, 0);
+// All read, none asks: only the update time and the session's order tell them apart.
+state.reads = ["older", "newer", "never"].map(id => ({ id, at: ["2026-12-13T11:00:00Z", "x"] }));
+const cards = [
+  { id: "older", state: "you", order: 1, updatedAt: "2026-12-13T09:00:00Z" },
+  { id: "never", state: "you", order: 0 },
+  { id: "newer", state: "you", order: 2, updatedAt: "2026-12-13T09:50:00Z" },
+];
+console.log(JSON.stringify(cards.sort(streamOrder).map(s => s.id)));
+"""
+        self.assertEqual(self.run_page_code(script), ["newer", "older", "never"])
+
     def test_page_has_no_regex_lookbehind(self):
         """Safari before 16.4 cannot parse a lookbehind, and one in the page's script stops the whole page."""
         self.assertNotIn("(?<", PAGE.read_text())

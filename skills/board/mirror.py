@@ -112,13 +112,15 @@ def open_asks(card, items):
 def open_cards(board):
     """(card, open asks) for every card that is not done and not archived, in the board's order of states. Within a
     state, parked cards by due time (soonest first, those without a readable due last), other cards with an open ask
-    first; then the session's order."""
+    first; then the card updated last; then the session's order."""
     cards = [c for c in board["streams"] if not c.get("archived") and c.get("state") != "done"]
 
     def place(card):
         due = parse_time(card.get("due"))
         in_group = (due is None, due.timestamp() if due else 0) if group_of(card) == "parked" else (not open_asks(card, board["items"]), 0)
-        return (STATE_ORDER.index(group_of(card)), in_group, card.get("order") or 0)
+        updated = parse_time(card.get("updatedAt"))
+        latest_first = -updated.timestamp() if updated else 0
+        return (STATE_ORDER.index(group_of(card)), in_group, latest_first, card.get("order") or 0)
     return [(card, open_asks(card, board["items"])) for card in sorted(cards, key=place)]
 
 
