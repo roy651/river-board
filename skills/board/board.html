@@ -215,6 +215,8 @@ input.line.titlebox { width: min(100%, 60ch); padding: 2px 8px; }
 .sub { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .blocks { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .blocks p { margin: 0; max-width: 72ch; }
+.blocks .ptext { display: flex; flex-direction: column; gap: 6px; max-width: 72ch; white-space: pre-wrap; }
+.blocks .ptext ul, .blocks .ptext ol { margin: 0; padding-left: 20px; }
 .blocks h4 { margin: 6px 0 0; font-size: 14px; font-weight: 600; }
 .blocks ul { margin: 0; padding-left: 20px; max-width: 72ch; display: flex; flex-direction: column; gap: 3px; }
 .codebox { position: relative; border: 1px solid var(--line); background: var(--surface); border-radius: 4px; min-width: 0; }
@@ -885,7 +887,9 @@ function renderBlocks(blocks, owner) {
   (Array.isArray(blocks) ? blocks : []).forEach((b, index) => {
     if (!b || typeof b !== "object") return;
     let node = null;
-    if (b.t === "p") node = rich("p", null, b.v);
+    // A paragraph written with line breaks keeps its lines, lists and fences, as a reply or an answer does.
+    if (b.t === "p" && String(b.v == null ? "" : b.v).includes("\n")) { node = el("div", "ptext"); node.append(structured(b.v)); }
+    else if (b.t === "p") node = rich("p", null, b.v);
     else if (b.t === "h") node = rich("h4", null, b.v);
     else if (b.t === "list") { node = el("ul"); for (const x of b.v || []) node.append(rich("li", null, x)); }
     else if (b.t === "code" || b.t === "note") node = codeBox(b);

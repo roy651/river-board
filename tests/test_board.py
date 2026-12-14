@@ -939,6 +939,25 @@ const rendered = (frag) => frag.children.map(tree).filter(c => c !== "");
         consts = [line for line in page.splitlines() if line.startswith(("const FILE_EXT", "const WORD", "const PATH_START", "const LOG_LINE_MAX"))]
         return self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + self.TREE
 
+    def test_page_renders_a_multi_line_paragraph_block_as_structured_text(self):
+        """A paragraph block written with line breaks keeps its numbered list and its command box; a one-line
+        paragraph block stays a plain paragraph."""
+        page = PAGE.read_text()
+        script = self.structure_script(page) + page_function("renderBlocks", page) + page_function("blockText", page) + page_function("tableParts", page) + """
+const box = renderBlocks([
+  { t: "p", v: "Steps:\\n1. commit\\n2. install\\n```\\ngit status\\n```\\nthen wait" },
+  { t: "p", v: "one line" },
+]);
+console.log(JSON.stringify(box.children.map(tree)));
+"""
+        result = self.run_page_code(script)
+        multi, single = result
+        self.assertEqual(multi[0], "div.ptext")
+        tags = [child[0] if isinstance(child, list) else child for child in multi[1:]]
+        self.assertIn("ol", tags)
+        self.assertIn("div.codebox", tags)
+        self.assertEqual(single, ["p", "one line"])
+
     def test_page_structures_text(self):
         script = self.structure_script() + """
 Date.now = () => Date.UTC(2026, 11, 8, 12, 0);
