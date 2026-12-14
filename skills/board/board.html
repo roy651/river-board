@@ -1034,6 +1034,13 @@ async function sendItem(item, patch, button) {
   } catch (e) { fail(e); }
 }
 
+// What Claude wrote on an item, folded away: shown on a settled item and on the transcript lines about it, so the
+// text stays readable after the item left "Needs you". Null for an item with no text.
+function askedFold(item, key) {
+  if (!item || !Array.isArray(item.blocks) || !item.blocks.length) return null;
+  return fold("asked-" + key, "What Claude wrote", [renderBlocks(item.blocks, { stream: item.stream, item: item.id })]);
+}
+
 function renderItem(item) {
   const sent = item.status === "answered" && !editing.has(item.id);
   const closed = item.status === "closed";
@@ -1044,6 +1051,7 @@ function renderItem(item) {
   if (stamp(item)) head.append(el("span", "stream-meta", stamp(item)));
   card.append(head);
   if (item.blocks && !closed) card.append(renderBlocks(item.blocks, { stream: item.stream, item: item.id }));
+  if (closed && askedFold(item, item.id)) card.append(askedFold(item, item.id));
   if (sent || closed) {
     if (item.choice || item.reply || (item.files && item.files.length)) card.append(said("You", item.reply, null, item.choice, item.files));
     if (item.answer) card.append(said("Claude", item.answer, "claude"));
@@ -1208,6 +1216,9 @@ function talkFace(s) {
     const parts = t.who !== "claude" ? splitChoice(t.text || "", item) : { choice: "", reply: t.text || "" };
     d.append(who, replyText(parts.choice, parts.reply));
     if (Array.isArray(t.files) && t.files.length) d.append(fileLinks(t.files));
+    // The person's line on an item carries what Claude had written there, since the item itself is settled by now.
+    const asked = t.who !== "claude" ? askedFold(item, "talk-" + t.id) : null;
+    if (asked) d.append(asked);
     box.append(pinnable(d, s.id, { from: "talk", talk: t.id }, t.text || ""));
   }
   face.append(box); return face;

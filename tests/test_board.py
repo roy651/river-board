@@ -958,6 +958,26 @@ console.log(JSON.stringify(box.children.map(tree)));
         self.assertIn("div.codebox", tags)
         self.assertEqual(single, ["p", "one line"])
 
+    def test_page_keeps_what_claude_wrote_on_a_settled_item(self):
+        """A settled item's text is folded under "What Claude wrote", for the item and for a transcript line about it;
+        an item with no text has no fold."""
+        page = PAGE.read_text()
+        script = self.structure_script(page) + page_function("renderBlocks", page) + page_function("blockText", page) + page_function("tableParts", page) + page_function("fold", page) + page_function("askedFold", page) + """
+const openFolds = new Set();
+const pinnable = (node) => node;
+const item = { id: "i1", stream: "s1", status: "closed", blocks: [{ t: "p", v: "run the update" }, { t: "code", v: "make update" }] };
+const shown = askedFold(item, "talk-t1");
+console.log(JSON.stringify({ fold: tree(shown), none: askedFold({ id: "i2", stream: "s1", blocks: [] }, "i2"), missing: askedFold(null, "x") }));
+"""
+        result = self.run_page_code(script)
+        self.assertIsNone(result["none"])
+        self.assertIsNone(result["missing"])
+        text = json.dumps(result["fold"])
+        self.assertTrue(result["fold"][0].startswith("details"))
+        self.assertIn("What Claude wrote", text)
+        self.assertIn("run the update", text)
+        self.assertIn("make update", text)
+
     def test_page_structures_text(self):
         script = self.structure_script() + """
 Date.now = () => Date.UTC(2026, 11, 8, 12, 0);
@@ -1860,7 +1880,7 @@ console.log(JSON.stringify({ alone, two, chosen, keptOnRedraw: [keptOnRedraw.val
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
         names = ["timed", "unseen", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
-                 "fileLinks", "pendingFiles", "renderItem", "talkFace"]
+                 "fileLinks", "pendingFiles", "askedFold", "renderItem", "talkFace"]
         script = self.NODE_PRELUDE + """
 const token = process.argv[4];
 const writes = [];
