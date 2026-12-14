@@ -2052,6 +2052,44 @@ class CliTest(BoardTest):
         started = time.monotonic()
         board.stop_server(self.project, dict(self.info, pid=ended.pid))
         self.assertLess(time.monotonic() - started, 2)
+        self.assertIsNotNone(board.ping(self.info), "the stop request ended the server that replaced the old one")
+
+    def test_stop_server_stops_through_the_request(self):
+        process = self.start_server()
+        with mock.patch.object(board.board_platform, "terminate") as terminate:
+            board.stop_server(self.project, self.info)
+        terminate.assert_not_called()
+        self.assertEqual(process.wait(timeout=5), 0)
+        self.assertIsNone(board.ping(self.info), "the server still answers")
+        self.assertTrue(board.lock_free(self.project), "the server's lock is still held")
+
+    def test_stop_route_refuses_a_request_without_the_token(self):
+        process = self.start_server()
+        status, answer = self.call("POST", "/api/stop", {"pid": process.pid}, token="wrong")
+        self.assertEqual((status, answer["error"]), (403, "wrong token"))
+        status, answer = self.call("POST", "/api/stop", {"pid": process.pid}, token="")
+        self.assertEqual(status, 403)
+        time.sleep(0.5)
+        self.assertIsNone(process.poll(), "the server stopped")
+        self.assertIsNotNone(board.ping(self.info))
+
+    def test_stop_route_refuses_another_pid(self):
+        process = self.start_server()
+        status, _ = self.call("POST", "/api/stop", {"pid": process.pid + 1})
+        self.assertEqual(status, 409)
+        time.sleep(0.5)
+        self.assertIsNone(process.poll(), "the server stopped for a pid that is not its own")
+
+    def test_server_without_the_stop_route_gets_sigterm(self):
+        # A server older than 0.20.0 answers 404 to /api/stop. It is ended with SIGTERM, which its handler takes
+        # between two writes, so it exits with 0.
+        process = self.start_server()
+        with mock.patch.object(board, "request", return_value=(404, {"error": "no such address"})):
+            self.assertIsNone(board.ask_to_stop(self.info))
+        with mock.patch.object(board, "ask_to_stop", return_value=None):
+            board.stop_server(self.project, self.info)
+        self.assertEqual(process.wait(timeout=5), 0)
+        self.assertTrue(board.lock_free(self.project))
 
     def test_newer_server_is_kept(self):
         newer = self.start_server(server=self.skill_copy("99.0.0"))
@@ -2393,7 +2431,7 @@ class CliTest(BoardTest):
         restored = subprocess.run([sys.executable, str(CLI), "--project", str(other), "restore", str(saved)], capture_output=True, text=True, timeout=30)
         self.assertIn("streams: 1 documents, snapshot 1", restored.stdout)
         self.assertIn("talk: 1 documents, snapshot 1", restored.stdout)
-        subprocess.run(["pkill", "-f", "board_server.py --project " + str(other)])
+        subprocess.run(["pkill", "-f", "board_server.py --project " + str(other.resolve())])
 
     def test_restore_refuses_a_board_in_use(self):
         self.start_server()

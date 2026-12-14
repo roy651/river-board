@@ -50,6 +50,14 @@ A write pinned with `--if-version` (or `if_version` in a batch) is refused when 
 again and retry. Without `--session`, `status` and `check` use the home session's name, or in a folder that joined
 another folder's board, the session its pointer names.
 
+## On Windows
+
+The board needs Python 3.10 or newer. On Windows `python3` is often the Microsoft Store stub: when `python3
+--version` does not print a Python version, run every command of this skill with `python` in place of `python3`, and
+with `py -3` only when `python` does not work either. Write the path of `board.py` with forward slashes, or in
+quotes: the shell drops backslashes that are not quoted. The session meters are not available on Windows, so
+`meters-setup` only says so. Everything else works as described here.
+
 ## Open a board
 
 1. Check for an existing one first: `.claude/board.json` in the project folder holds `{"mode": "local", "title":

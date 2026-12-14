@@ -1,0 +1,218 @@
+"""What differs between Windows and the other systems, in one place: the console's encoding, file locks, process
+checks, starting the server in the background, opening the page and replacing a file.
+
+Each function has a POSIX branch and a Windows branch, chosen by os.name at the moment of the call, or says in its
+docstring which side it serves. fcntl and msvcrt exist on one side only, so they are imported inside their branch, never at the top. The Windows calls into
+kernel32 go through kernel32() and last_error(), so tests can put stand-ins in their place on any system.
+"""
+
+import ctypes
+import os
+import re
+import subprocess
+import sys
+import time
+import webbrowser
+
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+STILL_ACTIVE = 259
+ERROR_ACCESS_DENIED = 5
+TH32CS_SNAPPROCESS = 0x2
+INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+REPLACE_TRIES = 20
+REPLACE_PAUSE = 0.05  # seconds between two tries of a replace on Windows
+# The images a waiter's ancestors may have between it and the session on Windows: the Python launcher or a venv's
+# python.exe, which wait for the interpreter they start, and the Git Bash shells, which wait for their command.
+GO_BETWEEN = re.compile(r"(python.*|py.*|bash|sh)\.exe", re.IGNORECASE)
+
+
+def windows():
+    return os.name == "nt"
+
+
+def utf8_console():
+    """On Windows, Python writes to a pipe in the locale's code page, such as cp1252, and stops at the first character
+    it cannot encode: a reply in Hebrew or with an emoji would end the command. There the output is made UTF-8."""
+    if windows():
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stderr.reconfigure(encoding="utf-8")
+
+
+# File locks. Both kinds end with the process that holds them.
+
+def lock_exclusive(file):
+    """Takes the lock on an open file without waiting. False when another process holds it. On Windows the lock is
+    on the file's first byte, which may lie past its end."""
+    if windows():
+        import msvcrt
+        file.seek(0)
+        try:
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            return False
+        return True
+    import fcntl
+    try:
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+
+def unlock(file):
+    if windows():
+        import msvcrt
+        file.seek(0)
+        msvcrt.locking(file.fileno(), msvcrt.LK_UNLCK, 1)
+        return
+    import fcntl
+    fcntl.flock(file, fcntl.LOCK_UN)
+
+
+# Processes.
+
+class ProcessEntry(ctypes.Structure):
+    """Windows' PROCESSENTRY32W: one process of a Toolhelp snapshot."""
+    _fields_ = [("dwSize", ctypes.c_uint32), ("cntUsage", ctypes.c_uint32), ("th32ProcessID", ctypes.c_uint32),
+                ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", ctypes.c_uint32), ("cntThreads", ctypes.c_uint32),
+                ("th32ParentProcessID", ctypes.c_uint32), ("pcPriClassBase", ctypes.c_int32), ("dwFlags", ctypes.c_uint32),
+                ("szExeFile", ctypes.c_wchar * 260)]
+
+
+def kernel32():
+    """Windows' kernel32 with the argument types of the calls below. Only called on Windows."""
+    from ctypes import wintypes
+    library = ctypes.WinDLL("kernel32", use_last_error=True)
+    library.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    library.OpenProcess.restype = wintypes.HANDLE
+    library.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    library.GetExitCodeProcess.restype = wintypes.BOOL
+    library.CloseHandle.argtypes = [wintypes.HANDLE]
+    library.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    library.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    library.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
+    library.Process32FirstW.restype = wintypes.BOOL
+    library.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
+    library.Process32NextW.restype = wintypes.BOOL
+    return library
+
+
+def last_error():
+    """The Windows error code of the last kernel32 call of this thread."""
+    return ctypes.get_last_error()
+
+
+def process_alive(pid):
+    """True while the process runs. A process of another user, which this one may not query, counts as running. On
+    Windows os.kill would end the process, whatever the signal, so the process is only queried there."""
+    if windows():
+        library = kernel32()
+        handle = library.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return last_error() == ERROR_ACCESS_DENIED
+        try:
+            from ctypes import wintypes
+            code = wintypes.DWORD()
+            return bool(library.GetExitCodeProcess(handle, code)) and code.value == STILL_ACTIVE
+        finally:
+            library.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def parent_of(pid):
+    """The pid of the process that started this one, or None when it is not known. POSIX only: Windows uses
+    watched_ancestors."""
+    above = subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return int(above) if above else None
+
+
+def process_table():
+    """Windows only: every running process as pid -> (parent pid, image name), from one Toolhelp snapshot."""
+    library = kernel32()
+    snapshot = library.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+    if not snapshot or snapshot == INVALID_HANDLE_VALUE:
+        return {}
+    table = {}
+    try:
+        entry = ProcessEntry()
+        entry.dwSize = ctypes.sizeof(ProcessEntry)
+        found = library.Process32FirstW(snapshot, entry)
+        while found:
+            table[entry.th32ProcessID] = (entry.th32ParentProcessID, entry.szExeFile)
+            found = library.Process32NextW(snapshot, entry)
+    finally:
+        library.CloseHandle(snapshot)
+    return table
+
+
+def watched_ancestors(pid):
+    """Windows only: the processes a waiter with this pid watches. Windows has no exec, so a Git Bash shell, the py
+    launcher or a venv's python.exe stays as a parent that waits for the waiter. The list therefore holds every
+    ancestor up to and including the first that is none of those, the session. An ancestor that no longer runs ends
+    the walk, as does a pid seen twice. With no ancestor found, the parent from os.getppid() is watched."""
+    table = process_table()
+    watched = []
+    current = table.get(pid, (None, ""))[0]
+    while current in table and current not in watched and current != pid:
+        watched.append(current)
+        if not GO_BETWEEN.fullmatch(table[current][1]):
+            break
+        current = table[current][0]
+    return watched or [os.getppid()]
+
+
+def spawn_detached(command, log):
+    """Starts a command that outlives the shell that ran this one, with its output in the open file `log`. On POSIX
+    it gets a session of its own. On Windows start_new_session does nothing, so the process gets its own process group
+    and a console that is never shown. DETACHED_PROCESS is not used: when sys.executable is a venv's python.exe, which
+    starts the real interpreter, that interpreter would open a visible console whose closing ends the server."""
+    if windows():
+        subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, close_fds=True,
+                         creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW)
+        return
+    subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+
+
+def terminate(pid):
+    """Ends a process from outside. POSIX sends SIGTERM, which a board server handles between two writes. Windows has
+    no such signal, so taskkill ends the process at once: kept for a server that does not answer a stop request.
+    Windows gives a free pid to new processes soon, so taskkill runs only while the pid still names a process."""
+    if windows():
+        if process_alive(pid):
+            subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
+        return
+    import signal
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass  # it ended already
+
+
+# The page and files.
+
+def open_in_browser(url):
+    if sys.platform == "darwin":
+        subprocess.run(["open", url])
+    else:
+        webbrowser.open(url)
+
+
+def replace(source, target):
+    """os.replace. On Windows a replace fails while another process has the target open, for example a second
+    command reading it at that moment, so it is tried again for up to about a second."""
+    if not windows():
+        os.replace(source, target)
+        return
+    for _ in range(REPLACE_TRIES - 1):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            time.sleep(REPLACE_PAUSE)
+    os.replace(source, target)

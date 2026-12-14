@@ -13,11 +13,11 @@ $RIVER_BOARD_HOME/boards/ when that is set), so a session in another folder can 
 
 The page and board.py read the documents over HTTP and get every change on one event stream. The server ends by
 itself after the idle time with no page open and no waiter connected. board.py starts it when it is not running,
-and replaces it, with SIGTERM, when the running server reports a version older than the plugin's.
+and replaces it when the running server reports a version older than the plugin's: it asks it to stop with
+POST /api/stop, and sends SIGTERM to a server older than 0.20.0, which does not know that request.
 """
 
 import argparse
-import fcntl
 import hashlib
 import hmac
 import json
@@ -35,6 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
+import board_platform
 from snapshot import COLLECTIONS, DOC_ID
 
 PAGE = Path(__file__).with_name("board.html")
@@ -340,7 +341,7 @@ class Store:
             return
         temporary = path.with_name(path.name + ".tmp")
         temporary.write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
-        os.replace(temporary, path)
+        board_platform.replace(temporary, path)
         self.docs[collection][doc_id] = doc
 
     def put_back(self, done):
@@ -377,7 +378,7 @@ class Store:
                 temporary = self.claude_ids_file.with_name(self.claude_ids_file.name + ".tmp")
                 try:
                     temporary.write_text(json.dumps(self.claude_ids), encoding="utf-8")
-                    os.replace(temporary, self.claude_ids_file)
+                    board_platform.replace(temporary, self.claude_ids_file)
                 except OSError:
                     pass  # kept in memory until the server ends
             for name in COLLECTIONS:
@@ -498,6 +499,13 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused(400, "ttl_ms must be a number")
             acquired = self.server.store.acquire(str(body.get("collection")), str(body.get("doc_id")), str(body.get("holder")), ttl)
             self.send_json(200, {"acquired": acquired})
+        elif url.path == "/api/stop":
+            # The request names the pid it means to stop. A command that read an older server.json may reach the
+            # server that already replaced that one on the same port, which must keep running.
+            if body.get("pid") != os.getpid():
+                raise Refused(409, "this server is pid " + str(os.getpid()) + ", not " + json.dumps(body.get("pid")))
+            self.send_json(200, {"stopping": True})
+            threading.Thread(target=stop_between_writes, args=(self.server.store,), daemon=True).start()
         else:
             raise Refused(404, "no such address")
 
@@ -544,7 +552,7 @@ class Handler(BaseHTTPRequestHandler):
                 break
         temporary = folder / (file_id + ".tmp")
         temporary.write_bytes(data)
-        os.replace(temporary, folder / file_id)
+        board_platform.replace(temporary, folder / file_id)
         return {"id": file_id, "name": name, "type": kind, "size": length}
 
     def send_attachment(self, file_id):
@@ -618,7 +626,7 @@ def write_server_file(path, port, token):
     temporary = path.with_name(path.name + ".tmp")
     temporary.write_text(json.dumps({"port": port, "pid": os.getpid(), "token": token}), encoding="utf-8")
     os.chmod(temporary, 0o600)
-    os.replace(temporary, path)
+    board_platform.replace(temporary, path)
 
 
 def registry_dir():
@@ -648,7 +656,7 @@ def register(project, pointer_file):
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary.write_text(json.dumps(entry, ensure_ascii=False), encoding="utf-8")
-        os.replace(temporary, path)
+        board_platform.replace(temporary, path)
     except OSError:
         pass
 
@@ -672,13 +680,24 @@ def stop_when_idle(server, store, idle_seconds):
 
 
 def stop_between_writes(store):
-    """The SIGTERM handler. It takes the store's lock and never gives it back, so a stop never lands in the middle of
-    a write. os._exit ends the process at once, before another thread could take the lock."""
+    """The SIGTERM handler, and the end of a stop request. It takes the store's lock and never gives it back, so a
+    stop never lands in the middle of a write. os._exit ends the process at once, before another thread could take
+    the lock."""
     store.lock.acquire()
     os._exit(0)
 
 
+class BoardHTTPServer(ThreadingHTTPServer):
+    """On Windows SO_REUSEADDR lets a second socket bind a port that another server listens on, so the fallback to
+    any free port below would never happen and two servers could share a port. It is not set there."""
+
+    def server_bind(self):
+        self.allow_reuse_address = not board_platform.windows()
+        super().server_bind()
+
+
 def main():
+    board_platform.utf8_console()
     parser = argparse.ArgumentParser(description="The board's local server.")
     parser.add_argument("--project", required=True)
     parser.add_argument("--idle-seconds", type=float, default=1800)
@@ -689,17 +708,15 @@ def main():
     board_dir.mkdir(parents=True, exist_ok=True)
     # One server per project: the lock is held for the server's whole life.
     lock = open(board_dir / "server.lock", "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+    if not board_platform.lock_exclusive(lock):
         sys.exit("A board server already runs for this project.")
 
     server_file = board_dir / "server.json"
     port, token = previous_address(server_file)
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        server = BoardHTTPServer(("127.0.0.1", port), Handler)
     except OSError:
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)  # the old port is taken: any free one
+        server = BoardHTTPServer(("127.0.0.1", 0), Handler)  # the old port is taken: any free one
     server.store = Store(board_dir / "data", board_dir.parent / "board.json")
     server.token = token or secrets.token_urlsafe(32)
     server.version = plugin_version()

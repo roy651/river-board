@@ -37,20 +37,18 @@ it is not running, and restarts it when it runs an older version of the plugin. 
 """
 
 import argparse
-import fcntl
 import http.client
 import json
 import os
 import shutil
-import signal
 import socket
-import subprocess
 import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
+import board_platform
 import mirror
 import snapshot
 from board_server import ATTACHMENT_NAME, parkable, plugin_version, registry_dir
@@ -123,21 +121,33 @@ def older_than_plugin(ping_answer):
 
 def lock_free(project):
     with open(board_dir(project) / "server.lock", "a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+        if not board_platform.lock_exclusive(lock):
             return False
-        fcntl.flock(lock, fcntl.LOCK_UN)
+        board_platform.unlock(lock)
         return True
+
+
+def ask_to_stop(server):
+    """Asks the server to stop between two writes. True when it took the request, or when nothing listens any more
+    (the connection is refused, or closed before the answer: another command stopped it first). False when the server
+    answering on that address is another process. None when it does not know the request (a server older than
+    0.20.0) or does not answer in time."""
+    try:
+        status, _ = request(server, "POST", "/api/stop", {"pid": server["pid"]}, timeout=5)
+    except (ConnectionRefusedError, ConnectionResetError):
+        return True  # RemoteDisconnected, a closed connection before the answer, is a ConnectionResetError
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+    return {200: True, 409: False}.get(status)
 
 
 def stop_server(project, server):
     """Stops a server that has just answered the ping, and waits until it no longer answers and its lock is free.
-    Another command may replace the server in the meantime: a server that answers and is not older ends the wait."""
-    try:
-        os.kill(server["pid"], signal.SIGTERM)
-    except ProcessLookupError:
-        pass  # it ended between the ping and now
+    Another command may replace the server in the meantime: a server that answers and is not older ends the wait.
+    A server that does not know the stop request is ended from outside: with SIGTERM on POSIX, which it handles
+    between two writes, and with taskkill on Windows."""
+    if ask_to_stop(server) is None:
+        board_platform.terminate(server["pid"])
     for _ in range(STOP_SECONDS * 10):
         time.sleep(0.1)
         answer = ping(server)
@@ -159,8 +169,7 @@ def connect(project):
         stop_server(project, server)
     board_dir(project).mkdir(parents=True, exist_ok=True)
     log = open(board_dir(project) / "server.log", "a")
-    subprocess.Popen([sys.executable, str(HERE / "board_server.py"), "--project", str(project)],
-                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    board_platform.spawn_detached([sys.executable, str(HERE / "board_server.py"), "--project", str(project)], log)
     for _ in range(50):
         time.sleep(0.1)
         server = read_server_file(project)
@@ -342,23 +351,23 @@ def iso(moment):
 # The waiter.
 
 def watched_processes():
-    """The shell that started the waiter and the process above it, the session. The waiter ends when either is gone."""
+    """The shell that started the waiter and the process above it, the session. The waiter ends when either is gone.
+    On Windows the processes between the waiter and the session stay, so there it watches all of them."""
+    if board_platform.windows():
+        return board_platform.watched_ancestors(os.getpid())
     parent = os.getppid()
-    above = subprocess.run(["ps", "-o", "ppid=", "-p", str(parent)], capture_output=True, text=True).stdout.strip()
-    return [parent] + ([int(above)] if above and int(above) > 1 else [])
+    above = board_platform.parent_of(parent)
+    return [parent] + ([above] if above and above > 1 else [])
 
 
 def alive(processes):
+    """True while every watched process runs. On POSIX a parent pid that changed means the shell is gone. On Windows
+    os.getppid() keeps the dead parent's pid, so there every watched process is checked the same way."""
+    if board_platform.windows():
+        return all(board_platform.process_alive(pid) for pid in processes)
     if os.getppid() != processes[0]:
         return False
-    for pid in processes[1:]:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return False
-        except PermissionError:
-            pass
-    return True
+    return all(board_platform.process_alive(pid) for pid in processes[1:])
 
 
 def stream_events(response):
@@ -984,6 +993,8 @@ def print_project_note(project, user_settings):
 
 
 def meters_setup(project, undo, yes):
+    if board_platform.windows():
+        sys.exit("The board's meters are not available on Windows in this version. Everything else works without them.")
     claude = Path.home() / ".claude"
     folder, settings_path = claude / "river-board", claude / "settings.json"
     wrapped_path = folder / "wrapped.json"
@@ -1130,6 +1141,7 @@ def parse_arguments():
 
 
 def main():
+    board_platform.utf8_console()
     args = parse_arguments()
     project = Path(args.project).resolve()
     if args.command == "meters-setup":
@@ -1155,7 +1167,7 @@ def main():
         url = "http://127.0.0.1:" + str(server["port"]) + "/"
         pages = checked(*request(server, "GET", "/api/ping"))["pages"]
         if pages == 0:
-            subprocess.run(["open", url])
+            board_platform.open_in_browser(url)
         print(url + (" (opened)" if pages == 0 else " (already open in " + str(pages) + " page" + ("" if pages == 1 else "s") + ")"))
     elif args.command == "get":
         doc = get_doc(server, args.collection, args.doc_id)
