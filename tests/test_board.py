@@ -2294,6 +2294,38 @@ class CliTest(BoardTest):
         wrote = [line for line in self.cli("check").stdout.splitlines() if "the person wrote" in line]
         self.assertEqual(wrote, ["W2 Answered is parked and the person wrote on it. Read it, then take the card out of parking or park it again."])
 
+    def test_news_without_a_transcript_line_gets_one(self):
+        """A card's changed `news` is kept as a transcript line of kind update, unless the same write already says
+        something on that card or the news is the text the card already has."""
+        self.start_server()
+        self.restore_write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "Test", "lastNo": 2}},
+                           {"op": "set", "collection": "streams", "doc_id": "s1", "data": {"no": 1, "title": "One", "state": "running"}},
+                           {"op": "set", "collection": "streams", "doc_id": "s2", "data": {"no": 2, "title": "Two", "state": "running"}})
+
+        def lines(stream):
+            listed = self.cli("list", "talk").stdout.splitlines()
+            return [json.loads(line)["data"] for line in listed if json.loads(line)["data"].get("stream") == stream]
+
+        result = self.cli("update", "streams", "s1", "--data", json.dumps({"news": "Build done.", "updatedAt": "2026-12-14T10:00:00Z"}))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(result.stdout.splitlines()), 1)
+        self.assertEqual([(line["kind"], line["who"], line["text"], line["at"]) for line in lines("s1")],
+                         [("update", "claude", "Build done.", "2026-12-14T10:00:00Z")])
+
+        # The same news again adds nothing.
+        self.cli("update", "streams", "s1", "--data", json.dumps({"news": "Build done.", "state": "you"}))
+        self.assertEqual(len(lines("s1")), 1)
+
+        # A batch that speaks on the card itself keeps its own line only; the other card in it gets one.
+        path = self.project / "writes.json"
+        path.write_text(json.dumps([
+            {"op": "update", "collection": "streams", "doc_id": "s1", "data": {"news": "Reviewed."}},
+            {"op": "set", "collection": "talk", "doc_id": "said", "data": {"stream": "s1", "who": "claude", "kind": "answer", "at": "2026-12-14T11:00:00Z", "text": "Review done."}},
+            {"op": "update", "collection": "streams", "doc_id": "s2", "data": {"news": "Parked."}}]))
+        self.assertEqual(self.cli("batch", str(path)).returncode, 0)
+        self.assertEqual([line["text"] for line in lines("s1")], ["Build done.", "Review done."])
+        self.assertEqual([line["text"] for line in lines("s2")], ["Parked."])
+
     def test_writes_print_check_findings_for_their_cards(self):
         self.start_server()
         # "mine" is owned by another session: the findings on a write cover the cards it touched, whoever owns them.

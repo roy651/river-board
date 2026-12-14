@@ -200,6 +200,32 @@ def write(server, writes):
     return checked(*request(server, "POST", "/api/write", {"writes": writes}))["results"]
 
 
+def news_lines(server, writes):
+    """A transcript line for each card whose `news` these writes change without saying it in the transcript.
+
+    "New since you last read" falls back to a card's `news` when no transcript line came with the update. `news`
+    is one field, overwritten by the next update, so without a line of its own that text would be gone once read.
+    """
+    spoken = {w["data"].get("stream") for w in writes
+              if w.get("collection") == "talk" and w.get("op") == "set" and (w.get("data") or {}).get("who") == "claude"}
+    lines = []
+    for index, entry in enumerate(writes):
+        data = entry.get("data") or {}
+        news = data.get("news")
+        stream = entry.get("doc_id")
+        if entry.get("collection") != "streams" or entry.get("op") not in ("set", "update") or not news or stream in spoken:
+            continue
+        current = get_doc(server, "streams", stream)
+        if current is not None and current["data"].get("news") == news:
+            continue
+        at = data.get("updatedAt") or iso(utc_now())
+        doc_id = "news-" + stream[:12] + "-" + "".join(c for c in at if c.isdigit()) + "-" + str(index)
+        lines.append({"op": "set", "collection": "talk", "doc_id": doc_id,
+                      "data": {"stream": stream, "who": "claude", "kind": "update", "at": at, "text": news}})
+        spoken.add(stream)
+    return lines
+
+
 def read_board(server):
     """Every collection as a list of documents, each its fields with the id added."""
     return {name: [dict(doc["data"], id=doc["id"]) for doc in list_docs(server, name)] for name in snapshot.COLLECTIONS}
@@ -1183,11 +1209,12 @@ def main():
                 print(json.dumps(doc, ensure_ascii=False))
     elif args.command in ("set", "update"):
         entry = {"op": args.command, "collection": args.collection, "doc_id": args.doc_id, "data": data_argument(args), "if_version": args.if_version}
-        results = write(server, [entry])
+        results = write(server, [entry] + news_lines(server, [entry]))
         print(json.dumps(results[0]))
         print_write_findings(server, [entry], results)
     elif args.command == "batch":
         writes = batch_writes(Path(args.file))
+        writes = writes + news_lines(server, writes)
         results = write(server, writes)
         for result in results:
             print(json.dumps(result))

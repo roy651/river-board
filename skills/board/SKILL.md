@@ -430,7 +430,9 @@ change.
 - Every update to a stream sets `updatedAt` to the real current UTC time (run `date -u` first: a stamp in the
   future keeps the card unread for ever), `updated` to the same time as short text, `news` to one line, and adds
   a `talk` line of kind `update` saying what changed. The card's "New since you last read" list is built from
-  those transcript lines, so an update without one shows nothing as new.
+  those transcript lines, so an update without one shows nothing as new. As a safety net, `board.py` adds that line
+  itself, with the `news` as its text, when a write changes a card's `news` and says nothing in the transcript of
+  that card. Still write your own line: it can say more than the one-line `news`.
 - Write a `talk` text and an item's `answer` with the structure a chat message has: short paragraphs separated by
   a blank line, `- ` bullets, `1. ` numbered steps, backticks around a command, path or identifier, and a fenced
   block (three backticks on a line before and after) for a command meant to be copied. The page shows that
