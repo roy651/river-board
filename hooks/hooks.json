@@ -1,0 +1,8 @@
+{
+  "description": "river-board: keeps the text of a turn in which the session wrote to the board, for the board's Full text view",
+  "hooks": {
+    "Stop": [
+      {"hooks": [{"type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/board/board_hooks.py\" stop 2>/dev/null || python \"${CLAUDE_PLUGIN_ROOT}/skills/board/board_hooks.py\" stop 2>/dev/null || true", "timeout": 10}]}
+    ]
+  }
+}

@@ -226,6 +226,20 @@ def news_lines(server, writes):
     return lines
 
 
+def stamp_session(writes):
+    """Stamps each of Claude's transcript lines these writes add with `sid`, the Claude Code session id that Claude
+    Code puts in CLAUDE_CODE_SESSION_ID for the session's shell commands, and `sidAt`, the time of this write. The
+    plugin's Stop hook keeps a turn's full text only for a session that wrote a line during the turn, found by these
+    two fields. Without the variable the writes stay as they are."""
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    written = utc_now().isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    for entry in writes if sid else []:
+        data = entry.get("data")
+        if entry.get("collection") == "talk" and entry.get("op") in ("set", "add") and isinstance(data, dict) and data.get("who") == "claude":
+            data["sid"], data["sidAt"] = sid, written
+    return writes
+
+
 def read_board(server):
     """Every collection as a list of documents, each its fields with the id added."""
     return {name: [dict(doc["data"], id=doc["id"]) for doc in list_docs(server, name)] for name in snapshot.COLLECTIONS}
@@ -1209,12 +1223,12 @@ def main():
                 print(json.dumps(doc, ensure_ascii=False))
     elif args.command in ("set", "update"):
         entry = {"op": args.command, "collection": args.collection, "doc_id": args.doc_id, "data": data_argument(args), "if_version": args.if_version}
-        results = write(server, [entry] + news_lines(server, [entry]))
+        results = write(server, stamp_session([entry] + news_lines(server, [entry])))
         print(json.dumps(results[0]))
         print_write_findings(server, [entry], results)
     elif args.command == "batch":
         writes = batch_writes(Path(args.file))
-        writes = writes + news_lines(server, writes)
+        writes = stamp_session(writes + news_lines(server, writes))
         results = write(server, writes)
         for result in results:
             print(json.dumps(result))

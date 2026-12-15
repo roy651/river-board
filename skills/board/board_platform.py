@@ -179,6 +179,27 @@ def spawn_detached(command, log):
     subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
 
 
+def own_group():
+    """Popen arguments that start a process in a group of its own, so end_group can end it with every process it
+    starts: a session of its own on POSIX, a process group of its own (and no console) on Windows."""
+    if windows():
+        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
+    return {"start_new_session": True}
+
+
+def end_group(pid):
+    """Ends a process started with own_group() and the processes it started: SIGKILL to its process group on POSIX,
+    taskkill of its process tree on Windows."""
+    if windows():
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+        return
+    import signal
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass  # it ended already
+
+
 def terminate(pid):
     """Ends a process from outside. POSIX sends SIGTERM, which a board server handles between two writes. Windows has
     no such signal, so taskkill ends the process at once: kept for a server that does not answer a stop request.

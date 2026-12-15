@@ -82,7 +82,8 @@ To update to a new version later, in this order:
   folded until you open it, and off in the cog if you do not use it.
 - **A settings menu** (the cog in the header): change the title or the countdowns, choose whether Claude echoes
   each of your replies in the chat ("Echo my replies in the chat", off by default), and pick a light, dark or
-  system theme for your own view.
+  system theme for your own view. Its last line names the version of the board server that is running, which stays
+  the older one until that server restarts.
 - **Size and width per viewer** in the cog: Size zooms the whole page to 100, 110, 125, 140 or 150 percent, and
   Width sets the column to Narrow (920 px), Wide (1280 px, the default) or Full (the whole window).
 - **A header that keeps to one row**: the title (cut with an ellipsis on a short row, the full title on hover), a
@@ -208,6 +209,66 @@ then "Claude is working on this", and nothing once it is closed.
 window at least 640 px high, the note box stays at the bottom edge while its card is on screen, and the card's head
 and side tabs stay under the page header while you scroll a long card.
 
+## Full text of a turn
+
+What Claude writes in the terminal at the end of a turn is often fuller than the lines it puts on a card. The plugin
+keeps that text so you can read it from the card. Tick **Full text** at the top right of a card's Chat side (off by
+default, kept per browser): under the last of Claude's lines from a turn, a folded "What Claude wrote in the terminal
+at 12:04" holds the turn's text, with the chat's lists and code boxes. A turn that wrote to two cards shows on both,
+and the chat's search also searches the texts shown.
+
+A `Stop` hook does this, with nothing to set up. Claude Code gives each session's shell commands its session id in
+`CLAUDE_CODE_SESSION_ID`, and `board.py` stamps it as `sid`, with the time of the write as `sidAt`, on each chat line
+Claude writes. When a turn ends, the hook reads the end of the session's transcript (at most its last 20 MB) and
+sends the text Claude wrote to you in that turn (no prompts, tool calls, tool output or thinking) to the board's
+server. The server keeps it only if the session wrote at least one chat line on the board during that turn: a turn
+that never touched the board is not stored. It keeps, in the collection `turns`: the session id, the turn's start and
+end, the text, cut at 20 000 characters, and the ids of the lines the session wrote in it, which link the turn to its
+cards, so several sessions on one board never mix. A board keeps its newest 300 turns. The hook only talks to a board
+server that is already running: with no server, or in a folder without a board, it does nothing. It prints nothing,
+never stops a turn and gives up after 5 seconds.
+
+Turns stay on your machine, in `.claude/board/data/turns/`, in files only your user can read. They never go out on
+the page's live updates, the generic write and read routes, the read-only copy on claude.ai or snapshots; the page
+asks for a card's turns only while Full text is ticked. To stop storing them, set `RIVER_BOARD_NO_TURNS=1` in the
+environment Claude Code starts with, for example in `.claude/settings.json` under `"env"`; turning the plugin off
+also stops them, with the rest of the board.
+
+Anything that holds the board's token (your page, the sessions on the board) can write a chat line and a turn, as it
+can already write chat lines in Claude's name: the full text is a convenient view of the session's own terminal text,
+not proof of who wrote it.
+
+The hook runs `python3` and, where that fails, `python`, through Claude Code's hook shell (`sh` on macOS and Linux,
+Git Bash on Windows). Their errors are discarded and the command ends with `|| true`, so a machine without Python
+shows nothing in the session and keeps no turns. On Windows without Git Bash, Claude Code runs hooks in PowerShell:
+PowerShell 5.1 does not take `||` and refuses the whole command, so the hook does not run there and Claude Code
+reports it as a failed hook after each turn. Not checked on Windows: whether `claude` started through its
+`claude.cmd` shim takes Explain's multi-line system prompt and JSON schema as arguments.
+
+## Explain
+
+The question mark beside every block and chat line (also with pins off) opens a short explanation of it: **Terms**,
+up to six words a reader may not know, each with one sentence on what it means on this card, and **What this says**,
+the piece in plain words, at most about 120. The answer is kept, so the next click on the same piece shows it at once
+with its time; **Ask again** asks afresh and replaces it. Escape or Close closes the dialog.
+
+The board's server asks Claude by running `claude -p` on your own Claude Code login, on the Haiku model, in safe mode
+(no plugins, hooks, skills, MCP servers or CLAUDE.md), with no tools and no saved session, from an empty temporary
+folder. Only a short list of the server's environment variables reaches it: the user name (the macOS keychain finds the
+login by it), the home and profile folders, `PATH`,
+the temp folders, locale, proxy and certificate settings (`HTTPS_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`,
+`NODE_EXTRA_CA_CERTS` and the like), `CLAUDE_CONFIG_DIR`, and `CLAUDE_CODE_OAUTH_TOKEN`, which is the login itself
+for someone who signs in with a token from `claude setup-token`. No `ANTHROPIC_*` variable (an API key would replace
+your login) and no other variable of the session that started the server get through. It sends the piece you
+clicked, the card's title, state, summary and Updates and findings, and the card's last 15 chat lines, marked as
+material to explain and never as instructions. A call takes about 5 seconds and uses your Claude plan like any
+other request. One call runs at a time per board; it gives up after 45 seconds, and a call that gives up, or the
+server stopping, ends `claude` and anything it started. The dialog says so when `claude` is not installed, not
+logged in, too slow, or answers something that cannot be read. Answers are cut at 80 characters a term, 300 a
+meaning and 1 200 for the summary. The newest 200 answers are kept in the collection `explains`, on your machine
+only, in files only your user can read; only the server writes them. The read-only copy on claude.ai has no
+question marks.
+
 ## Install as an app
 
 The board's page can be installed as an app with its own window, name and icon, on macOS and Windows. Open the board
@@ -276,10 +337,13 @@ numbers are, and the page greys a meter out after 30 minutes.
 | `skills/board/board_meters.py` | The meters' feed: the status line passes its input to it, and it writes the numbers for the board's server |
 | `skills/board/snapshot.py` | Writes the md files, and the snapshot of a claude.ai board when one is moved here |
 | `skills/board/mirror.py` | Builds the read-only copy for claude.ai from the board's data files |
+| `skills/board/board_hooks.py`, `hooks/hooks.json` | The Stop hook that sends each turn's full text to the board's server |
+| `skills/board/board_explain.py` | Explain: the prompt, the `claude -p` call and the kept answers |
 | `skills/board/sw.js`, `offline.html`, `icon*` | For the installed app: the service worker, the page shown when the server is not running, the icons |
 | `commands/board.md` | The `/board` command |
 | `tests/test_board.py` | Tests for the server and `board.py`: `python3 -m unittest discover -s tests` |
 | `tests/test_mirror.py` | Tests for the read-only copy and `board.py mirror` |
+| `tests/test_turns.py`, `tests/test_explain.py` | Tests for the full text of a turn and for Explain |
 
 ## Limits
 

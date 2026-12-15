@@ -18,6 +18,7 @@ POST /api/stop, and sends SIGTERM to a server older than 0.20.0, which does not 
 """
 
 import argparse
+import atexit
 import hashlib
 import hmac
 import json
@@ -35,8 +36,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
+import board_explain
+import board_hooks
 import board_platform
-from snapshot import COLLECTIONS, DOC_ID
+from snapshot import COLLECTIONS as SNAPSHOT_COLLECTIONS, DOC_ID
+
+# The server also keeps two collections that stay on this machine and off every generic channel: `turns` (the text of
+# each turn, sent by the plugin's Stop hook to POST /api/turn) and `explains` (the answers of Explain). Only the server
+# writes them; /api/write refuses them, /api/docs does not serve them and the event stream does not carry them. Their
+# files are readable by the owner only. Snapshots and the read-only copy use snapshot.COLLECTIONS, which leaves them out.
+PRIVATE_COLLECTIONS = ["turns", "explains"]
+COLLECTIONS = SNAPSHOT_COLLECTIONS + PRIVATE_COLLECTIONS
+TURNS_KEPT = 300
 
 PAGE = Path(__file__).with_name("board.html")
 PING_SECONDS = 10
@@ -77,7 +88,7 @@ STAND_IN = """
 
   // One event stream carries every collection. The latest documents are kept for a late onSnapshot.
   // `listening` names the sessions whose waiter is connected, and the home session.
-  const latest = {}, listeners = {}, errorListeners = [], listeningListeners = [];
+  const latest = {}, listeners = {}, errorListeners = [], listeningListeners = [], turnListeners = [];
   let listening = { sessions: [], home: "" };
   const snapshotOf = (docs) => ({ docs: docs.map(d => ({ id: d.id, data: () => d.data })) });
   const events = new EventSource("/events?role=page&token=" + encodeURIComponent(TOKEN));
@@ -85,6 +96,11 @@ STAND_IN = """
     const { collection, docs } = JSON.parse(event.data);
     latest[collection] = docs;
     for (const callback of listeners[collection] || []) callback(snapshotOf(docs));
+  });
+  // `turn` names the cards a newly kept turn wrote lines on.
+  events.addEventListener("turn", (event) => {
+    const { streams } = JSON.parse(event.data);
+    for (const callback of turnListeners) callback(streams);
   });
   events.addEventListener("listening", (event) => {
     listening = JSON.parse(event.data);
@@ -132,7 +148,12 @@ STAND_IN = """
   window.claude = { use: async (name) => (name === "db" ? db : null) };
   window.board = {
     onListening(callback) { listeningListeners.push(callback); callback(listening); },
+    onTurn(callback) { turnListeners.push(callback); },
     meters: () => call("GET", "/api/meters"),
+    // {stream, text, again} -> {terms, summary, at, cached}. A failure throws with the message for the dialog.
+    explain: (body) => call("POST", "/api/explain", body),
+    // The turns that wrote lines on the card, for "Full text": [{id, sid, start, end, text, lines}].
+    turns: async (stream) => (await call("GET", "/api/turns?stream=" + encodeURIComponent(stream))).turns,
     ping: () => call("GET", "/api/ping"),
     // Uploads a pasted or dropped file as it is, and gives back {id, name, type, size}. The server checks its size.
     async attach(file) {
@@ -259,6 +280,8 @@ class Store:
         for name in COLLECTIONS:
             folder = data_dir / name
             folder.mkdir(parents=True, exist_ok=True)
+            if name in PRIVATE_COLLECTIONS:
+                os.chmod(folder, 0o700)
             for file in folder.glob("*.json"):
                 doc = json.loads(file.read_text(encoding="utf-8"))
                 self.docs[name][doc["id"]] = doc
@@ -287,7 +310,7 @@ class Store:
             except OSError as error:
                 self.put_back(done)
                 raise Refused(500, "the batch was not applied: " + str(error))
-            for collection in dict.fromkeys(collection for collection, _, _ in planned):
+            for collection in dict.fromkeys(collection for collection, _, _ in planned if collection in SNAPSHOT_COLLECTIONS):
                 self.broadcast(event_text("docs", {"collection": collection, "docs": self.listing(collection)}))
         return [{"id": doc_id, "version": doc["version"] if doc else None} for _, doc_id, doc in planned]
 
@@ -357,7 +380,11 @@ class Store:
             self.docs[collection].pop(doc_id, None)
             return
         temporary = path.with_name(path.name + ".tmp")
-        temporary.write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
+        # The files of turns and answers are created readable by the owner only, where the system has such modes.
+        mode = 0o600 if collection in PRIVATE_COLLECTIONS else 0o666
+        temporary.unlink(missing_ok=True)
+        with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "w", encoding="utf-8") as file:
+            file.write(json.dumps(doc, indent=2, ensure_ascii=False))
         board_platform.replace(temporary, path)
         self.docs[collection][doc_id] = doc
 
@@ -398,7 +425,7 @@ class Store:
                     board_platform.replace(temporary, self.claude_ids_file)
                 except OSError:
                     pass  # kept in memory until the server ends
-            for name in COLLECTIONS:
+            for name in SNAPSHOT_COLLECTIONS:
                 stream.put(event_text("docs", {"collection": name, "docs": self.listing(name)}))
             self.streams.append((role, session, stream))
             self.announce_listening()
@@ -435,6 +462,47 @@ class Store:
     def idle_seconds(self):
         with self.lock:
             return 0 if self.streams else time.monotonic() - self.quiet_since
+
+
+# Turns. The Stop hook sends {sid, start, text}; the server keeps it only when that session wrote transcript lines
+# through board.py between the turn's start and now, found by the `sid` and `sidAt` board.py stamps on them (never by
+# `at`, which the session writes itself). The turn holds those lines' ids as `lines`, which link it to its cards.
+
+def keep_turn(store, body):
+    sid, start, text = body.get("sid"), body.get("start"), body.get("text")
+    if set(body) != {"sid", "start", "text"} or not isinstance(sid, str) or not board_hooks.SESSION_ID.match(sid):
+        raise Refused(400, "a turn is {sid, start, text}, with a Claude Code session id")
+    begun = iso_utc(start)
+    if begun is None or len(start) > 40:
+        raise Refused(400, "a turn's start is an ISO UTC time")
+    if not isinstance(text, str) or not text.strip() or len(text) > board_hooks.TURN_TEXT_MAX + board_hooks.CUT_NOTE_MAX:
+        raise Refused(400, "a turn's text is a string of at most " + str(board_hooks.TURN_TEXT_MAX) + " characters")
+    now = datetime.now(timezone.utc)
+    with store.lock:
+        lines = [doc["id"] for doc in store.listing("talk")
+                 if doc["data"].get("sid") == sid and begun <= (iso_utc(doc["data"].get("sidAt")) or datetime.min.replace(tzinfo=timezone.utc)) <= now]
+        if not lines:
+            return {"kept": False}
+        doc_id = "turn-" + "".join(c for c in start if c.isdigit())[:14] + "-" + sid[:8]
+        others = sorted(other for other in store.docs["turns"] if other != doc_id)
+        oldest = others[:max(0, len(others) + 1 - TURNS_KEPT)]
+        data = {"sid": sid, "start": start, "end": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"), "text": text, "lines": lines}
+        store.write([{"op": "set", "collection": "turns", "doc_id": doc_id, "data": data}]
+                    + [{"op": "delete", "collection": "turns", "doc_id": old} for old in oldest])
+        # Pages hear which cards have a new turn, so one showing Full text asks for that card's turns again. The event
+        # names cards only, and goes to pages only, not to board.py waiters.
+        cards = sorted({doc["data"].get("stream") for doc in store.listing("talk") if doc["id"] in lines} - {None})
+        for role, _, stream in store.streams:
+            if role == "page":
+                stream.put(event_text("turn", {"streams": cards}))
+    return {"kept": True, "id": doc_id, "lines": lines}
+
+
+def card_turns(store, stream):
+    """The turns that wrote at least one of the card's transcript lines, oldest first, each its fields with the id."""
+    with store.lock:
+        ids = {doc["id"] for doc in store.listing("talk") if doc["data"].get("stream") == stream}
+        return [dict(doc["data"], id=doc["id"]) for doc in store.listing("turns") if ids & set(doc["data"].get("lines") or [])]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -499,9 +567,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, read_meters(store.data_dir.parent, home_claude_id))
         elif len(parts) == 3 and parts[:2] == ["api", "attachments"]:
             self.send_attachment(unquote(parts[2]))
-        elif len(parts) == 3 and parts[:2] == ["api", "docs"] and parts[2] in COLLECTIONS:
+        elif url.path == "/api/turns":
+            self.send_json(200, {"turns": card_turns(store, parse_qs(url.query).get("stream", [""])[0])})
+        elif len(parts) == 3 and parts[:2] == ["api", "docs"] and parts[2] in SNAPSHOT_COLLECTIONS:
             self.send_json(200, {"docs": store.listing(parts[2])})
-        elif len(parts) == 4 and parts[:2] == ["api", "docs"] and parts[2] in COLLECTIONS:
+        elif len(parts) == 4 and parts[:2] == ["api", "docs"] and parts[2] in SNAPSHOT_COLLECTIONS:
             doc_id = unquote(parts[3])
             doc = store.get(parts[2], doc_id)
             if doc is None:
@@ -519,6 +589,8 @@ class Handler(BaseHTTPRequestHandler):
             writes = body.get("writes")
             if not isinstance(writes, list) or not all(isinstance(w, dict) for w in writes):
                 raise Refused(400, "writes must be a list of objects")
+            if any(w.get("collection") in PRIVATE_COLLECTIONS for w in writes):
+                raise Refused(400, "turns and explains are written by the board's server only")
             self.send_json(200, {"results": self.server.store.write(writes, restore=body.get("restore") is True)})
         elif url.path == "/api/acquire":
             ttl = body.get("ttl_ms")
@@ -526,6 +598,15 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused(400, "ttl_ms must be a number")
             acquired = self.server.store.acquire(str(body.get("collection")), str(body.get("doc_id")), str(body.get("holder")), ttl)
             self.send_json(200, {"acquired": acquired})
+        elif url.path == "/api/turn":
+            self.send_json(200, keep_turn(self.server.store, body))
+        elif url.path == "/api/explain":
+            # Runs on this request's own thread for up to board_explain.TIMEOUT_SECONDS; the server answers other
+            # requests meanwhile.
+            try:
+                self.send_json(200, board_explain.explain(self.server.store, body, self.server.explaining))
+            except board_explain.Failed as failure:
+                raise Refused(failure.status, str(failure))
         elif url.path == "/api/stop":
             # The request names the pid it means to stop. A command that read an older server.json may reach the
             # server that already replaced that one on the same port, which must keep running.
@@ -737,10 +818,11 @@ def stop_when_idle(server, store, idle_seconds):
 
 
 def stop_between_writes(store):
-    """The SIGTERM handler, and the end of a stop request. It takes the store's lock and never gives it back, so a
-    stop never lands in the middle of a write. os._exit ends the process at once, before another thread could take
-    the lock."""
+    """The handler of SIGTERM, SIGINT and SIGHUP, and the end of a stop request. It takes the store's lock and never
+    gives it back, so a stop never lands in the middle of a write, ends Explain's `claude` call if one runs, and
+    os._exit ends the process at once, before another thread could take the lock."""
     store.lock.acquire()
+    board_explain.end_child()
     os._exit(0)
 
 
@@ -777,7 +859,11 @@ def main():
     server.store = Store(board_dir / "data", board_dir.parent / "board.json")
     server.token = token or secrets.token_urlsafe(32)
     server.version = plugin_version()
-    signal.signal(signal.SIGTERM, lambda signum, frame: stop_between_writes(server.store))
+    server.explaining = threading.Lock()  # one Explain call at a time on this board
+    for name in ["SIGTERM", "SIGINT", "SIGHUP"]:  # Windows has no SIGHUP
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda signum, frame: stop_between_writes(server.store))
+    atexit.register(board_explain.end_child)
     write_server_file(server_file, server.server_port, server.token)
     register(project, board_dir.parent / "board.json")
     threading.Thread(target=stop_when_idle, args=(server, server.store, args.idle_seconds), daemon=True).start()

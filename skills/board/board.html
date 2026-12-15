@@ -340,11 +340,21 @@ a { color: var(--accent); overflow-wrap: anywhere; }
 .pathchip button { font-size: 11px; padding: 0 6px; border: 0; background: none; color: var(--muted); }
 .pathchip button:hover { color: var(--fg); }
 .ztime { border-bottom: 1px dotted var(--muted); }
-.pinrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: start; border-radius: 4px; }
+.pinrow { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; gap: 6px; align-items: start; border-radius: 4px; }
 .pinbtn { display: inline-flex; border: 0; background: none; padding: 2px 4px; color: var(--muted); opacity: 0.45; }
 .pinbtn svg { width: 14px; height: 14px; }
 .pinrow:hover > .pinbtn, .pinbtn:focus-visible, .pinbtn[aria-pressed="true"] { opacity: 1; }
 .pinbtn[aria-pressed="true"] { color: var(--accent); }
+.askbtn { border: 0; background: none; padding: 0 4px; color: var(--muted); opacity: 0.45; font-weight: 600; line-height: 18px; }
+.pinrow:hover > .askbtn, .askbtn:focus-visible { opacity: 1; }
+.fullrow { display: flex; justify-content: flex-end; }
+dialog.explain { width: min(560px, 92vw); max-height: 80vh; box-sizing: border-box; padding: 16px 18px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); }
+dialog.explain[open] { display: flex; flex-direction: column; gap: 12px; }
+dialog.explain::backdrop { background: rgba(0, 0, 0, 0.25); }
+dialog.explain h3 { margin: 0; font-size: 15px; }
+dialog.explain dl, dialog.explain p { margin: 0; }
+dialog.explain dt { font-weight: 600; }
+dialog.explain dd { margin: 0 0 8px; }
 .pinsel { position: fixed; z-index: 20; right: max(16px, env(safe-area-inset-right, 0px)); bottom: max(16px, env(safe-area-inset-bottom, 0px)); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15); }
 .pin { border-left: 3px solid var(--accent); padding: 2px 0 2px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .pin .txt { white-space: pre-wrap; max-width: 72ch; }
@@ -426,6 +436,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
           <div class="hint" id="mirrorHint" hidden></div>
           <div class="hint" id="metersHint" hidden></div>
           <div class="hint" id="menuHint"></div>
+          <div class="hint" id="menuVersion" hidden></div>
         </div>
       </div>
     </div>
@@ -457,6 +468,12 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
   <section id="logSec">
     <details class="fold" id="logFold"><summary id="logSum">Log</summary><div class="logdays" id="log"></div></details>
   </section>
+  <dialog class="explain" id="explainDialog" aria-labelledby="explainTitle">
+    <h3 id="explainTitle">Explain</h3>
+    <div class="hint" id="explainOf"></div>
+    <div class="stack" id="explainBody"></div>
+    <div class="row"><button type="button" id="explainAgain">Ask again</button><button type="button" id="explainClose">Close</button></div>
+  </dialog>
 </div>
 <button class="primary pinsel" id="pinSel" hidden>Pin selection</button>
 <template id="pinIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></template>
@@ -984,6 +1001,13 @@ function pinnable(node, stream, source, text) {
   const wrap = el("div", "pinrow"); wrap.id = "src-" + stream + "-" + sourceKey(source);
   wrap.dataset.source = JSON.stringify(Object.assign({ stream }, source));
   wrap.append(node);
+  // Explain, where the page can write and runs on the board's own server.
+  if (state.canWrite && window.board && window.board.explain) {
+    const ask = el("button", "askbtn", "?"); ask.id = "ask-" + wrap.id;
+    ask.setAttribute("aria-label", "Explain this"); ask.title = "Explain this"; ask.setAttribute("aria-haspopup", "dialog");
+    ask.addEventListener("click", () => openExplain(stream, text, ask.id));
+    wrap.append(ask);
+  }
   if (state.canWrite && !state.pinsRefused && pinsOn) {
     // Blocks are rewritten on every update, so a block counts as pinned only while its text is the pinned text.
     const pinned = state.pins.find(p => p.stream === stream && p.from !== "selection" && sourceKey(p) === sourceKey(source) && p.text === pinText(text));
@@ -1324,15 +1348,57 @@ function chatFind(s, chat) {
   bar.append(box, count, newest);
   return bar;
 }
+// "Full text", per browser: under the last line of a turn on this card, the text Claude wrote in the terminal in that
+// turn, folded. The plugin's Stop hook keeps a turn in which the session wrote lines through board.py, with those
+// lines' ids as `lines`. The page asks the board's server for a card's turns only while Full text is on and the card's
+// Chat is shown, and asks again when a new line of Claude's arrives on the card, when the server says it kept a new
+// turn for the card (it keeps a turn after the turn's last line), and when Full text is ticked on. A failed ask is
+// tried again at the next drawing. Until an answer comes, none show.
+let fullOn = storedOn("board-full-text");
+const turnsOf = {};  // stream id -> { key: the ids of Claude's lines asked for, turns, asking, again }
+function cardTurns(s, lines) {
+  const key = lines.filter(t => t.who === "claude").map(t => t.id).join("\n");
+  const held = turnsOf[s.id] || (turnsOf[s.id] = { key: null, turns: [], asking: false, again: false });
+  if (held.key !== key && !held.asking) {
+    held.asking = true; held.again = false;
+    window.board.turns(s.id).then(turns => {
+      // A new turn announced while this ask was under way may be missing from its answer: ask once more.
+      held.turns = turns; held.key = held.again ? null : key; held.asking = false; render();
+    }, () => { held.asking = false; });
+  }
+  return held.turns;
+}
+// The server kept a turn on these cards: their turns are asked for again at the next drawing.
+function turnsChanged(streams) {
+  for (const id of streams) {
+    const held = turnsOf[id];
+    if (held) { held.key = null; held.again = held.asking; }
+  }
+  if (fullOn) render();
+}
+function turnOf(t, turns) { return turns.find(x => Array.isArray(x.lines) && x.lines.includes(t.id)) || null; }
+function fullTextBox(s) {
+  const box = el("input"); box.type = "checkbox"; box.id = "full-" + s.id; box.checked = fullOn;
+  box.addEventListener("change", () => { fullOn = box.checked; saveOn("board-full-text", fullOn); if (fullOn) turnsChanged(Object.keys(turnsOf)); else render(); });
+  const label = el("label", "check"); label.append(box, document.createTextNode(" Full text"));
+  const row = el("div", "fullrow"); row.append(label); return row;
+}
 function talkFace(s) {
   const face = el("div", "face");
   const lines = chatLines(s.id);
   if (!lines.length) { face.append(el("div", "empty", "Nothing said on this stream yet.")); return face; }
+  // Full text needs the board's own server, which the page has unless it runs elsewhere.
+  const fullOffered = !!(window.board && window.board.turns);
+  if (fullOffered) face.append(fullTextBox(s));
+  const turns = fullOn && fullOffered ? cardTurns(s, lines) : [];
   const chat = chatOf(s.id), from = chatStart(lines, chat.first);
+  // The index of the last line of each turn on this card, by the turn's id.
+  const lastOfTurn = new Map();
+  lines.forEach((t, n) => { const turn = turnOf(t, turns); if (turn) lastOfTurn.set(turn.id, n); });
   const kinds = { ask: "asked", answer: "answered", update: "update", reply: "reply", click: "pressed", note: "note", chat: "in the chat", resume: "Back from park" };
   // Every line is drawn, so the search reads the line's text as the person sees it, less the Copy buttons of its code
   // boxes; only the lines shown go on the page.
-  const drawn = lines.map(t => {
+  const drawn = lines.map((t, n) => {
     const item = t.item ? state.items.find(i => i.id === t.item) : null;
     const d = el("div", "said" + (t.who === "claude" ? " claude" : "") + (t.kind === "resume" ? " resume" : ""));
     const who = el("div", "who"); who.append(el("b", null, t.who === "claude" ? "Claude" : "You"));
@@ -1346,7 +1412,11 @@ function talkFace(s) {
     const asked = t.who !== "claude" ? askedFold(item, "talk-" + t.id) : null;
     if (asked) d.append(asked);
     const read = txt.cloneNode(true); read.querySelectorAll(".copy").forEach(b => b.remove());
-    return { t, d, text: read.textContent };
+    const turn = turnOf(t, turns);
+    if (!turn || lastOfTurn.get(turn.id) !== n) return { t, d, text: read.textContent };
+    const full = el("div", "txt"); full.append(structured(turn.text));
+    d.append(fold("turn-" + s.id + "-" + turn.id, "What Claude wrote in the terminal at " + showTime(turn.end, "time") + " " + zoneLabel(logTime(turn.end)), [full]));
+    return { t, d, text: read.textContent + "\n" + String(turn.text || "") };
   });
   chat.matches = chatMatches(drawn.map(x => x.text), chat.find);
   if (chat.at >= chat.matches.length) chat.at = -1;
@@ -1394,19 +1464,19 @@ function showNewest(id) {
   if (below > 0) window.scrollBy(0, below);
 }
 
-// After a card's tab or its chat got shorter: when the card's content now ends above the rows that stick at the top,
-// the window scrolls back so the card's head is right under the page header. A card still in view stays put.
+// After a card's tab or its chat got shorter: when the card now ends above the window's bottom while its top is
+// scrolled away, the window scrolls back to show as much of the card as fits. A card that still fills the window, or
+// whose top is in view, stays put.
 function keepCardInView(id) {
   const head = document.getElementById("head-" + id), card = head && head.closest(".stream");
   if (!card) return;
-  const r = card.getBoundingClientRect(), bar = card.querySelector(".notebar");
-  const contentEnd = r.bottom - (bar ? bar.getBoundingClientRect().height : 0);
-  const shift = headScroll(r.top, contentEnd, headerBottom(), stuckHeight(head) + stuckHeight(card.querySelector(":scope > .tabs")));
+  const r = card.getBoundingClientRect();
+  const shift = headScroll(r.top, r.bottom, headerBottom(), window.innerHeight);
   if (shift) window.scrollBy(0, shift);
 }
-// How far to scroll after a card's content changed: 0 while the content still reaches below the stuck rows, else
-// the distance that puts the card's top right under the page header. All in window pixels.
-function headScroll(cardTop, contentEnd, headBottom, stuckRows) { return contentEnd > headBottom + stuckRows ? 0 : cardTop - headBottom; }
+// How far to scroll after a card's content changed: back up until the card's bottom reaches the window's bottom or its
+// top is right under the page header, whichever comes first, and 0 when neither leaves room. All in window pixels.
+function headScroll(cardTop, cardBottom, headBottom, windowBottom) { return -Math.max(0, Math.min(headBottom - cardTop, windowBottom - cardBottom)); }
 
 function pinPlace(p) {
   const item = p.item ? state.items.find(i => i.id === p.item) : null;
@@ -1531,7 +1601,7 @@ function cardTabs(s, f) {
 function renderStream(s) {
   const f = facts(s);
   const card = el("div", "stream" + (f.open.length ? " need" : f.unread ? " unread" : "")); card.dataset.stream = s.id;
-  const isOpen = s.id in expanded ? expanded[s.id] : (rankOf(s) < 2 && !s.archived);
+  const isOpen = expanded[s.id] === true;  // every card starts closed; only an explicit choice opens it
   // While the title is being edited the head is a plain block, since a text box inside a button does not take
   // clicks in every browser, and a click in it must not open or close the card.
   const editingTitle = s.id in renaming;
@@ -1784,9 +1854,20 @@ function showMenu(open) {
   // under the sticky header. The room is measured in window pixels and the height is set in the page's own, which
   // the Size zoom scales.
   if (open) menu.style.maxHeight = Math.max(160, (window.innerHeight - menu.getBoundingClientRect().top - 12) / pageZoom()) + "px";
+  if (open) showVersion();
   if (!open) { titleForm.hidden = true; clocksForm.hidden = true; }
   // A closed menu forgets a time zone name that was typed but not applied.
   if (!open) { menuHint.textContent = ""; showTzChoice(); }
+}
+// The version of the board's server that is running, asked of it each time the menu opens, so a server not restarted
+// after an update shows its own older version. Without the board's server there is no line.
+const menuVersion = document.getElementById("menuVersion");
+function showVersion() {
+  if (!(window.board && window.board.ping)) return;
+  window.board.ping().then(p => {
+    menuVersion.hidden = !p.version;
+    menuVersion.textContent = p.version ? "river-board " + p.version : "";
+  }).catch(() => {});
 }
 cog.addEventListener("click", () => showMenu(menu.hidden));
 document.addEventListener("click", (ev) => { if (!menu.hidden && !ev.target.closest(".menuwrap")) showMenu(false); });
@@ -2403,6 +2484,49 @@ pinSel.addEventListener("click", () => {
   addPin(fields, null);
 });
 
+// Explain. The question mark beside a block or a chat line asks the board's server, which asks Claude (see
+// board_explain.py), and the dialog shows the answer: the terms a reader may not know, then what the piece says. A
+// kept answer comes at once; "Ask again" asks Claude afresh and replaces it. Close or Escape closes the dialog and
+// gives the focus back to the question mark. An answer that arrives after the dialog closed or moved on is not shown.
+const explainDialog = document.getElementById("explainDialog");
+let explaining = null;  // { stream, text, buttonId } while the dialog is open
+function drawExplain(view) {
+  const body = document.getElementById("explainBody");
+  document.getElementById("explainAgain").disabled = !!view.loading;
+  if (view.loading) { body.replaceChildren(el("div", "wait", "Asking Claude…")); return; }
+  if (view.error) { body.replaceChildren(el("div", "err", view.error)); return; }
+  const answer = view.answer, terms = Array.isArray(answer.terms) ? answer.terms : [];
+  const list = el("dl");
+  for (const t of terms) list.append(el("dt", null, t.term), el("dd", null, t.meaning));
+  const parts = [el("div", "sub", "Terms"), terms.length ? list : el("div", "hint", "No terms that need explaining."), el("div", "sub", "What this says"), el("p", null, answer.summary)];
+  if (answer.cached) parts.push(el("div", "hint", "Explained at " + showTime(answer.at, "stamp") + " " + zoneLabel(logTime(answer.at)) + ". Ask again for a new answer."));
+  body.replaceChildren(...parts);
+}
+async function askExplain(again) {
+  const asked = explaining;
+  drawExplain({ loading: true });
+  try {
+    const answer = await window.board.explain({ stream: asked.stream, text: asked.text, again });
+    if (explaining === asked) drawExplain({ answer });
+  } catch (e) {
+    if (explaining === asked) drawExplain({ error: e && e.message || "The board's server did not answer." });
+  }
+}
+function openExplain(stream, text, buttonId) {
+  explaining = { stream, text: String(text), buttonId };
+  const shown = explaining.text.length > 160 ? explaining.text.slice(0, 160) + "…" : explaining.text;
+  document.getElementById("explainOf").textContent = shown;
+  if (!explainDialog.open) explainDialog.showModal();
+  askExplain(false);
+}
+document.getElementById("explainAgain").addEventListener("click", () => askExplain(true));
+document.getElementById("explainClose").addEventListener("click", () => explainDialog.close());
+explainDialog.addEventListener("close", () => {
+  const button = explaining && document.getElementById(explaining.buttonId);
+  explaining = null;
+  if (button) button.focus();
+});
+
 function start() {
   const timer = setTimeout(() => { if (state.loaded < COLLECTIONS.length) { state.error = "The board's store did not answer. Reload the page, or run /board in the session."; render(); } }, 10000);
   const seen = new Set();
@@ -2432,5 +2556,6 @@ if (navigator.serviceWorker) navigator.serviceWorker.register("/sw.js").catch(()
   }).catch(() => {});
   // Whether a waiter of the session is connected, so a reply wakes Claude at once.
   if (window.board) window.board.onListening(now => { listening = now; render(); });
+  if (window.board && window.board.onTurn) window.board.onTurn(turnsChanged);
 })();
 </script>

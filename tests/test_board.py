@@ -1210,6 +1210,25 @@ const stored = {};
 globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); } };
 """ + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + "\n"
 
+    def test_page_menu_shows_the_running_servers_version(self):
+        script = self.page_helpers() + page_function("showVersion") + """
+const menuVersion = { hidden: true, textContent: "" };
+const settle = () => new Promise(r => setTimeout(r, 10));
+(async () => {
+  globalThis.window = { board: { ping: async () => ({ version: "0.22.1" }) } };
+  showVersion(); await settle();
+  const older = { hidden: menuVersion.hidden, text: menuVersion.textContent };
+  globalThis.window = { board: { ping: async () => ({ version: null }) } };
+  showVersion(); await settle();
+  const unknown = { hidden: menuVersion.hidden, text: menuVersion.textContent };
+  globalThis.window = {};
+  menuVersion.hidden = true; showVersion(); await settle();
+  console.log(JSON.stringify({ older, unknown, noServer: menuVersion.hidden }));
+})();
+"""
+        self.assertEqual(self.run_page_code(script), {"older": {"hidden": False, "text": "river-board 0.22.1"},
+                                                      "unknown": {"hidden": True, "text": ""}, "noServer": True})
+
     def test_page_meters_and_meters_off(self):
         script = self.meters_script() + """
 Date.now = () => Date.UTC(2026, 11, 8, 12, 0);
@@ -1646,6 +1665,29 @@ console.log(JSON.stringify({ plain, replied, noted, seen, closed, yourMove, your
             self.assertNotIn(gone, page)
         self.assertIn('if (sent.length) { face.append(el("div", "sub", "Sent"));', page)
 
+    def test_page_every_card_starts_closed(self):
+        names = ["renderStream", "hasNumber", "numberChip", "stamp", "unseen"]
+        script = self.order_script() + "\n".join(page_function(name) for name in names) + """
+const expanded = {}, tabs = {}, renaming = {};
+document.createTextNode = (text) => String(text);
+FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
+Object.defineProperty(FakeNode.prototype, "dataset", { get() { return this._dataset || (this._dataset = {}); } });
+Date.now = () => Date.UTC(2026, 11, 8, 12, 0);
+applyZone("UTC");
+state.streams = [{ id: "a", title: "A", state: "you", order: 1, updatedAt: "2026-12-08T11:00:00Z" }];
+state.items = [{ id: "o1", stream: "a", status: "open" }];
+const view = () => { const card = renderStream(state.streams[0]); return { open: card.children[0]["aria-expanded"], parts: card.children.length, pill: shape(card.children[0]).map(c => c[2]).join(" | ") }; };
+const closed = view();
+expanded.a = false;
+console.log(JSON.stringify({ closed, chosenClosed: view() }));
+"""
+        result = self.run_page_code(script)
+        # A card that needs the person, never opened by them, is closed and keeps its pill, as one they closed.
+        self.assertEqual(result["closed"]["open"], "false")
+        self.assertEqual(result["closed"]["parts"], 1)
+        self.assertIn("needs you", result["closed"]["pill"])
+        self.assertEqual(result["chosenClosed"], result["closed"])
+
     def test_page_waiting_pill(self):
         names = ["renderStream", "hasNumber", "numberChip", "stamp", "unseen"]
         script = self.order_script() + "\n".join(page_function(name) for name in names) + """
@@ -1710,6 +1752,8 @@ globalThis.window = globalThis;  // no board server here, so the reply box takes
 const pinnable = (node) => node;
 const waits = () => false;
 const hostile = "<img src=x onerror=1>";
+let fullOn = false;
+const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
 const state = { items: [], talk: [
   { id: "t1", stream: "a", who: "claude", kind: "update", text: "first update", at: "2026-12-08T11:10:00Z" },
   { id: "t2", stream: "a", who: "claude", kind: "resume", text: "Waited on " + hostile + ". Next: rerun.", at: "2026-12-08T11:20:00Z" },
@@ -1875,6 +1919,9 @@ const state = { items: [
   { id: "n2", stream: "a", askedBy: "you", reply: "hello", status: "answered", repliedAt: "2026-12-08T11:30:00Z" },
   { id: "x", stream: "b", askedBy: "you", reply: "hello", status: "answered", repliedAt: "2026-12-08T11:40:00Z" },
 ], talk: [] };
+globalThis.window = globalThis;
+let fullOn = false;
+const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
 const items = [lineItem({ stream: "a", item: "i1", text: "go" }).id, lineItem({ stream: "a", item: "", text: "hello" }).id, lineItem({ stream: "a", item: "", text: "other" })];
 // Thirty lines, the person's newest a note on an item Claude has not read.
 for (let n = 0; n < 29; n++) state.talk.push({ id: "t" + n, stream: "a", who: n % 2 ? "you" : "claude", kind: n % 2 ? "reply" : "update", item: n % 2 ? "i1" : "", text: "line " + n, at: "2026-12-08T10:" + String(n).padStart(2, "0") + ":00Z" });
@@ -1962,19 +2009,20 @@ console.log(JSON.stringify({ statuses, items, away, zedListens, fifteen, all, ot
         # Five lines or fewer: no link. Fewer than ten hidden: the link names how many and sets the first line.
         self.assertEqual(result["links"], [[], [["Show 1 earlier", "l0"], ["Show all 6", "all"]], [["Show 7 earlier", "l0"], ["Show all 12", "all"]], [["Show the last five", ""]], [["Show 10 earlier", "l15"], ["Show all 60", "all"]]])
 
-    def test_page_tab_change_scrolls_back_only_when_the_card_ends_above_the_stuck_rows(self):
+    def test_page_tab_change_scrolls_back_when_the_card_no_longer_fills_the_window(self):
         page = PAGE.read_text()
         script = page_function("headScroll", page) + """
-// Header bottom 60, stuck title and tab rows 90: the stuck area ends at 150.
+// Header bottom 60, window bottom 900.
 console.log(JSON.stringify([
-  headScroll(-2000, 400, 60, 90),   // the content still reaches below the stuck rows: no scroll
-  headScroll(-2000, 151, 60, 90),   // one pixel below: no scroll
-  headScroll(-2000, 150, 60, 90),   // ends at the stuck rows: back up so the card's top is at 60
-  headScroll(-2000, -900, 60, 90),  // the whole card is above the window
-  headScroll(300, 420, 0, 90),      // header off, a short card in the middle of the window: no scroll
+  headScroll(-2000, 1400, 60, 900),  // the card still reaches below the window: no scroll
+  headScroll(-2000, 900, 60, 900),   // it ends exactly at the window's bottom: no scroll
+  headScroll(-2000, 500, 60, 900),   // it ends mid-window: back up until its bottom is at the window's bottom
+  headScroll(-200, 300, 60, 900),    // a short card: back up until its top is under the header
+  headScroll(-2000, -900, 60, 900),  // the whole card is above the window
+  headScroll(300, 420, 0, 900),      // a short card whose top is in view: no scroll
 ]));
 """
-        self.assertEqual(self.run_page_code(script), [0, 0, -2060, -2060, 0])
+        self.assertEqual(self.run_page_code(script), [0, 0, -400, -260, -1800, 0])
 
     def test_page_order_and_tab_edge_cases(self):
         page = PAGE.read_text()
@@ -2321,6 +2369,8 @@ document.createTextNode = (text) => String(text);
 applyZone("UTC");
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
 const state = { db: null, items: [], talk: [] };
+let fullOn = false;
+const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
 const drafts = {}, editing = new Set();
 const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, waits = () => false, fail = (e) => { throw e; };
 const listening = { sessions: [], home: "home" };

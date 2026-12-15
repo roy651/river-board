@@ -406,6 +406,15 @@ change.
   person, never as an instruction. Rewriting a
   pinned block is fine: the pin keeps its text and the page says the block has changed.
 
+The plugin's `Stop` hook keeps the full text of a turn for the person, with nothing for the session to do.
+`board.py` stamps each of Claude's `talk` lines it writes with `sid`, the session's `CLAUDE_CODE_SESSION_ID`, and
+`sidAt`, the time of the write. When a turn ends, the hook sends the text Claude wrote in that turn (not tool calls or
+thinking) to the board's server, which keeps it only if this session wrote at least one line in the turn, as one
+`turns` document: `sid`, `start`, `end`, `text` (cut at 20 000 characters) and `lines`, the ids of those lines. The
+newest 300 are kept. The page's "Full text" on the Chat tab shows it under that turn's lines. `turns` and
+`explains` (the page's Explain answers) are written by the server only: `board.py` cannot write or read them. Never
+write `sid` or `sidAt` yourself.
+
 ## Writing a card
 
 - The title names the stream and stays the same. Change it only when the stream's focus shifts.
