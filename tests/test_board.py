@@ -424,6 +424,40 @@ class ServerTest(BoardTest):
         # The other meta documents keep their own fields.
         self.assertEqual(self.write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "T", "ids": 3}})[0], 200)
 
+    def test_session_labels_hold_only_labels(self):
+        """meta/sessionLabels, the labels the person gave the session tabs, takes `labels`: session name -> 1 to 20 characters."""
+        self.start_server()
+        labels = {"op": "set", "collection": "meta", "doc_id": "sessionLabels", "data": {"labels": {"home": "Main", "zed": "x" * 20}}}
+        self.assertEqual(self.write(labels)[0], 200)
+        self.assertEqual(self.write(dict(labels, data={"labels": {}}))[0], 200)
+        self.assertEqual(self.write(dict(labels, data={"labels": {"s%d" % n: "x" for n in range(200)}}))[0], 200)
+        self.assertEqual(self.write(dict(labels, data={"labels": {}}))[0], 200)
+        refused = (400, {"error": "meta/sessionLabels holds only labels, at most 200 session names each with a label of 1 to 20 characters"})
+        for data in [{"labels": {"s%d" % n: "x" for n in range(201)}}, {"labels": {"zed": "x" * 21}}, {"labels": {"zed": ""}}, {"labels": {"zed": 5}}, {"labels": {"zed": None}},
+                     {"labels": ["zed"]}, {"labels": "zed"}, {"labels": {"zed": "Z"}, "by": "you"}, {}]:
+            self.assertEqual(self.write(dict(labels, data=data)), refused, data)
+        # An update is checked after the merge: a bad label cannot slip in beside good ones.
+        self.assertEqual(self.write({"op": "update", "collection": "meta", "doc_id": "sessionLabels", "data": {"labels": {"zed": 1}}})[0], 400)
+        self.assertEqual(self.call("GET", "/api/docs/meta/sessionLabels")[1]["data"], {"labels": {}})
+
+    def test_the_pages_park_is_accepted_and_one_without_waiting_on_refused(self):
+        self.start_server()
+        self.write({"op": "set", "collection": "streams", "doc_id": "s1", "data": {"no": 1, "title": "T", "state": "idle"}},
+                   {"op": "set", "collection": "streams", "doc_id": "s2", "data": {"no": 2, "title": "T2", "state": "blocked"}})
+        at = utc_in(0)
+        park = {"state": "parked", "waitingOn": "Dora's numbers", "due": utc_in(86400)[:19] + "Z", "dueHandled": None, "atDue": "ask", "parkedBy": "you",
+                "updatedAt": at, "updated": at[5:16].replace("T", " "), "readAt": at}
+        note = {"op": "add", "collection": "talk", "data": {"stream": "s1", "item": "", "who": "you", "kind": "note", "text": "Parked from the page.", "at": at}}
+        status, _ = self.write({"op": "update", "collection": "streams", "doc_id": "s1", "data": park}, note)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.call("GET", "/api/docs/streams/s1")[1]["data"], dict(park, no=1, title="T"))
+        status, answer = self.write({"op": "update", "collection": "streams", "doc_id": "s2", "data": dict(park, waitingOn=None)}, dict(note, data=dict(note["data"], stream="s2")))
+        self.assertEqual(status, 400)
+        self.assertIn("a parked card needs waitingOn", answer["error"])
+        # The batch is refused whole: the card stays as it was and its note is not written.
+        self.assertEqual(self.call("GET", "/api/docs/streams/s2")[1]["data"]["state"], "blocked")
+        self.assertEqual([line["data"]["stream"] for line in self.call("GET", "/api/docs/talk")[1]["docs"]], ["s1"])
+
     def test_one_server_per_project(self):
         self.start_server()
         second = subprocess.run([sys.executable, str(SERVER), "--project", str(self.project)], capture_output=True, text=True, timeout=10)
@@ -836,8 +870,8 @@ const stored = {};
 globalThis.localStorage = { getItem: (key) => key in stored ? stored[key] : null, setItem: (key, value) => { stored[key] = String(value); } };
 FakeNode.prototype.replaceChildren = function (...nodes) { this.children = []; this.append(...nodes); };
 FakeNode.prototype.addEventListener = function (type, handler) { this[type] = handler; };
-const body = new FakeNode("div"), again = new FakeNode("button");
-document.getElementById = (id) => ({ explainBody: body, explainAgain: again })[id];
+const body = new FakeNode("div"), ask = new FakeNode("button");
+document.getElementById = (id) => ({ explainBody: body, explainAsk: ask })[id];
 """ + remembered + """
 const answer = { summary: "The gate stopped the change.", cached: false,
   terms: [{ term: "canary", meaning: "A small early run." }, { term: "FMA", meaning: "A failure analysis." }] };
@@ -1848,12 +1882,12 @@ console.log(JSON.stringify({ first, unknown, on, off }));
     def card_script(self, page):
         """renderStream on an open card, with every face but the note box stood in for, so a test sees the card's
         frame: its head, its tabs and its note box."""
-        names = ["renderStream", "hasNumber", "numberChip", "stamp", "unseen", "timed", "cardTabs", "noteBox", "pendingFiles", "acceptFiles", "dragHandle", "pinnable", "sourceKey"]
+        names = ["renderStream", "hasNumber", "numberChip", "stamp", "unseen", "timed", "cardTabs", "noteBox", "remindOffered", "whyNoReminder", "enterSends", "pendingFiles", "acceptFiles", "dragHandle", "pinnable", "sourceKey"]
         return self.order_script() + "\n".join(page_function(name, page) for name in names) + """
 document.createTextNode = (text) => String(text);
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 Object.defineProperty(FakeNode.prototype, "dataset", { get() { return this._dataset || (this._dataset = {}); } });
-const expanded = {}, tabs = {}, renaming = {}, drafts = {};
+const expanded = {}, tabs = {}, renaming = {}, drafts = {}, reminding = {};
 let flipId = "", pinsOn = false;
 applyZone("UTC");
 globalThis.window = globalThis;  // no board server here, so the note box takes no files
@@ -2361,7 +2395,7 @@ const select = document.getElementById("nsSession");
 Object.defineProperty(select, "value", { get() { const values = this.children.map(o => o.value); return values.includes(this.chosen) ? this.chosen : values.length ? values[0] : ""; }, set(v) { this.chosen = v; } });
 const state = { streams: [] };
 let listening = { sessions: [], home: "home" };
-""" + "\n".join(page_function(name, page) for name in ["sessionNames", "drawSessionChoice", "newStreamOwner"]) + """
+""" + "\n".join(page_function(name, page) for name in ["sessionNames", "drawSessionChoice", "newStreamOwner", "sessionLabels", "sessionLabel", "sessionChoiceLabel"]) + """
 const run = (streams, sessions) => {
   state.streams = streams; listening = { sessions, home: "home" }; drawSessionChoice();
   return { hidden: nodes.nsSessionRow.hidden, options: select.children.map(o => [o.value, textOf(o)]), value: select.value, owner: newStreamOwner() };
@@ -2371,9 +2405,12 @@ const two = run([{ id: "a" }, { id: "b", owner: "zed" }, { id: "c", owner: "old"
 select.value = "zed"; const chosen = newStreamOwner();
 const keptOnRedraw = run([{ id: "a" }, { id: "b", owner: "zed" }, { id: "x" }], ["home", "alpha"]);
 select.value = ""; const homeChosen = newStreamOwner();
+state.meta = [{ id: "sessionLabels", labels: { zed: "Build", home: "Main" } }];
+const labelled = run([{ id: "a" }, { id: "b", owner: "zed" }], ["home", "alpha"]);
+state.meta = [];
 select.value = "alpha";
 const backToOne = run([{ id: "a" }], ["home"]);
-console.log(JSON.stringify({ alone, two, chosen, keptOnRedraw: [keptOnRedraw.value, keptOnRedraw.owner], homeChosen, backToOne }));
+console.log(JSON.stringify({ alone, two, chosen, keptOnRedraw: [keptOnRedraw.value, keptOnRedraw.owner], homeChosen, labelled, backToOne }));
 """
         result = self.run_page_code(script)
         # One known session: no selector, no owner.
@@ -2384,11 +2421,413 @@ console.log(JSON.stringify({ alone, two, chosen, keptOnRedraw: [keptOnRedraw.val
         self.assertEqual(result["chosen"], {"owner": "zed"})
         self.assertEqual(result["keptOnRedraw"], ["zed", {"owner": "zed"}])
         self.assertEqual(result["homeChosen"], {})
+        # A labelled session shows "label (name)", and a new label rebuilds the options. The value stays the name.
+        self.assertEqual(result["labelled"]["options"], [["", "Main (home)"], ["alpha", "alpha"], ["zed", "Build (zed)"]])
         self.assertEqual(result["backToOne"], {"hidden": True, "options": [], "value": "", "owner": {}})
         # The new card takes the owner the form gives, and the form holds the labelled select.
         self.assertIn('updatedAt: at, readAt: at }, newStreamOwner()));', page)
         self.assertIn('<label class="sub" for="nsSession">Session</label>', page)
 
+
+    def session_tabs_script(self, page):
+        """The session tabs row with the stand-in document: handlers kept per event, focus, and ids found in the row."""
+        consts = [line for line in page.splitlines() if line.startswith(("const SESSION_LABEL_MAX", "const relabeling"))]
+        names = ["facts", "unseen", "logTime", "sessionNames", "tabSessions", "chosenSession", "inSession", "drawSessionTabs", "sessionLabels",
+                 "sessionLabel", "tabPencil", "tabLabelBox", "saveTabLabel", "fail"]
+        return self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
+document.createTextNode = (text) => String(text);
+FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
+FakeNode.prototype.addEventListener = function (name, handler) { (this.on || (this.on = {}))[name] = handler; };
+FakeNode.prototype.replaceChildren = function (...n) { this.children = []; this.append(...n); };
+FakeNode.prototype.focus = function () { document.activeElement = this; };
+FakeNode.prototype.select = function () { this.selected = true; };
+const stored = {};
+globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); }, removeItem: (k) => { delete stored[k]; } };
+const row = new FakeNode("div");
+const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
+document.getElementById = (id) => id === "sessionTabs" ? row : all(row).find(n => n.id === id) || null;
+document.activeElement = null;
+function penIcon() { return new FakeNode("svg"); }
+const state = { canWrite: true, streams: [{ id: "a" }, { id: "b", owner: "zed" }], items: [], reads: [], meta: [], error: "" };
+const editing = new Set();
+let heldRead = null, sessionTabsOn = true;
+let listening = { sessions: ["home", "zed"], home: "home" };
+function render() { drawSessionTabs(); }
+// Each entry of the row as [tag, class, id, text, title], a session's tab and its pencil side by side.
+const drawn = () => row.children.map(c => (c.className === "sessiontab" ? c.children : [c]).map(n => [n.tag, n.className, n.id || "", textOf(n), n.title]));
+const wrapOf = (name) => row.children.find(w => w.children.some(n => n.id === "sessiontab-" + name || n.id === "sessionlabel-" + name));
+const pen = (name) => wrapOf(name).children.find(n => n.className === "titlepen");
+const box = (name) => document.getElementById("sessionlabel-" + name);
+"""
+
+    def test_page_session_tab_shows_its_label_and_a_pencil(self):
+        page = PAGE.read_text()
+        script = self.session_tabs_script(page) + """
+render(); const plain = drawn();
+state.meta = [{ id: "sessionLabels", labels: { zed: "Build" } }];
+stored["board-session-tab"] = "zed";
+render(); const labelled = drawn(); const chosen = row.children.flatMap(c => c.children || []).filter(n => n["aria-selected"] === "true").map(n => n.id);
+state.canWrite = false; render(); const readOnly = drawn(); state.canWrite = true; render();
+pen("zed").on.click();
+const zedBox = [drawn()[2], box("zed").value, box("zed").maxLength, document.activeElement === box("zed"), !!box("zed").selected];
+pen("home").on.click();
+const homeBox = box("home").value;
+console.log(JSON.stringify({ plain, labelled, chosen, readOnly, zedBox, homeBox }));
+"""
+        result = self.run_page_code(script)
+        pencil = ["button", "titlepen", "", "", "Rename the tab"]
+        self.assertEqual(result["plain"], [[["button", "tab", "sessiontab-*", "All", ""]],
+                                           [["button", "tab", "sessiontab-home", "home", ""], pencil],
+                                           [["button", "tab", "sessiontab-zed", "zed", ""], pencil]])
+        # The label in the tab, the session's name as its tooltip, and the id and the chosen tab keep the name.
+        self.assertEqual(result["labelled"][2], [["button", "tab", "sessiontab-zed", "Build", "zed"], pencil])
+        self.assertEqual(result["chosen"], ["sessiontab-zed"])
+        # No pencil where the page cannot write, and none on the tab of all sessions.
+        self.assertEqual(result["readOnly"], [[["button", "tab", "sessiontab-*", "All", ""]], [["button", "tab", "sessiontab-home", "home", ""]],
+                                              [["button", "tab", "sessiontab-zed", "Build", "zed"]]])
+        # The pencil puts a box of at most 20 characters in the tab's place, holding the label shown, focused and selected.
+        self.assertEqual(result["zedBox"], [[["input", "line tabbox", "sessionlabel-zed", "", ""]], "Build", 20, True, True])
+        self.assertEqual(result["homeBox"], "home")
+        self.assertIn(".sessiontab:hover .titlepen { opacity: 1; }", page)
+
+    def test_page_session_tab_label_saves_clears_and_cancels(self):
+        self.start_server()
+        page = PAGE.read_text()
+        script = self.NODE_PRELUDE + self.session_tabs_script(page) + """
+const token = process.argv[4];
+const posted = [];
+globalThis.fetch = (path, options) => { if (options && options.method === "POST") posted.push(JSON.parse(options.body)); return realFetch(base + path, options); };
+eval(fs.readFileSync(standInPath, "utf8"));
+const tick = () => new Promise(r => setTimeout(r, 20));
+async function load() {
+  state.meta = (await (await realFetch(base + "/api/docs/meta", { headers: { "X-Board-Token": token } })).json()).docs.map(d => Object.assign({ id: d.id }, d.data));
+  render();
+}
+const open = (name, typed) => { pen(name).on.click(); box(name).value = typed; box(name).on.input(); };
+const key = (name, k) => box(name).on.keydown({ key: k, preventDefault() {} });
+const zedTab = () => drawn()[2][0].slice(3);
+(async () => {
+  state.db = await window.claude.use("db");
+  await load();
+  const result = {};
+  open("zed", "  Build  "); key("zed", "Enter"); await tick(); await load();
+  result.saved = [zedTab(), state.meta.find(m => m.id === "sessionLabels").labels];
+  open("zed", "Other"); key("zed", "Escape"); await tick(); await load();
+  result.escaped = [box("zed"), zedTab(), posted.length];
+  open("zed", "Build"); key("zed", "Enter"); await tick(); await load();
+  result.unchanged = [box("zed"), zedTab(), posted.length];
+  // Leaving the box saves.
+  open("home", "Main"); document.activeElement = null; box("home").on.blur(); await tick(); await load();
+  result.blurred = state.meta.find(m => m.id === "sessionLabels").labels;
+  open("zed", "   "); key("zed", "Enter"); await tick(); await load();
+  result.emptied = [zedTab(), state.meta.find(m => m.id === "sessionLabels").labels];
+  // Another viewer labels a tab between this page's read and its write: the pinned write is refused, read again and
+  // written once more, so both labels stay.
+  let raced = false;
+  globalThis.fetch = async (path, options) => {
+    if (!raced && options && options.method === "POST" && options.body.includes("sessionLabels")) {
+      raced = true;
+      await realFetch(base + "/api/write", { method: "POST", headers: options.headers, body: JSON.stringify({ writes: [{ op: "set", collection: "meta", doc_id: "sessionLabels", data: { labels: { home: "Main", alpha: "Other viewer" } } }] }) });
+    }
+    if (options && options.method === "POST") posted.push(JSON.parse(options.body));
+    return realFetch(base + path, options);
+  };
+  open("zed", "Build"); key("zed", "Enter"); await tick(); await load();
+  result.raced = [raced, state.meta.find(m => m.id === "sessionLabels").labels, state.error];
+  result.writes = posted.map(b => b.writes);
+  console.log(JSON.stringify(result));
+})();
+"""
+        result = self.run_node(script, self.info["token"])
+        self.assertEqual(result["saved"], [["Build", "zed"], {"zed": "Build"}])
+        # Escape and an unchanged label write nothing.
+        self.assertEqual(result["escaped"], [None, ["Build", "zed"], 1])
+        self.assertEqual(result["unchanged"], [None, ["Build", "zed"], 1])
+        self.assertEqual(result["blurred"], {"zed": "Build", "home": "Main"})
+        # An empty box removes the label: the name shows again, with no tooltip.
+        self.assertEqual(result["emptied"], [["zed", ""], {"home": "Main"}])
+        self.assertEqual(result["raced"], [True, {"home": "Main", "alpha": "Other viewer", "zed": "Build"}, ""])
+        # Each write is the whole map pinned to the version read just before it (none before the document exists); the
+        # raced one is refused at version 4 and written again at 5.
+        doc = {"op": "set", "collection": "meta", "doc_id": "sessionLabels"}
+        self.assertEqual(result["writes"], [[dict(doc, data={"labels": {"zed": "Build"}}, if_version=None)],
+                                            [dict(doc, data={"labels": {"zed": "Build", "home": "Main"}}, if_version=1)],
+                                            [dict(doc, data={"labels": {"home": "Main"}}, if_version=2)],
+                                            [dict(doc, data={"labels": {"home": "Main", "zed": "Build"}}, if_version=3)],
+                                            [dict(doc, data={"labels": {"home": "Main", "alpha": "Other viewer", "zed": "Build"}}, if_version=4)]])
+
+    REMIND_NAMES = ["remindOffered", "whyNoReminder", "dropReminder", "sayNotSaved", "dayAfter", "morningOf", "dueText", "openReminder", "closeReminder", "remindForm", "cardTouch", "talkAdd",
+                    "saveReminder", "unpark"]
+
+    def remind_consts(self, page):
+        return "\n".join(line for line in page.splitlines() if line.startswith(("const WAITING_ON_MAX", "const REMIND_DAYS"))) + "\n"
+
+    def test_page_remind_me_shows_where_it_may_and_opens_its_form(self):
+        page = PAGE.read_text()
+        names = [name for name in self.REMIND_NAMES if name not in ("remindOffered", "whyNoReminder")]
+        script = self.card_script(page) + self.remind_consts(page) + "\n".join(page_function(name, page) for name in names) + """
+FakeNode.prototype.addEventListener = function (name, handler) { (this.on || (this.on = {}))[name] = handler; };
+FakeNode.prototype.prepend = function (...n) { const kept = this.children; this.children = []; this.append(...n); this.children.push(...kept); };
+document.getElementById = () => null;
+Date.now = () => Date.UTC(2026, 11, 15, 10, 0);
+const cardOf = (id, fields) => Object.assign({ id, no: 1, title: id }, fields);
+const parkedFields = { state: "parked", waitingOn: "the suite", due: "2026-12-20T07:00:00Z", atDue: "check" };
+const cards = [cardOf("idle", { state: "idle" }), cardOf("blocked", { state: "blocked" }), cardOf("you", { state: "you" }), cardOf("none", {}),
+  cardOf("running", { state: "running" }), cardOf("done", { state: "done" }), cardOf("parked", parkedFields), cardOf("archived", { state: "idle", archived: true }),
+  cardOf("asked", { state: "idle" }), cardOf("ownNote", { state: "idle" }), cardOf("answered", { state: "idle" })];
+state.streams = cards;
+state.items = [{ id: "i1", stream: "asked", status: "open", askedBy: "claude" }, { id: "i2", stream: "ownNote", status: "open", askedBy: "you" },
+               { id: "i3", stream: "answered", status: "answered", askedBy: "claude" }];
+const offered = cards.filter(remindOffered).map(s => s.id);
+state.canWrite = false; const readOnly = cards.filter(remindOffered).map(s => s.id); state.canWrite = true;
+const draw = (s) => { expanded[s.id] = true; return renderStream(s); };
+const buttons = (node) => all(node).filter(n => n.tag === "button");
+const button = (node, label) => buttons(node).find(n => textOf(n) === label);
+const withButton = cards.filter(s => !s.archived && button(draw(s), "Remind me")).map(s => s.id);
+// The button sits in the note row, after Send.
+const idle = cards[0];
+const noteRow = all(draw(idle)).find(n => n.className === "noterow");
+const rowButtons = buttons(noteRow).map(n => textOf(n));
+// Its form: three day buttons and a date field, then the text, then Remind me (disabled) and Cancel.
+button(noteRow, "Remind me").on.click();
+const formOf = (s) => all(draw(s)).find(n => n.className === "remindform");
+const fields = (form) => all(form).filter(n => ["button", "input"].includes(n.tag)).map(n => n.tag === "input" ? [n.type, n.id, n.value, n.min || n.maxLength] : [textOf(n), n["aria-pressed"] || "", !!n.disabled]);
+const opened = fields(formOf(idle));
+const sendRow = buttons(all(draw(idle)).find(n => n.className === "noterow")).map(n => textOf(n));
+button(formOf(idle), "In 3 days").on.click();
+let form = formOf(idle);
+const dayChosen = [fields(form), textOf(all(form).find(n => n.className === "wait"))];
+const wait = all(form).find(n => n.id === "remind-wait-idle");
+wait.value = "Dora's numbers"; wait.on.input();
+const ready = !button(form, "Remind me").disabled;
+wait.value = "   "; wait.on.input();
+const blank = !!button(form, "Remind me").disabled;
+form.on.keydown({ key: "Escape", preventDefault() {} });
+const escaped = "idle" in reminding;
+// A form whose card no longer qualifies is not drawn, is forgotten, and the page says why once the drawing is done.
+state.error = "";
+openReminder(idle); idle.state = "running";
+const droppedForm = [!!formOf(idle), "idle" in reminding, state.error]; idle.state = "idle";
+setTimeout(() => droppedForm.push(state.error), 0);
+// A parked card's line is a button where the page can write, and opens the form filled, with Un-park.
+const parkedCard = cards[6];
+const head = draw(parkedCard).children[0];
+const line = head.children.find(n => n.className.startsWith("stream-line"));
+line.on.click();
+const parkedForm = fields(formOf(parkedCard));
+const archivedLine = draw(Object.assign({}, parkedCard, { id: "shelved", archived: true })).children[0].children.filter(n => String(n.className).startsWith("stream-line")).length;
+state.canWrite = false; const readOnlyLine = draw(parkedCard).children[0].children.filter(n => n.className.startsWith("stream-line")).map(n => [n.tag, n.className]); state.canWrite = true;
+setTimeout(() => console.log(JSON.stringify({ offered, readOnly, withButton, rowButtons, opened, sendRow, dayChosen, ready, blank, escaped,
+  line: [line.tag, line.className], parkedForm, readOnlyLine, archivedLine, droppedForm })), 10);
+"""
+        result = self.run_page_code(script)
+        # Not on a running, done, parked or archived card, nor on one with an open ask of Claude's or an answered item
+        # (board.py check's two rules for a parked card); the person's own open note does not hold it back.
+        self.assertEqual(result["offered"], ["idle", "blocked", "you", "none", "ownNote"])
+        self.assertEqual(result["readOnly"], [])
+        self.assertEqual(result["withButton"], ["idle", "blocked", "you", "none", "ownNote"])
+        self.assertEqual(result["rowButtons"], ["Send", "Remind me"])
+        self.assertEqual(result["opened"], [["Tomorrow", "false", False], ["In 3 days", "false", False], ["In a week", "false", False],
+                                            ["date", "remind-day-idle", "", "2026-12-16"], ["text", "remind-wait-idle", "", 120],
+                                            ["Remind me", "", True], ["Cancel", "", False]])
+        # While the form is open the note row has no second Remind me.
+        self.assertEqual(result["sendRow"], ["Send"])
+        self.assertEqual(result["dayChosen"], [[["Tomorrow", "false", False], ["In 3 days", "true", False], ["In a week", "false", False],
+                                                ["date", "remind-day-idle", "2026-12-18", "2026-12-16"], ["text", "remind-wait-idle", "", 120],
+                                                ["Remind me", "", True], ["Cancel", "", False]], "Due 2026-12-18 09:00 UTC."])
+        self.assertEqual([result["ready"], result["blank"], result["escaped"]], [True, True, False])
+        self.assertEqual(result["line"], ["button", "stream-line parkline"])
+        self.assertEqual(result["parkedForm"], [["Tomorrow", "false", False], ["In 3 days", "false", False], ["In a week", "false", False],
+                                                ["date", "remind-day-parked", "2026-12-20", "2026-12-16"], ["text", "remind-wait-parked", "the suite", 120],
+                                                ["Remind me", "", False], ["Cancel", "", False], ["Un-park", "", False]])
+        self.assertEqual(result["readOnlyLine"], [["span", "stream-line"]])
+        self.assertEqual(result["droppedForm"], [False, False, "", "Not saved: the card is running now."])
+        # An archived parked card has no line at all, so no button.
+        self.assertEqual(result["archivedLine"], 0)
+        self.assertIn('if (ev.target.closest(".wno, .titlepen, .grip, .parkline")) return;', page)
+
+    def test_page_remind_days_are_nine_in_the_chosen_zone(self):
+        page = PAGE.read_text()
+        script = self.page_helpers(page) + "\n".join(page_function(name, page) for name in ["dayAfter", "morningOf", "dueText"]) + """
+const days = (zoneChoice, now) => { Date.now = () => now; applyZone(zoneChoice); return [1, 3, 7].map(n => morningOf(dayAfter(n))); };
+// 23:30 UTC: already the next day east of UTC, still the same day west of it.
+const late = Date.UTC(2026, 11, 15, 23, 30);
+console.log(JSON.stringify({
+  utc: days("UTC", late), east: days("Asia/Jerusalem", late), west: days("America/New_York", late),
+  // Daylight saving starts in New York on 2026-03-08: a week on, 09:00 is an hour earlier in UTC.
+  spring: days("America/New_York", Date.UTC(2026, 2, 5, 12, 0)),
+  picked: morningOf("2026-12-24"), text: dueText(morningOf("2026-12-24")),
+}));
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result["utc"], ["2026-12-16T09:00:00Z", "2026-12-18T09:00:00Z", "2026-12-22T09:00:00Z"])
+        self.assertEqual(result["east"], ["2026-12-17T07:00:00Z", "2026-12-19T07:00:00Z", "2026-12-23T07:00:00Z"])
+        self.assertEqual(result["west"], ["2026-12-16T14:00:00Z", "2026-12-18T14:00:00Z", "2026-12-22T14:00:00Z"])
+        self.assertEqual(result["spring"], ["2026-03-06T14:00:00Z", "2026-03-08T13:00:00Z", "2026-03-12T13:00:00Z"])
+        self.assertEqual(result["picked"], "2026-12-24T14:00:00Z")
+        self.assertEqual(result["text"], "2026-12-24 09:00 EST")
+
+    def remind_server_script(self, page):
+        """The reminder code over this server's stand-in, with one card's form drawn as the page draws it."""
+        names = self.REMIND_NAMES + ["parkedNote", "markParked", "facts", "unseen", "fail"]
+        return self.NODE_PRELUDE + self.page_helpers(page) + self.remind_consts(page) + "\n".join(page_function(name, page) for name in names) + """
+const token = process.argv[4];
+const posted = [];
+globalThis.fetch = (path, options) => { if (options && options.method === "POST") posted.push(JSON.parse(options.body)); return realFetch(base + path, options); };
+eval(fs.readFileSync(standInPath, "utf8"));
+document.createTextNode = (text) => String(text);
+FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
+FakeNode.prototype.addEventListener = function (name, handler) { (this.on || (this.on = {}))[name] = handler; };
+FakeNode.prototype.focus = function () {};
+const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
+const state = { canWrite: true, streams: [], items: [], reads: [], talk: [], error: "" };
+const editing = new Set(), expanded = {}, reminding = {};
+let heldRead = null, forms = {};
+document.getElementById = () => null;
+function render() { forms = {}; for (const s of state.streams) if (s.id in reminding) forms[s.id] = remindForm(s); }
+const tick = () => new Promise(r => setTimeout(r, 30));
+const read = async (path) => (await realFetch(base + path, { headers: { "X-Board-Token": token } })).json();
+async function load() { state.streams = (await read("/api/docs/streams")).docs.map(d => Object.assign({ id: d.id }, d.data)); render(); }
+const card = (id) => state.streams.find(s => s.id === id);
+const press = (id, label) => all(forms[id]).find(n => n.tag === "button" && textOf(n) === label).on.click();
+const type = (id, text) => { const box = all(forms[id]).find(n => n.id === "remind-wait-" + id); box.value = text; box.on.input(); };
+applyZone("UTC");
+"""
+
+    def test_page_remind_me_writes_the_card_and_a_note_in_one_batch(self):
+        self.start_server()
+        page = PAGE.read_text()
+        read = {"no": 1, "title": "A", "state": "idle", "updatedAt": "2026-12-01T10:00:00Z", "readAt": "2026-12-01T10:00:00Z"}
+        self.write({"op": "set", "collection": "streams", "doc_id": "a", "data": read},
+                   {"op": "set", "collection": "streams", "doc_id": "b", "data": {"no": 2, "title": "B", "state": "blocked", "updatedAt": "2026-12-01T10:00:00Z"}})
+        script = self.remind_server_script(page) + """
+(async () => {
+  state.db = await window.claude.use("db");
+  await load();
+  const result = {};
+  // Escape and Cancel close the form without a write.
+  openReminder(card("a")); press("a", "Tomorrow"); type("a", "x"); forms.a.on.keydown({ key: "Escape", preventDefault() {} });
+  openReminder(card("a")); press("a", "Tomorrow"); type("a", "x"); press("a", "Cancel");
+  result.closed = [Object.keys(reminding), posted.length];
+  openReminder(card("a")); press("a", "Tomorrow"); type("a", "  Dora's numbers "); press("a", "Remind me"); await tick();
+  // A card with unread news keeps it: no readAt.
+  await load(); openReminder(card("b")); press("b", "In a week"); type("b", "the suite"); press("b", "Remind me"); await tick();
+  await load();
+  result.a = card("a"); result.b = card("b");
+  result.talk = (await read("/api/docs/talk")).docs.map(d => d.data);
+  result.writes = posted.map(body => body.writes.map(w => [w.op, w.collection, w.doc_id || null, Object.keys(w.data).sort()]));
+  console.log(JSON.stringify(result));
+})();
+"""
+        result = self.run_node(script, self.info["token"])
+        self.assertEqual(result["closed"], [[], 0])
+        today = datetime.now(timezone.utc).date()
+        tomorrow, week = today + timedelta(days=1), today + timedelta(days=7)
+        a = result["a"]
+        self.assertEqual({k: a[k] for k in ("state", "waitingOn", "due", "atDue", "dueHandled", "parkedBy")},
+                         {"state": "parked", "waitingOn": "Dora's numbers", "due": str(tomorrow) + "T09:00:00Z", "atDue": "ask", "dueHandled": None, "parkedBy": "you"})
+        self.assertRegex(a["updatedAt"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
+        self.assertEqual((a["updated"], a["readAt"]), (a["updatedAt"][5:16].replace("T", " "), a["updatedAt"]))
+        self.assertNotIn("readAt", result["b"])
+        self.assertEqual(result["b"]["due"], str(week) + "T09:00:00Z")
+        # One batch per park: the card and the person's note line, written as the note box writes its line.
+        self.assertEqual(result["writes"], [[["update", "streams", "a", ["atDue", "due", "dueHandled", "parkedBy", "readAt", "state", "updated", "updatedAt", "waitingOn"]],
+                                             ["add", "talk", None, ["at", "item", "kind", "stream", "text", "who"]]],
+                                            [["update", "streams", "b", ["atDue", "due", "dueHandled", "parkedBy", "state", "updated", "updatedAt", "waitingOn"]],
+                                             ["add", "talk", None, ["at", "item", "kind", "stream", "text", "who"]]]])
+        line = next(line for line in result["talk"] if line["stream"] == "a")
+        self.assertEqual(line, {"stream": "a", "item": "", "who": "you", "kind": "note", "at": a["updatedAt"],
+                                "text": "Parked from the page until " + str(tomorrow) + " 09:00 UTC, waiting on Dora's numbers."})
+        # No item: nothing for the waiter to wake on, and nothing for `board.py check` to name.
+        self.assertEqual(self.call("GET", "/api/docs/items")[1]["docs"], [])
+        self.assertNotIn("W1", self.cli("check").stdout)
+
+    def test_page_reminder_form_writes_nothing_when_its_card_changed(self):
+        """A form opened on a card that has changed since writes nothing, closes and says why."""
+        self.start_server()
+        page = PAGE.read_text()
+        idle = lambda no: {"no": no, "title": "C" + str(no), "state": "idle"}
+        self.write(*[{"op": "set", "collection": "streams", "doc_id": doc_id, "data": idle(no)} for no, doc_id in enumerate(["run", "ask", "reply", "gone"], 1)],
+                   {"op": "set", "collection": "streams", "doc_id": "woke", "data": parked("Woke", utc_in(3600), no=5)},
+                   {"op": "set", "collection": "streams", "doc_id": "out", "data": parked("Out", utc_in(3600), no=6)})
+        script = self.remind_server_script(page) + """
+const session = (...writes) => realFetch(base + "/api/write", { method: "POST", headers: { "Content-Type": "application/json", "X-Board-Token": token }, body: JSON.stringify({ writes }) });
+async function loadAll() { state.items = (await read("/api/docs/items")).docs.map(d => Object.assign({ id: d.id }, d.data)); await load(); }
+const fill = (id) => { openReminder(card(id)); if (!reminding[id].edit) press(id, "Tomorrow"); type(id, "a run"); };
+(async () => {
+  state.db = await window.claude.use("db");
+  await loadAll();
+  for (const id of ["run", "ask", "reply", "gone", "woke", "out"]) fill(id);
+  // Meanwhile the session runs one card, asks on one, the person's reply waits on one, one is archived, and the
+  // session woke the two parked cards, opening an ask on each.
+  await session({ op: "update", collection: "streams", doc_id: "run", data: { state: "running" } },
+                { op: "set", collection: "items", doc_id: "i1", data: { stream: "ask", status: "open", askedBy: "claude" } },
+                { op: "set", collection: "items", doc_id: "i2", data: { stream: "reply", status: "answered", askedBy: "claude", repliedAt: "2026-12-15T10:00:00Z" } },
+                { op: "update", collection: "streams", doc_id: "gone", data: { archived: true } },
+                { op: "update", collection: "streams", doc_id: "woke", data: { state: "you" } },
+                { op: "update", collection: "streams", doc_id: "out", data: { state: "you" } });
+  await loadAll();
+  const result = { said: [] };
+  for (const id of ["run", "ask", "reply", "gone", "woke"]) { press(id, "Remind me"); result.said.push(state.error); }
+  press("out", "Un-park"); result.said.push(state.error);
+  await tick();
+  result.open = Object.keys(reminding); result.posted = posted.length;
+  await loadAll();
+  result.states = ["run", "ask", "reply", "gone", "woke", "out"].map(id => card(id).state);
+  console.log(JSON.stringify(result));
+  process.exit(0);
+})();
+"""
+        result = self.run_node(script, self.info["token"])
+        self.assertEqual(result["said"], ["Not saved: the card is running now.", "Not saved: the card has an open ask.",
+                                          "Not saved: a reply on the card waits for Claude.", "Not saved: the card was archived.",
+                                          "Not saved: the card is no longer parked.", "Not saved: the card is no longer parked."])
+        self.assertEqual((result["open"], result["posted"]), ([], 0))
+        self.assertEqual(result["states"], ["running", "idle", "idle", "idle", "you", "you"])
+
+    def test_page_parked_line_edits_the_reminder_and_un_parks(self):
+        self.start_server()
+        page = PAGE.read_text()
+        due = utc_in(3600)[:19] + "Z"
+        self.write({"op": "set", "collection": "streams", "doc_id": "p", "data": parked("P", due, no=1, dueHandled="2026-12-01T08:00:00Z", updatedAt="2026-12-01T10:00:00Z")})
+        script = self.remind_server_script(page) + """
+(async () => {
+  state.db = await window.claude.use("db");
+  await load();
+  const result = {};
+  const line = () => { const head = el("button", "stream-head"), title = el("span"); markParked(card("p"), head, title); return head.children.find(n => n.tag === "button"); };
+  line().on.click();
+  const box = all(forms.p).find(n => n.id === "remind-wait-p");
+  result.filled = [box.value, all(forms.p).find(n => n.id === "remind-day-p").value, all(forms.p).some(n => textOf(n) === "Un-park")];
+  press("p", "In a week"); type("p", "the suite again"); press("p", "Remind me"); await tick();
+  await load();
+  result.edited = card("p");
+  result.talkAfterEdit = (await read("/api/docs/talk")).docs.map(d => [d.data.who, d.data.kind, d.data.text]);
+  line().on.click(); press("p", "Un-park"); await tick();
+  await load();
+  result.unparked = card("p");
+  result.talk = (await read("/api/docs/talk")).docs.map(d => d.data);
+  result.writes = posted.map(body => body.writes.map(w => [w.op, w.collection, Object.keys(w.data).sort()]));
+  console.log(JSON.stringify(result));
+})();
+"""
+        result = self.run_node(script, self.info["token"])
+        self.assertEqual(result["filled"], ["a run", due[:10], True])
+        week = datetime.now(timezone.utc).date() + timedelta(days=7)
+        edited = result["edited"]
+        # The edit takes the card over: new day and text, atDue ask, parkedBy you, dueHandled reset, and a note line.
+        self.assertEqual({k: edited.get(k) for k in ("state", "waitingOn", "due", "atDue", "dueHandled", "parkedBy")},
+                         {"state": "parked", "waitingOn": "the suite again", "due": str(week) + "T09:00:00Z", "atDue": "ask", "dueHandled": None, "parkedBy": "you"})
+        self.assertEqual(result["talkAfterEdit"], [["you", "note", "Reminder moved from the page to " + str(week) + " 09:00 UTC, waiting on the suite again."]])
+        unparked = result["unparked"]
+        self.assertEqual({k: unparked[k] for k in ("state", "waitingOn", "due", "atDue", "dueHandled", "parkedBy")},
+                         {"state": "idle", "waitingOn": None, "due": None, "atDue": None, "dueHandled": None, "parkedBy": None})
+        self.assertIn("unparkedAt", unparked)
+        self.assertEqual(sorted((t["who"], t["kind"], t["text"][:16]) for t in result["talk"]), [("you", "note", "Reminder moved f"), ("you", "resume", "Un-parked from t")])
+        self.assertEqual(result["writes"][1], [["update", "streams", ["atDue", "due", "dueHandled", "parkedBy", "state", "updated", "updatedAt", "waitingOn"]],
+                                               ["add", "talk", ["at", "item", "kind", "stream", "text", "who"]]])
+        # The resume line in the same batch satisfies `board.py check`.
+        self.assertNotIn("without a resume line", self.cli("check").stdout)
 
     def test_page_pasted_files_are_uploaded_sent_and_shown(self):
         self.start_server()
@@ -2396,7 +2835,7 @@ console.log(JSON.stringify({ alone, two, chosen, keptOnRedraw: [keptOnRedraw.val
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
         names = ["timed", "unseen", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
-                 "fileLinks", "pendingFiles", "askedFold", "renderItem", "talkFace", "lineItem", "chatStatus"]
+                 "fileLinks", "pendingFiles", "askedFold", "renderItem", "enterSends", "talkFace", "lineItem", "chatStatus"]
         script = self.NODE_PRELUDE + """
 const token = process.argv[4];
 const writes = [];
@@ -2411,7 +2850,7 @@ const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c
 const state = { db: null, items: [], talk: [] };
 let fullOn = false;
 const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
-const drafts = {}, editing = new Set();
+const drafts = {}, editing = new Set(), reminding = {};
 const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, waits = () => false, fail = (e) => { throw e; };
 const listening = { sessions: [], home: "home" };
 let renders = 0; function render() { renders++; }
@@ -2465,11 +2904,108 @@ const read = async (path) => (await realFetch(base + path, { headers: { "X-Board
         self.assertEqual(len(list((self.project / ".claude/board/attachments").iterdir())), 3)
 
 
+    def test_page_enter_sends_in_the_note_box_and_a_reply_box(self):
+        page = PAGE.read_text()
+        consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
+        names = ["timed", "unseen", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
+                 "fileLinks", "pendingFiles", "renderItem", "noteBox", "remindOffered", "whyNoReminder", "enterSends"]
+        script = self.structure_script() + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
+FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
+FakeNode.prototype.addEventListener = function (name, fn) { (this.handlers = this.handlers || {})[name] = fn; };
+// A click as a browser makes it: nothing on a disabled button.
+FakeNode.prototype.click = function () { if (!this.disabled && this.handlers && this.handlers.click) this.handlers.click(); };
+document.createTextNode = (text) => String(text);
+applyZone("UTC");
+globalThis.window = globalThis;
+const writes = [];
+const state = { canWrite: true, items: [], talk: [], db: { doc: (path) => ({ update: async (data) => { writes.push([path, data]); } }),
+                                           collection: (name) => ({ add: async (data) => { writes.push([name, data]); return { id: "new" }; } }) } };
+const drafts = {}, editing = new Set(), reminding = {};
+const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, waits = () => false, fail = (e) => { throw e; };
+function render() {}
+const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
+const tick = () => new Promise(r => setTimeout(r, 10));
+// Presses a key in a box: whether the page kept the key from the box (no new line), then the writes so far.
+const press = (box, fields) => { let kept = false; box.handlers.keydown(Object.assign({ key: "Enter", shiftKey: false, isComposing: false, keyCode: 13, preventDefault() { kept = true; } }, fields)); return kept; };
+(async () => {
+  const result = {};
+  for (const [name, make] of [["note", () => noteBox({ id: "s1", title: "S" })], ["reply", () => renderItem({ id: "i1", stream: "s1", status: "open", kind: "question", title: "Q" })]]) {
+    writes.length = 0;
+    const box = all(make()).find(n => n.tag === "textarea");
+    const type = (text) => { box.value = text; box.handlers.input(); };
+    type("   "); const empty = [press(box, {}), writes.length];
+    type("Go ahead");
+    const shift = [press(box, { shiftKey: true }), writes.length];
+    const composing = [press(box, { isComposing: true }), press(box, { keyCode: 229 }), writes.length];
+    const other = [press(box, { key: "a" }), writes.length];
+    const sent = press(box, {}); await tick();
+    result[name] = { empty, shift, composing, other, sent, writes: writes.map(w => [w[0], w[1].reply || w[1].text]) };
+  }
+  console.log(JSON.stringify(result));
+})();
+"""
+        result = self.run_page_code(script)
+        for name, first in [("note", ["items", "Go ahead"]), ("reply", ["items/i1", "Go ahead"])]:
+            got = result[name]
+            # An empty box: the key is taken (no new line) but nothing is sent.
+            self.assertEqual(got["empty"], [True, 0], name)
+            # Shift+Enter, a composing input method and any other key leave the key to the box and send nothing.
+            self.assertEqual(got["shift"], [False, 0], name)
+            self.assertEqual(got["composing"], [False, False, 0], name)
+            self.assertEqual(got["other"], [False, 0], name)
+            # Enter does what Send does: the note or reply and its transcript line.
+            self.assertTrue(got["sent"], name)
+            self.assertEqual(got["writes"], [first, ["talk", "Go ahead"]], name)
+        self.assertIn('enterSends(document.getElementById("nsText"), () => document.getElementById("nsSend").click());', page)
+        self.assertIn('enterSends(document.getElementById("explainQuestion"), () => document.getElementById("explainAsk").click());', page)
+
+    def test_page_explain_asks_a_question_and_tries_again(self):
+        page = PAGE.read_text()
+        names = ["storedOn", "saveOn", "drawExplain", "askExplain", "sendQuestion"]
+        script = self.page_helpers(page) + "\n".join(page_function(name, page) for name in names) + """
+globalThis.localStorage = { getItem: () => null, setItem: () => {} };
+FakeNode.prototype.replaceChildren = function (...nodes) { this.children = []; this.append(...nodes); };
+FakeNode.prototype.addEventListener = function (type, handler) { this["on" + type] = handler; };
+const body = new FakeNode("div"), ask = new FakeNode("button"), question = new FakeNode("input");
+document.getElementById = (id) => ({ explainBody: body, explainAsk: ask, explainQuestion: question })[id];
+let explainTermsOpen = false;
+const sent = [];
+let failNext = false;
+globalThis.window = globalThis;
+window.board = { explain: async (b) => { sent.push(b); if (failNext) { failNext = false; throw new Error("Claude did not answer within 45 seconds. Try again."); }
+                                          return { summary: "Because one flake is enough.", terms: [], cached: false, question: b.question }; } };
+let explaining = { stream: "a", text: "The canary veto trips on one flake.", buttonId: "x" };
+const tick = () => new Promise(r => setTimeout(r, 10));
+const parts = () => body.children.map(c => c.tag + "." + c.className + ":" + textOf(c));
+(async () => {
+  await askExplain(""); const plain = parts();
+  question.value = "   "; sendQuestion(); const blank = sent.length;
+  question.value = "  Why one flake?  "; sendQuestion(); await tick(); const asked = [parts(), question.value];
+  failNext = true; question.value = "And two?"; sendQuestion(); await tick(); const failed = parts();
+  body.children[1].children[0].onclick(); await tick(); const retried = parts();
+  console.log(JSON.stringify({ plain, blank, asked, failed, retried, sent }));
+})();
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result["plain"], ["div.sub:What this says", "p.:Because one flake is enough."])
+        self.assertEqual(result["blank"], 1)
+        # The question is sent trimmed, shown above its answer in place of "What this says", and the box empties.
+        self.assertEqual(result["asked"], [["p.explainq:Why one flake?", "p.:Because one flake is enough."], ""])
+        # A failed call keeps the error with Try again, which repeats the same call.
+        self.assertEqual(result["failed"], ["div.err:Claude did not answer within 45 seconds. Try again.", "div.row:Try again"])
+        self.assertEqual(result["retried"], ["p.explainq:And two?", "p.:Because one flake is enough."])
+        base = {"stream": "a", "text": "The canary veto trips on one flake."}
+        self.assertEqual(result["sent"], [base, dict(base, question="Why one flake?"), dict(base, question="And two?"), dict(base, question="And two?")])
+        self.assertNotIn("Ask again", page)
+        self.assertNotIn("explainAgain", page)
+        self.assertIn('placeholder="Ask your question about this"', page)
+        self.assertIn('id="explainQuestion" type="text" maxlength="300"', page)
+
     def test_page_send_waits_for_uploads_and_text_paste_stays_text(self):
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
         names = ["timed", "unseen", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
-                 "fileLinks", "pendingFiles", "renderItem", "noteBox"]
+                 "fileLinks", "pendingFiles", "renderItem", "noteBox", "remindOffered", "whyNoReminder", "enterSends"]
         script = self.structure_script() + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 FakeNode.prototype.addEventListener = function (name, fn) { (this.handlers = this.handlers || {})[name] = fn; };
@@ -2483,7 +3019,7 @@ window.board = { attach: (f) => new Promise(done => release.push(() => done({ id
 const writes = [];
 const state = { canWrite: true, items: [], talk: [], db: { doc: (path) => ({ update: async (data) => { writes.push([path, data]); } }),
                                            collection: (name) => ({ add: async (data) => { writes.push([name, data]); return { id: "new" }; } }) } };
-const drafts = {}, editing = new Set();
+const drafts = {}, editing = new Set(), reminding = {};
 const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, waits = () => false, fail = (e) => { throw e; };
 function render() {}
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
@@ -2725,6 +3261,26 @@ class CliTest(BoardTest):
         self.assertTrue(1 <= time.monotonic() - moved < 4, "the waiter did not follow the earlier due")
         self.assertIn('"stream": "later"', output)
         self.assertNotIn('"stream": "handled"', output)
+
+    def test_waiter_ends_for_a_card_the_page_parked_after_it_started(self):
+        """The page's park, written after the waiter connected: its note line does not end the waiter, the due time does."""
+        self.start_server()
+        self.write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "Test"}},
+                   {"op": "set", "collection": "streams", "doc_id": "mine", "data": {"no": 1, "title": "Mine", "state": "idle"}})
+        waiter = self.start_waiter()
+        self.assertTrue(wait_until(lambda: self.call("GET", "/api/ping")[1]["waiters"] == 1, 5), "the waiter did not connect")
+        at = utc_in(0)
+        park = {"state": "parked", "waitingOn": "Dora's numbers", "due": utc_in(2), "dueHandled": None, "atDue": "ask", "parkedBy": "you", "updatedAt": at}
+        note = {"stream": "mine", "item": "", "who": "you", "kind": "note", "text": "Parked from the page.", "at": at}
+        self.assertEqual(self.write({"op": "update", "collection": "streams", "doc_id": "mine", "data": park}, {"op": "add", "collection": "talk", "data": note})[0], 200)
+        parked_at = time.monotonic()
+        output, _ = waiter.communicate(timeout=15)
+        elapsed = time.monotonic() - parked_at
+        self.assertTrue(1.5 <= elapsed < 4, "the waiter ended after " + str(elapsed) + " s")
+        lines = output.splitlines()
+        self.assertEqual(lines[0], "1 parked card is due. echoReplies: off.")
+        due = json.loads(lines[1])
+        self.assertEqual((due["stream"], due["waitingOn"], due["atDue"], due["due"], due["version"]), ("mine", "Dora's numbers", "ask", park["due"], 2))
 
     def test_waiter_prints_replies_and_due_cards_together(self):
         self.start_server()

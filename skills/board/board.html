@@ -193,6 +193,13 @@ input.line.titlebox { width: min(100%, 60ch); padding: 2px 8px; }
 .stream-line { grid-column: 1 / -1; color: var(--muted); max-width: 80ch; }
 .stream-news { grid-column: 1 / -1; color: var(--accent); font-weight: 500; max-width: 80ch; }
 .stream-line.overdue { color: var(--warn); }
+/* A parked card's line where the page can write: a button with the line's look, which opens the reminder form. */
+button.stream-line.parkline { justify-self: start; border: 0; background: none; padding: 0; font: inherit; text-align: left; cursor: pointer; }
+button.stream-line.parkline:hover { text-decoration: underline; }
+/* The reminder form, in the card's note box above the note. */
+.remindform { display: flex; flex-direction: column; gap: 8px; }
+input.line.remindday { width: auto; padding: 4px 8px; }
+input.line.remindwait { flex: 1 1 24ch; width: auto; padding: 4px 8px; }
 .badges { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: baseline; }
 .pill { font-family: var(--mono); font-size: 12px; padding: 1px 9px; border-radius: 10px; white-space: nowrap; }
 .pill.running { background: var(--accent-soft); color: var(--accent); }
@@ -214,6 +221,12 @@ input.line.titlebox { width: min(100%, 60ch); padding: 2px 8px; }
 .tab.hot[aria-selected="false"] { color: var(--warn); }
 /* "Group sessions in tabs": the row of session tabs under the header, with the look of a card's tabs. */
 .sessiontabs { flex-wrap: wrap; border-radius: 4px; }
+/* A session tab and its pencil, the card title's pencil placed beside the tab: shown while the tab is hovered or the
+   pencil has the keyboard focus. The box it opens takes the tab's place. */
+.sessiontab { display: inline-flex; align-items: center; }
+.sessiontab:hover .titlepen { opacity: 1; }
+.sessiontab .titlepen { margin: 0 4px 0 -8px; }
+input.line.tabbox { width: 22ch; margin: 3px 8px; padding: 3px 8px; font-size: 13px; }
 .scene { perspective: 1400px; }
 .face { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 14px; min-width: 0; transform-origin: center; backface-visibility: hidden; }
 @keyframes flip { from { transform: rotateY(-88deg); opacity: 0.2; } to { transform: rotateY(0); opacity: 1; } }
@@ -358,6 +371,8 @@ dialog.explain h3 { margin: 0; font-size: 15px; }
 dialog.explain dl, dialog.explain p { margin: 0; }
 dialog.explain dt { font-weight: 600; }
 dialog.explain dd { margin: 0 0 8px; }
+dialog.explain .explainq { font-weight: 600; }
+.explainask input.line { flex: 1 1 24ch; width: auto; }
 .pinsel { position: fixed; z-index: 20; right: max(16px, env(safe-area-inset-right, 0px)); bottom: max(16px, env(safe-area-inset-bottom, 0px)); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15); }
 .pin { border-left: 3px solid var(--accent); padding: 2px 0 2px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .pin .txt { white-space: pre-wrap; max-width: 72ch; }
@@ -476,7 +491,8 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
     <h3 id="explainTitle">Explain</h3>
     <div class="hint" id="explainOf"></div>
     <div class="stack" id="explainBody"></div>
-    <div class="row"><button type="button" id="explainAgain">Ask again</button><button type="button" id="explainClose">Close</button></div>
+    <div class="row explainask"><input class="line" id="explainQuestion" type="text" maxlength="300" placeholder="Ask your question about this" aria-label="Ask your question about this"><button type="button" id="explainAsk">Ask</button></div>
+    <div class="row"><button type="button" id="explainClose">Close</button></div>
   </dialog>
 </div>
 <button class="primary pinsel" id="pinSel" hidden>Pin selection</button>
@@ -1097,6 +1113,16 @@ function replyPatch(d, item) {
   if (d.files.length || item.files) patch.files = d.files;
   return patch;
 }
+// Enter in a text box with a send or save button of its own does what that button does, and Shift+Enter adds a line.
+// Nothing happens while an input method is composing a word (keyCode 229 in browsers that leave isComposing unset),
+// nor for an empty box.
+function enterSends(box, send) {
+  box.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter" || ev.shiftKey || ev.isComposing || ev.keyCode === 229) return;
+    ev.preventDefault();
+    if (box.value.trim()) send();
+  });
+}
 function fail(e) { state.error = "Could not save: " + (e && e.message || "unknown error") + ". Your text is still in the box."; render(); }
 
 async function sendItem(item, patch, button) {
@@ -1157,6 +1183,7 @@ function renderItem(item) {
   const s = el("button", "primary", "Send"); s.disabled = d.uploading > 0;
   s.addEventListener("click", () => { if (!d.uploading && (d.choice || d.reply.trim() || d.files.length)) return sendItem(item, replyPatch(d, item), s); });
   row.append(s);
+  enterSends(ta, () => s.click());
   if (item.kind === "action") { const done = el("button", null, "Mark done"); done.disabled = d.uploading > 0; done.addEventListener("click", () => { if (!d.uploading) return sendItem(item, Object.assign(replyPatch(d, item), { choice: "done" }), done); }); row.append(done); }
   card.append(row);
   return card;
@@ -1206,12 +1233,137 @@ function parkedNote(s) {
   const text = "Parked. Waiting on " + s.waitingOn + ". Due " + showTime(due, "day") + " " + showTime(due, "time") + " " + zoneLabel(due) + "." + (overdue ? " Overdue." : "");
   return { text, overdue };
 }
-// The line goes under the title, on the collapsed and the open card, and the same text is the title's tooltip.
+// The line goes under the title, on the collapsed and the open card, and the same text is the title's tooltip. Where
+// the page can write, the line is a button that opens the reminder form, filled with the card's values.
 function markParked(s, head, title) {
   const note = parkedNote(s);
   if (!note) return;
   title.title = note.text;
-  head.append(el("span", "stream-line" + (note.overdue ? " overdue" : ""), note.text));
+  const line = el(state.canWrite ? "button" : "span", "stream-line" + (note.overdue ? " overdue" : ""), note.text);
+  if (state.canWrite) { line.className += " parkline"; line.addEventListener("click", () => openReminder(s)); }
+  head.append(line);
+}
+
+// "Remind me" parks a card from the page until a day, at 09:00 in the chosen zone, with what it waits on. At that
+// time the waiter of the card's session ends and the session asks the person, as for any parked card with atDue
+// "ask". Offered where the page can write, on a card in play that is not done, running or parked, with no open ask of
+// Claude's and no answered item: `board.py check` names a parked card with either. A parked card's line opens the
+// same form.
+function remindOffered(s) { return !!state.canWrite && !whyNoReminder(s, false); }
+// Why the reminder form no longer applies to the card as it is now, or "" when it does. A new park needs a card
+// remindOffered allows; a change of date or Un-park needs a card that is still parked.
+function whyNoReminder(s, edit) {
+  if (!s) return "the card is gone";
+  if (s.archived) return "the card was archived";
+  if (edit) return s.state === "parked" ? "" : "the card is no longer parked";
+  if (s.state === "parked") return "the card is parked already";
+  if (["done", "running"].includes(s.state)) return "the card is " + s.state + " now";
+  const mine = state.items.filter(i => i.stream === s.id);
+  if (mine.some(i => i.status === "open" && i.askedBy !== "you")) return "the card has an open ask";
+  if (mine.some(i => i.status === "answered")) return "a reply on the card waits for Claude";
+  return "";
+}
+// A form that no longer applies is closed with one line on why, shown for a few seconds as a refused order is.
+function dropReminder(id, why) {
+  delete reminding[id];
+  sayNotSaved(why);
+}
+function sayNotSaved(why) {
+  const message = "Not saved: " + why + ".";
+  state.error = message; render();
+  setTimeout(() => { if (state.error === message) { state.error = ""; render(); } }, 4000);
+}
+// The form per card id, kept across re-renders: { due (ISO UTC, or "" before a day is chosen), waitingOn, edit (on a
+// parked card: it also offers Un-park) }.
+const reminding = {};
+const WAITING_ON_MAX = 120;
+const REMIND_DAYS = [["Tomorrow", 1], ["In 3 days", 3], ["In a week", 7]];
+// The day `days` after today in the chosen zone, as YYYY-MM-DD.
+function dayAfter(days) { return new Date(Date.parse(showTime(Date.now(), "day") + "T00:00:00Z") + days * 86400000).toISOString().slice(0, 10); }
+// 09:00 on a day (YYYY-MM-DD) in the chosen zone, as ISO UTC to the second. The zone's offset is read at a first guess
+// and read again at the result, so a day on which daylight saving changes comes out right.
+function morningOf(day) {
+  const wall = Date.parse(day + "T09:00:00Z");
+  const offset = (ms) => Date.parse(showTime(ms, "day") + "T" + showTime(ms, "time") + ":00Z") - ms;
+  return new Date(wall - offset(wall - offset(wall))).toISOString().slice(0, 19) + "Z";
+}
+function dueText(due) { const ms = logTime(due); return showTime(ms, "day") + " " + showTime(ms, "time") + " " + zoneLabel(ms); }
+function openReminder(s) {
+  const edit = s.state === "parked";
+  reminding[s.id] = { due: edit ? String(s.due) : "", waitingOn: edit ? String(s.waitingOn) : "", edit };
+  expanded[s.id] = true; render();
+  const box = document.getElementById("remind-wait-" + s.id); if (box) box.focus();
+}
+function closeReminder(id) { delete reminding[id]; render(); }
+function remindForm(s) {
+  const r = reminding[s.id];
+  const form = el("div", "remindform"); form.setAttribute("role", "group"); form.setAttribute("aria-label", "Remind me");
+  form.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); closeReminder(s.id); } });
+  const when = el("div", "row"); when.append(el("span", "sub", "When"));
+  for (const [label, days] of REMIND_DAYS) {
+    const due = morningOf(dayAfter(days));
+    const b = el("button", "opt", label); b.setAttribute("aria-pressed", String(r.due === due));
+    b.addEventListener("click", () => { r.due = due; render(); });
+    when.append(b);
+  }
+  const day = el("input", "line remindday"); day.id = "remind-day-" + s.id; day.type = "date"; day.min = dayAfter(1);
+  day.value = r.due ? showTime(r.due, "day") : ""; day.setAttribute("aria-label", "Another day");
+  day.addEventListener("change", () => { r.due = day.value ? morningOf(day.value) : ""; render(); });
+  when.append(day);
+  const wait = el("input", "line remindwait"); wait.id = "remind-wait-" + s.id; wait.type = "text"; wait.maxLength = WAITING_ON_MAX;
+  wait.value = r.waitingOn; wait.placeholder = "A reply, a run, a date"; wait.setAttribute("aria-label", "Waiting on");
+  const waitRow = el("div", "row"); waitRow.append(el("span", "sub", "Waiting on"), wait);
+  const save = el("button", "primary", "Remind me");
+  const ready = () => logTime(r.due) > Date.now() && r.waitingOn.trim() !== "";
+  save.disabled = !ready();
+  wait.addEventListener("input", () => { r.waitingOn = wait.value; save.disabled = !ready(); });
+  wait.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ready()) { ev.preventDefault(); saveReminder(s.id); } });
+  save.addEventListener("click", () => saveReminder(s.id));
+  const cancel = el("button", null, "Cancel"); cancel.addEventListener("click", () => closeReminder(s.id));
+  const actions = el("div", "row"); actions.append(save, cancel);
+  if (r.edit) { const out = el("button", null, "Un-park"); out.addEventListener("click", () => unpark(s.id)); actions.append(out); }
+  if (r.due) actions.append(el("span", "wait", "Due " + dueText(r.due) + "."));
+  form.append(when, waitRow, actions);
+  return form;
+}
+// updatedAt and updated as a card update has them, and readAt at the same time on a card that was read, as saveTitle
+// writes them, so the person's own act is not news.
+function cardTouch(s, at) {
+  const fields = { updatedAt: at, updated: at.slice(5, 16).replace("T", " ") };
+  if (!facts(s).unread) fields.readAt = at;
+  return fields;
+}
+// A line of the person in the card's transcript, as logTalk writes it.
+function talkAdd(stream, kind, text, at) { return { op: "add", collection: "talk", data: { stream, item: "", who: "you", kind, text, at } }; }
+// Parks the card, or gives a parked card a new day and text, in one batch, after a look at the card as it is now: a
+// form that no longer applies writes nothing. Both write atDue "ask" and parkedBy "you", so a card re-dated from the
+// page is the person's from then on, and a note line in the transcript: a line, not an item, so it does not end the
+// session's waiter, which would take the card out of parking for the person's note. dueHandled goes back to null, so
+// the new due wakes the waiter. A refused write puts the form back, as the error says.
+async function saveReminder(id) {
+  const r = reminding[id], s = state.streams.find(x => x.id === id);
+  if (!r) return;
+  const why = whyNoReminder(s, r.edit);
+  if (why) { dropReminder(id, why); return; }
+  delete reminding[id];
+  const at = new Date().toISOString(), waitingOn = r.waitingOn.trim();
+  const fields = Object.assign({ state: "parked", waitingOn, due: r.due, dueHandled: null, atDue: "ask", parkedBy: "you" }, cardTouch(s, at));
+  const text = (r.edit ? "Reminder moved from the page to " : "Parked from the page until ") + dueText(r.due) + ", waiting on " + waitingOn + ".";
+  try { await state.db.batch([{ op: "update", collection: "streams", doc_id: id, data: fields }, talkAdd(id, "note", text, at)]); }
+  catch (e) { reminding[id] = r; fail(e); }
+}
+// Takes the card out of parking, to idle, with a resume line in the same batch, when it is still parked. The server
+// stamps unparkedAt.
+async function unpark(id) {
+  const r = reminding[id], s = state.streams.find(x => x.id === id);
+  if (!r) return;
+  const why = whyNoReminder(s, true);
+  if (why) { dropReminder(id, why); return; }
+  delete reminding[id];
+  const at = new Date().toISOString();
+  const fields = Object.assign({ state: "idle", waitingOn: null, due: null, atDue: null, dueHandled: null, parkedBy: null }, cardTouch(s, at));
+  try { await state.db.batch([{ op: "update", collection: "streams", doc_id: id, data: fields }, talkAdd(id, "resume", "Un-parked from the page.", at)]); }
+  catch (e) { reminding[id] = r; fail(e); }
 }
 
 // One of Claude's transcript lines in "New since you last read": its time, then its text on the same line, or below
@@ -1268,7 +1420,14 @@ function noteBox(s) {
       try { await state.db.collection("items").add(Object.assign({ stream: s.id, kind: "question", askedBy: "you", title: text.slice(0, 90), reply: text, status: "answered", order: Date.now(), repliedAt: new Date().toISOString() }, files)); delete drafts[dk]; logTalk(s.id, "", "note", text, draft.files); }
       catch (e) { fail(e); }
     });
+    enterSends(ask, () => b.click());
     row.append(ask, b);
+    if (remindOffered(s) && !(s.id in reminding)) { const remind = el("button", null, "Remind me"); remind.addEventListener("click", () => openReminder(s)); row.append(remind); }
+    // A form whose card no longer qualifies is not drawn again, and the page says why. The line is shown after this
+    // drawing is done, since showing it draws the page again.
+    const stale = s.id in reminding && whyNoReminder(s, reminding[s.id].edit);
+    if (stale) { delete reminding[s.id]; setTimeout(() => sayNotSaved(stale), 0); }
+    if (s.id in reminding) bar.append(remindForm(s));
     bar.append(row, pendingFiles(draft, render));
   }
   if (s.archived || s.state === "done") {
@@ -1642,7 +1801,7 @@ function renderStream(s) {
   badges.append(el("span", "stream-meta", stamp(s)));
   head.append(badges);
   markParked(s, head, title);
-  if (!editingTitle) head.addEventListener("click", (ev) => { if (ev.target.closest(".wno, .titlepen, .grip")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
+  if (!editingTitle) head.addEventListener("click", (ev) => { if (ev.target.closest(".wno, .titlepen, .grip, .parkline")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
   card.append(head);
   if (!isOpen) return card;
   head.className += " stick";
@@ -2261,13 +2420,14 @@ function sessionNames() {
 // when the names change, so an open list and a choice made are kept.
 function drawSessionChoice() {
   const names = sessionNames(), row = document.getElementById("nsSessionRow"), select = document.getElementById("nsSession");
-  if (select.dataset.names === names.join("\n")) return;
-  select.dataset.names = names.join("\n");
+  const shown = names.map(sessionChoiceLabel).join("\n");
+  if (select.dataset.names === shown) return;
+  select.dataset.names = shown;
   const chosen = select.value;
   row.hidden = names.length < 2;
   select.replaceChildren();
   if (row.hidden) return;
-  const options = [["", listening.home || "home session"]].concat(names.filter(n => n !== listening.home).map(n => [n, n]));
+  const options = [["", listening.home ? sessionChoiceLabel(listening.home) : "home session"]].concat(names.filter(n => n !== listening.home).map(n => [n, sessionChoiceLabel(n)]));
   for (const [value, label] of options) { const o = el("option", null, label); o.value = value; select.append(o); }
   select.value = options.some(o => o[0] === chosen) ? chosen : "";
 }
@@ -2390,7 +2550,9 @@ function chosenSession() {
   return names.includes(chosen) ? chosen : null;
 }
 function inSession(s, session) { return session === null || (s.owner || listening.home) === session; }
-// Each tab counts the open items that need the person on its cards on the board, and shows nothing at 0.
+// Each tab counts the open items that need the person on its cards on the board, and shows nothing at 0. A session's
+// tab shows its label when the person gave it one, with the session's name as the tooltip, and has a pencil beside
+// it, outside the tab, where the page can write.
 function drawSessionTabs() {
   const row = document.getElementById("sessionTabs"), names = tabSessions(), chosen = chosenSession();
   row.hidden = !sessionTabsOn || names.length < 2;
@@ -2406,7 +2568,72 @@ function drawSessionTabs() {
     });
     return t;
   };
-  row.replaceChildren(tab(null, "All"), ...names.map(name => tab(name, name || "home session")));
+  const sessionTab = (name) => {
+    const wrap = el("span", "sessiontab"); wrap.setAttribute("role", "presentation");
+    if (name in relabeling) { wrap.append(tabLabelBox(name)); return wrap; }
+    const label = sessionLabel(name), t = tab(name, label || name || "home session");
+    if (label) t.title = name;
+    wrap.append(t);
+    if (name && state.canWrite) wrap.append(tabPencil(name));
+    return wrap;
+  };
+  row.replaceChildren(tab(null, "All"), ...names.map(sessionTab));
+}
+// The labels the person gave the session tabs, meta/sessionLabels `labels`: session name -> label of at most 20
+// characters. Only the tabs and the New work stream form show them. Ownership, the waiter's name, the chosen tab and
+// the element ids keep the session's name.
+const SESSION_LABEL_MAX = 20;
+function sessionLabels() {
+  const doc = (state.meta || []).find(m => m.id === "sessionLabels");
+  return doc && doc.labels && typeof doc.labels === "object" ? doc.labels : {};
+}
+function sessionLabel(name) { const label = sessionLabels()[name]; return typeof label === "string" ? label : ""; }
+// "label (name)" for a labelled session, else its name.
+function sessionChoiceLabel(name) { const label = sessionLabel(name); return label ? label + " (" + name + ")" : name; }
+// Relabeling a tab works as renaming a card: `relabeling` holds the text typed so far per session name, so a
+// re-render keeps it, and the box takes the tab's place.
+const relabeling = {};
+function tabPencil(name) {
+  const b = el("button", "titlepen"); b.append(penIcon());
+  b.title = "Rename the tab"; b.setAttribute("aria-label", "Rename the tab of session " + name);
+  b.addEventListener("click", () => {
+    relabeling[name] = sessionLabel(name) || name; render();
+    const box = document.getElementById("sessionlabel-" + name); if (box) { box.focus(); box.select(); }
+  });
+  return b;
+}
+function tabLabelBox(name) {
+  const box = el("input", "line tabbox"); box.id = "sessionlabel-" + name; box.type = "text"; box.maxLength = SESSION_LABEL_MAX;
+  box.value = relabeling[name]; box.setAttribute("aria-label", "Label of the tab of session " + name);
+  box.addEventListener("input", () => { relabeling[name] = box.value; });
+  box.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") { ev.preventDefault(); saveTabLabel(name); }
+    else if (ev.key === "Escape") { ev.preventDefault(); delete relabeling[name]; render(); }
+  });
+  // Only a blur that leaves the focus outside the box saves, as with a card's title.
+  box.addEventListener("blur", () => setTimeout(() => {
+    if (document.getElementById(box.id) !== document.activeElement) saveTabLabel(name);
+  }, 0));
+  return box;
+}
+// Writes the whole labels document, read just before. Once the document exists the write is pinned to the version
+// read, and when the document moved on meanwhile it is read again and written once more, so another viewer's label
+// is kept. The first label on a board is not pinned, since there is no version to pin to. An empty box, or the
+// session's own name, removes the label. An unchanged label writes nothing. A refused write puts the text back in
+// the box, as the error says.
+async function saveTabLabel(name) {
+  if (!(name in relabeling)) return;
+  const typed = relabeling[name].trim(); delete relabeling[name];
+  const label = typed === name ? "" : typed;
+  if (label === sessionLabel(name)) { render(); return; }
+  const write = async () => {
+    const now = await state.db.doc("meta/sessionLabels").get();
+    const labels = Object.assign({}, now.exists ? now.data().labels : {});
+    if (label) labels[name] = label; else delete labels[name];
+    await state.db.batch([{ op: "set", collection: "meta", doc_id: "sessionLabels", data: { labels }, if_version: now.exists ? now.version : null }]);
+  };
+  try { await write().catch((e) => { if (/ is at version /.test(e && e.message)) return write(); throw e; }); }
+  catch (e) { relabeling[name] = typed; fail(e); }
 }
 const newForm = document.getElementById("newForm");
 // The form opens with the chosen tab's session, when there is one.
@@ -2425,6 +2652,7 @@ function drawNewStreamFiles() {
   document.getElementById("nsSend").disabled = newStreamDraft.uploading > 0;
 }
 acceptFiles(document.getElementById("nsText"), newStreamDraft, drawNewStreamFiles);
+enterSends(document.getElementById("nsText"), () => document.getElementById("nsSend").click());
 newForm.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const title = document.getElementById("nsTitle").value.trim(), text = document.getElementById("nsText").value.trim();
@@ -2496,20 +2724,27 @@ pinSel.addEventListener("click", () => {
 
 // Explain. The question mark beside a block or a chat line asks the board's server, which asks Claude (see
 // board_explain.py), and the dialog shows the answer: what the piece says, then the terms a reader may not know in a
-// fold whose open or closed state is kept in this browser. A kept answer comes at once; "Ask again" asks Claude afresh and replaces it. Close or Escape closes the dialog and
-// gives the focus back to the question mark. An answer that arrives after the dialog closed or moved on is not shown.
+// fold whose open or closed state is kept in this browser. A kept answer comes at once. The box under the answer asks
+// the person's own question about the piece; its answer shows the question in place of "What this says". A failed
+// call offers "Try again", which repeats it. Close or Escape closes the dialog and gives the focus back to the
+// question mark. An answer that arrives after the dialog closed or moved on is not shown.
 const explainDialog = document.getElementById("explainDialog");
 let explaining = null;  // { stream, text, buttonId } while the dialog is open
 let explainTermsOpen = storedOn("board-explain-terms");
 function drawExplain(view) {
   const body = document.getElementById("explainBody");
-  document.getElementById("explainAgain").disabled = !!view.loading;
+  document.getElementById("explainAsk").disabled = !!view.loading;
   if (view.loading) { body.replaceChildren(el("div", "wait", "Asking Claude…")); return; }
-  if (view.error) { body.replaceChildren(el("div", "err", view.error)); return; }
+  if (view.error) {
+    const again = el("button", null, "Try again"); again.addEventListener("click", () => askExplain(view.question));
+    const row = el("div", "row"); row.append(again);
+    body.replaceChildren(el("div", "err", view.error), row);
+    return;
+  }
   const answer = view.answer, terms = Array.isArray(answer.terms) ? answer.terms : [];
   const list = el("dl");
   for (const t of terms) list.append(el("dt", null, t.term), el("dd", null, t.meaning));
-  const parts = [el("div", "sub", "What this says"), el("p", null, answer.summary)];
+  const parts = [answer.question ? el("p", "explainq", answer.question) : el("div", "sub", "What this says"), el("p", null, answer.summary)];
   if (terms.length) {
     const fold = el("details", "fold");
     fold.open = explainTermsOpen;
@@ -2517,27 +2752,36 @@ function drawExplain(view) {
     fold.append(el("summary", null, "Terms (" + terms.length + ")"), list);
     parts.push(fold);
   }
-  if (answer.cached) parts.push(el("div", "hint", "Explained at " + showTime(answer.at, "stamp") + " " + zoneLabel(logTime(answer.at)) + ". Ask again for a new answer."));
+  if (answer.cached) parts.push(el("div", "hint", "Explained at " + showTime(answer.at, "stamp") + " " + zoneLabel(logTime(answer.at)) + "."));
   body.replaceChildren(...parts);
 }
-async function askExplain(again) {
+// Asks about the piece, with the person's question when there is one.
+async function askExplain(question) {
   const asked = explaining;
   drawExplain({ loading: true });
   try {
-    const answer = await window.board.explain({ stream: asked.stream, text: asked.text, again });
+    const answer = await window.board.explain(Object.assign({ stream: asked.stream, text: asked.text }, question ? { question } : {}));
     if (explaining === asked) drawExplain({ answer });
   } catch (e) {
-    if (explaining === asked) drawExplain({ error: e && e.message || "The board's server did not answer." });
+    if (explaining === asked) drawExplain({ error: e && e.message || "The board's server did not answer.", question });
   }
+}
+function sendQuestion() {
+  const box = document.getElementById("explainQuestion"), question = box.value.trim();
+  if (!question || !explaining) return;
+  box.value = "";
+  askExplain(question);
 }
 function openExplain(stream, text, buttonId) {
   explaining = { stream, text: String(text), buttonId };
   const shown = explaining.text.length > 160 ? explaining.text.slice(0, 160) + "…" : explaining.text;
   document.getElementById("explainOf").textContent = shown;
   if (!explainDialog.open) explainDialog.showModal();
-  askExplain(false);
+  document.getElementById("explainQuestion").value = "";
+  askExplain("");
 }
-document.getElementById("explainAgain").addEventListener("click", () => askExplain(true));
+document.getElementById("explainAsk").addEventListener("click", sendQuestion);
+enterSends(document.getElementById("explainQuestion"), () => document.getElementById("explainAsk").click());
 document.getElementById("explainClose").addEventListener("click", () => explainDialog.close());
 explainDialog.addEventListener("close", () => {
   const button = explaining && document.getElementById(explaining.buttonId);

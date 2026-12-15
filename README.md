@@ -30,7 +30,7 @@ To update to a new version later, in this order:
 | You want | What to do | What happens |
 |---|---|---|
 | A board for this project | In a session in the project folder, type `/river-board:board` | The session offers the work streams it would put on the board, opens the page in the browser and becomes the home session |
-| To answer Claude | Reply on the card and press Send | The session wakes while the header's chip says "listening" or "running". When it says "away", type "read the board" in the chat |
+| To answer Claude | Reply on the card and press Send, or Enter (Shift+Enter starts a new line) | The session wakes while the header's chip says "listening" or "running". When it says "away", type "read the board" in the chat |
 | A new work stream | The plus button in the header, or `/river-board:board <text>` | A new card with your text as its first note |
 | A second session on the same project | Start it with a name of its own ("work on the board as <name>"), then type `/river-board:board` | It joins the board and offers to add its own work streams |
 | A session in another folder on the same board | In that folder, type `/river-board:board` and choose the board to join | It lists your other boards, asks whether to open a new board here or join one, and on join works on that board under its own name |
@@ -190,7 +190,8 @@ Three more choices in the cog, each off by default and kept per viewer in the br
 - **Group sessions in tabs**: when more than one session works on the board, a row of tabs under the header, All
   and one per session, the home session first. Each tab counts the items that need you on its cards. A tab shows
   only its session's cards on the board and in the archive; the log stays whole. The tab you chose is kept, and the
-  New work stream form starts on its session.
+  New work stream form starts on its session. The pencil beside a session's tab gives it a short label of your own
+  (at most 20 characters), shown to every viewer; an empty label brings the session's name back.
 - **Order cards manually**: cards stay where you put them, and a new card goes to the top. Drag a card by the six
   dots left of its state, or focus the dots and press Arrow Up or Arrow Down. The order is kept on the board
   (`meta/order`), so the installed app and every browser show the same one. The archive keeps its own order.
@@ -208,6 +209,20 @@ then "Claude is working on this", and nothing once it is closed.
 **The note box** sits at the bottom of the card on every side, and keeps what you typed when you switch sides. On a
 window at least 640 px high, the note box stays at the bottom edge while its card is on screen, and the card's head
 and side tabs stay under the page header while you scroll a long card.
+
+## Reminders
+
+A parked card waits for a date: it carries what it waits on and when it is due, shown under its title. At that time
+the session that owns it wakes. A card you parked, or the session parked to ask you, comes back to Needs you with an
+ask: proceed, not yet, or drop it. A card the session parked to run a check runs that check and reports on the card.
+
+- **From the page**: "Remind me" beside Send on an open card gives a choice of tomorrow, in 3 days, in a week or
+  another day (each at 09:00 in your time zone), and a line for what the card waits on. It is not offered while the
+  card runs, is done, has a question open for you, or holds a reply Claude has not handled. On a parked card, a
+  click on the line under its title changes the date or the text, which makes the reminder yours (it comes back with
+  an ask), or un-parks the card.
+- **By a note to Claude**: write on the card, for example "park this until Monday, waiting on the review", and the
+  session parks it.
 
 ## Full text of a turn
 
@@ -249,9 +264,13 @@ when a call fails, the dialog shows Claude Code's exit code and the first line i
 ## Explain
 
 The question mark beside every block and chat line (also with pins off) opens a short explanation of it: **What this
-says**, the piece in plain words, at most about 70, then **Terms**, up to five words a reader may not know, each with
-one sentence of at most 20 words on what it means on this card, in a fold that is closed at first and remembers
-whether you left it open. The answer is kept, so the next click on the same piece shows it at once with its time; **Ask again** asks afresh and replaces it. Escape or Close closes the dialog.
+says**, the piece in plain words, at most about 100 words, then **Terms**, up to five words a reader may not know,
+each with one sentence of at most 20 words on what it means on this card, in a fold that is closed at first and
+remembers whether you left it open. The answer is kept, so the next click on the same piece shows it at once with its
+time. Under the answer, the box **Ask your question about this** (at most 300 characters, Enter or Ask sends) asks
+Claude your own question about the piece: the answer shows your question in place of "What this says", grounded in
+the card, and says so when the card does not hold the answer. Ask as many as you like from the same window; each
+answer is kept by its question. When a call fails, **Try again** repeats it. Escape or Close closes the dialog.
 
 The board's server asks Claude by running `claude -p` on your own Claude Code login, on the Haiku model, in safe mode
 (no plugins, hooks, skills, MCP servers or CLAUDE.md), with no tools and no saved session, from an empty temporary
@@ -261,12 +280,12 @@ the temp folders, locale, proxy and certificate settings (`HTTPS_PROXY`, `NO_PRO
 `NODE_EXTRA_CA_CERTS` and the like), `CLAUDE_CONFIG_DIR`, and `CLAUDE_CODE_OAUTH_TOKEN`, which is the login itself
 for someone who signs in with a token from `claude setup-token`. No `ANTHROPIC_*` variable (an API key would replace
 your login) and no other variable of the session that started the server get through. It sends the piece you
-clicked, the card's title, state, summary and Updates and findings, and the card's last 15 chat lines, marked as
+clicked, your question when you asked one, the card's title, state, summary and Updates and findings, and the card's last 15 chat lines, marked as
 material to explain and never as instructions. A call takes about 5 seconds and uses your Claude plan like any
 other request. One call runs at a time per board; it gives up after 45 seconds, and a call that gives up, or the
 server stopping, ends `claude` and anything it started. The dialog says so when `claude` is not installed, not
 logged in, too slow, or answers something that cannot be read. Answers are cut at 80 characters a term, 200 a
-meaning and 600 for the summary. The newest 200 answers are kept in the collection `explains`, on your machine
+meaning and 850 for the summary. The newest 200 answers are kept in the collection `explains`, on your machine
 only, in files only your user can read; only the server writes them. The read-only copy on claude.ai has no
 question marks.
 

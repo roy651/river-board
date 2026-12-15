@@ -370,7 +370,8 @@ change.
 | `meta` | `compact` | `request` (a counter, one up per press) and `requestedAt`, written by the page's Compact button; `handled` (the request number answered), `handledAt`, `ctxAtReady`, `state` (`ready` or `hold`) and `note`, written by the home session (see "Compact request") |
 | `meta` | `mirror` | `wanted` (`true` or `false`) and `wantedAt`, written by the page's cog; `state` (`published` or `off`), `url`, `slug`, `version`, `publishedAt`, `hash`, `handledWanted` (the `wanted` value last acted on), `handledAt` and, when publishing failed, `error`, written by the home session (see "Read-only copy on claude.ai") |
 | `meta` | `order` | `ids`: card ids, top first, the person's manual order of the cards ("Order cards manually" in the cog). Written by the page only; a session never writes it. The server refuses any other field |
-| `streams` | one per work stream, a short stable id | `no` (the card number, see "Card numbers"), `order`, `title`, `state`, `summary`, `news`, `running`, `blocked`, `next`, `blocks`, `updated`, `updatedAt`, `archived`, on a parked card `waitingOn`, `due`, `atDue` and `dueHandled` (see "Parked cards"), `unparkedAt` (stamped by the server when the card leaves parking), `titleBy` (`you` after the person renamed the card from the page), and optional `readAt` (marks the card read up to that time) and `owner` (the name of the session that owns the card) |
+| `meta` | `sessionLabels` | `labels`: session name to the label the person gave that session's tab on the page (1 to 20 characters). Written by the page only; a session never writes it. The server refuses any other shape |
+| `streams` | one per work stream, a short stable id | `no` (the card number, see "Card numbers"), `order`, `title`, `state`, `summary`, `news`, `running`, `blocked`, `next`, `blocks`, `updated`, `updatedAt`, `archived`, on a parked card `waitingOn`, `due`, `atDue`, `dueHandled` and `parkedBy` (see "Parked cards"), `unparkedAt` (stamped by the server when the card leaves parking), `titleBy` (`you` after the person renamed the card from the page), and optional `readAt` (marks the card read up to that time) and `owner` (the name of the session that owns the card) |
 | `items` | one per thing that needs the person | `order`, `stream`, `kind`, `title`, `blocks`, `options`, `recommend`, `status`, `askedBy`, `answer`, `seenAt`, `updated` (short time text beside the title). The page writes `choice`, `reply`, `repliedAt`, and `files` (`{id, name, type, size}` per file attached to the reply; the file is `.claude/board/attachments/<id>`) |
 | `talk` | one per line of a stream's transcript, which the page shows on the card's Chat tab | `stream`, `item`, `who` (`you` or `claude`), `kind`, `text`, `at`, and on the person's lines `files` as on the item |
 | `log` | one per event that belongs to no card: the title or the countdowns changed, a snapshot restored, a card number repaired | `at`, `text` |
@@ -518,6 +519,15 @@ way. A parked card says what it waits on and when it is due, so the waiter can w
     becomes an `ask`.
   - `ask`: open an item for the person with the options `Got it (I write what)`, `Not yet, park again until a
     date` and `Drop it`, and set the card to `you`. A "not yet" answer parks the card again with a new `due`.
+- The person can park a card from the page ("Remind me"), and change or end any parking with the parked line under
+  the title. Parking and a change of date both write `state: "parked"`, `waitingOn`, `due` (09:00 in the person's
+  zone on the chosen day), `atDue: "ask"`, `dueHandled: null` and `parkedBy: "you"`, with a `talk` line of the person,
+  kind `note` ("Parked from the page until ..." or "Reminder moved from the page to ..."). That line is not an item, so
+  it does not end the waiter. The page offers "Remind me" only on a card with no open ask and no answered item. A
+  card with `parkedBy: "you"` was parked by the person: handle it at its due time as any `ask` card, and never
+  un-park or re-date it before that unless the person writes on it. When you park a card yourself, clear `parkedBy`
+  (write `null`) in the same write. Un-park from the page writes `state: "idle"`, clears the parking fields and adds a
+  `resume` line of the person.
 - A card leaves a due wake-up in another state, or parked again with a new `due` in the future, never parked with
   the old one. `board.py check` names a parked card whose past `due` was handled but not replaced.
 - Whenever a card leaves parking (a due wake-up, a reply, any other reason), the same batch adds a `talk` line of
@@ -575,6 +585,9 @@ Several sessions may work behind one board, each on its own cards.
   over, which it does only with the person's word, by writing its own name as the card's `owner`.
 - Title and countdown changes from the chat, restores, moves and the read-only copy on claude.ai are for the home
   session only.
+- The person can give a session's tab a label of their own on the page (`meta/sessionLabels`). It changes only what
+  the tab shows: the session keeps its name for `--session`, `owner` and the waiter. Leave `meta/sessionLabels` to the
+  person.
 
 ## Clerk work
 

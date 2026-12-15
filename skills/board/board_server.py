@@ -115,6 +115,8 @@ STAND_IN = """
   };
 
   const db = {
+    // Several writes in one batch, each {op, collection, doc_id, data}: the server applies all of them or none.
+    batch(writes) { return call("POST", "/api/write", { writes }); },
     collection(name) {
       return {
         async add(data) { return { id: (await write({ op: "add", collection: name, data })).id }; },
@@ -247,6 +249,14 @@ def is_card_order(data):
     return set(data) == {"ids"} and isinstance(ids, list) and all(isinstance(card_id, str) for card_id in ids)
 
 
+def is_session_labels(data):
+    """True for meta/sessionLabels's one shape: {"labels": {session name: label of 1 to 20 characters}}, at most 200
+    labels."""
+    labels = data.get("labels")
+    return (set(data) == {"labels"} and isinstance(labels, dict) and len(labels) <= 200
+            and all(isinstance(label, str) and 1 <= len(label) <= 20 for label in labels.values()))
+
+
 def plugin_version():
     """The plugin's version from .claude-plugin/plugin.json, two folders above this skill's folder, or None."""
     try:
@@ -345,6 +355,9 @@ class Store:
         # meta/order is the page's manual order of the cards: one field, `ids`, the card ids top first.
         if collection == "meta" and doc_id == "order" and not is_card_order(data):
             raise Refused(400, "meta/order holds only ids, a list of card ids")
+        # meta/sessionLabels holds the labels the person gave the session tabs on the page.
+        if collection == "meta" and doc_id == "sessionLabels" and not is_session_labels(data):
+            raise Refused(400, "meta/sessionLabels holds only labels, at most 200 session names each with a label of 1 to 20 characters")
         # Only a write that sets the state to parked is checked, so the page's own writes and cards already parked
         # keep working.
         if collection == "streams" and not restore and write["data"].get("state") == "parked":
