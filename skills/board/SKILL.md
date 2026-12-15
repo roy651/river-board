@@ -91,6 +91,10 @@ quotes: the shell drops backslashes that are not quoted. The session meters are 
 The server serves `board.html` from this skill's folder at every page load, so a newer page needs no republish.
 The data stays as it is.
 
+The person can install the page as an app: in Chrome, "Install page as app" in the menu's "Cast, save and share"; in
+Edge, "Apps", "Install this site as an app"; in Safari, File, "Add to Dock". The app carries the board's title, its
+icon shows the number of items that need them, and it says how to start the server when the server is not running.
+
 ## Resume a board
 
 On `/board` in a session that has not used the board yet, or when the person says "open the board":

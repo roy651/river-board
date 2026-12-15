@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- The board's app icon: three stacked card bars in the page's accent on a white ground. The ground fills the
+       square and the bars stay inside the central circle of radius 40%, so the icon also serves as a maskable icon. -->
+  <rect width="512" height="512" fill="#ffffff"/>
+  <rect x="126" y="156" width="260" height="52" rx="14" fill="#3836c4"/>
+  <rect x="126" y="230" width="260" height="52" rx="14" fill="#7472d6"/>
+  <rect x="126" y="304" width="260" height="52" rx="14" fill="#a5a5e4"/>
+</svg>

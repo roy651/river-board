@@ -51,6 +51,14 @@ INLINE_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "im
 MAX_ATTACHMENT = 25 * 1024 * 1024
 ATTACHMENT_NAME = re.compile(r"[a-z0-9]{20}(\.[a-z0-9]{1,8})?")
 PLAIN_EXTENSION = re.compile(r"\.([a-z0-9]{1,8})$")
+# The files that let the browser install the page as an app, served without the token, since the browser fetches them
+# itself and cannot send it. Each is a file of this skill's folder and holds nothing of the board. The manifest is
+# served without the token too: it is built per request and carries the board's title, nothing else of the board.
+APP_FILES = {"/sw.js": "text/javascript", "/offline.html": "text/html; charset=utf-8", "/icon.svg": "image/svg+xml",
+             "/icon-180.png": "image/png", "/icon-192.png": "image/png", "/icon-512.png": "image/png"}
+MANIFEST_PATH = "/manifest.webmanifest"
+# The Slate palette's light background, the page's default.
+PAGE_BACKGROUND = "#f3f4f7"
 
 # Put in front of board.html when it is served. It gives the page the same `window.claude.use("db")` it had on
 # claude.ai, over this server, plus `window.board.onListening` for the header's listening state.
@@ -449,6 +457,12 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path == "/":
             return
+        if url.path == MANIFEST_PATH or url.path in APP_FILES:
+            # These go out without the token, so another site could load one as an image to learn that a board
+            # runs on this port. A browser says where a request comes from; only the board's own page gets them.
+            if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
+                raise Refused(403, "wrong site")
+            return
         given = self.headers.get("X-Board-Token") or parse_qs(url.query).get("token", [""])[0]
         if not hmac.compare_digest(given.encode("utf-8"), self.server.token.encode("utf-8")):
             raise Refused(403, "wrong token")
@@ -458,6 +472,10 @@ class Handler(BaseHTTPRequestHandler):
         parts = url.path.strip("/").split("/")
         if url.path == "/":
             self.send_page()
+        elif url.path == MANIFEST_PATH:
+            self.send_manifest()
+        elif url.path in APP_FILES:
+            self.send_app_file(url.path)
         elif url.path == "/events":
             query = parse_qs(url.query)
             role = "waiter" if query.get("role") == ["waiter"] else "page"
@@ -586,6 +604,9 @@ class Handler(BaseHTTPRequestHandler):
     def send_page(self):
         # Served as a full document, as claude.ai served it, so the browser does not fall back to quirks mode.
         head = '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        # What the browser needs to install the page as an app.
+        head += ('<link rel="manifest" href="' + MANIFEST_PATH + '">\n<link rel="icon" href="/icon.svg" type="image/svg+xml">\n'
+                 '<link rel="apple-touch-icon" href="/icon-180.png">\n<meta name="theme-color" content="' + PAGE_BACKGROUND + '">\n')
         stand_in = "<script>" + STAND_IN.replace("__TOKEN__", json.dumps(self.server.token)) + "</script>\n"
         body = (head + stand_in + PAGE.read_text(encoding="utf-8")).encode("utf-8")
         self.send_response(200)
@@ -593,6 +614,33 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Frame-Options", "DENY")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_manifest(self):
+        """The web app manifest. The app's name is the board's title as the page shows it: meta/board's title, else
+        "River Board"."""
+        board_doc = self.server.store.get("meta", "board") or {}
+        title = str(board_doc.get("data", {}).get("title") or "River Board")
+        icons = [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+                 {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+                 {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}]
+        manifest = {"id": "/", "name": title, "short_name": title[:12], "start_url": "/", "scope": "/", "display": "standalone",
+                    "background_color": PAGE_BACKGROUND, "theme_color": PAGE_BACKGROUND, "icons": icons}
+        self.send_open_file(json.dumps(manifest, ensure_ascii=False).encode("utf-8"), "application/manifest+json")
+
+    def send_app_file(self, path):
+        """One file of APP_FILES, read from this skill's folder."""
+        self.send_open_file(PAGE.with_name(path.lstrip("/")).read_bytes(), APP_FILES[path])
+
+    def send_open_file(self, body, kind):
+        """A file served without the token. The browser asks the server again before it uses its copy, so a newer
+        plugin's file replaces the old one."""
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
 

@@ -1402,13 +1402,17 @@ function sessionStatus(streams, items) {
   return { text: "away", title: "No session is listening. Replies are read at Claude's next turn." };
 }
 // The title row: the title, with its full text as the tooltip since a short row cuts it, the chip with the number
-// of items that need the person, which the browser tab's title shows too, hidden at 0, the session chip and the last
-// change time.
+// of items that need the person, which the browser tab's title and the installed app's badge show too, hidden at 0,
+// the session chip and the last change time.
 function renderBar() {
   const need = state.streams.filter(s => !s.archived).reduce((n, s) => n + facts(s).open.length, 0);
   const chip = document.getElementById("needChip");
   chip.hidden = !need; chip.textContent = need + (need === 1 ? " needs you" : " need you");
   try { document.title = (need ? "(" + need + ") " : "") + boardTitle(); } catch (e) {}
+  try {
+    if (need && navigator.setAppBadge) navigator.setAppBadge(need).catch(() => {});
+    if (!need && navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {});
+  } catch (e) {}
   const title = document.getElementById("boardTitle");
   title.textContent = boardTitle(); title.title = boardTitle();
   const session = sessionStatus(state.streams, state.items), sessionChip = document.getElementById("listening");
@@ -2032,6 +2036,8 @@ function start() {
   }, e => { state.error = "The board's store reported: " + (e && e.message || e && e.code || "an error"); render(); });
   for (const name of COLLECTIONS) watch(name);
 }
+// The service worker shows offline.html, instead of the browser's error page, when a page load cannot reach the server.
+if (navigator.serviceWorker) navigator.serviceWorker.register("/sw.js").catch(() => {});
 (async () => {
   const use = window.claude && window.claude.use;
   state.db = use ? await window.claude.use("db") : null;

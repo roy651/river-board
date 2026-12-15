@@ -12,6 +12,7 @@ import http.client
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -543,6 +544,96 @@ class AttachmentTest(BoardTest):
             self.assertEqual(status, 404, bad)
             self.assertNotIn(b"token", body)
             self.assertNotIn(b'"title"', body)
+
+
+class AppTest(BoardTest):
+    """The files that let the browser install the page as an app: served without the token, nothing else is."""
+
+    APP_FILES = {"/manifest.webmanifest": "application/manifest+json", "/sw.js": "text/javascript",
+                 "/offline.html": "text/html; charset=utf-8", "/icon.svg": "image/svg+xml", "/icon-180.png": "image/png",
+                 "/icon-192.png": "image/png", "/icon-512.png": "image/png"}
+
+    def fetch(self, path, host=None, site=None):
+        """A GET with no token header at all. Returns the status, the headers and the body."""
+        connection = http.client.HTTPConnection("127.0.0.1", self.info["port"], timeout=10)
+        headers = {"Host": host or "127.0.0.1:" + str(self.info["port"])}
+        if site:
+            headers["Sec-Fetch-Site"] = site
+        connection.request("GET", path, headers=headers)
+        response = connection.getresponse()
+        body = response.read()
+        connection.close()
+        return response.status, response.headers, body
+
+    def test_app_files_are_served_without_the_token(self):
+        self.start_server()
+        for path, kind in self.APP_FILES.items():
+            status, headers, body = self.fetch(path)
+            self.assertEqual((status, headers["Content-Type"], headers["Cache-Control"]), (200, kind, "no-cache"), path)
+            self.assertNotIn(self.info["token"].encode(), body, path)
+            if kind == "image/png":
+                self.assertTrue(body.startswith(b"\x89PNG\r\n\x1a\n"), path)
+
+        # The manifest names the app after the board's title as the page shows it, "River Board" until one is set.
+        manifest = json.loads(self.fetch("/manifest.webmanifest")[2])
+        self.assertEqual((manifest["name"], manifest["short_name"]), ("River Board", "River Board"))
+        self.write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "Island Board of the week"}})
+        manifest = json.loads(self.fetch("/manifest.webmanifest")[2])
+        self.assertEqual((manifest["name"], manifest["short_name"]), ("Island Board of the week", "Island Board"))
+        self.assertEqual((manifest["id"], manifest["start_url"], manifest["scope"], manifest["display"]), ("/", "/", "/", "standalone"))
+        for icon in manifest["icons"]:
+            self.assertEqual(self.fetch(icon["src"])[0], 200, icon["src"])
+        self.assertIn("maskable", [icon["purpose"] for icon in manifest["icons"]])
+
+        # The page's head points the browser at them.
+        page = self.fetch("/")[2].decode()
+        head = page[:page.index("<script>")]
+        for tag in ['<link rel="manifest" href="/manifest.webmanifest">', '<link rel="icon" href="/icon.svg" type="image/svg+xml">',
+                    '<link rel="apple-touch-icon" href="/icon-180.png">', '<meta name="theme-color" content="#f3f4f7">']:
+            self.assertIn(tag, head)
+
+    def test_every_other_path_keeps_the_token_rule(self):
+        self.start_server()
+        for path in ["/api/ping", "/icon-../board.py", "/board.py", "/board_server.py", "/icon-64.png", "/sw.js/../board.py",
+                     "/offline.html/", "/%2Fsw.js", "/server.json", "/api/docs/meta"]:
+            status, _, body = self.fetch(path)
+            self.assertEqual(status, 403, path)
+            self.assertNotIn(b"import", body)
+        # With the token, a file name outside the fixed list is still no address.
+        for path in ["/board.py", "/icon-../board.py", "/SKILL.md"]:
+            self.assertEqual(self.call("GET", path)[0], 404, path)
+        # A wrong Host is refused on the token-free paths too.
+        for path in self.APP_FILES:
+            self.assertEqual(self.fetch(path, host="evil.example:" + str(self.info["port"]))[0], 403, path)
+
+    def test_app_files_are_refused_to_another_site(self):
+        self.start_server()
+        for path in ["/manifest.webmanifest"] + sorted(self.APP_FILES):
+            self.assertEqual(self.fetch(path, site="cross-site")[0], 403, path)
+            self.assertEqual(self.fetch(path, site="same-site")[0], 403, path)
+            self.assertEqual(self.fetch(path, site="same-origin")[0], 200, path)
+            self.assertEqual(self.fetch(path, site="none")[0], 200, path)
+
+    def test_icon_sizes_match_their_names(self):
+        for size in [180, 192, 512]:
+            data = (SKILL / ("icon-" + str(size) + ".png")).read_bytes()
+            # The IHDR chunk follows the 8 byte signature: length, "IHDR", then width and height, 4 bytes each.
+            self.assertEqual(data[12:16], b"IHDR")
+            self.assertEqual((int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")), (size, size))
+
+    def test_service_worker_keeps_only_the_offline_page(self):
+        # The worker's code, without its comment lines.
+        worker = "\n".join(line for line in (SKILL / "sw.js").read_text().splitlines() if not line.lstrip().startswith("//"))
+        # Every path the worker names is /offline.html: it caches nothing else and never stores the board page.
+        self.assertEqual(set(re.findall(r"""["'`](/[^"'`]*)["'`]""", worker)), {"/offline.html"})
+        self.assertNotIn("token", worker.lower())
+        self.assertNotIn("/api/", worker)
+        self.assertNotIn(".put(", worker)
+        self.assertIn('event.request.mode !== "navigate"', worker)
+        offline = (SKILL / "offline.html").read_text()
+        self.assertIn("/river-board:board", offline)
+        self.assertIn('fetch("/"', offline)
+        self.assertIn("setTimeout(tryAgain, 5000);", offline)
 
 
 class PageTest(BoardTest):
@@ -1406,6 +1497,27 @@ console.log(JSON.stringify({ noCountdowns, countdowns, again, zoned, removed, ze
         for button_id, name in [("newStream", "New work stream"), ("collapseAll", "Collapse all"), ("expandAll", "Expand all")]:
             self.assertIn('<button class="iconbtn" id="' + button_id + '" title="' + name + '" aria-label="' + name + '"><svg viewBox="0 0 24 24"', page)
         self.assertIn(".iconbtn svg { width: 16px; height: 16px; }", page)
+
+    def test_page_app_badge_shows_the_need_you_count(self):
+        script = self.header_script() + """
+top.scrollWidth = top.clientWidth = 1000; title.scrollWidth = title.clientWidth = 200;
+const calls = [];
+const badging = { setAppBadge: async (n) => { calls.push(n); }, clearAppBadge: async () => { calls.push("clear"); } };
+Object.defineProperty(globalThis, "navigator", { value: badging, configurable: true, writable: true });
+state.streams = [{ id: "a" }, { id: "b" }, { id: "old", archived: true }];
+state.items = [{ id: "i1", stream: "a", status: "open" }, { id: "i2", stream: "b", status: "open" }, { id: "i3", stream: "old", status: "open" }];
+renderBar(); const two = calls.slice();
+state.items = []; renderBar(); const zero = calls.slice();
+// A browser without the Badging API, and one whose calls fail: the title row is still drawn.
+globalThis.navigator = {}; state.items = [{ id: "i1", stream: "a", status: "open" }]; renderBar(); const without = document.title;
+globalThis.navigator = { setAppBadge: () => Promise.reject(new Error("no")), clearAppBadge: () => Promise.reject(new Error("no")) };
+renderBar(); state.items = []; renderBar();
+setTimeout(() => console.log(JSON.stringify({ two, zero, without, failed: document.title })), 10);
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result, {"two": [2], "zero": [2, "clear"], "without": "(1) River Board", "failed": "River Board"})
+        # The page registers the service worker only where the browser has one.
+        self.assertIn('if (navigator.serviceWorker) navigator.serviceWorker.register("/sw.js").catch(() => {});', PAGE.read_text())
 
     def test_page_title_row_never_wraps(self):
         script = self.header_script() + """

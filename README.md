@@ -180,6 +180,27 @@ Clear the box and the session publishes one last page that says the copy was swi
 artifact is not deleted. The local board stays the only store. Only the home session publishes, and only when its
 session has a publishing tool; otherwise the chip reads "not published" and its tooltip says why.
 
+## Install as an app
+
+The board's page can be installed as an app with its own window, name and icon, on macOS and Windows. Open the board
+in the browser, then:
+
+- Chrome: the install icon at the right of the address bar, or the menu, "Cast, save and share", "Install page as app".
+- Edge: the menu, "Apps", "Install this site as an app".
+- Safari on macOS: File, "Add to Dock".
+
+The app is named after the board's title. Its Dock or taskbar icon shows the number of items that need you, the same
+number as the chip in the title row, while the app is open. Safari shows that number only once notifications are
+allowed for the app. When the board's server is not running, the app shows a page that says so and how to start it
+(open the project in Claude Code and run `/river-board:board`), and opens the board by itself once the server answers.
+
+Each project's board is its own app, since each board has its own address. To remove one: in Chrome or Edge, open the
+app, then its menu, "Uninstall"; in Safari, delete it from the Applications folder in your home folder.
+
+The icons are `skills/board/icon.svg`, rasterised once on macOS with QuickLook at 180, 192 and 512 pixels
+(`qlmanage -t -s <size> -o <folder> icon.svg`, the output renamed `icon-<size>.png`). The SVG fills its square and
+keeps the mark inside the central circle, so the 512 pixel icon also serves as the maskable one.
+
 ## Session meters
 
 Claude Code gives the context window and the quotas only to your status line command. Run this once, from any
@@ -227,6 +248,7 @@ numbers are, and the page greys a meter out after 30 minutes.
 | `skills/board/board_meters.py` | The meters' feed: the status line passes its input to it, and it writes the numbers for the board's server |
 | `skills/board/snapshot.py` | Writes the md files, and the snapshot of a claude.ai board when one is moved here |
 | `skills/board/mirror.py` | Builds the read-only copy for claude.ai from the board's data files |
+| `skills/board/sw.js`, `offline.html`, `icon*` | For the installed app: the service worker, the page shown when the server is not running, the icons |
 | `commands/board.md` | The `/board` command |
 | `tests/test_board.py` | Tests for the server and `board.py`: `python3 -m unittest discover -s tests` |
 | `tests/test_mirror.py` | Tests for the read-only copy and `board.py mirror` |

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>River Board: the server is not running</title>
+<!-- Shown by sw.js when a page load cannot reach the board's server. It holds nothing of the board. -->
+<style>
+body { margin: 0; background: #ffffff; color: #171a22; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 15px; line-height: 1.5; }
+main { max-width: 34rem; margin: 18vh auto 0; padding: 0 24px; }
+h1 { font-size: 20px; font-weight: 600; margin: 0 0 12px; }
+p { margin: 0 0 12px; color: #485062; }
+code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; color: #3836c4; }
+</style>
+</head>
+<body>
+<main>
+  <h1>The board's server is not running</h1>
+  <p>Open the project in Claude Code and run <code>/river-board:board</code>. That starts the server.</p>
+  <p>This page tries again every 5 seconds and opens the board as soon as the server answers.</p>
+</main>
+<script>
+// Asks for the board page and opens it once the server answers. The next try starts 5 seconds after the last one
+// ended, so tries never pile up behind a server that accepts a connection and does not answer.
+async function tryAgain() {
+  try {
+    const response = await fetch("/", { cache: "no-store" });
+    if (response.ok) { location.replace("/"); return; }
+  } catch (e) {}
+  setTimeout(tryAgain, 5000);
+}
+setTimeout(tryAgain, 5000);
+</script>
+</body>
+</html>
