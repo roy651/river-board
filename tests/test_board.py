@@ -408,6 +408,22 @@ class ServerTest(BoardTest):
         self.assertNotIn("unparkedAt", streams("s2"))
         self.assertEqual(streams("s3")["unparkedAt"], "2026-01-01T00:00:00Z")
 
+    def test_card_order_holds_only_ids(self):
+        """meta/order, the page's manual order of the cards, takes `ids`, a list of card ids, and nothing else."""
+        self.start_server()
+        order = {"op": "set", "collection": "meta", "doc_id": "order", "data": {"ids": ["b", "a"]}}
+        self.assertEqual(self.write(order)[0], 200)
+        self.assertEqual(self.write(dict(order, data={"ids": []}))[0], 200)
+        self.assertEqual(self.write(dict(order, data={"ids": ["b", "a"]}))[0], 200)
+        for data in [{"ids": "b,a"}, {"ids": ["b", 1]}, {"ids": ["b"], "by": "you"}, {}]:
+            status, answer = self.write(dict(order, data=data))
+            self.assertEqual((status, answer), (400, {"error": "meta/order holds only ids, a list of card ids"}), data)
+        # An update is checked after the merge, so it cannot add a field either.
+        self.assertEqual(self.write({"op": "update", "collection": "meta", "doc_id": "order", "data": {"by": "you"}})[0], 400)
+        self.assertEqual(self.call("GET", "/api/docs/meta/order")[1]["data"], {"ids": ["b", "a"]})
+        # The other meta documents keep their own fields.
+        self.assertEqual(self.write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "T", "ids": 3}})[0], 200)
+
     def test_one_server_per_project(self):
         self.start_server()
         second = subprocess.run([sys.executable, str(SERVER), "--project", str(self.project)], capture_output=True, text=True, timeout=10)
@@ -900,7 +916,7 @@ console.log(JSON.stringify({
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const STATE_ORDER")]
         names = ["parkedNote", "markParked", "facts", "rankOf", "streamOrder", "archiveOrder", "scrollShift", "chooseAnchor"]
-        return self.page_helpers() + "let heldRead = null;\nconst state = { items: [], reads: [], streams: [] };\nconst editing = new Set();\n" + "\n".join(consts) + "\n" + "\n".join(page_function(name) for name in names) + "\n"
+        return self.page_helpers() + "let heldRead = null, manualOn = false;\nconst state = { items: [], reads: [], streams: [] };\nconst editing = new Set();\n" + "\n".join(consts) + "\n" + "\n".join(page_function(name) for name in names) + "\n"
 
     def test_page_orders_cards_by_state(self):
         script = self.order_script() + """
@@ -1686,7 +1702,7 @@ Date.now = () => Date.UTC(2026, 11, 8, 12, 0);
 applyZone("UTC");
 document.createTextNode = (text) => String(text);
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
-const drafts = {}, talkAll = new Set();
+const drafts = {};
 const render = () => {};
 globalThis.window = globalThis;  // no board server here, so the reply box takes no files
 const pinnable = (node) => node;
@@ -1722,6 +1738,225 @@ console.log(JSON.stringify({
         self.assertEqual(result["tags"], [])
         self.assertIn(".newbox li.resume { list-style: none; margin-left: -18px; border-left: 3px solid var(--accent);", page)
         self.assertIn(".said.resume { background: var(--accent-soft);", page)
+
+    def test_page_layout_choices_are_off_by_default(self):
+        page = PAGE.read_text()
+        script = """
+const stored = {};
+globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); } };
+""" + page_function("storedOn", page) + page_function("saveOn", page) + """
+const keys = ["board-session-tabs", "board-manual-order", "board-pins"];
+const first = keys.map(storedOn);
+stored["board-pins"] = "yes";
+const unknown = storedOn("board-pins");
+saveOn("board-pins", true); const on = [storedOn("board-pins"), stored["board-pins"]];
+saveOn("board-pins", false); const off = [storedOn("board-pins"), stored["board-pins"]];
+console.log(JSON.stringify({ first, unknown, on, off }));
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result, {"first": [False, False, False], "unknown": False, "on": [True, "on"], "off": [False, "off"]})
+        self.assertIn('id="sessionTabsShow"> Group sessions in tabs</label>', page)
+        self.assertIn('<label class="check" title="On: cards stay where you put them, and a new card goes to the top. Off: cards are ordered by state and latest change."><input type="checkbox" id="manualShow"> Order cards manually</label>', page)
+        self.assertIn('id="pinsShow"> Show pins</label>', page)
+
+    def card_script(self, page):
+        """renderStream on an open card, with every face but the note box stood in for, so a test sees the card's
+        frame: its head, its tabs and its note box."""
+        names = ["renderStream", "hasNumber", "numberChip", "stamp", "unseen", "timed", "cardTabs", "noteBox", "pendingFiles", "acceptFiles", "dragHandle", "pinnable", "sourceKey"]
+        return self.order_script() + "\n".join(page_function(name, page) for name in names) + """
+document.createTextNode = (text) => String(text);
+FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
+Object.defineProperty(FakeNode.prototype, "dataset", { get() { return this._dataset || (this._dataset = {}); } });
+const expanded = {}, tabs = {}, renaming = {}, drafts = {};
+let flipId = "", pinsOn = false;
+applyZone("UTC");
+globalThis.window = globalThis;  // no board server here, so the note box takes no files
+state.talk = []; state.pins = []; state.canWrite = true;
+const face = () => el("div", "face");
+const updatesFace = face, needsFace = face, talkFace = face, pinsFace = face;
+function gripIcon() { return new FakeNode("svg"); }
+function pinIcon() { return new FakeNode("svg"); }
+function titlePencil() { return new FakeNode("button"); }
+function render() {}
+const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
+const card = { id: "a", no: 3, title: "A", state: "running", updatedAt: "2026-12-08T11:00:00Z", readAt: "2026-12-08T11:00:00Z" };
+state.streams = [card];
+const drawn = () => { expanded.a = true; return renderStream(card); };
+"""
+
+    def test_page_card_tabs_chat_label_and_pins_switch(self):
+        page = PAGE.read_text()
+        script = self.card_script(page) + """
+state.talk = [{ stream: "a" }, { stream: "a" }, { stream: "b" }]; state.pins = [{ stream: "a" }];
+const labels = () => all(drawn()).filter(n => n.className.split(" ")[0] === "tab").map(n => textOf(n));
+const pinButtons = () => all(pinnable(el("p", null, "x"), "a", { from: "block", block: 0 }, "x")).filter(n => n.className === "pinbtn").length;
+const off = { tabs: labels(), pin: pinButtons() };
+tabs.a = "pins"; const offTab = all(drawn()).filter(n => n["aria-selected"] === "true").map(n => textOf(n));
+pinsOn = true;
+const on = { tabs: labels(), pin: pinButtons() };
+console.log(JSON.stringify({ off, offTab, on, storedPins: state.pins.length }));
+"""
+        result = self.run_page_code(script)
+        # Off by default: no Pins tab and no pin control. A card left on its Pins tab shows Updates instead.
+        self.assertEqual(result["off"], {"tabs": ["Updates and findings", "Needs you", "Chat2"], "pin": 0})
+        self.assertEqual(result["offTab"], ["Updates and findings"])
+        # On: both come back, and the stored pin was never touched.
+        self.assertEqual(result["on"], {"tabs": ["Updates and findings", "Needs you", "Chat2", "Pins1"], "pin": 1})
+        self.assertEqual(result["storedPins"], 1)
+        self.assertNotIn('"Transcript"', page)
+        for gone in ["talkAll", "Show all ", "last five lines"]:
+            self.assertNotIn(gone, page)
+
+    def test_page_one_note_box_per_card_on_every_tab(self):
+        page = PAGE.read_text()
+        script = self.card_script(page) + """
+pinsOn = true;
+const boxes = {};
+for (const key of ["updates", "needs", "talk", "pins"]) {
+  tabs.a = key;
+  if (key === "needs") drafts["ask:a"].reply = "half a thought";
+  const shown = drawn();
+  const notes = all(shown).filter(n => n.tag === "textarea");
+  boxes[key] = { ids: notes.map(n => n.id), values: notes.map(n => n.value), last: shown.children[shown.children.length - 1].className };
+}
+// With "Order cards manually": the handle, named after its card, only for a viewer who can write.
+manualOn = true;
+const grip = all(drawn()).filter(n => n.className === "grip").map(n => n["aria-label"]);
+state.canWrite = false;
+const readOnly = { grip: all(drawn()).filter(n => n.className === "grip").length, notes: all(drawn()).filter(n => n.tag === "textarea").length };
+console.log(JSON.stringify({ boxes, grip, readOnly }));
+"""
+        result = self.run_page_code(script)
+        boxes = result["boxes"]
+        # One box per card on each of the four tabs, last on the card, and the draft typed on one tab is kept.
+        self.assertEqual(boxes["updates"], {"ids": ["ask-a"], "values": [""], "last": "notebar"})
+        for key in ["needs", "talk", "pins"]:
+            self.assertEqual(boxes[key], {"ids": ["ask-a"], "values": ["half a thought"], "last": "notebar"}, key)
+        self.assertEqual(result["grip"], ["Move W3 A"])
+        self.assertEqual(result["readOnly"], {"grip": 0, "notes": 0})
+
+    def test_page_manual_order(self):
+        page = PAGE.read_text()
+        script = page_function("manualOrder", page) + page_function("placeShown", page) + """
+const cards = [{ id: "a", no: 1 }, { id: "b", no: 2 }, { id: "c", no: 3 }, { id: "old", no: 4, updatedAt: "2026-12-01T10:00:00Z" }, { id: "new", no: 6 }];
+const ids = (list) => list.map(s => s.id);
+console.log(JSON.stringify({
+  stored: ids(manualOrder(cards.slice(0, 3), ["c", "a", "b", "gone"])),
+  unknownOnTop: ids(manualOrder(cards, ["c", "a", "b"])),
+  nothingStored: ids(manualOrder(cards.slice(0, 3), [])),
+  // b and d are shown (one session's tab) and swap; a, c and e keep their places.
+  shownSwap: placeShown(["a", "b", "c", "d", "e"], ["d", "b"]),
+  allShown: placeShown(["a", "b", "c"], ["c", "a", "b"]),
+}));
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result["stored"], ["c", "a", "b"])
+        self.assertEqual(result["unknownOnTop"], ["new", "old", "c", "a", "b"])
+        self.assertEqual(result["nothingStored"], ["c", "b", "a"])
+        self.assertEqual(result["shownSwap"], ["a", "d", "c", "b", "e"])
+        self.assertEqual(result["allShown"], ["c", "a", "b"])
+
+    def test_page_chat_shows_every_line_and_a_status(self):
+        page = PAGE.read_text()
+        script = self.structure_script(page) + "\n".join(page_function(name, page) for name in ["timed", "talkFace", "lineItem", "chatStatus", "unseen"]) + """
+document.createTextNode = (text) => String(text);
+FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
+applyZone("UTC");
+const pinnable = (node) => node, askedFold = () => null;
+let listening = { sessions: [], home: "home" };
+const waits = (session) => listening.sessions.includes(session);
+const answered = { status: "answered", repliedAt: "2026-12-08T11:00:00Z" };
+const statuses = [chatStatus(answered, false), chatStatus(answered, true), chatStatus(Object.assign({}, answered, { seenAt: "2026-12-08T11:01:00Z" }), false),
+  chatStatus(Object.assign({}, answered, { status: "closed" }), true), chatStatus(Object.assign({}, answered, { status: "open", seenAt: "2026-12-08T11:01:00Z" }), true), chatStatus(null, true)];
+const state = { items: [
+  { id: "i1", stream: "a", askedBy: "claude", status: "answered", repliedAt: "2026-12-08T11:00:00Z" },
+  { id: "n1", stream: "a", askedBy: "you", reply: "hello", status: "closed", repliedAt: "2026-12-08T10:00:00Z" },
+  { id: "n2", stream: "a", askedBy: "you", reply: "hello", status: "answered", repliedAt: "2026-12-08T11:30:00Z" },
+  { id: "x", stream: "b", askedBy: "you", reply: "hello", status: "answered", repliedAt: "2026-12-08T11:40:00Z" },
+], talk: [] };
+const items = [lineItem({ stream: "a", item: "i1", text: "go" }).id, lineItem({ stream: "a", item: "", text: "hello" }).id, lineItem({ stream: "a", item: "", text: "other" })];
+// Thirty lines, the person's newest a note on an item Claude has not read.
+for (let n = 0; n < 29; n++) state.talk.push({ id: "t" + n, stream: "a", who: n % 2 ? "you" : "claude", kind: n % 2 ? "reply" : "update", item: n % 2 ? "i1" : "", text: "line " + n, at: "2026-12-08T10:" + String(n).padStart(2, "0") + ":00Z" });
+state.talk.push({ id: "t29", stream: "a", who: "you", kind: "note", item: "", text: "hello", at: "2026-12-08T11:30:01Z" });
+const shown = () => { const box = talkFace({ id: "a", owner: "zed" }).querySelectorAll(".talk")[0]; return { lines: box.querySelectorAll(".said").length, waits: box.querySelectorAll(".wait").map(n => textOf(n)) }; };
+const away = shown();
+listening = { sessions: ["zed"], home: "home" };
+const zedListens = shown();
+state.items[2].status = "closed";
+const closed = shown();
+console.log(JSON.stringify({ statuses, items, away, zedListens, closed }));
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result["statuses"], ["Waiting for Claude's next turn", "Claude's session is listening", "Claude is working on this", "", "", ""])
+        # A line names its item; a note finds the person's latest item on its card with the same text.
+        self.assertEqual(result["items"], ["i1", "n2", None])
+        # Every line shows, and the status goes under the person's newest line only, by the owner's waiter.
+        self.assertEqual(result["away"], {"lines": 30, "waits": ["Waiting for Claude's next turn"]})
+        self.assertEqual(result["zedListens"], {"lines": 30, "waits": ["Claude's session is listening"]})
+        self.assertEqual(result["closed"], {"lines": 30, "waits": []})
+
+    def test_page_order_and_tab_edge_cases(self):
+        page = PAGE.read_text()
+        names = ["storedOn", "saveOn", "storedOrder", "manualOrder", "liveOrder", "placeShown", "moveCards", "saveOrder", "sessionNames", "tabSessions", "chosenSession"]
+        script = "\n".join(page_function(name, page) for name in names) + """
+const stored = {};
+globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); } };
+const streamOrder = (a, b) => a.id.localeCompare(b.id);
+const state = { meta: [], streams: [], error: "" };
+let manualOn = true, sessionTabsOn = true, renders = 0;
+const manualShow = { checked: true };
+function render() { renders++; }
+globalThis.setTimeout = () => {};
+(async () => {
+  // A drag drops with a card archived meanwhile (x) still in the page.
+  const writes = [];
+  state.db = { doc: () => ({ set: async (data) => { writes.push(data.ids); } }) };
+  state.streams = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "x", archived: true }];
+  state.meta = [{ id: "order", ids: ["a", "b", "c", "x"] }];
+  moveCards(["b", "x", "a", "c"]);
+  await new Promise(r => queueMicrotask(r));
+  const stale = writes[0];
+  // The first order write is refused: manual order goes off again.
+  stored["board-manual-order"] = "on"; state.meta = [];
+  state.db = { doc: () => ({ set: async () => { throw new Error("no"); } }) };
+  await saveOrder(["c", "b", "a"]);
+  const firstRefused = { manualOn, box: manualShow.checked, stored: stored["board-manual-order"], order: state.meta, error: state.error };
+  // A refusal with an order stored before keeps manual order on.
+  manualOn = true; manualShow.checked = true; state.meta = [{ id: "order", ids: ["a", "b", "c"] }];
+  await saveOrder(["c", "b", "a"]);
+  const laterRefused = { manualOn, order: state.meta[0].ids, error: state.error };
+  // The home tab chosen before the server named the home session stays chosen once it has.
+  globalThis.listening = { sessions: [], home: "" };
+  state.streams = [{ id: "h" }, { id: "z", owner: "zed" }];
+  stored["board-session-tab"] = "";
+  const beforeNamed = chosenSession();
+  globalThis.listening = { sessions: [], home: "home" };
+  const afterNamed = chosenSession();
+  stored["board-session-tab"] = "gone";
+  const unknown = chosenSession();
+  console.log(JSON.stringify({ stale, firstRefused, laterRefused, beforeNamed, afterNamed, unknown }));
+})();
+"""
+        result = self.run_page_code(script)
+        # Every live card stays, and the archived one is not written.
+        self.assertEqual(result["stale"], ["b", "a", "c"])
+        self.assertEqual(result["firstRefused"], {"manualOn": False, "box": False, "stored": "off", "order": [],
+            "error": "Could not save the order of the cards: no. Order cards manually is off again, and the cards are back in their places."})
+        self.assertEqual(result["laterRefused"], {"manualOn": True, "order": ["a", "b", "c"], "error": "Could not save the order of the cards: no. The cards are back in their places."})
+        self.assertEqual((result["beforeNamed"], result["afterNamed"], result["unknown"]), ("", "home", None))
+
+    def test_page_refused_pin_leaves_the_rest_writable(self):
+        page = PAGE.read_text()
+        script = self.card_script(page) + page_function("pinFail", page) + """
+globalThis.setTimeout = () => {};
+pinsOn = true; manualOn = true;
+pinFail(new Error("refused"));
+const shown = drawn();
+console.log(JSON.stringify({ canWrite: state.canWrite, error: state.error, notes: all(shown).filter(n => n.tag === "textarea").length, grips: all(shown).filter(n => n.className === "grip").length,
+  pins: all(pinnable(el("p", null, "x"), "a", { from: "block", block: 0 }, "x")).filter(n => n.className === "pinbtn").length }));
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result, {"canWrite": True, "error": "Could not save the pin: refused. Pins are read-only for the rest of this visit.", "notes": 1, "grips": 1, "pins": 0})
 
     def test_page_renames_a_card_from_its_title(self):
         self.start_server()
@@ -1992,7 +2227,7 @@ console.log(JSON.stringify({ alone, two, chosen, keptOnRedraw: [keptOnRedraw.val
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
         names = ["timed", "unseen", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
-                 "fileLinks", "pendingFiles", "askedFold", "renderItem", "talkFace"]
+                 "fileLinks", "pendingFiles", "askedFold", "renderItem", "talkFace", "lineItem", "chatStatus"]
         script = self.NODE_PRELUDE + """
 const token = process.argv[4];
 const writes = [];
@@ -2005,8 +2240,9 @@ document.createTextNode = (text) => String(text);
 applyZone("UTC");
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
 const state = { db: null, items: [], talk: [] };
-const drafts = {}, editing = new Set(), talkAll = new Set();
-const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, fail = (e) => { throw e; };
+const drafts = {}, editing = new Set();
+const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, waits = () => false, fail = (e) => { throw e; };
+const listening = { sessions: [], home: "home" };
 let renders = 0; function render() { renders++; }
 const read = async (path) => (await realFetch(base + path, { headers: { "X-Board-Token": token } })).json();
 (async () => {
@@ -2062,7 +2298,7 @@ const read = async (path) => (await realFetch(base + path, { headers: { "X-Board
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
         names = ["timed", "unseen", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
-                 "fileLinks", "pendingFiles", "renderItem", "updatesFace"]
+                 "fileLinks", "pendingFiles", "renderItem", "noteBox"]
         script = self.structure_script() + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 FakeNode.prototype.addEventListener = function (name, fn) { (this.handlers = this.handlers || {})[name] = fn; };
@@ -2074,9 +2310,9 @@ const release = [];
 window.board = { attach: (f) => new Promise(done => release.push(() => done({ id: "abcdefghij0123456789.png", name: f.name, type: f.type, size: f.size }))),
                  attachmentUrl: (id) => "/api/attachments/" + id + "?token=t" };
 const writes = [];
-const state = { items: [], talk: [], db: { doc: (path) => ({ update: async (data) => { writes.push([path, data]); } }),
+const state = { canWrite: true, items: [], talk: [], db: { doc: (path) => ({ update: async (data) => { writes.push([path, data]); } }),
                                            collection: (name) => ({ add: async (data) => { writes.push([name, data]); return { id: "new" }; } }) } };
-const drafts = {}, editing = new Set(), talkAll = new Set();
+const drafts = {}, editing = new Set();
 const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, waits = () => false, fail = (e) => { throw e; };
 function render() {}
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
@@ -2103,7 +2339,7 @@ const button = (node, label) => all(node).find(n => n.tag === "button" && textOf
   const sent = writes.slice();
   // A note on a card with files and no text is not sent, and says why.
   drafts["ask:s1"] = { reply: "", files: [{ id: "bcdefghij0123456789a.pdf", name: "notes.pdf", type: "application/pdf", size: 13 }] };
-  await button(updatesFace({ id: "s1", title: "S" }, { unread: false }), "Send").handlers.click();
+  await button(noteBox({ id: "s1", title: "S" }), "Send").handlers.click();
   console.log(JSON.stringify({ textPaste, prevented, during, writesDuring, after, sent, askNote: drafts["ask:s1"].fileNote, askWrites: writes.length - sent.length }));
 })();
 """

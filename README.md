@@ -45,13 +45,15 @@ To update to a new version later, in this order:
 - **Rename a card**: the pencil after a card's title lets you change the title on the page. Its number stays.
 - **Card numbers**: every card has a number, W1, W2 and so on, given once and never reused. Say "merge W3 into W7"
   and Claude knows which cards you mean. A click on the number copies it.
-- **Four sides per card**: updates and findings (with "New since you last read", what is running, what is next),
-  the items that need you, the raw transcript of that stream (its last five lines, with "Show all"), and your pins.
-- **Pins**: pin a block, a transcript line or any text you select on a card, and find it again from the Pins side.
+- **Three sides per card, four with pins**: updates and findings (with "New since you last read", what is running,
+  what is next), the items that need you, and Chat, every line said on that stream (see
+  [Layout choices and Chat](#layout-choices-and-chat)).
+- **Pins** ("Show pins" in the cog, off by default): pin a block, a chat line or any text you select on a card, and
+  find it again from the Pins side.
 - **Links and paths**: web addresses open in a new tab, and file paths show as chips with a "Copy path" button.
 - **Items that need you**: a decision with its options and Claude's recommendation, or an action with the exact
   command and a Copy button. Every item has a reply box and a Send button.
-- **A free text box on every card**, and a "New work stream" form (the plus button in the header) to open a stream
+- **A free text box at the bottom of every card**, and a "New work stream" form (the plus button in the header) to open a stream
   from the page. When more than one session works on the board, the form lets you choose the session, the home
   session first.
 - **Replies that wake the session**: while the header's session chip says "listening", a reply you send on the page
@@ -179,6 +181,28 @@ The header shows a muted "publishing" chip until the first publish, then a red "
 Clear the box and the session publishes one last page that says the copy was switched off, with no card text. The
 artifact is not deleted. The local board stays the only store. Only the home session publishes, and only when its
 session has a publishing tool; otherwise the chip reads "not published" and its tooltip says why.
+
+## Layout choices and Chat
+
+Three more choices in the cog, each off by default and kept per viewer in the browser:
+
+- **Group sessions in tabs**: when more than one session works on the board, a row of tabs under the header, All
+  and one per session, the home session first. Each tab counts the items that need you on its cards. A tab shows
+  only its session's cards on the board and in the archive; the log stays whole. The tab you chose is kept, and the
+  New work stream form starts on its session.
+- **Order cards manually**: cards stay where you put them, and a new card goes to the top. Drag a card by the six
+  dots left of its state, or focus the dots and press Arrow Up or Arrow Down. The order is kept on the board
+  (`meta/order`), so the installed app and every browser show the same one. The archive keeps its own order.
+- **Show pins**: the Pins side, the pin beside each block and chat line, and "Pin selection". Off, your pins stay
+  stored and come back when you tick it again.
+
+**Chat** is the card's side with everything said on that stream, opened at its newest line. Under your newest line
+a quiet status says whether Claude has it: "Waiting for Claude's next turn" (or "Claude's session is listening"),
+then "Claude is working on this", and nothing once it is closed.
+
+**The note box** sits at the bottom of the card on every side, and keeps what you typed when you switch sides. On a
+window at least 640 px high, the note box stays at the bottom edge while its card is on screen, and the card's head
+and side tabs stay under the page header while you scroll a long card.
 
 ## Install as an app
 

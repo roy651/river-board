@@ -220,6 +220,12 @@ def read_meters(board_dir, home_claude_id):
             "source": str(ctx_path.relative_to(board_dir))}
 
 
+def is_card_order(data):
+    """True for meta/order's one shape: {"ids": [card id, ...]}."""
+    ids = data.get("ids")
+    return set(data) == {"ids"} and isinstance(ids, list) and all(isinstance(card_id, str) for card_id in ids)
+
+
 def plugin_version():
     """The plugin's version from .claude-plugin/plugin.json, two folders above this skill's folder, or None."""
     try:
@@ -313,6 +319,9 @@ class Store:
             data = merge(current["data"], data)
         elif op not in ("set", "add"):
             raise Refused(400, "unknown op: " + str(op))
+        # meta/order is the page's manual order of the cards: one field, `ids`, the card ids top first.
+        if collection == "meta" and doc_id == "order" and not is_card_order(data):
+            raise Refused(400, "meta/order holds only ids, a list of card ids")
         # Only a write that sets the state to parked is checked, so the page's own writes and cards already parked
         # keep working.
         if collection == "streams" and not restore and write["data"].get("state") == "parked":
