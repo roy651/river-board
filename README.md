@@ -274,8 +274,12 @@ question marks.
 The board's page can be installed as an app with its own window, name and icon, on macOS and Windows. Open the board
 in the browser, then:
 
-- Chrome: the install icon at the right of the address bar, or the menu, "Cast, save and share", "Install page as app".
-- Edge: the menu, "Apps", "Install this site as an app".
+- Chrome and Edge: the cog menu at the top right of the board, "Install as an app", then confirm in the browser's
+  dialog. The button shows only while the browser offers the install, so it is absent once the app is installed and
+  in a window that is the app. A browser never installs an app without that one confirmation.
+- Chrome, without the button: the install icon at the right of the address bar, or the menu, "Cast, save and share",
+  "Install page as app".
+- Edge, without the button: the menu, "Apps", "Install this site as an app".
 - Safari on macOS: File, "Add to Dock".
 
 The app is named after the board's title. Its Dock or taskbar icon shows the number of items that need you, the same

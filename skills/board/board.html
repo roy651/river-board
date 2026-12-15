@@ -327,6 +327,7 @@ button.logtxt:hover { color: var(--accent); }
 .chatfind { position: sticky; top: calc(var(--head-h, 0px) + var(--title-h, 0px) + var(--tabs-h, 0px)); z-index: 2; background: var(--bg); display: flex; gap: 12px; align-items: center; margin: -8px -16px 0; padding: 8px 16px; }
 .chatfind input.line { width: min(100%, 32ch); padding: 4px 8px; }
 .chatfind .linkbtn { align-self: center; }
+.chatfind .findend { margin-left: auto; }
 .said.hit { background: var(--warn-soft); }
 .said.hit.current { outline: 2px solid var(--warn); outline-offset: 2px; }
 /* A short or narrow window keeps the card's title row, tab row, the chat's search row and the note box in place. The
@@ -436,6 +437,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
           <div class="hint" id="mirrorHint" hidden></div>
           <div class="hint" id="metersHint" hidden></div>
           <div class="hint" id="menuHint"></div>
+          <div class="row"><button type="button" id="installApp" hidden>Install as an app</button></div>
           <div class="hint" id="menuVersion" hidden></div>
         </div>
       </div>
@@ -1389,7 +1391,8 @@ function talkFace(s) {
   if (!lines.length) { face.append(el("div", "empty", "Nothing said on this stream yet.")); return face; }
   // Full text needs the board's own server, which the page has unless it runs elsewhere.
   const fullOffered = !!(window.board && window.board.turns);
-  if (fullOffered) face.append(fullTextBox(s));
+  const fullRow = fullOffered ? fullTextBox(s) : null;
+  if (fullRow) face.append(fullRow);
   const turns = fullOn && fullOffered ? cardTurns(s, lines) : [];
   const chat = chatOf(s.id), from = chatStart(lines, chat.first);
   // The index of the last line of each turn on this card, by the turn's id.
@@ -1420,7 +1423,12 @@ function talkFace(s) {
   });
   chat.matches = chatMatches(drawn.map(x => x.text), chat.find);
   if (chat.at >= chat.matches.length) chat.at = -1;
-  if (lines.length > CHAT_LAST) face.append(chatFind(s, chat));
+  if (lines.length > CHAT_LAST) {
+    const bar = chatFind(s, chat);
+    // In a long chat the checkbox moves from its own row to the right end of the search row, which stays in view.
+    if (fullRow) { const label = fullRow.querySelector("label"); label.classList.add("findend"); bar.append(label); fullRow.remove(); }
+    face.append(bar);
+  }
   const links = chatLinks(lines, from);
   if (links.length) {
     const row = el("div", "row");
@@ -2542,6 +2550,17 @@ function start() {
 }
 // The service worker shows offline.html, instead of the browser's error page, when a page load cannot reach the server.
 if (navigator.serviceWorker) navigator.serviceWorker.register("/sw.js").catch(() => {});
+// Chrome and Edge say when the page can be installed as an app; the cog menu then shows a button that opens the
+// browser's own install dialog. Safari and Firefox never say so, and the button stays hidden there.
+const installApp = document.getElementById("installApp");
+let installOffer = null;
+window.addEventListener("beforeinstallprompt", (ev) => { installOffer = ev; installApp.hidden = false; });
+window.addEventListener("appinstalled", () => { installOffer = null; installApp.hidden = true; });
+installApp.addEventListener("click", async () => {
+  if (!installOffer) return;
+  const offer = installOffer; installOffer = null; installApp.hidden = true;
+  offer.prompt(); await offer.userChoice.catch(() => {});
+});
 (async () => {
   const use = window.claude && window.claude.use;
   state.db = use ? await window.claude.use("db") : null;
