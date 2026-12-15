@@ -46,7 +46,7 @@ To update to a new version later, in this order:
 - **Card numbers**: every card has a number, W1, W2 and so on, given once and never reused. Say "merge W3 into W7"
   and Claude knows which cards you mean. A click on the number copies it.
 - **Three sides per card, four with pins**: updates and findings (with "New since you last read", what is running,
-  what is next), the items that need you, and Chat, every line said on that stream (see
+  what is next), the items that need you, and Chat, the lines said on that stream (see
   [Layout choices and Chat](#layout-choices-and-chat)).
 - **Pins** ("Show pins" in the cog, off by default): pin a block, a chat line or any text you select on a card, and
   find it again from the Pins side.
@@ -196,8 +196,12 @@ Three more choices in the cog, each off by default and kept per viewer in the br
 - **Show pins**: the Pins side, the pin beside each block and chat line, and "Pin selection". Off, your pins stay
   stored and come back when you tick it again.
 
-**Chat** is the card's side with everything said on that stream, opened at its newest line. Under your newest line
-a quiet status says whether Claude has it: "Waiting for Claude's next turn" (or "Claude's session is listening"),
+**Chat** is the card's side with what was said on that stream, opened at its newest line. It shows the last five
+lines; "Show 10 earlier" and "Show all" above them show more, and the card keeps that for the visit. A chat of more
+than five lines has a search box at its top: it counts the lines whose text matches, Enter jumps to the newest
+match and then to older ones, Shift+Enter back to newer ones, and "Newest" goes back to the newest line. Lines that
+arrive later go to the bottom without hiding any you opened. Under your newest line a quiet status says whether
+Claude has it: "Waiting for Claude's next turn" (or "Claude's session is listening"),
 then "Claude is working on this", and nothing once it is closed.
 
 **The note box** sits at the bottom of the card on every side, and keeps what you typed when you switch sides. On a

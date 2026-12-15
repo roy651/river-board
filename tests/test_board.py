@@ -806,6 +806,8 @@ class FakeNode {
     walk(this); return found;
   }
   replaceWith(text) { this.parent.children.splice(this.parent.children.indexOf(this), 1, String(text)); }
+  remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); }
+  cloneNode() { const copy = Object.assign(new FakeNode(this.tag), this, { children: [] }); copy.append(...this.children.map(c => c instanceof FakeNode ? c.cloneNode() : c)); return copy; }
 }
 globalThis.document = { createElement: (tag) => new FakeNode(tag), createDocumentFragment: () => new FakeNode("#fragment") };
 const textOf = (n) => typeof n === "string" ? n : n.children.map(textOf).join("");
@@ -1042,8 +1044,8 @@ const rendered = (frag) => frag.children.map(tree).filter(c => c !== "");
         """The page's text helpers and its structured-text renderer, with the stand-in document."""
         page = PAGE.read_text() if page is None else page
         names = ["richText", "rich", "structured", "inlineCode", "codeBox", "copyButton", "pathAtStart", "trimUrl", "webLink",
-                 "pathChip", "freshLine", "replyText", "splitChoice", "said", "firstSentence", "endsSentence"]
-        consts = [line for line in page.splitlines() if line.startswith(("const FILE_EXT", "const WORD", "const PATH_START", "const LOG_LINE_MAX"))]
+                 "pathChip", "freshLine", "replyText", "splitChoice", "said", "firstSentence", "endsSentence", "chatOf", "chatLines", "chatStart", "revealLine", "chatLinks", "chatMatches", "chatJump", "jumpInChat", "chatFind"]
+        consts = [line for line in page.splitlines() if line.startswith(("const FILE_EXT", "const WORD", "const PATH_START", "const LOG_LINE_MAX", "const CHAT_LAST", "const chats"))]
         return self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + self.TREE
 
     def test_page_renders_a_multi_line_paragraph_block_as_structured_text(self):
@@ -1804,8 +1806,7 @@ console.log(JSON.stringify({ off, offTab, on, storedPins: state.pins.length }));
         self.assertEqual(result["on"], {"tabs": ["Updates and findings", "Needs you", "Chat2", "Pins1"], "pin": 1})
         self.assertEqual(result["storedPins"], 1)
         self.assertNotIn('"Transcript"', page)
-        for gone in ["talkAll", "Show all ", "last five lines"]:
-            self.assertNotIn(gone, page)
+        self.assertNotIn("talkAll", page)
 
     def test_page_one_note_box_per_card_on_every_tab(self):
         page = PAGE.read_text()
@@ -1856,7 +1857,7 @@ console.log(JSON.stringify({
         self.assertEqual(result["shownSwap"], ["a", "d", "c", "b", "e"])
         self.assertEqual(result["allShown"], ["c", "a", "b"])
 
-    def test_page_chat_shows_every_line_and_a_status(self):
+    def test_page_chat_shows_the_last_five_and_a_status(self):
         page = PAGE.read_text()
         script = self.structure_script(page) + "\n".join(page_function(name, page) for name in ["timed", "talkFace", "lineItem", "chatStatus", "unseen"]) + """
 document.createTextNode = (text) => String(text);
@@ -1878,22 +1879,102 @@ const items = [lineItem({ stream: "a", item: "i1", text: "go" }).id, lineItem({ 
 // Thirty lines, the person's newest a note on an item Claude has not read.
 for (let n = 0; n < 29; n++) state.talk.push({ id: "t" + n, stream: "a", who: n % 2 ? "you" : "claude", kind: n % 2 ? "reply" : "update", item: n % 2 ? "i1" : "", text: "line " + n, at: "2026-12-08T10:" + String(n).padStart(2, "0") + ":00Z" });
 state.talk.push({ id: "t29", stream: "a", who: "you", kind: "note", item: "", text: "hello", at: "2026-12-08T11:30:01Z" });
-const shown = () => { const box = talkFace({ id: "a", owner: "zed" }).querySelectorAll(".talk")[0]; return { lines: box.querySelectorAll(".said").length, waits: box.querySelectorAll(".wait").map(n => textOf(n)) }; };
+for (let n = 0; n < 7; n++) state.talk.push({ id: "b" + n, stream: "b", who: "claude", kind: "update", item: "", text: "b line " + n, at: "2026-12-08T10:" + String(n).padStart(2, "0") + ":00Z" });
+const shown = (id = "a") => { const face = talkFace({ id, owner: "zed" }), box = face.querySelectorAll(".talk")[0];
+  return { lines: box.querySelectorAll(".said").map(n => textOf(n.children[1])), links: face.querySelectorAll(".linkbtn").map(n => textOf(n)).filter(t => t !== "Newest"), waits: box.querySelectorAll(".wait").map(n => textOf(n)) }; };
 const away = shown();
 listening = { sessions: ["zed"], home: "home" };
 const zedListens = shown();
-state.items[2].status = "closed";
+chats.a.first = "t15"; const fifteen = shown();
+chats.a.first = "all"; const all = shown();
+const otherCard = shown("b");
+state.items[2].status = "closed"; chats.a.first = "";
 const closed = shown();
-console.log(JSON.stringify({ statuses, items, away, zedListens, closed }));
+// Search: "LINE 1" (case ignored) matches lines 1 and 10 to 19, all hidden behind the last five.
+const search = (find, at) => { chats.a.find = find; chats.a.at = at; const face = talkFace({ id: "a", owner: "zed" }), box = face.querySelectorAll(".talk")[0];
+  return { count: textOf(face.querySelectorAll(".chatfind")[0].children[1]), hits: box.querySelectorAll(".hit").map(n => textOf(n.children[1])), current: box.querySelectorAll(".current").map(n => textOf(n.children[1])), matches: chats.a.matches.length, total: chats.a.total }; };
+const counted = search("LINE 1", -1);
+// Enter, as the search box runs it: the newest match, line 19, shown with the lines after it.
+const render = () => {}, scrollToTarget = () => {}; document.querySelector = () => null;
+const enter = () => { jumpInChat("a", -1); return Object.assign(search("LINE 1", chats.a.at), { first: chats.a.first, lines: talkFace({ id: "a", owner: "zed" }).querySelectorAll(".said").length }); };
+const revealed = enter(), older = enter();
+jumpInChat("a", 1); const newer = chats.a.matches[chats.a.at];
+const none = search("zebra", -1), header = search("update", -1), cleared = search("", -1);
+// A new line: with a first line set, or all, the lines above stay; the last five move on.
+const addLine = (n) => state.talk.push({ id: "t" + n, stream: "a", who: "claude", kind: "update", item: "", text: "line " + n, at: "2026-12-08T12:" + n + ":00Z" });
+addLine(30); const keptFirst = shown();
+chats.a.first = "all"; addLine(31); const keptAll = shown();
+chats.a.first = ""; addLine(32); const lastFive = shown();
+// A code box's Copy button is not text the search reads.
+state.talk.push({ id: "b9", stream: "b", who: "claude", kind: "update", item: "", text: ["Run:", "```", "npm test", "```"].join(String.fromCharCode(10)), at: "2026-12-08T10:30:00Z" });
+const codeLine = shown("b"); chats.b.find = "copy"; const copyFound = (talkFace({ id: "b", owner: "zed" }), chats.b.matches.length);
+chats.b.find = "npm"; const npmFound = (talkFace({ id: "b", owner: "zed" }), chats.b.matches.length); chats.b.find = "";
+const copyButtons = talkFace({ id: "b", owner: "zed" }).querySelectorAll(".copy").length;
+const shortChat = talkFace({ id: "b", owner: "zed" }).querySelectorAll(".chatfind").length;
+state.talk = state.talk.filter(t => t.stream !== "b" || t.id < "b5");
+const fiveLines = talkFace({ id: "b", owner: "zed" }).querySelectorAll(".chatfind").length;
+const jumps = [chatJump(-1, 4, -1), chatJump(-1, 4, 1), chatJump(3, 4, -1), chatJump(0, 4, -1), chatJump(3, 4, 1)];
+const ids = (n) => Array.from({ length: n }, (_, k) => ({ id: "l" + k }));
+console.log(JSON.stringify({ statuses, items, away, zedListens, fifteen, all, otherCard, closed, counted, revealed, older, newer, none, header, cleared, keptFirst, keptAll, lastFive, copyFound, npmFound, copyButtons, shortChat, fiveLines, jumps,
+  matches: chatMatches(["Alpha one", "beta", "ALPHA two"], "alpha"), blank: chatMatches(["a"], "  "),
+  starts: [chatStart(ids(12), ""), chatStart(ids(12), "all"), chatStart(ids(12), "l3"), chatStart(ids(12), "gone"), chatStart(ids(3), "")],
+  links: [chatLinks(ids(5), 0), chatLinks(ids(6), 1), chatLinks(ids(12), 7), chatLinks(ids(12), 0), chatLinks(ids(60), 25)] }));
 """
         result = self.run_page_code(script)
         self.assertEqual(result["statuses"], ["Waiting for Claude's next turn", "Claude's session is listening", "Claude is working on this", "", "", ""])
         # A line names its item; a note finds the person's latest item on its card with the same text.
         self.assertEqual(result["items"], ["i1", "n2", None])
-        # Every line shows, and the status goes under the person's newest line only, by the owner's waiter.
-        self.assertEqual(result["away"], {"lines": 30, "waits": ["Waiting for Claude's next turn"]})
-        self.assertEqual(result["zedListens"], {"lines": 30, "waits": ["Claude's session is listening"]})
-        self.assertEqual(result["closed"], {"lines": 30, "waits": []})
+        # The last five lines, with both links above them, and the status under the person's newest line, by the
+        # owner's waiter.
+        last_five = ["line 25", "line 26", "line 27", "line 28", "hello"]
+        self.assertEqual(result["away"], {"lines": last_five, "links": ["Show 10 earlier", "Show all 30"], "waits": ["Waiting for Claude's next turn"]})
+        self.assertEqual(result["zedListens"]["waits"], ["Claude's session is listening"])
+        self.assertEqual((len(result["fifteen"]["lines"]), result["fifteen"]["lines"][0]), (15, "line 15"))
+        self.assertEqual(result["fifteen"]["links"], ["Show 10 earlier", "Show all 30"])
+        self.assertEqual((len(result["all"]["lines"]), result["all"]["links"]), (30, ["Show the last five"]))
+        # What a card shows is kept per card: another card still shows its last five.
+        self.assertEqual(result["otherCard"]["lines"], ["b line 2", "b line 3", "b line 4", "b line 5", "b line 6"])
+        self.assertEqual(result["closed"], {"lines": last_five, "links": ["Show 10 earlier", "Show all 30"], "waits": []})
+        # Search: the count of matching lines, marks only on the lines shown, none of them current before a jump.
+        self.assertEqual(result["counted"], {"count": "11 matches", "hits": [], "current": [], "matches": 11})
+        # The first Enter goes to the newest match (line 19), hidden before, and shows the lines from it on; the next
+        # Enter goes to the older line 18, Shift+Enter back to line 19.
+        self.assertEqual((result["revealed"]["count"], result["revealed"]["current"]), ("1 of 11 matches", ["line 19"]))
+        self.assertEqual((result["revealed"]["first"], result["revealed"]["lines"], len(result["revealed"]["hits"])), ("t19", 11, 1))
+        self.assertEqual((result["older"]["count"], result["older"]["current"], result["older"]["first"]), ("2 of 11 matches", ["line 18"], "t18"))
+        self.assertEqual(result["newer"], 19)
+        self.assertEqual(result["none"]["count"], "No match")
+        # The line's header (who, time, kind) is not searched, nor a code box's Copy button.
+        self.assertEqual(result["header"]["count"], "No match")
+        self.assertEqual((result["copyButtons"], result["copyFound"], result["npmFound"]), (1, 0, 1))
+        # A new line keeps the first line shown, or all; under the last five it pushes the oldest out.
+        self.assertEqual((len(result["keptFirst"]["lines"]), result["keptFirst"]["lines"][0], result["keptFirst"]["lines"][-1]), (13, "line 18", "line 30"))
+        self.assertEqual((len(result["keptAll"]["lines"]), result["keptAll"]["links"]), (32, ["Show the last five"]))
+        self.assertEqual(result["lastFive"]["lines"], ["line 28", "hello", "line 30", "line 31", "line 32"])
+        self.assertEqual((result["cleared"]["count"], result["cleared"]["hits"]), ("", []))
+        self.assertEqual(result["matches"], [0, 2])
+        self.assertEqual(result["blank"], [])
+        # The search box shows on a chat of more than five lines only.
+        self.assertEqual((result["shortChat"], result["fiveLines"]), (1, 0))
+        # The first jump lands on the newest match either way; Enter goes older, Shift+Enter newer, both wrap.
+        self.assertEqual(result["jumps"], [3, 3, 2, 3, 0])
+        self.assertEqual(result["starts"], [7, 0, 3, 7, 0])
+        # Five lines or fewer: no link. Fewer than ten hidden: the link names how many and sets the first line.
+        self.assertEqual(result["links"], [[], [["Show 1 earlier", "l0"], ["Show all 6", "all"]], [["Show 7 earlier", "l0"], ["Show all 12", "all"]], [["Show the last five", ""]], [["Show 10 earlier", "l15"], ["Show all 60", "all"]]])
+
+    def test_page_tab_change_scrolls_back_only_when_the_card_ends_above_the_stuck_rows(self):
+        page = PAGE.read_text()
+        script = page_function("headScroll", page) + """
+// Header bottom 60, stuck title and tab rows 90: the stuck area ends at 150.
+console.log(JSON.stringify([
+  headScroll(-2000, 400, 60, 90),   // the content still reaches below the stuck rows: no scroll
+  headScroll(-2000, 151, 60, 90),   // one pixel below: no scroll
+  headScroll(-2000, 150, 60, 90),   // ends at the stuck rows: back up so the card's top is at 60
+  headScroll(-2000, -900, 60, 90),  // the whole card is above the window
+  headScroll(300, 420, 0, 90),      // header off, a short card in the middle of the window: no scroll
+]));
+"""
+        self.assertEqual(self.run_page_code(script), [0, 0, -2060, -2060, 0])
 
     def test_page_order_and_tab_edge_cases(self):
         page = PAGE.read_text()

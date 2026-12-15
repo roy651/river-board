@@ -91,6 +91,9 @@
 
 /* Size, a viewer's choice in the settings menu: the whole page zooms as one, so every fixed pixel size follows. */
 :root { zoom: var(--page-zoom, 1); }
+/* One window pixel in the page's own pixels: a card's 1px border stays one window pixel wide at any Size, so the parts
+   laid over it (the stuck title row, the note box) move out by this much, not by 1px times the zoom. */
+:root { --edge: calc(1px / var(--page-zoom, 1)); }
 body { background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 15px; line-height: 1.5;
   padding-block: 20px 60px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 /* Width, a viewer's choice in the settings menu: Wide by default, Narrow, or Full with no cap. */
@@ -301,21 +304,34 @@ button.logtxt:hover { color: var(--accent); }
    card's note box when that sticks too (--notebar-h, set by watchCardParts). */
 .actions { position: sticky; bottom: var(--notebar-h, 0px); z-index: 2; background: var(--bg); padding-block: 6px max(6px, env(safe-area-inset-bottom, 0px)); }
 /* The card's note box, at its bottom on every tab: the box, Send and the archive button in one bar, which stays in
-   view at the bottom edge while the card is on screen. */
-.notebar { position: sticky; bottom: 0; z-index: 2; background: var(--bg); border-top: 1px solid var(--line); border-radius: 0 0 4px 4px; padding: 8px 16px max(8px, env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 6px; }
+   view at the bottom edge while the card is on screen. It lies over the card's border (margins of -1px, padding one
+   more) as a square of the page's colour, and its ::before draws the card's bottom border and corners on it, so the
+   frame closes at the bottom while the bar sticks and nothing beneath shows in its corners. */
+.notebar { position: sticky; bottom: 0; z-index: 2; background: var(--bg); margin: 0 calc(-1 * var(--edge)) calc(-1 * var(--edge)); border-color: inherit; padding: 9px 17px max(9px, env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 6px; }
 .noterow { display: flex; gap: 8px; align-items: flex-end; }
 .noterow textarea { flex: 1 1 auto; min-width: 0; }
 .noterow button { flex: none; }
 /* An open card's title row stays under the page header (--head-h, its height while it is sticky, else 0), and its tab
    row right under the title row (--title-h), while the rest of the card is scrolled. The news and summary between
-   them scroll away. */
-.stream-head.stick { position: sticky; top: var(--head-h, 0px); z-index: 3; }
-.stream-head.stick:not(:hover) { background: var(--bg); }
+   them scroll away. The title row lies over the card's border the same way as the note box (see .notebar), and its
+   ::before draws the card's top border and corners, and the hover colour. */
+.stream-head.stick { position: sticky; top: var(--head-h, 0px); z-index: 3; box-sizing: border-box; width: calc(100% + 2 * var(--edge)); margin: calc(-1 * var(--edge)) calc(-1 * var(--edge)) 0; padding: 13px 17px 12px; border-color: inherit; border-radius: 0; background: var(--bg); }
+.stream-head.stick::before, .notebar::before { content: ""; position: absolute; inset: 0; z-index: -1; border: 1px solid; border-color: inherit; }
+.stream-head.stick::before { border-bottom: 0; border-radius: 4px 4px 0 0; }
+.stream-head.stick:hover::before { background: var(--surface); }
+.notebar::before { border-top-color: var(--line); border-radius: 0 0 4px 4px; }
 .tabs.stick { position: sticky; top: calc(var(--head-h, 0px) + var(--title-h, 0px)); z-index: 3; }
 /* Keyboard focus and the browser's own scrolls inside an open card stop clear of its sticky parts. */
-.face * { scroll-margin-top: calc(var(--title-h, 0px) + var(--tabs-h, 0px)); scroll-margin-bottom: var(--notebar-h, 0px); }
-/* A short or narrow window keeps the card's title row, tab row and note box in place. */
-@media (max-height: 639px), (max-width: 520px) { .stream-head.stick, .tabs.stick, .notebar { position: static; } .actions { bottom: 0; } .face * { scroll-margin: 0; } }
+.face * { scroll-margin-top: calc(var(--title-h, 0px) + var(--tabs-h, 0px) + var(--find-h, 0px)); scroll-margin-bottom: var(--notebar-h, 0px); }
+/* The search row of a long chat sticks right under the card's stuck tab row, across the card's whole width. */
+.chatfind { position: sticky; top: calc(var(--head-h, 0px) + var(--title-h, 0px) + var(--tabs-h, 0px)); z-index: 2; background: var(--bg); display: flex; gap: 12px; align-items: center; margin: -8px -16px 0; padding: 8px 16px; }
+.chatfind input.line { width: min(100%, 32ch); padding: 4px 8px; }
+.chatfind .linkbtn { align-self: center; }
+.said.hit { background: var(--warn-soft); }
+.said.hit.current { outline: 2px solid var(--warn); outline-offset: 2px; }
+/* A short or narrow window keeps the card's title row, tab row, the chat's search row and the note box in place. The
+   title row and note box stay positioned, so their ::before borders keep to their own box. */
+@media (max-height: 639px), (max-width: 520px) { .tabs.stick, .chatfind { position: static; } .stream-head.stick, .notebar { position: relative; top: auto; bottom: auto; } .actions { bottom: 0; } .face * { scroll-margin: 0; } }
 .linkbtn { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; font-size: 13px; align-self: flex-start; }
 .linkbtn:hover { border-color: transparent; }
 a { color: var(--accent); overflow-wrap: anywhere; }
@@ -1236,25 +1252,117 @@ function noteBox(s) {
   return bar.children.length ? bar : null;
 }
 
+// Chat shows a card's last five lines, with links above them to show more. What a card shows is kept for the visit,
+// per card, in `first`: "" for the last five, "all", or the id of the first line shown. With "all" or a line id, a
+// new line only adds at the bottom.
+const CHAT_LAST = 5, CHAT_STEP = 10;
+// A chat of more than five lines has a search box. `find` is the typed text, `at` the current match among
+// `matches` (indexes of the matching lines, oldest first, from the last draw), -1 before the first jump.
+const chats = {};  // stream id -> { first, find, at, matches }
+function chatOf(id) { return chats[id] || (chats[id] = { first: "", find: "", at: -1, matches: [] }); }
+function chatLines(id) { return state.talk.filter(t => t.stream === id).sort((a, b) => String(a.at).localeCompare(String(b.at))); }
+// The index of the first line shown, for a card's `first`. A line id no longer there means the last five.
+function chatStart(lines, first) {
+  const at = first === "all" ? 0 : first ? lines.findIndex(t => t.id === first) : -1;
+  return at >= 0 ? at : Math.max(0, lines.length - CHAT_LAST);
+}
+// Shows the lines from `index` on, unless they show already.
+function revealLine(chat, lines, index) { if (index < chatStart(lines, chat.first)) chat.first = lines[index].id; }
+// The links above a chat whose shown lines start at `start`, each [label, the `first` it sets].
+function chatLinks(lines, start) {
+  if (lines.length <= CHAT_LAST) return [];
+  if (start === 0) return [["Show the last five", ""]];
+  const earlier = Math.min(CHAT_STEP, start);
+  return [["Show " + earlier + " earlier", lines[start - earlier].id], ["Show all " + lines.length, "all"]];
+}
+// Sets what a card's chat shows. More lines keep the first line shown before where it was on screen; fewer lines may
+// leave the card above the window, which keepCardInView handles.
+function showLines(id, first) {
+  const chat = chatOf(id), box = document.getElementById("talk-" + id), top = box && box.firstElementChild;
+  const before = top ? { id: top.id, top: top.getBoundingClientRect().top } : null;
+  const lines = chatLines(id), shorter = chatStart(lines, first) > chatStart(lines, chat.first);
+  chat.first = first; render();
+  if (shorter) { keepCardInView(id); return; }
+  const again = before && document.getElementById(before.id);
+  if (again) window.scrollBy(0, again.getBoundingClientRect().top - before.top);
+}
+// The lines whose text holds the search, as indexes into `texts`. Plain text, case ignored. None for an empty search.
+function chatMatches(texts, find) {
+  const wanted = String(find || "").trim().toLowerCase();
+  return wanted ? texts.flatMap((text, n) => text.toLowerCase().includes(wanted) ? [n] : []) : [];
+}
+// The match a jump lands on among `count`, oldest first. The first jump lands on the newest; then Enter (step -1)
+// goes to older matches and Shift+Enter (step 1) to newer ones, both wrapping.
+function chatJump(at, count, step) { return at < 0 ? count - 1 : (at + step + count) % count; }
+function jumpInChat(id, step) {
+  const chat = chatOf(id), count = chat.matches.length;
+  if (!count) return;
+  chat.at = chatJump(chat.at, count, step);
+  revealLine(chat, chatLines(id), chat.matches[chat.at]);
+  render();
+  const hit = document.querySelector("#talk-" + id + " .said.current");
+  if (hit) scrollToTarget(hit);
+}
+// The search row at the top of a long chat: the box, the number of matching lines and a link to the newest line.
+function chatFind(s, chat) {
+  const bar = el("div", "chatfind");
+  const box = el("input", "line"); box.id = "find-" + s.id; box.type = "search"; box.placeholder = "Search this chat"; box.value = chat.find;
+  box.setAttribute("aria-label", "Search the chat of " + (s.title || s.id));
+  // While an input method composes (Japanese, an Option-key accent), the box stays as it is: a redraw would replace
+  // it mid-word, and Enter commits the word instead of jumping.
+  const search = () => { chat.find = box.value; chat.at = -1; render(); };
+  box.addEventListener("input", (ev) => { if (!ev.isComposing) search(); });
+  box.addEventListener("compositionend", search);
+  box.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter" || ev.isComposing || ev.keyCode === 229) return;
+    ev.preventDefault(); jumpInChat(s.id, ev.shiftKey ? 1 : -1);
+  });
+  // The counter numbers matches in the order Enter visits them, from the newest.
+  const n = chat.matches.length;
+  const count = el("span", "wait", !chat.find.trim() ? "" : !n ? "No match" : (chat.at >= 0 ? n - chat.at + " of " : "") + n + (n === 1 ? " match" : " matches"));
+  const newest = el("button", "linkbtn", "Newest"); newest.addEventListener("click", () => showNewest(s.id));
+  bar.append(box, count, newest);
+  return bar;
+}
 function talkFace(s) {
   const face = el("div", "face");
-  const lines = state.talk.filter(t => t.stream === s.id).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  const lines = chatLines(s.id);
   if (!lines.length) { face.append(el("div", "empty", "Nothing said on this stream yet.")); return face; }
-  const box = el("div", "talk");
+  const chat = chatOf(s.id), from = chatStart(lines, chat.first);
   const kinds = { ask: "asked", answer: "answered", update: "update", reply: "reply", click: "pressed", note: "note", chat: "in the chat", resume: "Back from park" };
-  const newestYours = lines.filter(t => t.who !== "claude").pop();
-  for (const t of lines) {
+  // Every line is drawn, so the search reads the line's text as the person sees it, less the Copy buttons of its code
+  // boxes; only the lines shown go on the page.
+  const drawn = lines.map(t => {
     const item = t.item ? state.items.find(i => i.id === t.item) : null;
     const d = el("div", "said" + (t.who === "claude" ? " claude" : "") + (t.kind === "resume" ? " resume" : ""));
     const who = el("div", "who"); who.append(el("b", null, t.who === "claude" ? "Claude" : "You"));
     who.append(document.createTextNode(" · " + showTime(t.at, "stamp") + " " + zoneLabel(logTime(t.at)) + " · " + (kinds[t.kind] || t.kind || "") + (item && t.who !== "claude" ? " on: " : "")));
     if (item && t.who !== "claude") who.append(zoneTimes(item.title || ""));
     const parts = t.who !== "claude" ? splitChoice(t.text || "", item) : { choice: "", reply: t.text || "" };
-    d.append(who, replyText(parts.choice, parts.reply));
+    const txt = replyText(parts.choice, parts.reply);
+    d.append(who, txt);
     if (Array.isArray(t.files) && t.files.length) d.append(fileLinks(t.files));
     // The person's line on an item carries what Claude had written there, since the item itself is settled by now.
     const asked = t.who !== "claude" ? askedFold(item, "talk-" + t.id) : null;
     if (asked) d.append(asked);
+    const read = txt.cloneNode(true); read.querySelectorAll(".copy").forEach(b => b.remove());
+    return { t, d, text: read.textContent };
+  });
+  chat.matches = chatMatches(drawn.map(x => x.text), chat.find);
+  if (chat.at >= chat.matches.length) chat.at = -1;
+  if (lines.length > CHAT_LAST) face.append(chatFind(s, chat));
+  const links = chatLinks(lines, from);
+  if (links.length) {
+    const row = el("div", "row");
+    for (const [label, first] of links) { const b = el("button", "linkbtn", label); b.addEventListener("click", () => showLines(s.id, first)); row.append(b); }
+    face.append(row);
+  }
+  const box = el("div", "talk"); box.id = "talk-" + s.id;
+  const newestYours = lines.filter(t => t.who !== "claude").pop();
+  const current = chat.at >= 0 ? chat.matches[chat.at] : -1;
+  for (let n = from; n < drawn.length; n++) {
+    const { t, d } = drawn[n];
+    if (chat.matches.includes(n)) d.className += n === current ? " hit current" : " hit";
     box.append(pinnable(d, s.id, { from: "talk", talk: t.id }, t.text || ""));
     const status = t === newestYours ? chatStatus(lineItem(t), waits(s.owner || listening.home)) : "";
     if (status) box.append(el("div", "wait", status));
@@ -1286,6 +1394,20 @@ function showNewest(id) {
   if (below > 0) window.scrollBy(0, below);
 }
 
+// After a card's tab or its chat got shorter: when the card's content now ends above the rows that stick at the top,
+// the window scrolls back so the card's head is right under the page header. A card still in view stays put.
+function keepCardInView(id) {
+  const head = document.getElementById("head-" + id), card = head && head.closest(".stream");
+  if (!card) return;
+  const r = card.getBoundingClientRect(), bar = card.querySelector(".notebar");
+  const contentEnd = r.bottom - (bar ? bar.getBoundingClientRect().height : 0);
+  const shift = headScroll(r.top, contentEnd, headerBottom(), stuckHeight(head) + stuckHeight(card.querySelector(":scope > .tabs")));
+  if (shift) window.scrollBy(0, shift);
+}
+// How far to scroll after a card's content changed: 0 while the content still reaches below the stuck rows, else
+// the distance that puts the card's top right under the page header. All in window pixels.
+function headScroll(cardTop, contentEnd, headBottom, stuckRows) { return contentEnd > headBottom + stuckRows ? 0 : cardTop - headBottom; }
+
 function pinPlace(p) {
   const item = p.item ? state.items.find(i => i.id === p.item) : null;
   const where = p.talk ? "the chat" : p.item ? "the item: " + (item && item.title || p.item) : typeof p.block === "number" ? "Updates, block " + (p.block + 1) : "the card";
@@ -1304,6 +1426,10 @@ function pinSourceHolds(s, p) {
 function goToSource(s, p) {
   tabs[s.id] = p.talk ? "talk" : p.item ? "needs" : "updates";
   if (p.item) openFolds.add("closed-" + s.id);
+  if (p.talk) {
+    const lines = chatLines(s.id), at = lines.findIndex(t => t.id === p.talk);
+    if (at >= 0) revealLine(chatOf(s.id), lines, at);
+  }
   flipId = s.id; render();
   // A settled item does not show its blocks, so fall back to the item, then to the card.
   const key = sourceKey(p);
@@ -1451,7 +1577,7 @@ function renderStream(s) {
   const mk = (key, label, n, hot) => {
     const t = el("button", "tab" + (hot ? " hot" : ""), label); t.id = "tab-" + key + "-" + s.id; t.setAttribute("role", "tab"); t.setAttribute("aria-selected", String(tab === key));
     if (n) t.append(el("span", "n", n));
-    t.addEventListener("click", () => { if (tab !== key) { tabs[s.id] = key; flipId = s.id; render(); if (key === "talk") showNewest(s.id); } });
+    t.addEventListener("click", () => { if (tab !== key) { tabs[s.id] = key; flipId = s.id; render(); keepCardInView(s.id); if (key === "talk") showNewest(s.id); } });
     return t;
   };
   bar.append(...shownTabs.map(t => mk(...t)));
@@ -1538,28 +1664,28 @@ function stuckHeight(node) { return node && getComputedStyle(node).position === 
 function centredScroll(scrollY, top, height, viewHeight, headBottom) {
   return scrollY + top - headBottom - Math.max(0, (viewHeight - headBottom - height) / 2);
 }
-// Inside an open card, the card's sticky title row, tab row and note box cover part of the window too. A target on a
+// Inside an open card, the card's sticky title row, tab row, chat search row and note box cover part of the window too. A target on a
 // tab that just turned is measured once the turn is over, since the turn's 3D transform moves it on screen.
 function scrollToTarget(target) {
   const face = target.closest(".face");
   Promise.allSettled(face && face.getAnimations ? face.getAnimations().map(a => a.finished) : []).then(() => {
     if (!target.isConnected) return;
     const r = target.getBoundingClientRect(), card = target.closest(".stream");
-    const stuck = card ? [card.querySelector(":scope > .stream-head"), card.querySelector(":scope > .tabs")] : [];
+    const stuck = card ? [card.querySelector(":scope > .stream-head"), card.querySelector(":scope > .tabs"), card.querySelector(".chatfind")] : [];
     const top = headerBottom() + (stuck.some(part => part && part.contains(target)) ? 0 : stuck.reduce((sum, part) => sum + stuckHeight(part), 0));
     const bottom = card ? stuckHeight(card.querySelector(".notebar")) : 0;
     window.scrollTo({ top: centredScroll(window.scrollY, r.top, r.height, window.innerHeight - bottom, top), behavior: "smooth" });
   });
 }
-// The heights of an open card's sticky parts, as variables on the card: --title-h (the tab row sticks under the title
-// row), --tabs-h, and --notebar-h (an ask's sticky row of buttons stops above the note box). render() watches the
-// parts it drew, and only those.
-const PART_HEIGHTS = { "stream-head": "--title-h", tabs: "--tabs-h", notebar: "--notebar-h" };
-const cardParts = window.ResizeObserver ? new ResizeObserver(entries => { for (const e of entries) e.target.parentElement.style.setProperty(PART_HEIGHTS[e.target.classList[0]], e.target.offsetHeight + "px"); }) : null;
+// The heights of an open card's sticky parts, as variables on the card (on the Chat face for --find-h): --title-h (the tab
+// row sticks under the title row), --tabs-h, --find-h (the chat's search row), and --notebar-h (an ask's sticky row of buttons stops above the note box). render() watches the
+// parts it drew, and only those. Heights are unrounded, in the page's own pixels, so no gap opens between stuck parts.
+const PART_HEIGHTS = { "stream-head": "--title-h", tabs: "--tabs-h", chatfind: "--find-h", notebar: "--notebar-h" };
+const cardParts = window.ResizeObserver ? new ResizeObserver(entries => { for (const e of entries) e.target.parentElement.style.setProperty(PART_HEIGHTS[e.target.classList[0]], e.target.getBoundingClientRect().height / pageZoom() + "px"); }) : null;
 function watchCardParts() {
   if (!cardParts) return;
   cardParts.disconnect();
-  for (const part of document.querySelectorAll(".stream-head.stick, .tabs.stick, .notebar")) cardParts.observe(part);
+  for (const part of document.querySelectorAll(".stream-head.stick, .tabs.stick, .chatfind, .notebar")) cardParts.observe(part);
 }
 function render() {
   if (dragging) return;  // the drop draws the page again
@@ -1989,14 +2115,14 @@ stickyShow.addEventListener("change", () => {
 // While the header is sticky, the page's scroll-padding-top is its height, so the browser's own scrolls to an
 // element stop below it, and --head-h is its height, so an open card's head sticks below it. When its height changes while it stays sticky (the countdown row comes or goes, the window is
 // resized), the cards below it move by the change in the page, so the scroll position moves with them in the same
-// frame and the cards stay where they were in the window. offsetHeight and the scroll padding are in the page's own
-// pixels; a scroll is in window pixels, which the Size zoom scales.
+// frame and the cards stay where they were in the window. The height, taken unrounded, and the scroll padding are in
+// the page's own pixels; a scroll is in window pixels, which the Size zoom scales.
 let headHeight = 0;
 function headerShift(oldHeight, newHeight, scrollY) { return oldHeight && newHeight && scrollY > 0 ? newHeight - oldHeight : 0; }
 function pageZoom() { return Number(getComputedStyle(document.documentElement).zoom) || 1; }
 function followHeader() {
   const head = document.getElementById("pageHead");
-  const height = getComputedStyle(head).position === "sticky" ? head.offsetHeight : 0;
+  const height = getComputedStyle(head).position === "sticky" ? head.getBoundingClientRect().height / pageZoom() : 0;
   const shift = headerShift(headHeight, height, window.scrollY) * pageZoom();
   if (shift) window.scrollBy(0, shift);
   headHeight = height;
