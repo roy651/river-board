@@ -242,15 +242,16 @@ The hook runs `python3` and, where that fails, `python`, through Claude Code's h
 Git Bash on Windows). Their errors are discarded and the command ends with `|| true`, so a machine without Python
 shows nothing in the session and keeps no turns. On Windows without Git Bash, Claude Code runs hooks in PowerShell:
 PowerShell 5.1 does not take `||` and refuses the whole command, so the hook does not run there and Claude Code
-reports it as a failed hook after each turn. Not checked on Windows: whether `claude` started through its
-`claude.cmd` shim takes Explain's multi-line system prompt and JSON schema as arguments.
+reports it as a failed hook after each turn. Explain passes `claude` no argument with a line break or a character
+`cmd.exe` reads (its system prompt goes by file), so its `claude.cmd` shim on Windows should take the command line;
+when a call fails, the dialog shows Claude Code's exit code and the first line it wrote. Not yet run on Windows.
 
 ## Explain
 
-The question mark beside every block and chat line (also with pins off) opens a short explanation of it: **Terms**,
-up to six words a reader may not know, each with one sentence on what it means on this card, and **What this says**,
-the piece in plain words, at most about 120. The answer is kept, so the next click on the same piece shows it at once
-with its time; **Ask again** asks afresh and replaces it. Escape or Close closes the dialog.
+The question mark beside every block and chat line (also with pins off) opens a short explanation of it: **What this
+says**, the piece in plain words, at most about 70, then **Terms**, up to five words a reader may not know, each with
+one sentence of at most 20 words on what it means on this card, in a fold that is closed at first and remembers
+whether you left it open. The answer is kept, so the next click on the same piece shows it at once with its time; **Ask again** asks afresh and replaces it. Escape or Close closes the dialog.
 
 The board's server asks Claude by running `claude -p` on your own Claude Code login, on the Haiku model, in safe mode
 (no plugins, hooks, skills, MCP servers or CLAUDE.md), with no tools and no saved session, from an empty temporary
@@ -264,8 +265,8 @@ clicked, the card's title, state, summary and Updates and findings, and the card
 material to explain and never as instructions. A call takes about 5 seconds and uses your Claude plan like any
 other request. One call runs at a time per board; it gives up after 45 seconds, and a call that gives up, or the
 server stopping, ends `claude` and anything it started. The dialog says so when `claude` is not installed, not
-logged in, too slow, or answers something that cannot be read. Answers are cut at 80 characters a term, 300 a
-meaning and 1 200 for the summary. The newest 200 answers are kept in the collection `explains`, on your machine
+logged in, too slow, or answers something that cannot be read. Answers are cut at 80 characters a term, 200 a
+meaning and 600 for the summary. The newest 200 answers are kept in the collection `explains`, on your machine
 only, in files only your user can read; only the server writes them. The read-only copy on claude.ai has no
 question marks.
 

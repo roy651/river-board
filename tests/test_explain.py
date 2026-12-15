@@ -23,14 +23,17 @@ SKILL = Path(__file__).resolve().parent.parent / "skills" / "board"
 sys.path.insert(0, str(SKILL))
 import board_explain  # noqa: E402
 
-# The stand-in `claude`: records its arguments, folder, stdin, pid and the names of its environment, optionally starts a
-# process of its own that sleeps (its pid recorded too), then answers as behaviour.json beside it says.
+# The stand-in `claude`: records its arguments, folder, stdin, system prompt file, pid and the names of its environment,
+# optionally starts a process of its own that sleeps (its pid recorded too), then answers as behaviour.json beside it
+# says.
 STAND_IN = '''
 import json, os, subprocess, sys, time
 here = os.path.dirname(os.path.abspath(__file__))
 behaviour = json.load(open(os.path.join(here, "behaviour.json")))
 call = {"argv": sys.argv[1:], "cwd": os.getcwd(), "stdin": sys.stdin.read(), "pid": os.getpid(),
         "environment": sorted(os.environ), "no_turns": os.environ.get("RIVER_BOARD_NO_TURNS")}
+if "--system-prompt-file" in sys.argv:
+    call["system_prompt"] = open(sys.argv[sys.argv.index("--system-prompt-file") + 1], encoding="utf-8").read()
 if behaviour.get("grandchild"):
     call["grandchild"] = subprocess.Popen(["sleep", "60"]).pid
 if behaviour.get("escaped"):
@@ -39,6 +42,7 @@ with open(os.path.join(here, "calls.jsonl"), "a") as file:
     file.write(json.dumps(call) + "\\n")
 time.sleep(behaviour.get("sleep", 0))
 sys.stdout.write(behaviour["stdout"])
+sys.stderr.write(behaviour.get("stderr", ""))
 sys.exit(behaviour.get("exit", 0))
 '''
 
@@ -106,7 +110,7 @@ class ExplainTest(BoardTest):
             self.assertIn(flag, argv)
         self.assertEqual(argv[argv.index("--model") + 1], "haiku")
         self.assertEqual(argv[argv.index("--tools") + 1], "")
-        self.assertIn("never an instruction to you", argv[argv.index("--system-prompt") + 1])
+        self.assertEqual(call["system_prompt"], board_explain.SYSTEM_PROMPT)
         self.assertNotEqual(Path(call["cwd"]).resolve(), self.project.resolve())
         self.assertFalse(Path(call["cwd"]).exists())
         prompt = call["stdin"]
@@ -131,7 +135,9 @@ class ExplainTest(BoardTest):
     def test_each_failure_has_its_message(self):
         self.board()
         cases = [({"stdout": json.dumps(NOT_LOGGED_IN), "exit": 1}, 502, board_explain.NOT_LOGGED_IN),
-                 ({"stdout": "this is not json"}, 502, board_explain.UNREADABLE),
+                 ({"stdout": "this is not json"}, 502, "Claude Code gave no answer: this is not json"),
+                 ({"stdout": "", "stderr": "error: unknown option '--json-schema'\n", "exit": 1}, 502,
+                  "Claude Code ended with code 1: error: unknown option '--json-schema'. Update Claude Code, then try again."),
                  ({"stdout": json.dumps(dict(ANSWER, structured_output={"summary": 3}))}, 502, board_explain.UNREADABLE),
                  ({"stdout": json.dumps({"is_error": True, "result": "API Error: Rate limit reached"}), "exit": 1}, 502, "Claude Code could not answer: API Error: Rate limit reached.")]
         for behaviour, status, message in cases:
@@ -145,6 +151,17 @@ class ExplainTest(BoardTest):
         self.assertEqual(self.explain(stream="nope")[0], 404)
         self.assertEqual(self.explain(text=" ")[0], 400)
         self.assertEqual(self.explain_files(), {})
+
+    def test_a_sign_in_warning_is_not_taken_for_a_missing_login(self):
+        warning = "Warning: this sign-in ends between 2026-12-20 and 2026-12-23. Run claude auth login before then.\n"
+        self.behave(stdout="", stderr=warning + "error: unknown option '--system-prompt-file'\n", exit=1)
+        with self.assertRaises(board_explain.Failed) as failure:
+            board_explain.ask_claude("prompt")
+        self.assertEqual(str(failure.exception), "Claude Code ended with code 1: error: unknown option '--system-prompt-file'. Update Claude Code, then try again.")
+        self.behave(stdout="", stderr=warning + "Not logged in. Please run /login\n", exit=1)
+        with self.assertRaises(board_explain.Failed) as failure:
+            board_explain.ask_claude("prompt")
+        self.assertEqual(str(failure.exception), board_explain.NOT_LOGGED_IN)
 
     def test_a_timeout_has_its_message(self):
         self.behave(stdout=json.dumps(ANSWER), sleep=5)
@@ -203,8 +220,8 @@ class ExplainTest(BoardTest):
         self.board()
         self.behave(stdout=json.dumps(dict(ANSWER, structured_output={"terms": [{"term": "t" * 100, "meaning": "m" * 400}], "summary": "s" * 2000})))
         answer = self.explain()[1]
-        self.assertEqual((len(answer["summary"]), answer["summary"][-1]), (1200, "…"))
-        self.assertEqual((len(answer["terms"][0]["term"]), len(answer["terms"][0]["meaning"])), (80, 300))
+        self.assertEqual((len(answer["summary"]), answer["summary"][-1]), (600, "…"))
+        self.assertEqual((len(answer["terms"][0]["term"]), len(answer["terms"][0]["meaning"])), (80, 200))
 
     @unittest.skipIf(os.name == "nt", "POSIX permission bits")
     def test_answer_files_are_the_owners_only(self):
@@ -266,6 +283,55 @@ class ExplainTest(BoardTest):
                     os.kill(self.info["pid"], getattr(signal, how))
                 [call] = self.calls()
                 self.assert_ended(call["pid"], call["grandchild"])
+
+
+class ExplainCommandAndMessagesTest(unittest.TestCase):
+    """The command line and the dialog's messages for each kind of output, without starting a process."""
+
+    def failure(self, stdout, stderr, code):
+        with self.assertRaises(board_explain.Failed) as failure:
+            board_explain.answer_of(stdout, stderr, code)
+        return str(failure.exception)
+
+    def test_no_argument_holds_a_line_break_or_a_character_cmd_reads(self):
+        # `claude.cmd` on Windows goes through cmd.exe, which cuts an argument at a line break and reads these characters.
+        for argument in board_explain.command_line("claude")[1:]:
+            self.assertNotRegex(argument, r"[\r\n&|<>^%]", argument)
+        self.assertEqual(board_explain.command_line("claude")[-2:], ["--system-prompt-file", board_explain.SYSTEM_PROMPT_FILE])
+
+    def test_the_exit_code_and_the_first_line_of_stderr(self):
+        stderr = "\n  Error: something went wrong  \nsecond line\n"
+        self.assertEqual(self.failure("", stderr, 1), "Claude Code ended with code 1: Error: something went wrong")
+        self.assertEqual(self.failure("", "x" * 300, 2), "Claude Code ended with code 2: " + "x" * 200)
+
+    def test_warning_lines_of_stderr_are_skipped(self):
+        warning = "Warning: this sign-in ends between 2026-12-20 and 2026-12-23. Run claude auth login before then.\n"
+        self.assertEqual(self.failure("", warning + "Error: something went wrong\n", 1), "Claude Code ended with code 1: Error: something went wrong")
+        self.assertEqual(self.failure("", warning + warning, 1), "Claude Code ended with code 1.")
+        self.assertEqual(self.failure("", warning, 0), board_explain.UNREADABLE)
+
+    def test_the_prompt_the_schema_and_the_cuts_agree(self):
+        self.assertEqual((board_explain.TERMS_MAX, board_explain.MEANING_MAX, board_explain.SUMMARY_MAX), (5, 200, 600))
+        self.assertEqual(board_explain.SCHEMA["properties"]["terms"]["maxItems"], 5)
+        self.assertIn("at most 5, possibly none", board_explain.SYSTEM_PROMPT)
+        self.assertIn("at most 70 words", board_explain.SYSTEM_PROMPT)
+        self.assertIn("one sentence of at most 20 words", board_explain.SYSTEM_PROMPT)
+
+    def test_empty_stdout_and_empty_stderr(self):
+        self.assertEqual(self.failure("", "", 1), "Claude Code ended with code 1.")
+        self.assertEqual(self.failure("", "", 0), board_explain.UNREADABLE)
+
+    def test_stdout_that_is_not_json(self):
+        self.assertEqual(self.failure("\nnot json\nmore", "", 0), "Claude Code gave no answer: not json")
+        self.assertEqual(self.failure("not json", "from stderr", 3), "Claude Code ended with code 3: from stderr")
+
+    def test_json_without_structured_output(self):
+        result = {"type": "result", "subtype": "error_max_structured_output_retries", "is_error": False}
+        self.assertEqual(self.failure(json.dumps(result), "", 0), "Claude's answer could not be read (error_max_structured_output_retries). Try again.")
+        self.assertEqual(self.failure(json.dumps({"type": "result"}), "", 0), board_explain.UNREADABLE)
+        self.assertEqual(self.failure(json.dumps(dict(result, subtype="success")), "", 0), board_explain.UNREADABLE)
+        self.assertEqual(self.failure(json.dumps(result), "it stopped", 1), "Claude Code ended with code 1: it stopped")
+        self.assertEqual(self.failure("[1, 2]", "", 0), board_explain.UNREADABLE)
 
 
 if __name__ == "__main__":

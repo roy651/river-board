@@ -349,8 +349,10 @@ a { color: var(--accent); overflow-wrap: anywhere; }
 .askbtn { border: 0; background: none; padding: 0 4px; color: var(--muted); opacity: 0.45; font-weight: 600; line-height: 18px; }
 .pinrow:hover > .askbtn, .askbtn:focus-visible { opacity: 1; }
 .fullrow { display: flex; justify-content: flex-end; }
-dialog.explain { width: min(560px, 92vw); max-height: 80vh; box-sizing: border-box; padding: 16px 18px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); }
+dialog.explain { width: min(760px, 92vw); max-height: 80vh; box-sizing: border-box; padding: 16px 18px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); }
 dialog.explain[open] { display: flex; flex-direction: column; gap: 12px; }
+#explainBody { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+dialog.explain details.fold > dl { margin-top: 8px; }
 dialog.explain::backdrop { background: rgba(0, 0, 0, 0.25); }
 dialog.explain h3 { margin: 0; font-size: 15px; }
 dialog.explain dl, dialog.explain p { margin: 0; }
@@ -2493,11 +2495,12 @@ pinSel.addEventListener("click", () => {
 });
 
 // Explain. The question mark beside a block or a chat line asks the board's server, which asks Claude (see
-// board_explain.py), and the dialog shows the answer: the terms a reader may not know, then what the piece says. A
-// kept answer comes at once; "Ask again" asks Claude afresh and replaces it. Close or Escape closes the dialog and
+// board_explain.py), and the dialog shows the answer: what the piece says, then the terms a reader may not know in a
+// fold whose open or closed state is kept in this browser. A kept answer comes at once; "Ask again" asks Claude afresh and replaces it. Close or Escape closes the dialog and
 // gives the focus back to the question mark. An answer that arrives after the dialog closed or moved on is not shown.
 const explainDialog = document.getElementById("explainDialog");
 let explaining = null;  // { stream, text, buttonId } while the dialog is open
+let explainTermsOpen = storedOn("board-explain-terms");
 function drawExplain(view) {
   const body = document.getElementById("explainBody");
   document.getElementById("explainAgain").disabled = !!view.loading;
@@ -2506,7 +2509,14 @@ function drawExplain(view) {
   const answer = view.answer, terms = Array.isArray(answer.terms) ? answer.terms : [];
   const list = el("dl");
   for (const t of terms) list.append(el("dt", null, t.term), el("dd", null, t.meaning));
-  const parts = [el("div", "sub", "Terms"), terms.length ? list : el("div", "hint", "No terms that need explaining."), el("div", "sub", "What this says"), el("p", null, answer.summary)];
+  const parts = [el("div", "sub", "What this says"), el("p", null, answer.summary)];
+  if (terms.length) {
+    const fold = el("details", "fold");
+    fold.open = explainTermsOpen;
+    fold.addEventListener("toggle", () => { explainTermsOpen = fold.open; saveOn("board-explain-terms", fold.open); });
+    fold.append(el("summary", null, "Terms (" + terms.length + ")"), list);
+    parts.push(fold);
+  }
   if (answer.cached) parts.push(el("div", "hint", "Explained at " + showTime(answer.at, "stamp") + " " + zoneLabel(logTime(answer.at)) + ". Ask again for a new answer."));
   body.replaceChildren(...parts);
 }

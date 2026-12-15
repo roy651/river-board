@@ -828,6 +828,46 @@ const deviceZone = "UTC";
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout.strip().splitlines()[-1])
 
+    def test_page_explain_shows_the_summary_then_the_terms_in_a_remembered_fold(self):
+        page = PAGE.read_text()
+        remembered = next(line for line in page.splitlines() if line.startswith("let explainTermsOpen = "))
+        script = self.page_helpers(page) + "\n".join(page_function(name, page) for name in ["storedOn", "saveOn", "drawExplain"]) + """
+const stored = {};
+globalThis.localStorage = { getItem: (key) => key in stored ? stored[key] : null, setItem: (key, value) => { stored[key] = String(value); } };
+FakeNode.prototype.replaceChildren = function (...nodes) { this.children = []; this.append(...nodes); };
+FakeNode.prototype.addEventListener = function (type, handler) { this[type] = handler; };
+const body = new FakeNode("div"), again = new FakeNode("button");
+document.getElementById = (id) => ({ explainBody: body, explainAgain: again })[id];
+""" + remembered + """
+const answer = { summary: "The gate stopped the change.", cached: false,
+  terms: [{ term: "canary", meaning: "A small early run." }, { term: "FMA", meaning: "A failure analysis." }] };
+const draw = (terms) => {
+  drawExplain({ answer: Object.assign({}, answer, { terms }) });
+  const fold = body.children.find(c => c.tag === "details");
+  return { parts: body.children.map(c => c.tag + ":" + textOf(c)), label: fold ? textOf(fold.children[0]) : null, open: fold ? fold.open : null, fold };
+};
+const reload = () => { explainTermsOpen = undefined; """ + remembered.replace("let ", "", 1) + """ };
+const first = draw(answer.terms), none = draw([]);
+first.fold.open = true; first.fold.toggle();
+const reopened = draw(answer.terms);
+reload();
+const afterReload = draw(answer.terms);
+afterReload.fold.open = false; afterReload.fold.toggle();
+reload();
+const closedAgain = draw(answer.terms);
+console.log(JSON.stringify({ first: { parts: first.parts, label: first.label, open: first.open }, none: none.parts,
+  reopened: reopened.open, afterReload: afterReload.open === true, closedAgain: closedAgain.open, stored }));
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result["first"], {"parts": ["div:What this says", "p:The gate stopped the change.",
+                                                     "details:Terms (2)canaryA small early run.FMAA failure analysis."],
+                                           "label": "Terms (2)", "open": False})
+        self.assertEqual(result["none"], ["div:What this says", "p:The gate stopped the change."])
+        self.assertIs(result["reopened"], True)
+        self.assertIs(result["afterReload"], True)
+        self.assertIs(result["closedAgain"], False)
+        self.assertEqual(result["stored"], {"board-explain-terms": "off"})
+
     def test_page_shows_text_times_in_the_chosen_zone(self):
         script = self.page_helpers() + """
 Date.now = () => Date.UTC(2026, 11, 8, 12, 0);  // today is 2026-12-08 in UTC
