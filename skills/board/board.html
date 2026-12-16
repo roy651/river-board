@@ -219,6 +219,39 @@ select.line.schedkind, input.line.schednum { width: auto; padding: 4px 8px; }
 /* "running" while Claude has read the reply and works on it has the look of the running pill: .pill.running above. */
 .pill.new { background: var(--accent); color: var(--bg); }
 .stream-meta { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
+/* Split view, a viewer's choice (the toggle after Expand all): the list of cards at the left, a handle that resizes
+   it, and the chosen card, open, at the right. The window still scrolls the page and the card, as in the stacked
+   view; the list stays under the page header (--head-h) with a scroll of its own. The Width cap does not apply. The
+   list's width (--list-w, set by the handle) stays between 240px and half the page, a third when not set. Its height
+   leaves out the header and 48px, the space above the list at the page's top (the page's padding and the gap under
+   the header, about 44px) and a little room, so it fits the window before the page scrolls too. 100vh is divided by
+   the Size zoom, which would otherwise multiply it past the window's bottom. */
+:root[data-view="split"] .wrap { max-width: none; }
+.split.on { display: grid; grid-template-columns: clamp(240px, var(--list-w, calc(100% / 3)), 50%) 14px minmax(0, 1fr); align-items: start; }
+.split.on .splitpane > h2 { display: none; }
+.splitlist, .splithandle { position: sticky; top: var(--head-h, 0px); max-height: calc(100vh / var(--page-zoom, 1) - var(--head-h, 0px) - 48px); }
+.splitlist { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 1px; }
+.splithandle { height: calc(100vh / var(--page-zoom, 1) - var(--head-h, 0px) - 48px); cursor: col-resize; touch-action: none; }
+.splithandle::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 2px; background: var(--line); }
+.splithandle:hover::before, .splithandle:focus-visible::before { background: var(--accent); }
+.splithandle:focus-visible { outline: none; }
+/* A row of the list: the number, the title and the pills; the summary; what comes next, with the last change. */
+.splitrow { display: flex; flex-direction: column; gap: 2px; width: 100%; flex: none; text-align: left; padding: 8px 10px; }
+.splitrow.need { border-color: var(--warn); }
+.splitrow.unread { border-color: var(--accent); }
+.splitrow:hover { background: var(--surface); }
+.splitrow[aria-current="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.rowline { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.rowline .wno { margin-right: 0; cursor: inherit; }
+.rowline .pill { flex: none; }
+.rowtitle { flex: 1 1 auto; min-width: 0; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rowtext { flex: 1 1 auto; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rowtext.overdue { color: var(--warn); }
+.splitlist details.fold { flex: none; }
+.splitlist details.fold > .stack { gap: 6px; }
+/* The chosen card's head opens and closes nothing in split view. */
+.split.on .stream-head { cursor: auto; }
+.split.on .stream-head.stick:hover::before { background: none; }
 
 .tabs { display: flex; gap: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--surface); }
 .tab { border: 0; border-radius: 0; background: none; padding: 8px 16px; font-size: 13px; font-weight: 500; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
@@ -426,6 +459,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
         <button class="iconbtn" id="newStream" title="New work stream" aria-label="New work stream"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
         <button class="iconbtn" id="collapseAll" title="Collapse all" aria-label="Collapse all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></svg></button>
         <button class="iconbtn" id="expandAll" title="Expand all" aria-label="Expand all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg></button>
+        <button class="iconbtn" id="viewToggle" title="Split view" aria-label="Split view"><svg id="splitIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg><svg id="stackIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18"/></svg></button>
       </div>
       <div class="menuwrap" id="menuWrap">
         <button class="cog" id="cog" aria-label="Board settings" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
@@ -493,10 +527,14 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
     <div id="nsFiles"></div>
     <div class="row"><button class="primary" type="submit" id="nsSend">Send to Claude</button><button type="button" id="nsCancel">Cancel</button></div>
   </form>
-  <section>
-    <h2>Work streams</h2>
-    <div class="stack" id="streams"><div class="empty">Loading the board…</div></div>
-  </section>
+  <div class="split" id="split">
+    <nav class="splitlist" id="splitList" aria-label="Work streams" hidden></nav>
+    <div class="splithandle" id="splitHandle" role="separator" aria-orientation="vertical" aria-label="Width of the list" title="Drag, or use the arrow keys, to resize the list. Double-click for a third of the page." tabindex="0" hidden></div>
+    <section class="splitpane">
+      <h2>Work streams</h2>
+      <div class="stack" id="streams"><div class="empty">Loading the board…</div></div>
+    </section>
+  </div>
   <section id="archiveSec" hidden>
     <details class="fold" id="archiveFold"><summary id="archiveSum">Archive</summary><div class="stack" id="archive"></div></details>
   </section>
@@ -2067,27 +2105,12 @@ function cardTabs(s, f) {
   if (pinsOn) shown.push(["pins", "Pins", state.pins.filter(p => p.stream === s.id).length || "", false]);
   return shown;
 }
-function renderStream(s) {
-  const f = facts(s);
-  const card = el("div", "stream" + (f.open.length ? " need" : f.unread ? " unread" : "")); card.dataset.stream = s.id;
-  const isOpen = expanded[s.id] === true;  // every card starts closed; only an explicit choice opens it
-  // While the title is being edited the head is a plain block, since a text box inside a button does not take
-  // clicks in every browser, and a click in it must not open or close the card.
-  const editingTitle = s.id in renaming;
-  const movable = manualOn && state.canWrite && !s.archived && !editingTitle;
-  const head = el(editingTitle ? "div" : "button", "stream-head" + (movable ? " movable" : "")); head.id = "head-" + s.id; head.setAttribute("aria-expanded", String(isOpen));
+// The pill in place of the stored state, first match wins: "sent to Claude" while a reply or a note on this card waits
+// for Claude to read it, then "running" while Claude has read one and not yet closed or reopened it (the session
+// chip's "running" test), then "scheduled" on a parked card that repeats and is not archived. The stored state still
+// decides the card's place. The same pill shows on the card's head and its row in the split view's list.
+function statePill(s, f) {
   const st = String(s.state || "idle");
-  const title = el("span", "stream-title");
-  if (hasNumber(s)) title.append(numberChip(s));
-  if (editingTitle) title.append(titleBox(s));
-  else {
-    title.append(document.createTextNode(s.title || s.id));
-    if (!s.archived && state.canWrite) title.append(titlePencil(s));
-  }
-  // In place of the stored state, first match wins: "sent to Claude" while a reply or a note on this card waits for
-  // Claude to read it, then "running" while Claude has read one and not yet closed or reopened it (the session
-  // chip's "running" test), then "scheduled" on a parked card that repeats and is not archived. The stored state still
-  // decides the card's place.
   const sending = f.mine.some(unseen);
   const waiting = !sending && f.mine.some(i => i.status === "answered" && !unseen(i));
   const scheduled = !sending && !waiting && st === "parked" && isRecurring(s) && !s.archived;
@@ -2095,18 +2118,43 @@ function renderStream(s) {
   const pillText = sending ? "sent to Claude" : waiting ? "running" : scheduled ? "scheduled" : st === "you" ? "your move" : st;
   const pill = el("span", "pill " + pillClass, pillText);
   if (waiting) pill.title = "Claude has read your reply and is working on it.";
+  return pill;
+}
+// The "needs you" and "new" pills, on the card's head and its row in the list.
+function newsPills(f) {
+  const pills = [];
+  if (f.open.length) pills.push(el("span", "pill needs", f.open.length + " need" + (f.open.length === 1 ? "s" : "") + " you"));
+  if (f.unread) pills.push(el("span", "pill new", "new"));
+  return pills;
+}
+// A card, closed or open. In the split view's pane (inPane) the chosen card is always open, its head opens and closes
+// nothing, and it has no drag handle.
+function renderStream(s, inPane) {
+  const f = facts(s);
+  const card = el("div", "stream" + (f.open.length ? " need" : f.unread ? " unread" : "")); card.dataset.stream = s.id;
+  const isOpen = inPane || expanded[s.id] === true;  // every card starts closed; only an explicit choice opens it
+  // While the title is being edited the head is a plain block, since a text box inside a button does not take
+  // clicks in every browser, and a click in it must not open or close the card.
+  const editingTitle = s.id in renaming;
+  const movable = manualOn && state.canWrite && !s.archived && !editingTitle && !inPane;
+  const head = el(editingTitle || inPane ? "div" : "button", "stream-head" + (movable ? " movable" : "")); head.id = "head-" + s.id; head.setAttribute("aria-expanded", String(isOpen));
+  const title = el("span", "stream-title");
+  if (hasNumber(s)) title.append(numberChip(s));
+  if (editingTitle) title.append(titleBox(s));
+  else {
+    title.append(document.createTextNode(s.title || s.id));
+    if (!s.archived && state.canWrite) title.append(titlePencil(s));
+  }
   if (movable) head.append(dragHandle(s));
-  head.append(pill, title);
+  head.append(statePill(s, f), title);
   const badges = el("span", "badges");
   // The session that owns this card, on every card when several sessions share the board.
   if (sessionNames().length >= 2) badges.append(ownerChip(cardSession(s)));
-  if (f.open.length) badges.append(el("span", "pill needs", f.open.length + " need" + (f.open.length === 1 ? "s" : "") + " you"));
-  if (f.unread) badges.append(el("span", "pill new", "new"));
-  badges.append(el("span", "stream-meta", stamp(s)));
+  badges.append(...newsPills(f), el("span", "stream-meta", stamp(s)));
   head.append(badges);
   markParked(s, head, title);
   markSchedule(s, head, title);
-  if (!editingTitle) head.addEventListener("click", (ev) => { if (ev.target.closest(".wno, .titlepen, .grip, .parkline, .backlink")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
+  if (!editingTitle && !inPane) head.addEventListener("click", (ev) => { if (ev.target.closest(".wno, .titlepen, .grip, .parkline, .backlink")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
   card.append(head);
   if (!isOpen) return card;
   head.className += " stick";
@@ -2236,32 +2284,39 @@ function render() {
   const active = document.activeElement; const keep = active && active.id ? { id: active.id, a: active.selectionStart, b: active.selectionEnd } : null;
   const y = window.scrollY;
   const anchor = readingAnchor(); const orderBefore = liveCards().map(c => c.dataset.stream).join("\n");
+  drawView();
   const err = document.getElementById("err"); err.hidden = !state.error; err.textContent = state.error;
   const sb = document.getElementById("streams");
+  let fellBack = false;
   if (state.loaded < COLLECTIONS.length && !state.error) sb.replaceChildren(el("div", "empty", "Loading the board…"));
   else {
     const session = chosenSession();
     const live = liveOrder(state.streams.filter(x => !x.archived)).filter(x => inSession(x, session));
     const old = state.streams.filter(x => x.archived && inSession(x, session)).sort(archiveOrder);
-    sb.replaceChildren(...live.map(renderStream));
-    document.getElementById("archiveSec").hidden = !old.length;
+    // In split view the archive's rows are in the list, and #streams, the pane, holds the chosen card alone.
+    const split = splitShown();
+    if (split) fellBack = drawSplit(live, old); else sb.replaceChildren(...live.map(s => renderStream(s)));
+    document.getElementById("archiveSec").hidden = split || !old.length;
     document.getElementById("archiveSum").textContent = "Archive (" + old.length + ")";
-    document.getElementById("archive").replaceChildren(...old.map(renderStream));
+    document.getElementById("archive").replaceChildren(...(split ? [] : old.map(s => renderStream(s))));
     const anyLive = state.streams.some(x => !x.archived);
-    if (!live.length && !state.error) sb.append(el("div", "empty", anyLive ? "No work streams in this session." : "No work streams yet. Claude adds them after each milestone."));
+    if (!live.length && !state.error && !sb.children.length) sb.append(el("div", "empty", anyLive ? "No work streams in this session." : "No work streams yet. Claude adds them after each milestone."));
   }
   watchCardParts();
   drawSessionTabs();
   renderBar();
   drawSessionChoice();
   renderLog();
-  if (keep) { const e = document.getElementById(keep.id); if (e) { e.focus(); try { e.setSelectionRange(keep.a, keep.b); } catch (x) {} } }
+  // A row of the split view's list takes the focus back without scrolling the list, which drawSplit put back in place.
+  if (keep) { const e = document.getElementById(keep.id); if (e) { e.focus({ preventScroll: !!e.closest("#splitList") }); try { e.setSelectionRange(keep.a, keep.b); } catch (x) {} } }
   window.scrollTo(0, y);
   // Only a change of order moves the card being read. An archived card is no longer in the list and moves nothing.
   if (anchor && liveCards().map(c => c.dataset.stream).join("\n") !== orderBefore) {
     const card = liveCards().find(c => c.dataset.stream === anchor.id);
     window.scrollBy(0, scrollShift(anchor.top, card ? card.getBoundingClientRect().top : null));
   }
+  // The chosen card left the list (archived, on another session tab, deleted) and the next one shows in the pane.
+  if (fellBack) showChosen(chosenId);
 }
 
 // A reply Claude has not read yet: Claude stamps seenAt on an item when it reads the reply.
@@ -2496,7 +2551,7 @@ markChoice("width", storedChoice("board-width", WIDTHS, "wide"));
 document.getElementById("sizeOpts").addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-size-choice]"); if (!b) return;
   const size = b.dataset.sizeChoice;
-  applySize(size); keepChoice("board-size", size); markChoice("size", size); fitHeader(); showMenu(true);
+  applySize(size); keepChoice("board-size", size); markChoice("size", size); fitHeader(); followSplitFit(); showMenu(true);
 });
 document.getElementById("widthOpts").addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-width-choice]"); if (!b) return;
@@ -2576,11 +2631,13 @@ function logEntries() {
   const timed = all.filter(e => !isNaN(e.time)).sort((a, b) => b.time - a.time);
   return timed.concat(all.filter(e => isNaN(e.time)));
 }
-// Opens the card a log line belongs to: expands it, opens the archive when the card is archived, and scrolls to it.
+// Opens the card a log line belongs to: expands it (in split view, chooses it), opens the archive when the card is
+// archived, and scrolls to it.
 function openFromLog(s) {
-  expanded[s.id] = true;
+  expanded[s.id] = true; chooseCard(s.id);
   if (s.archived) document.getElementById("archiveFold").open = true;
   render();
+  showRow(s.id);
   const head = document.getElementById("head-" + s.id);
   if (head) { head.classList.add("flash"); scrollToTarget(head); }
 }
@@ -2838,6 +2895,139 @@ function dragCard(ev, grip) {
   for (const [name, handler] of listeners) grip.addEventListener(name, handler);
 }
 
+// Split view, a viewer's choice kept in this browser (board-view): the list of cards at the left and the chosen card,
+// open, at the right. The list takes the page's own order, session tab and archive, with the archive's rows in a fold
+// at its end. A page narrower than 720px, in its own pixels (the Size zoom counts), shows the stacked view whatever
+// the choice, and no toggle. In split view
+// Collapse all and Expand all have nothing to do, and the cards cannot be dragged.
+const VIEWS = ["stacked", "split"];
+let viewChoice = storedChoice("board-view", VIEWS, "stacked");
+const SPLIT_MIN_PAGE = 720;
+function splitFits() { return window.innerWidth / pageZoom() >= SPLIT_MIN_PAGE; }
+function splitShown() { return viewChoice === "split" && splitFits(); }
+function drawView() {
+  const split = splitShown(), toggle = document.getElementById("viewToggle"), label = split ? "Stacked view" : "Split view";
+  toggle.hidden = !splitFits(); toggle.title = label; toggle.setAttribute("aria-label", label);
+  document.getElementById("splitIcon").hidden = split; document.getElementById("stackIcon").hidden = !split;
+  document.getElementById("collapseAll").hidden = split; document.getElementById("expandAll").hidden = split;
+  document.getElementById("splitList").hidden = !split; document.getElementById("splitHandle").hidden = !split;
+  document.getElementById("split").classList.toggle("on", split);
+  if (split) document.documentElement.dataset.view = "split"; else delete document.documentElement.dataset.view;
+}
+function setView(view) { viewChoice = view; keepChoice("board-view", view); render(); }
+document.getElementById("viewToggle").addEventListener("click", () => setView(viewChoice === "split" ? "stacked" : "split"));
+// A resize or a Size choice that crosses 720 page pixels draws the page again.
+let splitFitted = splitFits();
+function followSplitFit() { if (splitFits() !== splitFitted) { splitFitted = !splitFitted; render(); } }
+window.addEventListener("resize", followSplitFit);
+
+// The chosen card, kept in this browser (board-split-selected). Choosing writes nothing to the board: "Mark read"
+// stays the one way to read a card. When the chosen card is not in the list (archived while the archive fold is
+// closed, on another session tab, deleted), the first card of the list is shown, and stays chosen in this page.
+let chosenId = "";
+try { chosenId = localStorage.getItem("board-split-selected") || ""; } catch (e) {}
+function pickSelected(ids, chosen) { return ids.includes(chosen) ? chosen : ids[0] || ""; }
+function chooseCard(id) { chosenId = id; keepChoice("board-split-selected", id); }
+// Another card opens at its top, or at its newest line when it was left on Chat, as a card opened in the stacked view.
+function selectCard(id) {
+  const changed = id !== chosenId;
+  chooseCard(id); render();
+  if (changed) showChosen(id);
+}
+function showChosen(id) { window.scrollTo(0, 0); if (tabs[id] === "talk") showNewest(id); }
+// A row of the list: the number, the title (cut) and the pills of the card's head; the summary, one line; what comes
+// next, the parked or recurring line when there is one, else the card's next step, with the last change at the right.
+function listRow(s) {
+  const f = facts(s);
+  const row = el("button", "splitrow" + (f.open.length ? " need" : f.unread ? " unread" : "")); row.id = "row-" + s.id; row.dataset.stream = s.id;
+  if (s.id === chosenId) row.setAttribute("aria-current", "true");
+  const first = el("span", "rowline");
+  if (hasNumber(s)) first.append(el("span", "wno", cardLabel(s)));
+  const title = el("span", "rowtitle", s.title || s.id); title.title = s.title || s.id;
+  first.append(title, statePill(s, f), ...newsPills(f));
+  row.append(first);
+  if (s.summary) row.append(timed("span", "rowtext", s.summary));
+  const last = el("span", "rowline"), parked = parkedNote(s), repeats = recurringNote(s);
+  if (parked) last.append(el("span", "rowtext" + (parked.overdue ? " overdue" : ""), parked.text));
+  else if (repeats) last.append(el("span", "rowtext", repeats));
+  else last.append(s.next ? timed("span", "rowtext", s.next) : el("span", "rowtext"));
+  last.append(el("span", "stream-meta", stamp(s)));
+  row.append(last);
+  row.addEventListener("click", () => selectCard(s.id));
+  return row;
+}
+// The list and the pane, drawn again on every render. The list keeps its scroll position. The archive fold in the
+// list opens and closes with the stacked view's archive fold. Returns whether the chosen card fell back to another.
+function drawSplit(live, old) {
+  const list = document.getElementById("splitList"), archiveFold = document.getElementById("archiveFold");
+  const before = chosenId;
+  chosenId = pickSelected(live.concat(archiveFold.open ? old : []).map(s => s.id), chosenId);
+  const scrolled = list.scrollTop;
+  const rows = live.map(listRow);
+  if (old.length) {
+    const fold = el("details", "fold"); fold.open = archiveFold.open;
+    const stack = el("div", "stack"); stack.append(...old.map(listRow));
+    fold.append(el("summary", null, "Archive (" + old.length + ")"), stack);
+    fold.addEventListener("toggle", () => { if (fold.open !== archiveFold.open) { archiveFold.open = fold.open; render(); } });
+    rows.push(fold);
+  }
+  list.replaceChildren(...rows);
+  list.scrollTop = scrolled;
+  const chosen = live.concat(old).find(s => s.id === chosenId);
+  document.getElementById("streams").replaceChildren(...(chosen ? [renderStream(chosen, true)] : []));
+  return chosenId !== before;
+}
+// Scrolls the list, and only the list, just enough to show a card's row.
+function showRow(id) {
+  const row = document.getElementById("row-" + id), list = document.getElementById("splitList");
+  if (!row || list.hidden) return;
+  const r = row.getBoundingClientRect(), l = list.getBoundingClientRect();
+  list.scrollTop += (r.top < l.top ? r.top - l.top : r.bottom > l.bottom ? r.bottom - l.bottom : 0) / pageZoom();
+}
+// Arrow Up and Arrow Down choose the row above or below, among the rows shown, while the list has the focus.
+document.getElementById("splitList").addEventListener("keydown", (ev) => {
+  const step = ev.key === "ArrowUp" ? -1 : ev.key === "ArrowDown" ? 1 : 0;
+  if (!step) return;
+  ev.preventDefault();
+  const rows = [...ev.currentTarget.querySelectorAll(".splitrow")].filter(r => r.getClientRects().length);
+  const next = rows[rows.findIndex(r => r.dataset.stream === chosenId) + step];
+  if (!next) return;
+  selectCard(next.dataset.stream);
+  const row = document.getElementById("row-" + chosenId);
+  if (row) { row.focus({ preventScroll: true }); showRow(chosenId); }
+});
+
+// The list's width, kept in this browser (board-split-width) in the page's own pixels, at least 240 and at most half
+// the page; none kept means a third. The handle between list and pane drags it, Arrow Left and Arrow Right move it
+// while it has the focus, and a double-click puts it back to a third. The CSS clamps it again when the window changes.
+const LIST_MIN_WIDTH = 240, LIST_KEY_STEP = 24;
+function splitWidth(px, pageWidth) { return Math.round(Math.max(LIST_MIN_WIDTH, Math.min(px, pageWidth / 2))); }
+function setListWidth(px) {
+  const box = document.getElementById("split");
+  if (px == null) { box.style.removeProperty("--list-w"); try { localStorage.removeItem("board-split-width"); } catch (e) {} return; }
+  const width = splitWidth(px, box.getBoundingClientRect().width / pageZoom());
+  box.style.setProperty("--list-w", width + "px"); keepChoice("board-split-width", String(width));
+}
+try { const kept = Number(localStorage.getItem("board-split-width")); if (kept > 0) document.getElementById("split").style.setProperty("--list-w", kept + "px"); } catch (e) {}
+const splitHandle = document.getElementById("splitHandle");
+splitHandle.addEventListener("pointerdown", (ev) => {
+  if (ev.button !== 0) return;
+  ev.preventDefault();
+  splitHandle.setPointerCapture(ev.pointerId);
+  const startX = ev.clientX, startWidth = document.getElementById("splitList").getBoundingClientRect().width;
+  const move = (e) => setListWidth((startWidth + e.clientX - startX) / pageZoom());
+  const end = () => { splitHandle.removeEventListener("pointermove", move); splitHandle.removeEventListener("lostpointercapture", end); };
+  splitHandle.addEventListener("pointermove", move);
+  splitHandle.addEventListener("lostpointercapture", end);
+});
+splitHandle.addEventListener("dblclick", () => setListWidth(null));
+splitHandle.addEventListener("keydown", (ev) => {
+  const step = ev.key === "ArrowLeft" ? -LIST_KEY_STEP : ev.key === "ArrowRight" ? LIST_KEY_STEP : 0;
+  if (!step) return;
+  ev.preventDefault();
+  setListWidth(document.getElementById("splitList").getBoundingClientRect().width / pageZoom() + step);
+});
+
 // "Group sessions in tabs" in the settings menu, per viewer. On, and with more than one known session, a row of tabs
 // under the header: All, then one per session, the home session first. A card with no owner, or with the home
 // session's name as owner, is the home session's.
@@ -3027,7 +3217,7 @@ newForm.addEventListener("submit", async (ev) => {
   const btn = document.getElementById("nsSend"); btn.disabled = true;
   try {
     const id = await sendNewStream(title, text, recurring, newStreamDraft.files);
-    expanded[id] = true; tabs[id] = "updates";
+    expanded[id] = true; tabs[id] = "updates"; chooseCard(id);
     document.getElementById("nsTitle").value = ""; document.getElementById("nsText").value = ""; newForm.hidden = true;
     if (newRepeat.on) { Object.assign(newRepeat, { on: false, attention: "", form: freshSchedule(), error: "" }); document.getElementById("nsRepeat").checked = false; drawNewRepeat(); }
     newStreamDraft.files = []; newStreamDraft.fileNote = ""; drawNewStreamFiles(); clearSendFailure();
@@ -3039,10 +3229,10 @@ document.getElementById("collapseAll").addEventListener("click", () => { for (co
 document.getElementById("expandAll").addEventListener("click", () => { for (const s of state.streams) if (!s.archived) expanded[s.id] = true; render(); });
 
 // A card held in place after "Mark read" takes its place in the order once the operator clicks outside it,
-// which includes opening another card.
+// which includes opening another card. In split view the card's own row in the list counts as the card.
 document.addEventListener("click", (ev) => {
   if (!heldRead) return;
-  const card = ev.target.closest && ev.target.closest(".stream");
+  const card = ev.target.closest && ev.target.closest(".stream, .splitrow");
   if (card && card.dataset.stream === heldRead.id) return;
   heldRead = null; render();
 });

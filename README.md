@@ -88,15 +88,19 @@ To update to a new version later, in this order:
   each of your replies in the chat ("Echo my replies in the chat", off by default), and pick a light, dark or
   system theme for your own view. Its last line names the version of the board server that is running, which stays
   the older one until that server restarts.
+- **A split view per viewer**, the toggle after Expand all: the cards as a list at the left (number, title, pills,
+  summary, what comes next, last change) and the chosen card, open, at the right, as in Gmail or Outlook. Drag the
+  line between them to resize the list (240 px to half the page; double-click for a third), and use Arrow Up and
+  Arrow Down in the list. Choosing a card does not mark it read. Below 720 px wide the page shows the stacked view.
 - **Size and width per viewer** in the cog: Size zooms the whole page to 100, 110, 125, 140 or 150 percent, and
   Width sets the column to Narrow (920 px), Wide (1280 px, the default) or Full (the whole window).
 - **A header that keeps to one row**: the title (cut with an ellipsis on a short row, the full title on hover), a
   chip with the number of items that need you, the session chip, the board's last change time ("changed HH:MM", with
   the date when it is not today, and the full time on hover), the meters and the cog. When the row is short, the
   meter labels go first, then the last change time; the session chip always stays. Only when the meters, the Compact
-  button and the cog alone are too wide (a phone, a large Size) does it wrap. Countdowns, when set, take a second row, with three
-  icon buttons at its right: New work stream, Collapse all and Expand all. Without countdowns those buttons sit left
-  of the cog.
+  button and the cog alone are too wide (a phone, a large Size) does it wrap. Countdowns, when set, take a second row, with four
+  icon buttons at its right: New work stream, Collapse all, Expand all and the view toggle. Without countdowns those
+  buttons sit left of the cog.
 - **Colour palettes**: Slate, Paper, Ocean or Contrast, each with a light and a dark set, chosen in the cog per viewer.
 - **A time zone per viewer** in the cog: UTC by default, this device's zone, or any name such as `Europe/Berlin`.
 - **Times in card text** written as `HH:MM UTC` show in your zone, with the written time on hover.

@@ -676,7 +676,8 @@ The page sends Claude no requests. In the cog the person can:
 - tick "Order cards manually", and move cards, which the page writes as `meta/order`. That document is the page's:
   never write it.
 
-The theme, the colours, the size, the width, the time zone, the log choice, "Keep the header in view" (on by
+The theme, the colours, the size, the width, the view (stacked or split, with the list's width and the chosen
+card), the time zone, the log choice, "Keep the header in view" (on by
 default: the header stays at the top while the page scrolls), "Group sessions in tabs", "Show pins" (off by default:
 no Pins tab and no pin controls) and "Alerts" stay in the viewer's browser and never
 reach Claude. The
