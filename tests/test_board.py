@@ -4136,6 +4136,76 @@ class CliTest(BoardTest):
         self.write({"op": "set", "collection": "talk", "doc_id": "r2", "data": {"stream": "bare", "who": "claude", "kind": "resume", "text": "Back.", "at": utc_in(0)}})
         self.assertEqual([line for line in self.cli("check").stdout.splitlines() if "left parking" in line], [])
 
+    def test_writes_warn_on_long_unbroken_text(self):
+        self.start_server()
+        self.restore_write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "Test", "lastNo": 1}},
+                           {"op": "set", "collection": "streams", "doc_id": "mine", "data": {"no": 1, "title": "Mine", "state": "running"}},
+                           {"op": "set", "collection": "items", "doc_id": "ask", "data": {"stream": "mine", "status": "open"}})
+
+        def batch(*writes):
+            path = self.project / "writes.json"
+            path.write_text(json.dumps(list(writes)))
+            return self.cli("batch", str(path))
+
+        split = ". Split it into h, p and list blocks."
+        breaks = " characters with no line break. Add line breaks; '- ' lines show as a list."
+
+        # A p block of 401 characters warns and the write still lands; 400 does not.
+        result = batch({"op": "update", "collection": "streams", "doc_id": "mine", "data": {"blocks": [{"t": "p", "v": "x" * 401}, {"t": "code", "v": "y" * 900}]}})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "Check on what you just wrote:\nW1 Mine: a p block of 401 characters in its blocks" + split + "\n")
+        self.assertEqual(len(self.call("GET", "/api/docs/streams/mine")[1]["data"]["blocks"][0]["v"]), 401)
+        result = batch({"op": "update", "collection": "streams", "doc_id": "mine", "data": {"blocks": [{"t": "p", "v": "x" * 400}]}})
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+        # An item's blocks: the same, named by the item.
+        result = batch({"op": "update", "collection": "items", "doc_id": "ask", "data": {"blocks": [{"t": "p", "v": "x" * 401}]}})
+        self.assertEqual((result.returncode, result.stderr), (0, "Check on what you just wrote:\nW1 Mine: a p block of 401 characters in item ask" + split + "\n"))
+
+        # A transcript line of 601 characters with no newline warns; with one newline it does not.
+        result = batch({"op": "set", "collection": "talk", "doc_id": "t1", "data": {"stream": "mine", "who": "claude", "text": "x" * 601}})
+        self.assertEqual((result.returncode, result.stderr), (0, "Check on what you just wrote:\nW1 Mine: transcript line t1 runs 601" + breaks + "\n"))
+        result = batch({"op": "set", "collection": "talk", "doc_id": "t2", "data": {"stream": "mine", "who": "claude", "text": "x" * 300 + "\n" + "x" * 300}})
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        result = batch({"op": "set", "collection": "talk", "doc_id": "t3", "data": {"stream": "mine", "who": "claude", "text": "x" * 600}})
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+        # An update of a line's text alone names the card from the stored line.
+        result = self.cli("update", "talk", "t3", "--data", json.dumps({"text": "x" * 601}))
+        self.assertEqual((result.returncode, result.stderr), (0, "Check on what you just wrote:\nW1 Mine: transcript line t3 runs 601" + breaks + "\n"))
+
+        # The person's own words, recorded by the session, stay as written: no warning.
+        result = batch({"op": "set", "collection": "talk", "doc_id": "said", "data": {"stream": "mine", "who": "you", "kind": "chat", "text": "x" * 601}})
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+        # A long news without a transcript line is named as the card's news.
+        result = self.cli("update", "streams", "mine", "--data", json.dumps({"news": "x" * 601}))
+        self.assertEqual((result.returncode, result.stderr), (0, "Check on what you just wrote:\nW1 Mine: its news runs 601 characters with no line break. Keep news to one short line; the detail goes in a transcript line.\n"))
+
+        # An item's answer: the same.
+        result = self.cli("update", "items", "ask", "--data", json.dumps({"answer": "x" * 601}))
+        self.assertEqual((result.returncode, result.stderr), (0, "Check on what you just wrote:\nW1 Mine: item ask's answer runs 601" + breaks + "\n"))
+        result = self.cli("update", "items", "ask", "--data", json.dumps({"answer": "x" * 300 + "\n" + "x" * 300}))
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+        # A write that does not carry the long text says nothing about it, though the item still holds a long p block.
+        result = batch({"op": "update", "collection": "streams", "doc_id": "mine", "data": {"summary": "Short."}})
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+    def test_check_reports_long_p_blocks_on_owned_cards(self):
+        self.start_server()
+        long_block = [{"t": "p", "v": "x" * 401}]
+        self.restore_write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "Test", "lastNo": 3}},
+                           {"op": "set", "collection": "streams", "doc_id": "mine", "data": {"no": 1, "title": "Mine", "state": "running", "blocks": long_block}},
+                           {"op": "set", "collection": "streams", "doc_id": "shelved", "data": {"no": 3, "title": "Shelved", "state": "done", "archived": True, "blocks": [{"t": "p", "v": "x" * 500}]}},
+                           {"op": "set", "collection": "streams", "doc_id": "theirs", "data": {"no": 2, "title": "Theirs", "state": "running", "owner": "other", "blocks": long_block}},
+                           {"op": "set", "collection": "items", "doc_id": "open1", "data": {"stream": "mine", "status": "open", "blocks": long_block}},
+                           {"op": "set", "collection": "items", "doc_id": "done1", "data": {"stream": "mine", "status": "answered", "blocks": long_block}},
+                           {"op": "set", "collection": "talk", "doc_id": "t1", "data": {"stream": "mine", "who": "claude", "text": "x" * 601}})
+        findings = [line for line in self.cli("check").stdout.splitlines() if "characters" in line]
+        self.assertEqual(findings, ["W1 Mine: a p block of 401 characters in its blocks. Split it into h, p and list blocks.",
+                                    "W1 Mine: a p block of 401 characters in item open1. Split it into h, p and list blocks."])
+
     def test_write_findings_read_nothing_for_talk_only(self):
         writes = [{"op": "set", "collection": "talk", "doc_id": "t1", "data": {"stream": "mine"}}]
         with mock.patch.object(board, "read_board") as read:

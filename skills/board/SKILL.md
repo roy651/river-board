@@ -416,7 +416,8 @@ change.
 - A block is one of `{t: "p", v}`, `{t: "h", v}`, `{t: "list", v: [...]}`, `{t: "code", v, label}` (with a Copy
   button), `{t: "note", v, label}` (a draft message to copy), `{t: "table", head: [...], rows: [[...]]}`. All
   text is plain text. The page also reads a table written as `{t: "table", v: [[header cells], [row cells], ...]}`,
-  but write `head` and `rows`.
+  but write `head` and `rows`. A write prints a warning for a `p` block over 400 characters (split it into `h`, `p`
+  and `list` blocks) and for a `talk` text or an item's `answer` over 600 characters with no line break.
 - In blocks, items and transcript lines the page turns every `https://` or `http://` address into a link, and shows
   a file path (ending in `.md`, `.py`, `.json`, `.sh` and the like) as a chip with a "Copy path" button. Write full
   addresses and paths as plain text. The page cannot open a file on the person's disk.

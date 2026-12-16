@@ -70,6 +70,8 @@ NAME_TAKEN_SECONDS = 15   # a dead session's waiter holds its name until the ser
 STOP_SECONDS = 5
 STALE_AFTER = timedelta(hours=24)
 BLOCK_LINES_MAX = 30
+P_BLOCK_CHARS_MAX = 400         # a p block longer than this reads as a wall of text: the write and check name it
+UNBROKEN_TEXT_CHARS_MAX = 600   # an item's answer or a transcript line longer than this with no line break, the same
 LINES_BEHIND_MAX = 5      # Claude's transcript lines after the last write of a card's blocks before check reports it
 # A `resume` line written in the same batch that takes a card out of parking carries the session's time, which comes
 # before the server's `unparkedAt` stamp. A line up to this long before the stamp still counts.
@@ -891,6 +893,7 @@ def check(board, session, home):
     for card in board["streams"]:
         if owns(card, session, home):
             findings += card_findings(card, board, now)
+            findings += long_block_findings(card, board)
 
     print("\n".join(findings) if findings else "No findings.")
     print("Still yours: cards older than the last decision in the chat, and asks in a card's next or blocks without an open item.")
@@ -947,16 +950,89 @@ def written_cards(writes, results, board):
     return cards
 
 
+def long_p_blocks(blocks, where):
+    """A finding, without its card's name, for each p block in `blocks` longer than P_BLOCK_CHARS_MAX characters.
+    `where` says whose blocks they are."""
+    findings = []
+    for block in blocks if isinstance(blocks, list) else []:
+        if not isinstance(block, dict) or block.get("t") != "p":
+            continue
+        length = len(str(block.get("v") or ""))
+        if length > P_BLOCK_CHARS_MAX:
+            findings.append("a p block of " + str(length) + " characters in " + where + ". Split it into h, p and list blocks.")
+    return findings
+
+
+def unbroken_text(text, what, advice="Add line breaks; '- ' lines show as a list."):
+    """A finding, without its card's name, when `text` is longer than UNBROKEN_TEXT_CHARS_MAX characters and has no
+    line break."""
+    text = str(text or "")
+    if len(text) > UNBROKEN_TEXT_CHARS_MAX and "\n" not in text:
+        return [what + " runs " + str(len(text)) + " characters with no line break. " + advice]
+    return []
+
+
+def long_text_in_write(entry, result):
+    """The long unbroken text one write carries: p blocks in a card's or an item's blocks, an item's answer, a
+    transcript line's text. Only the write's own data, so old content is not named again on every write."""
+    data = entry.get("data")
+    if not isinstance(data, dict):
+        return []
+    doc_id = str(result.get("id"))
+    if entry.get("collection") == "streams":
+        return long_p_blocks(data.get("blocks"), "its blocks")
+    if entry.get("collection") == "items":
+        return long_p_blocks(data.get("blocks"), "item " + doc_id) + unbroken_text(data.get("answer"), "item " + doc_id + "'s answer")
+    if entry.get("collection") == "talk":
+        if doc_id.startswith("news-"):  # a line news_lines made from the card's `news`
+            return unbroken_text(data.get("text"), "its news", "Keep news to one short line; the detail goes in a transcript line.")
+        return unbroken_text(data.get("text"), "transcript line " + doc_id)
+    return []
+
+
+def long_block_findings(card, board):
+    """What `check` reports on a card's current text: long p blocks in its blocks and in the blocks of its open items."""
+    if card.get("archived"):
+        return []
+    findings = long_p_blocks(card.get("blocks"), "its blocks")
+    for item in board["items"]:
+        if item.get("stream") == card["id"] and item.get("status") == "open":
+            findings += long_p_blocks(item.get("blocks"), "item " + item["id"])
+    return [card_name(card) + ": " + finding for finding in findings]
+
+
+def stored_doc(entry, result, board):
+    """The item or transcript line a write left, as stored after the write; the write's own data when it is gone."""
+    stored = next((doc for doc in board.get(entry.get("collection"), []) if doc["id"] == result.get("id")), None)
+    return stored or entry.get("data") or {}
+
+
+def written_card_name(entry, result, board):
+    """The name of the card a write to streams, items or talk belongs to; an item or a transcript line is read as
+    stored after the write. The card's id when no such card exists."""
+    if entry.get("collection") == "streams":
+        card_id = result["id"]
+    else:
+        card_id = stored_doc(entry, result, board).get("stream")
+    card = next((card for card in board["streams"] if card["id"] == card_id), None)
+    return card_name(card) if card else str(card_id)
+
+
 def print_write_findings(server, writes, results):
-    """After a write, prints on stderr what `check` finds on the cards it touched. The write has succeeded already, so a
-    failure here prints nothing and never fails the command."""
-    if not any(entry.get("collection") in ("streams", "items") for entry in writes):
+    """After a write, prints on stderr what `check` finds on the cards it touched, and the long unbroken text the write
+    carries. The write has succeeded already, so a failure here prints nothing and never fails the command."""
+    long_text = [(entry, result, finding) for entry, result in zip(writes, results) for finding in long_text_in_write(entry, result)]
+    if not long_text and not any(entry.get("collection") in ("streams", "items") for entry in writes):
         return
     try:
         board = read_board(server)
         cards = written_cards(writes, results, board)
         now = utc_now()
         findings = [line for card in board["streams"] if card["id"] in cards for line in card_findings(card, board, now)]
+        # The person's own words, recorded as transcript lines, stay as they were written.
+        long_text = [(entry, result, finding) for entry, result, finding in long_text
+                     if entry.get("collection") != "talk" or stored_doc(entry, result, board).get("who") == "claude"]
+        findings += [written_card_name(entry, result, board) + ": " + finding for entry, result, finding in long_text]
     except (Exception, SystemExit):
         return
     if findings:
@@ -1433,9 +1509,10 @@ def main():
                 print(json.dumps(doc, ensure_ascii=False))
     elif args.command in ("set", "update"):
         entry = {"op": args.command, "collection": args.collection, "doc_id": args.doc_id, "data": data_argument(args), "if_version": args.if_version}
-        results = write(server, stamp_session([entry] + news_lines(server, [entry])))
+        writes = stamp_session([entry] + news_lines(server, [entry]))
+        results = write(server, writes)
         print(json.dumps(results[0]))
-        print_write_findings(server, [entry], results)
+        print_write_findings(server, writes, results)
     elif args.command == "batch":
         writes = batch_writes(Path(args.file))
         writes = stamp_session(writes + news_lines(server, writes))
