@@ -54,7 +54,9 @@ def page_function(name, html=None):
 
 
 # The page's helpers that decide a card's session and draw its session chip.
-SESSION_FUNCTIONS = ["cardSession", "sessionNames", "sessionLabels", "sessionLabel", "ownerChip"]
+SESSION_FUNCTIONS = ["cardSession", "sessionNames", "sessionLabels", "sessionLabel", "ownerChip", "waits", "isBusy", "notListening", "notListeningTip"]
+# The state the page's notListening reads: the minute, the time the page opened, and when each session's waiter left.
+LISTENING_CONSTS = ("const NOT_LISTENING_AFTER_MS", "const BUSY_AWAY_MS", "const pageOpenedAt", "const leftAt")
 
 
 def utc_in(seconds):
@@ -994,7 +996,7 @@ console.log(JSON.stringify({
     def order_script(self):
         """The page's card order with the stand-in document and an empty board state the test fills in."""
         page = PAGE.read_text()
-        consts = [line for line in page.splitlines() if line.startswith("const STATE_ORDER")]
+        consts = [line for line in page.splitlines() if line.startswith(("const STATE_ORDER",) + LISTENING_CONSTS)]
         names = ["isRecurring", "parkedNote", "markParked", "facts", "rankOf", "streamOrder", "archiveOrder", "scrollShift", "chooseAnchor"] + SESSION_FUNCTIONS
         return self.page_helpers() + "let heldRead = null, manualOn = false;\nlet listening = { sessions: [], home: \"home\" };\nconst state = { items: [], reads: [], streams: [] };\nconst editing = new Set();\n" + "\n".join(consts) + "\n" + "\n".join(page_function(name) for name in names) + "\n"
 
@@ -1734,9 +1736,9 @@ console.log(JSON.stringify({ defaults, kept, bad, refused, storedAfterRefused: s
         """The page's two header rows with the stand-in document grown by what they use: elements found by id and
         moved between parents, a class list, storage, and the board state the need-you count reads."""
         page = PAGE.read_text()
-        consts = [line for line in page.splitlines() if line.startswith(("const FIT_STEPS", "const NOBODY_LISTENS", "let mirrorRefused"))]
+        consts = [line for line in page.splitlines() if line.startswith(("const FIT_STEPS", "const NOBODY_LISTENS", "let mirrorRefused") + LISTENING_CONSTS)]
         names = ["pad", "nextUtc", "untilUtc", "boardMeta", "boardTitle", "lastChange", "drawLastChange", "tick", "placeTools", "fitHeader", "facts",
-                 "unseen", "sessionStatus", "cardSession", "renderBar", "waits", "setAlerts", "mirrorDoc", "mirrorView", "drawMirror"]
+                 "unseen", "sessionStatus", "cardSession", "renderBar", "waits", "isBusy", "notListening", "notListeningTip", "setAlerts", "mirrorDoc", "mirrorView", "drawMirror"]
         return self.page_helpers(page) + """
 globalThis.window = globalThis;
 const nodes = {};
@@ -2746,8 +2748,8 @@ console.log(JSON.stringify({ alone, two, chosen, keptOnRedraw: [keptOnRedraw.val
 
     def session_tabs_script(self, page):
         """The session tabs row with the stand-in document: handlers kept per event, focus, and ids found in the row."""
-        consts = [line for line in page.splitlines() if line.startswith(("const SESSION_LABEL_MAX", "const relabeling", "const SERVER_DOWN", "let closingTab"))]
-        names = ["facts", "unseen", "logTime", "sessionNames", "cardSession", "tabSessions", "chosenSession", "inSession", "drawSessionTabs", "sessionLabels",
+        consts = [line for line in page.splitlines() if line.startswith(("const SESSION_LABEL_MAX", "const relabeling", "const SERVER_DOWN", "let closingTab") + LISTENING_CONSTS)]
+        names = ["facts", "unseen", "logTime", "sessionNames", "cardSession", "tabSessions", "chosenSession", "inSession", "drawSessionTabs", "sessionLabels", "waits", "isBusy", "notListening", "notListeningTip",
                  "sessionLabel", "tabPencil", "tabLabelBox", "saveTabLabel", "fail", "clearSendFailure", "tabCloser", "openCardsOf", "closeTabQuestion",
                  "closeTabAsk", "closeSessionTab"]
         return self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
@@ -2806,6 +2808,150 @@ console.log(JSON.stringify({ plain, labelled, chosen, readOnly, zedBox, homeBox 
         self.assertEqual(result["zedBox"], [[["input", "line tabbox", "sessionlabel-zed", "", ""]], "Build", 20, True, True])
         self.assertEqual(result["homeBox"], "home")
         self.assertIn(".sessiontab:hover .titlepen { opacity: 1; }", page)
+
+    def test_page_not_listening_shows_after_a_minute(self):
+        page = PAGE.read_text()
+        script = self.header_script() + page_function("listeningChanged", page) + """
+applyZone("UTC");
+top.scrollWidth = top.clientWidth = 1000; title.scrollWidth = title.clientWidth = 200;
+const timers = []; globalThis.setTimeout = (callback, ms) => { timers.push(ms); };
+function render() { renderBar(); }
+// The page's clock, counted from when it opened.
+let offset = 0; Date.now = () => pageOpenedAt + offset;
+const chip = () => { renderBar(); return [nodes.listening.className, textOf(nodes.listening), nodes.listening.title]; };
+state.streams = [{ id: "a", state: "idle" }, { id: "z", state: "idle", owner: "zed" }];
+listening = { sessions: [], home: "home" };
+const r = {};
+// Never seen listening: absent since the page opened.
+offset = 59999; r.before = [chip(), notListening("zed")];
+offset = 60000; r.after = [chip(), notListening("zed")];
+// Both listen.
+listeningChanged({ sessions: ["home", "zed"], home: "home" }); r.listening = [chip(), notListening("zed")];
+// zed's waiter leaves: the page draws again a minute later, and the mark shows from then.
+offset = 100000; listeningChanged({ sessions: ["home"], home: "home" }); r.timer = timers.slice(-2);
+offset = 159999; r.zedGap = notListening("zed");
+offset = 160000; r.zedGone = notListening("zed");
+listeningChanged({ sessions: ["home", "zed"], home: "home" }); r.zedBack = notListening("zed");
+// The stream drops (no session listens) and comes back within the minute: no mark at any point.
+offset = 200000; listeningChanged({ sessions: [], home: "home" });
+offset = 259999; r.reconnectGap = [chip(), notListening("zed")];
+listeningChanged({ sessions: ["home", "zed"], home: "home" });
+offset = 400000; r.afterReconnect = [chip(), notListening("zed")];
+// A session that owns no live card is never marked, and the home session's chip then says away.
+listeningChanged({ sessions: [], home: "home" }); offset = 500000;
+state.streams = [{ id: "a", state: "idle", archived: true }, { id: "z", state: "idle", owner: "zed", archived: true }];
+r.noLiveCards = [chip(), notListening("zed")];
+// A running home card makes the home session busy: within ten minutes of its waiter leaving, the chip says running.
+state.streams = [{ id: "a", state: "running" }];
+r.running = chip();
+console.log(JSON.stringify(r));
+"""
+        result = self.run_page_code(script)
+        away = ["sessionchip away", "away", "No session is listening. Replies are read at Claude's next turn."]
+        listening = ["sessionchip listening", "listening", ""]
+        deaf = ["sessionchip notlistening", "not listening", "No waiter of home is connected: replies wait until it listens again."]
+        self.assertEqual(result["before"], [away, False])
+        self.assertEqual(result["after"], [deaf, True])
+        self.assertEqual(result["listening"], [listening, False])
+        self.assertEqual(result["timer"], [60000, 600000])
+        self.assertEqual((result["zedGap"], result["zedGone"], result["zedBack"]), (False, True, False))
+        self.assertEqual(result["reconnectGap"], [away, False])
+        self.assertEqual(result["afterReconnect"], [listening, False])
+        self.assertEqual(result["noLiveCards"], [away, False])
+        self.assertEqual(result["running"], ["sessionchip running", "running", ""])
+        self.assertIn(".sessionchip.notlistening { background: var(--bad-soft); color: var(--bad); }", page)
+        self.assertIn("if (window.board) window.board.onListening(listeningChanged);", page)
+
+    def test_page_a_busy_session_is_not_marked_for_ten_minutes(self):
+        page = PAGE.read_text()
+        script = self.header_script() + page_function("listeningChanged", page) + page_function("ownerChip", page) + page_function("sessionLabel", page) + page_function("sessionLabels", page) + """
+applyZone("UTC");
+top.scrollWidth = top.clientWidth = 1000; title.scrollWidth = title.clientWidth = 200;
+const timers = []; globalThis.setTimeout = (callback, ms) => { timers.push(ms); };
+function render() { renderBar(); }
+let offset = 0; Date.now = () => pageOpenedAt + offset;
+const header = () => { renderBar(); return textOf(nodes.listening); };
+const view = () => [header(), ownerChip("home").className, notListening("zed")];
+state.streams = [{ id: "a", state: "idle" }, { id: "z", state: "idle", owner: "zed" }];
+listening = { sessions: ["home", "zed"], home: "home" }; renderBar();
+const reply = (stream, extra) => Object.assign({ id: "r-" + stream, stream, status: "answered", askedBy: "claude", repliedAt: "2026-12-16T12:00:00Z" }, extra);
+// A reply wakes both sessions: their waiters end, and the replies are answered and not closed.
+state.items = [reply("a"), reply("z")];
+offset = 1000; listeningChanged({ sessions: [], home: "home" });
+const r = { timers: timers.slice() };
+offset = 1000 + 61000; r.unseenAt61 = view();
+// They read the replies (seenAt) and work on them.
+state.items = [reply("a", { seenAt: "2026-12-16T12:01:00Z" }), reply("z", { seenAt: "2026-12-16T12:01:00Z" })];
+r.seenAt61 = view();
+offset = 1000 + 599999; r.beforeCap = view();
+offset = 1000 + 600000; r.atCap = view();
+// A running card counts as busy too.
+state.items = []; state.streams = [{ id: "a", state: "running" }, { id: "z", state: "running", owner: "zed" }];
+offset = 1000 + 300000; r.runningCards = view();
+// Closed: idle again, and a minute away is enough.
+state.items = [reply("a", { status: "closed" }), reply("z", { status: "closed" })]; state.streams = [{ id: "a", state: "idle" }, { id: "z", state: "idle", owner: "zed" }];
+r.closed = view();
+console.log(JSON.stringify(r));
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result["timers"], [60000, 600000])
+        # At 61 s after the wake, read or not: no mark on the busy home session or on zed. The header says away while
+        # the reply is unread and running once it is read, as before.
+        self.assertEqual(result["unseenAt61"], ["away", "chip owner", False])
+        self.assertEqual(result["seenAt61"], ["running", "chip owner", False])
+        self.assertEqual(result["beforeCap"], ["running", "chip owner", False])
+        # Ten minutes after the waiter left, still unclosed and no waiter: marked, header, chip and tab alike.
+        self.assertEqual(result["atCap"], ["not listening", "chip owner notlistening", True])
+        self.assertEqual(result["runningCards"], ["running", "chip owner", False])
+        self.assertEqual(result["closed"], ["not listening", "chip owner notlistening", True])
+
+    def test_page_not_listening_owner_chip(self):
+        page = PAGE.read_text()
+        script = self.order_script() + """
+let offset = 60000; Date.now = () => pageOpenedAt + offset;
+state.streams = [{ id: "a" }, { id: "z", owner: "zed" }, { id: "y", owner: "yan" }];
+listening = { sessions: ["yan"], home: "home" };
+const chip = (name) => { const c = ownerChip(name); return [c.className, textOf(c), c.title || ""]; };
+const after = [chip("home"), chip("zed"), chip("yan")];
+state.meta = [{ id: "sessionLabels", labels: { zed: "Build" } }];
+const labelled = chip("zed");
+offset = 59000; const before = [chip("home"), chip("zed")];
+console.log(JSON.stringify({ after, labelled, before }));
+"""
+        result = self.run_page_code(script)
+        tip = "No waiter of {} is connected: replies wait until it listens again."
+        self.assertEqual(result["after"], [["chip owner notlistening", "home", tip.format("home")],
+                                           ["chip owner notlistening", "zed", tip.format("zed")],
+                                           ["chip owner", "yan", ""]])
+        # A labelled session keeps its label on the chip; the tooltip names the session.
+        self.assertEqual(result["labelled"], ["chip owner notlistening", "Build", tip.format("zed")])
+        self.assertEqual(result["before"], [["chip owner", "home", ""], ["chip owner", "Build", "zed"]])
+        self.assertIn(".chip.owner.notlistening { background: var(--bad-soft); color: var(--bad); }", page)
+
+    def test_page_not_listening_session_tab(self):
+        page = PAGE.read_text()
+        script = self.session_tabs_script(page) + """
+let offset = 60000; Date.now = () => pageOpenedAt + offset;
+state.streams = [{ id: "a" }, { id: "b", owner: "zed" }, { id: "c", owner: "yan" }];
+state.items = [{ id: "i1", stream: "b", status: "open" }];
+listening = { sessions: ["home", "yan"], home: "home" };
+const tabOf = (name) => wrapOf(name).children[0];
+const marks = () => ["home", "zed", "yan"].map(name => tabOf(name).children.filter(c => c.className === "deafmark").map(c => [textOf(c), c.title]));
+render(); const after = marks(); const zedTab = tabOf("zed").children.map(textOf);
+offset = 59000; render(); const before = marks();
+offset = 60000; listening = { sessions: ["yan"], home: "home" }; render(); const homeToo = marks()[0];
+sessionTabsOn = false; render(); const off = [row.hidden, row.children.length];
+console.log(JSON.stringify({ after, zedTab, before, homeToo, off }));
+"""
+        result = self.run_page_code(script)
+        tip = "No waiter of {} is connected: replies wait until it listens again."
+        self.assertEqual(result["after"], [[], [["not listening", tip.format("zed")]], []])
+        # The mark comes after the name and before the count of items that need the person.
+        self.assertEqual(result["zedTab"], ["zed", "not listening", "1"])
+        self.assertEqual(result["before"], [[], [], []])
+        self.assertEqual(result["homeToo"], [["not listening", tip.format("home")]])
+        self.assertEqual(result["off"], [True, 0])
+        self.assertIn(".tab .deafmark { font-family: var(--mono); font-size: 11px; margin-left: 6px; color: var(--bad); }", page)
 
     def test_page_session_tab_takes_a_home_named_card_as_home(self):
         page = PAGE.read_text()
@@ -4810,6 +4956,8 @@ class CliTest(BoardTest):
         saved = self.project / ".claude/board/snapshot.json"
         self.assertTrue(saved.exists())
         other = Path(tempfile.mkdtemp(prefix="board-test-"))
+        (other / ".claude").mkdir()
+        (other / ".claude" / "board.json").write_text(json.dumps({"mode": "local", "title": "Other", "session": "home"}))
         restored = subprocess.run([sys.executable, str(CLI), "--project", str(other), "restore", str(saved)], capture_output=True, text=True, timeout=30)
         self.assertIn("streams: 1 documents, snapshot 1", restored.stdout)
         self.assertIn("talk: 1 documents, snapshot 1", restored.stdout)
@@ -5509,6 +5657,155 @@ class JoinTest(BoardTest):
         self.assertTrue(os.path.samefile(from_home[0], other))
         from_other = [json.loads(line)["project"] for line in self.cli_in(other, "boards").stdout.splitlines()]
         self.assertEqual(from_other, [min(str(home), str(other_case))])
+
+
+class PointerLookupTest(BoardTest):
+    """Every command finds its board as git finds a repository: the nearest folder from the current one up that holds
+    .claude/board.json. --project names the folder itself. With no pointer, the command refuses and starts nothing."""
+
+    NO_BOARD = "No board here or in a parent folder. Open one with /board, or join one."
+
+    def setUp(self):
+        super().setUp()
+        # A start that should have refused must not open a page: `open` (macOS) and BROWSER (elsewhere) do nothing.
+        no_browser = Path(tempfile.mkdtemp(prefix="board-nobrowser-"))
+        (no_browser / "open").write_text("#!/bin/sh\nexit 0\n")
+        (no_browser / "open").chmod(0o755)
+        self.env = dict(os.environ, PATH=str(no_browser) + os.pathsep + os.environ["PATH"], BROWSER="true")
+
+    def cli_from(self, folder, *args, timeout=30):
+        """board.py run in a folder, with no --project."""
+        return subprocess.run([sys.executable, str(CLI), *args], cwd=str(folder), capture_output=True, text=True, timeout=timeout, env=self.env)
+
+    def stop_server_of(self, folder):
+        server = json.loads((folder / ".claude" / "board" / "server.json").read_text())
+        self.addCleanup(lambda pid=server["pid"]: subprocess.run(["kill", str(pid)], capture_output=True))
+
+    def test_a_command_in_a_subfolder_finds_the_board_above(self):
+        self.start_server()
+        self.write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "Above"}})
+        nested = self.project / "email-v5" / "drafts"
+        nested.mkdir(parents=True)
+        read = self.cli_from(nested, "get", "meta", "board")
+        self.assertEqual(read.returncode, 0, read.stderr)
+        self.assertEqual(json.loads(read.stdout)["data"]["title"], "Above")
+        made = self.cli_from(nested, "new-card", "c1", "From below")
+        self.assertEqual(json.loads(made.stdout), {"id": "c1", "no": 1}, made.stderr)
+        self.assertTrue((self.project / ".claude" / "board" / "data" / "streams" / "c1.json").exists())
+        self.assertFalse((self.project / "email-v5" / ".claude").exists(), "a command in the subfolder made a board there")
+        self.assertFalse((nested / ".claude").exists(), "a command in the subfolder made a board there")
+        self.assertEqual(len(list((self.board_home / "boards").glob("*.json"))), 1, "a second board was registered")
+
+    def test_a_joined_pointer_in_a_parent_is_followed_to_its_board(self):
+        home = Path(tempfile.mkdtemp(prefix="board-test-")).resolve()
+        (home / ".claude").mkdir()
+        (home / ".claude" / "board.json").write_text(json.dumps({"mode": "local", "title": "Home", "session": "alpha"}))
+        joining = Path(tempfile.mkdtemp(prefix="board-test-")).resolve()
+        self.assertEqual(self.cli_from(joining, "join", str(home), "--session", "beta").returncode, 0)
+        nested = joining / "email-v5"
+        nested.mkdir()
+        made = self.cli_from(nested, "new-card", "side", "Side", "--owner", "beta")
+        self.stop_server_of(home)
+        self.assertEqual(json.loads(made.stdout), {"id": "side", "no": 1}, made.stderr)
+        self.assertTrue((home / ".claude" / "board" / "data" / "streams" / "side.json").exists())
+        # status defaults to the session the joined pointer names.
+        self.assertIn("session beta: 1 open cards", self.cli_from(nested, "status").stdout)
+        self.assertFalse((nested / ".claude").exists())
+        self.assertFalse((joining / ".claude" / "board").exists())
+
+    def test_no_pointer_anywhere_up_refuses_and_starts_nothing(self):
+        root = Path(tempfile.mkdtemp(prefix="board-test-")).resolve()
+        nested = root / "a" / "b"
+        nested.mkdir(parents=True)
+        (root / "writes.json").write_text("[]")
+        (root / "data.json").write_text("{}")
+        commands = [["start"], ["get", "meta", "board"], ["list", "streams"], ["query", "items", "stream=a"],
+                    ["set", "meta", "x", "--data", "{}"], ["update", "meta", "x", "--data", "{}"], ["batch", str(root / "writes.json")],
+                    ["wait", "--session", "side"], ["status"], ["new-card", "a", "A"], ["next-due", "a"], ["check"], ["snapshot"],
+                    ["mirror"], ["mirror", "--off"], ["restore", str(root / "data.json")]]
+        for command in commands:
+            for given in (None, nested):
+                with self.subTest(command=command, project=given):
+                    if given is None:
+                        result = self.cli_from(nested, *command, timeout=15)
+                    else:
+                        result = self.cli_from(root, "--project", str(given), *command, timeout=15)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stderr.strip(), self.NO_BOARD)
+                    self.assertEqual(result.stdout, "")
+        made = [str(path) for path in root.rglob(".claude")]
+        self.assertEqual(made, [], "a refused command created a folder")
+        self.assertEqual(list((self.board_home / "boards").glob("*.json")) if (self.board_home / "boards").exists() else [], [],
+                         "a refused command started a server")
+
+    def test_project_names_the_folder_itself(self):
+        self.start_server()
+        self.write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "Here"}})
+        other = Path(tempfile.mkdtemp(prefix="board-test-")).resolve()
+        (other / ".claude").mkdir()
+        (other / ".claude" / "board.json").write_text(json.dumps({"mode": "local", "title": "Other", "session": "home"}))
+        nested = self.project / "sub"
+        nested.mkdir()
+        # --project wins over the board found from the current folder.
+        written = self.cli_from(nested, "--project", str(other), "set", "meta", "board", "--data", json.dumps({"title": "Other"}))
+        self.stop_server_of(other)
+        self.assertEqual(written.returncode, 0, written.stderr)
+        self.assertTrue((other / ".claude" / "board" / "data" / "meta" / "board.json").exists())
+        self.assertEqual(json.loads(self.cli_from(nested, "get", "meta", "board").stdout)["data"]["title"], "Here")
+        # A folder --project names is not looked above: a subfolder with no pointer of its own refuses.
+        refused = self.cli_from(other, "--project", str(nested), "list", "meta")
+        self.assertEqual(refused.stderr.strip(), self.NO_BOARD)
+        self.assertFalse((nested / ".claude").exists())
+
+    def test_the_search_stops_before_the_home_folders_parent(self):
+        root = Path(tempfile.mkdtemp(prefix="board-test-")).resolve()
+        home = root / "home"
+        work = home / "work"
+        work.mkdir(parents=True)
+        (root / ".claude").mkdir()
+        (root / ".claude" / "board.json").write_text("{}")
+        with mock.patch.dict(os.environ, {"HOME": str(home)}):
+            self.assertIsNone(board.find_project(work))
+            (home / ".claude").mkdir()
+            (home / ".claude" / "board.json").write_text("{}")
+            self.assertEqual(board.find_project(work), home)
+            (work / ".claude").mkdir()
+            (work / ".claude" / "board.json").write_text("{}")
+            self.assertEqual(board.find_project(work), work)
+            # Outside the home folder the search goes on up to the filesystem root.
+            outside = Path(tempfile.mkdtemp(prefix="board-test-")).resolve() / "x"
+            outside.mkdir()
+            (outside.parent / ".claude").mkdir()
+            (outside.parent / ".claude" / "board.json").write_text("{}")
+            self.assertEqual(board.find_project(outside), outside.parent)
+
+    def test_a_session_in_a_subfolder_feeds_no_meters_and_posts_no_turns(self):
+        # Only board.py's commands search upward: a Claude session in a sub-repo of a board folder is not on the board.
+        import board_hooks
+        nested = self.project / "sub-repo"
+        nested.mkdir()
+        self.assertIsNone(board_meters.feed(status_line_json(nested)))
+        self.assertFalse((nested / ".claude").exists())
+        self.assertFalse((self.project / ".claude" / "board" / "meters").exists())
+        self.assertIsNone(board_hooks.board_folder_of(nested))
+        self.assertEqual(board_hooks.board_folder_of(self.project), self.project)
+
+    def test_a_waiter_whose_pointer_is_deleted_exits_and_starts_nothing(self):
+        server_process = self.start_server()
+        nested = self.project / "email-v5"
+        nested.mkdir()
+        waiter = subprocess.Popen([sys.executable, str(CLI), "wait", "--session", "side"], cwd=str(nested), env=self.env,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.processes.append(waiter)
+        self.assertTrue(wait_until(lambda: (board.ping(self.info) or {}).get("waiters") == 1, 5), "the waiter did not connect")
+        (self.project / ".claude" / "board.json").unlink()
+        server_process.terminate()  # the waiter's stream ends, and it looks the board up again
+        _, errors = waiter.communicate(timeout=15)
+        self.assertNotEqual(waiter.returncode, 0)
+        self.assertEqual(errors.strip(), self.NO_BOARD)
+        self.assertFalse((nested / ".claude").exists(), "the waiter made a board in its folder")
+        # A new server would have rewritten server.json with its own pid.
+        self.assertEqual(json.loads((self.project / ".claude" / "board" / "server.json").read_text())["pid"], self.info["pid"], "the waiter started a new server")
 
 
 

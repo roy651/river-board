@@ -62,6 +62,10 @@ To update to a new version later, in this order:
   wakes the session with nothing typed in the chat. It says "running" while a card runs or the session works on a
   reply it has read, and "away" when no session listens. A card owned by a second session says whether that session
   is listening.
+- **"not listening"**: a session that owns a card on the board and has had no waiter connected for a minute is marked
+  "not listening" on its cards' session chips and its session tab, and, for the home session, on the header's chip.
+  Its replies wait until it listens again. A shorter gap, such as a reconnect, shows nothing. A busy session, one
+  with a running card or a reply it has not closed, gets ten minutes, since its waiter ends at every wake.
 - **"sent to Claude"**: while a reply or a note on a card waits for Claude to read it, the card's state pill says so.
 - **"running" on a read reply**: once Claude has read your reply and until it closes or reopens it, the card's state pill says "running".
 - **Parked cards with a due time**: a parked card shows under its title what it waits on and when it is due, in
@@ -136,6 +140,14 @@ folder with no board and other boards exist, the session lists them and asks whe
 join one. On join, `board.py join` writes `.claude/board.json` in that folder with `"mode": "joined"`, the board's
 folder and the session's name, and every `board.py` command there works on the joined board. The data stays in the
 home folder. The choice is kept in the folder: delete its `.claude/board.json` to choose again.
+
+`board.py` finds the board as git finds a repository: the nearest folder with a `.claude/board.json`, the current
+folder first and then its parents (`--project` names the folder instead). Inside the home folder the search stops
+at the home folder; outside it, it goes up to /. A symlinked folder is searched by its real path. A command run in
+a subfolder works on that board. With none, every command but `boards`, `join` and `meters-setup` refuses with "No
+board here or in a parent folder. Open one with /board, or join one." and starts no server. The status line's
+meters and the Stop hook do not search upward: a session in a subfolder, such as a sub-repo, does not feed the
+board.
 
 You never start or stop the server. `/board` starts it and opens the page once. It ends by itself after 30
 minutes with no page open and no waiter. A new server keeps the last one's address, so an open page reconnects by

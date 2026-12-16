@@ -111,6 +111,7 @@ header.top h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -0
 .sessionchip { flex: none; font-family: var(--mono); font-size: 12px; padding: 1px 9px; border-radius: 10px; white-space: nowrap; background: var(--idle-soft); color: var(--idle); }
 .sessionchip.running { background: var(--accent-soft); color: var(--accent); }
 .sessionchip.listening { background: var(--ok-soft); color: var(--ok); }
+.sessionchip.notlistening { background: var(--bad-soft); color: var(--bad); }
 /* The read-only copy's chip, beside the title: muted while Claude publishes, red with a link once published. */
 .mirrorchip { flex: none; font-family: var(--mono); font-size: 12px; padding: 1px 9px; border-radius: 10px; white-space: nowrap; background: var(--idle-soft); color: var(--idle); text-decoration: none; }
 a.mirrorchip.published { background: var(--bad); color: var(--bg); }
@@ -278,6 +279,8 @@ select.line.schedkind, input.line.schednum { width: auto; padding: 4px 8px; }
 .sessiontab .titlepen { margin: 0 4px 0 -8px; }
 /* The x that closes another session's tab, after its pencil, shown the same way. */
 .sessiontab .tabclose { margin-left: -4px; font-size: 16px; line-height: 14px; }
+/* The mark after the name of a session that is not listening (see notListening). */
+.tab .deafmark { font-family: var(--mono); font-size: 11px; margin-left: 6px; color: var(--bad); }
 .tabask { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 10px; font-size: 13px; }
 input.line.tabbox { width: 22ch; margin: 3px 8px; padding: 3px 8px; font-size: 13px; }
 .scene { perspective: 1400px; }
@@ -331,6 +334,7 @@ input.line:focus-visible, select.line:focus-visible { outline: 2px solid var(--a
 .item-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
 .item-title { font-weight: 600; font-size: 15px; text-wrap: balance; flex: 1 1 260px; min-width: 0; }
 .chip { font-family: var(--mono); font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--idle-soft); color: var(--idle); white-space: nowrap; }
+.chip.owner.notlistening { background: var(--bad-soft); color: var(--bad); }
 .said { border-left: 2px solid var(--line); padding: 2px 0 2px 12px; display: flex; flex-direction: column; gap: 2px; }
 .said .who { font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
 .said.claude { border-left-color: var(--accent); }
@@ -586,6 +590,35 @@ function waits(session) { return !!session && listening.sessions.includes(sessio
 // The session a card belongs to: its owner when that is set and is not the home session's name, else the home
 // session ("" while the server has not named it). A card stored with the home session's name is a home card.
 function cardSession(s) { return s.owner && s.owner !== listening.home ? s.owner : listening.home; }
+// A session that owns a card on the board and has had no waiter connected for a minute is "not listening": its replies
+// wait until it listens again. The minute keeps a reconnect, a restarted waiter or a restarted server, from showing
+// the mark. A busy session (see isBusy) gets ten minutes: its waiter ends at every wake and comes back once the
+// session has handled the reply. The page counts from when it saw the session's waiter leave, or from when it opened
+// for a session it never saw listening.
+const NOT_LISTENING_AFTER_MS = 60000;
+const BUSY_AWAY_MS = 600000;
+const pageOpenedAt = Date.now();
+const leftAt = {};  // session name -> Date.now() when the page last saw its waiter leave
+function listeningChanged(now) {
+  for (const name of listening.sessions) if (!now.sessions.includes(name)) leftAt[name] = Date.now();
+  listening = now;
+  // The moments a session that just left would get the mark, idle or busy.
+  setTimeout(render, NOT_LISTENING_AFTER_MS);
+  setTimeout(render, BUSY_AWAY_MS);
+  render();
+}
+// Busy: one of the session's cards on the board runs, or holds an answered item not closed yet, read or not.
+function isBusy(session) {
+  const cards = state.streams.filter(s => !s.archived && cardSession(s) === session), ids = new Set(cards.map(s => s.id));
+  return cards.some(s => s.state === "running") || state.items.some(i => ids.has(i.stream) && i.status === "answered");
+}
+function notListening(session) {
+  if (!session || waits(session)) return false;
+  if (!state.streams.some(s => !s.archived && cardSession(s) === session)) return false;
+  const since = session in leftAt ? leftAt[session] : pageOpenedAt;
+  return Date.now() - since >= (isBusy(session) ? BUSY_AWAY_MS : NOT_LISTENING_AFTER_MS);
+}
+function notListeningTip(session) { return "No waiter of " + session + " is connected: replies wait until it listens again."; }
 
 function pad(n) { return String(n).padStart(2, "0"); }
 
@@ -2198,15 +2231,17 @@ function renderStream(s, inPane) {
   return card;
 }
 
-// The session chip, first match wins: "running" while a card on the board runs, or while the home session works on a
-// reply it has read (an answered item on one of its cards, stamped seen and not closed yet); "listening" while the
-// home session's waiter is connected; else "away".
+// The session chip, first match wins: "not listening" while the home session is marked so (see notListening), as its
+// cards' chips and its tab are; "running" while a card on the board runs, or while the home session works on a reply
+// it has read (an answered item on one of its cards, stamped seen and not closed yet); "listening" while the home
+// session's waiter is connected; else "away". `look` is the chip's class.
 function sessionStatus(streams, items) {
+  if (notListening(listening.home)) return { text: "not listening", look: "notlistening", title: notListeningTip(listening.home) };
   const home = new Set(streams.filter(s => cardSession(s) === listening.home).map(s => s.id));
   const working = items.some(i => home.has(i.stream) && i.status === "answered" && !unseen(i));
-  if (working || streams.some(s => !s.archived && s.state === "running")) return { text: "running", title: "" };
-  if (waits(listening.home)) return { text: "listening", title: "" };
-  return { text: "away", title: "No session is listening. Replies are read at Claude's next turn." };
+  if (working || streams.some(s => !s.archived && s.state === "running")) return { text: "running", look: "running", title: "" };
+  if (waits(listening.home)) return { text: "listening", look: "listening", title: "" };
+  return { text: "away", look: "away", title: "No session is listening. Replies are read at Claude's next turn." };
 }
 // The title row: the title, with its full text as the tooltip since a short row cuts it, the chip with the number
 // of items that need the person, which the browser tab's title and the installed app's badge show too, hidden at 0,
@@ -2223,7 +2258,7 @@ function renderBar() {
   const title = document.getElementById("boardTitle");
   title.textContent = boardTitle(); title.title = boardTitle();
   const session = sessionStatus(state.streams, state.items), sessionChip = document.getElementById("listening");
-  sessionChip.className = "sessionchip " + session.text; sessionChip.textContent = session.text; sessionChip.title = session.title;
+  sessionChip.className = "sessionchip " + session.look; sessionChip.textContent = session.text; sessionChip.title = session.title;
   drawMirror();
   drawLastChange();
   fitHeader();
@@ -3098,6 +3133,7 @@ function drawSessionTabs() {
     const need = state.streams.filter(s => !s.archived && inSession(s, session)).reduce((n, s) => n + facts(s).open.length, 0);
     const t = el("button", "tab" + (need ? " hot" : ""), label); t.id = "sessiontab-" + (session === null ? "*" : session);
     t.setAttribute("role", "tab"); t.setAttribute("aria-selected", String(chosen === session));
+    if (notListening(session)) { const mark = el("span", "deafmark", "not listening"); mark.title = notListeningTip(session); t.append(mark); }
     if (need) t.append(el("span", "n", need));
     t.addEventListener("click", () => {
       try { if (session === null) localStorage.removeItem("board-session-tab"); else localStorage.setItem("board-session-tab", session === listening.home ? "" : session); } catch (e) {}
@@ -3130,10 +3166,12 @@ function sessionLabel(name) { const label = sessionLabels()[name]; return typeof
 // "label (name)" for a labelled session, else its name.
 function sessionChoiceLabel(name) { const label = sessionLabel(name); return label ? label + " (" + name + ")" : name; }
 // A card's session chip: the session's label when it has one, with the name as the tooltip, else the name, or
-// "home session" while the server has not named the home session.
+// "home session" while the server has not named the home session. A session that is not listening gets the chip's
+// "not listening" look, with the reason as the tooltip.
 function ownerChip(name) {
   const label = sessionLabel(name), chip = el("span", "chip owner", label || name || "home session");
   if (label) chip.title = name;
+  if (notListening(name)) { chip.className += " notlistening"; chip.title = notListeningTip(name); }
   return chip;
 }
 // Relabeling a tab works as renaming a card: `relabeling` holds the text typed so far per session name, so a
@@ -3462,7 +3500,7 @@ installApp.addEventListener("click", async () => {
     render();
   }).catch(() => {});
   // Whether a waiter of the session is connected, so a reply wakes Claude at once.
-  if (window.board) window.board.onListening(now => { listening = now; render(); });
+  if (window.board) window.board.onListening(listeningChanged);
   if (window.board && window.board.onTurn) window.board.onTurn(turnsChanged);
 })();
 </script>
