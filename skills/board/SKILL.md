@@ -151,8 +151,9 @@ folder as a background command (the Bash tool with `run_in_background`). `<name>
 - The page's header has a session chip beside the need-you chip. It reads "running" while a card on the board has
   state `running`, or while a card of the home session has an answered item that you stamped `seenAt` and have not
   closed yet; "listening" while the home session's waiter is connected; and "away" otherwise, with the tooltip "No
-  session is listening. Replies are read at Claude's next turn." A card with an `owner` says on its Updates side
-  whether that owner's session is listening. Never say you are listening unless your waiter runs.
+  session is listening. Replies are read at Claude's next turn." A card owned by a session other than the home
+  session says on its Updates side whether that session is listening. While the page knows more than one session,
+  every card shows a chip with its session. Never say you are listening unless your waiter runs.
 - While a card has an answered item you have not stamped `seenAt` on (a reply or a note), its state pill reads "sent
   to Claude" in place of its state. Once you stamped `seenAt` at or after its `repliedAt` and until you close or
   reopen it, the pill reads "running" (the look of `running`, tooltip "Claude has read your reply and is working on
@@ -576,8 +577,9 @@ Several sessions may work behind one board, each on its own cards.
 - At its first `/board`, a second session offers to add its own current work streams as cards with its name as
   `owner`, and adds them only when the person agrees. It never seeds the board again and never touches other
   sessions' cards.
-- A card with `owner` belongs to the session of that name. A card with no `owner` belongs to the home session. A
-  session that opens a card while other sessions share the board writes its name as `owner`.
+- A card with `owner` belongs to the session of that name. A card with no `owner`, or with the home session's name
+  as `owner`, belongs to the home session. A session that opens a card while other sessions share the board writes
+  its name as `owner`.
 - Each session runs its own waiter with its own name, and it wakes only for replies on that session's cards. The
   server refuses a second waiter under a name that already listens.
 - A session acts only on replies, notes and items on the cards it owns, and runs "Before a report" only on those.
@@ -587,8 +589,8 @@ Several sessions may work behind one board, each on its own cards.
 - Title and countdown changes from the chat, restores, moves and the read-only copy on claude.ai are for the home
   session only.
 - The person can give a session's tab a label of their own on the page (`meta/sessionLabels`). It changes only what
-  the tab shows: the session keeps its name for `--session`, `owner` and the waiter. Leave `meta/sessionLabels` to the
-  person.
+  the tab and the cards' session chips show: the session keeps its name for `--session`, `owner` and the waiter.
+  Leave `meta/sessionLabels` to the person.
 
 ## Clerk work
 

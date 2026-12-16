@@ -192,7 +192,9 @@ Three more choices in the cog, each off by default and kept per viewer in the br
   and one per session, the home session first. Each tab counts the items that need you on its cards. A tab shows
   only its session's cards on the board and in the archive; the log stays whole. The tab you chose is kept, and the
   New work stream form starts on its session. The pencil beside a session's tab gives it a short label of your own
-  (at most 20 characters), shown to every viewer; an empty label brings the session's name back.
+  (at most 20 characters), shown to every viewer; an empty label brings the session's name back. With or without
+  tabs, while more than one session works on the board every card shows a chip with its session, by the tab's label
+  when it has one.
 - **Order cards manually**: cards stay where you put them, and a new card goes to the top. Drag a card by the six
   dots left of its state, or focus the dots and press Arrow Up or Arrow Down. The order is kept on the board
   (`meta/order`), so the installed app and every browser show the same one. The archive keeps its own order.

@@ -53,6 +53,10 @@ def page_function(name, html=None):
             return html[start:index]
 
 
+# The page's helpers that decide a card's session and draw its session chip.
+SESSION_FUNCTIONS = ["cardSession", "sessionNames", "sessionLabels", "sessionLabel", "ownerChip"]
+
+
 def utc_in(seconds):
     """An ISO UTC time this many seconds from now, with microseconds."""
     return (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat().replace("+00:00", "Z")
@@ -991,8 +995,8 @@ console.log(JSON.stringify({
         """The page's card order with the stand-in document and an empty board state the test fills in."""
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const STATE_ORDER")]
-        names = ["parkedNote", "markParked", "facts", "rankOf", "streamOrder", "archiveOrder", "scrollShift", "chooseAnchor"]
-        return self.page_helpers() + "let heldRead = null, manualOn = false;\nconst state = { items: [], reads: [], streams: [] };\nconst editing = new Set();\n" + "\n".join(consts) + "\n" + "\n".join(page_function(name) for name in names) + "\n"
+        names = ["parkedNote", "markParked", "facts", "rankOf", "streamOrder", "archiveOrder", "scrollShift", "chooseAnchor"] + SESSION_FUNCTIONS
+        return self.page_helpers() + "let heldRead = null, manualOn = false;\nlet listening = { sessions: [], home: \"home\" };\nconst state = { items: [], reads: [], streams: [] };\nconst editing = new Set();\n" + "\n".join(consts) + "\n" + "\n".join(page_function(name) for name in names) + "\n"
 
     def test_page_orders_cards_by_state(self):
         script = self.order_script() + """
@@ -1347,7 +1351,7 @@ console.log(JSON.stringify({ text: textOf(drawn), tree: rendered(drawn), search:
     def test_page_chat_search_reads_the_terminal_fold_as_drawn(self):
         """The search finds "foo bar" in a line whose folded terminal text says "**foo** bar"."""
         page = PAGE.read_text()
-        script = self.structure_script(page) + "\n".join(page_function(name, page) for name in ["timed", "talkFace", "lineItem", "chatStatus", "unseen", "fold", "turnOf"]) + """
+        script = self.structure_script(page) + "\n".join(page_function(name, page) for name in ["timed", "talkFace", "lineItem", "chatStatus", "unseen", "fold", "turnOf", "cardSession"]) + """
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 applyZone("UTC");
 const pinnable = (node) => node, askedFold = () => null, openFolds = new Set();
@@ -1654,7 +1658,7 @@ console.log(JSON.stringify({ defaults, kept, bad, refused, storedAfterRefused: s
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith(("const FIT_STEPS", "const NOBODY_LISTENS", "let mirrorRefused"))]
         names = ["pad", "nextUtc", "untilUtc", "boardMeta", "boardTitle", "lastChange", "drawLastChange", "tick", "placeTools", "fitHeader", "facts",
-                 "unseen", "sessionStatus", "renderBar", "waits", "setAlerts", "mirrorDoc", "mirrorView", "drawMirror"]
+                 "unseen", "sessionStatus", "cardSession", "renderBar", "waits", "setAlerts", "mirrorDoc", "mirrorView", "drawMirror"]
         return self.page_helpers(page) + """
 globalThis.window = globalThis;
 const nodes = {};
@@ -1885,6 +1889,39 @@ console.log(JSON.stringify({ plain, replied, noted, seen, closed, yourMove, your
             self.assertNotIn(gone, page)
         self.assertIn('if (sent.length) { face.append(el("div", "sub", "Sent"));', page)
 
+    def test_page_card_session_chip(self):
+        names = ["renderStream", "hasNumber", "numberChip", "stamp", "unseen"]
+        script = self.order_script() + "\n".join(page_function(name) for name in names) + """
+const expanded = {}, tabs = {}, renaming = {};
+document.createTextNode = (text) => String(text);
+FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
+Object.defineProperty(FakeNode.prototype, "dataset", { get() { return this._dataset || (this._dataset = {}); } });
+Date.now = () => Date.UTC(2026, 11, 8, 12, 0);
+applyZone("UTC");
+// The session chips in a collapsed card's head, each as [text, title].
+const chips = (s) => {
+  expanded[s.id] = false;
+  const badges = renderStream(s).children[0].children.find(c => c.className === "badges");
+  return badges.children.filter(c => c.className === "chip owner").map(c => [textOf(c), c.title || ""]);
+};
+const home = { id: "h", title: "H", state: "idle" }, homeNamed = { id: "n", title: "N", state: "idle", owner: "home" };
+const zed = { id: "z", title: "Z", state: "idle", owner: "zed" };
+state.streams = [home, homeNamed]; listening = { sessions: ["home"], home: "home" };
+const single = [chips(home), chips(homeNamed)];
+state.streams = [home, homeNamed, zed];
+const two = [chips(home), chips(homeNamed), chips(zed)];
+state.meta = [{ id: "sessionLabels", labels: { home: "Main", zed: "Build" } }];
+const labelled = [chips(home), chips(homeNamed), chips(zed)];
+console.log(JSON.stringify({ single, two, labelled }));
+"""
+        result = self.run_page_code(script)
+        # One session: no chip on any card, also not on one stored with the home session's name.
+        self.assertEqual(result["single"], [[], []])
+        # Two sessions: every card has one, a home-named card the home chip.
+        self.assertEqual(result["two"], [[["home", ""]], [["home", ""]], [["zed", ""]]])
+        # A label shows on the chips, with the session's name as the tooltip.
+        self.assertEqual(result["labelled"], [[["Main", "home"]], [["Main", "home"]], [["Build", "zed"]]])
+
     def test_page_every_card_starts_closed(self):
         names = ["renderStream", "hasNumber", "numberChip", "stamp", "unseen"]
         script = self.order_script() + "\n".join(page_function(name) for name in names) + """
@@ -1959,9 +1996,41 @@ console.log(JSON.stringify(result));
         self.assertEqual(set(map(tuple, orders.values())), {("b", "a", "run", "idle")}, orders)
         self.assertEqual(result["storedState"], "you")
 
+    def test_page_updates_side_names_another_sessions_listening(self):
+        script = self.structure_script() + "\n".join(page_function(name) for name in ["timed", "updatesFace", "acceptFiles", "pendingFiles", "cardSession"]) + """
+applyZone("UTC");
+document.createTextNode = (text) => String(text);
+FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
+const drafts = {};
+const render = () => {};
+globalThis.window = globalThis;
+const pinnable = (node) => node;
+const listening = { sessions: ["zed"], home: "home" };
+const waits = (session) => listening.sessions.includes(session);
+let fullOn = false;
+const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
+const state = { items: [], talk: [] };
+const read = { unread: false, readAt: "", rank: 1 };
+// The Updates side's session lines, as text.
+const waitLines = (s) => updatesFace(s, read).children.filter(c => c.className === "wait").map(textOf);
+console.log(JSON.stringify({
+  zed: waitLines({ id: "z", title: "Z", state: "idle", owner: "zed" }),
+  away: waitLines({ id: "y", title: "Y", state: "idle", owner: "yon" }),
+  homeNamed: waitLines({ id: "n", title: "N", state: "idle", owner: "home" }),
+  noOwner: waitLines({ id: "h", title: "H", state: "idle" }),
+}));
+"""
+        result = self.run_page_code(script)
+        # Another session's card says whether that session listens.
+        self.assertEqual(result["zed"], ["Session zed is listening."])
+        self.assertEqual(result["away"], ["Session yon reads replies at its next turn."])
+        # A home card has no such line, also when it is stored with the home session's name.
+        self.assertEqual(result["homeNamed"], [])
+        self.assertEqual(result["noOwner"], [])
+
     def test_page_renders_a_resume_line(self):
         page = PAGE.read_text()
-        script = self.structure_script() + "\n".join(page_function(name) for name in ["timed", "updatesFace", "talkFace", "acceptFiles", "pendingFiles"]) + """
+        script = self.structure_script() + "\n".join(page_function(name) for name in ["timed", "updatesFace", "talkFace", "acceptFiles", "pendingFiles", "cardSession"]) + """
 Date.now = () => Date.UTC(2026, 11, 8, 12, 0);
 applyZone("UTC");
 document.createTextNode = (text) => String(text);
@@ -1971,6 +2040,7 @@ const render = () => {};
 globalThis.window = globalThis;  // no board server here, so the reply box takes no files
 const pinnable = (node) => node;
 const waits = () => false;
+const listening = { sessions: [], home: "home" };
 const hostile = "<img src=x onerror=1>";
 let fullOn = false;
 const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
@@ -2123,7 +2193,7 @@ console.log(JSON.stringify({
 
     def test_page_chat_shows_the_last_five_and_a_status(self):
         page = PAGE.read_text()
-        script = self.structure_script(page) + "\n".join(page_function(name, page) for name in ["timed", "talkFace", "lineItem", "chatStatus", "unseen"]) + """
+        script = self.structure_script(page) + "\n".join(page_function(name, page) for name in ["timed", "talkFace", "lineItem", "chatStatus", "unseen", "cardSession"]) + """
 document.createTextNode = (text) => String(text);
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 applyZone("UTC");
@@ -2246,7 +2316,7 @@ console.log(JSON.stringify([
 
     def test_page_order_and_tab_edge_cases(self):
         page = PAGE.read_text()
-        names = ["storedOn", "saveOn", "storedOrder", "manualOrder", "liveOrder", "placeShown", "moveCards", "saveOrder", "sessionNames", "tabSessions", "chosenSession"]
+        names = ["storedOn", "saveOn", "storedOrder", "manualOrder", "liveOrder", "placeShown", "moveCards", "saveOrder", "sessionNames", "cardSession", "tabSessions", "chosenSession"]
         script = "\n".join(page_function(name, page) for name in names) + """
 const stored = {};
 globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); } };
@@ -2444,6 +2514,7 @@ console.log(JSON.stringify({
   unseenReply: run([{ id: "a", state: "idle" }], [Object.assign({}, seenReply, { seenAt: "" })], []),
   closedReply: run([{ id: "a", state: "idle" }], [Object.assign({}, seenReply, { status: "closed" })], []),
   otherOwnersReply: run([{ id: "a", state: "idle", owner: "other" }], [seenReply], []),
+  homeNamedReply: run([{ id: "a", state: "idle", owner: "home" }], [seenReply], []),
 }));
 """
         result = self.run_page_code(script)
@@ -2462,6 +2533,8 @@ console.log(JSON.stringify({
         self.assertEqual(result["unseenReply"], away)
         self.assertEqual(result["closedReply"], away)
         self.assertEqual(result["otherOwnersReply"], away)
+        # A card stored with the home session's name is a home card.
+        self.assertEqual(result["homeNamedReply"], running)
         page = PAGE.read_text()
         # The chip sits right after the need-you chip, outside the part of the row that fitHeader() trims.
         self.assertIn('<span class="needchip" id="needChip" hidden></span>\n    <span class="sessionchip" id="listening"></span>\n    <div class="headright" id="headRight">', page)
@@ -2541,7 +2614,7 @@ const select = document.getElementById("nsSession");
 Object.defineProperty(select, "value", { get() { const values = this.children.map(o => o.value); return values.includes(this.chosen) ? this.chosen : values.length ? values[0] : ""; }, set(v) { this.chosen = v; } });
 const state = { streams: [] };
 let listening = { sessions: [], home: "home" };
-""" + "\n".join(page_function(name, page) for name in ["sessionNames", "drawSessionChoice", "newStreamOwner", "sessionLabels", "sessionLabel", "sessionChoiceLabel"]) + """
+""" + "\n".join(page_function(name, page) for name in ["sessionNames", "cardSession", "drawSessionChoice", "newStreamOwner", "sessionLabels", "sessionLabel", "sessionChoiceLabel"]) + """
 const run = (streams, sessions) => {
   state.streams = streams; listening = { sessions, home: "home" }; drawSessionChoice();
   return { hidden: nodes.nsSessionRow.hidden, options: select.children.map(o => [o.value, textOf(o)]), value: select.value, owner: newStreamOwner() };
@@ -2556,7 +2629,16 @@ const labelled = run([{ id: "a" }, { id: "b", owner: "zed" }], ["home", "alpha"]
 state.meta = [];
 select.value = "alpha";
 const backToOne = run([{ id: "a" }], ["home"]);
-console.log(JSON.stringify({ alone, two, chosen, keptOnRedraw: [keptOnRedraw.value, keptOnRedraw.owner], homeChosen, labelled, backToOne }));
+const homeNamed = run([{ id: "a" }, { id: "n", owner: "home" }, { id: "b", owner: "zed" }], ["home"]);
+select.value = "home"; const homeByName = newStreamOwner();
+// The form drawn before the server named the home session, then again once it has.
+state.streams = [{ id: "a" }, { id: "n", owner: "home" }, { id: "b", owner: "zed" }];
+listening = { sessions: ["zed"], home: "" }; drawSessionChoice();
+const homeUnknown = select.children.map(o => [o.value, textOf(o)]);
+listening = { sessions: ["zed"], home: "home" }; drawSessionChoice();
+const homeKnown = select.children.map(o => [o.value, textOf(o)]);
+console.log(JSON.stringify({ alone, two, chosen, keptOnRedraw: [keptOnRedraw.value, keptOnRedraw.owner], homeChosen, labelled, backToOne,
+  homeNamed: homeNamed.options, homeByName, homeUnknown, homeKnown }));
 """
         result = self.run_page_code(script)
         # One known session: no selector, no owner.
@@ -2570,6 +2652,14 @@ console.log(JSON.stringify({ alone, two, chosen, keptOnRedraw: [keptOnRedraw.val
         # A labelled session shows "label (name)", and a new label rebuilds the options. The value stays the name.
         self.assertEqual(result["labelled"]["options"], [["", "Main (home)"], ["alpha", "alpha"], ["zed", "Build (zed)"]])
         self.assertEqual(result["backToOne"], {"hidden": True, "options": [], "value": "", "owner": {}})
+        # A card stored with the home session's name adds no second home option, and choosing the home session by its
+        # name stores no owner.
+        self.assertEqual(result["homeNamed"], [["", "home"], ["zed", "zed"]])
+        self.assertEqual(result["homeByName"], {})
+        # Before the server names the home session, its name on a card reads as another session; once named, the
+        # options are rebuilt and offer it once.
+        self.assertEqual(result["homeUnknown"], [["", "home session"], ["home", "home"], ["zed", "zed"]])
+        self.assertEqual(result["homeKnown"], [["", "home"], ["zed", "zed"]])
         # The new card takes the owner the form gives, and the form holds the labelled select.
         self.assertIn('updatedAt: at, readAt: at }, newStreamOwner()));', page)
         self.assertIn('<label class="sub" for="nsSession">Session</label>', page)
@@ -2578,7 +2668,7 @@ console.log(JSON.stringify({ alone, two, chosen, keptOnRedraw: [keptOnRedraw.val
     def session_tabs_script(self, page):
         """The session tabs row with the stand-in document: handlers kept per event, focus, and ids found in the row."""
         consts = [line for line in page.splitlines() if line.startswith(("const SESSION_LABEL_MAX", "const relabeling"))]
-        names = ["facts", "unseen", "logTime", "sessionNames", "tabSessions", "chosenSession", "inSession", "drawSessionTabs", "sessionLabels",
+        names = ["facts", "unseen", "logTime", "sessionNames", "cardSession", "tabSessions", "chosenSession", "inSession", "drawSessionTabs", "sessionLabels",
                  "sessionLabel", "tabPencil", "tabLabelBox", "saveTabLabel", "fail"]
         return self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 document.createTextNode = (text) => String(text);
@@ -2635,6 +2725,21 @@ console.log(JSON.stringify({ plain, labelled, chosen, readOnly, zedBox, homeBox 
         self.assertEqual(result["zedBox"], [[["input", "line tabbox", "sessionlabel-zed", "", ""]], "Build", 20, True, True])
         self.assertEqual(result["homeBox"], "home")
         self.assertIn(".sessiontab:hover .titlepen { opacity: 1; }", page)
+
+    def test_page_session_tab_takes_a_home_named_card_as_home(self):
+        page = PAGE.read_text()
+        script = self.session_tabs_script(page) + """
+state.streams = [{ id: "a" }, { id: "n", owner: "home" }, { id: "b", owner: "zed" }];
+state.items = [{ id: "i1", stream: "n", status: "open" }];
+render();
+const tabsDrawn = row.children.map(c => c.className === "sessiontab" ? c.children[0] : c).map(n => [n.id, textOf(n)]);
+const card = state.streams[1];
+console.log(JSON.stringify({ tabsDrawn, underHome: inSession(card, "home"), underZed: inSession(card, "zed") }));
+"""
+        result = self.run_page_code(script)
+        # One home tab, which counts the home-named card's open item, and the card shows under it.
+        self.assertEqual(result["tabsDrawn"], [["sessiontab-*", "All1"], ["sessiontab-home", "home1"], ["sessiontab-zed", "zed"]])
+        self.assertEqual((result["underHome"], result["underZed"]), (True, False))
 
     def test_page_session_tab_label_saves_clears_and_cancels(self):
         self.start_server()
@@ -2981,7 +3086,7 @@ const fill = (id) => { openReminder(card(id)); if (!reminding[id].edit) press(id
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
         names = ["timed", "unseen", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
-                 "fileLinks", "pendingFiles", "askedFold", "renderItem", "enterSends", "talkFace", "lineItem", "chatStatus"]
+                 "fileLinks", "pendingFiles", "askedFold", "renderItem", "enterSends", "talkFace", "lineItem", "chatStatus", "cardSession"]
         script = self.NODE_PRELUDE + """
 const token = process.argv[4];
 const writes = [];

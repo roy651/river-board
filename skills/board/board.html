@@ -521,6 +521,9 @@ let heldRead = null;        // { id, rank, unread }
 // owner. A reply wakes Claude at once only while the session that owns its card waits.
 let listening = { sessions: [], home: "" };
 function waits(session) { return !!session && listening.sessions.includes(session); }
+// The session a card belongs to: its owner when that is set and is not the home session's name, else the home
+// session ("" while the server has not named it). A card stored with the home session's name is a home card.
+function cardSession(s) { return s.owner && s.owner !== listening.home ? s.owner : listening.home; }
 
 function pad(n) { return String(n).padStart(2, "0"); }
 
@@ -1476,7 +1479,8 @@ function updatesFace(s, f) {
   for (const [k, v] of [["Running", s.running], ["Blocked on", s.blocked], ["Next", s.next]]) if (v) kv.append(el("dt", null, k), timed("dd", null, v));
   if (kv.children.length) face.append(kv);
   if (Array.isArray(s.blocks) && s.blocks.length) face.append(renderBlocks(s.blocks, { stream: s.id }));
-  if (s.owner) face.append(el("div", "wait", "Session " + s.owner + (waits(s.owner) ? " is listening." : " reads replies at its next turn.")));
+  const owner = cardSession(s);
+  if (owner !== listening.home) face.append(el("div", "wait", "Session " + owner + (waits(owner) ? " is listening." : " reads replies at its next turn.")));
   return face;
 }
 
@@ -1684,7 +1688,7 @@ function talkFace(s) {
     const { t, d } = drawn[n];
     if (chat.matches.includes(n)) d.className += n === current ? " hit current" : " hit";
     box.append(pinnable(d, s.id, { from: "talk", talk: t.id }, t.text || ""));
-    const status = t === newestYours ? chatStatus(lineItem(t), waits(s.owner || listening.home)) : "";
+    const status = t === newestYours ? chatStatus(lineItem(t), waits(cardSession(s))) : "";
     if (status) box.append(el("div", "wait", status));
   }
   face.append(box); return face;
@@ -1875,8 +1879,8 @@ function renderStream(s) {
   if (movable) head.append(dragHandle(s));
   head.append(pill, title);
   const badges = el("span", "badges");
-  // The session that owns this card, when several sessions share the board.
-  if (s.owner) badges.append(el("span", "chip owner", s.owner));
+  // The session that owns this card, on every card when several sessions share the board.
+  if (sessionNames().length >= 2) badges.append(ownerChip(cardSession(s)));
   if (f.open.length) badges.append(el("span", "pill needs", f.open.length + " need" + (f.open.length === 1 ? "s" : "") + " you"));
   if (f.unread) badges.append(el("span", "pill new", "new"));
   badges.append(el("span", "stream-meta", stamp(s)));
@@ -1915,7 +1919,7 @@ function renderStream(s) {
 // reply it has read (an answered item on one of its cards, stamped seen and not closed yet); "listening" while the
 // home session's waiter is connected; else "away".
 function sessionStatus(streams, items) {
-  const home = new Set(streams.filter(s => !s.owner).map(s => s.id));
+  const home = new Set(streams.filter(s => cardSession(s) === listening.home).map(s => s.id));
   const working = items.some(i => home.has(i.stream) && i.status === "answered" && !unseen(i));
   if (working || streams.some(s => !s.archived && s.state === "running")) return { text: "running", title: "" };
   if (waits(listening.home)) return { text: "listening", title: "" };
@@ -2492,18 +2496,19 @@ async function takeNumber() {
   throw new Error("the card counter stayed busy");
 }
 
-// The sessions the page knows: the home session first, then the listening sessions and the owners of the cards on the
-// board, each once.
+// The sessions the page knows: the home session first, then the listening sessions and the sessions of the cards on
+// the board, each once.
 function sessionNames() {
-  const others = listening.sessions.concat(state.streams.filter(s => !s.archived).map(s => s.owner)).sort();
+  const others = listening.sessions.concat(state.streams.filter(s => !s.archived).map(cardSession)).sort();
   return [...new Set([listening.home].concat(others).filter(Boolean))];
 }
 // With more than one known session, the New work stream form offers a choice of session, the home session first and
 // chosen. The home session's option has the value "", since its cards carry no owner. The options are rebuilt only
-// when the names change, so an open list and a choice made are kept.
+// when the names or the home session's name change, so an open list and a choice made are kept, and a name drawn
+// as another session's before the server named the home session leaves the list once it has.
 function drawSessionChoice() {
   const names = sessionNames(), row = document.getElementById("nsSessionRow"), select = document.getElementById("nsSession");
-  const shown = names.map(sessionChoiceLabel).join("\n");
+  const shown = [listening.home].concat(names.map(sessionChoiceLabel)).join("\n");
   if (select.dataset.names === shown) return;
   select.dataset.names = shown;
   const chosen = select.value;
@@ -2517,7 +2522,7 @@ function drawSessionChoice() {
 // The owner a new card gets: the chosen session, none for the home session or when the form offers no choice.
 function newStreamOwner() {
   const session = document.getElementById("nsSession").value;
-  return session ? { owner: session } : {};
+  return session && session !== listening.home ? { owner: session } : {};
 }
 // "Order cards manually" in the settings menu, per viewer. On, the cards on the board go in the order stored on the
 // board, meta/order `ids` (card ids, top first), so every browser and the installed app show the same order. A card
@@ -2614,7 +2619,8 @@ function dragCard(ev, grip) {
 }
 
 // "Group sessions in tabs" in the settings menu, per viewer. On, and with more than one known session, a row of tabs
-// under the header: All, then one per session, the home session first. A card with no owner is the home session's.
+// under the header: All, then one per session, the home session first. A card with no owner, or with the home
+// session's name as owner, is the home session's.
 // The chosen tab is kept in this browser: "" for the home session, whether or not the server has named it yet, another
 // session's name, or none for All. While that session is not known, the page shows All and keeps the choice.
 let sessionTabsOn = storedOn("board-session-tabs");
@@ -2632,7 +2638,7 @@ function chosenSession() {
   if (chosen === "") return listening.home;
   return names.includes(chosen) ? chosen : null;
 }
-function inSession(s, session) { return session === null || (s.owner || listening.home) === session; }
+function inSession(s, session) { return session === null || cardSession(s) === session; }
 // Each tab counts the open items that need the person on its cards on the board, and shows nothing at 0. A session's
 // tab shows its label when the person gave it one, with the session's name as the tooltip, and has a pencil beside
 // it, outside the tab, where the page can write.
@@ -2663,8 +2669,8 @@ function drawSessionTabs() {
   row.replaceChildren(tab(null, "All"), ...names.map(sessionTab));
 }
 // The labels the person gave the session tabs, meta/sessionLabels `labels`: session name -> label of at most 20
-// characters. Only the tabs and the New work stream form show them. Ownership, the waiter's name, the chosen tab and
-// the element ids keep the session's name.
+// characters. Only the tabs, the cards' session chips and the New work stream form show them. Ownership, the
+// waiter's name, the chosen tab and the element ids keep the session's name.
 const SESSION_LABEL_MAX = 20;
 function sessionLabels() {
   const doc = (state.meta || []).find(m => m.id === "sessionLabels");
@@ -2673,6 +2679,13 @@ function sessionLabels() {
 function sessionLabel(name) { const label = sessionLabels()[name]; return typeof label === "string" ? label : ""; }
 // "label (name)" for a labelled session, else its name.
 function sessionChoiceLabel(name) { const label = sessionLabel(name); return label ? label + " (" + name + ")" : name; }
+// A card's session chip: the session's label when it has one, with the name as the tooltip, else the name, or
+// "home session" while the server has not named the home session.
+function ownerChip(name) {
+  const label = sessionLabel(name), chip = el("span", "chip owner", label || name || "home session");
+  if (label) chip.title = name;
+  return chip;
+}
 // Relabeling a tab works as renaming a card: `relabeling` holds the text typed so far per session name, so a
 // re-render keeps it, and the box takes the tab's place.
 const relabeling = {};

@@ -422,7 +422,7 @@ const settle = () => new Promise(r => setTimeout(r, 10));
 
     def test_the_turn_shows_under_its_last_line_and_is_searched(self):
         page = PAGE.read_text()
-        script = self.structure_script(page) + "\n".join(page_function(name, page) for name in ["timed", "talkFace", "lineItem", "chatStatus", "unseen", "turnOf", "fullTextBox", "fold"]) + """
+        script = self.structure_script(page) + "\n".join(page_function(name, page) for name in ["timed", "talkFace", "lineItem", "chatStatus", "unseen", "turnOf", "fullTextBox", "fold", "cardSession"]) + """
 document.createTextNode = (text) => String(text);
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 applyZone("UTC");
