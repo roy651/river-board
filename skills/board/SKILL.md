@@ -153,6 +153,9 @@ folder as a background command (the Bash tool with `run_in_background`). `<name>
   once in the chat and start it again.
 - It ends with exit code 3 when another session's waiter already listens under the same name. Say so in the chat,
   do not start the waiter again under that name, and ask the person for this session's name.
+- It ends with exit code 4 and the line "The person closed this session's tab on the board: stop listening." when
+  the person closed this session's tab on the page. Stop waiting on the board: do not start the waiter again, and
+  say so in your next reply. The session can join again with `/board`.
 - The page's header has a session chip beside the need-you chip. It reads "running" while a card on the board has
   state `running`, or while a card of the home session has an answered item that you stamped `seenAt` and have not
   closed yet; "listening" while the home session's waiter is connected; and "away" otherwise, with the tooltip "No
@@ -708,6 +711,8 @@ Several sessions may work behind one board, each on its own cards.
   its name as `owner`.
 - Each session runs its own waiter with its own name, and it wakes only for replies on that session's cards. The
   server refuses a second waiter under a name that already listens.
+- The person can close another session's tab on the page (the x beside it). The page archives that session's open
+  cards, their `owner` kept, and ends its waiter (exit code 4, see "Wake-up").
 - A session acts only on replies, notes and items on the cards it owns, and runs "Before a report" only on those.
   It leaves the other cards as they are, with no `seenAt` stamp, so their owner still sees the replies as new.
 - A card whose owner is not running is handled by nobody. Its replies wait until the home session takes the card

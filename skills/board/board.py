@@ -658,6 +658,10 @@ class NameTaken(Exception):
     """The server refused the stream: a waiter under the same session name already listens."""
 
 
+class TabClosed(Exception):
+    """The person closed this session's tab on the board: the server sent `tabclosed`."""
+
+
 def wait_once(server, session, home, processes):
     """Follows the event stream. Returns (board, replies, due cards, versions per collection) when replies wait or a
     parked card falls due, or None when the session is gone. Each read is bounded by the next due time, so a card
@@ -689,6 +693,8 @@ def wait_once(server, session, home, processes):
                 raise  # no line within STREAM_TIMEOUT: the caller reconnects
             if not alive(processes):
                 return None
+            if name == "tabclosed":
+                raise TabClosed()
             if name == "docs":
                 board[payload["collection"]] = [dict(doc["data"], id=doc["id"]) for doc in payload["docs"]]
                 versions[payload["collection"]] = {doc["id"]: doc["version"] for doc in payload["docs"]}
@@ -720,6 +726,9 @@ def wait(folder, session):
             else:
                 time.sleep(1)
                 continue
+        except TabClosed:
+            print("The person closed this session's tab on the board: stop listening.")
+            sys.exit(4)
         except (OSError, http.client.HTTPException):
             refused_since = None
             if not alive(processes):

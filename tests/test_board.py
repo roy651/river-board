@@ -2746,9 +2746,10 @@ console.log(JSON.stringify({ alone, two, chosen, keptOnRedraw: [keptOnRedraw.val
 
     def session_tabs_script(self, page):
         """The session tabs row with the stand-in document: handlers kept per event, focus, and ids found in the row."""
-        consts = [line for line in page.splitlines() if line.startswith(("const SESSION_LABEL_MAX", "const relabeling", "const SERVER_DOWN"))]
+        consts = [line for line in page.splitlines() if line.startswith(("const SESSION_LABEL_MAX", "const relabeling", "const SERVER_DOWN", "let closingTab"))]
         names = ["facts", "unseen", "logTime", "sessionNames", "cardSession", "tabSessions", "chosenSession", "inSession", "drawSessionTabs", "sessionLabels",
-                 "sessionLabel", "tabPencil", "tabLabelBox", "saveTabLabel", "fail", "clearSendFailure"]
+                 "sessionLabel", "tabPencil", "tabLabelBox", "saveTabLabel", "fail", "clearSendFailure", "tabCloser", "openCardsOf", "closeTabQuestion",
+                 "closeTabAsk", "closeSessionTab"]
         return self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 document.createTextNode = (text) => String(text);
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
@@ -2791,13 +2792,14 @@ console.log(JSON.stringify({ plain, labelled, chosen, readOnly, zedBox, homeBox 
 """
         result = self.run_page_code(script)
         pencil = ["button", "titlepen", "", "", "Rename the tab"]
+        closer = ["button", "titlepen tabclose", "", "\u00d7", "Close the tab"]
         self.assertEqual(result["plain"], [[["button", "tab", "sessiontab-*", "All", ""]],
                                            [["button", "tab", "sessiontab-home", "home", ""], pencil],
-                                           [["button", "tab", "sessiontab-zed", "zed", ""], pencil]])
+                                           [["button", "tab", "sessiontab-zed", "zed", ""], pencil, closer]])
         # The label in the tab, the session's name as its tooltip, and the id and the chosen tab keep the name.
-        self.assertEqual(result["labelled"][2], [["button", "tab", "sessiontab-zed", "Build", "zed"], pencil])
+        self.assertEqual(result["labelled"][2], [["button", "tab", "sessiontab-zed", "Build", "zed"], pencil, closer])
         self.assertEqual(result["chosen"], ["sessiontab-zed"])
-        # No pencil where the page cannot write, and none on the tab of all sessions.
+        # No pencil or x where the page cannot write, and none on the tab of all sessions.
         self.assertEqual(result["readOnly"], [[["button", "tab", "sessiontab-*", "All", ""]], [["button", "tab", "sessiontab-home", "home", ""]],
                                               [["button", "tab", "sessiontab-zed", "Build", "zed"]]])
         # The pencil puts a box of at most 20 characters in the tab's place, holding the label shown, focused and selected.
@@ -3520,7 +3522,7 @@ console.log(JSON.stringify({ chip: textOf(chip), labels: [cardLabel(parent), car
         """The split view's list and pane over card_script's renderStream, with storage, a click per element, and the
         list, the pane and the stacked view's archive fold found by id."""
         names = [name for name in self.RECURRING_NAMES if name not in ("isRecurring", "scheduleWords", "recurringNote", "markSchedule")]
-        names += ["listRow", "pickSelected", "chooseCard", "selectCard", "showChosen", "drawSplit", "splitWidth", "storedChoice", "keepChoice"]
+        names += ["listRow", "pickSelected", "chooseCard", "selectCard", "showChosen", "drawSplit", "splitWidth", "storedChoice", "keepChoice", "cardPane"]
         consts = [line for line in page.splitlines() if line.startswith("const LIST_MIN_WIDTH")]
         return self.card_script(page) + self.recurring_consts(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 FakeNode.prototype.addEventListener = function (name, handler) { (this.on || (this.on = {}))[name] = handler; };
@@ -3528,9 +3530,11 @@ FakeNode.prototype.replaceChildren = function (...nodes) { this.children = []; t
 FakeNode.prototype.prepend = function (...n) { const kept = this.children; this.children = []; this.append(...n); this.children.push(...kept); };
 const stored = {};
 globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); } };
-const list = new FakeNode("nav"), pane = new FakeNode("div"), archiveFold = { open: false };
-list.scrollTop = 0;
-document.getElementById = (id) => ({ splitList: list, streams: pane, archiveFold })[id];
+// The pane scrolls the chosen card (#splitPane, here the same node as #streams); the Log goes at the list's end.
+const list = new FakeNode("nav"), pane = new FakeNode("div"), archiveFold = { open: false }, logSec = new FakeNode("section");
+list.scrollTop = 0; pane.scrollTop = 0;
+document.getElementById = (id) => ({ splitList: list, streams: pane, splitPane: pane, archiveFold, logSec })[id];
+document.documentElement = { dataset: { view: "split" } };
 let chosenId = "";
 const newest = []; function showNewest(id) { newest.push(id); }
 Date.now = () => Date.UTC(2026, 11, 16, 12, 0);
@@ -3566,7 +3570,9 @@ for (const [name, s] of Object.entries(cards)) {
   const headPill = shape(renderStream(s).children[0])[0];
   samePill[name] = JSON.stringify(headPill) === JSON.stringify(shape(listRow(s).children[0])[s.no ? 2 : 1]);
 }
-console.log(JSON.stringify({ rows, samePill }));
+const tips = Object.fromEntries(Object.entries(cards).map(([name, s]) => [name, listRow(s).title]));
+const titleTips = Object.values(cards).map(s => listRow(s).children[0].children.find(n => n.className === "rowtitle").title);
+console.log(JSON.stringify({ rows, samePill, tips, titleTips }));
 """
         result = self.run_page_code(script)
         rows = result["rows"]
@@ -3581,17 +3587,29 @@ console.log(JSON.stringify({ rows, samePill }));
         self.assertTrue(rows["recurring"]["lines"][1][0][1].startswith("Next run 2026-12-17 09:00 UTC. Repeats daily"), rows["recurring"])
         # A result card: its number under the recurring card's, its ask, its next step. The back line stays in the pane.
         self.assertEqual(rows["result"], {"cls": "splitrow need", "id": "row-r1", "current": "", "lines": [
-            [["wno", "W57.1"], ["rowtitle", "Nightly suite (W57): run 09:00"], ["pill you", "your move"], ["pill needs", "1 needs you"]],
+            [["wno", "W57.1"], ["rowtitle", "Nightly suite (W57): run 09:00"], ["pill you", "your move"]],
             [["rowtext", "Read the failures"], stamp]]})
-        # The chosen row is marked. Needs you and new as on the head; a card with nothing next keeps its stamp at the right.
+        # The chosen row is marked, its class the state's alone. No "needs you" and no "new" pill: "your move" and the
+        # row's frame say both. A card with nothing next keeps its stamp at the right.
         self.assertEqual(rows["needsNew"], {"cls": "splitrow need", "id": "row-y", "current": "true", "lines": [
-            [["wno", "W7"], ["rowtitle", "A very long title that the list cuts with an ellipsis"], ["pill you", "your move"], ["pill needs", "1 needs you"], ["pill new", "new"]],
+            [["wno", "W7"], ["rowtitle", "A very long title that the list cuts with an ellipsis"], ["pill you", "your move"]],
             ["rowtext", "Two ways to go."],
             [["rowtext", ""], ["stream-meta", "12-16 11:00"]]]})
         self.assertEqual(rows["sending"]["lines"][0][2], ["pill sending", "sent to Claude"])
         self.assertEqual(rows["archived"]["lines"], [[["wno", "W2"], ["rowtitle", "Old"], ["pill done", "done"]], [["rowtext", "Nothing left"], stamp]])
         # One pill for head and row: the row's pill is the head's, tooltip included, for every kind of card.
         self.assertEqual(result["samePill"], {name: True for name in rows})
+        # The row's tooltip: the title, the summary and what comes next, whole, one to a line; the title's own is gone.
+        self.assertEqual(result["tips"]["parked"], "Wait for the review\nThe patch is sent.\nParked. Waiting on the review. Due 2026-12-17 09:00 UTC.")
+        self.assertEqual(result["tips"]["needsNew"], "A very long title that the list cuts with an ellipsis\nTwo ways to go.")
+        self.assertEqual(result["tips"]["result"], "Nightly suite (W57): run 09:00\nRead the failures")
+        self.assertTrue(result["tips"]["recurring"].startswith("Nightly suite\nNext run 2026-12-17 09:00 UTC. Repeats daily"), result["tips"]["recurring"])
+        self.assertEqual(set(result["titleTips"]), {""})
+        self.assertNotIn('"pill new"', json.dumps(rows))
+        # The chosen row: the tint and a thicker frame in the row's own colour, no bar of another colour.
+        page = PAGE.read_text()
+        self.assertIn('.splitrow[aria-current="true"] { background: var(--accent-soft); border-width: 2px; padding: 7px 9px; }', page)
+        self.assertNotIn("inset 3px", page)
 
     def test_page_split_selection_survives_a_rebuild_and_writes_no_read(self):
         page = PAGE.read_text()
@@ -3606,12 +3624,13 @@ const scrolls = []; globalThis.scrollTo = (x, y) => scrolls.push(y);
 const look = () => ({ chosen: chosenId, stored: stored["board-split-selected"] || null, scrollTop: list.scrollTop,
   pane: pane.children.map(n => [n.dataset.stream, n.children[0].tag, n.children[0]["aria-expanded"], n.children[0].children.some(x => x.className === "grip")]),
   current: list.querySelectorAll(".splitrow").filter(r => r["aria-current"] === "true").map(r => r.dataset.stream),
-  archive: list.children.filter(n => n.tag === "details").map(d => [d.open, textOf(d.children[0]), d.children[1].children.map(r => r.dataset.stream)]) });
+  archive: list.children.filter(n => n.tag === "details").map(d => [d.open, textOf(d.children[0]), d.children[1].children.map(r => r.dataset.stream)]),
+  logLast: list.children[list.children.length - 1] === logSec });
 const firstFell = drawSplit([a, b, c], [z]); const first = look();
-// A click on b's row chooses it: kept in this browser, the page scrolls to its top, nothing is written to the board.
-list.children[1].on.click(); drawSplit([a, b, c], [z]); const clicked = look();
+// A click on b's row chooses it: kept in this browser, the pane scrolls to its top, nothing is written to the board.
+pane.scrollTop = 50; list.children[1].on.click(); const clickTop = pane.scrollTop; drawSplit([a, b, c], [z]); const clicked = look();
 const clickWrites = writes.slice(), clickScrolls = scrolls.slice();
-list.children[1].on.click(); const sameAgain = scrolls.length;
+pane.scrollTop = 50; list.children[1].on.click(); const sameAgain = [pane.scrollTop, scrolls.length];
 // A card left on its Chat tab opens at its newest line, as in the stacked view.
 tabs.c = "talk"; list.children[2].on.click(); const chat = [chosenId, newest.slice()]; chooseCard("b");
 // A snapshot update while the list is scrolled: b has news and moves first. b stays chosen, the list keeps its scroll.
@@ -3622,18 +3641,19 @@ b.archived = true; const archivedFell = drawSplit([a, c], [b, z]); const archive
 // With the fold open an archived card stays in the list and can be chosen.
 archiveFold.open = true; chooseCard("z"); drawSplit([a, c], [b, z]); const archiveOpen = look();
 drawSplit([], []); const empty = look();
-console.log(JSON.stringify({ first, clicked, clickWrites, clickScrolls, sameAgain, chat, fell: [firstFell, updateFell, archivedFell], updated, archived, archiveOpen, empty,
+console.log(JSON.stringify({ first, clicked, clickTop, clickWrites, clickScrolls, sameAgain, chat, fell: [firstFell, updateFell, archivedFell], updated, archived, archiveOpen, empty,
   pick: [pickSelected(["a", "b"], "b"), pickSelected(["a", "b"], "gone"), pickSelected([], "a")],
   width: [splitWidth(100, 1200), splitWidth(400, 1200), splitWidth(900, 1200), splitWidth(300.4, 1200)] }));
 """
         result = self.run_page_code(script)
         # No choice kept: the first card, open in the pane, its head a plain block with no drag handle.
         self.assertEqual(result["first"], {"chosen": "a", "stored": None, "scrollTop": 0, "pane": [["a", "div", "true", False]], "current": ["a"],
-                                           "archive": [[False, "Archive (1)", ["z"]]]})
+                                           "archive": [[False, "Archive (1)", ["z"]]], "logLast": True})
         self.assertEqual((result["clicked"]["chosen"], result["clicked"]["stored"], result["clicked"]["pane"][0][0], result["clicked"]["current"]), ("b", "b", "b", ["b"]))
         self.assertEqual(result["clickWrites"], [])
-        self.assertEqual(result["clickScrolls"], [0])
-        self.assertEqual(result["sameAgain"], 1)  # the row already chosen: no scroll
+        # The pane goes to its top; the window does not move.
+        self.assertEqual((result["clickTop"], result["clickScrolls"]), (0, []))
+        self.assertEqual(result["sameAgain"], [50, 0])  # the row already chosen: no scroll
         self.assertEqual(result["chat"], ["c", ["c"]])
         # drawSplit says when the chosen card fell back to another (none kept, archived), not on an update that keeps it.
         self.assertEqual(result["fell"], [True, False, True])
@@ -3658,7 +3678,7 @@ const readingAnchor = () => null, liveCards = () => [], drawView = noop, watchCa
 const chosenSession = () => null, inSession = () => true, liveOrder = (cards) => cards.slice(), splitShown = () => true;
 const fixed = { err: new FakeNode("div"), archiveSec: new FakeNode("section"), archiveSum: new FakeNode("summary"), archive: new FakeNode("div") };
 const find = (n, id) => { if (n.id === id) return n; for (const c of n.children) if (c instanceof FakeNode) { const f = find(c, id); if (f) return f; } return null; };
-document.getElementById = (id) => ({ splitList: list, streams: pane, archiveFold })[id] || fixed[id] || find(list, id) || find(pane, id);
+document.getElementById = (id) => ({ splitList: list, streams: pane, splitPane: pane, archiveFold, logSec })[id] || fixed[id] || find(list, id) || find(pane, id);
 FakeNode.prototype.closest = function (selector) { for (let n = this; n; n = n.parent) if ("#" + n.id === selector) return n; return null; };
 list.id = "splitList";
 // The browser scrolls a focused row into view: here that moves the list to its top, unless asked not to scroll.
@@ -3669,20 +3689,21 @@ const cardOf = (id) => Object.assign({ id, no: id.charCodeAt(0), title: id.toUpp
 const a = cardOf("a"), b = cardOf("b"), c = cardOf("c");
 state.streams = [a, b, c]; state.items = [];
 chooseCard("b"); render();
-// A live update while b's row has the focus and the list is scrolled.
-document.activeElement = document.getElementById("row-b"); list.scrollTop = 120; scrolls.length = 0;
+// A live update while b's row has the focus and the list and the pane are scrolled. The stand-in drops a container's
+// scroll when its children are replaced, so the pane keeps its scroll only if render puts it back.
+document.activeElement = document.getElementById("row-b"); list.scrollTop = 120; pane.scrollTop = 80; scrolls.length = 0;
 c.updatedAt = "2026-12-16T11:00:00Z"; render();
-const update = { chosen: chosenId, scrollTop: list.scrollTop, focused: focused.slice(-1)[0], scrolls: scrolls.slice() };
-// b archived by Claude while the page is scrolled down: a, the first card, shows at its top; a's Chat at its newest line.
-document.activeElement = null; scrolls.length = 0; tabs.a = "talk"; b.archived = true; render();
-const fallback = { chosen: chosenId, stored: stored["board-split-selected"], scrolls: scrolls.slice(), newest: newest.slice(), pane: pane.children.map(n => n.dataset.stream) };
+const update = { chosen: chosenId, scrollTop: list.scrollTop, paneTop: pane.scrollTop, focused: focused.slice(-1)[0], scrolls: scrolls.slice() };
+// b archived by Claude while the pane is scrolled down: a, the first card, shows at its top; a's Chat at its newest line.
+document.activeElement = null; scrolls.length = 0; pane.scrollTop = 80; tabs.a = "talk"; b.archived = true; render();
+const fallback = { chosen: chosenId, stored: stored["board-split-selected"], paneTop: pane.scrollTop, scrolls: scrolls.slice(), newest: newest.slice(), pane: pane.children.map(n => n.dataset.stream) };
 console.log(JSON.stringify({ update, fallback }));
 """
         result = self.run_page_code(script)
-        # The row takes the focus back without scrolling, and the list keeps its scroll; the window stays where it was.
-        self.assertEqual(result["update"], {"chosen": "b", "scrollTop": 120, "focused": ["row-b", True], "scrolls": [300]})
-        # The window goes back to 300 first, then to the new card's top; its Chat opens at the newest line. The kept choice stays.
-        self.assertEqual(result["fallback"], {"chosen": "a", "stored": "b", "scrolls": [300, 0], "newest": ["a"], "pane": ["a"]})
+        # The row takes the focus back without scrolling, the list and the pane keep their scroll; the window is not scrolled.
+        self.assertEqual(result["update"], {"chosen": "b", "scrollTop": 120, "paneTop": 80, "focused": ["row-b", True], "scrolls": []})
+        # The pane goes to the new card's top; its Chat opens at the newest line. The kept choice stays.
+        self.assertEqual(result["fallback"], {"chosen": "a", "stored": "b", "paneTop": 0, "scrolls": [], "newest": ["a"], "pane": ["a"]})
 
     def test_page_split_view_toggle(self):
         page = PAGE.read_text()
@@ -3692,7 +3713,7 @@ const stored = {};
 globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); } };
 const nodes = {};
 const node = (id) => {
-  if (!nodes[id]) { const n = { hidden: false, title: "", attrs: {}, on: false }; n.setAttribute = (k, v) => { n.attrs[k] = v; }; n.classList = { toggle: (c, force) => { n.on = force; } }; nodes[id] = n; }
+  if (!nodes[id]) { const n = { hidden: false, title: "", attrs: {}, on: false, id }; n.setAttribute = (k, v) => { n.attrs[k] = v; }; n.classList = { toggle: (c, force) => { n.on = force; } }; n.after = (x) => { x.previousElementSibling = n; }; nodes[id] = n; }
   return nodes[id];
 };
 globalThis.document = { getElementById: node, documentElement: { dataset: {} } };
@@ -3701,9 +3722,11 @@ let fits = true; const splitFits = () => fits;
 function render() { drawView(); }
 const look = () => ({ view: viewChoice, stored: stored["board-view"] || null, toggle: [nodes.viewToggle.hidden, nodes.viewToggle.title, nodes.viewToggle.attrs["aria-label"]],
   icons: [nodes.splitIcon.hidden, nodes.stackIcon.hidden], collapse: nodes.collapseAll.hidden, expand: nodes.expandAll.hidden,
-  list: nodes.splitList.hidden, handle: nodes.splitHandle.hidden, split: nodes.split.on, root: document.documentElement.dataset.view || null });
+  list: nodes.splitList.hidden, handle: nodes.splitHandle.hidden, split: nodes.split.on, root: document.documentElement.dataset.view || null,
+  logAfter: (nodes.logSec.previousElementSibling || {}).id || null });
+const drop = () => { nodes.logSec.previousElementSibling = null; };
 render(); const start = look();
-setView("split"); const split = look();
+drop(); setView("split"); const split = look();
 fits = false; render(); const narrow = look();
 fits = true; setView("stacked"); const back = look();
 stored["board-view"] = "split"; const reload = storedChoice("board-view", VIEWS, "stacked");
@@ -3712,11 +3735,12 @@ console.log(JSON.stringify({ start, split, narrow, back, reload, unknown }));
 """
         result = self.run_page_code(script)
         stacked = {"view": "stacked", "stored": None, "toggle": [False, "Split view", "Split view"], "icons": [False, True], "collapse": False, "expand": False,
-                   "list": True, "handle": True, "split": False, "root": None}
+                   "list": True, "handle": True, "split": False, "root": None, "logAfter": "archiveSec"}
         self.assertEqual(result["start"], stacked)
         # Split: the choice is kept, the toggle offers the stacked view, Collapse all and Expand all go, the Width cap goes.
+        # The Log is left where drawSplit puts it, at the list's end.
         self.assertEqual(result["split"], {"view": "split", "stored": "split", "toggle": [False, "Stacked view", "Stacked view"], "icons": [True, False],
-                                           "collapse": True, "expand": True, "list": False, "handle": False, "split": True, "root": "split"})
+                                           "collapse": True, "expand": True, "list": False, "handle": False, "split": True, "root": "split", "logAfter": None})
         # A page under 720 of its own pixels: the stacked view and no toggle, the choice kept.
         self.assertEqual(result["narrow"], dict(stacked, view="split", stored="split", toggle=[True, "Split view", "Split view"]))
         self.assertEqual(result["back"], dict(stacked, stored="stacked"))
@@ -3734,6 +3758,171 @@ console.log(JSON.stringify({ start, split, narrow, back, reload, unknown }));
         self.assertNotIn("map(renderStream)", page)
         self.assertIn('const card = ev.target.closest && ev.target.closest(".stream, .splitrow");', page)
         self.assertIn('expanded[s.id] = true; chooseCard(s.id);', page_function("openFromLog", page))
+
+    def test_page_split_scroll_helpers_scroll_the_pane_and_the_stacked_view_the_window(self):
+        page = PAGE.read_text()
+        names = ["showLines", "showNewest", "keepCardInView", "scrollToTarget", "showChosen", "cardPane", "cardsTop", "cardsBottom", "scrollCards", "headScroll",
+                 "centredScroll", "stuckHeight", "headerBottom"]
+        script = "\n".join(page_function(name, page) for name in names) + """
+// Window pixels: the sticky page header ends at 100 and the window at 700; in split view the pane spans 100 to 700.
+// The card's title row (50), tab row (40) and note box (60) stick. The Size zoom is 1.25.
+const rect = (top, height) => ({ top, bottom: top + height, height });
+const pageZoom = () => 1.25;
+const calls = [];
+globalThis.window = globalThis; globalThis.innerHeight = 700; globalThis.scrollY = 1000;
+globalThis.scrollBy = (x, y) => calls.push(["window.scrollBy", y]);
+globalThis.scrollTo = (options) => calls.push(["window.scrollTo", options]);
+const pane = { top: 0, get scrollTop() { return this.top; }, set scrollTop(v) { calls.push(["pane.scrollTop", v]); this.top = v; },
+  scrollBy(options) { calls.push(["pane.scrollBy", options]); }, getBoundingClientRect: () => rect(100, 600) };
+const part = (height) => ({ getBoundingClientRect: () => rect(0, height), contains: () => false });
+const pageHead = part(100), head = part(50), tabsRow = part(40), notebar = part(60), scene = { getBoundingClientRect: () => rect(500, 400) };
+const sticky = new Set([pageHead, head, tabsRow, notebar]);
+globalThis.getComputedStyle = (node) => ({ position: sticky.has(node) ? "sticky" : "static" });
+const card = { getBoundingClientRect: () => rect(-300, 700),
+  querySelector: (s) => ({ ".scene": scene, ".notebar": notebar, ":scope > .stream-head": head, ":scope > .tabs": tabsRow })[s] || null };
+head.closest = () => card;
+const target = { isConnected: true, getBoundingClientRect: () => rect(1000, 40), closest: (s) => s === ".stream" ? card : null };
+// A chat line at 300 before "Show 10 earlier" and at 420 after.
+const talkBox = { firstElementChild: { id: "t1", getBoundingClientRect: () => rect(300, 20) } }, lineAfter = { getBoundingClientRect: () => rect(420, 20) };
+globalThis.document = { documentElement: { dataset: {} }, getElementById: (id) => ({ "head-a": head, splitPane: pane, pageHead, "talk-a": talkBox, t1: lineAfter })[id] || null };
+const tabs = { a: "talk" };
+const chatOf = () => ({ first: "" }), chatLines = () => [], chatStart = () => 0;
+function render() {}
+const run = async () => {
+  const out = {};
+  for (const view of ["split", "stacked"]) {
+    if (view === "split") document.documentElement.dataset.view = "split"; else delete document.documentElement.dataset.view;
+    const each = {};
+    const step = async (name, act) => { calls.length = 0; pane.top = 0; await act(); each[name] = calls.slice(); };
+    await step("showLines", () => showLines("a", "x"));
+    await step("showNewest", () => showNewest("a"));
+    await step("keepCardInView", () => keepCardInView("a"));
+    await step("scrollToTarget", async () => { scrollToTarget(target); await new Promise(r => setTimeout(r, 10)); });
+    await step("showChosen", () => showChosen("a"));
+    out[view] = each;
+  }
+  console.log(JSON.stringify(out));
+};
+run();
+"""
+        result = self.run_page_code(script)
+        # Split view: every helper scrolls the pane, by window pixels over the zoom (120, 260, -300 and 605 window
+        # pixels), measured against the pane's top and bottom; the window never scrolls.
+        self.assertEqual(result["split"], {
+            "showLines": [["pane.scrollTop", 96]],
+            "showNewest": [["pane.scrollTop", 208]],
+            "keepCardInView": [["pane.scrollTop", -240]],
+            "scrollToTarget": [["pane.scrollBy", {"top": 484, "behavior": "smooth"}]],
+            "showChosen": [["pane.scrollTop", 0], ["pane.scrollTop", 208]]})
+        # Stacked view: the window, as in 0.26.0, measured against the sticky header and the window; the pane untouched.
+        self.assertEqual(result["stacked"], {
+            "showLines": [["window.scrollBy", 120]],
+            "showNewest": [["window.scrollBy", 260]],
+            "keepCardInView": [["window.scrollBy", -300]],
+            "scrollToTarget": [["window.scrollTo", {"top": 1605, "behavior": "smooth"}]],
+            "showChosen": [["window.scrollBy", 260]]})
+        # The page does not scroll in split view: the body is the window's height, the list and the pane scroll, and a
+        # card's sticky title row and tabs stick at the pane's top. The header's rows sit closer together.
+        for rule in [':root[data-view="split"] body { box-sizing: border-box; margin-block: 8px; height: calc(100vh / var(--page-zoom, 1) - 16px); padding-bottom: 12px; }',
+                     '.split.on { flex: 1 1 auto; min-height: 240px; display: grid;',
+                     ':root[data-view="split"] .wrap { height: 100%; gap: 8px; }',
+                     ':root[data-view="split"] .pagehead { gap: 6px; }',
+                     ':root[data-view="split"] .pagehead.sticky { padding-bottom: 0; }',
+                     ':root[data-view="split"] header.top { padding-bottom: 6px; }',
+                     '.split.on .splitpane { overflow-y: auto; min-height: 0; --head-h: 0px; }',
+                     '.splitlist { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; padding: 1px; }']:
+            self.assertIn(rule, page)
+        self.assertNotIn(".splitlist, .splithandle { position: sticky", page)
+        # render keeps the pane's scroll, and reads no anchor there; a log line leaves the list where it is.
+        render_source = page_function("render", page)
+        self.assertIn("const pane = cardPane(), y = pane ? pane.scrollTop : window.scrollY;", render_source)
+        self.assertIn("if (paneNow) paneNow.scrollTop = pane ? y : 0;", render_source)
+        self.assertNotIn("showRow", page_function("openFromLog", page))
+        # Only a split too short for the list and the pane (an open New work stream form) lets the page scroll.
+        self.assertNotIn("overflow: hidden; }\n:root[data-view=\"split\"] .wrap", page)
+        # A log line's card starts at its top in the pane before the jump to its head.
+        from_log = page_function("openFromLog", page)
+        self.assertLess(from_log.index("if (cardPane()) showChosen(s.id);"), from_log.index("scrollToTarget(head)"))
+
+    def test_page_closes_a_session_tab(self):
+        self.start_server()
+        self.write({"op": "set", "collection": "streams", "doc_id": "a", "data": {"no": 1, "title": "Home card"}},
+                   {"op": "set", "collection": "streams", "doc_id": "b", "data": {"no": 2, "title": "Zed one", "owner": "zed"}},
+                   {"op": "set", "collection": "streams", "doc_id": "c", "data": {"no": 3, "title": "Zed old", "owner": "zed", "archived": True}},
+                   {"op": "set", "collection": "streams", "doc_id": "d", "data": {"no": 4, "title": "Yan one", "owner": "yan"}},
+                   {"op": "set", "collection": "streams", "doc_id": "e", "data": {"no": 5, "title": "Zed two", "owner": "zed"}},
+                   {"op": "set", "collection": "streams", "doc_id": "f", "data": {"no": 6, "title": "Home named", "owner": "home"}},
+                   {"op": "set", "collection": "items", "doc_id": "i1", "data": {"stream": "e", "status": "open", "askedBy": "claude"}})
+        zed_events, zed = self.open_stream("waiter", "zed")
+        page = PAGE.read_text()
+        script = self.NODE_PRELUDE + self.session_tabs_script(page) + """
+const token = process.argv[4];
+const posted = [];
+globalThis.fetch = (path, options) => { if (options && options.method === "POST") posted.push([path, JSON.parse(options.body)]); return realFetch(base + path, options); };
+eval(fs.readFileSync(standInPath, "utf8"));
+const tick = () => new Promise(r => setTimeout(r, 50));
+async function load() {
+  for (const c of ["streams", "items"]) state[c] = (await (await realFetch(base + "/api/docs/" + c, { headers: { "X-Board-Token": token } })).json()).docs.map(d => Object.assign({ id: d.id }, d.data));
+  render();
+}
+const closer = (name) => (wrapOf(name) || { children: [] }).children.find(n => n.className === "titlepen tabclose");
+const askOf = (name) => row.children.map(w => w.children[0]).find(n => n && n.className === "tabask");
+(async () => {
+  state.db = await window.claude.use("db");
+  listening = { sessions: ["home", "zed"], home: "" };
+  await load();
+  const result = {};
+  // Before the server names the home session, no tab has an x.
+  result.unnamedHome = all(row).filter(n => n.className === "titlepen tabclose").length;
+  listening = { sessions: ["home", "zed"], home: "home" }; render();
+  result.closers = { all: [row.children[0], ...all(row.children[0])].some(n => n.className === "titlepen tabclose"), home: !!closer("home"), zed: !!closer("zed"), yan: !!closer("yan") };
+  // The x asks in the tab's place, with the Cancel button focused; Cancel writes nothing and puts the tab back.
+  closer("zed").on.click();
+  const ask = askOf("zed");
+  result.asked = [textOf(ask.children[0]), ask.children.slice(1).map(n => textOf(n)), document.activeElement && document.activeElement.id];
+  ask.children[2].on.click(); await tick(); await load();
+  result.cancelled = [posted.length, !!closer("zed"), !!askOf("zed")];
+  // Close: zed's two open cards in one write, then zed's waiter is ended.
+  closer("zed").on.click(); askOf("zed").children[1].on.click(); await tick(); await load();
+  result.closed = posted.slice();
+  // yan has no waiter: its card is archived and the server is not asked.
+  posted.length = 0;
+  closer("yan").on.click(); result.yanAsk = textOf(askOf("yan").children[0]); askOf("yan").children[1].on.click(); await tick(); await load();
+  result.yan = posted.map(p => p[0]);
+  // The home session's tab never closes, even when asked in code.
+  posted.length = 0; await closeSessionTab("home"); await tick(); result.home = posted.length;
+  // A label shows in the question; a single card reads in the singular; a session with no open card says so.
+  state.meta = [{ id: "sessionLabels", labels: { zed: "Build" } }];
+  result.questions = [closeTabQuestion("Build", 1, 0), closeTabQuestion("Build", 2, 3), closeTabQuestion("zed", 0, 0)];
+  result.error = state.error;
+  console.log(JSON.stringify(result));
+})();
+"""
+        result = self.run_node(script, self.info["token"])
+        # An x on the other sessions' tabs only: not on All, not on the home session's.
+        self.assertEqual(result["closers"], {"all": False, "home": False, "zed": True, "yan": True})
+        self.assertEqual(result["unnamedHome"], 0)
+        self.assertEqual(result["asked"], ["Close the tab of zed? Its 2 open cards (1 ask waiting for you) go to the archive; \u201cBring back to the board\u201d brings them back.",
+                                           ["Close", "Cancel"], "tabclose-cancel"])
+        self.assertEqual(result["cancelled"], [0, True, False])
+        self.assertEqual(result["closed"], [
+            ["/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": "b", "data": {"archived": True}},
+                                       {"op": "update", "collection": "streams", "doc_id": "e", "data": {"archived": True}}]}],
+            ["/api/end-waiter", {"session": "zed"}]])
+        self.assertEqual(result["yanAsk"], "Close the tab of yan? Its 1 open card goes to the archive; \u201cBring back to the board\u201d brings it back.")
+        # yan has no waiter connected: the server is asked all the same, and ends yan's next waiter.
+        self.assertEqual(result["yan"], ["/api/write", "/api/end-waiter"])
+        self.assertEqual(result["home"], 0)
+        self.assertEqual(result["questions"], ["Close the tab of Build? Its 1 open card goes to the archive; \u201cBring back to the board\u201d brings it back.",
+                                               "Close the tab of Build? Its 2 open cards (3 asks waiting for you) go to the archive; \u201cBring back to the board\u201d brings them back.",
+                                               "Close the tab of zed? It has no open cards."])
+        self.assertEqual(result["error"], "")
+        # On the board: exactly those cards archived, each keeping its owner; the home card untouched.
+        cards = {doc["id"]: doc["data"] for doc in self.call("GET", "/api/docs/streams")[1]["docs"]}
+        self.assertEqual({cid: (card.get("owner"), card.get("archived", False)) for cid, card in cards.items()},
+                         {"a": (None, False), "b": ("zed", True), "c": ("zed", True), "d": ("yan", True), "e": ("zed", True), "f": ("home", False)})
+        self.assertTrue(wait_until(lambda: ("tabclosed", {}) in zed_events, 5), str(zed_events[-2:]))
+        zed.shutdown(socket.SHUT_RDWR)
 
     def test_page_recurring_card_line_buttons_and_no_reminder(self):
         page = PAGE.read_text()
@@ -4118,6 +4307,72 @@ class CliTest(BoardTest):
         self.assertTrue(15 <= elapsed < 20, "the second waiter took " + str(elapsed) + " s")
         self.assertIsNone(first.poll(), "the first waiter ended")
         self.assertEqual(self.call("GET", "/api/ping")[1]["sessions"], ["home"])
+
+    def test_closing_a_tab_ends_only_that_sessions_waiter(self):
+        self.start_server()
+        waiters = {}
+        for name in ("zed", "yan"):
+            waiters[name] = subprocess.Popen([sys.executable, str(CLI), "--project", str(self.project), "wait", "--session", name], stdout=subprocess.PIPE, text=True)
+            self.processes.append(waiters[name])
+        self.assertTrue(wait_until(lambda: self.call("GET", "/api/ping")[1]["sessions"] == ["yan", "zed"], 5), "the waiters did not connect")
+
+        self.assertEqual(self.call("POST", "/api/end-waiter", {"session": "zed"}), (200, {"ended": True}))
+        output, _ = waiters["zed"].communicate(timeout=10)
+        self.assertEqual(waiters["zed"].returncode, 4)
+        self.assertEqual(output.strip(), "The person closed this session's tab on the board: stop listening.")
+        self.assertTrue(wait_until(lambda: self.call("GET", "/api/ping")[1]["sessions"] == ["yan"], 5), "the closed session still counts")
+        time.sleep(0.5)
+        self.assertIsNone(waiters["yan"].poll(), "the other session's waiter ended")
+
+        # No waiter under that name: no error, and its next waiter ends as it connects, with the same line and code.
+        self.assertEqual(self.call("POST", "/api/end-waiter", {"session": "zed"}), (200, {"ended": False}))
+        again = self.cli("wait", "--session", "zed", timeout=20)
+        self.assertEqual((again.returncode, again.stdout.strip()), (4, "The person closed this session's tab on the board: stop listening."))
+        # The mark is used once: the waiter after it listens.
+        third = subprocess.Popen([sys.executable, str(CLI), "--project", str(self.project), "wait", "--session", "zed"], stdout=subprocess.PIPE, text=True)
+        self.processes.append(third)
+        self.assertTrue(wait_until(lambda: self.call("GET", "/api/ping")[1]["sessions"] == ["yan", "zed"], 5), "the third waiter did not connect")
+        time.sleep(0.5)
+        self.assertIsNone(third.poll(), "the mark ended a second waiter")
+
+        # The home session and an unnamed one are refused, and the home waiter keeps listening. No session: 400.
+        home = subprocess.Popen([sys.executable, str(CLI), "--project", str(self.project), "wait", "--session", "home"], stdout=subprocess.PIPE, text=True)
+        self.processes.append(home)
+        self.assertTrue(wait_until(lambda: "home" in self.call("GET", "/api/ping")[1]["sessions"], 5), "the home waiter did not connect")
+        self.assertEqual(self.call("POST", "/api/end-waiter", {"session": "home"})[0], 409)
+        self.assertEqual(self.call("POST", "/api/end-waiter", {"session": ""})[0], 409)
+        self.assertEqual(self.call("POST", "/api/end-waiter", {})[0], 400)
+        time.sleep(0.5)
+        self.assertIsNone(home.poll(), "the home session's waiter ended")
+        self.assertEqual(self.call("GET", "/api/ping")[1]["sessions"], ["home", "yan", "zed"])
+        self.assertIsNone(waiters["yan"].poll(), "the other session's waiter ended")
+
+    def test_a_closed_tabs_mark_lasts_ten_minutes(self):
+        """The server's Store, in this process, with its clock moved: a mark older than END_MARK_SECONDS ends nothing."""
+        sys.path.insert(0, str(SKILL))
+        self.addCleanup(sys.path.remove, str(SKILL))
+        import board_server
+        board = self.project / ".claude" / "board"
+        store = board_server.Store(board / "data", self.project / ".claude" / "board.json")
+        clock = [1000.0]
+        with mock.patch.object(board_server.time, "monotonic", lambda: clock[0]):
+            first_events = lambda stream: stream.get_nowait()
+            self.assertFalse(store.end_waiter("zed"))
+            clock[0] += board_server.END_MARK_SECONDS - 1
+            self.assertTrue(first_events(store.open_stream("waiter", "zed")).startswith("event: tabclosed"))
+            self.assertEqual(store.end_marks, {})
+            store.streams.clear()
+            store.end_waiter("zed")
+            clock[0] += board_server.END_MARK_SECONDS + 1
+            self.assertTrue(first_events(store.open_stream("waiter", "zed")).startswith("event: docs"))
+            self.assertEqual(store.end_marks, {})
+            # A page's stream never takes the mark.
+            store.streams.clear()
+            store.end_waiter("yan")
+            self.assertTrue(first_events(store.open_stream("page", "yan")).startswith("event: docs"))
+            self.assertIn("yan", store.end_marks)
+            with self.assertRaises(board_server.Refused):
+                store.end_waiter("home")
 
     def test_waiter_follows_a_restart(self):
         # The waiter runs the older copy's board.py, as one started before a plugin update does. It reconnects to the

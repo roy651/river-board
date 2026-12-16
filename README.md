@@ -91,7 +91,9 @@ To update to a new version later, in this order:
 - **A split view per viewer**, the toggle after Expand all: the cards as a list at the left (number, title, pills,
   summary, what comes next, last change) and the chosen card, open, at the right, as in Gmail or Outlook. Drag the
   line between them to resize the list (240 px to half the page; double-click for a third), and use Arrow Up and
-  Arrow Down in the list. Choosing a card does not mark it read. Below 720 px wide the page shows the stacked view.
+  Arrow Down in the list. The header stays put and the list and the card scroll each on their own; the Archive and
+  the Log sit at the end of the list. Hover a row for its whole title, summary and next step. Choosing a card does
+  not mark it read. Below 720 px wide the page shows the stacked view.
 - **Size and width per viewer** in the cog: Size zooms the whole page to 100, 110, 125, 140 or 150 percent, and
   Width sets the column to Narrow (920 px), Wide (1280 px, the default) or Full (the whole window).
 - **A header that keeps to one row**: the title (cut with an ellipsis on a short row, the full title on hover), a
@@ -200,8 +202,9 @@ Three more choices in the cog, each off by default and kept per viewer in the br
   and one per session, the home session first. Each tab counts the items that need you on its cards. A tab shows
   only its session's cards on the board and in the archive; the log stays whole. The tab you chose is kept, and the
   New work stream form starts on its session. The pencil beside a session's tab gives it a short label of your own
-  (at most 20 characters), shown to every viewer; an empty label brings the session's name back. With or without
-  tabs, while more than one session works on the board every card shows a chip with its session, by the tab's label
+  (at most 20 characters), shown to every viewer; an empty label brings the session's name back. The x beside
+  another session's tab closes it, after you confirm: its open cards go to the archive (Bring back to the board
+  restores each) and its waiter stops listening. With or without tabs, while more than one session works on the board every card shows a chip with its session, by the tab's label
   when it has one.
 - **Order cards manually**: cards stay where you put them, and a new card goes to the top. Drag a card by the six
   dots left of its state, or focus the dots and press Arrow Up or Arrow Down. The order is kept on the board
