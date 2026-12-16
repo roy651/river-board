@@ -188,9 +188,15 @@ def ask_html(item, number=None):
     return "\n".join(part for part in parts if part)
 
 
+def card_label(card):
+    """W<no>, or W<no>.<sub> for a result card numbered under its recurring card."""
+    sub = card.get("sub")
+    return "W" + str(card["no"]) + ("." + str(sub) if isinstance(sub, int) and not isinstance(sub, bool) else "")
+
+
 def card_html(card, asks):
     state = group_of(card)
-    number = '<span class="no">W' + esc(card["no"]) + "</span>" if isinstance(card.get("no"), int) and not isinstance(card.get("no"), bool) else ""
+    number = '<span class="no">' + esc(card_label(card)) + "</span>" if isinstance(card.get("no"), int) and not isinstance(card.get("no"), bool) else ""
     parts = ['<section class="card ' + state + '">', "<h3>" + number + esc(card.get("title") or card["id"]) + "</h3>",
              '<p><span class="state ' + state + '">' + esc(STATE_LABELS.get(state, state)) + "</span></p>"]
     if card.get("news"):

@@ -13,12 +13,17 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 an update merges nested objects; --if-version refuses the write when the document moved on
   batch <writes.json>           a list of {"op": "set" | "update" | "delete", "collection", "doc_id", "data" or
                                 "file_path", "if_version"}, written all or nothing
-  wait --session <name>         ends when a reply waits or a parked card falls due on a card that session owns, and
-                                prints them
+  wait --session <name>         ends when a reply waits, a parked card falls due, or a recurring card's run is past
+                                its timeout, on a card that session owns, and prints them
   status [--session <name>]     open and answered items per owned card, parked cards with their due time, stale
                                 cards, cards without a number
-  new-card <id> <title> [--owner <name>]
-                                makes a card with the next card number
+  new-card <id> <title> [--owner <name>] [--parent <id>]
+                                makes a card with the next card number; with --parent, a result card numbered under
+                                that card (W<n>.<k>), owned by the parent's session unless --owner says otherwise
+  next-due <id>                 for a recurring card: {"stream", "due" (the next run strictly after now, ISO UTC),
+                                "missed" (runs that fell between the card's due and now), "duringRun" (runs that fell
+                                due since the run marked running started), "running" (null, "alive" or "dead": a run
+                                marked running past its timeout)}
   check [--session <name>]      the checks of the skill's "Before a report" that need no judgement
   snapshot                      writes open.md, archived.md and snapshot.json into .claude/board/
   mirror [--off]                writes the read-only copy for claude.ai to .claude/board/mirror/index.html and prints
@@ -53,6 +58,11 @@ import mirror
 import snapshot
 from board_server import ATTACHMENT_NAME, parkable, plugin_version, registry_dir
 
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:  # Python before 3.9
+    ZoneInfo = None
+
 HERE = Path(__file__).resolve().parent
 STREAM_TIMEOUT = 30       # seconds without a line from the server, pings included, before the waiter reconnects
 DUE_MARGIN = 0.1          # seconds the waiter reads past a due time, so the card counts as due when the read ends
@@ -66,6 +76,10 @@ LINES_BEHIND_MAX = 5      # Claude's transcript lines after the last write of a 
 RESUME_MARGIN = timedelta(minutes=5)
 STATUS_LINES_MAX = 40
 COMPACT_MAX_AGE = timedelta(minutes=30)  # a compact request older than this is not acted on
+# A recurring card's run still marked running after twice its period, kept between these bounds, counts as dead.
+RUN_TIMEOUT_MIN = timedelta(hours=1)
+RUN_TIMEOUT_MAX = timedelta(hours=6)
+DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]  # repeat.day 0 to 6
 
 
 # The server.
@@ -363,8 +377,21 @@ def has_number(card):
     return isinstance(card.get("no"), int) and not isinstance(card.get("no"), bool)
 
 
+def card_label(card):
+    """W<no>, or W<no>.<sub> for a result card numbered under its recurring card. Empty for a card without a number."""
+    if not has_number(card):
+        return ""
+    sub = card.get("sub")
+    return "W" + str(card["no"]) + ("." + str(sub) if isinstance(sub, int) and not isinstance(sub, bool) else "")
+
+
+def number_key(card):
+    """Sorts cards by number, a recurring card before its result cards, and cards without a number last."""
+    return (not has_number(card), card["no"] if has_number(card) else 0, whole_number(card.get("sub")))
+
+
 def card_name(card):
-    return ("W" + str(card["no"]) + " " if has_number(card) else "") + str(card.get("title") or card["id"])
+    return (card_label(card) + " " if has_number(card) else "") + str(card.get("title") or card["id"])
 
 
 def meta_board(board):
@@ -386,6 +413,127 @@ def utc_now():
 
 def iso(moment):
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# Recurring cards. A card with `repeat` runs on a schedule: every N hours (elapsed hours), or daily or weekly at a wall
+# time in a named zone. Only this code turns a schedule into a due time; the page never does.
+
+class ScheduleError(Exception):
+    """A schedule that cannot be turned into a time: no zoneinfo, an unknown zone, or a bad shape."""
+
+
+def schedule_zone(repeat):
+    if ZoneInfo is None:
+        raise ScheduleError("This Python has no zoneinfo (it came with Python 3.9), so a schedule cannot be turned into a time. Run board.py with Python 3.9 or later.")
+    name = repeat.get("tz")
+    try:
+        return ZoneInfo(name)
+    except Exception:
+        raise ScheduleError("The schedule's zone " + json.dumps(name) + " is not a zone this machine knows. On Windows, install the tzdata package; else write an IANA name such as Europe/London.")
+
+
+def wall_time(day, at, zone):
+    """The UTC moment of a wall time HH:MM on a day in a zone. A wall time that occurs twice (clocks going back) is the
+    first one. A wall time that does not exist (clocks going forward) moves to the first moment after it, the end of
+    the gap."""
+    hour, minute = (int(part) for part in at.split(":"))
+    wall = datetime(day.year, day.month, day.day, hour, minute)
+    moment = wall.replace(tzinfo=zone).astimezone(timezone.utc)  # fold 0: the first of two, or past the gap
+    if moment.astimezone(zone).replace(tzinfo=None) == wall:
+        return moment
+    # In a gap, fold 1 reads the wall time with the offset after the change, which lands before the gap. The gap's
+    # end is the first whole minute from there whose wall time is past the one asked for.
+    moment = wall.replace(tzinfo=zone, fold=1).astimezone(timezone.utc)
+    while moment.astimezone(zone).replace(tzinfo=None) <= wall:
+        moment += timedelta(minutes=1)
+    return moment
+
+
+def next_run(repeat, after, anchor=None):
+    """The first run of the schedule strictly after `after`, as a UTC datetime. An hours schedule counts whole periods
+    from `anchor` (the card's previous due) so its runs do not drift, or from `after` when there is no anchor."""
+    zone = schedule_zone(repeat)
+    every = repeat.get("every")
+    if every == "hours":
+        step = timedelta(hours=repeat["hours"])
+        if anchor is None:
+            return after + step
+        return anchor + step * ((after - anchor) // step + 1)
+    if every not in ("daily", "weekly"):
+        raise ScheduleError("repeat.every is " + json.dumps(every) + ", not hours, daily or weekly.")
+    today = after.astimezone(zone).date()
+    for offset in range(9):
+        day = today + timedelta(days=offset)
+        if every == "weekly" and day.weekday() != repeat["day"]:
+            continue
+        moment = wall_time(day, repeat["at"], zone)
+        if moment > after:
+            return moment
+    raise ScheduleError("No run found in the next week for " + json.dumps(repeat) + ".")
+
+
+def missed_runs(repeat, due, now, since=None):
+    """How many runs of the schedule fell after `since` (the due being handled when not given) and up to now. An hours
+    schedule counts its runs from `due`."""
+    count, moment = 0, since or due
+    while True:
+        moment = next_run(repeat, moment, anchor=due)
+        if moment > now:
+            return count
+        count += 1
+
+
+def is_recurring(card):
+    return isinstance(card.get("repeat"), dict)
+
+
+def run_timeout(repeat):
+    period = {"hours": timedelta(hours=repeat.get("hours") or 1), "daily": timedelta(days=1)}.get(repeat.get("every"), timedelta(days=7))
+    return min(max(2 * period, RUN_TIMEOUT_MIN), RUN_TIMEOUT_MAX)
+
+
+def run_dead_at(card):
+    """When the run a recurring card marks as running counts as dead: its start plus the timeout, or the earliest time
+    for a start that does not read. None for an archived card or one with no run marked running."""
+    if not is_recurring(card) or card.get("archived") or not card["repeat"].get("running"):
+        return None
+    started = parse_time(card["repeat"].get("runStartedAt"))
+    return started + run_timeout(card["repeat"]) if started else datetime.min.replace(tzinfo=timezone.utc)
+
+
+def run_is_dead(repeat, now):
+    """True for a run marked running that started longer ago than its timeout, or at no readable time."""
+    if not repeat.get("running"):
+        return False
+    started = parse_time(repeat.get("runStartedAt"))
+    return started is None or now - started > run_timeout(repeat)
+
+
+def schedule_words(repeat):
+    """The schedule as the page says it: "every 6 hours", "daily at 09:00 Europe/London", "weekly on Monday at ..."."""
+    every = repeat.get("every")
+    if every == "hours":
+        hours = repeat.get("hours")
+        return "every hour" if hours == 1 else "every " + str(hours) + " hours"
+    day = repeat.get("day")
+    on = " on " + DAY_NAMES[day] if every == "weekly" and isinstance(day, int) and 0 <= day <= 6 else ""
+    return str(every) + on + " at " + str(repeat.get("at")) + " " + str(repeat.get("tz"))
+
+
+def next_due_report(card, now):
+    """What `board.py next-due` prints for a recurring card: the next due strictly after now; the runs missed between
+    the card's current due and now; the runs that fell due after the start of the run marked running, by the schedule
+    as it is now (never below 0, also after a change of schedule); and the state of that run (null, "alive" or
+    "dead")."""
+    repeat = card.get("repeat")
+    if not isinstance(repeat, dict):
+        raise ScheduleError(card_name(card) + " has no repeat: it is not a recurring card.")
+    due = parse_time(card.get("due"))
+    missed = missed_runs(repeat, due, now) if due is not None and due <= now else 0
+    started = parse_time(repeat.get("runStartedAt")) if repeat.get("running") else None
+    during = missed_runs(repeat, due, now, since=started) if started is not None and started <= now else 0
+    running = None if not repeat.get("running") else "dead" if run_is_dead(repeat, now) else "alive"
+    return {"stream": card["id"], "due": iso(next_run(repeat, now, anchor=due)), "missed": missed, "duringRun": during, "running": running}
 
 
 # The waiter.
@@ -435,15 +583,24 @@ def waiting_replies(board, session, home):
     return sorted(found, key=lambda pair: str(pair[1].get("repliedAt") or ""))
 
 
+def wake_time(card):
+    """When the waiter wakes for a card: its due time while it waits for one, else when its run counts as dead. A
+    session that died during a run leaves the card running for good; this wake lets the next session clear it."""
+    if waits_for_due(card):
+        return parse_time(card["due"])
+    return run_dead_at(card)
+
+
 def due_cards(board, session, home, now):
-    found = [card for card in board["streams"] if owns(card, session, home) and is_overdue(card, now)]
-    return sorted(found, key=lambda card: parse_time(card["due"]))
+    """The owned cards whose due time came, and the recurring cards whose run is past its timeout."""
+    found = [card for card in board["streams"] if owns(card, session, home) and wake_time(card) is not None and wake_time(card) <= now]
+    return sorted(found, key=wake_time)
 
 
 def read_timeout(board, session, home):
     """How long the next read of the stream may wait: STREAM_TIMEOUT, or less when a parked card falls due sooner."""
     now = utc_now()
-    coming = [parse_time(card["due"]) for card in board.get("streams", []) if owns(card, session, home) and waits_for_due(card) and parse_time(card["due"]) > now]
+    coming = [wake_time(card) for card in board.get("streams", []) if owns(card, session, home) and wake_time(card) is not None and wake_time(card) > now]
     if not coming:
         return STREAM_TIMEOUT
     return min(STREAM_TIMEOUT, (min(coming) - now).total_seconds() + DUE_MARGIN)
@@ -589,8 +746,13 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments):
     counts = []
     if replies:
         counts.append(str(len(replies)) + (" reply waits." if len(replies) == 1 else " replies wait."))
-    if due:
-        counts.append(str(len(due)) + (" parked card is due." if len(due) == 1 else " parked cards are due."))
+    now = utc_now()
+    dead = [card for card in due if run_is_dead(card.get("repeat") or {}, now)]
+    parked = len(due) - len(dead)
+    if parked:
+        counts.append(str(parked) + (" parked card is due." if parked == 1 else " parked cards are due."))
+    if dead:
+        counts.append(str(len(dead)) + (" recurring card has a run past its timeout." if len(dead) == 1 else " recurring cards have a run past its timeout."))
     if compact:
         counts.append("A compact is requested.")
     if copy:
@@ -609,14 +771,19 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments):
     for card in due:
         fields = {"card": card_name(card), "stream": card["id"], "waitingOn": card.get("waitingOn"), "due": card.get("due"),
                   "atDue": card.get("atDue"), "version": versions["streams"].get(card["id"])}
+        if is_recurring(card):
+            fields["repeat"] = card["repeat"]
+        if card in dead:
+            fields["deadRun"] = True
         print(json.dumps(fields, ensure_ascii=False))
 
 
 # Clerk work.
 
 def is_stale(card, now):
-    """A card still in play whose last update is more than a day old, or has no readable time."""
-    if card.get("archived") or card.get("state") in ("done", "parked"):
+    """A card still in play whose last update is more than a day old, or has no readable time. A recurring card is
+    never stale: between runs it is parked or paused, and waits on no one."""
+    if card.get("archived") or card.get("state") in ("done", "parked") or is_recurring(card):
         return False
     updated = parse_time(card.get("updatedAt"))
     return updated is None or now - updated > STALE_AFTER
@@ -624,7 +791,7 @@ def is_stale(card, now):
 
 def status(board, session, home):
     now = utc_now()
-    owned = sorted((c for c in board["streams"] if owns(c, session, home)), key=lambda c: (not has_number(c), c["no"] if has_number(c) else 0))
+    owned = sorted((c for c in board["streams"] if owns(c, session, home)), key=number_key)
     live = [c for c in owned if not c.get("archived")]
     lines = []
     for card in live:
@@ -633,7 +800,7 @@ def status(board, session, home):
         answered = [i for i in mine if i.get("status") == "answered"]
         stale = is_stale(card, now)
         parked = card.get("state") == "parked"
-        if not (open_items or answered or stale or parked):
+        if not (open_items or answered or stale or parked or is_recurring(card)):
             continue
         line = card_name(card) + ": " + str(card.get("state") or "no state") + ", " + str(len(open_items)) + " open, " + str(len(answered)) + " answered"
         waiting = sum(1 for i in answered if unseen(i))
@@ -641,6 +808,9 @@ def status(board, session, home):
             line += " (" + str(waiting) + " not read yet)"
         if parked and parkable(card):
             line += ", waiting on " + card["waitingOn"] + ", due " + card["due"] + (", OVERDUE" if is_overdue(card, now) else "")
+        if is_recurring(card):
+            line += ", repeats " + schedule_words(card["repeat"]) + (", paused" if card["repeat"].get("paused") else "")
+            line += ", DEAD RUN (started " + str(card["repeat"].get("runStartedAt")) + ", past its timeout)" if run_is_dead(card["repeat"], now) else ""
         if stale:
             line += ", stale since " + str(card.get("updatedAt") or "no time")
         lines.append(line)
@@ -705,16 +875,16 @@ def check(board, session, home):
     now = utc_now()
     findings = []
     numbers = {}
-    for card in board["streams"]:
+    for card in sorted(board["streams"], key=number_key):
         if has_number(card):
-            numbers.setdefault(card["no"], []).append(card["id"])
+            numbers.setdefault(card_label(card), []).append(card["id"])
         else:
             findings.append("Card " + card["id"] + " has no number.")
-    for no, ids in sorted(numbers.items()):
+    for label, ids in numbers.items():
         if len(ids) > 1:
-            findings.append("W" + str(no) + " is held by more than one card: " + ", ".join(ids) + ".")
+            findings.append(label + " is held by more than one card: " + ", ".join(ids) + ".")
     last_no = meta_board(board).get("lastNo")
-    highest = max(numbers, default=0)
+    highest = max((card["no"] for card in board["streams"] if has_number(card)), default=0)
     if highest > (last_no if isinstance(last_no, int) else 0):
         findings.append("meta/board.lastNo is " + str(last_no) + ", below the highest card number W" + str(highest) + ".")
 
@@ -752,8 +922,11 @@ def card_findings(card, board, now):
             findings.append(card_name(card) + ": its Updates and findings were last rewritten at " + str(card.get("blocksAt") or "never stamped") + ", " + str(behind) + " transcript lines ago. Rewrite them as the current state.")
     if not card.get("archived") and block_lines(card.get("blocks")) > BLOCK_LINES_MAX:
         findings.append(card_name(card) + ": Updates and findings runs to about " + str(block_lines(card.get("blocks"))) + " lines. Compact it.")
-    if not has_resume_line(card, board["talk"]):
+    # A recurring card leaves parking at every run; its run lines say what happened, so a quiet run writes no line.
+    if not is_recurring(card) and not has_resume_line(card, board["talk"]):
         findings.append(card_name(card) + " left parking at " + str(card["unparkedAt"]) + " without a resume line. Add a talk line of kind resume: what it waited on, what happened, where it stands, the next move.")
+    if is_recurring(card) and not card.get("archived") and run_is_dead(card["repeat"], now):
+        findings.append(card_name(card) + " has a run marked running since " + str(card["repeat"].get("runStartedAt") or "no time") + ", past its timeout of " + str(int(run_timeout(card["repeat"]).total_seconds() // 3600)) + " h. Count it as dead, as the skill's \"Recurring cards\" says: clear repeat.running, add a run line saying it did not finish, and park the card for its next run.")
     updated = parse_time(card.get("updatedAt"))
     if updated and updated > now + timedelta(minutes=5):
         findings.append(card_name(card) + " has updatedAt in the future: " + str(card["updatedAt"]) + ".")
@@ -791,8 +964,43 @@ def print_write_findings(server, writes, results):
         print("Check on what you just wrote:\n" + "\n".join(findings), file=sys.stderr)
 
 
-def new_card(server, card_id, title, owner):
+def new_child_card(server, card_id, title, owner, parent_id):
+    """Writes a result card numbered under its parent: the parent's `no`, and as `sub` one more than the highest of
+    its children's and of the parent's repeat.lastSub, so a number is never reused. The parent's lastSub is written in
+    the same batch, pinned on the parent's version."""
+    for _ in range(5):
+        parent = get_doc(server, "streams", parent_id)
+        if parent is None or not has_number(parent["data"]):
+            sys.exit("No card " + parent_id + " with a number to put the new card under.")
+        streams = list_docs(server, "streams")
+        if any(doc["id"] == card_id for doc in streams):
+            sys.exit("A card with the id " + card_id + " exists already.")
+        repeat = parent["data"].get("repeat") if isinstance(parent["data"].get("repeat"), dict) else {}
+        subs = [whole_number(doc["data"].get("sub")) for doc in streams if doc["data"].get("parent") == parent_id]
+        sub = max(subs + [whole_number(repeat.get("lastSub"))]) + 1
+        now = utc_now()
+        card = {"no": parent["data"]["no"], "sub": sub, "parent": parent_id, "title": title, "state": "idle",
+                "order": max((doc["data"].get("order") or 0 for doc in streams), default=0) + 1,
+                "updatedAt": iso(now), "updated": iso(now)[5:16].replace("T", " ")}
+        owner = owner or parent["data"].get("owner")
+        if owner:
+            card["owner"] = owner
+        writes = [{"op": "update", "collection": "streams", "doc_id": parent_id, "data": {"repeat": {"lastSub": sub}} if repeat else {}, "if_version": parent["version"]},
+                  {"op": "set", "collection": "streams", "doc_id": card_id, "data": card}]
+        status, answer = request(server, "POST", "/api/write", {"writes": writes})
+        if status == 409:
+            continue  # another writer changed the parent first: read again
+        checked(status, answer)
+        print(json.dumps({"id": card_id, "no": card["no"], "sub": sub}))
+        return
+    sys.exit("The parent card kept changing. Try again.")
+
+
+def new_card(server, card_id, title, owner, parent_id=None):
     """Takes the next card number and writes the card, in one batch pinned on meta/board's version."""
+    if parent_id:
+        new_child_card(server, card_id, title, owner, parent_id)
+        return
     for _ in range(5):
         meta = get_doc(server, "meta", "board")
         streams = list_docs(server, "streams")
@@ -1166,6 +1374,8 @@ def parse_arguments():
     card.add_argument("doc_id")
     card.add_argument("title")
     card.add_argument("--owner")
+    card.add_argument("--parent")
+    commands.add_parser("next-due").add_argument("doc_id")
     commands.add_parser("check").add_argument("--session")
     commands.add_parser("snapshot")
     commands.add_parser("mirror").add_argument("--off", action="store_true")
@@ -1236,7 +1446,15 @@ def main():
     elif args.command == "status":
         status(read_board(server), args.session or default_session, home)
     elif args.command == "new-card":
-        new_card(server, args.doc_id, args.title, args.owner)
+        new_card(server, args.doc_id, args.title, args.owner, args.parent)
+    elif args.command == "next-due":
+        doc = get_doc(server, "streams", args.doc_id)
+        if doc is None:
+            sys.exit("No card streams/" + args.doc_id + ".")
+        try:
+            print(json.dumps(next_due_report(dict(doc["data"], id=doc["id"]), utc_now())))
+        except ScheduleError as error:
+            sys.exit(str(error))
     elif args.command == "check":
         check(read_board(server), args.session or default_session, home)
     elif args.command == "snapshot":

@@ -19,6 +19,7 @@ POST /api/stop, and sends SIGTERM to a server older than 0.20.0, which does not 
 
 import argparse
 import atexit
+import functools
 import hashlib
 import hmac
 import json
@@ -214,6 +215,82 @@ def parkable(card):
     return isinstance(waiting_on, str) and waiting_on.strip() != "" and iso_utc(card.get("due")) is not None and card.get("atDue") in ("check", "ask")
 
 
+HH_MM = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+
+
+@functools.lru_cache(maxsize=1)
+def known_zones():
+    """The zone names zoneinfo can load on this machine, spelled as it spells them, or None without zoneinfo or a zone
+    database. A name must match one exactly, since a case-insensitive disk would also load a misspelled one."""
+    try:
+        import zoneinfo
+        return zoneinfo.available_timezones() or None
+    except ImportError:
+        return None
+
+
+def is_zone(name):
+    """A zone name the session can turn into times: a known zone where the machine lists them, else any non-empty
+    text."""
+    zones = known_zones()
+    return isinstance(name, str) and name.strip() != "" and (zones is None or name in zones)
+
+
+def whole(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+# A recurring card's `repeat`: each known key with the test its value must pass when it is not null.
+REPEAT_KEYS = {
+    "every": lambda v: v in ("hours", "daily", "weekly"),
+    "hours": lambda v: whole(v) and v >= 1,
+    "at": lambda v: isinstance(v, str) and HH_MM.fullmatch(v) is not None,
+    "day": lambda v: whole(v) and 0 <= v <= 6,
+    "tz": is_zone,
+    "instructions": lambda v: isinstance(v, str),
+    "paused": lambda v: isinstance(v, bool),
+    "lastRunAt": lambda v: iso_utc(v) is not None,
+    "running": lambda v: isinstance(v, bool),
+    "runStartedAt": lambda v: iso_utc(v) is not None,
+    "missed": lambda v: whole(v) and v >= 0,
+    "lastSub": lambda v: whole(v) and v >= 0,
+}
+# The keys each kind of schedule needs, besides every and tz.
+REPEAT_NEEDS = {"hours": ["hours"], "daily": ["at"], "weekly": ["day", "at"]}
+
+
+def repeat_problem(repeat):
+    """What is wrong with a card's `repeat`, or None when it is a schedule the session can run."""
+    if not isinstance(repeat, dict):
+        return "repeat must be an object"
+    unknown = sorted(key for key in repeat if key not in REPEAT_KEYS)
+    if unknown:
+        return "repeat has keys it does not know: " + ", ".join(unknown)
+    bad = [key for key, value in repeat.items() if value is not None and not REPEAT_KEYS[key](value)]
+    if bad:
+        return "repeat has bad values for " + ", ".join(bad) + " (every: hours, daily or weekly; hours: a whole number from 1; at: HH:MM; day: 0 (Monday) to 6; tz: a zone name this machine knows, such as Europe/London; paused and running: true or false; lastRunAt and runStartedAt: ISO UTC; missed and lastSub: whole numbers from 0)"
+    missing = [key for key in ["every", "tz"] + REPEAT_NEEDS.get(repeat.get("every"), []) if repeat.get(key) is None]
+    if missing:
+        return "repeat needs " + ", ".join(missing) + " for a schedule of every " + str(repeat.get("every"))
+    return None
+
+
+def child_problem(card, cards):
+    """What is wrong with a result card's number, or None. A result card has `parent`, the id of a card with a number,
+    the same `no` as that card, and `sub`, a whole number from 1."""
+    parent_id, sub = card.get("parent"), card.get("sub")
+    if parent_id is None and sub is None:
+        return None
+    parent = cards.get(parent_id) if isinstance(parent_id, str) else None
+    if parent is None or not whole(parent["data"].get("no")):
+        return "parent must name an existing card that has a number"
+    if not whole(sub) or sub < 1:
+        return "sub must be a whole number from 1"
+    if card.get("no") != parent["data"]["no"]:
+        return "no must be the parent's number, " + str(parent["data"]["no"])
+    return None
+
+
 def read_meters(board_dir, home_claude_id):
     """The meters for the page, from the files the status line feed writes in .claude/board/meters/, one per Claude
     Code session, and the older .claude/board/meters.json. The quotas belong to the account, so they come from the
@@ -326,7 +403,7 @@ class Store:
 
     def plan(self, write, restore=False):
         """The document one write leads to, or None for a delete. Refuses a bad write or a stale if_version. A restore
-        skips the parking check, since a snapshot keeps cards as they were saved."""
+        skips the parking, schedule and result card checks, since a snapshot keeps cards as they were saved."""
         op, collection = write.get("op"), write.get("collection")
         if collection not in COLLECTIONS:
             raise Refused(400, "unknown collection: " + str(collection))
@@ -363,6 +440,16 @@ class Store:
         if collection == "streams" and not restore and write["data"].get("state") == "parked":
             if not parkable(data) or iso_utc(data["due"]) <= datetime.now(timezone.utc):
                 raise Refused(400, collection + "/" + doc_id + ": a parked card needs waitingOn (what it waits on), due (an ISO UTC time in the future, such as 2026-12-09T08:00:00Z) and atDue (check or ask)")
+        # A write that touches a card's schedule or its number under a parent is checked, so a bad schedule or a
+        # number that names no card is never stored.
+        if collection == "streams" and not restore and data.get("repeat") is not None and "repeat" in write["data"]:
+            problem = repeat_problem(data["repeat"])
+            if problem:
+                raise Refused(400, collection + "/" + doc_id + ": " + problem)
+        if collection == "streams" and not restore and any(key in write["data"] for key in ("no", "sub", "parent")):
+            problem = child_problem(data, self.docs["streams"])
+            if problem:
+                raise Refused(400, collection + "/" + doc_id + ": " + problem)
         # A write of a card's blocks (its Updates and findings) stamps when they were written, so `board.py check` can
         # tell a card whose blocks fell behind its transcript. A restore keeps the snapshot's stamp.
         if collection == "streams" and not restore and "blocks" in write["data"]:

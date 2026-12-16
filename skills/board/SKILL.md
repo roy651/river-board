@@ -33,8 +33,9 @@ writes them by hand. It needs `python3` and a browser on this machine. The page 
 | `set` or `update <collection> <id> --data <json>` (or `--file <path>`) `[--if-version <n>]` | One write. An update merges nested fields. |
 | `batch <writes.json>` | A JSON list of `{"op": "set", "update" or "delete", "collection", "doc_id", "data" or "file_path", "if_version"}`, written all or nothing. |
 | `wait --session <name>` | The waiter (see "Wake-up"). |
-| `status [--session <name>]` | Open and answered items per owned card, parked cards with what they wait on and when they are due (`OVERDUE` when past and not handled), stale cards (no update for a day), cards without a number. At most 40 lines. |
-| `new-card <id> <title> [--owner <name>]` | Makes a card with the next card number. |
+| `status [--session <name>]` | Open and answered items per owned card, parked cards with what they wait on and when they are due (`OVERDUE` when past and not handled), recurring cards with their schedule, stale cards (no update for a day), cards without a number. At most 40 lines. |
+| `new-card <id> <title> [--owner <name>] [--parent <id>]` | Makes a card with the next card number. With `--parent`, a result card numbered under that card (`W<n>.<k>`, see "Card numbers"), owned by the parent's session unless `--owner` says otherwise. Prints `{id, no}`, with `sub` for a result card. |
+| `next-due <id>` | For a recurring card (see "Recurring cards"): `{stream, due, missed, duringRun, running}`: the next run strictly after now (ISO UTC), the runs that fell between the card's `due` and now, the runs that fell due since the run marked running started (by the schedule as it is now), and `null`, `"alive"` or `"dead"` for a run marked running. Refuses a card without `repeat`, and a zone this machine does not know. |
 | `check [--session <name>]` | The checks of "Before a report" that need no judgement. |
 | `snapshot` | Writes `open.md`, `archived.md` and `snapshot.json` (see "Snapshot"). |
 | `restore <snapshot.json>` | Loads a snapshot into a board that has no cards and no items. |
@@ -113,7 +114,9 @@ On `/board` in a session that has not used the board yet, or when the person say
    If `meta/board.title` and the pointer differ, the board wins: fix the pointer. If any card has no `no`, number
    the cards as "Card numbers" says.
 5. Start the waiter (see "Wake-up").
-6. Handle the overdue parked cards (`OVERDUE` in `status`) before anything else, as "Parked cards" says. Then
+6. Handle the overdue parked cards (`OVERDUE` in `status`) before anything else, as "Parked cards" says (a
+   recurring card as "Recurring cards" says: several missed runs become one run), and the recurring cards marked
+   `DEAD RUN` as "A run that did not finish" says. Then
    handle the answered items as "Reading replies" says. While `meta/mirror.wanted` is true, keep the copy current as
    "Read-only copy on claude.ai" says.
 7. Say in the chat, in a few lines, what is waiting: the items open for the person per card, the replies you just
@@ -132,7 +135,9 @@ folder as a background command (the Bash tool with `run_in_background`). `<name>
   or `off`), then one JSON line per reply: `card` (as `W<n> <title>`), `stream`, `item`, `kind`, `askedBy`,
   `title`, `choice`, `reply`, `repliedAt`, and `version`: the item's version, to pin the `seenAt` stamp with. Then
   one JSON line per due card: `card`, `stream`, `waitingOn`, `due`, `atDue`, and `version`: the card's version, to
-  pin the `dueHandled` stamp with. Replies and due cards may come in one output.
+  pin the `dueHandled` stamp with. A recurring card's line also holds its `repeat`: handle it as "Recurring cards"
+  says. The waiter also ends when a recurring card's run is past its timeout: its line has `"deadRun": true` and no
+  due time to stamp. Replies and due cards may come in one output.
 - The home session's waiter also ends when the person presses Compact on the page (see "Compact request"). A
   request not handled yet ends it at once, so write `handled` first.
 - The home session's waiter also ends when the person ticks or clears "Publish a read-only copy to claude.ai" in the
@@ -164,7 +169,9 @@ folder as a background command (the Bash tool with `run_in_background`). `<name>
 
 Every card has a number, shown on the page as `W<n>` (W for workstream): W1, W2, and so on. It is the integer field
 `no` on the stream. A number is given once, never changes, is never reused, and stays when the card is archived,
-like a ticket number. Items have no number.
+like a ticket number. Items have no number. A result card, opened by a run of a recurring card (see "Recurring
+cards"), carries its recurring card's number and one of its own under it: `W57.1`, `W57.2`. It holds the parent's
+`no`, the integer `sub`, and `parent`, the recurring card's id.
 
 - `board.py new-card <id> <title>` makes a card with the next number and does what this bullet says. The counter is
   `meta/board.lastNo` (absent means 0). To make a card by hand, read `meta/board`, then in one batch update
@@ -173,13 +180,20 @@ like a ticket number. Items have no number.
   number above `lastNo`, start above that card's number instead. A batch may name a document only once: when the
   same batch also changes other fields of `meta/board`, such as the title, put them all in this one entry.
 - The page numbers the cards the person makes there the same way.
+- `board.py new-card <id> <title> --parent <id>` makes a result card: `sub` is one more than the highest `sub` of
+  the parent's children, archived ones included, and of the parent's `repeat.lastSub`; it writes that `sub` as the
+  parent's `repeat.lastSub` in the same batch, pinned on the parent's version, so a number is never given twice,
+  also after a child is deleted. The server refuses a `sub` that is not a whole number from 1, a `parent` that names
+  no card with a number, a `no` other than the parent's, and either field without the other.
 - A board with cards that have no `no` (made before cards had numbers): number every one of them, archived ones
   included, after the highest number in use. Cards with `createdAt` go first, oldest first, then the rest in the
   order of `order`. Set `lastNo` to the last number given. Write it all in one batch, `meta/board` pinned with
   `if_version`. The page shows no number on a card without `no`.
-- `W<n>` in a note, a reply or a chat message means the card whose `no` is n.
+- `W<n>` in a note, a reply or a chat message means the card whose `no` is n and that has no `sub` (`board.py
+  query streams no=<n> sub=null`). `W<n>.<k>` means the result card whose `no` is n and `sub` is k (`board.py query
+  streams no=<n> sub=<k>`).
 - When a card or a transcript line speaks of another card, name it as `W<n> <title>`, for example `W3 Nightly
-  suite`.
+  suite`, or `W<n>.<k> <title>` for a result card.
 - Merging two cards: the emptied card's `summary` starts with "Merged into W<n>.", and the receiving card's `news`
   names the card it took in, as `W<n> <title>`.
 
@@ -347,7 +361,8 @@ These checks cover the cards this session owns (see "Several sessions on one boa
 it reports the checks that need no judgement (missing or shared numbers, `lastNo` too low, a done or archived card
 with open items, a card waiting on the person with no open item, a parked card without its three fields, an
 overdue parked card, a parked card with an open ask or a reply from the person, a long "Updates and findings" tab, blocks that
-fell 5 or more of Claude's transcript lines behind, an `updatedAt` in the future). The first two checks below stay with the session.
+fell 5 or more of Claude's transcript lines behind, an `updatedAt` in the future, a recurring card's run marked
+running past its timeout). The first two checks below stay with the session.
 
 - Before any report, in the chat or on the board, list the cards whose `updatedAt` is older than the last
   decision taken in the chat, and update those cards first.
@@ -356,7 +371,7 @@ fell 5 or more of Claude's transcript lines behind, an `updatedAt` in the future
 - A card with an open checklist in its blocks or an open item is never set to `done` and never archived.
 - A card whose "Updates and findings" tab runs past about 30 lines is compacted first, as "Writing a card" says.
 - Every card, archived ones included, has a `no`. Number any that lack one, as "Card numbers" says.
-- No two cards share a `no`. If two do, the card created later (by `createdAt` when both have one, else by the
+- No two cards share a `no` and a `sub` (a result card shares its parent's `no`). If two do, the card created later (by `createdAt` when both have one, else by the
   time of each card's first transcript line) takes the next free number. Raise `lastNo` to it in the same batch,
   pinned with `if_version`, and add a `log` line that names the card's title, its old and its new number.
 
@@ -372,7 +387,7 @@ change.
 | `meta` | `mirror` | `wanted` (`true` or `false`) and `wantedAt`, written by the page's cog; `state` (`published` or `off`), `url`, `slug`, `version`, `publishedAt`, `hash`, `handledWanted` (the `wanted` value last acted on), `handledAt` and, when publishing failed, `error`, written by the home session (see "Read-only copy on claude.ai") |
 | `meta` | `order` | `ids`: card ids, top first, the person's manual order of the cards ("Order cards manually" in the cog). Written by the page only; a session never writes it. The server refuses any other field |
 | `meta` | `sessionLabels` | `labels`: session name to the label the person gave that session's tab on the page (1 to 20 characters). Written by the page only; a session never writes it. The server refuses any other shape |
-| `streams` | one per work stream, a short stable id | `no` (the card number, see "Card numbers"), `order`, `title`, `state`, `summary`, `news`, `running`, `blocked`, `next`, `blocks`, `updated`, `updatedAt`, `archived`, on a parked card `waitingOn`, `due`, `atDue`, `dueHandled` and `parkedBy` (see "Parked cards"), `unparkedAt` (stamped by the server when the card leaves parking), `titleBy` (`you` after the person renamed the card from the page), and optional `readAt` (marks the card read up to that time) and `owner` (the name of the session that owns the card) |
+| `streams` | one per work stream, a short stable id | `no` (the card number, see "Card numbers"), `order`, `title`, `state`, `summary`, `news`, `running`, `blocked`, `next`, `blocks`, `updated`, `updatedAt`, `archived`, on a parked card `waitingOn`, `due`, `atDue`, `dueHandled` and `parkedBy` (see "Parked cards"), `unparkedAt` (stamped by the server when the card leaves parking), `titleBy` (`you` after the person renamed the card from the page), and optional `readAt` (marks the card read up to that time) and `owner` (the name of the session that owns the card). A recurring card has `repeat`; a result card has `sub`, `parent` and `run` (see "Recurring cards") |
 | `items` | one per thing that needs the person | `order`, `stream`, `kind`, `title`, `blocks`, `options`, `recommend`, `status`, `askedBy`, `answer`, `seenAt`, `updated` (short time text beside the title). The page writes `choice`, `reply`, `repliedAt`, and `files` (`{id, name, type, size}` per file attached to the reply; the file is `.claude/board/attachments/<id>`) |
 | `talk` | one per line of a stream's transcript, which the page shows on the card's Chat tab | `stream`, `item`, `who` (`you` or `claude`), `kind`, `text`, `at`, and on the person's lines `files` as on the item |
 | `log` | one per event that belongs to no card: the title or the countdowns changed, a snapshot restored, a card number repaired | `at`, `text` |
@@ -390,7 +405,8 @@ change.
   `log` lines, newest first, one short line each. The session keeps it current by writing `talk` lines as it
   already must, and writes nothing else for it. Never write a `log` line for something that happens on a card.
 - `state`: `running` (work under way), `you` (the person's move), `blocked`, `done`, `parked` (waits for a run, a
-  date or a person, see "Parked cards"), `idle`.
+  date or a person, see "Parked cards"), `idle`. A recurring card is `parked` between runs, `running` during one, and
+  `idle` while paused; it is never `you`.
 - `kind` of an item: `decision` (with `options` and `recommend`), `action` (something the person does, often with a
   command in a code block), `question`.
 - `status` of an item: `open`, `answered` (the person sent a reply), `closed`. `askedBy`: `claude` or `you`.
@@ -443,7 +459,7 @@ write `sid` or `sidAt` yourself.
 - Every decision or action asked of the person on a card this session owns is an item, so it shows under "Needs
   you". Never leave it only as text or a command in a card's blocks. The blocks may repeat the command for
   context, but the item must exist.
-- Every update to a stream sets `updatedAt` to the real current UTC time (run `date -u` first: a stamp in the
+- Every update to a stream (but a quiet run of a recurring card, see "Recurring cards") sets `updatedAt` to the real current UTC time (run `date -u` first: a stamp in the
   future keeps the card unread for ever), `updated` to the same time as short text, `news` to one line, and adds
   a `talk` line of kind `update` saying what changed. The card's "New since you last read" list is built from
   those transcript lines, so an update without one shows nothing as new. As a safety net, `board.py` adds that line
@@ -532,12 +548,119 @@ way. A parked card says what it waits on and when it is due, so the waiter can w
   `resume` line of the person.
 - A card leaves a due wake-up in another state, or parked again with a new `due` in the future, never parked with
   the old one. `board.py check` names a parked card whose past `due` was handled but not replaced.
-- Whenever a card leaves parking (a due wake-up, a reply, any other reason), the same batch adds a `talk` line of
-  kind `resume`, in a few short lines: what it waited on, what happened meanwhile, where it stands, the next move.
+- Whenever a card leaves parking (a due wake-up, a reply, any other reason), except a recurring card starting a run
+  (see "Recurring cards"), the same batch adds a `talk` line of kind `resume`, in a few short lines: what it waited on, what happened meanwhile, where it stands, the next move.
   The server stamps `unparkedAt` on any write that changes `state` from `parked` to another state (not on a restore),
   and `board.py check` names a card whose `unparkedAt` has no `resume` line from 5 minutes before it onwards (a line
   written in the same batch carries the session's clock, a little earlier than the server's stamp). The page shows the line
   labelled "Back from park", with an accent, first in "New since you last read" and in the transcript.
+
+## Recurring cards
+
+A recurring card runs standing instructions on a schedule. Between runs it is parked for its next run and waits on
+no one. A run with nothing worth the person's attention adds one line to the recurring card; a run with findings
+puts them on a result card of its own, `W<n>.<k>`, which the person answers like any card.
+
+The recurring card holds `repeat`, written by the page or by the session:
+
+| Field | Meaning |
+|---|---|
+| `every` | `hours` (every `hours` hours, elapsed time), `daily` or `weekly` |
+| `hours` | for `hours`: a whole number from 1 |
+| `at` | for `daily` and `weekly`: the wall time `HH:MM` in `tz` |
+| `day` | for `weekly`: 0 (Monday) to 6 (Sunday) |
+| `tz` | the schedule's zone, an IANA name such as `Europe/London`; the page fills in the viewer's zone |
+| `instructions` | what to do at every run, ending with a line `Worth my attention: ...` that says what the person wants to hear about |
+| `paused` | `true` while the person paused it |
+| `lastRunAt` | when the last run started (ISO UTC) |
+| `running`, `runStartedAt` | `true` and the start (ISO UTC) while a run is under way |
+| `missed` | runs this run covers besides its own; after a run, runs skipped while it was going (never below 0) |
+| `lastSub` | the last result card number given under this card |
+
+The server refuses a `repeat` with an unknown key, a bad value, or without the keys its `every` needs. Between runs
+the card is `parked` with `waitingOn: "the next run"`, `atDue: "check"`, `parkedBy: null` and `due` set by `board.py
+next-due`. Never compute a due time from a schedule yourself: `next-due` handles the zone and daylight saving (a
+wall time that happens twice is the first one, one that does not exist moves to the end of the gap). A run marked
+running for longer than twice the period, at least 1 hour and at most 6, is dead: `next-due` says `"running":
+"dead"`, `board.py check` names the card, and the waiter wakes for it (see "A run that did not finish"). The page hides "Remind me" and Un-park on a recurring card.
+
+A result card is an ordinary card: `no` (the parent's), `sub`, `parent` (the recurring card's id), `run: {at,
+missed}` (when the run started, ISO UTC, and the runs it covers besides its own), title `<recurring title>
+(W<n>): run <MM-DD HH:MM in the schedule's zone, with the zone's abbreviation>`, state `you`, its findings as
+blocks, one open ask with the option `Seen` and `runFindings: true` (it marks the run's own ask, which a later run
+may supersede). The page shows a line under its title back to the recurring card.
+
+**Making one.** From the page, the New work stream form has "New recurring card": it writes the card with `repeat`
+(`paused: false`) and a first note of the person, which wakes the session. From the chat, make the card with
+`board.py new-card` and write the same `repeat` in an update. Either way, then run `board.py next-due <id>` and park
+the card for that `due`, with the fields above and `dueHandled: null`, closing the note as "Reading replies" says.
+
+**A run**, at a due wake-up whose line carries `repeat`, in this order:
+
+1. Write `dueHandled` with the card's exact `due`, pinned with the version the waiter printed. Keep the version this
+   write returns.
+2. If `repeat.paused` is true, the card should not be parked: write `state: "idle"`, clear `waitingOn`, `due`,
+   `atDue` and `dueHandled`, add a `resume` line ("Paused. No run until it is resumed."), and stop.
+3. Run `board.py next-due <id>`. Keep its `missed` and `running`.
+4. If `running` is `"alive"`, a run is still going: skip this one. Write `due` from `next-due`, `dueHandled: null`,
+   `repeat.missed` one more than before plus `missed`, and a run line "skipped: the previous run was still going".
+   The card stays parked. Stop.
+5. Start the run in one write, pinned with the version of step 1, so a Pause in between wins: `state: "running"`,
+   `repeat: {running: true, runStartedAt: <now>, missed: <the old repeat.missed plus missed>}`. Nothing else: no
+   `news`, no `updatedAt`, no transcript line (a recurring card needs no `resume` line). Keep `due` as it is: an
+   hours schedule counts from it. If the write is refused, read the card again: paused, go to step 2; else write
+   again on the new version. When `running` was `"dead"`, this run's line will say "(the previous run did not
+   finish)"; when the missed sum is above 0, "(covers <n> missed runs)".
+6. Carry out `instructions`. A step that would change something outside the board (a deploy, a mail, a merge)
+   is not done: it becomes an ask on the result card (an ordinary decision item, without `runFindings`), and the
+   schedule goes on meanwhile.
+7. Judge the findings against the `Worth my attention` line. Only what it names opens or extends a result card.
+8. Findings worth attention: find the result card to write on. Among the cards whose `parent` is this card, take
+   the newest by `sub` that is not archived and not `done`. When it has no reply from the person (no item with a
+   `repliedAt`, and no note of theirs), extend it: close its open item with `runFindings: true` (the last run's own
+   ask) with the answer "Superseded by the run of <time>.", leave every other open item open (an approval asked in
+   step 6 waits for the person), add a new ask with this run's findings, the option `Seen` and `runFindings: true`,
+   rewrite its blocks with the newest run first, and update `run`, `summary`, `news` and `updatedAt`. Else open one:
+   `board.py new-card <new id> "<title>" --parent <id>`, then write its state `you`, `run`, blocks, `summary`,
+   `news`, `updatedAt`, the ask (with `runFindings: true`), and a `talk` line of kind `ask`.
+9. Finish. Read the card again (the person may have paused it or changed the schedule meanwhile), then run `board.py
+   next-due <id>` right before the write, so the due is still ahead when it lands; if the write is refused for a due
+   no longer in the future, run `next-due` again and write again. In one batch on the recurring card: not paused,
+   `state: "parked"`, `waitingOn: "the next run"`, `atDue: "check"`, `parkedBy: null`, `due` from `next-due` and
+   `dueHandled: null`; paused, `state: "idle"` and the parking fields cleared. In both, `repeat: {running: false,
+   runStartedAt: null, lastRunAt: <the start>, missed: <duringRun from next-due>}` (the runs that fell due during
+   this run: they are skipped, and the next run says so), the run line on top of the blocks, and `summary` (the
+   schedule and the last run's outcome). A run that opened or extended a result card also writes `news`,
+   `updatedAt` and an `update` line. A quiet run writes none of the three, so the card does not show as new. The
+   run line is one item of a `list` block under the heading `Runs`, newest first, at most 20 (drop the oldest):
+   `<MM-DD HH:MM UTC> nothing new`, `<MM-DD HH:MM UTC> opened W<n>.<k>` or `<MM-DD HH:MM UTC> added to W<n>.<k>`,
+   with the notes of step 5.
+
+**A run that did not finish.** A session that ends during a run leaves the card `running` with `repeat.running`
+true, where no due time wakes it. Once the run is past its timeout the waiter wakes for it anyway: its line has
+`"deadRun": true` (`status` says `DEAD RUN`, `check` names it). Run `board.py next-due <id>`, then in one batch, as
+step 9 does: clear `repeat.running` and `runStartedAt`, write `repeat.missed` as the old value plus `duringRun`, add
+the run line `<MM-DD HH:MM UTC of the start> did not finish`, park the card for the `due` (or leave it idle when
+paused), and write `news`, `updatedAt` and an `update` line. A due wake-up whose `next-due` says `"running":
+"dead"` (the person pressed Run now on a stuck card) is a run as above, with step 5's note.
+
+**No session open.** Nothing runs. The next waiter wakes at once for the past `due`, and that one run covers every
+run missed meanwhile (step 5 says how many).
+
+**Controls on the page.** Pause writes `repeat.paused: true` and, on a parked card, takes it out of parking with a
+`resume` line of the person; a running card finishes its run and step 9 leaves it idle; a card whose run did not
+finish is cleared (`running: false`) and left idle. Resume writes `repeat.paused: false` with a note of the person;
+Edit schedule writes the new `every`, `hours`, `at`, `day` and `tz` with a note. At either note: when `repeat.paused`
+is true, do not park: answer and close the note, the card stays idle. When a run is under way (`next-due` says
+`"alive"`), answer the note and let step 9 park the card. Else run `next-due` and park the card for that `due` (on a
+parked card, replace `due` and write `dueHandled: null`), clearing `repeat.running` and `runStartedAt` in the same
+write, then answer and close the note. Run now writes `due` five seconds ahead and `dueHandled: null` (parking the
+card if it was not), which wakes the waiter as any due does; an hours schedule then counts its runs from that run.
+The page shows "Running now." only while a run is within its timeout; after it, it says the run did not finish and
+offers Run now.
+
+**Replies on a result card.** `Seen` alone: close the ask with a short answer, set the card `done` and archive it.
+Anything else is a reply like any other: act on it on the result card. The recurring card is not touched.
 
 ## The settings menu
 
@@ -596,8 +719,8 @@ Several sessions may work behind one board, each on its own cards.
 
 Routine board work leaves the main model:
 
-- Scripts first, with no model at all: `board.py status`, `board.py new-card`, `board.py snapshot` and
-  `board.py check`.
+- Scripts first, with no model at all: `board.py status`, `board.py new-card`, `board.py next-due`, `board.py
+  snapshot` and `board.py check`.
 - What still needs a model, such as compacting a long card, archiving finished rounds or a whole-board read: hand
   it to a sub-agent on the cheapest model (`model: haiku`), with the card ids and the rule of this skill to apply.
   The sub-agent writes through `board.py`.

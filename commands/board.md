@@ -20,6 +20,7 @@ Load the `board` skill and follow it.
   snapshot" says. Never as a routine sync.
 - With any other text: add a work stream to the board with that text as its first note, then plan it.
 
-A `W<n>` in any argument names the card with that number, as the skill's "Card numbers" says.
+A `W<n>` in any argument names the card with that number, and `W<n>.<k>` the result card numbered under it, as
+the skill's "Card numbers" says.
 
 Arguments: $ARGUMENTS

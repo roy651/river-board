@@ -196,10 +196,15 @@ input.line.titlebox { width: min(100%, 60ch); padding: 2px 8px; }
 /* A parked card's line where the page can write: a button with the line's look, which opens the reminder form. */
 button.stream-line.parkline { justify-self: start; border: 0; background: none; padding: 0; font: inherit; text-align: left; cursor: pointer; }
 button.stream-line.parkline:hover { text-decoration: underline; }
-/* The reminder form, in the card's note box above the note. */
+/* A result card's line back to its recurring card: a button with the line's look. */
+button.stream-line.backlink { justify-self: start; border: 0; background: none; padding: 0; font: inherit; text-align: left; cursor: pointer; }
+button.stream-line.backlink:hover { text-decoration: underline; }
+/* The reminder form, and the schedule form of a recurring card, in the card's note box above the note. */
 .remindform { display: flex; flex-direction: column; gap: 8px; }
 input.line.remindday { width: auto; padding: 4px 8px; }
 input.line.remindwait { flex: 1 1 24ch; width: auto; padding: 4px 8px; }
+.schedrow { align-items: center; }
+select.line.schedkind, input.line.schednum { width: auto; padding: 4px 8px; }
 .badges { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: baseline; }
 .pill { font-family: var(--mono); font-size: 12px; padding: 1px 9px; border-radius: 10px; white-space: nowrap; }
 .pill.running { background: var(--accent-soft); color: var(--accent); }
@@ -480,7 +485,9 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
       <label class="sub" for="nsSession">Session</label>
       <select class="line" id="nsSession"></select>
     </div>
+    <label class="check"><input type="checkbox" id="nsRepeat"> New recurring card: Claude runs it on a schedule</label>
     <textarea id="nsText" placeholder="What you want done, what you already know, and what you want back"></textarea>
+    <div class="stack" id="nsRepeatFields" hidden></div>
     <div id="nsFiles"></div>
     <div class="row"><button class="primary" type="submit" id="nsSend">Send to Claude</button><button type="button" id="nsCancel">Cancel</button></div>
   </form>
@@ -1323,9 +1330,9 @@ function archiveOrder(a, b) { return rankOf(a) - rankOf(b) || (a.order || 0) - (
 
 // A parked card says what it waits on and when it is due: `waitingOn`, `due` (ISO UTC) and `atDue`, written by the
 // session. Returns the line shown for it, with the due time in the chosen zone, and whether that time is past. A card
-// that is not parked, is archived, or lacks the fields, gives null.
+// that is not parked, is archived, lacks the fields, or repeats on a schedule (it has its own line), gives null.
 function parkedNote(s) {
-  if (s.state !== "parked" || s.archived || typeof s.waitingOn !== "string" || !s.waitingOn.trim() || !["check", "ask"].includes(s.atDue)) return null;
+  if (s.state !== "parked" || s.archived || isRecurring(s) || typeof s.waitingOn !== "string" || !s.waitingOn.trim() || !["check", "ask"].includes(s.atDue)) return null;
   const due = logTime(s.due);
   if (!isFinite(due)) return null;
   const overdue = due <= Date.now();
@@ -1354,6 +1361,7 @@ function remindOffered(s) { return !!state.canWrite && !whyNoReminder(s, false);
 function whyNoReminder(s, edit) {
   if (!s) return "the card is gone";
   if (s.archived) return "the card was archived";
+  if (isRecurring(s)) return "the card repeats on a schedule";
   if (edit) return s.state === "parked" ? "" : "the card is no longer parked";
   if (s.state === "parked") return "the card is parked already";
   if (["done", "running"].includes(s.state)) return "the card is " + s.state + " now";
@@ -1465,6 +1473,175 @@ async function unpark(id) {
   catch (e) { reminding[id] = r; fail(e); }
 }
 
+// Recurring cards. A card with `repeat` runs on a schedule: every N hours, or daily or weekly at a wall time in the
+// schedule's own zone (repeat.tz). Only the session turns a schedule into a due time; the page writes the schedule
+// and shows the due the session set. A run with findings opens a result card numbered under the recurring card,
+// which names it in `parent`.
+const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];  // repeat.day 0 to 6
+const SCHEDULE_KINDS = [["hours", "Every N hours"], ["daily", "Daily"], ["weekly", "Weekly"]];
+function isRecurring(s) { return !!s.repeat && typeof s.repeat === "object" && !Array.isArray(s.repeat); }
+// The schedule in words: "every 6 hours", "daily at 09:00 Europe/London", "weekly on Monday at 09:00 UTC".
+function scheduleWords(repeat) {
+  if (repeat.every === "hours") return repeat.hours === 1 ? "every hour" : "every " + repeat.hours + " hours";
+  const on = repeat.every === "weekly" && DAY_NAMES[repeat.day] ? " on " + DAY_NAMES[repeat.day] : "";
+  return repeat.every + on + " at " + repeat.at + " " + repeat.tz;
+}
+// A run marked running counts as stopped after twice the period, at least 1 hour and at most 6, as board.py counts it.
+// The session wakes for such a run and clears it.
+function runTimeoutMs(repeat) {
+  const hours = repeat.every === "hours" ? (repeat.hours || 1) : repeat.every === "daily" ? 24 : 168;
+  return Math.min(Math.max(2 * hours, 1), 6) * 3600000;
+}
+function runStopped(s) {
+  if (!s.repeat.running) return false;
+  const started = logTime(s.repeat.runStartedAt);
+  return !isFinite(started) || Date.now() - started > runTimeoutMs(s.repeat);
+}
+function runUnderWay(s) { return (s.state === "running" || !!s.repeat.running) && !runStopped(s); }
+// The line under a recurring card's title: its next run in the chosen zone, or why there is none, then the schedule.
+function recurringNote(s) {
+  if (!isRecurring(s) || s.archived) return null;
+  const words = "Repeats " + scheduleWords(s.repeat) + ".";
+  if (s.repeat.paused) return "Paused. " + words;
+  if (runStopped(s)) {
+    const started = logTime(s.repeat.runStartedAt);
+    const which = isFinite(started) ? "The run of " + showTime(started, "day") + " " + showTime(started, "time") + " " + zoneLabel(started) : "A run";
+    return which + " did not finish: Claude clears it at its next turn. " + words;
+  }
+  if (runUnderWay(s)) return "Running now. " + words;
+  const due = s.state === "parked" ? logTime(s.due) : NaN;
+  if (!isFinite(due)) return "Next run not set yet: Claude sets it at its next turn. " + words;
+  const when = "Next run " + showTime(due, "day") + " " + showTime(due, "time") + " " + zoneLabel(due) + ".";
+  return when + (due <= Date.now() ? " Waiting for a session to run it." : "") + " " + words;
+}
+// Under a recurring card's title, its schedule line; under a result card's title, a line back to its recurring card.
+function markSchedule(s, head, title) {
+  const note = recurringNote(s);
+  if (note) { title.title = note; head.append(el("span", "stream-line", note)); return; }
+  if (!s.parent) return;
+  const parent = state.streams.find(x => x.id === s.parent);
+  const at = s.run && logTime(s.run.at);
+  const run = isFinite(at) ? ", run " + showTime(at, "day") + " " + showTime(at, "time") + " " + zoneLabel(at) : "";
+  if (!parent) { head.append(el("span", "stream-line", "From a recurring card that is gone" + run + ".")); return; }
+  const line = el("button", "stream-line backlink", "From " + cardLabel(parent) + " " + (parent.title || parent.id) + run + ".");
+  line.addEventListener("click", () => openFromLog(parent));
+  head.append(line);
+}
+// A schedule from the form's fields, {every, hours, at, day, tz} with the keys the kind does not use as null, or a
+// line on what is missing. The zone must be one this browser knows.
+function scheduleOf(form) {
+  const every = form.every, hours = Number(form.hours), day = Number(form.day), at = String(form.at || ""), tz = String(form.tz || "").trim();
+  if (!SCHEDULE_KINDS.some(k => k[0] === every)) return { error: "choose how often" };
+  if (every === "hours" && !(Number.isInteger(hours) && hours >= 1)) return { error: "the hours are a whole number from 1" };
+  if (every !== "hours" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(at)) return { error: "the time is HH:MM" };
+  if (every === "weekly" && !(Number.isInteger(day) && day >= 0 && day <= 6)) return { error: "choose a day" };
+  // Stored as Intl spells it ("utc" becomes "UTC"); an offset such as +05:00 is not a zone the session can schedule in.
+  const name = tz === "device" ? "" : zoneName(tz);
+  if (!name || /^[+-]/.test(name)) return { error: "the zone is not one this browser knows; write a name such as Europe/London" };
+  return { schedule: { every, hours: every === "hours" ? hours : null, at: every === "hours" ? null : at, day: every === "weekly" ? day : null, tz: name } };
+}
+// A new schedule form's fields: daily at 09:00 in the chosen zone.
+function freshSchedule() { return { every: "daily", hours: 1, at: "09:00", day: 0, tz: zone }; }
+// The fields of a schedule: how often, the hours or the day and time, and the zone. `form` holds what is typed;
+// `changed` runs after every change, so the caller can draw the fields again for another kind.
+function scheduleFields(form, key, changed) {
+  const row = el("div", "row schedrow");
+  const kind = el("select", "line schedkind"); kind.id = "sched-every-" + key; kind.setAttribute("aria-label", "How often");
+  for (const [value, label] of SCHEDULE_KINDS) { const o = el("option", null, label); o.value = value; kind.append(o); }
+  kind.value = form.every;
+  kind.addEventListener("change", () => { form.every = kind.value; changed(); });
+  row.append(kind);
+  const input = (name, type, label, value) => {
+    const box = el("input", "line schednum"); box.id = "sched-" + name + "-" + key; box.type = type; box.value = value; box.setAttribute("aria-label", label);
+    box.addEventListener("input", () => { form[name] = box.value; });
+    row.append(box); return box;
+  };
+  if (form.every === "hours") { const hours = input("hours", "number", "Hours between runs", form.hours); hours.min = 1; row.append(el("span", "sub", "hours")); }
+  if (form.every === "weekly") {
+    const day = el("select", "line schedkind"); day.id = "sched-day-" + key; day.setAttribute("aria-label", "Day");
+    DAY_NAMES.forEach((name, n) => { const o = el("option", null, name); o.value = String(n); day.append(o); });
+    day.value = String(form.day);
+    day.addEventListener("change", () => { form.day = Number(day.value); });
+    row.append(day);
+  }
+  if (form.every !== "hours") { row.append(el("span", "sub", "at")); input("at", "time", "Time", form.at); }
+  row.append(el("span", "sub", "zone"));
+  const tz = input("tz", "text", "Time zone", form.tz); tz.placeholder = "Europe/London";
+  return row;
+}
+// "Edit schedule": the form per card id, kept across re-renders as the reminder form is.
+const scheduling = {};
+function openSchedule(s) {
+  scheduling[s.id] = { every: s.repeat.every, hours: s.repeat.hours || 1, at: s.repeat.at || "09:00", day: Number.isInteger(s.repeat.day) ? s.repeat.day : 0, tz: s.repeat.tz || zone, error: "" };
+  expanded[s.id] = true; render();
+}
+function scheduleForm(s) {
+  const r = scheduling[s.id];
+  const form = el("div", "remindform"); form.setAttribute("role", "group"); form.setAttribute("aria-label", "Edit schedule");
+  form.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); delete scheduling[s.id]; render(); } });
+  const save = el("button", "primary", "Save schedule"); save.addEventListener("click", () => saveSchedule(s.id));
+  const cancel = el("button", null, "Cancel"); cancel.addEventListener("click", () => { delete scheduling[s.id]; render(); });
+  const actions = el("div", "row"); actions.append(save, cancel);
+  if (r.error) actions.append(el("span", "wait", "Not saved: " + r.error + "."));
+  form.append(scheduleFields(r, s.id, render), actions);
+  return form;
+}
+// The person's note on a card, as the note box writes it: an answered item, which wakes the card's session, and the
+// line in the transcript. Written in a batch with the card's change.
+function noteWrites(stream, text, at) {
+  return [{ op: "add", collection: "items", data: { stream, kind: "question", askedBy: "you", title: text.slice(0, 90), reply: text, status: "answered", order: Date.now(), repliedAt: at } },
+          talkAdd(stream, "note", text, at)];
+}
+// The controls of a recurring card. Each writes one batch. Pause takes a parked card out of parking (with a resume
+// line, as Un-park does) and clears its due; a running card keeps running and stays paused after the run, unless its
+// run stopped without finishing, which Pause clears. Resume and
+// Edit schedule write the schedule and a note, which wakes the session to set the next due and park the card. Run
+// now gives the card a due five seconds ahead, which wakes the session as any due does.
+async function writeRecurring(id, writes) {
+  try { await state.db.batch(writes); clearSendFailure(); } catch (e) { fail(e); }
+}
+function pauseSchedule(s) {
+  const at = new Date().toISOString(), card = Object.assign({ repeat: { paused: true } }, cardTouch(s, at));
+  // A run that stopped without finishing is cleared, so Resume later starts from a clean card.
+  if (runStopped(s)) {
+    Object.assign(card, { state: "idle", repeat: { paused: true, running: false, runStartedAt: null }, waitingOn: null, due: null, atDue: null, dueHandled: null });
+    return writeRecurring(s.id, [{ op: "update", collection: "streams", doc_id: s.id, data: card }, talkAdd(s.id, s.state === "parked" ? "resume" : "note", "Paused from the page. The run that did not finish is cleared.", at)]);
+  }
+  if (s.state !== "parked") return writeRecurring(s.id, [{ op: "update", collection: "streams", doc_id: s.id, data: card }, talkAdd(s.id, "note", "Paused from the page.", at)]);
+  Object.assign(card, { state: "idle", waitingOn: null, due: null, atDue: null, dueHandled: null });
+  return writeRecurring(s.id, [{ op: "update", collection: "streams", doc_id: s.id, data: card }, talkAdd(s.id, "resume", "Paused from the page. No run until it is resumed.", at)]);
+}
+function resumeSchedule(s) {
+  const at = new Date().toISOString();
+  return writeRecurring(s.id, [{ op: "update", collection: "streams", doc_id: s.id, data: Object.assign({ repeat: { paused: false } }, cardTouch(s, at)) }]
+    .concat(noteWrites(s.id, "Resumed from the page: set the next run and park the card for it.", at)));
+}
+function runNow(s) {
+  const at = new Date().toISOString(), due = new Date(Date.now() + 5000).toISOString();
+  const card = Object.assign({ due, dueHandled: null }, cardTouch(s, at));
+  if (s.state !== "parked") Object.assign(card, { state: "parked", waitingOn: "the next run", atDue: "check", parkedBy: null });
+  return writeRecurring(s.id, [{ op: "update", collection: "streams", doc_id: s.id, data: card }, talkAdd(s.id, "note", "Run now from the page.", at)]);
+}
+async function saveSchedule(id) {
+  const r = scheduling[id], s = state.streams.find(x => x.id === id);
+  if (!r || !s) return;
+  const made = scheduleOf(r);
+  if (made.error) { r.error = made.error; render(); return; }
+  delete scheduling[id];
+  const at = new Date().toISOString();
+  const text = "Schedule changed from the page to " + scheduleWords(made.schedule) + ": set the next run and park the card for it.";
+  await writeRecurring(id, [{ op: "update", collection: "streams", doc_id: id, data: Object.assign({ repeat: made.schedule }, cardTouch(s, at)) }].concat(noteWrites(id, text, at)));
+}
+// The buttons in a recurring card's note row: Pause or Resume, Run now (not while paused or while a run is under way
+// within its timeout), Edit schedule.
+function recurringButtons(s) {
+  const button = (label, act) => { const b = el("button", null, label); b.addEventListener("click", () => { b.disabled = true; act(s); }); return b; };
+  const shown = [s.repeat.paused ? button("Resume", resumeSchedule) : button("Pause", pauseSchedule)];
+  if (!s.repeat.paused && !runUnderWay(s)) shown.push(button("Run now", runNow));
+  if (!(s.id in scheduling)) shown.push(button("Edit schedule", openSchedule));
+  return shown;
+}
+
 // One of Claude's transcript lines in "New since you last read": its time, then its text on the same line, or below
 // the time with its structure when the text has more than one line. A `resume` line (written when the card left
 // parking) carries the label "Back from park" after its time, and its own accent.
@@ -1523,6 +1700,8 @@ function noteBox(s) {
     enterSends(ask, () => b.click());
     row.append(ask, b);
     if (remindOffered(s) && !(s.id in reminding)) { const remind = el("button", null, "Remind me"); remind.addEventListener("click", () => openReminder(s)); row.append(remind); }
+    if (isRecurring(s) && !s.archived) row.append(...recurringButtons(s));
+    if (s.id in scheduling) bar.append(scheduleForm(s));
     // A form whose card no longer qualifies is not drawn again, and the page says why. The line is shown after this
     // drawing is done, since showing it draws the page again.
     const stale = s.id in reminding && whyNoReminder(s, reminding[s.id].edit);
@@ -1821,10 +2000,12 @@ function needsFace(s, f) {
   return face;
 }
 
-// A card's number, shown as W1, W2, ...: given once when the card is made, never changed and never reused.
+// A card's number, shown as W1, W2, ...: given once when the card is made, never changed and never reused. A result
+// card opened by a recurring card's run carries the recurring card's number and its own `sub` under it: W57.1, W57.2.
 function hasNumber(s) { return Number.isInteger(s.no) && s.no > 0; }
+function cardLabel(s) { return "W" + s.no + (Number.isInteger(s.sub) ? "." + s.sub : ""); }
 function numberChip(s) {
-  const label = "W" + s.no;
+  const label = cardLabel(s);
   const chip = el("span", "wno", label); chip.title = "Copy " + label;
   chip.addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(label); chip.textContent = "Copied"; setTimeout(() => { chip.textContent = label; }, 1500); }
@@ -1918,7 +2099,8 @@ function renderStream(s) {
   badges.append(el("span", "stream-meta", stamp(s)));
   head.append(badges);
   markParked(s, head, title);
-  if (!editingTitle) head.addEventListener("click", (ev) => { if (ev.target.closest(".wno, .titlepen, .grip, .parkline")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
+  markSchedule(s, head, title);
+  if (!editingTitle) head.addEventListener("click", (ev) => { if (ev.target.closest(".wno, .titlepen, .grip, .parkline, .backlink")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
   card.append(head);
   if (!isOpen) return card;
   head.className += " stick";
@@ -2401,7 +2583,7 @@ function logRow(e) {
   const full = String(e.text == null ? "" : e.text);
   row.title = isNaN(e.time) && e.at ? e.at + "\n" + full : full;
   row.append(el("time", null, showTime(e.time, "time")));
-  const chip = e.card && hasNumber(e.card) ? el("span", "wno", "W" + e.card.no) : el("span");
+  const chip = e.card && hasNumber(e.card) ? el("span", "wno", cardLabel(e.card)) : el("span");
   const text = timed(e.card ? "button" : "span", "logtxt", firstSentence(full));
   text.id = "log-" + e.key;  // a stable id, so render() gives focus back after a live update
   if (e.card) for (const target of [chip, text]) target.addEventListener("click", () => openFromLog(e.card));
@@ -2572,7 +2754,7 @@ manualShow.addEventListener("change", () => {
 function storedOrder() { const doc = (state.meta || []).find(m => m.id === "order"); return doc && Array.isArray(doc.ids) ? doc.ids : []; }
 function manualOrder(cards, ids) {
   const place = new Map(ids.map((id, n) => [id, n]));
-  const newest = (a, b) => (b.no || 0) - (a.no || 0) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+  const newest = (a, b) => (b.no || 0) - (a.no || 0) || (b.sub || 0) - (a.sub || 0) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
   return cards.filter(s => !place.has(s.id)).sort(newest).concat(cards.filter(s => place.has(s.id)).sort((a, b) => place.get(a.id) - place.get(b.id)));
 }
 function liveOrder(cards) { return manualOn ? manualOrder(cards, storedOrder()) : cards.slice().sort(streamOrder); }
@@ -2611,7 +2793,7 @@ let dragging = false;
 function gripIcon() { return document.getElementById("gripIcon").content.firstElementChild.cloneNode(true); }
 function dragHandle(s) {
   const b = el("button", "grip"); b.id = "grip-" + s.id; b.append(gripIcon());
-  b.setAttribute("aria-label", "Move " + (hasNumber(s) ? "W" + s.no + " " : "") + (s.title || s.id)); b.title = "Drag, or use the arrow keys, to move the card";
+  b.setAttribute("aria-label", "Move " + (hasNumber(s) ? cardLabel(s) + " " : "") + (s.title || s.id)); b.title = "Drag, or use the arrow keys, to move the card";
   b.addEventListener("keydown", (ev) => {
     const step = ev.key === "ArrowUp" ? -1 : ev.key === "ArrowDown" ? 1 : 0;
     if (!step) return;
@@ -2781,22 +2963,67 @@ function drawNewStreamFiles() {
 }
 acceptFiles(document.getElementById("nsText"), newStreamDraft, drawNewStreamFiles);
 enterSends(document.getElementById("nsText"), () => document.getElementById("nsSend").click());
+// "New recurring card" turns the form's text into the run's standing instructions and adds a line on what is worth
+// the person's attention and the schedule's fields.
+const newRepeat = { on: false, attention: "", form: freshSchedule(), error: "" };
+const NS_TEXT_ONCE = "What you want done, what you already know, and what you want back";
+const NS_TEXT_REPEAT = "What Claude does at every run";
+function drawNewRepeat() {
+  const box = document.getElementById("nsRepeatFields");
+  document.getElementById("nsText").placeholder = newRepeat.on ? NS_TEXT_REPEAT : NS_TEXT_ONCE;
+  box.hidden = !newRepeat.on;
+  if (!newRepeat.on) { box.replaceChildren(); return; }
+  const attention = el("input", "line"); attention.id = "nsAttention"; attention.type = "text"; attention.maxLength = 200;
+  attention.value = newRepeat.attention; attention.placeholder = "Worth your attention when: a new failure, a number past a limit";
+  attention.setAttribute("aria-label", "What counts as worth your attention");
+  attention.addEventListener("input", () => { newRepeat.attention = attention.value; });
+  box.replaceChildren(attention, scheduleFields(newRepeat.form, "new", drawNewRepeat));
+  if (newRepeat.error) box.append(el("span", "wait", "Not sent: " + newRepeat.error + "."));
+}
+document.getElementById("nsRepeat").addEventListener("change", (ev) => {
+  newRepeat.on = ev.target.checked; newRepeat.error = "";
+  if (newRepeat.on) newRepeat.form = freshSchedule();  // in the zone chosen now
+  drawNewRepeat();
+});
+// The recurring card's fields and the person's first note on it, or a line on what is missing. The note wakes the
+// session, which sets the first due and parks the card.
+function newRecurringCard(title, text) {
+  const attention = newRepeat.attention.trim();
+  if (!attention) return { error: "write what counts as worth your attention" };
+  const made = scheduleOf(newRepeat.form);
+  if (made.error) return made;
+  const repeat = Object.assign(made.schedule, { instructions: text + "\n\nWorth my attention: " + attention, paused: false });
+  const note = "New recurring card, " + scheduleWords(repeat) + ". At every run: " + text + "\n\nWorth my attention: " + attention + "\n\nSet its first run and park it for it.";
+  return { card: { repeat, summary: "Recurring card opened by you. Waiting for Claude to set its first run." }, note };
+}
+// Writes a card opened from the form, with the next number, and the person's first note on it, which wakes the
+// session. A recurring card carries its schedule, and its note says what to set up. Gives the new card's id.
+async function sendNewStream(title, text, recurring, files) {
+  const at = new Date().toISOString();
+  const no = await takeNumber();
+  const fields = Object.assign({ no, title, state: "idle", createdBy: "you", order: 0.1, summary: "Opened by you. Waiting for Claude to pick it up.", updated: at.slice(5, 16).replace("T", " "), updatedAt: at, readAt: at }, recurring ? recurring.card : {}, newStreamOwner());
+  const ref = await state.db.collection("streams").add(fields);
+  const note = recurring ? recurring.note : text;
+  await state.db.collection("items").add(Object.assign({ stream: ref.id, kind: "question", askedBy: "you", title: note.slice(0, 90), reply: note, status: "answered", order: Date.now(), repliedAt: at }, files.length ? { files } : {}));
+  logTalk(ref.id, "", "note", note, files);
+  return ref.id;
+}
 newForm.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const title = document.getElementById("nsTitle").value.trim(), text = document.getElementById("nsText").value.trim();
   if (newStreamDraft.uploading) return;
   if (!text && newStreamDraft.files.length) { newStreamDraft.fileNote = "Write a line: it becomes the title."; drawNewStreamFiles(); return; }
   if (!title || !text || !state.db) return;
+  const recurring = newRepeat.on ? newRecurringCard(title, text) : null;
+  newRepeat.error = recurring && recurring.error || "";
+  if (newRepeat.on) drawNewRepeat();
+  if (newRepeat.error) return;
   const btn = document.getElementById("nsSend"); btn.disabled = true;
   try {
-    const at = new Date().toISOString();
-    const no = await takeNumber();
-    const ref = await state.db.collection("streams").add(Object.assign({ no, title, state: "idle", createdBy: "you", order: 0.1, summary: "Opened by you. Waiting for Claude to pick it up.", updated: at.slice(5, 16).replace("T", " "), updatedAt: at, readAt: at }, newStreamOwner()));
-    const files = newStreamDraft.files.length ? { files: newStreamDraft.files } : {};
-    await state.db.collection("items").add(Object.assign({ stream: ref.id, kind: "question", askedBy: "you", title: text.slice(0, 90), reply: text, status: "answered", order: Date.now(), repliedAt: at }, files));
-    logTalk(ref.id, "", "note", text, newStreamDraft.files);
-    expanded[ref.id] = true; tabs[ref.id] = "updates";
+    const id = await sendNewStream(title, text, recurring, newStreamDraft.files);
+    expanded[id] = true; tabs[id] = "updates";
     document.getElementById("nsTitle").value = ""; document.getElementById("nsText").value = ""; newForm.hidden = true;
+    if (newRepeat.on) { Object.assign(newRepeat, { on: false, attention: "", form: freshSchedule(), error: "" }); document.getElementById("nsRepeat").checked = false; drawNewRepeat(); }
     newStreamDraft.files = []; newStreamDraft.fileNote = ""; drawNewStreamFiles(); clearSendFailure();
   } catch (e) { fail(e); }
   btn.disabled = false;

@@ -995,7 +995,7 @@ console.log(JSON.stringify({
         """The page's card order with the stand-in document and an empty board state the test fills in."""
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const STATE_ORDER")]
-        names = ["parkedNote", "markParked", "facts", "rankOf", "streamOrder", "archiveOrder", "scrollShift", "chooseAnchor"] + SESSION_FUNCTIONS
+        names = ["isRecurring", "parkedNote", "markParked", "facts", "rankOf", "streamOrder", "archiveOrder", "scrollShift", "chooseAnchor"] + SESSION_FUNCTIONS
         return self.page_helpers() + "let heldRead = null, manualOn = false;\nlet listening = { sessions: [], home: \"home\" };\nconst state = { items: [], reads: [], streams: [] };\nconst editing = new Set();\n" + "\n".join(consts) + "\n" + "\n".join(page_function(name) for name in names) + "\n"
 
     def test_page_orders_cards_by_state(self):
@@ -1868,7 +1868,7 @@ console.log(JSON.stringify({ fromCards, fromItem, fromReply, archivedIgnored, ot
         self.assertEqual(result["empty"], [[], ""])
 
     def test_page_sent_to_claude_pill(self):
-        names = ["renderStream", "hasNumber", "numberChip", "stamp", "unseen"]
+        names = ["renderStream", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
         script = self.order_script() + "\n".join(page_function(name) for name in names) + """
 const expanded = {}, tabs = {}, renaming = {};
 document.createTextNode = (text) => String(text);
@@ -1915,7 +1915,7 @@ console.log(JSON.stringify({ plain, replied, noted, seen, closed, yourMove, your
         self.assertIn('if (sent.length) { face.append(el("div", "sub", "Sent"));', page)
 
     def test_page_card_session_chip(self):
-        names = ["renderStream", "hasNumber", "numberChip", "stamp", "unseen"]
+        names = ["renderStream", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
         script = self.order_script() + "\n".join(page_function(name) for name in names) + """
 const expanded = {}, tabs = {}, renaming = {};
 document.createTextNode = (text) => String(text);
@@ -1948,7 +1948,7 @@ console.log(JSON.stringify({ single, two, labelled }));
         self.assertEqual(result["labelled"], [[["Main", "home"]], [["Main", "home"]], [["Build", "zed"]]])
 
     def test_page_every_card_starts_closed(self):
-        names = ["renderStream", "hasNumber", "numberChip", "stamp", "unseen"]
+        names = ["renderStream", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
         script = self.order_script() + "\n".join(page_function(name) for name in names) + """
 const expanded = {}, tabs = {}, renaming = {};
 document.createTextNode = (text) => String(text);
@@ -1971,7 +1971,7 @@ console.log(JSON.stringify({ closed, chosenClosed: view() }));
         self.assertEqual(result["chosenClosed"], result["closed"])
 
     def test_page_waiting_pill(self):
-        names = ["renderStream", "hasNumber", "numberChip", "stamp", "unseen"]
+        names = ["renderStream", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
         script = self.order_script() + "\n".join(page_function(name) for name in names) + """
 const expanded = {}, tabs = {}, renaming = {};
 document.createTextNode = (text) => String(text);
@@ -2123,12 +2123,12 @@ console.log(JSON.stringify({ first, unknown, on, off }));
     def card_script(self, page):
         """renderStream on an open card, with every face but the note box stood in for, so a test sees the card's
         frame: its head, its tabs and its note box."""
-        names = ["renderStream", "hasNumber", "numberChip", "stamp", "unseen", "timed", "cardTabs", "noteBox", "remindOffered", "whyNoReminder", "enterSends", "pendingFiles", "acceptFiles", "dragHandle", "pinnable", "sourceKey"]
+        names = ["renderStream", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen", "timed", "cardTabs", "noteBox", "remindOffered", "whyNoReminder", "enterSends", "pendingFiles", "acceptFiles", "dragHandle", "pinnable", "sourceKey"]
         return self.order_script() + "\n".join(page_function(name, page) for name in names) + """
 document.createTextNode = (text) => String(text);
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 Object.defineProperty(FakeNode.prototype, "dataset", { get() { return this._dataset || (this._dataset = {}); } });
-const expanded = {}, tabs = {}, renaming = {}, drafts = {}, reminding = {};
+const expanded = {}, tabs = {}, renaming = {}, drafts = {}, reminding = {}, scheduling = {};
 let flipId = "", pinsOn = false;
 applyZone("UTC");
 globalThis.window = globalThis;  // no board server here, so the note box takes no files
@@ -2412,7 +2412,7 @@ console.log(JSON.stringify({ canWrite: state.canWrite, error: state.error, notes
         page = PAGE.read_text()
         renaming_line = next(line for line in page.splitlines() if line.startswith("const renaming"))
         server_down = next(line for line in page.splitlines() if line.startswith("const SERVER_DOWN"))
-        names = ["renderStream", "hasNumber", "numberChip", "stamp", "unseen", "titlePencil", "titleBox", "saveTitle", "fail", "clearSendFailure"]
+        names = ["renderStream", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen", "titlePencil", "titleBox", "saveTitle", "fail", "clearSendFailure"]
         script = self.NODE_PRELUDE + self.order_script() + renaming_line + "\n" + server_down + "\n" + "\n".join(page_function(name, page) for name in names) + """
 const token = process.argv[4];
 const posted = [];
@@ -2687,7 +2687,7 @@ console.log(JSON.stringify({ alone, two, chosen, keptOnRedraw: [keptOnRedraw.val
         self.assertEqual(result["homeUnknown"], [["", "home session"], ["home", "home"], ["zed", "zed"]])
         self.assertEqual(result["homeKnown"], [["", "home"], ["zed", "zed"]])
         # The new card takes the owner the form gives, and the form holds the labelled select.
-        self.assertIn('updatedAt: at, readAt: at }, newStreamOwner()));', page)
+        self.assertIn('updatedAt: at, readAt: at }, recurring ? recurring.card : {}, newStreamOwner());', page)
         self.assertIn('<label class="sub" for="nsSession">Session</label>', page)
 
 
@@ -2833,7 +2833,7 @@ const zedTab = () => drawn()[2][0].slice(3);
                                             [dict(doc, data={"labels": {"home": "Main", "zed": "Build"}}, if_version=3)],
                                             [dict(doc, data={"labels": {"home": "Main", "alpha": "Other viewer", "zed": "Build"}}, if_version=4)]])
 
-    REMIND_NAMES = ["remindOffered", "whyNoReminder", "dropReminder", "sayNotSaved", "dayAfter", "morningOf", "dueText", "openReminder", "closeReminder", "remindForm", "cardTouch", "talkAdd",
+    REMIND_NAMES = ["isRecurring", "remindOffered", "whyNoReminder", "dropReminder", "sayNotSaved", "dayAfter", "morningOf", "dueText", "openReminder", "closeReminder", "remindForm", "cardTouch", "talkAdd",
                     "saveReminder", "unpark"]
 
     def remind_consts(self, page):
@@ -2921,7 +2921,7 @@ setTimeout(() => console.log(JSON.stringify({ offered, readOnly, withButton, row
         self.assertEqual(result["droppedForm"], [False, False, "", "Not saved: the card is running now."])
         # An archived parked card has no line at all, so no button.
         self.assertEqual(result["archivedLine"], 0)
-        self.assertIn('if (ev.target.closest(".wno, .titlepen, .grip, .parkline")) return;', page)
+        self.assertIn('if (ev.target.closest(".wno, .titlepen, .grip, .parkline, .backlink")) return;', page)
 
     def test_page_remind_days_are_nine_in_the_chosen_zone(self):
         page = PAGE.read_text()
@@ -2958,7 +2958,7 @@ FakeNode.prototype.addEventListener = function (name, handler) { (this.on || (th
 FakeNode.prototype.focus = function () {};
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
 const state = { canWrite: true, streams: [], items: [], reads: [], talk: [], error: "" };
-const editing = new Set(), expanded = {}, reminding = {};
+const editing = new Set(), expanded = {}, reminding = {}, scheduling = {};
 let heldRead = null, forms = {};
 document.getElementById = () => null;
 function render() { forms = {}; for (const s of state.streams) if (s.id in reminding) forms[s.id] = remindForm(s); }
@@ -3127,7 +3127,7 @@ const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c
 const state = { db: null, items: [], talk: [] };
 let fullOn = false;
 const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
-const drafts = {}, editing = new Set(), reminding = {};
+const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
 const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, waits = () => false, fail = (e) => { throw e; }, clearSendFailure = () => {};
 const listening = { sessions: [], home: "home" };
 let renders = 0; function render() { renders++; }
@@ -3185,7 +3185,7 @@ const read = async (path) => (await realFetch(base + path, { headers: { "X-Board
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
         names = ["timed", "unseen", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
-                 "fileLinks", "pendingFiles", "renderItem", "noteBox", "remindOffered", "whyNoReminder", "enterSends"]
+                 "fileLinks", "pendingFiles", "renderItem", "noteBox", "remindOffered", "whyNoReminder", "isRecurring", "enterSends"]
         script = self.structure_script() + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 FakeNode.prototype.addEventListener = function (name, fn) { (this.handlers = this.handlers || {})[name] = fn; };
@@ -3197,7 +3197,7 @@ globalThis.window = globalThis;
 const writes = [];
 const state = { canWrite: true, items: [], talk: [], db: { doc: (path) => ({ update: async (data) => { writes.push([path, data]); } }),
                                            collection: (name) => ({ add: async (data) => { writes.push([name, data]); return { id: "new" }; } }) } };
-const drafts = {}, editing = new Set(), reminding = {};
+const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
 const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, waits = () => false, fail = (e) => { throw e; }, clearSendFailure = () => {};
 function render() {}
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
@@ -3282,7 +3282,7 @@ const parts = () => body.children.map(c => c.tag + "." + c.className + ":" + tex
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
         names = ["timed", "unseen", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
-                 "fileLinks", "pendingFiles", "renderItem", "noteBox", "remindOffered", "whyNoReminder", "enterSends"]
+                 "fileLinks", "pendingFiles", "renderItem", "noteBox", "remindOffered", "whyNoReminder", "isRecurring", "enterSends"]
         script = self.structure_script() + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 FakeNode.prototype.addEventListener = function (name, fn) { (this.handlers = this.handlers || {})[name] = fn; };
@@ -3296,7 +3296,7 @@ window.board = { attach: (f) => new Promise(done => release.push(() => done({ id
 const writes = [];
 const state = { canWrite: true, items: [], talk: [], db: { doc: (path) => ({ update: async (data) => { writes.push([path, data]); } }),
                                            collection: (name) => ({ add: async (data) => { writes.push([name, data]); return { id: "new" }; } }) } };
-const drafts = {}, editing = new Set(), reminding = {};
+const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
 const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, waits = () => false, fail = (e) => { throw e; }, clearSendFailure = () => {};
 function render() {}
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
@@ -3342,7 +3342,7 @@ const button = (node, label) => all(node).find(n => n.tag === "button" && textOf
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith(("const FILE_MAX_BYTES", "const SERVER_DOWN", "const COLLECTIONS"))]
         names = ["timed", "unseen", "fail", "clearSendFailure", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize",
-                 "fileLink", "fileLinks", "pendingFiles", "noteBox", "remindOffered", "whyNoReminder", "enterSends", "start"]
+                 "fileLink", "fileLinks", "pendingFiles", "noteBox", "remindOffered", "whyNoReminder", "isRecurring", "enterSends", "start"]
         script = self.structure_script() + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 FakeNode.prototype.addEventListener = function (name, fn) { (this.handlers = this.handlers || {})[name] = fn; };
@@ -3363,7 +3363,7 @@ const snapshots = [], streamErrors = [];
 const state = { canWrite: true, error: "", loaded: 0, items: [], talk: [], db: {
   doc: () => ({ update: write }),
   collection: () => ({ add: write, onSnapshot: (callback, onError) => { snapshots.push(callback); streamErrors.push(onError); } }) } };
-const drafts = {}, editing = new Set(), reminding = {};
+const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
 const noticeNew = () => {}, tick = () => {}, showEcho = () => {}, showMirror = () => {};
 function render() {}
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
@@ -3424,6 +3424,300 @@ console.log(JSON.stringify({ others: others.map(after), kept: others, cleared: [
         self.assertEqual(result["others"], result["kept"])
         # The two banners a failed write leaves do clear, so the check above is not vacuous.
         self.assertEqual(result["cleared"], ["", ""])
+
+    RECURRING_NAMES = ["isRecurring", "scheduleWords", "runTimeoutMs", "runStopped", "runUnderWay", "recurringNote", "markSchedule", "scheduleOf", "freshSchedule", "scheduleFields",
+                       "openSchedule", "scheduleForm", "noteWrites", "writeRecurring", "pauseSchedule", "resumeSchedule", "runNow", "saveSchedule", "recurringButtons"]
+
+    def recurring_consts(self, page):
+        return "\n".join(line for line in page.splitlines() if line.startswith(("const DAY_NAMES", "const SCHEDULE_KINDS"))) + "\n"
+
+    def test_page_result_card_number_back_link_and_order(self):
+        page = PAGE.read_text()
+        names = [name for name in self.RECURRING_NAMES if name not in ("isRecurring", "scheduleWords", "recurringNote", "markSchedule")]
+        script = self.card_script(page) + self.recurring_consts(page) + "\n".join(page_function(name, page) for name in names + ["manualOrder"]) + """
+FakeNode.prototype.addEventListener = function (name, handler) { (this.on || (this.on = {}))[name] = handler; };
+const opened = [];
+function openFromLog(s) { opened.push(s.id); }
+const parent = { id: "nightly", no: 57, title: "Nightly suite", state: "parked", waitingOn: "the next run", due: "2099-01-01T09:00:00Z", atDue: "check",
+                 repeat: { every: "daily", at: "09:00", tz: "UTC", paused: false } };
+const child = { id: "r1", no: 57, sub: 1, parent: "nightly", title: "Nightly suite (W57): run 09:00", state: "you", run: { at: "2026-12-16T09:00:00Z", missed: 0 } };
+state.streams = [parent, child];
+const head = (s) => { expanded[s.id] = false; return renderStream(s).children[0]; };
+const childHead = head(child);
+const chip = all(childHead).find(n => n.className === "wno");
+const back = all(childHead).find(n => String(n.className).includes("backlink"));
+back.on.click();
+const orphan = all(head(Object.assign({}, child, { parent: "gone" }))).filter(n => String(n.className).startsWith("stream-line")).map(n => [n.tag, textOf(n)]);
+const cards = [{ id: "w57", no: 57 }, { id: "w57.1", no: 57, sub: 1 }, { id: "w58", no: 58 }, { id: "w57.2", no: 57, sub: 2 }];
+console.log(JSON.stringify({ chip: textOf(chip), labels: [cardLabel(parent), cardLabel(child), cardLabel({ no: 3, sub: "1" })],
+  back: [back.tag, textOf(back)], opened, orphan, newest: manualOrder(cards, []).map(c => c.id) }));
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result["chip"], "W57.1")
+        self.assertEqual(result["labels"], ["W57", "W57.1", "W3"])
+        # The line under a result card's title opens its recurring card.
+        self.assertEqual(result["back"], ["button", "From W57 Nightly suite, run 2026-12-16 09:00 UTC."])
+        self.assertEqual(result["opened"], ["nightly"])
+        self.assertEqual(result["orphan"], [["span", "From a recurring card that is gone, run 2026-12-16 09:00 UTC."]])
+        # A new card goes on top in the manual order, the highest number first, and a result card above its parent.
+        self.assertEqual(result["newest"], ["w58", "w57.2", "w57.1", "w57"])
+        self.assertIn('const chip = e.card && hasNumber(e.card) ? el("span", "wno", cardLabel(e.card)) : el("span");', page)
+
+    def test_page_recurring_card_line_buttons_and_no_reminder(self):
+        page = PAGE.read_text()
+        names = [name for name in self.RECURRING_NAMES if name not in ("isRecurring", "scheduleWords", "recurringNote", "markSchedule")]
+        script = self.card_script(page) + self.recurring_consts(page) + "\n".join(page_function(name, page) for name in names + ["parkedNote", "markParked"]) + """
+FakeNode.prototype.addEventListener = function (name, handler) { (this.on || (this.on = {}))[name] = handler; };
+Date.now = () => Date.UTC(2026, 11, 16, 12, 0);
+applyZone("Asia/Jerusalem");
+const repeat = { every: "daily", at: "09:00", tz: "Europe/London", paused: false };
+const cardOf = (id, fields, extra) => Object.assign({ id, no: 1, title: id, repeat: Object.assign({}, repeat, extra) }, fields);
+const parkedFields = { state: "parked", waitingOn: "the next run", due: "2026-12-17T09:00:00Z", atDue: "check" };
+const cards = {
+  parked: cardOf("parked", parkedFields),
+  late: cardOf("late", Object.assign({}, parkedFields, { due: "2026-12-16T09:00:00Z" })),
+  paused: cardOf("paused", { state: "idle" }, { paused: true }),
+  running: cardOf("running", { state: "running" }, { every: "hours", hours: 6, running: true, runStartedAt: "2026-12-16T11:00:00Z" }),
+  // An hourly run started three hours ago is past its two hour timeout.
+  stuck: cardOf("stuck", { state: "running" }, { every: "hours", hours: 1, running: true, runStartedAt: "2026-12-16T09:00:00Z" }),
+  unset: cardOf("unset", { state: "idle" }, { every: "weekly", day: 0 }),
+};
+state.streams = Object.values(cards);
+const drawCard = (s) => { expanded[s.id] = true; return renderStream(s); };
+const result = {};
+for (const [name, s] of Object.entries(cards)) {
+  const node = drawCard(s);
+  const head = node.children[0];
+  result[name] = { lines: all(head).filter(n => String(n.className).startsWith("stream-line")).map(n => [n.tag, textOf(n)]),
+                   tooltip: all(head).find(n => n.className === "stream-title").title,
+                   buttons: all(all(node).find(n => n.className === "noterow")).filter(n => n.tag === "button").map(textOf),
+                   remind: remindOffered(s) };
+}
+// A recurring card that is not parked is not offered the reminder either, and the reason says why.
+result.why = whyNoReminder(cards.paused, false);
+console.log(JSON.stringify(result));
+"""
+        result = self.run_page_code(script)
+        london = " Repeats daily at 09:00 Europe/London."
+        self.assertEqual(result["parked"]["lines"], [["span", "Next run 2026-12-17 11:00 GMT+2." + london]])
+        self.assertEqual(result["parked"]["tooltip"], "Next run 2026-12-17 11:00 GMT+2." + london)
+        self.assertEqual(result["late"]["lines"], [["span", "Next run 2026-12-16 11:00 GMT+2. Waiting for a session to run it." + london]])
+        self.assertEqual(result["paused"]["lines"], [["span", "Paused." + london]])
+        self.assertEqual(result["running"]["lines"], [["span", "Running now. Repeats every 6 hours."]])
+        self.assertEqual(result["stuck"]["lines"], [["span", "The run of 2026-12-16 11:00 GMT+2 did not finish: Claude clears it at its next turn. Repeats every hour."]])
+        self.assertEqual(result["stuck"]["buttons"], ["Send", "Pause", "Run now", "Edit schedule"])
+        self.assertEqual(result["unset"]["lines"], [["span", "Next run not set yet: Claude sets it at its next turn. Repeats weekly on Monday at 09:00 Europe/London."]])
+        # No Remind me and no reminder line on any of them; Pause or Resume, Run now when it may run, Edit schedule.
+        self.assertEqual(result["parked"]["buttons"], ["Send", "Pause", "Run now", "Edit schedule"])
+        self.assertEqual(result["late"]["buttons"], ["Send", "Pause", "Run now", "Edit schedule"])
+        self.assertEqual(result["paused"]["buttons"], ["Send", "Resume", "Edit schedule"])
+        self.assertEqual(result["running"]["buttons"], ["Send", "Pause", "Edit schedule"])
+        self.assertEqual(result["unset"]["buttons"], ["Send", "Pause", "Run now", "Edit schedule"])
+        self.assertEqual({name: case["remind"] for name, case in result.items() if name != "why"}, {name: False for name in ["parked", "late", "paused", "running", "stuck", "unset"]})
+        self.assertEqual(result["why"], "the card repeats on a schedule")
+
+    def test_page_recurring_run_lines_show_in_the_chosen_zone(self):
+        script = self.structure_script() + "\n".join(page_function(name) for name in ["timed", "updatesFace", "acceptFiles", "pendingFiles", "cardSession", "renderBlocks", "blockText", "tableParts"]) + """
+applyZone("Asia/Jerusalem");
+document.createTextNode = (text) => String(text);
+FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
+const drafts = {};
+const render = () => {};
+globalThis.window = globalThis;
+const pinnable = (node) => node;
+const listening = { sessions: [], home: "home" };
+const waits = () => true;
+let fullOn = false;
+const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
+const state = { items: [], talk: [] };
+const card = { id: "n", no: 57, title: "Nightly", state: "parked", repeat: { every: "daily", at: "09:00", tz: "UTC" },
+  blocks: [{ t: "h", v: "Runs" }, { t: "list", v: ["2026-12-16 09:00 UTC opened W57.3", "2026-12-15 09:00 UTC nothing new"] }] };
+console.log(JSON.stringify(textOf(updatesFace(card, { unread: false, readAt: "", rank: 2 }))));
+"""
+        self.assertEqual(self.run_page_code(script), "Runs2026-12-16 11:00 GMT+2 opened W57.32026-12-15 11:00 GMT+2 nothing new")
+
+    def recurring_server_script(self, page):
+        """The recurring card code over this server's stand-in, with each card's note row and schedule form drawn."""
+        return self.remind_server_script(page) + self.recurring_consts(page) + "\n".join(page_function(name, page) for name in self.RECURRING_NAMES) + """
+function cardLabel(s) { return "W" + s.no; }
+function openFromLog() {}
+let rows = {};
+render = function () { rows = {}; forms = {}; for (const s of state.streams) { rows[s.id] = recurringButtons(s); if (s.id in scheduling) forms[s.id] = scheduleForm(s); } };
+const click = (id, label) => rows[id].find(b => textOf(b) === label).on.click();
+const field = (id, name) => all(forms[id]).find(n => n.id === "sched-" + name + "-" + id);
+async function loadAll() { state.items = (await read("/api/docs/items")).docs.map(d => Object.assign({ id: d.id }, d.data)); await load(); }
+"""
+
+    def test_page_recurring_controls_write_one_batch_each(self):
+        self.start_server()
+        page = PAGE.read_text()
+        due = utc_in(7200)[:19] + "Z"
+        self.write({"op": "set", "collection": "streams", "doc_id": "p", "data": dict(recurring("P", 1), due=due)},
+                   {"op": "set", "collection": "streams", "doc_id": "q", "data": dict(recurring("Q", 2), due=due)},
+                   {"op": "set", "collection": "streams", "doc_id": "u", "data": {"no": 3, "title": "U", "state": "idle", "repeat": recurring("U", 3)["repeat"]}},
+                   {"op": "set", "collection": "streams", "doc_id": "s", "data": {"no": 4, "title": "S", "state": "running", "repeat": recurring("S", 4, every="hours", hours=1, at=None, running=True, runStartedAt=utc_in(-3 * 3600)[:19] + "Z")["repeat"]}})
+        script = self.recurring_server_script(page) + """
+(async () => {
+  state.db = await window.claude.use("db");
+  await loadAll();
+  const result = {};
+  click("p", "Pause"); await tick(); await loadAll();
+  result.paused = card("p");
+  click("p", "Resume"); await tick(); await loadAll();
+  result.resumed = card("p"); result.itemsAfterResume = state.items.map(i => [i.stream, i.kind, i.askedBy, i.status, i.reply]);
+  const before = Date.now();
+  click("q", "Run now"); click("u", "Run now"); await tick(); await loadAll();
+  result.runNow = [card("q"), card("u"), before];
+  // Edit schedule: a zone this browser does not know is not saved; a weekly schedule is.
+  click("q", "Edit schedule");
+  result.formFields = all(forms.q).filter(n => ["select", "input"].includes(n.tag)).map(n => [n.tag, n.id, String(n.value)]);
+  field("q", "every").value = "weekly"; field("q", "every").on.change();
+  field("q", "tz").value = "Mars/Olympus"; field("q", "tz").on.input();
+  const sentBefore = posted.length;
+  await saveSchedule("q");
+  result.refused = [textOf(all(forms.q).find(n => n.className === "wait")), posted.length - sentBefore];
+  field("q", "day").value = "4"; field("q", "day").on.change();
+  field("q", "at").value = "07:30"; field("q", "at").on.input();
+  field("q", "tz").value = "America/New_York"; field("q", "tz").on.input();
+  await saveSchedule("q"); await tick(); await loadAll();
+  result.edited = card("q"); result.editOpen = "q" in scheduling;
+  result.notes = state.items.map(i => [i.stream, i.reply]);
+  result.talk = (await read("/api/docs/talk")).docs.map(d => [d.data.stream, d.data.who, d.data.kind, d.data.text]).sort();
+  result.writes = posted.map(body => body.writes.map(w => [w.op, w.collection, Object.keys(w.data).sort().join(" ")]));
+  // Pause on a card whose run stopped without finishing clears the run.
+  click("s", "Pause"); await tick(); await loadAll();
+  result.stuck = card("s");
+  console.log(JSON.stringify(result));
+})();
+"""
+        result = self.run_node(script, self.info["token"])
+        pick = lambda card, keys: {k: card.get(k) for k in keys}
+        self.assertEqual(result["stuck"]["state"], "idle")
+        self.assertEqual(pick(result["stuck"]["repeat"], ["paused", "running", "runStartedAt"]), {"paused": True, "running": False, "runStartedAt": None})
+        parking = ["state", "waitingOn", "due", "atDue", "dueHandled"]
+        # Pause takes the card out of parking, with a resume line, so `board.py check` has nothing to say.
+        self.assertEqual(pick(result["paused"], parking), {"state": "idle", "waitingOn": None, "due": None, "atDue": None, "dueHandled": None})
+        self.assertIs(result["paused"]["repeat"]["paused"], True)
+        self.assertEqual(result["paused"]["repeat"]["at"], "09:00")
+        self.assertIn("unparkedAt", result["paused"])
+        # Resume clears the flag and leaves a note, an answered item, which wakes the session to set the next due.
+        self.assertIs(result["resumed"]["repeat"]["paused"], False)
+        self.assertEqual(result["itemsAfterResume"], [["p", "question", "you", "answered", "Resumed from the page: set the next run and park the card for it."]])
+        # Run now: a due five seconds ahead, not handled yet; a card not parked is parked for it.
+        q, u, before = result["runNow"]
+        for card in (q, u):
+            self.assertEqual(pick(card, ["state", "waitingOn", "atDue", "dueHandled"]), {"state": "parked", "waitingOn": "the next run", "atDue": "check", "dueHandled": None})
+            ahead = datetime.fromisoformat(card["due"].replace("Z", "+00:00")).timestamp() * 1000 - before
+            self.assertTrue(4000 <= ahead <= 7000, ahead)
+        self.assertEqual(result["formFields"], [["select", "sched-every-q", "daily"], ["input", "sched-at-q", "09:00"], ["input", "sched-tz-q", "UTC"]])
+        self.assertEqual(result["refused"], ["Not saved: the zone is not one this browser knows; write a name such as Europe/London.", 0])
+        repeat = result["edited"]["repeat"]
+        self.assertEqual(pick(repeat, ["every", "hours", "at", "day", "tz", "instructions"]),
+                         {"every": "weekly", "hours": None, "at": "07:30", "day": 4, "tz": "America/New_York", "instructions": recurring("Q", 2)["repeat"]["instructions"]})
+        self.assertIs(result["editOpen"], False)
+        self.assertIn(["q", "Schedule changed from the page to weekly on Friday at 07:30 America/New_York: set the next run and park the card for it."], result["notes"])
+        self.assertEqual(result["talk"], sorted([["p", "you", "resume", "Paused from the page. No run until it is resumed."], ["p", "you", "note", "Resumed from the page: set the next run and park the card for it."],
+                                                 ["q", "you", "note", "Run now from the page."], ["u", "you", "note", "Run now from the page."],
+                                                 ["q", "you", "note", "Schedule changed from the page to weekly on Friday at 07:30 America/New_York: set the next run and park the card for it."]]))
+        # Each card change carries updatedAt, updated and, on a card that was read, readAt, as the reminder does.
+        keys = lambda *names: " ".join(sorted(names + ("readAt", "updated", "updatedAt")))
+        line, note = ["add", "talk", "at item kind stream text who"], ["add", "items", "askedBy kind order repliedAt reply status stream title"]
+        self.assertEqual(result["writes"], [
+            [["update", "streams", keys("atDue", "due", "dueHandled", "repeat", "state", "waitingOn")], line],
+            [["update", "streams", keys("repeat")], note, line],
+            [["update", "streams", keys("due", "dueHandled")], line],
+            [["update", "streams", keys("atDue", "due", "dueHandled", "parkedBy", "state", "waitingOn")], line],
+            [["update", "streams", keys("repeat")], note, line]])
+        self.assertNotIn("without a resume line", self.cli("check").stdout)
+
+    def test_page_sends_a_new_recurring_card_to_the_server(self):
+        """The New work stream form with "New recurring card" ticked, through the page's own writes to this server:
+        the card the session can schedule, and the note that wakes it."""
+        self.start_server()
+        self.write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "Test", "lastNo": 56}})
+        page = PAGE.read_text()
+        names = ["zoneName", "hasNumber", "takeNumber", "logTalk", "scheduleWords", "scheduleOf", "newRecurringCard", "sendNewStream"]
+        consts = [line for line in page.splitlines() if line.startswith(("const DAY_NAMES", "const SCHEDULE_KINDS"))]
+        script = self.NODE_PRELUDE + """
+globalThis.fetch = (path, options) => realFetch(base + path, options);
+eval(fs.readFileSync(standInPath, "utf8"));
+""" + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
+const leaseHolder = "page-test";
+function newStreamOwner() { return {}; }
+(async () => {
+  const state = { db: await window.claude.use("db"), streams: [] };
+  globalThis.state = state;
+  const newRepeat = { on: true, attention: "a new failure", form: { every: "weekly", hours: 1, at: "07:30", day: 4, tz: "europe/london" }, error: "" };
+  globalThis.newRepeat = newRepeat;
+  const recurring = newRecurringCard("Nightly suite", "Read the suite.");
+  const id = await sendNewStream("Nightly suite", "Read the suite.", recurring, []);
+  await new Promise(r => setTimeout(r, 100));
+  console.log(JSON.stringify({ id }));
+})();
+"""
+        card_id = self.run_node(script)["id"]
+        card = json.loads(self.cli("get", "streams", card_id).stdout)["data"]
+        self.assertEqual({k: card[k] for k in ("no", "title", "state", "createdBy", "summary")},
+                         {"no": 57, "title": "Nightly suite", "state": "idle", "createdBy": "you", "summary": "Recurring card opened by you. Waiting for Claude to set its first run."})
+        self.assertEqual(card["repeat"], {"every": "weekly", "hours": None, "at": "07:30", "day": 4, "tz": "Europe/London",
+                                          "instructions": "Read the suite.\n\nWorth my attention: a new failure", "paused": False})
+        items = [json.loads(line)["data"] for line in self.cli("query", "items", "stream=" + card_id).stdout.splitlines()]
+        self.assertEqual([(i["askedBy"], i["status"], i["reply"].split(".")[0]) for i in items], [("you", "answered", "New recurring card, weekly on Friday at 07:30 Europe/London")])
+        talk = [json.loads(line)["data"] for line in self.cli("query", "talk", "stream=" + card_id).stdout.splitlines()]
+        self.assertEqual([(t["who"], t["kind"]) for t in talk], [("you", "note")])
+        # The note waits for the session, and the session can schedule the card as stored.
+        self.assertIn("W57 Nightly suite: idle, 0 open, 1 answered (1 not read yet), repeats weekly on Friday at 07:30 Europe/London", self.cli("status").stdout)
+        report = json.loads(self.cli("next-due", card_id).stdout)
+        due = datetime.fromisoformat(report["due"].replace("Z", "+00:00"))
+        self.assertEqual((due.astimezone(board.ZoneInfo("Europe/London")).strftime("%a %H:%M"), report["missed"]), ("Fri 07:30", 0))
+
+    def test_page_new_recurring_card_fields_and_note(self):
+        page = PAGE.read_text()
+        names = ["isRecurring", "scheduleWords", "scheduleOf", "freshSchedule", "scheduleFields", "newRecurringCard", "drawNewRepeat"]
+        consts = [line for line in page.splitlines() if line.startswith(("const DAY_NAMES", "const SCHEDULE_KINDS", "const NS_TEXT_"))]
+        script = self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
+FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
+FakeNode.prototype.addEventListener = function (name, handler) { (this.on || (this.on = {}))[name] = handler; };
+FakeNode.prototype.replaceChildren = function (...nodes) { this.children = []; this.append(...nodes); };
+const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
+const nodes = { nsRepeatFields: new FakeNode("div"), nsText: new FakeNode("textarea") };
+document.getElementById = (id) => nodes[id];
+applyZone("Asia/Jerusalem");
+const newRepeat = { on: true, attention: "", form: freshSchedule(), error: "" };
+drawNewRepeat();
+const box = nodes.nsRepeatFields;
+const drawn = { hidden: box.hidden, placeholder: nodes.nsText.placeholder, fields: all(box).filter(n => ["select", "input"].includes(n.tag)).map(n => [n.id, String(n.value)]) };
+const noAttention = newRecurringCard("Nightly", "Read the suite.");
+newRepeat.attention = "a new failure";
+const made = newRecurringCard("Nightly", "Read the suite.");
+newRepeat.form = { every: "hours", hours: "0", at: "09:00", day: 0, tz: "UTC" };
+const badHours = newRecurringCard("Nightly", "Read the suite.");
+newRepeat.form.hours = "6";
+const hourly = newRecurringCard("Nightly", "Read the suite.");
+// The zone is stored as Intl spells it; an offset is refused.
+const zones = ["utc", "europe/london", "+05:00", "Mars/Olympus"].map(tz => { const made = scheduleOf({ every: "daily", at: "09:00", tz }); return made.error || made.schedule.tz; });
+newRepeat.on = false; drawNewRepeat();
+console.log(JSON.stringify({ drawn, noAttention, made, badHours, zones, hourly: hourly.card.repeat, off: [box.hidden, box.children.length, nodes.nsText.placeholder] }));
+"""
+        result = self.run_page_code(script)
+        # Daily at 09:00 in the zone the viewer chose, with the line on what is worth attention first.
+        self.assertEqual(result["drawn"], {"hidden": False, "placeholder": "What Claude does at every run",
+                                           "fields": [["nsAttention", ""], ["sched-every-new", "daily"], ["sched-at-new", "09:00"], ["sched-tz-new", "Asia/Jerusalem"]]})
+        self.assertEqual(result["noAttention"], {"error": "write what counts as worth your attention"})
+        self.assertEqual(result["made"]["card"], {"repeat": {"every": "daily", "hours": None, "at": "09:00", "day": None, "tz": "Asia/Jerusalem",
+                                                             "instructions": "Read the suite.\n\nWorth my attention: a new failure", "paused": False},
+                                                  "summary": "Recurring card opened by you. Waiting for Claude to set its first run."})
+        self.assertEqual(result["made"]["note"], "New recurring card, daily at 09:00 Asia/Jerusalem. At every run: Read the suite.\n\nWorth my attention: a new failure\n\nSet its first run and park it for it.")
+        self.assertEqual(result["badHours"], {"error": "the hours are a whole number from 1"})
+        refused = "the zone is not one this browser knows; write a name such as Europe/London"
+        self.assertEqual(result["zones"], ["UTC", "Europe/London", refused, refused])
+        self.assertEqual(result["hourly"], {"every": "hours", "hours": 6, "at": None, "day": None, "tz": "UTC",
+                                            "instructions": "Read the suite.\n\nWorth my attention: a new failure", "paused": False})
+        self.assertEqual(result["off"], [True, 0, "What you want done, what you already know, and what you want back"])
+        # The form's submit writes these fields into the new card and the note as its first item.
+        self.assertIn("recurring ? recurring.card : {}, newStreamOwner());", page)
+        self.assertIn("const note = recurring ? recurring.note : text;", page)
+        self.assertIn('<label class="check"><input type="checkbox" id="nsRepeat"> New recurring card: Claude runs it on a schedule</label>', page)
 
 
 class CliTest(BoardTest):
@@ -4618,6 +4912,375 @@ class JoinTest(BoardTest):
         self.assertTrue(os.path.samefile(from_home[0], other))
         from_other = [json.loads(line)["project"] for line in self.cli_in(other, "boards").stdout.splitlines()]
         self.assertEqual(from_other, [min(str(home), str(other_case))])
+
+
+
+def utc(text):
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+class ScheduleTest(unittest.TestCase):
+    """board.py's schedule maths: elapsed hours, and daily and weekly wall times across daylight saving changes."""
+
+    def next_run(self, repeat, after, anchor=None):
+        return board.iso(board.next_run(repeat, utc(after), utc(anchor) if anchor else None))
+
+    def test_hours_count_elapsed_time_across_a_change(self):
+        london = {"every": "hours", "hours": 1, "tz": "Europe/London"}
+        # Clocks go forward in London at 01:00 UTC on 2026-03-29 and back at 01:00 UTC on 2026-10-25: an hour apart
+        # in UTC whatever the wall clock does.
+        self.assertEqual(self.next_run(london, "2026-03-29T00:45:00Z", "2026-03-29T00:30:00Z"), "2026-03-29T01:30:00Z")
+        self.assertEqual(self.next_run(london, "2026-10-25T00:45:00Z", "2026-10-25T00:30:00Z"), "2026-10-25T01:30:00Z")
+        new_york = {"every": "hours", "hours": 6, "tz": "America/New_York"}
+        self.assertEqual(self.next_run(new_york, "2026-03-08T05:00:00Z", "2026-03-08T04:00:00Z"), "2026-03-08T10:00:00Z")
+        # Counted from the anchor, so a late wake does not move the runs; with no anchor, from now.
+        self.assertEqual(self.next_run(new_york, "2026-03-08T17:59:59Z", "2026-03-08T04:00:00Z"), "2026-03-08T22:00:00Z")
+        self.assertEqual(self.next_run(new_york, "2026-03-08T05:00:00Z"), "2026-03-08T11:00:00Z")
+
+    def test_daily_wall_time_across_spring_forward(self):
+        daily = lambda at, tz: {"every": "daily", "at": at, "tz": tz}
+        # A wall time that exists: the same 09:00 before and after the change, so the UTC time moves by an hour.
+        self.assertEqual(self.next_run(daily("09:00", "Europe/London"), "2026-03-28T10:00:00Z"), "2026-03-29T08:00:00Z")
+        self.assertEqual(self.next_run(daily("09:00", "America/New_York"), "2026-03-07T15:00:00Z"), "2026-03-08T13:00:00Z")
+        self.assertEqual(self.next_run(daily("09:00", "Asia/Jerusalem"), "2026-03-26T08:00:00Z"), "2026-03-27T06:00:00Z")
+        # 02:30 does not exist in New York on 2026-03-08 (02:00 jumps to 03:00): the run moves to 03:00 EDT.
+        self.assertEqual(self.next_run(daily("02:30", "America/New_York"), "2026-03-07T12:00:00Z"), "2026-03-08T07:00:00Z")
+        # 01:30 does not exist in London on 2026-03-29 (01:00 jumps to 02:00): 02:00 BST.
+        self.assertEqual(self.next_run(daily("01:30", "Europe/London"), "2026-03-28T12:00:00Z"), "2026-03-29T01:00:00Z")
+        # 02:30 does not exist in Jerusalem on 2026-03-27 (02:00 jumps to 03:00): 03:00 IDT.
+        self.assertEqual(self.next_run(daily("02:30", "Asia/Jerusalem"), "2026-03-26T12:00:00Z"), "2026-03-27T00:00:00Z")
+        # The day after, the wall time exists again.
+        self.assertEqual(self.next_run(daily("02:30", "America/New_York"), "2026-03-08T07:00:00Z"), "2026-03-09T06:30:00Z")
+
+    def test_daily_wall_time_across_fall_back(self):
+        daily = lambda at, tz: {"every": "daily", "at": at, "tz": tz}
+        # 01:30 happens twice in New York on 2026-11-01: the first one, in EDT.
+        self.assertEqual(self.next_run(daily("01:30", "America/New_York"), "2026-10-31T12:00:00Z"), "2026-11-01T05:30:00Z")
+        # Just after the first, the next run is the next day's, not the second 01:30.
+        self.assertEqual(self.next_run(daily("01:30", "America/New_York"), "2026-11-01T05:31:00Z"), "2026-11-02T06:30:00Z")
+        # 01:30 happens twice in London on 2026-10-25: the first one, in BST.
+        self.assertEqual(self.next_run(daily("01:30", "Europe/London"), "2026-10-24T12:00:00Z"), "2026-10-25T00:30:00Z")
+        # 01:30 happens twice in Jerusalem on 2026-10-25 (02:00 goes back to 01:00): the first one, in IDT.
+        self.assertEqual(self.next_run(daily("01:30", "Asia/Jerusalem"), "2026-10-24T12:00:00Z"), "2026-10-24T22:30:00Z")
+
+    def test_weekly_wall_time_and_utc(self):
+        # repeat.day 6 is Sunday. 2026-03-08 is the Sunday New York's clocks go forward.
+        weekly = {"every": "weekly", "day": 6, "at": "09:00", "tz": "America/New_York"}
+        self.assertEqual(self.next_run(weekly, "2026-03-02T12:00:00Z"), "2026-03-08T13:00:00Z")
+        self.assertEqual(self.next_run(weekly, "2026-02-23T12:00:00Z"), "2026-03-01T14:00:00Z")
+        # 02:30 on the Sunday of the change moves to 03:00 EDT.
+        self.assertEqual(self.next_run(dict(weekly, at="02:30"), "2026-03-02T12:00:00Z"), "2026-03-08T07:00:00Z")
+        # On the day itself, after the time, the next run is a week later.
+        self.assertEqual(self.next_run(weekly, "2026-03-08T13:00:00Z"), "2026-03-15T13:00:00Z")
+        utc_daily = {"every": "daily", "at": "00:00", "tz": "UTC"}
+        self.assertEqual(self.next_run(utc_daily, "2026-12-16T23:59:59Z"), "2026-12-17T00:00:00Z")
+        self.assertEqual(self.next_run(dict(utc_daily, every="weekly", day=0), "2026-12-16T12:00:00Z"), "2026-12-21T00:00:00Z")
+
+    def test_strictly_after_now(self):
+        """A run due exactly now is not the next one, for every kind of schedule."""
+        self.assertEqual(self.next_run({"every": "daily", "at": "09:00", "tz": "UTC"}, "2026-12-16T09:00:00Z"), "2026-12-17T09:00:00Z")
+        self.assertEqual(self.next_run({"every": "weekly", "day": 2, "at": "09:00", "tz": "UTC"}, "2026-12-16T09:00:00Z"), "2026-12-23T09:00:00Z")
+        self.assertEqual(self.next_run({"every": "hours", "hours": 2, "tz": "UTC"}, "2026-12-16T09:00:00Z", "2026-12-16T09:00:00Z"), "2026-12-16T11:00:00Z")
+
+    def test_a_missing_zone_or_zoneinfo_is_refused(self):
+        with self.assertRaises(board.ScheduleError) as caught:
+            board.next_run({"every": "daily", "at": "09:00", "tz": "Mars/Olympus"}, utc("2026-12-16T09:00:00Z"))
+        self.assertIn('"Mars/Olympus" is not a zone this machine knows', str(caught.exception))
+        with mock.patch.object(board, "ZoneInfo", None), self.assertRaises(board.ScheduleError) as caught:
+            board.next_run({"every": "daily", "at": "09:00", "tz": "UTC"}, utc("2026-12-16T09:00:00Z"))
+        self.assertIn("no zoneinfo", str(caught.exception))
+
+    def test_missed_runs_and_the_run_timeout(self):
+        hourly = {"every": "hours", "hours": 1, "tz": "UTC"}
+        due = utc("2026-12-16T06:00:00Z")
+        self.assertEqual(board.missed_runs(hourly, due, utc("2026-12-16T06:30:00Z")), 0)
+        self.assertEqual(board.missed_runs(hourly, due, utc("2026-12-16T09:10:00Z")), 3)
+        self.assertEqual(board.missed_runs({"every": "daily", "at": "06:00", "tz": "UTC"}, due, utc("2026-12-18T07:00:00Z")), 2)
+        # Twice the period, at least an hour and at most six.
+        self.assertEqual([board.run_timeout(r) for r in (hourly, dict(hourly, hours=2), dict(hourly, hours=5), {"every": "daily"}, {"every": "weekly"})],
+                         [timedelta(hours=2), timedelta(hours=4), timedelta(hours=6), timedelta(hours=6), timedelta(hours=6)])
+        now = utc("2026-12-16T12:00:00Z")
+        running = dict(hourly, running=True)
+        self.assertFalse(board.run_is_dead(dict(running, runStartedAt="2026-12-16T10:30:00Z"), now))
+        self.assertTrue(board.run_is_dead(dict(running, runStartedAt="2026-12-16T09:59:00Z"), now))
+        self.assertTrue(board.run_is_dead(running, now))
+        self.assertFalse(board.run_is_dead(dict(hourly, running=False, runStartedAt="2026-12-15T00:00:00Z"), now))
+
+    def test_schedule_words(self):
+        self.assertEqual([board.schedule_words(r) for r in ({"every": "hours", "hours": 1}, {"every": "hours", "hours": 6},
+                                                             {"every": "daily", "at": "09:00", "tz": "Europe/London"},
+                                                             {"every": "weekly", "day": 0, "at": "07:30", "tz": "UTC"})],
+                         ["every hour", "every 6 hours", "daily at 09:00 Europe/London", "weekly on Monday at 07:30 UTC"])
+
+
+
+def recurring(title, no, **repeat):
+    """A recurring card parked for its next run, its schedule daily at 09:00 UTC unless the test says otherwise."""
+    schedule = dict({"every": "daily", "at": "09:00", "tz": "UTC", "instructions": "Look at the nightly suite. Worth attention: a new failure.", "paused": False}, **repeat)
+    return {"no": no, "title": title, "state": "parked", "waitingOn": "the next run", "due": "2099-01-01T09:00:00Z", "atDue": "check", "repeat": schedule}
+
+
+class RecurringServerTest(BoardTest):
+    def test_the_server_checks_a_schedule(self):
+        self.start_server()
+        card = lambda **repeat: {"op": "set", "collection": "streams", "doc_id": "r", "data": recurring("R", 1, **repeat)}
+        for good in [{}, {"every": "hours", "hours": 1, "at": None}, {"every": "weekly", "day": 6, "at": "23:59"},
+                     {"lastRunAt": "2026-12-16T09:00:05Z", "running": False, "runStartedAt": None, "missed": 2, "lastSub": 4}]:
+            self.assertEqual(self.write(card(**good))[0], 200, good)
+        bad = {
+            "every": ({"every": "monthly"}, "repeat has bad values for every"),
+            "hours": ({"every": "hours", "hours": 0}, "repeat has bad values for hours"),
+            "hours missing": ({"every": "hours"}, "repeat needs hours for a schedule of every hours"),
+            "at": ({"at": "9:00"}, "repeat has bad values for at"),
+            "at range": ({"at": "24:00"}, "repeat has bad values for at"),
+            "day": ({"every": "weekly", "day": 7}, "repeat has bad values for day"),
+            "day missing": ({"every": "weekly"}, "repeat needs day for a schedule of every weekly"),
+            "tz": ({"tz": " "}, "repeat has bad values for tz"),
+            "tz unknown": ({"tz": "Mars/Olympus"}, "repeat has bad values for tz"),
+            "tz offset": ({"tz": "+05:00"}, "repeat has bad values for tz"),
+            "tz case": ({"tz": "utc"}, "repeat has bad values for tz"),
+            "tz missing": ({"tz": None}, "repeat needs tz"),
+            "unknown": ({"cron": "0 9 * * *"}, "repeat has keys it does not know: cron"),
+            "paused": ({"paused": "yes"}, "repeat has bad values for paused"),
+            "lastRunAt": ({"lastRunAt": "yesterday"}, "repeat has bad values for lastRunAt"),
+            "lastSub": ({"lastSub": -1}, "repeat has bad values for lastSub"),
+        }
+        for name, (repeat, error) in bad.items():
+            status, answer = self.write(card(**repeat))
+            self.assertEqual(status, 400, name)
+            self.assertIn("streams/r: " + error, answer["error"], name)
+        status, answer = self.write({"op": "set", "collection": "streams", "doc_id": "r", "data": dict(recurring("R", 1), repeat="daily")})
+        self.assertEqual((status, answer["error"]), (400, "streams/r: repeat must be an object"))
+        # An update merges into the stored schedule, and the merged schedule is checked.
+        self.assertEqual(self.write(card())[0], 200)
+        self.assertEqual(self.write({"op": "update", "collection": "streams", "doc_id": "r", "data": {"repeat": {"paused": True}}})[0], 200)
+        self.assertEqual(self.call("GET", "/api/docs/streams/r")[1]["data"]["repeat"]["at"], "09:00")
+        status, answer = self.write({"op": "update", "collection": "streams", "doc_id": "r", "data": {"repeat": {"every": "weekly"}}})
+        self.assertEqual((status, answer["error"]), (400, "streams/r: repeat needs day for a schedule of every weekly"))
+        # A write that does not touch the schedule, and a schedule taken away, are not checked.
+        self.assertEqual(self.write({"op": "update", "collection": "streams", "doc_id": "r", "data": {"title": "R2"}})[0], 200)
+        self.assertEqual(self.write({"op": "update", "collection": "streams", "doc_id": "r", "data": {"repeat": None}})[0], 200)
+
+    def test_the_server_checks_a_result_cards_number(self):
+        self.start_server()
+        self.write({"op": "set", "collection": "streams", "doc_id": "r", "data": recurring("R", 57)},
+                   {"op": "set", "collection": "streams", "doc_id": "plain", "data": {"title": "No number"}})
+        child = lambda **fields: {"op": "set", "collection": "streams", "doc_id": "c", "data": dict({"no": 57, "sub": 1, "parent": "r", "title": "C", "state": "you"}, **fields)}
+        bad = {
+            "no parent": ({"parent": "gone"}, "parent must name an existing card that has a number"),
+            "parent without a number": ({"parent": "plain"}, "parent must name an existing card that has a number"),
+            "sub zero": ({"sub": 0}, "sub must be a whole number from 1"),
+            "sub text": ({"sub": "1"}, "sub must be a whole number from 1"),
+            "sub without parent": ({"parent": None}, "parent must name an existing card that has a number"),
+            "parent without sub": ({"sub": None}, "sub must be a whole number from 1"),
+            "other number": ({"no": 58}, "no must be the parent's number, 57"),
+        }
+        for name, (fields, error) in bad.items():
+            status, answer = self.write(child(**fields))
+            self.assertEqual((status, answer["error"]), (400, "streams/c: " + error), name)
+        self.assertEqual(self.write(child())[0], 200)
+        # Later writes that do not touch the number are not checked again; one that changes it is.
+        self.assertEqual(self.write({"op": "update", "collection": "streams", "doc_id": "c", "data": {"state": "done"}})[0], 200)
+        self.assertEqual(self.write({"op": "update", "collection": "streams", "doc_id": "c", "data": {"sub": -2}})[0], 400)
+        # A restore keeps cards as the snapshot saved them, so a child written before its parent is accepted.
+        self.assertEqual(self.restore_write({"op": "set", "collection": "streams", "doc_id": "c2", "data": {"no": 9, "sub": 1, "parent": "later", "title": "C2"}})[0], 200)
+
+
+
+class RecurringCliTest(BoardTest):
+    def start_waiter(self):
+        waiter = subprocess.Popen([sys.executable, str(CLI), "--project", str(self.project), "wait", "--session", "home"], stdout=subprocess.PIPE, text=True)
+        self.processes.append(waiter)
+        return waiter
+
+    def test_a_late_run_is_one_wake_with_the_missed_runs_counted(self):
+        """No session listened for three hours: the waiter that starts then wakes once, and next-due counts the runs
+        missed meanwhile and gives the next run on the schedule's own beat."""
+        self.start_server()
+        due = (datetime.now(timezone.utc) - timedelta(hours=3, minutes=10)).replace(microsecond=0)
+        hourly = dict(recurring("Hourly", 57, every="hours", hours=1, at=None), due=board.iso(due))
+        self.restore_write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "Test", "lastNo": 58}},
+                           {"op": "set", "collection": "streams", "doc_id": "hourly", "data": hourly},
+                           {"op": "set", "collection": "streams", "doc_id": "plain", "data": parked("Plain", utc_in(-60), no=58)})
+        lines = self.start_waiter().communicate(timeout=15)[0].splitlines()
+        self.assertEqual(lines[0], "2 parked cards are due. echoReplies: off.")
+        woken = {json.loads(line)["stream"]: json.loads(line) for line in lines[1:]}
+        self.assertEqual(woken["hourly"]["repeat"], hourly["repeat"])
+        self.assertEqual(woken["hourly"]["card"], "W57 Hourly")
+        self.assertNotIn("repeat", woken["plain"])
+
+        report = json.loads(self.cli("next-due", "hourly").stdout)
+        self.assertEqual(report, {"stream": "hourly", "due": board.iso(due + timedelta(hours=4)), "missed": 3, "duringRun": 0, "running": None})
+
+    def test_next_due_refuses_what_it_cannot_schedule(self):
+        self.start_server()
+        # A zone the server would refuse now, stored before it checked zones.
+        self.restore_write({"op": "set", "collection": "streams", "doc_id": "mars", "data": recurring("Mars", 1, tz="Mars/Olympus")},
+                           {"op": "set", "collection": "streams", "doc_id": "plain", "data": {"no": 2, "title": "Plain"}})
+        for doc_id, error in [("mars", 'The schedule\'s zone "Mars/Olympus" is not a zone this machine knows'),
+                              ("plain", "W2 Plain has no repeat: it is not a recurring card."), ("gone", "No card streams/gone.")]:
+            result = self.cli("next-due", doc_id)
+            self.assertNotEqual(result.returncode, 0, doc_id)
+            self.assertIn(error, result.stderr, doc_id)
+            self.assertEqual(result.stdout, "", doc_id)
+
+    def test_status_and_check_for_recurring_cards(self):
+        self.start_server()
+        old, now = "2026-01-01T00:00:00Z", datetime.now(timezone.utc)
+        alive = board.iso(now - timedelta(minutes=30))
+        dead = board.iso(now - timedelta(hours=2, minutes=5))
+        paused = dict(recurring("Paused", 1, paused=True), state="idle", due=None, waitingOn=None, atDue=None, updatedAt=old)
+        self.write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "Test", "lastNo": 4}},
+                   {"op": "set", "collection": "streams", "doc_id": "paused", "data": paused},
+                   {"op": "set", "collection": "streams", "doc_id": "parked", "data": dict(recurring("Parked", 2, every="weekly", day=0), updatedAt=old)},
+                   {"op": "set", "collection": "streams", "doc_id": "alive", "data": dict(recurring("Alive", 3, every="hours", hours=1, running=True, runStartedAt=alive), state="running", updatedAt=alive)},
+                   {"op": "set", "collection": "streams", "doc_id": "dead", "data": dict(recurring("Dead", 4, every="hours", hours=1, running=True, runStartedAt=dead), state="running", updatedAt=dead)})
+        status = self.cli("status").stdout
+        # Every recurring card has its line, with its schedule; none is stale.
+        self.assertIn("W1 Paused: idle, 0 open, 0 answered, repeats daily at 09:00 UTC, paused\n", status)
+        self.assertIn("W2 Parked: parked, 0 open, 0 answered, waiting on the next run, due 2099-01-01T09:00:00Z, repeats weekly on Monday at 09:00 UTC\n", status)
+        self.assertIn("W3 Alive: running, 0 open, 0 answered, repeats every hour\n", status)
+        self.assertIn("W4 Dead: running, 0 open, 0 answered, repeats every hour, DEAD RUN (started " + dead + ", past its timeout)\n", status)
+        self.assertNotIn("stale", status)
+        # A recurring card that leaves parking for a run needs no resume line: a quiet run writes no transcript line.
+        self.write({"op": "set", "collection": "streams", "doc_id": "quiet", "data": recurring("Quiet", 5)},
+                   {"op": "update", "collection": "meta", "doc_id": "board", "data": {"lastNo": 5}})
+        self.write({"op": "update", "collection": "streams", "doc_id": "quiet", "data": {"state": "running", "repeat": {"running": True, "runStartedAt": board.iso(now)}}})
+        self.assertIn("unparkedAt", json.loads(self.cli("get", "streams", "quiet").stdout)["data"])
+        findings = self.cli("check").stdout.splitlines()[:-1]
+        self.assertEqual(findings, ["W4 Dead has a run marked running since " + dead + ", past its timeout of 2 h. Count it as dead, as the skill's \"Recurring cards\" says: clear repeat.running, add a run line saying it did not finish, and park the card for its next run."])
+
+
+    def test_result_card_numbers_names_order_and_duplicates(self):
+        self.assertEqual([board.card_label(c) for c in ({"no": 57}, {"no": 57, "sub": 2}, {"no": 57, "sub": True}, {"title": "x"})], ["W57", "W57.2", "W57", ""])
+        self.assertEqual(board.card_name({"id": "c", "no": 57, "sub": 1, "title": "Nightly (W57): run 09:00"}), "W57.1 Nightly (W57): run 09:00")
+        self.start_server()
+        self.write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "Test", "lastNo": 58}},
+                   {"op": "set", "collection": "streams", "doc_id": "after", "data": {"no": 58, "title": "After", "state": "idle"}},
+                   {"op": "set", "collection": "streams", "doc_id": "nightly", "data": recurring("Nightly", 57)})
+        child = lambda sub, **extra: dict({"no": 57, "sub": sub, "parent": "nightly", "title": "Run " + str(sub), "state": "you"}, **extra)
+        self.write({"op": "set", "collection": "streams", "doc_id": "c10", "data": child(10)},
+                   {"op": "set", "collection": "streams", "doc_id": "c2", "data": child(2)},
+                   {"op": "set", "collection": "streams", "doc_id": "c2b", "data": child(2)})
+        status = self.cli("status").stdout.splitlines()
+        # By number, a recurring card before its result cards, and result cards by their own number, not as text.
+        self.assertEqual([line.split(":")[0] for line in status[1:5]], ["W57 Nightly", "W57.2 Run 2", "W57.2 Run 2", "W57.10 Run 10"])
+        check = self.cli("check").stdout
+        # The same no with different subs is no duplicate; the same no and sub is.
+        self.assertIn("W57.2 is held by more than one card: c2, c2b.", check)
+        self.assertNotIn("W57 is held", check)
+        self.assertNotIn("lastNo", check)
+
+    def test_new_card_under_a_parent_and_a_lookup_by_number(self):
+        self.start_server()
+        self.write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "Test", "lastNo": 57}},
+                   {"op": "set", "collection": "streams", "doc_id": "nightly", "data": dict(recurring("Nightly", 57, lastSub=3), owner="builds")},
+                   {"op": "set", "collection": "streams", "doc_id": "plain", "data": {"no": 5, "title": "Plain"}})
+        # An archived child numbered above lastSub still counts, so its number is never given again.
+        self.write({"op": "set", "collection": "streams", "doc_id": "old", "data": {"no": 57, "sub": 4, "parent": "nightly", "title": "Old run", "archived": True}})
+        first = self.cli("new-card", "r5", "Nightly (W57): run 09:00", "--parent", "nightly")
+        self.assertEqual(json.loads(first.stdout), {"id": "r5", "no": 57, "sub": 5}, first.stderr)
+        stored = json.loads(self.cli("get", "streams", "r5").stdout)["data"]
+        self.assertEqual({k: stored[k] for k in ("no", "sub", "parent", "title", "state", "owner")},
+                         {"no": 57, "sub": 5, "parent": "nightly", "title": "Nightly (W57): run 09:00", "state": "idle", "owner": "builds"})
+        self.assertEqual(json.loads(self.cli("get", "streams", "nightly").stdout)["data"]["repeat"]["lastSub"], 5)
+        # A deleted child does not give its number back, since lastSub keeps it.
+        self.write({"op": "delete", "collection": "streams", "doc_id": "r5"})
+        second = self.cli("new-card", "r6", "Again", "--parent", "nightly", "--owner", "home")
+        self.assertEqual(json.loads(second.stdout), {"id": "r6", "no": 57, "sub": 6})
+        self.assertEqual(json.loads(self.cli("get", "streams", "r6").stdout)["data"]["owner"], "home")
+        # The top-level counter is untouched.
+        self.assertEqual(json.loads(self.cli("get", "meta", "board").stdout)["data"]["lastNo"], 57)
+        # Under a plain card the children are counted from the children alone.
+        self.assertEqual(json.loads(self.cli("new-card", "p1", "Under plain", "--parent", "plain").stdout), {"id": "p1", "no": 5, "sub": 1})
+        self.assertNotIn("repeat", json.loads(self.cli("get", "streams", "plain").stdout)["data"])
+        refused = self.cli("new-card", "x", "X", "--parent", "gone")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("No card gone with a number", refused.stderr)
+
+        # W57.6 is no=57 and sub=6; W57 is no=57 with no sub.
+        found = lambda *conditions: [json.loads(line)["id"] for line in self.cli("query", "streams", *conditions).stdout.splitlines()]
+        self.assertEqual(found("no=57", "sub=6"), ["r6"])
+        self.assertEqual(found("no=57", "sub=null"), ["nightly"])
+
+
+    def test_snapshot_and_restore_keep_schedules_and_result_cards(self):
+        self.start_server()
+        nightly = dict(recurring("Nightly", 57, lastSub=1, lastRunAt="2026-12-16T09:00:05Z"), blocks=[{"t": "list", "v": ["2026-12-16 09:00 UTC opened W57.1"]}])
+        child = {"no": 57, "sub": 1, "parent": "nightly", "title": "Nightly (W57): run 11:00", "state": "you", "run": {"at": "2026-12-16T09:00:05Z", "missed": 0}}
+        self.write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "Test", "lastNo": 57}},
+                   {"op": "set", "collection": "streams", "doc_id": "nightly", "data": nightly})
+        self.write({"op": "set", "collection": "streams", "doc_id": "a-run", "data": child})
+        snap = self.cli("snapshot")
+        self.assertEqual(snap.returncode, 0, snap.stderr)
+        saved = self.project / ".claude/board/snapshot.json"
+        self.assertIn("Nightly (W57): run 11:00", (self.project / ".claude/board/open.md").read_text())
+
+        # Into an empty board: the result card's id sorts before its parent's, and is restored all the same.
+        self.tearDown()
+        self.project = Path(tempfile.mkdtemp(prefix="board-test-"))
+        (self.project / ".claude").mkdir()
+        (self.project / ".claude" / "board.json").write_text(json.dumps({"mode": "local", "title": "Test", "session": "home"}))
+        self.start_server()
+        restored = self.cli("restore", str(saved))
+        self.assertEqual(restored.returncode, 0, restored.stderr)
+        self.assertEqual(json.loads(self.cli("get", "streams", "a-run").stdout)["data"], child)
+        self.assertEqual(json.loads(self.cli("get", "streams", "nightly").stdout)["data"]["repeat"], nightly["repeat"])
+        self.assertIn("W57.1 Nightly (W57): run 11:00", self.cli("status").stdout)
+
+
+    def test_a_run_left_running_past_its_timeout_wakes_the_waiter(self):
+        """A session that died during a run leaves the card running, where no due time wakes it. The waiter wakes for
+        it once the run is past its timeout, and not before."""
+        started = datetime(2026, 12, 16, 9, 0, tzinfo=timezone.utc)
+        card = dict(recurring("Stuck", 1, every="hours", hours=1, running=True, runStartedAt=board.iso(started)), id="stuck", state="running")
+        stuck = {"meta": [], "streams": [card], "items": []}
+        clock = lambda moment: mock.patch.object(board, "utc_now", return_value=moment)
+        with clock(started + timedelta(hours=1, minutes=59, seconds=50)):
+            self.assertIsNone(board.wake_reasons(stuck, "home", "home", {}))
+            # The read ends when the timeout comes, ten seconds later.
+            self.assertAlmostEqual(board.read_timeout(stuck, "home", "home"), 10 + board.DUE_MARGIN)
+        with clock(started + timedelta(hours=2, seconds=1)):
+            woken = board.wake_reasons(stuck, "home", "home", {})
+            self.assertEqual([c["id"] for c in woken[2]], ["stuck"])
+            # A card that is not recurring, or whose run finished, is not woken.
+            self.assertIsNone(board.wake_reasons({"meta": [], "items": [], "streams": [dict(card, repeat=dict(card["repeat"], running=False))]}, "home", "home", {}))
+
+        self.start_server()
+        self.write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "Test", "lastNo": 2}},
+                   {"op": "set", "collection": "streams", "doc_id": "stuck", "data": dict(recurring("Stuck", 1, every="hours", hours=1, running=True, runStartedAt=utc_in(-7198)), state="running")},
+                   {"op": "set", "collection": "streams", "doc_id": "alive", "data": dict(recurring("Alive", 2, every="hours", hours=1, running=True, runStartedAt=utc_in(-600)), state="running")})
+        written = time.monotonic()
+        lines = self.start_waiter().communicate(timeout=15)[0].splitlines()
+        self.assertGreaterEqual(time.monotonic() - written, 1, "the waiter woke before the timeout")
+        self.assertEqual(lines[0], "1 recurring card has a run past its timeout. echoReplies: off.")
+        self.assertEqual(len(lines), 2, lines)
+        woken = json.loads(lines[1])
+        self.assertEqual((woken["stream"], woken["deadRun"], woken["repeat"]["running"]), ("stuck", True, True))
+        self.assertEqual(json.loads(self.cli("next-due", "stuck").stdout)["running"], "dead")
+
+
+    def test_runs_skipped_during_a_run_count_from_its_start_and_never_go_below_zero(self):
+        """An hourly card woken 3 h 10 min late started its run 70 minutes ago: one run fell due during it. When the
+        person switches it to daily meanwhile, none did, where the old count (missed now less missed at the start)
+        gave -3; the finish write with that count is accepted."""
+        self.start_server()
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        due, started = now - timedelta(hours=3, minutes=10), now - timedelta(minutes=70)
+        hourly = dict(recurring("Hourly", 1, every="hours", hours=1, at=None, running=True, runStartedAt=board.iso(started), missed=2), state="running", due=board.iso(due))
+        self.restore_write({"op": "set", "collection": "streams", "doc_id": "h", "data": hourly})
+        report = json.loads(self.cli("next-due", "h").stdout)
+        self.assertEqual((report["missed"], report["duringRun"], report["running"]), (3, 1, "alive"))
+
+        later = (now + timedelta(hours=1)).strftime("%H:%M")
+        self.assertEqual(self.write({"op": "update", "collection": "streams", "doc_id": "h", "data": {"repeat": {"every": "daily", "at": later, "hours": None}}})[0], 200)
+        report = json.loads(self.cli("next-due", "h").stdout)
+        self.assertEqual(report["duringRun"], 0)
+        finish = {"state": "parked", "waitingOn": "the next run", "atDue": "check", "due": report["due"], "dueHandled": None,
+                  "repeat": {"running": False, "runStartedAt": None, "lastRunAt": board.iso(started), "missed": report["duringRun"]}}
+        self.assertEqual(self.write({"op": "update", "collection": "streams", "doc_id": "h", "data": finish})[0], 200)
+        # With no run marked running, nothing counts as during a run.
+        self.assertEqual(json.loads(self.cli("next-due", "h").stdout)["duringRun"], 0)
 
 
 if __name__ == "__main__":

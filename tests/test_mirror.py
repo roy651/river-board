@@ -131,6 +131,20 @@ class MirrorPageTest(unittest.TestCase):
                 self.assertNotIn(absent, page)
 
 
+
+    def test_recurring_and_result_cards(self):
+        """A recurring card's schedule and a result card's number under its parent do not break the copy."""
+        write_docs(self.data, [
+            ("streams", "nightly", {"no": 57, "title": "Nightly suite", "state": "parked", "waitingOn": "the next run", "due": "2026-12-10T09:00:00Z", "atDue": "check",
+                                    "repeat": {"every": "daily", "at": "09:00", "tz": "Europe/London", "instructions": "Read the suite.", "paused": False, "lastSub": 1}}),
+            ("streams", "run1", {"no": 57, "sub": 1, "parent": "nightly", "title": "Nightly suite (W57): run 09:00", "state": "you", "run": {"at": "2026-12-09T09:00:00Z", "missed": 0}}),
+            ("items", "seen", {"stream": "run1", "status": "open", "askedBy": "claude", "kind": "decision", "title": "Two new failures", "options": ["Seen"], "order": 1})])
+        page, _, cards, asks = mirror.build(self.data, NOW)
+        self.assertIn('<span class="no">W57</span>Nightly suite', page)
+        self.assertIn('<span class="no">W57.1</span>Nightly suite (W57): run 09:00', page)
+        self.assertIn("Two new failures", page)
+        self.assertEqual((cards, asks), (4, 2))
+
 class MirrorCommandTest(BoardTest):
     def test_command_refuses_a_folder_without_a_board(self):
         # setUp wrote the pointer, but there is no data folder yet.
