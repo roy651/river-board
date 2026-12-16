@@ -843,7 +843,7 @@ class FakeNode {
   remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); }
   cloneNode() { const copy = Object.assign(new FakeNode(this.tag), this, { children: [] }); copy.append(...this.children.map(c => c instanceof FakeNode ? c.cloneNode() : c)); return copy; }
 }
-globalThis.document = { createElement: (tag) => new FakeNode(tag), createDocumentFragment: () => new FakeNode("#fragment") };
+globalThis.document = { createElement: (tag) => new FakeNode(tag), createDocumentFragment: () => new FakeNode("#fragment"), createTextNode: (text) => String(text) };
 const textOf = (n) => typeof n === "string" ? n : n.children.map(textOf).join("");
 const shape = (n) => n.children.map(c => typeof c === "string" ? c : [c.tag, c.className, textOf(c), c.title]).filter(c => c !== "");
 let tzChoice = "UTC", zone = "UTC", zoneFormat = null, zoneLabelFormat = null;
@@ -1117,7 +1117,7 @@ const rendered = (frag) => frag.children.map(tree).filter(c => c !== "");
     def structure_script(self, page=None):
         """The page's text helpers and its structured-text renderer, with the stand-in document."""
         page = PAGE.read_text() if page is None else page
-        names = ["richText", "rich", "structured", "inlineCode", "codeBox", "copyButton", "pathAtStart", "trimUrl", "webLink",
+        names = ["richText", "rich", "structured", "inlineText", "codeBox", "copyButton", "pathAtStart", "trimUrl", "webLink",
                  "pathChip", "freshLine", "replyText", "splitChoice", "said", "firstSentence", "endsSentence", "chatOf", "chatLines", "chatStart", "revealLine", "chatLinks", "chatMatches", "chatJump", "jumpInChat", "chatFind"]
         consts = [line for line in page.splitlines() if line.startswith(("const FILE_EXT", "const WORD", "const PATH_START", "const LOG_LINE_MAX", "const CHAT_LAST", "const chats"))]
         return self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + self.TREE
@@ -1217,6 +1217,152 @@ console.log(JSON.stringify({
         self.assertEqual(result["backtickUrl"][0], [["p", "see", ["br"]] + result["backtickUrl"][1]])
         self.assertNotIn("code.inline", json.dumps(result["backtickUrl"]))
         self.assertEqual(result["copied"], ["echo 12-07 13:54 UTC <b>", "line a\n\nline b", "ls -la", "code", "cmd"])
+
+    def test_page_reads_bold_headings_tables_and_written_links(self):
+        script = self.structure_script() + """
+Date.now = () => Date.UTC(2026, 11, 8, 12, 0);
+applyZone("Asia/Jerusalem");
+const run = (text) => rendered(structured(text));
+// Every link in what was drawn, as [shown text, href, title, target].
+const links = (node) => node.tag === "a" ? [[textOf(node), node.href, node.title, node.target]] : (node.children || []).filter(c => typeof c !== "string").flatMap(links);
+console.log(JSON.stringify({
+  bold: run("a **b** c\\nnext"),
+  boldItem: run("- **x** y\\n- z"),
+  boldInside: run("**/tmp/a.py at 13:54 UTC**"),
+  boldNotInCode: run("`**x**` and **y**\\nnext"),
+  boldAcrossLines: run("**a\\nb**"),
+  lone: [run("2 ** 3 and a ** b\\nx"), run("**x"), run("** x **")],
+  headings: run("# One\\n## Two\\n### Three\\n#### Four\\n##### Five\\n#x"),
+  headingEnds: run("para\\n## Head\\n- a\\n- b\\n### **Next** step"),
+  headingAlone: run("## Only"),
+  hashInCode: [run("```\\n# not a heading\\n```\\nafter"), run("`# x`")],
+  table: run("Before\\n| A | B |\\n|---|:---:|\\n| **x** | `y` |\\n| only |\\n| a \\\\| b | c | extra |\\nAfter"),
+  noSeparator: run("| A | B |\\n| x | y |"),
+  link: [run("see [docs](https://x.io/a)\\nnext"), links(structured("see [docs](https://x.io/a)\\nnext"))],
+  parens: [run("[wiki](https://en.wikipedia.org/wiki/Foo_(bar)) after"), links(structured("[wiki](https://en.wikipedia.org/wiki/Foo_(bar)) after"))],
+  notWeb: ["[x](javascript:alert(1))", "[x](data:text/html,hi)"].map(text => [run(text), links(structured(text))]),
+  linkInBold: run("**see [docs](https://x.io)**"),
+}));
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result["bold"], [["p", "a ", ["strong", "b"], " c", ["br"], "next"]])
+        self.assertEqual(result["boldItem"], [["ul", ["li", ["strong", "x"], " y"], ["li", "z"]]])
+        # The inside of bold still reads paths and times.
+        self.assertEqual(result["boldInside"], [["strong", ["span.pathchip", ["code", "/tmp/a.py"], ["button", "Copy path"]], " at ", ["span.ztime", "15:54 GMT+2"]]])
+        self.assertEqual(result["boldNotInCode"], [["p", ["code.inline", "**x**"], " and ", ["strong", "y"], ["br"], "next"]])
+        self.assertEqual(result["boldAcrossLines"], [["p", "**a", ["br"], "b**"]])
+        self.assertEqual(result["lone"], [[["p", "2 ** 3 and a ** b", ["br"], "x"]], ["**x"], ["** x **"]])
+        self.assertEqual(result["headings"], [["h4.texthead", "One"], ["h4.texthead", "Two"], ["h5.texthead", "Three"],
+                                              ["h5.texthead", "Four"], ["p", "##### Five", ["br"], "#x"]])
+        self.assertEqual(result["headingEnds"], [["p", "para"], ["h4.texthead", "Head"], ["ul", ["li", "a"], ["li", "b"]],
+                                                 ["h5.texthead", ["strong", "Next"], " step"]])
+        # A text of one line gets the inline marks only.
+        self.assertEqual(result["headingAlone"], ["## Only"])
+        self.assertEqual(result["hashInCode"], [[["div.codebox", ["pre", "# not a heading"], ["button.small.copy", "Copy"]], ["p", "after"]],
+                                                [["code.inline", "# x"]]])
+        # Head and body, the alignment row dropped, short rows padded to the widest, an escaped bar kept in its cell.
+        self.assertEqual(result["table"], [["p", "Before"],
+                                           ["div.tablebox", ["table",
+                                                             ["tr", ["th", "A"], ["th", "B"], ["th"]],
+                                                             ["tr", ["td", ["strong", "x"]], ["td", ["code.inline", "y"]], ["td"]],
+                                                             ["tr", ["td", "only"], ["td"], ["td"]],
+                                                             ["tr", ["td", "a | b"], ["td", "c"], ["td", "extra"]]]],
+                                           ["p", "After"]])
+        self.assertEqual(result["noSeparator"], [["p", "| A | B |", ["br"], "| x | y |"]])
+        self.assertEqual(result["link"], [[["p", "see ", ["a", "docs"], ["br"], "next"]], [["docs", "https://x.io/a", "https://x.io/a", "_blank"]]])
+        self.assertEqual(result["parens"], [[["a", "wiki"], " after"], [["wiki", "https://en.wikipedia.org/wiki/Foo_(bar)", "https://en.wikipedia.org/wiki/Foo_(bar)", "_blank"]]])
+        for (shown, found), written in zip(result["notWeb"], ["[x](javascript:alert(1))", "[x](data:text/html,hi)"]):
+            self.assertEqual(shown, [written])
+            self.assertEqual(found, [])
+        self.assertEqual(result["linkInBold"], [["strong", "see ", ["a", "docs"]]])
+
+    def test_page_bold_reads_like_github_and_stays_quick(self):
+        script = self.structure_script() + """
+applyZone("UTC");
+const run = (text) => rendered(structured(text));
+// Milliseconds to draw one line of about 50 KB.
+const timed = (line) => { const start = Date.now(); structured(line); return Date.now() - start; };
+console.log(JSON.stringify({
+  kwargs: run("f(**kwargs) and g(**opts)"),
+  inUrl: run("https://example.com/a**b**c"),
+  urlInBold: run("**https://x.io/a** next"),
+  afterPunct: run("(**x**), **y**."),
+  idn: rendered(structured("[shop](https://bücher.example/a)")).map(a => [a[0], a[1]]).concat([structured("[shop](https://bücher.example/a)").children.find(c => c.tag === "a").title]),
+  badUrl: run("[a](http://[)"),
+  oneLine: [run("# Done"), run("   "), run("| a |"), tree(freshLine({ at: "2026-12-08T10:00:00Z", text: "# Done" })).slice(2)],
+  log: ["**Stream:** W32 is done. More", "f(**kwargs) runs. More", "2 ** 3 is 8. More"].map(firstSentence),
+  ms: [timed("`c` **a ".repeat(6250)), timed("**a ".repeat(12500)), timed("*".repeat(50000))],
+}));
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result["kwargs"], ["f(**kwargs) and g(**opts)"])
+        # No bold inside a bare web address: it links whole, as before bold was read.
+        self.assertEqual(result["inUrl"], [["a", "https://example.com/a**b**c"]])
+        self.assertEqual(result["urlInBold"], [["strong", ["a", "https://x.io/a"]], " next"])
+        self.assertEqual(result["afterPunct"], ["(", ["strong", "x"], "), ", ["strong", "y"], "."])
+        # The title holds the address the link opens, its host in punycode.
+        self.assertEqual(result["idn"], [["a", "shop"], "https://xn--bcher-kva.example/a"])
+        self.assertEqual(result["badUrl"], ["[a](http://[)"])
+        self.assertEqual(result["oneLine"], [["# Done"], ["   "], ["| a |"], [" ", "# Done"]])
+        self.assertEqual(result["log"], ["Stream: W32 is done.", "f(**kwargs) runs.", "2 ** 3 is 8."])
+        for ms in result["ms"]:
+            self.assertLess(ms, 200)
+
+    # A final message as Claude wrote it in the terminal (from the board's turns, names taken out), with a heading and a
+    # written link added so that it holds all four marks.
+    FINAL_MESSAGE = """## Review of the feedback
+**Stream:** W32 Custom evaluation wizard
+**Context:** a new note from you with the reviewer's late feedback on the first mocks
+
+Nothing the reviewer asks conflicts in structure with what is built or approved. One wording call is yours (`w32rev1215`).
+
+| Their point | Where we stand | What changes |
+|---|---|---|
+| Gallery: names that say what is evaluated | One group is "Outcome of the run" | Your call below |
+| Step 3: "Eval Name", not "Name" | The box is labelled "Name" | Label it **"Evaluator name"** |
+| Attribute filter on nested JSON | A filter takes one flat key (`gen_ai.tool.name`) | Nothing |
+
+**Decision for you: "run" or "trajectory"**
+- I recommend "trajectory" everywhere, as the [API document](https://example.com/api(v2)/doc) does.
+- Build 2a is unaffected either way."""
+
+    def test_page_final_message_and_chat_search_show_no_raw_marks(self):
+        script = self.structure_script() + """
+applyZone("UTC");
+const drawn = structured(""" + json.dumps(self.FINAL_MESSAGE) + """);
+// The chat search reads a line's drawn text less its Copy buttons, as the transcript does.
+const line = replyText("", "**Stream:** W32\\n**Reply:** ok, go");
+const read = line.cloneNode(true); read.querySelectorAll(".copy").forEach(b => b.remove());
+console.log(JSON.stringify({ text: textOf(drawn), tree: rendered(drawn), search: read.textContent }));
+"""
+        result = self.run_page_code(script)
+        for mark in ["**", "|---|", "## ", "](http"]:
+            self.assertNotIn(mark, result["text"])
+        tags = [part[0] for part in result["tree"]]
+        self.assertEqual(tags, ["h4.texthead", "p", "p", "div.tablebox", "p", "ul"])
+        self.assertIn("Review of the feedback", result["text"])
+        self.assertNotIn("**", result["search"])
+        self.assertIn("Stream: W32", result["search"])
+
+    def test_page_chat_search_reads_the_terminal_fold_as_drawn(self):
+        """The search finds "foo bar" in a line whose folded terminal text says "**foo** bar"."""
+        page = PAGE.read_text()
+        script = self.structure_script(page) + "\n".join(page_function(name, page) for name in ["timed", "talkFace", "lineItem", "chatStatus", "unseen", "fold", "turnOf"]) + """
+FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
+applyZone("UTC");
+const pinnable = (node) => node, askedFold = () => null, openFolds = new Set();
+let listening = { sessions: [], home: "home" };
+const waits = (session) => listening.sessions.includes(session);
+globalThis.window = globalThis; window.board = { turns: true };
+let fullOn = true;
+const turns = [{ id: "u1", lines: ["t1"], end: "2026-12-08T10:05:00Z", text: "## Result\\n**foo** bar\\n```\\nnpm test\\n```" }];
+const fullTextBox = () => el("div"), cardTurns = () => turns;
+const state = { items: [], talk: [{ id: "t1", stream: "a", who: "claude", kind: "update", item: "", text: "done", at: "2026-12-08T10:00:00Z" }] };
+const found = (find) => { chatOf("a").find = find; talkFace({ id: "a", owner: "zed" }); return chatOf("a").matches.length; };
+console.log(JSON.stringify({ plain: found("foo bar"), marks: found("**"), heading: found("## "), copy: found("copy"), code: found("npm test") }));
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result, {"plain": 1, "marks": 0, "heading": 0, "copy": 0, "code": 1})
 
     def test_page_new_since_replies_and_log_rows(self):
         script = self.structure_script() + """

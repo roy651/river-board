@@ -243,6 +243,11 @@ input.line.tabbox { width: 22ch; margin: 3px 8px; padding: 3px 8px; font-size: 1
 .blocks .ptext ul, .blocks .ptext ol { margin: 0; padding-left: 20px; }
 .blocks h4 { margin: 6px 0 0; font-size: 14px; font-weight: 600; }
 .blocks ul { margin: 0; padding-left: 20px; max-width: 72ch; display: flex; flex-direction: column; gap: 3px; }
+/* Headings and tables written in text, as structured() draws them. */
+h4.texthead, h5.texthead { margin: 6px 0 2px; font-weight: 600; }
+h4.texthead { font-size: 16px; }
+h5.texthead { font-size: 15px; }
+.said .txt .tablebox { margin: 0 0 6px; }
 .codebox { position: relative; border: 1px solid var(--line); background: var(--surface); border-radius: 4px; min-width: 0; }
 .codebox pre { margin: 0; padding: 10px 12px; padding-right: 64px; overflow-x: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; white-space: pre; }
 .codebox.note pre { white-space: pre-wrap; font-family: var(--sans); font-size: 14px; }
@@ -816,11 +821,15 @@ function trimUrl(url) {
   }
   return url;
 }
-function webLink(text) {
+// shown: the text of a written link, [shown](text). The link then shows it and keeps the address it opens (as the
+// browser reads it, so a non-ASCII host shows in punycode) in its title; an
+// address that does not read as http or https keeps the link as written, in plain text.
+function webLink(text, shown) {
   let url = null;
   try { url = new URL(text); } catch (e) {}
-  if (!url || (url.protocol !== "https:" && url.protocol !== "http:")) return document.createTextNode(text);
-  const a = el("a", null, text); a.href = url.href; a.target = "_blank"; a.rel = "noopener noreferrer";
+  if (!url || (url.protocol !== "https:" && url.protocol !== "http:")) return document.createTextNode(shown == null ? text : "[" + shown + "](" + text + ")");
+  const a = el("a", null, shown == null ? text : shown); a.href = url.href; a.target = "_blank"; a.rel = "noopener noreferrer";
+  if (shown != null) a.title = url.href;
   return a;
 }
 // The page cannot open a file on the operator's disk, so a path is shown as a chip that copies it.
@@ -882,17 +891,26 @@ function codeBox(b) {
 // indented line under a list line as more of that item, `inline code`, and a fenced block as a code box. A fence opens
 // at a line of three or more backticks with an optional word after them and closes at a line of at least as many
 // backticks, or at the end. A fence indented under a list item goes inside that item, its indentation taken off.
-// The rest goes through richText. A text with no line break comes out exactly as richText gives it. Text nodes only.
+// A line of 1 to 4 "#", a space and text is a heading. Two or more lines that start and end with "|", the second a
+// separator row ("|---|:---:|"), are a table: the first row its head. Each line goes through inlineText. A text with
+// no line break gets the inline marks only (no heading, list or table), so one with no marks comes out exactly as
+// richText gives it. Text nodes only.
 function structured(text) {
   const source = String(text == null ? "" : text).replace(/\r\n/g, "\n");
-  if (!source.includes("\n")) return richText(source, true, true);
+  if (!source.includes("\n")) return inlineText(source);
   const lines = source.split("\n");
   const listLine = (line) => {
     const bullet = /^[-*] (.*)$/.exec(line || ""), numbered = /^(\d+)[.)] (.*)$/.exec(line || "");
     return bullet ? { kind: "ul", text: bullet[1] } : numbered ? { kind: "ol", no: Number(numbered[1]), text: numbered[2] } : null;
   };
   const indented = (line) => /^\s+\S/.test(line || "");
+  const tableLine = (line) => /^\|.*\|\s*$/.test(line || "");
+  // The cells of a table line, split at each "|" but a written "\|", which stays in its cell as "|". The "\|" is held
+  // as a NUL character during the split (no lookbehind: older Safari cannot parse one).
+  const cells = (line) => line.trim().slice(1, -1).replace(/\\\|/g, "\u0000").split("|").map(cell => cell.replace(/\u0000/g, "|").trim());
+  const separatorLine = (line) => tableLine(line) && cells(line).every(cell => /^:?-+:?$/.test(cell));
   const parts = [];  // { kind: "p", rows } or { kind: "ul" | "ol", items: [{ no, rows }] } or { kind: "code", v }
+                     // or { kind: "h", level, text } or { kind: "table", rows }
   let open = null;   // the paragraph or list that the next line can join
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -907,6 +925,15 @@ function structured(text) {
       i = end; continue;
     }
     if (!line.trim()) { open = null; continue; }
+    const heading = /^(#{1,4}) +(\S.*)$/.exec(line);
+    if (heading) { parts.push({ kind: "h", level: heading[1].length, text: heading[2] }); open = null; continue; }
+    if (tableLine(line) && separatorLine(lines[i + 1])) {
+      const rows = [cells(line)];
+      let end = i + 2;
+      while (end < lines.length && tableLine(lines[end])) rows.push(cells(lines[end++]));
+      parts.push({ kind: "table", rows }); open = null;
+      i = end - 1; continue;
+    }
     const item = listLine(line);
     const next = listLine(lines[i + 1]);
     if (item && ((open && open.kind === item.kind) || (next && next.kind === item.kind) || indented(lines[i + 1]))) {
@@ -918,20 +945,35 @@ function structured(text) {
     if (!open || open.kind !== "p") { open = { kind: "p", rows: [] }; parts.push(open); }
     open.rows.push(line);
   }
-  if (parts.length === 1 && parts[0].kind === "p" && parts[0].rows.length === 1) return inlineCode(parts[0].rows[0]);
+  if (parts.length === 1 && parts[0].kind === "p" && parts[0].rows.length === 1) return inlineText(parts[0].rows[0]);
 
   // The rows of one paragraph or list item: lines with a line break between them, and code boxes.
   const joined = (node, rows) => {
     rows.forEach((row, n) => {
       if (typeof row !== "string") { node.append(codeBox({ t: "code", v: row.code })); return; }
       if (typeof rows[n - 1] === "string") node.append(el("br"));
-      node.append(inlineCode(row));
+      node.append(inlineText(row));
     });
     return node;
+  };
+  // A heading of 1 or 2 "#" draws a little larger than one of 3 or 4.
+  const heading = (part) => { const h = el(part.level <= 2 ? "h4" : "h5", "texthead"); h.append(inlineText(part.text)); return h; };
+  // Every row gets as many cells as the widest row: a short row gets empty ones.
+  const table = (rows) => {
+    const width = Math.max(...rows.map(row => row.length));
+    const box = el("div", "tablebox"), t = el("table");
+    rows.forEach((row, n) => {
+      const tr = el("tr");
+      for (let c = 0; c < width; c++) { const cell = el(n === 0 ? "th" : "td"); cell.append(inlineText(row[c] == null ? "" : row[c])); tr.append(cell); }
+      t.append(tr);
+    });
+    box.append(t); return box;
   };
   const frag = document.createDocumentFragment();
   for (const part of parts) {
     if (part.kind === "code") { frag.append(codeBox({ t: "code", v: part.v })); continue; }
+    if (part.kind === "h") { frag.append(heading(part)); continue; }
+    if (part.kind === "table") { frag.append(table(part.rows)); continue; }
     if (part.kind === "p") { frag.append(joined(el("p"), part.rows)); continue; }
     const list = el(part.kind);
     for (const item of part.items) { const li = joined(el("li"), item.rows); if (part.kind === "ol") li.value = item.no; list.append(li); }
@@ -939,14 +981,53 @@ function structured(text) {
   }
   return frag;
 }
-// Text between single backticks as fixed-width code, with no links, chips or converted times, when the first backtick
-// starts the line or follows a space, "(", "[" or a quote (so a backtick inside a web address is not code). The rest
-// through richText.
-function inlineCode(line) {
-  const frag = document.createDocumentFragment(); let last = 0;
+// One line of text with its inline marks, read from left to right:
+// - text between single backticks as fixed-width code, with no links, chips or converted times, when the first
+//   backtick starts the line or follows a space, "(", "[" or a quote (so a backtick inside a web address is not code);
+// - [text](address) with an http:// or https:// address as a link showing the text (the address may hold balanced
+//   parentheses); the text is shown as written;
+// - **text** as bold, the way GitHub reads it: the opening marks follow the start, a space or punctuation and come
+//   before a non-space; the closing marks, the first that fit, follow a non-space and come before the end, a space or
+//   punctuation. Neither sits in inline code, and the opening marks do not sit in a bare web address. The text inside
+//   is read the same way. A "**" with no closing marks stays text.
+// The rest through richText.
+function inlineText(line) {
+  // Each position is looked at a fixed number of times, so a long line full of "**" stays quick.
+  const codeStart = new Map(), inCode = new Uint8Array(line.length + 1), inUrl = new Uint8Array(line.length + 1);
   for (const m of line.matchAll(/(^|[\s(["'“‘])`([^`]+)`/g)) {
-    frag.append(richText(line.slice(last, m.index + m[1].length), true, true), el("code", "inline", m[2]));
-    last = m.index + m[0].length;
+    const start = m.index + m[1].length, end = m.index + m[0].length;
+    codeStart.set(start, { end, text: m[2] }); inCode.fill(1, start, end);
+  }
+  for (const m of line.matchAll(/https?:\/\/[^\s<>"'`]+/gi)) inUrl.fill(1, m.index, m.index + m[0].length);
+  const edge = (ch) => ch === undefined || /[\s\p{P}\p{S}]/u.test(ch);  // the start or end, a space or punctuation
+  const space = (ch) => ch === undefined || /\s/.test(ch);                // the start or end, or a space
+  const opensAt = (at) => line.startsWith("**", at) && !inCode[at] && !inUrl[at] && edge(line[at - 1]) && !space(line[at + 2]);
+  const closesAt = (at) => line.startsWith("**", at) && !inCode[at] && !space(line[at - 1]) && edge(line[at + 2]);
+  // nextClose[i]: the first position at or after i where closing marks fit, or -1.
+  const nextClose = new Int32Array(line.length + 4).fill(-1);
+  for (let at = line.length - 1; at >= 0; at--) nextClose[at] = closesAt(at) ? at : nextClose[at + 1];
+  // The mark that starts at `at`, as { end, node }, or null.
+  const markAt = (at) => {
+    const code = codeStart.get(at);
+    if (code) return { end: code.end, node: el("code", "inline", code.text) };
+    if (line[at] === "[") {
+      const link = /\[([^[\]]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/iy;
+      link.lastIndex = at;
+      const written = link.exec(line);
+      if (written) return { end: at + written[0].length, node: webLink(written[2], written[1]) };
+    }
+    if (!opensAt(at)) return null;
+    const close = nextClose[at + 3];
+    if (close === -1) return null;
+    const bold = el("strong"); bold.append(inlineText(line.slice(at + 2, close)));
+    return { end: close + 2, node: bold };
+  };
+  const frag = document.createDocumentFragment(); let last = 0;
+  for (let at = 0; at < line.length; at++) {
+    const mark = markAt(at);
+    if (!mark) continue;
+    frag.append(richText(line.slice(last, at), true, true), mark.node);
+    last = mark.end; at = mark.end - 1;
   }
   frag.append(richText(line.slice(last), true, true)); return frag;
 }
@@ -1560,8 +1641,9 @@ function talkFace(s) {
   const lastOfTurn = new Map();
   lines.forEach((t, n) => { const turn = turnOf(t, turns); if (turn) lastOfTurn.set(turn.id, n); });
   const kinds = { ask: "asked", answer: "answered", update: "update", reply: "reply", click: "pressed", note: "note", chat: "in the chat", resume: "Back from park" };
-  // Every line is drawn, so the search reads the line's text as the person sees it, less the Copy buttons of its code
-  // boxes; only the lines shown go on the page.
+  // Every line is drawn, so the search reads the line's text, and the terminal text folded under it, as the person
+  // sees them, less the Copy buttons of their code boxes; only the lines shown go on the page.
+  const searchText = (node) => { const read = node.cloneNode(true); read.querySelectorAll(".copy").forEach(b => b.remove()); return read.textContent; };
   const drawn = lines.map((t, n) => {
     const item = t.item ? state.items.find(i => i.id === t.item) : null;
     const d = el("div", "said" + (t.who === "claude" ? " claude" : "") + (t.kind === "resume" ? " resume" : ""));
@@ -1575,12 +1657,11 @@ function talkFace(s) {
     // The person's line on an item carries what Claude had written there, since the item itself is settled by now.
     const asked = t.who !== "claude" ? askedFold(item, "talk-" + t.id) : null;
     if (asked) d.append(asked);
-    const read = txt.cloneNode(true); read.querySelectorAll(".copy").forEach(b => b.remove());
     const turn = turnOf(t, turns);
-    if (!turn || lastOfTurn.get(turn.id) !== n) return { t, d, text: read.textContent };
+    if (!turn || lastOfTurn.get(turn.id) !== n) return { t, d, text: searchText(txt) };
     const full = el("div", "txt"); full.append(structured(turn.text));
     d.append(fold("turn-" + s.id + "-" + turn.id, "What Claude wrote in the terminal at " + showTime(turn.end, "time") + " " + zoneLabel(logTime(turn.end)), [full]));
-    return { t, d, text: read.textContent + "\n" + String(turn.text || "") };
+    return { t, d, text: searchText(txt) + "\n" + searchText(full) };
   });
   chat.matches = chatMatches(drawn.map(x => x.text), chat.find);
   if (chat.at >= chat.matches.length) chat.at = -1;
@@ -2251,7 +2332,9 @@ function endsSentence(before) {
 // The structure marks of a text left out: fence lines, a leading "- ", "* " or "1. ", and backticks.
 function firstSentence(text) {
   const lines = String(text == null ? "" : text).split("\n").filter(line => !/^\s*`{3,}/.test(line));
-  const whole = lines.map(line => line.replace(/^\s*(?:[-*]|\d+[.)]) /, "")).join("\n").replace(/`/g, "").trim();
+  // Backticks and bold marks go; a "**" pair counts as bold as inlineText reads it, so f(**kwargs) keeps its marks.
+  const whole = lines.map(line => line.replace(/^\s*(?:[-*]|\d+[.)]) /, "")).join("\n").replace(/`/g, "")
+    .replace(/(^|[\s\p{P}\p{S}])\*\*(?=\S)([^\n]*?\S)\*\*(?=$|[\s\p{P}\p{S}])/gmu, "$1$2").trim();
   let end = whole.length;
   for (const m of whole.matchAll(/[.!?](?=\s|$)|\n/g)) {
     if (m[0] === "\n") { end = m.index; break; }

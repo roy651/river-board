@@ -72,7 +72,8 @@ To update to a new version later, in this order:
   25 MB each. It uploads at once and shows under the box with a cross to take it off. Images (PNG, JPEG, GIF, WebP)
   show as thumbnails, other files as a chip with name and size. Claude opens each file before acting on the reply.
 - **Structure in replies**: Claude's transcript lines and answers, and your own replies, show paragraphs, bullet
-  and numbered lists, `inline code`, and fenced blocks as code boxes with a Copy button.
+  and numbered lists, `inline code`, **bold**, `#` headings, `|` tables, `[text](https://...)` links, and fenced
+  blocks as code boxes with a Copy button.
 - **Findings that stay current**: the server stamps when a card's Updates and findings were last written, and
   `board.py check` names a card whose transcript ran 5 or more of Claude's lines past them.
 - **Cards in a steady order**: by state (your move, running, blocked, idle, parked, done), news first within a

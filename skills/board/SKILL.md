@@ -451,7 +451,8 @@ write `sid` or `sidAt` yourself.
 - Write a `talk` text and an item's `answer` with the structure a chat message has: short paragraphs separated by
   a blank line, `- ` bullets, `1. ` numbered steps, backticks around a command, path or identifier, and a fenced
   block (three backticks on a line before and after) for a command meant to be copied. The page shows that
-  structure, and a fenced block as a code box with a Copy button. Keep them short: the full report stays in the
+  structure, and a fenced block as a code box with a Copy button. It also shows `**bold**`, `#` to `####` headings,
+  `|` tables with a `|---|` row under the head, and `[text](https://...)` links. Keep them short: the full report stays in the
   chat. A draft note for a colleague never goes in a fenced block: it stays a `note` block.
 - An item states the decision or action so that it stands alone, puts the recommended option first in
   `recommend`, and carries the exact command or draft message in a block. Adding an item also adds a `talk` line
