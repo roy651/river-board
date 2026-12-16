@@ -212,6 +212,8 @@ select.line.schedkind, input.line.schednum { width: auto; padding: 4px 8px; }
 .pill.blocked { background: var(--bad-soft); color: var(--bad); }
 .pill.done { background: var(--ok-soft); color: var(--ok); }
 .pill.parked, .pill.idle { background: var(--idle-soft); color: var(--idle); }
+/* "scheduled" in place of "parked" on a recurring card: the parked look with a dashed edge. */
+.pill.scheduled { background: var(--idle-soft); color: var(--idle); outline: 1px dashed var(--idle); outline-offset: -1px; }
 /* Shown in place of the stored state while a reply or a note waits for Claude to read it. */
 .pill.sending { background: var(--surface); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
 /* "running" while Claude has read the reply and works on it has the look of the running pill: .pill.running above. */
@@ -1314,16 +1316,16 @@ function facts(s) {
 function rankOf(s) { return heldRead && heldRead.id === s.id ? heldRead.rank : facts(s).rank; }
 // Cards on the board go by state in this order. A card without a state, or with another one, goes with idle.
 const STATE_ORDER = ["you", "running", "blocked", "idle", "parked", "done"];
-// Within a state, cards with the "new" pill first. Then parked cards by due time, soonest first (so an overdue card
-// leads), those without a readable due last; other cards need the person first, then have news, then the rest. Then
-// the card updated last first, then the session's order.
+// Within a state, parked cards go by due time only, soonest first (so an overdue card leads), those without a readable
+// due last; the "new" pill does not lift them. Other cards with the "new" pill first, then those that need the person,
+// then those with news, then the rest. Then the card updated last first, then the session's order.
 function streamOrder(a, b) {
   const group = (s) => { const n = STATE_ORDER.indexOf(String(s.state || "idle")); return n < 0 ? STATE_ORDER.indexOf("idle") : n; };
   const unread = (s) => (heldRead && heldRead.id === s.id ? heldRead.unread : facts(s).unread) ? 0 : 1;
   const due = (s) => { const t = logTime(s.due); return isFinite(t) ? t : Infinity; };
-  const inGroup = a.state === "parked" ? due(a) - due(b) : rankOf(a) - rankOf(b);  // Infinity - Infinity is NaN, which falls through
+  const inGroup = a.state === "parked" ? due(a) - due(b) : unread(a) - unread(b) || rankOf(a) - rankOf(b);  // Infinity - Infinity is NaN, which falls through
   const latestFirst = String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
-  return group(a) - group(b) || unread(a) - unread(b) || inGroup || latestFirst || (a.order || 0) - (b.order || 0);
+  return group(a) - group(b) || inGroup || latestFirst || (a.order || 0) - (b.order || 0);
 }
 // The archive keeps the order it had: need the person first, then news, then the rest, then the session's order.
 function archiveOrder(a, b) { return rankOf(a) - rankOf(b) || (a.order || 0) - (b.order || 0); }
@@ -2084,10 +2086,14 @@ function renderStream(s) {
   }
   // In place of the stored state, first match wins: "sent to Claude" while a reply or a note on this card waits for
   // Claude to read it, then "running" while Claude has read one and not yet closed or reopened it (the session
-  // chip's "running" test). The stored state still decides the card's place.
+  // chip's "running" test), then "scheduled" on a parked card that repeats and is not archived. The stored state still
+  // decides the card's place.
   const sending = f.mine.some(unseen);
   const waiting = !sending && f.mine.some(i => i.status === "answered" && !unseen(i));
-  const pill = el("span", "pill " + (sending ? "sending" : waiting ? "running" : st), sending ? "sent to Claude" : waiting ? "running" : st === "you" ? "your move" : st);
+  const scheduled = !sending && !waiting && st === "parked" && isRecurring(s) && !s.archived;
+  const pillClass = sending ? "sending" : waiting ? "running" : scheduled ? "scheduled" : st;
+  const pillText = sending ? "sent to Claude" : waiting ? "running" : scheduled ? "scheduled" : st === "you" ? "your move" : st;
+  const pill = el("span", "pill " + pillClass, pillText);
   if (waiting) pill.title = "Claude has read your reply and is working on it.";
   if (movable) head.append(dragHandle(s));
   head.append(pill, title);

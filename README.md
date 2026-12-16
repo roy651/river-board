@@ -79,7 +79,8 @@ To update to a new version later, in this order:
 - **Findings that stay current**: the server stamps when a card's Updates and findings were last written, and
   `board.py check` names a card whose transcript ran 5 or more of Claude's lines past them.
 - **Cards in a steady order**: by state (your move, running, blocked, idle, parked, done), news first within a
-  state, parked cards by due time. When the order changes while you read, the card you look at stays in place.
+  state, but parked cards by due time only, soonest first. When the order changes while you read, the card you
+  look at stays in place.
 - **Alerts**: a chime when a new item needs you while the tab is not in front ("Alerts" in the cog, per viewer).
 - **An archive** for finished streams, and **a log**: every card's transcript in one timeline, one short line each,
   folded until you open it, and off in the cog if you do not use it.
@@ -236,6 +237,7 @@ A recurring card holds standing instructions, a line on what counts as worth you
 N hours, daily at a time, or weekly on a day at a time, in a time zone the card keeps (your page's zone when you
 make it). Make one with the plus button and "New recurring card", or ask Claude in the chat.
 
+- **Its state** reads "scheduled" between runs (stored as parked).
 - **Under its title**: the next run in your zone and the schedule in words, or "Paused". Its Updates and findings
   list the last 20 runs, each "nothing new" or the result card it opened or added to. A quiet run does not mark the
   card new.

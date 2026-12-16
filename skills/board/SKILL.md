@@ -8,9 +8,9 @@ description: Run a live management board for work that runs in several parallel 
 A board is one local page that the person keeps open beside the session. Claude writes the state of every work
 stream to it, and the person answers on it, per item, instead of in one long chat reply. The page is a generic
 renderer: all content lives in the board's documents, never in the page's HTML. It orders the cards by state (`you`,
-`running`, `blocked`, `idle`, `parked`, `done`); within a state, cards with news for the viewer come first, then
-parked cards by `due` (soonest first, those without a readable `due` last) and other cards with an open item
-before the rest, then the card updated last (`updatedAt`), then `order`. When the order changes while the person reads, the card they look at stays in place.
+`running`, `blocked`, `idle`, `parked`, `done`); parked cards go by `due` only (soonest first, those without a
+readable `due` last, news or not); within the other states, cards with news for the viewer come first, then cards
+with an open item, then the rest; then the card updated last (`updatedAt`), then `order`. When the order changes while the person reads, the card they look at stays in place.
 
 A small server, `board_server.py` in this skill's folder, serves the page from this machine, one server per
 project, on 127.0.0.1 only. Each document is a file, `.claude/board/data/<collection>/<id>.json` in the project
@@ -406,7 +406,8 @@ change.
   already must, and writes nothing else for it. Never write a `log` line for something that happens on a card.
 - `state`: `running` (work under way), `you` (the person's move), `blocked`, `done`, `parked` (waits for a run, a
   date or a person, see "Parked cards"), `idle`. A recurring card is `parked` between runs, `running` during one, and
-  `idle` while paused; it is never `you`.
+  `idle` while paused; it is never `you`. The page shows a parked recurring card as "scheduled"; the state stays
+  `parked`.
 - `kind` of an item: `decision` (with `options` and `recommend`), `action` (something the person does, often with a
   command in a code block), `question`.
 - `status` of an item: `open`, `answered` (the person sent a reply), `closed`. `askedBy`: `claude` or `you`.

@@ -1041,7 +1041,7 @@ console.log(JSON.stringify({
 """
         result = self.run_page_code(script)
         self.assertEqual(result["order"], ["you1Asks", "you3", "you2", "run2Asks", "run1", "run3", "blocked", "idle2New", "idle1",
-                                           "lateNew", "soon", "mid", "noDue", "done"])
+                                           "soon", "mid", "lateNew", "noDue", "done"])
         self.assertEqual(result["you"], [["you1Asks", "you3", "you2"]] * 2)
         self.assertEqual(result["running"], [["run2Asks", "run1", "run3"]] * 2)
         # The scroll that puts the card being read back where it was, and none when the card is gone.
@@ -1049,6 +1049,59 @@ console.log(JSON.stringify({
         # The focused card first, then the clicked one (B opened right after "Mark read" in A), then the first open
         # card shown, then the first card shown.
         self.assertEqual(result["anchor"], ["B", "B", "y", "x", None])
+
+    def test_page_orders_parked_cards_by_due_only(self):
+        script = self.order_script() + """
+Date.now = () => Date.UTC(2026, 11, 16, 12, 0);
+// "a" has news (updated after its last read), "b" was read after its last update.
+const news = { updatedAt: "2026-12-16T11:00:00Z", readAt: "2026-12-16T10:00:00Z" };
+const read = { updatedAt: "2026-12-16T09:00:00Z", readAt: "2026-12-16T10:00:00Z" };
+const parked = [
+  Object.assign({ id: "a", state: "parked", order: 1, due: "2026-12-21T09:00:00Z" }, news),
+  Object.assign({ id: "b", state: "parked", order: 2, due: "2026-12-17T09:00:00Z" }, read),
+];
+const idle = [
+  Object.assign({ id: "c", state: "idle", order: 1 }, read),
+  Object.assign({ id: "d", state: "idle", order: 2 }, { updatedAt: "2026-12-16T08:00:00Z", readAt: "2026-12-16T07:00:00Z" }),
+];
+const ids = (list) => list.sort(streamOrder).map(s => s.id);
+console.log(JSON.stringify({ parked: ids(parked), idle: ids(idle) }));
+"""
+        result = self.run_page_code(script)
+        # Parked: the sooner due first, though the later one has the "new" pill.
+        self.assertEqual(result["parked"], ["b", "a"])
+        # Idle: the card with news first, though it was updated earlier and comes later in the session's order.
+        self.assertEqual(result["idle"], ["d", "c"])
+
+    def test_page_scheduled_pill(self):
+        page = PAGE.read_text()
+        names = [name for name in self.RECURRING_NAMES if name not in ("isRecurring", "scheduleWords", "recurringNote", "markSchedule")]
+        script = self.card_script(page) + self.recurring_consts(page) + "\n".join(page_function(name, page) for name in names + ["parkedNote", "markParked"]) + """
+FakeNode.prototype.addEventListener = function (name, handler) { (this.on || (this.on = {}))[name] = handler; };
+Date.now = () => Date.UTC(2026, 11, 16, 12, 0);
+const pillOf = (s) => { expanded[s.id] = false; return shape(renderStream(s).children[0])[0].slice(0, 3); };
+const repeat = { every: "daily", at: "09:00", tz: "UTC" };
+const recurring = { id: "r", title: "R", state: "parked", repeat, due: "2026-12-17T09:00:00Z", waitingOn: "the next run", atDue: "check" };
+const plain = { id: "p", title: "P", state: "parked", due: "2026-12-18T09:00:00Z", waitingOn: "Ezra's reply", atDue: "ask" };
+const recurringRunning = Object.assign({}, recurring, { id: "rr", state: "running" });
+state.streams = [recurring, plain, recurringRunning];
+const scheduled = pillOf(recurring), parked = pillOf(plain), running = pillOf(recurringRunning);
+const archived = pillOf(Object.assign({}, recurring, { id: "ra", archived: true }));
+state.items = [{ id: "n1", stream: "r", status: "answered", askedBy: "you", repliedAt: "2026-12-16T11:40:00Z" }];
+const replied = pillOf(recurring);
+console.log(JSON.stringify({ scheduled, parked, running, archived, replied, storedState: recurring.state }));
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result["scheduled"], ["span", "pill scheduled", "scheduled"])
+        self.assertEqual(result["parked"], ["span", "pill parked", "parked"])
+        # Only a parked recurring card: one that runs now keeps its state.
+        self.assertEqual(result["running"], ["span", "pill running", "running"])
+        # An archived recurring card no longer runs: it reads "parked".
+        self.assertEqual(result["archived"], ["span", "pill parked", "parked"])
+        # A reply waiting for Claude still wins.
+        self.assertEqual(result["replied"], ["span", "pill sending", "sent to Claude"])
+        # A display only: the stored state stays parked.
+        self.assertEqual(result["storedState"], "parked")
 
     def test_page_puts_the_card_updated_last_first_in_its_group(self):
         script = self.order_script() + """
