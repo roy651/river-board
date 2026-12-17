@@ -116,11 +116,22 @@ header.top h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -0
 /* The read-only copy's chip, beside the title: muted while Claude publishes, red with a link once published. */
 .mirrorchip { flex: none; font-family: var(--mono); font-size: 12px; padding: 1px 9px; border-radius: 10px; white-space: nowrap; background: var(--idle-soft); color: var(--idle); text-decoration: none; }
 a.mirrorchip.published { background: var(--bad); color: var(--bg); }
-/* The note that a newer river-board is installed than the server that runs this board (see showInstalled). Quiet.
-   Its holder takes only the room the row has left, so the note never cuts the title or wraps the row: when the
-   row is short, the note ends with an ellipsis. */
-.installednote { flex: 1 1 0; min-width: 0; display: flex; }
-.installedchip { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 12px; padding: 1px 9px; border-radius: 10px; white-space: nowrap; background: var(--idle-soft); color: var(--idle); }
+/* The update dot by the settings button (see showUpdate): accent when this page needs a reload, warn when the sessions
+   need /reload-plugins, the parked violet when a newer version is published. It pulses slowly until it is opened for
+   that state and version; the colour stays. Its text shows in a popup while it is hovered or has the keyboard focus. */
+.updatewrap { position: relative; display: inline-flex; align-items: center; }
+.updatedot { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
+.updatedot::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--dot); }
+.updatedot.page { --dot: var(--accent); }
+.updatedot.sessions { --dot: var(--warn); }
+.updatedot.published { --dot: var(--parked); }
+.updatedot.pulse::before { animation: updatepulse 2s ease-in-out infinite; }
+@keyframes updatepulse { 50% { opacity: 0.3; transform: scale(0.7); } }
+@media (prefers-reduced-motion: reduce) { .updatedot.pulse::before { animation: none; } }
+.updatetip { display: none; position: absolute; top: calc(100% + 6px); right: 0; z-index: 11; width: max-content; max-width: min(340px, calc(80vw / var(--page-zoom, 1)));
+  padding: 8px 10px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  font-size: 13px; line-height: 1.4; white-space: normal; }
+.updatewrap:hover .updatetip, .updatewrap:focus-within .updatetip { display: block; }
 .headright { display: flex; flex-wrap: nowrap; gap: 8px 16px; align-items: center; margin-left: auto; flex: none; }
 header.top.noml .meter .ml, header.top.noclock .clock { display: none; }
 header.top.wrapall, header.top.wrapall .headright, header.top.wrapall .meters { flex-wrap: wrap; }
@@ -483,12 +494,24 @@ a { color: var(--accent); overflow-wrap: anywhere; }
 .pinbtn svg { width: 14px; height: 14px; }
 .pinrow:hover > .pinbtn, .pinbtn:focus-visible, .pinbtn[aria-pressed="true"] { opacity: 1; }
 .pinbtn[aria-pressed="true"] { color: var(--accent); }
-.askbtn { border: 0; background: none; padding: 0 4px; color: var(--muted); opacity: 0.45; font-weight: 600; line-height: 18px; }
+.askbtn { border: 0; background: none; padding: 0 4px; color: var(--muted); opacity: 0.45; font-weight: 600; line-height: 18px; user-select: none; }
 .pinrow:hover > .askbtn, .askbtn:focus-visible { opacity: 1; }
 .fullrow { display: flex; justify-content: flex-end; }
-dialog.explain { width: min(760px, 92vw); max-height: 80vh; box-sizing: border-box; padding: 16px 18px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); }
+/* Explain and What's new. The Size zoom scales vw and vh too, so both are divided by it: the dialog then never grows
+   past the window, and its body scrolls inside it. */
+dialog.explain { width: min(1000px, calc(94vw / var(--page-zoom, 1))); max-height: calc(80vh / var(--page-zoom, 1)); box-sizing: border-box; padding: 16px 18px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); }
 dialog.explain[open] { display: flex; flex-direction: column; gap: 12px; }
-#explainBody { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.dialogbody { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+#explainBody:empty { display: none; }
+.explainof { flex: none; margin: 0; max-height: 7.5em; overflow-y: auto; padding: 2px 0 2px 12px; border-left: 3px solid var(--line); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.explainentry { display: flex; flex-direction: column; gap: 6px; }
+.explainentry + .explainentry { border-top: 1px solid var(--line); padding-top: 12px; }
+.newsver { display: flex; flex-direction: column; gap: 4px; }
+.newshead { display: flex; gap: 10px; align-items: baseline; }
+.newsno { font-family: var(--mono); font-weight: 600; }
+.newsdate { font-size: 13px; color: var(--muted); }
+.newtag { font-size: 12px; padding: 0 7px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); }
+.newsver ul { margin: 0; padding-left: 20px; }
 dialog.explain details.fold > dl { margin-top: 8px; }
 dialog.explain::backdrop { background: rgba(0, 0, 0, 0.25); }
 dialog.explain h3 { margin: 0; font-size: 15px; }
@@ -497,6 +520,8 @@ dialog.explain dt { font-weight: 600; }
 dialog.explain dd { margin: 0 0 8px; }
 dialog.explain .explainq { font-weight: 600; }
 .explainask input.line { flex: 1 1 24ch; width: auto; }
+/* The ? beside a selection inside one block of a card (see placeSelectionAsk). */
+.asksel { position: fixed; z-index: 20; width: 22px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--bg); color: var(--accent); opacity: 1; line-height: 20px; user-select: none; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
 .pinsel { position: fixed; z-index: 20; right: max(16px, env(safe-area-inset-right, 0px)); bottom: max(16px, env(safe-area-inset-bottom, 0px)); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15); }
 .pin { border-left: 3px solid var(--accent); padding: 2px 0 2px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .pin .txt { white-space: pre-wrap; max-width: 72ch; }
@@ -529,7 +554,6 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
     <a class="mirrorchip" id="mirrorChip" hidden></a>
     <span class="needchip" id="needChip" hidden></span>
     <span class="sessionchip" id="listening"></span>
-    <span class="installednote" id="installedNote" hidden><span class="installedchip" id="installedChip"></span></span>
     <div class="headright" id="headRight">
       <div class="clock" id="clock"></div>
       <div class="meters" id="meters"></div>
@@ -539,6 +563,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
         <button class="iconbtn" id="expandAll" title="Expand all" aria-label="Expand all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg></button>
         <button class="iconbtn" id="viewToggle" title="Split view" aria-label="Split view"><svg id="splitIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg><svg id="stackIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18"/></svg></button>
       </div>
+      <span class="updatewrap" id="updateWrap" hidden><button type="button" class="updatedot" id="updateDot" aria-haspopup="dialog"></button><span class="updatetip" id="updateTip" aria-hidden="true"></span></span>
       <div class="menuwrap" id="menuWrap">
         <button class="cog" id="cog" aria-label="Board settings" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
         <div class="menu" id="menu" hidden>
@@ -581,6 +606,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
           <div class="hint" id="metersHint" hidden></div>
           <div class="hint" id="menuHint"></div>
           <div class="row"><button type="button" id="installApp" hidden>Install as an app</button></div>
+          <button type="button" id="newsOpen">What's new</button>
           <div class="hint" id="menuVersion" hidden></div>
         </div>
       </div>
@@ -621,13 +647,19 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
   </section>
   <dialog class="explain" id="explainDialog" aria-labelledby="explainTitle">
     <h3 id="explainTitle">Explain</h3>
-    <div class="hint" id="explainOf"></div>
-    <div class="stack" id="explainBody"></div>
-    <div class="row explainask"><input class="line" id="explainQuestion" type="text" maxlength="300" placeholder="Ask your question about this" aria-label="Ask your question about this"><button type="button" id="explainAsk">Ask</button></div>
-    <div class="row"><button type="button" id="explainClose">Close</button></div>
+    <blockquote class="explainof" id="explainOf"></blockquote>
+    <div class="dialogbody stack" id="explainBody"></div>
+    <div class="row explainask"><button type="button" class="primary" id="explainThis">Explain this</button><input class="line" id="explainQuestion" type="text" maxlength="300" placeholder="Or ask your question about this" aria-label="Ask your question about this"><button type="button" id="explainAsk">Ask</button><button type="button" id="explainClose">Cancel</button></div>
+  </dialog>
+  <dialog class="explain" id="newsDialog" aria-labelledby="newsTitle">
+    <h3 id="newsTitle">What's new</h3>
+    <div class="hint" id="newsNotice" hidden></div>
+    <div class="dialogbody stack" id="newsBody"></div>
+    <div class="row"><button type="button" id="newsClose">Close</button></div>
   </dialog>
 </div>
 <button class="primary pinsel" id="pinSel" hidden>Pin selection</button>
+<button type="button" class="askbtn asksel" id="askSel" hidden aria-label="Explain the selection" title="Explain the selection">?</button>
 <template id="pinIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></template>
 <template id="gripIcon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></template>
 <template id="penIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg></template>
@@ -1269,11 +1301,18 @@ function pinnable(node, stream, source, text) {
   const wrap = el("div", "pinrow"); wrap.id = "src-" + stream + "-" + sourceKey(source);
   wrap.dataset.source = JSON.stringify(Object.assign({ stream }, source));
   wrap.append(node);
-  // Explain, where the page can write and runs on the board's own server.
+  wrap.explainText = text;
+  // Explain, where the page can write and runs on the board's own server. With text selected inside this block, the ?
+  // asks about the selection, with the block as context; the press keeps the selection.
   if (state.canWrite && window.board && window.board.explain) {
     const ask = el("button", "askbtn", "?"); ask.id = "ask-" + wrap.id;
     ask.setAttribute("aria-label", "Explain this"); ask.title = "Explain this"; ask.setAttribute("aria-haspopup", "dialog");
-    ask.addEventListener("click", () => openExplain(stream, text, ask.id));
+    ask.addEventListener("mousedown", (ev) => ev.preventDefault());
+    ask.addEventListener("click", () => {
+      const selected = selectedInBlock();
+      if (selected && selected.wrap === wrap) openExplain(stream, selected.text, ask.id, text);
+      else openExplain(stream, text, ask.id);
+    });
     wrap.append(ask);
   }
   if (state.canWrite && !state.pinsRefused && pinsOn) {
@@ -2610,16 +2649,15 @@ function showVersion() {
   window.board.ping().then(p => {
     menuVersion.hidden = !p.version;
     menuVersion.textContent = p.version ? "river-board " + p.version : "";
-    showInstalled(p);
+    showUpdate(p);
   }).catch(() => {});
 }
-// The note in the header when Claude Code has installed a newer river-board than the server that runs this board, from
-// the server's ping: {version} is the running server's, {installed} the newest installed one or null. A server run
-// from a newer checkout than the installed copy shows nothing. Asked when the page opens, with the meters every 30
-// seconds, and when the menu opens.
+// The update dot, from the server's ping: {version} is the running server's, {installed} the newest river-board
+// Claude Code installed or null, {published} the newest the marketplace publishes or null (see board_updates.py).
+// Asked when the page opens, with the meters every 30 seconds, and when the menu opens.
 function checkInstalled() {
   if (!(window.board && window.board.ping)) return;
-  window.board.ping().then(showInstalled).catch(() => {});
+  window.board.ping().then(showUpdate).catch(() => {});
 }
 // True when version text `a` is above `b`, part by part as numbers. Text that is not a version is never above.
 function versionAbove(a, b) {
@@ -2631,13 +2669,75 @@ function versionAbove(a, b) {
   }
   return false;
 }
-function showInstalled(p) {
-  const note = document.getElementById("installedNote"), chip = document.getElementById("installedChip");
-  const newer = versionAbove(p.installed, p.version);
-  note.hidden = !newer;
-  chip.textContent = newer ? "river-board " + p.installed + " is installed: type /reload-plugins in your sessions" : "";
-  chip.title = newer ? "river-board " + p.installed + " is installed and this board's server runs " + p.version + ". Type /reload-plugins in each running session. The board's server moves to the new version at the next board command. If this board runs from a checkout of the plugin, pull it." : "";
+// The dot's state, the most urgent of three, or null: the server runs a newer version than the one this page was
+// served by (reload the page), Claude Code installed a newer one than the server runs (reload the sessions), or the
+// marketplace publishes a newer one than is installed (update). `tip` shows on hover, `more` in What's new.
+function updateState(p, pageVersion) {
+  if (versionAbove(p.version, pageVersion)) {
+    const tip = "river-board " + p.version + " is running: reload this page";
+    return { kind: "page", version: p.version, tip, more: tip + ". This page still runs " + pageVersion + "." };
+  }
+  if (versionAbove(p.installed, p.version)) {
+    return { kind: "sessions", version: p.installed, tip: "river-board " + p.installed + " is installed: type /reload-plugins in your sessions",
+             more: "river-board " + p.installed + " is installed and this board's server runs " + p.version + ". Type /reload-plugins in each running session. The board's server moves to the new version at the next board command. If this board runs from a checkout of the plugin, pull it." };
+  }
+  if (versionAbove(p.published, p.installed)) {
+    const tip = "river-board " + p.published + " is published. To update: type /plugin, open the Marketplaces tab, select the marketplace, choose Update marketplace, then type /reload-plugins in each running session.";
+    return { kind: "published", version: p.published, tip, more: tip + " Installed: " + p.installed + "." };
+  }
+  return null;
 }
+// What the dot shows, kept for What's new. The dot stops pulsing once What's new was opened for that state and version.
+let updateShown = null;
+const UPDATE_SEEN = "board-update-seen";
+function updateSeen(shown) { try { return localStorage.getItem(UPDATE_SEEN) === shown.kind + " " + shown.version; } catch (e) { return false; } }
+function showUpdate(p) {
+  updateShown = updateState(p, window.board && window.board.version);
+  const wrap = document.getElementById("updateWrap"), dot = document.getElementById("updateDot");
+  wrap.hidden = !updateShown;
+  if (!updateShown) return;
+  dot.className = "updatedot " + updateShown.kind + (updateSeen(updateShown) ? "" : " pulse");
+  dot.setAttribute("aria-label", updateShown.tip + ". Opens What's new.");
+  document.getElementById("updateTip").textContent = updateShown.tip;
+}
+// What's new: the changelog the board's server sends, newest first, each version with its date and its lines, the
+// versions above the one this page runs marked New. With the dot showing, its full text comes first.
+const newsDialog = document.getElementById("newsDialog");
+async function openNews() {
+  const notice = document.getElementById("newsNotice"), body = document.getElementById("newsBody");
+  notice.hidden = !updateShown;
+  notice.textContent = updateShown ? updateShown.more : "";
+  if (updateShown) {
+    keepChoice(UPDATE_SEEN, updateShown.kind + " " + updateShown.version);
+    document.getElementById("updateDot").classList.remove("pulse");
+  }
+  body.replaceChildren(el("div", "wait", "Loading…"));
+  if (!newsDialog.open) newsDialog.showModal();
+  try {
+    drawNews(await window.board.changelog(), window.board.version);
+  } catch (e) {
+    body.replaceChildren(el("div", "err", "The board's server did not send the changelog: " + (e && e.message || "no answer") + "."));
+  }
+}
+function drawNews(entries, running) {
+  const body = document.getElementById("newsBody");
+  if (!entries.length) { body.replaceChildren(el("div", "empty", "No changelog came with this version.")); return; }
+  body.replaceChildren(...entries.map(entry => {
+    const head = el("div", "newshead");
+    head.append(el("span", "newsno", entry.title), el("span", "newsdate", entry.date));
+    if (versionAbove(entry.version, running)) head.append(el("span", "newtag", "New"));
+    const list = el("ul");
+    for (const line of entry.lines) list.append(el("li", null, line));
+    const section = el("section", "newsver");
+    section.append(head, list);
+    return section;
+  }));
+}
+document.getElementById("updateDot").addEventListener("click", openNews);
+// Without the board's server (a page opened another way) there is no changelog to show.
+document.getElementById("newsOpen").hidden = !(window.board && window.board.changelog);
+document.getElementById("newsOpen").addEventListener("click", () => { showMenu(false); openNews(); });
+document.getElementById("newsClose").addEventListener("click", () => newsDialog.close());
 cog.addEventListener("click", () => showMenu(menu.hidden));
 document.addEventListener("click", (ev) => { if (!menu.hidden && !ev.target.closest(".menuwrap")) showMenu(false); });
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !menu.hidden) { showMenu(false); cog.focus(); } });
@@ -3538,10 +3638,10 @@ let pendingSel = null;
 function elementOf(node) { return node && (node.nodeType === 1 ? node : node.parentElement); }
 // The selected text as the card holds it: a time shown in the chosen zone gives back the text it was written as (its
 // tooltip), whole even when only part of it is selected, so the pin matches its source.
-function selectionText(sel) {
-  const copy = sel.getRangeAt(0).cloneContents();
+function selectionText(sel, range) {
+  const copy = (range || sel.getRangeAt(0)).cloneContents();
   const times = copy.querySelectorAll(".ztime");
-  if (!times.length) return sel.toString();
+  if (!times.length) return range ? range.toString() : sel.toString();
   for (const span of times) span.replaceWith(span.title);
   return copy.textContent;
 }
@@ -3560,6 +3660,61 @@ function selectionPin() {
   return Object.assign(source, { from: "selection", text: text.slice(0, 2000) });
 }
 document.addEventListener("selectionchange", () => { pendingSel = selectionPin(); pinSel.hidden = !pendingSel; });
+// The ? beside a selection of 2 characters or more inside one block or chat line of a card, where Explain is offered.
+// It opens Explain about the selected text with the block as context. It shows once the mouse is released, so it never
+// comes under the pointer while text is dragged over, and it follows the selection when the page scrolls. It stays
+// hidden while the Explain dialog is open and when it closes.
+const askSel = document.getElementById("askSel");
+let selectionAsk = null, pointerSelecting = false;
+function selectedInBlock() {
+  const sel = window.getSelection ? window.getSelection() : null;
+  if (!state.canWrite || !(window.board && window.board.explain) || !sel || sel.isCollapsed || !sel.rangeCount) return null;
+  const active = document.activeElement;
+  if (active && (active.tagName === "TEXTAREA" || active.tagName === "INPUT")) return null;
+  let range = sel.getRangeAt(0), clamped = false;
+  const from = elementOf(range.startContainer), to = elementOf(range.endContainer);
+  const wrap = from && from.closest(".pinrow");
+  if (!wrap || !to || !wrap.closest(".stream") || typeof wrap.explainText !== "string") return null;
+  if (to.closest(".pinrow") !== wrap) {
+    // A triple-click ends the selection at the start of the next block: when the part past this block holds no
+    // text, the selection ends with the block's own text.
+    const past = document.createRange();
+    past.setStartAfter(wrap);
+    past.setEnd(range.endContainer, range.endOffset);
+    if (past.toString().trim()) return null;
+    const node = wrap.firstElementChild;
+    range = range.cloneRange();
+    range.setEnd(node, node.childNodes.length);
+    clamped = true;
+  }
+  // The selection's own text leaves out what cannot be selected, such as the block's ?.
+  const text = selectionText(sel, clamped ? range : undefined).trim();
+  if (text.length < 2) return null;
+  return { stream: JSON.parse(wrap.dataset.source).stream, text: text.slice(0, 2000), block: wrap.explainText, wrap, range };
+}
+function placeSelectionAsk() {
+  selectionAsk = pointerSelecting || explainDialog.open ? null : selectedInBlock();
+  askSel.hidden = !selectionAsk;
+  if (!selectionAsk) return;
+  // Above the end of the selection, so it hides none of the selected line, or below it at the window's top edge; kept
+  // inside the window. Measured in window pixels, placed in the page's own, which the Size zoom scales.
+  const range = selectionAsk.range, rects = range.getClientRects();
+  const end = rects.length ? rects[rects.length - 1] : range.getBoundingClientRect(), zoom = pageZoom(), size = 22 * zoom;
+  askSel.style.left = Math.max(4, Math.min(end.right - size / 2, window.innerWidth - size - 8)) / zoom + "px";
+  askSel.style.top = (end.top - size - 4 >= 4 ? end.top - size - 4 : end.bottom + 4) / zoom + "px";
+}
+document.addEventListener("selectionchange", placeSelectionAsk);
+document.addEventListener("mousedown", (ev) => { if (ev.target !== askSel) pointerSelecting = true; }, true);
+document.addEventListener("mouseup", () => { pointerSelecting = false; setTimeout(placeSelectionAsk); }, true);
+document.addEventListener("scroll", () => { if (selectionAsk) placeSelectionAsk(); }, true);
+askSel.addEventListener("mousedown", (ev) => ev.preventDefault());  // keep the selection while the button is pressed
+askSel.addEventListener("click", () => {
+  if (!selectionAsk) return;
+  const asked = selectionAsk;
+  askSel.hidden = true; selectionAsk = null;
+  try { window.getSelection().removeAllRanges(); } catch (e) {}
+  openExplain(asked.stream, asked.text, null, asked.block);
+});
 pinSel.addEventListener("mousedown", (ev) => ev.preventDefault());  // keep the selection while the button is pressed
 pinSel.addEventListener("click", () => {
   if (!pendingSel) return;
@@ -3568,23 +3723,26 @@ pinSel.addEventListener("click", () => {
   addPin(fields, null);
 });
 
-// Explain. The question mark beside a block or a chat line asks the board's server, which asks Claude (see
-// board_explain.py), and the dialog shows the answer: what the piece says, then the terms a reader may not know in a
-// fold whose open or closed state is kept in this browser. A kept answer comes at once. The box under the answer asks
-// the person's own question about the piece; its answer shows the question in place of "What this says". A failed
-// call offers "Try again", which repeats it. Close or Escape closes the dialog and gives the focus back to the
-// question mark. An answer that arrives after the dialog closed or moved on is not shown.
+// Explain. The question mark beside a block or a chat line, or beside a selection inside one, opens the dialog with
+// the text quoted at the top and asks nothing yet: "Explain this" asks what it says, the box asks the person's own
+// question about it, and Cancel closes. The board's server asks Claude (see board_explain.py), with the block as
+// context for a selection. Each ask adds its own entry under the quote: what the piece says, or the question, then the
+// terms a reader may not know in a fold whose open or closed state is kept in this browser. A kept answer comes at
+// once. The box stays usable while an answer loads: a second ask waits for the one before it (the server answers one
+// at a time), also one asked before the dialog was closed and opened again. A failed ask offers "Try again". Close or Escape closes the dialog and gives the focus back to the
+// question mark. An answer that arrives after the dialog closed or moved on is not shown, and a waiting ask is not sent.
 const explainDialog = document.getElementById("explainDialog");
-let explaining = null;  // { stream, text, buttonId } while the dialog is open
+let explaining = null;  // { stream, text, block, buttonId } while the dialog is open
+let explainQueue = Promise.resolve();  // the asks of this page, one after another
 let explainTermsOpen = storedOn("board-explain-terms");
-function drawExplain(view) {
-  const body = document.getElementById("explainBody");
-  document.getElementById("explainAsk").disabled = !!view.loading;
-  if (view.loading) { body.replaceChildren(el("div", "wait", "Asking Claude…")); return; }
+function drawExplain(entry, view) {
+  const label = view.question ? el("p", "explainq", view.question) : el("div", "sub", "What this says");
+  if (view.waiting) { entry.replaceChildren(label, el("div", "wait", "Waiting for an earlier question to finish…")); return; }
+  if (view.loading) { entry.replaceChildren(label, el("div", "wait", "Asking Claude…")); return; }
   if (view.error) {
-    const again = el("button", null, "Try again"); again.addEventListener("click", () => askExplain(view.question));
+    const again = el("button", null, "Try again"); again.addEventListener("click", view.retry);
     const row = el("div", "row"); row.append(again);
-    body.replaceChildren(el("div", "err", view.error), row);
+    entry.replaceChildren(label, el("div", "err", view.error), row);
     return;
   }
   const answer = view.answer, terms = Array.isArray(answer.terms) ? answer.terms : [];
@@ -3599,18 +3757,29 @@ function drawExplain(view) {
     parts.push(fold);
   }
   if (answer.cached) parts.push(el("div", "hint", "Explained at " + showTime(answer.at, "stamp") + " " + zoneLabel(logTime(answer.at)) + "."));
-  body.replaceChildren(...parts);
+  entry.replaceChildren(...parts);
 }
-// Asks about the piece, with the person's question when there is one.
-async function askExplain(question) {
+// Adds an entry for one ask, with the person's question when there is one, and sends it once the asks before it end.
+function askExplain(question) {
   const asked = explaining;
-  drawExplain({ loading: true });
-  try {
-    const answer = await window.board.explain(Object.assign({ stream: asked.stream, text: asked.text }, question ? { question } : {}));
-    if (explaining === asked) drawExplain({ answer });
-  } catch (e) {
-    if (explaining === asked) drawExplain({ error: e && e.message || "The board's server did not answer.", question });
-  }
+  if (!asked) return;
+  const entry = el("div", "explainentry");
+  document.getElementById("explainBody").append(entry);
+  document.getElementById("explainClose").textContent = "Close";
+  drawExplain(entry, { waiting: true, question });
+  const send = async () => {
+    if (explaining !== asked) return;
+    drawExplain(entry, { loading: true, question });
+    const body = document.getElementById("explainBody");
+    body.scrollTop = body.scrollHeight;
+    try {
+      const answer = await window.board.explain(Object.assign({ stream: asked.stream, text: asked.text }, asked.block ? { block: asked.block } : {}, question ? { question } : {}));
+      if (explaining === asked) drawExplain(entry, { answer });
+    } catch (e) {
+      if (explaining === asked) drawExplain(entry, { error: e && e.message || "The board's server did not answer.", question, retry: () => { explainQueue = explainQueue.then(send).catch(() => {}); } });
+    }
+  };
+  explainQueue = explainQueue.then(send).catch(() => {});
 }
 function sendQuestion() {
   const box = document.getElementById("explainQuestion"), question = box.value.trim();
@@ -3618,18 +3787,22 @@ function sendQuestion() {
   box.value = "";
   askExplain(question);
 }
-function openExplain(stream, text, buttonId) {
-  explaining = { stream, text: String(text), buttonId };
-  const shown = explaining.text.length > 160 ? explaining.text.slice(0, 160) + "…" : explaining.text;
-  document.getElementById("explainOf").textContent = shown;
-  if (!explainDialog.open) explainDialog.showModal();
+// `block` is the block a selection was made in, sent as context; none when the whole block or chat line is asked about.
+function openExplain(stream, text, buttonId, block) {
+  explaining = { stream, text: String(text), block: block ? String(block) : "", buttonId };
+  document.getElementById("explainOf").textContent = explaining.text;
+  document.getElementById("explainBody").replaceChildren();
   document.getElementById("explainQuestion").value = "";
-  askExplain("");
+  document.getElementById("explainClose").textContent = "Cancel";
+  if (!explainDialog.open) explainDialog.showModal();
+  document.getElementById("explainThis").focus();
 }
+document.getElementById("explainThis").addEventListener("click", () => askExplain(""));
 document.getElementById("explainAsk").addEventListener("click", sendQuestion);
 enterSends(document.getElementById("explainQuestion"), () => document.getElementById("explainAsk").click());
 document.getElementById("explainClose").addEventListener("click", () => explainDialog.close());
 explainDialog.addEventListener("close", () => {
+  askSel.hidden = true; selectionAsk = null;
   const button = explaining && document.getElementById(explaining.buttonId);
   explaining = null;
   if (button) button.focus();

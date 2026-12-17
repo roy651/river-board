@@ -777,6 +777,13 @@ Routine board work leaves the main model:
   available. Never notify for routine progress.
 - Keep secrets, tokens and key values off the board.
 
+## Releases
+
+For anyone who changes this plugin. A pull request adds what a person will notice, in one to four plain lines, under
+`## Unreleased` at the top of `CHANGELOG.md`, and leaves the version in `.claude-plugin/plugin.json` alone. Whoever
+merges it bumps that version and renames `## Unreleased` to `## <version> (<date>)`. A test fails when the version in
+plugin.json has no heading in CHANGELOG.md.
+
 ## Move a claude.ai board here
 
 A pointer with a `url` and no `mode` names a board published on claude.ai by an older version of this plugin. Ask

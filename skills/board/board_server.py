@@ -40,6 +40,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import board_explain
 import board_hooks
 import board_platform
+import board_updates
 from snapshot import COLLECTIONS as SNAPSHOT_COLLECTIONS, DOC_ID
 
 # The server also keeps two collections that stay on this machine and off every generic channel: `turns` (the text of
@@ -161,6 +162,10 @@ STAND_IN = """
     // The turns that wrote lines on the card, for "Full text": [{id, sid, start, end, text, lines}].
     turns: async (stream) => (await call("GET", "/api/turns?stream=" + encodeURIComponent(stream))).turns,
     ping: () => call("GET", "/api/ping"),
+    // The version of the server that served this page, to tell when a newer server runs and the page needs a reload.
+    version: __VERSION__,
+    // The changelog's released versions, newest first: [{title, version, date, lines}].
+    changelog: async () => (await call("GET", "/api/changelog")).entries,
     // Ends the waiter of the session whose tab the person closed, when one is connected.
     endWaiter: (session) => call("POST", "/api/end-waiter", { session }),
     // Uploads a pasted or dropped file as it is, and gives back {id, name, type, size}. The server checks its size.
@@ -339,10 +344,13 @@ def is_session_labels(data):
             and all(isinstance(label, str) and 1 <= len(label) <= 20 for label in labels.values()))
 
 
+PLUGIN_ROOT = Path(__file__).resolve().parents[2]
+
+
 def plugin_version():
     """The plugin's version from .claude-plugin/plugin.json, two folders above this skill's folder, or None."""
     try:
-        manifest = Path(__file__).resolve().parents[2] / ".claude-plugin" / "plugin.json"
+        manifest = PLUGIN_ROOT / ".claude-plugin" / "plugin.json"
         return json.loads(manifest.read_text(encoding="utf-8")).get("version")
     except (OSError, ValueError, AttributeError):
         return None
@@ -372,14 +380,41 @@ def installed_version(project):
     differs between machines. An install in another project does not count: the note would show on every board and
     never clear. The file is read on every ask: an update or an auto-update rewrites it while this server runs. Any
     unexpected shape gives None, since the ping that carries this must always answer."""
+    install = highest_install(project)
+    return install[1]["version"] if install else None
+
+
+def highest_install(project):
+    """The install installed_version reads, as (marketplace name, entry), or None. The entry has `version`, and
+    `installPath` when Claude Code wrote one."""
     path = Path.home() / ".claude" / "plugins" / "installed_plugins.json"
     try:
         plugins = json.loads(path.read_text(encoding="utf-8"))["plugins"]
-        installs = [entry for plugin_id, entries in plugins.items() if plugin_id.startswith("river-board@") for entry in entries]
-        versions = [entry["version"] for entry in installs if reaches_project(entry, project) and version_key(entry.get("version")) is not None]
+        installs = [(plugin_id.split("@", 1)[1], entry) for plugin_id, entries in plugins.items() if plugin_id.startswith("river-board@") for entry in entries]
+        reaching = [(market, entry) for market, entry in installs if reaches_project(entry, project) and version_key(entry.get("version")) is not None]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
-    return max(versions, key=version_key, default=None)
+    return max(reaching, key=lambda install: version_key(install[1]["version"]), default=None)
+
+
+def changelog(project, published):
+    """The newest changelog this server can read, as board_updates.changelog_entries gives it: its own CHANGELOG.md,
+    the installed copy's when Claude Code installed a newer one, or the published one the update check kept. Newest
+    is the one whose first version is highest."""
+    paths = [PLUGIN_ROOT / "CHANGELOG.md"]
+    install = highest_install(project)
+    if install and isinstance(install[1].get("installPath"), str):
+        paths.append(Path(install[1]["installPath"]) / "CHANGELOG.md")
+    texts = []
+    for path in paths:
+        try:
+            texts.append(path.read_text(encoding="utf-8"))
+        except OSError:
+            pass
+    if published and isinstance(published.get("changelog"), str):
+        texts.append(published["changelog"])
+    versions = [board_updates.changelog_entries(text) for text in texts]
+    return max(versions, key=lambda entries: version_key(entries[0]["version"]) if entries else (), default=[])
 
 
 class Store:
@@ -717,11 +752,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send_events(role, query.get("session", [""])[0], query.get("claude_session", [""])[0])
         elif url.path == "/api/ping":
             # `board` is this plugin's board.py, for the page's "Run once: python3 <board.py> meters-setup".
-            # `installed` is the newest river-board Claude Code has installed, for the page's note when it is newer
-            # than `version`, the version of this running server.
+            # `installed` is the newest river-board Claude Code has installed, and `published` the newest its
+            # marketplace publishes (see board_updates), for the page's update dot when either is above `version`, the
+            # version of this running server.
+            install = highest_install(self.server.project)
+            published = board_updates.published(install[0]) if install else None
             self.send_json(200, {"pages": store.count("page"), "waiters": store.count("waiter"), "sessions": store.waiting_sessions(),
                                  "version": self.server.version, "board": str(PAGE.resolve().with_name("board.py")),
-                                 "installed": installed_version(self.server.project)})
+                                 "installed": install[1]["version"] if install else None,
+                                 "published": published["version"] if published else None})
+        elif url.path == "/api/changelog":
+            install = highest_install(self.server.project)
+            self.send_json(200, {"entries": changelog(self.server.project, board_updates.published(install[0]) if install else None)})
         elif url.path == "/api/meters":
             with store.lock:
                 home_claude_id = store.claude_ids.get(store.home_session())
@@ -863,7 +905,7 @@ class Handler(BaseHTTPRequestHandler):
         # What the browser needs to install the page as an app.
         head += ('<link rel="manifest" href="' + MANIFEST_PATH + '">\n<link rel="icon" href="/icon.svg" type="image/svg+xml">\n'
                  '<link rel="apple-touch-icon" href="/icon-180.png">\n<meta name="theme-color" content="' + PAGE_BACKGROUND + '">\n')
-        stand_in = "<script>" + STAND_IN.replace("__TOKEN__", json.dumps(self.server.token)) + "</script>\n"
+        stand_in = "<script>" + STAND_IN.replace("__TOKEN__", json.dumps(self.server.token)).replace("__VERSION__", json.dumps(self.server.version)) + "</script>\n"
         body = (head + stand_in + PAGE.read_text(encoding="utf-8")).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")

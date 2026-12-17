@@ -38,7 +38,7 @@ River Board works with Claude Code only, for now.
    reply wakes the session with nothing typed in the chat.
 
 Updates: turn on auto-update once (`/plugin`, the Marketplaces tab, `cc-plugins`), and Claude Code installs new
-versions by itself. See [Updates](docs/reference.md#updates).
+versions by itself. See [Updates](docs/reference.md#updates). What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ## Why
 

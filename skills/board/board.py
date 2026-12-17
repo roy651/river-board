@@ -63,6 +63,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import board_platform
+import board_updates
 import mirror
 import snapshot
 from board_server import ATTACHMENT_NAME, parkable, plugin_version, registry_dir
@@ -1666,6 +1667,8 @@ def main():
     # boards, join and meters-setup need no board: they work on the folder itself.
     project = Path(args.project or ".").resolve()
     if args.command == "meters-setup" and args.hook:
+        # The SessionStart hook also records the check_updates option for the board's server (see board_updates).
+        board_updates.record_choice()
         meters_hook(Path(os.environ.get("CLAUDE_PROJECT_DIR") or project).resolve())
         return
     if args.command == "meters-setup":

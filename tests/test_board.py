@@ -88,8 +88,9 @@ class BoardTest(unittest.TestCase):
         (self.project / ".claude" / "board.json").write_text(json.dumps({"mode": "local", "title": "Test", "session": "home"}))
         self.processes = []
         # Every server a test starts, and every board.py it runs, lists boards here, never under ~/.claude/river-board.
+        # No server asks GitHub for a newer version: the tests of that check turn it on themselves (test_updates.py).
         self.board_home = Path(tempfile.mkdtemp(prefix="board-registry-"))
-        environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.board_home)})
+        environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.board_home), "CLAUDE_PLUGIN_OPTION_CHECK_UPDATES": "false"})
         environment.start()
         self.addCleanup(environment.stop)
 
@@ -940,7 +941,7 @@ document.getElementById = (id) => ({ explainBody: body, explainAsk: ask })[id];
 const answer = { summary: "The gate stopped the change.", cached: false,
   terms: [{ term: "canary", meaning: "A small early run." }, { term: "FMA", meaning: "A failure analysis." }] };
 const draw = (terms) => {
-  drawExplain({ answer: Object.assign({}, answer, { terms }) });
+  drawExplain(body, { answer: Object.assign({}, answer, { terms }) });
   const fold = body.children.find(c => c.tag === "details");
   return { parts: body.children.map(c => c.tag + ":" + textOf(c)), label: fold ? textOf(fold.children[0]) : null, open: fold ? fold.open : null, fold };
 };
@@ -1594,16 +1595,19 @@ globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setI
 """ + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + "\n"
 
     def test_page_menu_shows_the_running_servers_version(self):
-        script = self.page_helpers() + "\n".join(page_function(name) for name in ["showVersion", "showInstalled", "versionAbove"]) + """
+        script = self.page_helpers() + "\n".join(page_function(name) for name in ["showVersion", "showUpdate", "updateState", "updateSeen", "versionAbove"]) + """
 const menuVersion = { hidden: true, textContent: "" };
-const note = new FakeNode("span"), chip = new FakeNode("span");
-note.hidden = true;
-document.getElementById = (id) => ({ installedNote: note, installedChip: chip })[id];
+const wrap = new FakeNode("span"), dot = new FakeNode("button"), tip = new FakeNode("span");
+wrap.hidden = true; dot.setAttribute = () => {};
+document.getElementById = (id) => ({ updateWrap: wrap, updateDot: dot, updateTip: tip })[id];
+globalThis.localStorage = { getItem: () => null };
+let updateShown = null;
+const UPDATE_SEEN = "board-update-seen";
 const settle = () => new Promise(r => setTimeout(r, 10));
 (async () => {
-  globalThis.window = { board: { ping: async () => ({ version: "0.22.1", installed: "0.23.0" }) } };
+  globalThis.window = { board: { version: "0.22.1", ping: async () => ({ version: "0.22.1", installed: "0.23.0" }) } };
   showVersion(); await settle();
-  const older = { hidden: menuVersion.hidden, text: menuVersion.textContent, note: [note.hidden, chip.textContent] };
+  const older = { hidden: menuVersion.hidden, text: menuVersion.textContent, dot: [wrap.hidden, dot.className, tip.textContent] };
   globalThis.window = { board: { ping: async () => ({ version: null }) } };
   showVersion(); await settle();
   const unknown = { hidden: menuVersion.hidden, text: menuVersion.textContent };
@@ -1612,9 +1616,9 @@ const settle = () => new Promise(r => setTimeout(r, 10));
   console.log(JSON.stringify({ older, unknown, noServer: menuVersion.hidden }));
 })();
 """
-        # Opening the menu also draws the installed note from the same ping.
+        # Opening the menu also draws the update dot from the same ping.
         self.assertEqual(self.run_page_code(script), {"older": {"hidden": False, "text": "river-board 0.22.1",
-                                                                "note": [False, "river-board 0.23.0 is installed: type /reload-plugins in your sessions"]},
+                                                                "dot": [False, "updatedot sessions pulse", "river-board 0.23.0 is installed: type /reload-plugins in your sessions"]},
                                                       "unknown": {"hidden": True, "text": ""}, "noServer": True})
 
     def test_page_asks_for_the_installed_version_at_open_and_every_tick(self):
@@ -1631,31 +1635,131 @@ console.log(JSON.stringify({ atOpen, atTick: calls, every }));
 """
         self.assertEqual(self.run_page_code(script), {"atOpen": ["tick", "meters", "installed"], "atTick": ["tick", "meters", "installed"], "every": 30000})
 
-    def test_page_header_notes_a_newer_installed_version(self):
-        # The note shows only when an installed version is above the running server's, compared as numbers.
-        script = self.page_helpers() + "\n".join(page_function(name) for name in ["checkInstalled", "showInstalled", "versionAbove"]) + """
-const note = new FakeNode("span"), chip = new FakeNode("span");
-note.hidden = true;
-document.getElementById = (id) => ({ installedNote: note, installedChip: chip })[id];
-const seen = (version, installed) => { showInstalled({ version, installed }); return [note.hidden, chip.textContent, chip.title]; };
+    def update_script(self):
+        """The page's update dot and What's new under node, with a stand-in document and localStorage."""
+        names = ["checkInstalled", "showUpdate", "updateState", "updateSeen", "versionAbove", "openNews", "drawNews", "keepChoice"]
+        return self.page_helpers() + "\n".join(page_function(name) for name in names) + """
+const stored = {};
+globalThis.localStorage = { getItem: (key) => key in stored ? stored[key] : null, setItem: (key, value) => { stored[key] = String(value); } };
+FakeNode.prototype.replaceChildren = function (...nodes) { this.children = []; this.append(...nodes); };
+FakeNode.prototype.setAttribute = function (key, value) { this[key] = value; };
+Object.defineProperty(FakeNode.prototype, "classList", { get() { const node = this; return { remove: (name) => { node.className = node.className.split(" ").filter(c => c !== name).join(" "); } }; } });
+const nodes = {};
+for (const id of ["updateWrap", "updateDot", "updateTip", "newsNotice", "newsBody"]) nodes[id] = new FakeNode("div");
+nodes.updateWrap.hidden = true;
+document.getElementById = (id) => nodes[id];
+const newsDialog = { open: false, showModal() { this.open = true; } };
+let updateShown = null;
+const UPDATE_SEEN = "board-update-seen";
 const settle = () => new Promise(r => setTimeout(r, 10));
+const dot = () => nodes.updateWrap.hidden ? null : [nodes.updateDot.className, nodes.updateTip.textContent];
+"""
+
+    def test_page_update_dot_shows_the_most_urgent_state(self):
+        script = self.update_script() + """
+const pageAt = (version) => { globalThis.window = { board: { version } }; };
+const seen = (p) => { showUpdate(p); return dot(); };
+pageAt("0.29.0");
+const result = {
+  // A newer server than the page's own wins over everything.
+  page: seen({ version: "0.30.0", installed: "0.31.0", published: "0.32.0" }),
+  // Then a newer install than the server, over a newer published version.
+  sessions: seen({ version: "0.29.0", installed: "0.29.1", published: "0.30.0" }),
+  published: seen({ version: "0.29.0", installed: "0.29.0", published: "0.29.10" }),
+  current: seen({ version: "0.29.0", installed: "0.29.0", published: "0.29.0" }),
+  // Compared as numbers; no install, text that is not a version, or nothing published: no dot.
+  noInstall: seen({ version: "0.29.0", installed: null, published: "0.30.0" }),
+  notAVersion: seen({ version: "0.29.0", installed: "latest", published: "next" }),
+  olderServer: seen({ version: "0.28.0", installed: "0.28.0", published: null }),
+};
+pageAt(undefined);
+result.pageUnknown = seen({ version: "0.30.0", installed: "0.30.0", published: null });
+pageAt("0.29.0");
+showUpdate({ version: "0.29.0", installed: "0.29.0", published: "0.30.0" });
+result.label = nodes.updateDot["aria-label"];
 (async () => {
-  const result = { higher: seen("0.26.4", "0.26.10"), equal: seen("0.26.5", "0.26.5"), lower: seen("0.27.0", "0.26.5"),
-                   none: seen("0.26.5", null), notAVersion: seen("0.26.5", "latest") };
-  globalThis.window = { board: { ping: async () => ({ version: "0.26.5", installed: "0.27.0" }) } };
+  globalThis.window = { board: { version: "0.29.0", ping: async () => ({ version: "0.29.0", installed: "0.29.1", published: null }) } };
   checkInstalled(); await settle();
-  result.asked = [note.hidden, chip.textContent];
+  result.asked = dot();
   globalThis.window = {};
-  note.hidden = true; checkInstalled(); await settle();
-  result.noServer = note.hidden;
+  nodes.updateWrap.hidden = true; checkInstalled(); await settle();
+  result.noServer = dot();
   console.log(JSON.stringify(result));
 })();
 """
-        tip = "river-board 0.26.10 is installed and this board's server runs 0.26.4. Type /reload-plugins in each running session. The board's server moves to the new version at the next board command. If this board runs from a checkout of the plugin, pull it."
-        self.assertEqual(self.run_page_code(script), {
-            "higher": [False, "river-board 0.26.10 is installed: type /reload-plugins in your sessions", tip],
-            "equal": [True, "", ""], "lower": [True, "", ""], "none": [True, "", ""], "notAVersion": [True, "", ""],
-            "asked": [False, "river-board 0.27.0 is installed: type /reload-plugins in your sessions"], "noServer": True})
+        result = self.run_page_code(script)
+        published_tip = ("river-board 0.30.0 is published. To update: type /plugin, open the Marketplaces tab, select the marketplace, "
+                         "choose Update marketplace, then type /reload-plugins in each running session.")
+        self.assertEqual(result, {
+            "page": ["updatedot page pulse", "river-board 0.30.0 is running: reload this page"],
+            "sessions": ["updatedot sessions pulse", "river-board 0.29.1 is installed: type /reload-plugins in your sessions"],
+            "published": ["updatedot published pulse", published_tip.replace("0.30.0", "0.29.10")],
+            "current": None, "noInstall": None, "notAVersion": None, "olderServer": None, "pageUnknown": None,
+            "label": published_tip + ". Opens What's new.",
+            "asked": ["updatedot sessions pulse", "river-board 0.29.1 is installed: type /reload-plugins in your sessions"], "noServer": None})
+        page = PAGE.read_text()
+        # The text chip is gone; the dot sits by the settings button.
+        self.assertNotIn("installedChip", page)
+        self.assertLess(page.index('id="updateWrap"'), page.index('id="menuWrap"'))
+        self.assertLess(page.index('id="tools"'), page.index('id="updateWrap"'))
+
+    def test_page_update_dot_stops_pulsing_once_opened_and_whats_new_marks_new_versions(self):
+        script = self.update_script() + """
+const entries = [
+  { title: "0.30.0", version: "0.30.0", date: "2026-12-20", lines: ["A newer thing."] },
+  { title: "0.29.1 to 0.29.3", version: "0.29.3", date: "2026-12-18", lines: ["A fix.", "Another."] },
+  { title: "0.29.0", version: "0.29.0", date: "2026-12-17", lines: ["The update dot."] },
+];
+globalThis.window = { board: { version: "0.29.0", changelog: async () => entries } };
+const published = { version: "0.29.0", installed: "0.29.0", published: "0.30.0" };
+const news = () => nodes.newsBody.children.map(s => [s.children[0].children.map(c => c.className + ":" + textOf(c)), s.children[1].children.map(textOf)]);
+(async () => {
+  showUpdate(published);
+  const before = dot()[0];
+  await openNews();
+  const opened = { dot: nodes.updateDot.className, stored: Object.assign({}, stored), notice: [nodes.newsNotice.hidden, nodes.newsNotice.textContent], open: newsDialog.open, news: news() };
+  // The next ping keeps it still; a new state or version pulses again.
+  showUpdate(published);
+  const again = dot()[0];
+  showUpdate({ version: "0.29.0", installed: "0.30.0", published: "0.30.0" });
+  const sessions = dot()[0];
+  showUpdate({ version: "0.29.0", installed: "0.29.0", published: "0.30.1" });
+  const newer = dot()[0];
+  // From the menu with no dot: no notice, the same list.
+  showUpdate({ version: "0.29.0", installed: "0.29.0", published: null });
+  await openNews();
+  const fromMenu = [nodes.newsNotice.hidden, news().length];
+  globalThis.window = { board: { version: "0.29.0", changelog: async () => { throw new Error("no such address"); } } };
+  await openNews();
+  const failed = nodes.newsBody.children.map(c => c.className + ":" + textOf(c));
+  globalThis.window.board.changelog = async () => [];
+  await openNews();
+  const none = nodes.newsBody.children.map(c => c.className + ":" + textOf(c));
+  console.log(JSON.stringify({ before, opened, again, sessions, newer, fromMenu, failed, none }));
+})();
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result["before"], "updatedot published pulse")
+        self.assertEqual(result["opened"]["dot"], "updatedot published")
+        self.assertEqual(result["opened"]["stored"], {"board-update-seen": "published 0.30.0"})
+        self.assertEqual(result["opened"]["notice"][0], False)
+        self.assertTrue(result["opened"]["notice"][1].endswith("Installed: 0.29.0."), result["opened"]["notice"])
+        self.assertTrue(result["opened"]["open"])
+        # Newest first, each with its date; the versions above the page's own are marked New.
+        self.assertEqual(result["opened"]["news"], [
+            [["newsno:0.30.0", "newsdate:2026-12-20", "newtag:New"], ["A newer thing."]],
+            [["newsno:0.29.1 to 0.29.3", "newsdate:2026-12-18", "newtag:New"], ["A fix.", "Another."]],
+            [["newsno:0.29.0", "newsdate:2026-12-17"], ["The update dot."]]])
+        self.assertEqual([result["again"], result["sessions"], result["newer"]], ["updatedot published", "updatedot sessions pulse", "updatedot published pulse"])
+        self.assertEqual(result["fromMenu"], [True, 3])
+        self.assertEqual(result["failed"], ["err:The board's server did not send the changelog: no such address."])
+        self.assertEqual(result["none"], ["empty:No changelog came with this version."])
+        page = PAGE.read_text()
+        # A slow pulse, none under reduced motion; the menu has its own way in.
+        self.assertIn(".updatedot.pulse::before { animation: updatepulse 2s ease-in-out infinite; }", page)
+        self.assertIn("@media (prefers-reduced-motion: reduce) { .updatedot.pulse::before { animation: none; } }", page)
+        self.assertIn('<button type="button" id="newsOpen">What\'s new</button>', page)
+        self.assertIn('document.getElementById("updateDot").addEventListener("click", openNews);', page)
 
     def test_page_meters_and_meters_off(self):
         script = self.meters_script() + """
@@ -2744,7 +2848,7 @@ console.log(JSON.stringify({
         self.assertEqual(result["homeNamedReply"], running)
         page = PAGE.read_text()
         # The chip sits right after the need-you chip, outside the part of the row that fitHeader() trims.
-        self.assertIn('<span class="needchip" id="needChip" hidden></span>\n    <span class="sessionchip" id="listening"></span>\n    <span class="installednote" id="installedNote" hidden><span class="installedchip" id="installedChip"></span></span>\n    <div class="headright" id="headRight">', page)
+        self.assertIn('<span class="needchip" id="needChip" hidden></span>\n    <span class="sessionchip" id="listening"></span>\n    <div class="headright" id="headRight">', page)
         self.assertIn(".sessionchip.running { background: var(--accent-soft); color: var(--accent); }", page)
         self.assertIn(".pill.running { background: var(--accent-soft); color: var(--accent); }", page)
         self.assertIn('const FIT_STEPS = ["noml", "noclock", "wrapall"];', page)
@@ -3563,47 +3667,283 @@ const press = (box, fields) => { let kept = false; box.handlers.keydown(Object.a
         self.assertIn('enterSends(document.getElementById("nsText"), () => document.getElementById("nsSend").click());', page)
         self.assertIn('enterSends(document.getElementById("explainQuestion"), () => document.getElementById("explainAsk").click());', page)
 
-    def test_page_explain_asks_a_question_and_tries_again(self):
+    def test_page_explain_opens_without_asking_and_queues_questions(self):
         page = PAGE.read_text()
-        names = ["storedOn", "saveOn", "drawExplain", "askExplain", "sendQuestion"]
+        names = ["storedOn", "saveOn", "drawExplain", "askExplain", "sendQuestion", "openExplain"]
         script = self.page_helpers(page) + "\n".join(page_function(name, page) for name in names) + """
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 FakeNode.prototype.replaceChildren = function (...nodes) { this.children = []; this.append(...nodes); };
 FakeNode.prototype.addEventListener = function (type, handler) { this["on" + type] = handler; };
-const body = new FakeNode("div"), ask = new FakeNode("button"), question = new FakeNode("input");
-document.getElementById = (id) => ({ explainBody: body, explainAsk: ask, explainQuestion: question })[id];
-let explainTermsOpen = false;
-const sent = [];
-let failNext = false;
+let focused = null;
+FakeNode.prototype.focus = function () { focused = this.id; };
+const nodes = {};
+for (const id of ["explainOf", "explainBody", "explainQuestion", "explainClose", "explainThis"]) { nodes[id] = new FakeNode("div"); nodes[id].id = id; }
+document.getElementById = (id) => nodes[id];
+const explainDialog = { open: false, showModal() { this.open = true; } };
+let explainTermsOpen = false, explaining = null, explainQueue = Promise.resolve();
 globalThis.window = globalThis;
-window.board = { explain: async (b) => { sent.push(b); if (failNext) { failNext = false; throw new Error("Claude did not answer within 45 seconds. Try again."); }
-                                          return { summary: "Because one flake is enough.", terms: [], cached: false, question: b.question }; } };
-let explaining = { stream: "a", text: "The canary veto trips on one flake.", buttonId: "x" };
+const sent = [], pending = [];
+window.board = { explain: (b) => { sent.push(b); return new Promise((resolve, reject) => pending.push({ resolve, reject })); } };
 const tick = () => new Promise(r => setTimeout(r, 10));
-const parts = () => body.children.map(c => c.tag + "." + c.className + ":" + textOf(c));
+const entries = () => nodes.explainBody.children.map(e => e.children.map(c => c.tag + "." + c.className + ":" + textOf(c)));
 (async () => {
-  await askExplain(""); const plain = parts();
-  question.value = "   "; sendQuestion(); const blank = sent.length;
-  question.value = "  Why one flake?  "; sendQuestion(); await tick(); const asked = [parts(), question.value];
-  failNext = true; question.value = "And two?"; sendQuestion(); await tick(); const failed = parts();
-  body.children[1].children[0].onclick(); await tick(); const retried = parts();
-  console.log(JSON.stringify({ plain, blank, asked, failed, retried, sent }));
+  openExplain("a", "The canary veto trips on one flake.", "ask-x");
+  await tick();
+  const opened = { sent: sent.length, quote: textOf(nodes.explainOf), entries: entries(), close: textOf(nodes.explainClose), focused, open: explainDialog.open };
+  askExplain(""); await tick();
+  const loading = entries();
+  // A question while the first answer loads: the box takes it at once and it waits its turn.
+  nodes.explainQuestion.value = "  Why one flake?  "; sendQuestion(); await tick();
+  const queued = { entries: entries(), sent: sent.length, box: nodes.explainQuestion.value, close: textOf(nodes.explainClose) };
+  pending[0].resolve({ summary: "It says the gate stops.", terms: [], cached: false }); await tick();
+  const second = { entries: entries(), sent: sent.length };
+  pending[1].reject(new Error("Claude did not answer within 45 seconds. Try again.")); await tick();
+  const failed = entries();
+  nodes.explainBody.children[1].children[2].children[0].onclick(); await tick();
+  pending[2].resolve({ summary: "Because one flake is enough.", terms: [], cached: false, question: "Why one flake?" }); await tick();
+  const retried = entries();
+  // Closed while one question loads and another waits: the waiting one is never sent, the late answer not shown.
+  nodes.explainQuestion.value = "A third?"; sendQuestion(); await tick();
+  nodes.explainQuestion.value = "A fourth?"; sendQuestion(); await tick();
+  explaining = null; explainDialog.open = false;
+  pending[3].resolve({ summary: "Late.", terms: [] }); await tick();
+  const afterClose = { sent: sent.length, last: entries().slice(-2) };
+  // A selection: the selected text is the piece, its block the context.
+  openExplain("a", "one flake", null, "The canary veto trips on one flake.");
+  const reopened = { quote: textOf(nodes.explainOf), entries: entries(), close: textOf(nodes.explainClose) };
+  askExplain(""); await tick();
+  console.log(JSON.stringify({ opened, loading, queued, second, failed, retried, afterClose, reopened, sent }));
 })();
 """
         result = self.run_page_code(script)
-        self.assertEqual(result["plain"], ["div.sub:What this says", "p.:Because one flake is enough."])
-        self.assertEqual(result["blank"], 1)
-        # The question is sent trimmed, shown above its answer in place of "What this says", and the box empties.
-        self.assertEqual(result["asked"], [["p.explainq:Why one flake?", "p.:Because one flake is enough."], ""])
-        # A failed call keeps the error with Try again, which repeats the same call.
-        self.assertEqual(result["failed"], ["div.err:Claude did not answer within 45 seconds. Try again.", "div.row:Try again"])
-        self.assertEqual(result["retried"], ["p.explainq:And two?", "p.:Because one flake is enough."])
+        # Nothing is sent at open: the quote, the Explain this button in focus, and Cancel.
+        self.assertEqual(result["opened"], {"sent": 0, "quote": "The canary veto trips on one flake.", "entries": [], "close": "Cancel", "focused": "explainThis", "open": True})
+        self.assertEqual(result["loading"], [["div.sub:What this says", "div.wait:Asking Claude…"]])
+        self.assertEqual(result["queued"], {"entries": [["div.sub:What this says", "div.wait:Asking Claude…"], ["p.explainq:Why one flake?", "div.wait:Waiting for an earlier question to finish…"]],
+                                            "sent": 1, "box": "", "close": "Close"})
+        self.assertEqual(result["second"], {"entries": [["div.sub:What this says", "p.:It says the gate stops."], ["p.explainq:Why one flake?", "div.wait:Asking Claude…"]], "sent": 2})
+        # A failed ask keeps its error with Try again, which repeats the same ask.
+        self.assertEqual(result["failed"][1], ["p.explainq:Why one flake?", "div.err:Claude did not answer within 45 seconds. Try again.", "div.row:Try again"])
+        self.assertEqual(result["retried"][1], ["p.explainq:Why one flake?", "p.:Because one flake is enough."])
+        self.assertEqual(result["afterClose"], {"sent": 4, "last": [["p.explainq:A third?", "div.wait:Asking Claude…"], ["p.explainq:A fourth?", "div.wait:Waiting for an earlier question to finish…"]]})
+        self.assertEqual(result["reopened"], {"quote": "one flake", "entries": [], "close": "Cancel"})
         base = {"stream": "a", "text": "The canary veto trips on one flake."}
-        self.assertEqual(result["sent"], [base, dict(base, question="Why one flake?"), dict(base, question="And two?"), dict(base, question="And two?")])
+        self.assertEqual(result["sent"], [base, dict(base, question="Why one flake?"), dict(base, question="Why one flake?"), dict(base, question="A third?"),
+                                          {"stream": "a", "text": "one flake", "block": "The canary veto trips on one flake."}])
         self.assertNotIn("Ask again", page)
-        self.assertNotIn("explainAgain", page)
-        self.assertIn('placeholder="Ask your question about this"', page)
+        self.assertIn('placeholder="Or ask your question about this"', page)
         self.assertIn('id="explainQuestion" type="text" maxlength="300"', page)
+        # The Explain this button, the box with Ask, and Cancel, in that order after the quote.
+        order = ['id="explainOf"', 'id="explainBody"', 'id="explainThis"', 'id="explainQuestion"', 'id="explainAsk"', 'id="explainClose"']
+        self.assertEqual(sorted(order, key=page.index), order)
+        self.assertNotIn('getElementById("explainAsk").disabled', page)
+
+    def test_page_selection_narrows_explain_to_the_selected_text(self):
+        page = PAGE.read_text()
+        names = ["selectedInBlock", "elementOf", "selectionText", "pinnable", "sourceKey"]
+        script = self.page_helpers(page) + "\n".join(page_function(name, page) for name in names) + """
+// Elements that know their ancestors by class, enough for closest().
+const node = (cls, parent, extra) => Object.assign({ nodeType: 1, cls, parent, closest(selector) { let n = this; while (n && !n.cls.split(" ").includes(selector.slice(1))) n = n.parent; return n || null; } }, extra);
+const card = node("stream", null), loose = node("free", null);
+const blockA = node("pinrow", card, { dataset: { source: JSON.stringify({ stream: "a", block: 0 }) }, explainText: "The canary veto trips on one flake." });
+const blockB = node("pinrow", card, { dataset: { source: JSON.stringify({ stream: "a", block: 1 }) }, explainText: "13 of 200 tasks" });
+const inA = node("p", blockA), inB = node("li", blockB), outside = node("pinrow", loose, { dataset: { source: "{}" }, explainText: "x" });
+const text = (parent, value) => ({ nodeType: 3, parentElement: parent, value });
+let selection = null, past = "";
+// A range is read by its start and end; the part past the starting block is `past`.
+const select = (from, to, value) => { const range = { startContainer: from, endContainer: to, toString: () => value, cloneContents: () => ({ querySelectorAll: () => [] }),
+  cloneRange() { return Object.assign({}, this, { setEnd() {} }); } };
+  selection = { isCollapsed: false, rangeCount: 1, toString: () => value, getRangeAt: () => range }; };
+document.createRange = () => ({ setStartAfter() {}, setEnd() {}, toString: () => past });
+Object.assign(blockA, { firstElementChild: { childNodes: [1, 2] } });
+globalThis.window = globalThis;
+window.getSelection = () => selection;
+document.activeElement = { tagName: "BODY" };
+const state = { canWrite: true, pins: [] };
+window.board = { explain: () => {} };
+const pick = () => { const s = selectedInBlock(); return s && { stream: s.stream, text: s.text, block: s.block, inA: s.wrap === blockA }; };
+const result = {};
+select(text(inA, ""), text(inA, ""), "  one flake "); result.inOneBlock = pick();
+past = "13"; select(text(inA, ""), text(inB, ""), "flake. 13"); result.acrossBlocks = pick();
+// A triple-click: the selection ends at the next block's start with no text of it.
+past = "  "; select(text(inA, ""), text(inB, ""), "The canary veto trips on one flake."); result.tripleClick = pick(); past = "";
+select(text(inA, ""), text(inA, ""), " a "); result.oneCharacter = pick();
+select(text(outside, ""), text(outside, ""), "outside"); result.outsideACard = pick();
+select(text(inA, ""), text(inA, ""), "one flake"); document.activeElement = { tagName: "TEXTAREA" }; result.inABox = pick(); document.activeElement = { tagName: "BODY" };
+window.board = {}; result.noExplain = pick(); window.board = { explain: () => {} };
+// The block's own ?: the selection inside its block when there is one, else the whole block.
+FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
+FakeNode.prototype.addEventListener = function (type, handler) { this["on" + type] = handler; };
+Object.defineProperty(FakeNode.prototype, "dataset", { get() { return this._data || (this._data = {}); } });
+const pinsOn = false;
+const opened = [];
+const openExplain = (...args) => opened.push(args);
+const wrap = pinnable(document.createElement("p"), "a", { block: 0 }, "The canary veto trips on one flake.");
+const ask = wrap.children.find(c => c.className === "askbtn");
+const realSelected = selectedInBlock;
+selectedInBlock = () => ({ wrap, text: "one flake" }); ask.onclick();
+selectedInBlock = () => ({ wrap: blockB, text: "13 of 200" }); ask.onclick();
+selectedInBlock = () => null; ask.onclick();
+let kept = false; ask.onmousedown({ preventDefault: () => { kept = true; } });
+console.log(JSON.stringify(Object.assign(result, { opened, explainText: wrap.explainText, kept })));
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result["inOneBlock"], {"stream": "a", "text": "one flake", "block": "The canary veto trips on one flake.", "inA": True})
+        self.assertEqual(result["tripleClick"], {"stream": "a", "text": "The canary veto trips on one flake.", "block": "The canary veto trips on one flake.", "inA": True})
+        for case in ["acrossBlocks", "oneCharacter", "outsideACard", "inABox", "noExplain"]:
+            self.assertIsNone(result[case], case)
+        block = "The canary veto trips on one flake."
+        self.assertEqual(result["opened"], [["a", "one flake", "ask-src-a-b0", block], ["a", block, "ask-src-a-b0"], ["a", block, "ask-src-a-b0"]])
+        self.assertEqual(result["explainText"], block)
+        self.assertTrue(result["kept"])
+        # The selection's ? and the Pin selection button both keep the selection while pressed; the ? waits for the
+        # mouse to be released.
+        self.assertIn('askSel.addEventListener("mousedown", (ev) => ev.preventDefault());', page)
+        self.assertIn('pinSel.addEventListener("mousedown", (ev) => ev.preventDefault());', page)
+        self.assertIn("selectionAsk = pointerSelecting || explainDialog.open ? null : selectedInBlock();", page)
+
+    def test_page_selection_ask_stays_hidden_while_explain_is_open(self):
+        page = PAGE.read_text()
+        close = page[page.index('explainDialog.addEventListener("close", () => {'):]
+        close = close[:close.index("});") + 3]
+        script = page_function("placeSelectionAsk", page) + """
+const askSel = { hidden: true, style: {} };
+let selectionAsk = null, pointerSelecting = false, asked = 0;
+const range = { getClientRects: () => [{ right: 300, top: 200, bottom: 220, height: 20 }] };
+const selectedInBlock = () => { asked++; return { range }; };
+const pageZoom = () => 1;
+globalThis.window = { innerWidth: 1280 };
+const listeners = {};
+const explainDialog = { open: false, addEventListener: (name, fn) => { listeners[name] = fn; } };
+let explaining = null;
+const document = { getElementById: () => null };
+""" + close + """
+placeSelectionAsk(); const shown = [askSel.hidden, askSel.style.left, askSel.style.top];
+// The mouseup after the click that opened the dialog places it again: it stays hidden.
+explainDialog.open = true; placeSelectionAsk(); const whileOpen = [askSel.hidden, asked];
+explainDialog.open = false; askSel.hidden = false; selectionAsk = { range }; listeners.close(); const closed = [askSel.hidden, selectionAsk];
+console.log(JSON.stringify({ shown, whileOpen, closed }));
+"""
+        result = self.run_page_code(script)
+        # Above the end of the selection: 22 px high, 4 px over the line's top, centred on its right edge.
+        self.assertEqual(result["shown"], [False, "289px", "174px"])
+        self.assertEqual(result["whileOpen"], [True, 1])
+        self.assertEqual(result["closed"], [True, None])
+        # Opening Explain from the selection's ? uses up the selection, as Pin selection does.
+        self.assertIn("askSel.hidden = true; selectionAsk = null;\n  try { window.getSelection().removeAllRanges(); } catch (e) {}\n  openExplain(asked.stream, asked.text, null, asked.block);", page)
+        self.assertIn(".askbtn { border: 0; background: none; padding: 0 4px; color: var(--muted); opacity: 0.45; font-weight: 600; line-height: 18px; user-select: none; }", page)
+        self.assertIn('document.addEventListener("selectionchange", () => { pendingSel = selectionPin(); pinSel.hidden = !pendingSel; });', page)
+
+    def chrome_probe(self, html, *flags, size="1280,800"):
+        """The text the page's script writes into <pre id="out">, as JSON, after headless Chrome laid the page out."""
+        folder = Path(tempfile.mkdtemp(prefix="board-chrome-"))
+        try:
+            (folder / "probe.html").write_text(html)
+            dumped = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--use-mock-keychain", "--password-store=basic",
+                                     "--window-size=" + size, *flags, "--user-data-dir=" + str(folder / "profile"), "--dump-dom", (folder / "probe.html").as_uri()],
+                                    capture_output=True, text=True, timeout=60).stdout
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        found = re.search(r'<pre id="out">(.*?)</pre>', dumped, re.S)
+        self.assertTrue(found, dumped[-500:])
+        return json.loads(found.group(1).replace("&quot;", '"').replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">"))
+
+    @unittest.skipUnless(CHROME, "needs Chrome to lay out the page's CSS")
+    def test_page_explain_dialog_scrolls_a_long_answer_inside_an_800_px_window(self):
+        page = PAGE.read_text()
+        style = page[page.index("<style>"):page.index("</style>") + len("</style>")]
+        dialog = page[page.index('<dialog class="explain" id="explainDialog"'):page.index("</dialog>") + len("</dialog>")]
+        probe = """<pre id="out"></pre>
+<script>
+const dialog = document.getElementById("explainDialog"), body = document.getElementById("explainBody");
+document.getElementById("explainOf").textContent = "The canary veto trips on one flake. ".repeat(30);
+for (let n = 0; n < 60; n++) { const p = document.createElement("p"); p.textContent = "A long answer, line " + n + ", that keeps going."; body.append(p); }
+dialog.showModal();
+const out = {};
+for (const zoom of ["1", "1.25", "1.5"]) {
+  document.documentElement.style.setProperty("--page-zoom", zoom);
+  const box = dialog.getBoundingClientRect(), controls = document.getElementById("explainClose").getBoundingClientRect();
+  out[zoom] = { top: box.top, bottom: box.bottom, width: box.width, controlsBottom: controls.bottom, scrolls: body.scrollHeight > body.clientHeight + 1,
+                quoteScrolls: document.getElementById("explainOf").scrollHeight > document.getElementById("explainOf").clientHeight };
+}
+out.window = [innerWidth, innerHeight];
+document.getElementById("out").textContent = JSON.stringify(out);
+</script>"""
+        html = '<!doctype html><html data-theme="light"><head><meta charset="utf-8">' + style + "</head><body>" + dialog + probe + "</body></html>"
+        # Headless Chrome's --window-size counts some browser frame: the second run makes the page itself 800 px high.
+        result = self.chrome_probe(html)
+        if result["window"][1] != 800:
+            result = self.chrome_probe(html, size="1280," + str(800 + 800 - result["window"][1]))
+        width, height = result["window"]
+        self.assertEqual(height, 800, result)
+        for zoom in ["1", "1.25", "1.5"]:
+            got = result[zoom]
+            # Never past 80 percent of the window, at every Size: the body scrolls and the buttons stay in view.
+            self.assertLessEqual(got["bottom"] - got["top"], 0.8 * height + 1, (zoom, got))
+            self.assertGreaterEqual(got["top"], 0, (zoom, got))
+            self.assertLessEqual(got["controlsBottom"], got["bottom"], (zoom, got))
+            self.assertTrue(got["scrolls"], (zoom, got))
+            self.assertTrue(got["quoteScrolls"], (zoom, got))
+            self.assertLessEqual(got["width"], 0.94 * width + 1, (zoom, got))
+        # 1000 px wide at 100 percent on a 1280 px window.
+        self.assertAlmostEqual(result["1"]["width"], 1000, delta=1)
+
+    @unittest.skipUnless(CHROME, "needs Chrome to lay out the page's CSS")
+    def test_page_selection_after_a_triple_click_and_over_a_question_mark(self):
+        page = PAGE.read_text()
+        style = page[page.index("<style>"):page.index("</style>") + len("</style>")]
+        functions = "\n".join(page_function(name, page) for name in ["elementOf", "selectionText", "selectedInBlock"])
+        card = ('<div class="stream" data-stream="a">'
+                '<div class="pinrow" id="one" data-source=\'{"stream": "a", "block": 0}\'><p>The canary veto trips on one flake.</p><button class="askbtn">?</button></div>'
+                '<div class="pinrow" id="two" data-source=\'{"stream": "a", "block": 1}\'><p>13 of 200 tasks reached the gate.</p><button class="askbtn">?</button></div></div>')
+        probe = """<pre id="out"></pre>
+<script>
+const state = { canWrite: true };
+window.board = { explain: () => {} };
+""" + functions + """
+const one = document.getElementById("one"), two = document.getElementById("two");
+one.explainText = "The canary veto trips on one flake."; two.explainText = "13 of 200 tasks reached the gate.";
+const select = (startNode, startOffset, endNode, endOffset) => { const r = document.createRange(); r.setStart(startNode, startOffset); r.setEnd(endNode, endOffset);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r); const got = selectedInBlock(); return got && [got.text, got.wrap.id]; };
+const first = one.querySelector("p").firstChild, second = two.querySelector("p").firstChild;
+const out = {
+  tripleClick: select(first, 0, two.querySelector("p"), 0),
+  intoTheNext: select(first, 4, second, 6),
+  overTheMark: (() => { const r = document.createRange(); r.selectNodeContents(one); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return [s.toString(), selectedInBlock().text]; })(),
+};
+document.getElementById("out").textContent = JSON.stringify(out);
+</script>"""
+        result = self.chrome_probe('<!doctype html><html data-theme="light"><head><meta charset="utf-8">' + style + "</head><body>" + card + probe + "</body></html>")
+        # A triple-click's selection, which ends at the next block's start, explains its own block.
+        self.assertEqual(result["tripleClick"], ["The canary veto trips on one flake.", "one"])
+        self.assertIsNone(result["intoTheNext"])
+        # A drag over the block's ? does not take its "?" along.
+        self.assertNotIn("?", result["overTheMark"][0])
+        self.assertEqual(result["overTheMark"][1], "The canary veto trips on one flake.")
+
+    @unittest.skipUnless(CHROME, "needs Chrome to lay out the page's CSS")
+    def test_page_update_dot_colours_and_pulse(self):
+        page = PAGE.read_text()
+        style = page[page.index("<style>"):page.index("</style>") + len("</style>")]
+        dots = "".join('<span class="updatewrap"><button class="updatedot %s"></button></span>' % kind for kind in ["page pulse", "sessions", "published"])
+        probe = """<pre id="out"></pre>
+<script>
+const root = document.documentElement, dots = [...document.querySelectorAll(".updatedot")];
+const look = (n) => { const s = getComputedStyle(n, "::before"); return [s.backgroundColor, s.animationName, s.animationDuration]; };
+const token = (name) => { const probe = document.createElement("i"); probe.style.color = "var(" + name + ")"; document.body.append(probe); const c = getComputedStyle(probe).color; probe.remove(); return c; };
+const out = {};
+for (const theme of ["light", "dark"]) { root.dataset.theme = theme; out[theme] = { dots: dots.map(look), tokens: ["--accent", "--warn", "--parked"].map(token) }; }
+document.getElementById("out").textContent = JSON.stringify(out);
+</script>"""
+        html = '<!doctype html><html data-theme="light"><head><meta charset="utf-8">' + style + "</head><body>" + dots + probe + "</body></html>"
+        moving, still = self.chrome_probe(html), self.chrome_probe(html, "--force-prefers-reduced-motion")
+        for theme in ["light", "dark"]:
+            got = moving[theme]
+            # Accent, warn and the parked violet, in each theme.
+            self.assertEqual([d[0] for d in got["dots"]], got["tokens"], theme)
+            # Only the dot not opened yet pulses, once every 2 seconds; under reduced motion none does.
+            self.assertEqual([d[1:] for d in got["dots"]], [["updatepulse", "2s"], ["none", "0s"], ["none", "0s"]], theme)
+            self.assertEqual([d[1] for d in still[theme]["dots"]], ["none", "none", "none"], theme)
 
     def test_page_send_waits_for_uploads_and_text_paste_stays_text(self):
         page = PAGE.read_text()

@@ -1,0 +1,234 @@
+# Changelog
+
+What changed in each version of river-board, newest first. The board shows this list under What's new.
+
+A pull request adds its lines under `## Unreleased` at the top. Whoever merges it and bumps the version in
+`.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
+plugin.json has no heading here.
+
+## 0.29.0 (2026-12-17)
+
+- A dot by the settings button says when an update waits: reload this page, type /reload-plugins in your sessions,
+  or a newer version is published. It replaces the text note in the header.
+- What's new, from the dot or the settings menu, lists what each version brought and marks the ones you do not run yet.
+- Once a day the board checks GitHub for a newer published version. Turn it off with the plugin option "Check GitHub
+  daily for a newer river-board".
+- Explain opens wider and asks nothing until you choose Explain this or ask your own question. Select a few words in a
+  block and a ? beside them explains just those.
+
+## 0.28.0 (2026-12-17)
+
+- Sub-cards show under their parent card's chips.
+- The split view's card list narrows in three steps, down to the card numbers alone.
+- Parked cards are dimmed, and a turn's full text opens in place.
+
+## 0.27.2 (2026-12-17)
+
+- A pinned table shows as a table in the Pins tab.
+
+## 0.27.1 (2026-12-17)
+
+- /river-board:board meters runs at once when you type it, and meters on works too.
+
+## 0.27.0 (2026-12-17)
+
+- Turn the session meters on from an install option or with /river-board:board meters. They stay current after
+  updates.
+- A card spun off from another is numbered under it, as W12.1.
+
+## 0.26.5 (2026-12-17)
+
+- Install in one command, and stay current with auto-update.
+- The header notes when a newer version is installed than the board's server runs.
+
+## 0.26.3 to 0.26.4 (2026-12-17)
+
+- Claude puts a topic to you as one decision, and keeps a card that asks for a ruling as short as the ruling needs.
+
+## 0.26.2 (2026-12-16)
+
+- The board is found from a subfolder of the project, and a session in a folder with no board is told so.
+- A session that stopped listening is marked on its card.
+
+## 0.26.1 (2026-12-16)
+
+- In the split view the header stays put, and the list and the card scroll apart. A session tab can be closed.
+
+## 0.26.0 (2026-12-16)
+
+- A split view: the list of cards on the left, the chosen card beside it.
+
+## 0.25.2 (2026-12-16)
+
+- Recurring cards show as scheduled, and parked cards are ordered by when they are due.
+
+## 0.25.1 (2026-12-16)
+
+- Claude is warned when it writes long unbroken text that would not wrap on the page.
+
+## 0.25.0 (2026-12-16)
+
+- Recurring cards: Claude runs the card on a schedule, and each run opens a numbered result card.
+
+## 0.24.4 (2026-12-16)
+
+- Pins look like the blocks they came from, and inline code has its own colour.
+
+## 0.24.3 (2026-12-16)
+
+- The page says when the board's server is down, and a failed-send banner clears once a write succeeds.
+
+## 0.24.2 (2026-12-16)
+
+- When sessions share a board, every card shows the chip of its session.
+
+## 0.24.1 (2026-12-16)
+
+- Card text shows bold, headings, tables and written links.
+
+## 0.24.0 (2026-12-15)
+
+- Rename session tabs, and park a card from the page.
+- Ask Explain your own question about a block. Enter sends a reply.
+
+## 0.23.2 (2026-12-15)
+
+- Explain says why it failed, and answers faster.
+
+## 0.23.1 (2026-12-15)
+
+- An Install button in the settings menu, and the full text checkbox sits with the chat search.
+
+## 0.23.0 (2026-12-15)
+
+- See the full text of the turn behind a chat line.
+- Explain: the ? beside a block asks Claude what it says, in plain words.
+
+## 0.22.1 (2026-12-15)
+
+- A card's frame stays closed while its head sticks, and a long chat shows its last lines.
+
+## 0.22.0 (2026-12-15)
+
+- Session tabs, an order of cards you set by hand, and a chat box on every tab.
+
+## 0.21.0 (2026-12-15)
+
+- Install the board as a desktop app.
+
+## 0.20.2 (2026-12-14)
+
+- A card's news stays in its transcript.
+
+## 0.20.1 (2026-12-14)
+
+- What Claude wrote on a settled item stays readable.
+
+## 0.20.0 (2026-12-14)
+
+- The board runs on Windows.
+
+## 0.19.2 (2026-12-14)
+
+- A paragraph of several lines shows as structured text.
+
+## 0.19.1 (2026-12-13)
+
+- Paste or drop files and images into a reply.
+
+## 0.18.2 (2026-12-13)
+
+- Within its group, the card updated last comes first.
+
+## 0.18.1 (2026-12-10)
+
+- The pill of a read reply says running, as the session chip does.
+
+## 0.18.0 (2026-12-10)
+
+- A card shows Waiting while Claude works on a reply it read.
+- Card titles stay current, and a card back from parking says so.
+
+## 0.17.1 (2026-12-09)
+
+- Rename a card with the pencil after its title.
+
+## 0.17.0 (2026-12-09)
+
+- Publish a read-only copy of the board to claude.ai on request.
+
+## 0.16.1 (2026-12-08)
+
+- Claude sees the board's check findings after every write.
+
+## 0.16.0 (2026-12-08)
+
+- A session in another folder can join a running board.
+
+## 0.15.0 (2026-12-08)
+
+- The header shows the last change time and a session chip.
+- A reply shows "sent to Claude", and a new work stream can go to a chosen session.
+
+## 0.14.0 (2026-12-08)
+
+- Choose the page's size and width. The title row stays on one line.
+
+## 0.13.1 (2026-12-08)
+
+- The compact button explains itself in a popup.
+
+## 0.13.0 (2026-12-08)
+
+- Session meters read by the board's server, with a setup command.
+- A header that stays in view, and a compact button.
+
+## 0.12.0 (2026-12-08)
+
+- Lists and line breaks in card text are kept.
+- Cards are ordered by state, and findings that went stale are flagged.
+
+## 0.11.0 (2026-12-08)
+
+- A parked card says what it waits on, and wakes the session when it is due.
+
+## 0.10.0 (2026-12-08)
+
+- Times written in card text show in your time zone.
+
+## 0.9.0 (2026-12-07)
+
+- An older server is restarted after an update, and a second session cannot listen under a name already taken.
+
+## 0.8.0 (2026-12-07)
+
+- The board is served from a local page on your machine.
+
+## 0.7.0 (2026-12-06)
+
+- Choose the time zone times are shown in. The plugin is renamed river-board.
+
+## 0.6.0 (2026-12-06)
+
+- The log is a timeline built from the cards' transcripts.
+
+## 0.5.0 (2026-12-06)
+
+- Card numbers, and session meters in the header.
+
+## 0.4.0 (2026-12-06)
+
+- Colour palettes, a calmer light theme, and countdowns set from the menu.
+
+## 0.3.0 (2026-12-06)
+
+- Pins, links, and card owners. Restore a snapshot into an empty board.
+
+## 0.2.0 (2026-12-06)
+
+- Resume a board in a new session, snapshot it to files, and pick a theme in the settings menu.
+
+## 0.1.0 (2026-12-03)
+
+- A live board for a session with several work streams: one card per stream, the items that need you, and your
+  replies.

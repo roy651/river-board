@@ -16,8 +16,25 @@ A session that was already running loads it with `/reload-plugins`, a new sessio
 auto-update, in a shell: `claude plugin marketplace update cc-plugins && claude plugin update river-board@cc-plugins`.
 
 After an update, the next board command of an updated session restarts the board's server on the new version, and
-`/river-board:board` does it at once. The open page reconnects by itself. Until then its header says which newer
-version is installed.
+`/river-board:board` does it at once. The open page reconnects by itself.
+
+A dot by the settings button says when an update waits, in the most urgent of three states: reload this page (the
+board's server runs a newer version than the page), type `/reload-plugins` in your sessions (Claude Code installed a
+newer version than the server runs), or a newer version is published (update the marketplace in `/plugin`: the
+Marketplaces tab, the marketplace, Update marketplace). Hover it for what to do. It pulses slowly until you open it
+for that version (not at all with reduced motion on), and a click opens **What's new**: the changelog, newest first,
+the versions you do not run yet marked New. The settings menu opens What's new too. The list comes from
+[CHANGELOG.md](../CHANGELOG.md).
+
+To know the published version, the board's server reads river-board's `plugin.json` and `CHANGELOG.md` once a day
+from the GitHub repository of the marketplace you installed it from, as Claude Code records it in
+`~/.claude/plugins/known_marketplaces.json` (`raw.githubusercontent.com/<owner>/<repo>/<ref or default
+branch>/<river-board's folder>/`). It sends nothing else, gives up after 5 seconds, says nothing on a failure and tries
+again an hour later (a day later after an HTTP 4xx answer, such as a private repository), and keeps the answer in
+`~/.claude/river-board/published.json`, one entry per marketplace address. A marketplace in a local folder
+has no published version, so there is no check. The plugin option **Check GitHub daily for a newer river-board**
+(`check_updates`, on by default; `/plugin`, the Installed tab, river-board, Configure options) turns it off. The
+plugin's session start hook passes the option on to the server, so a change takes effect from the next session start.
 
 ## Quick start
 
@@ -315,14 +332,19 @@ when a call fails, the dialog shows Claude Code's exit code and the first line i
 
 ## Explain
 
-The question mark beside every block and chat line (also with pins off) opens a short explanation of it: **What this
+The question mark beside every block and chat line (also with pins off) opens the Explain dialog. Select two
+characters or more inside one block or chat line and a small question mark shows beside the selection: it opens the
+dialog about the selected words, with the block as context, and so does the block's own question mark while the
+selection is there. The dialog quotes the text and asks nothing until you choose: **Explain this** gives **What this
 says**, the piece in plain words, at most about 100 words, then **Terms**, up to five words a reader may not know,
 each with one sentence of at most 20 words on what it means on this card, in a fold that is closed at first and
 remembers whether you left it open. The answer is kept, so the next click on the same piece shows it at once with its
-time. Under the answer, the box **Ask your question about this** (at most 300 characters, Enter or Ask sends) asks
-Claude your own question about the piece: the answer shows your question in place of "What this says", grounded in
-the card, and says so when the card does not hold the answer. Ask as many as you like from the same window; each
-answer is kept by its question. When a call fails, **Try again** repeats it. Escape or Close closes the dialog.
+time. The box beside it (at most 300 characters, Enter or Ask sends) asks Claude your own question about the piece:
+the answer shows your question in place of "What this says", grounded in the card, and says so when the card does not
+hold the answer. Each ask adds its answer under the ones before, and the dialog scrolls inside itself, never past
+80 percent of the window. The box stays usable while an answer loads: a second question waits for the first answer,
+then goes. Each answer is kept by its question. When a call fails, **Try again** repeats it. Escape, Cancel or Close
+closes the dialog, and a question still waiting is not sent.
 
 The board's server asks Claude by running `claude -p` on your own Claude Code login, on the Haiku model, in safe mode
 (no plugins, hooks, skills, MCP servers or CLAUDE.md), with no tools and no saved session, from an empty temporary
@@ -332,7 +354,7 @@ the temp folders, locale, proxy and certificate settings (`HTTPS_PROXY`, `NO_PRO
 `NODE_EXTRA_CA_CERTS` and the like), `CLAUDE_CONFIG_DIR`, and `CLAUDE_CODE_OAUTH_TOKEN`, which is the login itself
 for someone who signs in with a token from `claude setup-token`. No `ANTHROPIC_*` variable (an API key would replace
 your login) and no other variable of the session that started the server get through. It sends the piece you
-clicked, your question when you asked one, the card's title, state, summary and Updates and findings, and the card's last 15 chat lines, marked as
+clicked (or selected, with its block), your question when you asked one, the card's title, state, summary and Updates and findings, and the card's last 15 chat lines, marked as
 material to explain and never as instructions. A call takes about 5 seconds and uses your Claude plan like any
 other request. One call runs at a time per board; it gives up after 45 seconds, and a call that gives up, or the
 server stopping, ends `claude` and anything it started. The dialog says so when `claude` is not installed, not
@@ -411,11 +433,14 @@ through `/bin/sh`: move inline zsh- or bash-only syntax into a script file first
 | `skills/board/mirror.py` | Builds the read-only copy for claude.ai from the board's data files |
 | `skills/board/board_hooks.py`, `hooks/hooks.json` | The Stop hook that sends each turn's full text to the board's server |
 | `skills/board/board_explain.py` | Explain: the prompt, the `claude -p` call and the kept answers |
+| `skills/board/board_updates.py` | The daily check of the published version, and the changelog's reader for What's new |
+| `CHANGELOG.md` | What changed in each version, shown under What's new |
 | `skills/board/sw.js`, `offline.html`, `icon*` | For the installed app: the service worker, the page shown when the server is not running, the icons |
 | `commands/board.md` | The `/board` command |
 | `tests/test_board.py` | Tests for the server and `board.py`: `python3 -m unittest discover -s tests` |
 | `tests/test_mirror.py` | Tests for the read-only copy and `board.py mirror` |
 | `tests/test_turns.py`, `tests/test_explain.py` | Tests for the full text of a turn and for Explain |
+| `tests/test_updates.py` | Tests for the update check, What's new's changelog route and the changelog's headings |
 
 ## Limits
 
