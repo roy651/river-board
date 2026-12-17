@@ -4227,6 +4227,66 @@ const rowOf = (s) => {
 };
 """
 
+    def test_page_archives_a_done_card_from_its_split_row(self):
+        page = PAGE.read_text()
+        script = self.split_script(page) + "\n".join(page_function(name, page) for name in ["titleArchive", "fail", "clearSendFailure"]) + """
+function archiveIcon() { return new FakeNode("svg"); }
+FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
+const SERVER_DOWN = "";
+const writes = [];
+state.db = { doc: (path) => ({ update: async (data) => { writes.push([path, data]); } }) };
+state.error = "";
+const cards = {
+  done: Object.assign({ id: "d", no: 4, title: "Done", state: "done" }, read),
+  running: Object.assign({ id: "r", no: 5, title: "Running", state: "running" }, read),
+  archived: Object.assign({ id: "a", no: 6, title: "Gone", state: "done", archived: true }, read),
+};
+state.streams = Object.values(cards); state.items = [];
+const buttonOf = (row) => row.children[0].children.find(n => n.className === "titlepen titlearchive");
+const shown = Object.fromEntries(Object.entries(cards).map(([name, s]) => [name, !!buttonOf(listRow(s))]));
+const row = listRow(cards.done), b = buttonOf(row);
+const order = row.children[0].children.map(n => typeof n === "string" ? n : n.className);
+let stopped = false;
+(async () => {
+  await b.on.click({ target: b, stopPropagation() { stopped = true; } });
+  const chosenAfter = chosenId;
+  state.canWrite = false; const readOnly = !!buttonOf(listRow(cards.done)); state.canWrite = true;
+  console.log(JSON.stringify({ shown, order, label: [b.tag, b["aria-label"], b.title], stopped, chosenAfter, writes, readOnly }));
+})();
+"""
+        result = self.run_page_code(script)
+        # Only the done card that is not archived has the button, after the title and before the state.
+        self.assertEqual(result["shown"], {"done": True, "running": False, "archived": False})
+        self.assertEqual(result["order"], ["wno", "rowtitle", "titlepen titlearchive", "pill done"])
+        self.assertEqual(result["label"], ["button", "Move to archive", "Move to archive"])
+        # The click archives the card and stops at the button: the row is not chosen.
+        self.assertEqual((result["stopped"], result["chosenAfter"]), (True, ""))
+        self.assertEqual(result["writes"], [["streams/d", {"archived": True}]])
+        self.assertFalse(result["readOnly"])
+
+    @unittest.skipUnless(CHROME, "needs Chrome to lay out the page's CSS")
+    def test_page_archive_button_shows_without_hover(self):
+        """With the page's own CSS and no pointer over anything, the archive button is shown and the pencil is not; in
+        the split list it shows at 200 px and hides below 160 px."""
+        page = PAGE.read_text()
+        style = page[page.index("<style>"):page.index("</style>") + len("</style>")]
+        # The head and the row are buttons on the page, built by script. In markup a button inside a button would end
+        # the outer one, so here they are divs with the same classes.
+        head = ('<div class="stream"><div class="stream-head"><span class="stream-title">Done'
+                '<button class="titlepen" id="pen">P</button><button class="titlepen titlearchive" id="headArchive">A</button></span></div></div>')
+        row = ('<div class="splitrow"><span class="rowline"><span class="rowtitle">Done</span>'
+               '<button class="titlepen titlearchive">A</button><span class="pill done">done</span></span></div>')
+        lists = "".join('<div class="splitlist" data-w="%d" style="width: %dpx">%s</div>' % (w, w, row) for w in (200, 80))
+        probe = """<script>
+const look = (n) => [getComputedStyle(n).opacity, getComputedStyle(n).display];
+document.getElementById("out").textContent = JSON.stringify({
+  pen: look(document.getElementById("pen")), head: look(document.getElementById("headArchive")),
+  rows: [...document.querySelectorAll(".splitlist")].map(list => look(list.querySelector(".titlearchive"))) });
+</script>"""
+        result = self.chrome_probe('<!doctype html><html data-theme="light"><head><meta charset="utf-8">' + style + '</head><body>' + head + lists + '<pre id="out"></pre>' + probe + '</body></html>')
+        # In the row's flex line the button is laid out as a flex item ("flex").
+        self.assertEqual(result, {"pen": ["0", "inline-flex"], "head": ["1", "inline-flex"], "rows": [["1", "flex"], ["1", "none"]]})
+
     def test_page_split_list_rows(self):
         page = PAGE.read_text()
         script = self.split_script(page) + """

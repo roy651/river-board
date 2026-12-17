@@ -6,6 +6,10 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.30.1 (2026-12-17)
+
+- A done card's archive button shows at all times, not only on hover, and also in the split view's list.
+
 ## 0.30.0 (2026-12-17)
 
 - No change in what the board does. Everything that depends on Claude Code (its environment variables, files, hook

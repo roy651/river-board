@@ -235,6 +235,9 @@ button.childchip:hover { border-left-color: var(--state-c); }
 .stream-head:hover .titlepen, .titlepen:focus-visible { opacity: 1; }
 .titlepen:hover { color: var(--fg); }
 @media (hover: none) { .titlepen { opacity: 1; } }
+/* A done card's archive button is always shown, in the card's head and in the split view's row. */
+.titlepen.titlearchive { opacity: 1; }
+.rowline .titlearchive { flex: none; align-self: center; margin-left: 0; padding: 0 2px; }
 input.line.titlebox { width: min(100%, 60ch); padding: 2px 8px; }
 .stream-line { grid-column: 1 / -1; color: var(--muted); max-width: 80ch; }
 .stream-news { grid-column: 1 / -1; color: var(--accent); font-weight: 500; max-width: 80ch; }
@@ -328,6 +331,7 @@ select.line.schedkind, input.line.schednum { width: auto; padding: 4px 8px; }
   .splitrow.st-idle .wno { color: var(--muted); }
   .splitrow.child { margin-left: 3px; width: calc(100% - 3px); }
   .splitrow.child::before { left: -3px; opacity: 0.6; }
+  .splitrow .titlearchive { display: none; }
 }
 .splitlist details.fold { flex: none; }
 .splitlist details.fold > .stack { gap: 6px; }
@@ -2302,8 +2306,8 @@ function titlePencil(s) {
   });
   return b;
 }
-// A done card's archive button in its title row, the same write as "Move to archive" inside the card. The click stays
-// with the button: the card does not open or close.
+// A done card's archive button in its title row and in its split view row, the same write as "Move to archive" inside
+// the card. The click stays with the button: the card does not open, close or get chosen.
 function titleArchive(s) {
   const b = el("button", "titlepen titlearchive"); b.append(archiveIcon());
   b.title = "Move to archive"; b.setAttribute("aria-label", "Move to archive");
@@ -2391,8 +2395,9 @@ function renderStream(s, inPane) {
   if (editingTitle) title.append(titleBox(s));
   else {
     title.append(document.createTextNode(s.title || s.id));
-    if (!s.archived && state.canWrite) title.append(titlePencil(s));
+    // The archive button goes first: it is always shown, and the pencil keeps its place, hidden until hover, after it.
     if (s.state === "done" && !s.archived && state.canWrite) title.append(titleArchive(s));
+    if (!s.archived && state.canWrite) title.append(titlePencil(s));
   }
   if (movable) head.append(dragHandle(s));
   head.append(statePill(s, f), title);
@@ -3305,7 +3310,9 @@ function listRow(s) {
   if (s.id === chosenId) row.setAttribute("aria-current", "true");
   const first = el("span", "rowline");
   if (hasNumber(s)) { const no = el("span", "wno"); no.append(el("span", "wnoW", "W"), cardLabel(s).slice(1)); first.append(no); }
-  first.append(el("span", "rowtitle", s.title || s.id), statePill(s, f));
+  first.append(el("span", "rowtitle", s.title || s.id));
+  if (s.state === "done" && !s.archived && state.canWrite) first.append(titleArchive(s));
+  first.append(statePill(s, f));
   // Shown only when the list is narrow, where the pill is hidden: the card has an open ask.
   if (f.open.length) first.append(el("span", "rowdot"));
   row.append(first);
