@@ -2050,7 +2050,16 @@ function pinBody(s, p, holds) {
   const source = holds && !p.blockType ? pinnedBlock(s, p) : null;
   const type = p.blockType || (source && source.t);
   if (type === "code" || type === "note") { txt.append(codeBox({ t: type, v: p.text || "" })); return txt; }
+  if (type === "table") { txt.append(structured(pinTableMarkdown(p.text || ""))); return txt; }
   txt.append(structured(p.text || "")); return txt;
+}
+// A table pin keeps its rows as "cell | cell" lines (blockText). Written back as a Markdown table, the first row its
+// head, it is drawn the way the block is. A "|" inside a cell is escaped so it stays in its cell.
+function pinTableMarkdown(text) {
+  const rows = String(text).split("\n").filter(line => line.trim()).map(line => line.split(" | ").map(cell => cell.replace(/\|/g, "\\|")));
+  if (!rows.length) return "";
+  const line = (cells) => "| " + cells.join(" | ") + " |";
+  return [line(rows[0]), line(rows[0].map(() => "---"))].concat(rows.slice(1).map(line)).join("\n");
 }
 function goToSource(s, p) {
   tabs[s.id] = p.talk ? "talk" : p.item ? "needs" : "updates";
