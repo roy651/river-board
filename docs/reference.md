@@ -64,6 +64,8 @@ version is installed.
 - **"running" on a read reply**: once Claude has read your reply and until it closes or reopens it, the card's state pill says "running".
 - **Parked cards with a due time**: a parked card shows under its title what it waits on and when it is due, in
   your zone, and says when it is overdue. At the due time the session wakes by itself to run its check or ask you.
+  Parked and done cards are drawn dimmer (a fainter left edge, a muted title); a parked card that is overdue or has
+  news shows at full colour, at the latest half a minute after it comes due.
 - **Back from park**: when a card leaves parking, Claude writes where it stands and the next move, shown first in
   "New since you last read" as "Back from park"; `board.py check` names a card that left parking without one.
 - **Parked cards carry no open ask**: `board.py check` names a parked card that still has an open or answered item.
@@ -78,7 +80,9 @@ version is installed.
   `board.py check` names a card whose transcript ran 5 or more of Claude's lines past them.
 - **Cards in a steady order**: by state (your move, running, blocked, idle, parked, done), news first within a
   state, but parked cards by due time only, soonest first. When the order changes while you read, the card you
-  look at stays in place.
+  look at stays in place. A card's left edge carries its state's colour. A child card (W57.1) goes by its own state,
+  not under its parent, a little indented with a thin guide at its left; its parent shows a chip per child still in
+  play (number and state, or "needs you"), at most five, and a click on a chip opens the child.
 - **Alerts**: a chime when a new item needs you while the tab is not in front ("Alerts" in the cog, per viewer).
 - **An archive** for finished streams, and **a log**: every card's transcript in one timeline, one short line each,
   folded until you open it, and off in the cog if you do not use it.
@@ -88,8 +92,10 @@ version is installed.
   the older one until that server restarts.
 - **A split view per viewer**, the toggle after Expand all: the cards as a list at the left (number, title, pills,
   summary, what comes next, last change) and the chosen card, open, at the right, as in Gmail or Outlook. Drag the
-  line between them to resize the list (240 px to half the page; double-click for a third), and use Arrow Up and
-  Arrow Down in the list. The header stays put and the list and the card scroll each on their own; the Archive and
+  line between them to resize the list (56 px to half the page; double-click for a third), and use Arrow Up and
+  Arrow Down in the list. Narrower than 240 px a row shows the number and the title, with a dot when the card needs
+  you, and the Log shows only its summary line; narrower than 160 px, the number alone without its W (20.1), in the
+  state's colour. The header stays put and the list and the card scroll each on their own; the Archive and
   the Log sit at the end of the list. Hover a row for its whole title, summary and next step. Choosing a card does
   not mark it read. Below 720 px wide the page shows the stacked view.
 - **Size and width per viewer** in the cog: Size zooms the whole page to 100, 110, 125, 140 or 150 percent, and
@@ -271,10 +277,12 @@ make it). Make one with the plus button and "New recurring card", or ask Claude 
 ## Full text of a turn
 
 What Claude writes in the terminal at the end of a turn is often fuller than the lines it puts on a card. The plugin
-keeps that text so you can read it from the card. Tick **Full text** at the top right of a card's Chat side (off by
-default, kept per browser): under the last of Claude's lines from a turn, a folded "What Claude wrote in the terminal
-at 12:04" holds the turn's text, with the chat's lists and code boxes. A turn that wrote to two cards shows on both,
-and the chat's search also searches the texts shown.
+keeps that text so you can read it from the card. With **Full text** ticked at the top right of a card's Chat side
+(on by default, your choice kept per browser), Claude's lines from a turn give way to one entry at the place of the
+turn's last line, "Claude · 12-17 12:04 · in the terminal", with the turn's text shown open, with the chat's lists and
+code boxes. The lines themselves stay in a fold under it, "Lines on the card (2)". Your own lines, and Claude's lines
+that belong to no stored turn, show as before. A turn that wrote to two cards shows on both, and the chat's search
+reads the turn's text and the folded lines.
 
 A `Stop` hook does this, with nothing to set up. Claude Code gives each session's shell commands its session id in
 `CLAUDE_CODE_SESSION_ID`, and `board.py` stamps it as `sid`, with the time of the write as `sidAt`, on each chat line

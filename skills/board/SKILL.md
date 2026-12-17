@@ -463,7 +463,7 @@ The plugin's `Stop` hook keeps the full text of a turn for the person, with noth
 `sidAt`, the time of the write. When a turn ends, the hook sends the text Claude wrote in that turn (not tool calls or
 thinking) to the board's server, which keeps it only if this session wrote at least one line in the turn, as one
 `turns` document: `sid`, `start`, `end`, `text` (cut at 20 000 characters) and `lines`, the ids of those lines. The
-newest 300 are kept. The page's "Full text" on the Chat tab shows it under that turn's lines. `turns` and
+newest 300 are kept. The page's "Full text" on the Chat tab shows it in place of that turn's lines. `turns` and
 `explains` (the page's Explain answers) are written by the server only: `board.py` cannot write or read them. Never
 write `sid` or `sidAt` yourself.
 

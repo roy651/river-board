@@ -33,6 +33,10 @@ CLI = SKILL / "board.py"
 PAGE = SKILL / "board.html"
 COLLECTIONS = ["meta", "streams", "items", "talk", "log", "reads", "pins"]
 NODE = shutil.which("node")
+# Headless Chrome lays out the split list's rows in the tests that need real CSS. Run with the real HOME and a mock
+# keychain: a temporary HOME makes Chrome on macOS ask for the keychain over and over.
+CHROME = next((path for path in [shutil.which("google-chrome"), shutil.which("chromium"), shutil.which("chromium-browser"),
+                                 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"] if path and os.path.exists(path)), None)
 PLUGIN_VERSION = json.loads((SKILL.parent.parent / ".claude-plugin" / "plugin.json").read_text())["version"]
 sys.path.insert(0, str(SKILL))
 import board  # noqa: E402
@@ -1050,8 +1054,8 @@ console.log(JSON.stringify({
     def order_script(self):
         """The page's card order with the stand-in document and an empty board state the test fills in."""
         page = PAGE.read_text()
-        consts = [line for line in page.splitlines() if line.startswith(("const STATE_ORDER",) + LISTENING_CONSTS)]
-        names = ["isRecurring", "parkedNote", "markParked", "facts", "rankOf", "streamOrder", "archiveOrder", "scrollShift", "chooseAnchor"] + SESSION_FUNCTIONS
+        consts = [line for line in page.splitlines() if line.startswith(("const STATE_ORDER", "let shownSession") + LISTENING_CONSTS)]
+        names = ["isRecurring", "parkedNote", "markParked", "facts", "rankOf", "streamOrder", "archiveOrder", "scrollShift", "chooseAnchor", "stateKey", "dimmed", "frameClasses", "childChips", "inSession"] + SESSION_FUNCTIONS
         return self.page_helpers() + "let heldRead = null, manualOn = false;\nlet listening = { sessions: [], home: \"home\" };\nconst state = { items: [], reads: [], streams: [] };\nconst editing = new Set();\n" + "\n".join(consts) + "\n" + "\n".join(page_function(name) for name in names) + "\n"
 
     def test_page_orders_cards_by_state(self):
@@ -1231,7 +1235,7 @@ const rendered = (frag) => frag.children.map(tree).filter(c => c !== "");
         """The page's text helpers and its structured-text renderer, with the stand-in document."""
         page = PAGE.read_text() if page is None else page
         names = ["richText", "rich", "structured", "inlineText", "codeBox", "copyButton", "pathAtStart", "trimUrl", "webLink",
-                 "pathChip", "freshLine", "replyText", "splitChoice", "said", "firstSentence", "endsSentence", "chatOf", "chatLines", "chatStart", "revealLine", "chatLinks", "chatMatches", "chatJump", "jumpInChat", "chatFind"]
+                 "pathChip", "freshLine", "replyText", "splitChoice", "said", "firstSentence", "endsSentence", "chatOf", "chatLines", "chatEntries", "cardEntries", "chatStart", "revealLine", "chatLinks", "chatMatches", "chatJump", "jumpInChat", "chatFind"]
         consts = [line for line in page.splitlines() if line.startswith(("const FILE_EXT", "const WORD", "const PATH_START", "const LOG_LINE_MAX", "const CHAT_LAST", "const chats"))]
         return self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + self.TREE
 
@@ -1837,8 +1841,8 @@ console.log(JSON.stringify({ defaults, kept, bad, refused, storedAfterRefused: s
         """The page's two header rows with the stand-in document grown by what they use: elements found by id and
         moved between parents, a class list, storage, and the board state the need-you count reads."""
         page = PAGE.read_text()
-        consts = [line for line in page.splitlines() if line.startswith(("const FIT_STEPS", "const NOBODY_LISTENS", "let mirrorRefused") + LISTENING_CONSTS)]
-        names = ["pad", "nextUtc", "untilUtc", "boardMeta", "boardTitle", "lastChange", "drawLastChange", "tick", "placeTools", "fitHeader", "facts",
+        consts = [line for line in page.splitlines() if line.startswith(("const FIT_STEPS", "const NOBODY_LISTENS", "let mirrorRefused", "let drawnAt") + LISTENING_CONSTS)]
+        names = ["pad", "nextUtc", "untilUtc", "boardMeta", "boardTitle", "lastChange", "drawLastChange", "tick", "cameDue", "placeTools", "fitHeader", "facts",
                  "unseen", "sessionStatus", "cardSession", "renderBar", "waits", "isBusy", "notListening", "notListeningTip", "setAlerts", "mirrorDoc", "mirrorView", "drawMirror"]
         return self.page_helpers(page) + """
 globalThis.window = globalThis;
@@ -3223,7 +3227,7 @@ setTimeout(() => console.log(JSON.stringify({ offered, readOnly, withButton, row
         self.assertEqual(result["droppedForm"], [False, False, "", "Not saved: the card is running now."])
         # An archived parked card has no line at all, so no button.
         self.assertEqual(result["archivedLine"], 0)
-        self.assertIn('if (ev.target.closest(".wno, .titlepen, .grip, .parkline, .backlink")) return;', page)
+        self.assertIn('if (ev.target.closest(".wno, .titlepen, .grip, .parkline, .backlink, .childchip")) return;', page)
 
     def test_page_remind_days_are_nine_in_the_chosen_zone(self):
         page = PAGE.read_text()
@@ -3824,7 +3828,7 @@ console.log(JSON.stringify({ rows, samePill, tips, titleTips }));
         result = self.run_page_code(script)
         rows = result["rows"]
         stamp = ["stream-meta", "12-16 10:00"]
-        self.assertEqual(rows["parked"], {"cls": "splitrow", "id": "row-p", "current": "", "lines": [
+        self.assertEqual(rows["parked"], {"cls": "splitrow st-parked dim", "id": "row-p", "current": "", "lines": [
             [["wno", "W5"], ["rowtitle", "Wait for the review"], ["pill parked", "parked"]],
             ["rowtext", "The patch is sent."],
             [["rowtext", "Parked. Waiting on the review. Due 2026-12-17 09:00 UTC."], stamp]]})
@@ -3833,13 +3837,13 @@ console.log(JSON.stringify({ rows, samePill, tips, titleTips }));
         self.assertEqual(rows["recurring"]["lines"][0][2], ["pill scheduled", "scheduled"])
         self.assertTrue(rows["recurring"]["lines"][1][0][1].startswith("Next run 2026-12-17 09:00 UTC. Repeats daily"), rows["recurring"])
         # A result card: its number under the recurring card's, its ask, its next step. The back line stays in the pane.
-        self.assertEqual(rows["result"], {"cls": "splitrow need", "id": "row-r1", "current": "", "lines": [
-            [["wno", "W57.1"], ["rowtitle", "Nightly suite (W57): run 09:00"], ["pill you", "your move"]],
+        self.assertEqual(rows["result"], {"cls": "splitrow need st-you child", "id": "row-r1", "current": "", "lines": [
+            [["wno", "W57.1"], ["rowtitle", "Nightly suite (W57): run 09:00"], ["pill you", "your move"], ["rowdot", ""]],
             [["rowtext", "Read the failures"], stamp]]})
         # The chosen row is marked, its class the state's alone. No "needs you" and no "new" pill: "your move" and the
         # row's frame say both. A card with nothing next keeps its stamp at the right.
-        self.assertEqual(rows["needsNew"], {"cls": "splitrow need", "id": "row-y", "current": "true", "lines": [
-            [["wno", "W7"], ["rowtitle", "A very long title that the list cuts with an ellipsis"], ["pill you", "your move"]],
+        self.assertEqual(rows["needsNew"], {"cls": "splitrow need st-you", "id": "row-y", "current": "true", "lines": [
+            [["wno", "W7"], ["rowtitle", "A very long title that the list cuts with an ellipsis"], ["pill you", "your move"], ["rowdot", ""]],
             ["rowtext", "Two ways to go."],
             [["rowtext", ""], ["stream-meta", "12-16 11:00"]]]})
         self.assertEqual(rows["sending"]["lines"][0][2], ["pill sending", "sent to Claude"])
@@ -3909,9 +3913,236 @@ console.log(JSON.stringify({ first, clicked, clickTop, clickWrites, clickScrolls
         self.assertEqual((result["archiveOpen"]["chosen"], result["archiveOpen"]["pane"][0][0], result["archiveOpen"]["archive"]), ("z", "z", [[True, "Archive (2)", ["b", "z"]]]))
         self.assertEqual((result["empty"]["chosen"], result["empty"]["pane"]), ("", []))
         self.assertEqual(result["pick"], ["b", "a", ""])
-        # At least 240, at most half the page, in whole pixels.
-        self.assertEqual(result["width"], [240, 400, 600, 300])
+        # At least 56, at most half the page, in whole pixels.
+        self.assertEqual(result["width"], [100, 400, 600, 300])
         self.assertNotIn("reads/", page_function("selectCard", page) + page_function("chooseCard", page) + page_function("listRow", page) + page_function("drawSplit", page))
+
+    def test_page_child_cards_are_indented_and_their_parent_shows_chips(self):
+        page = PAGE.read_text()
+        script = self.split_script(page) + """
+const opened = [], rowsShown = [];
+function openFromLog(s) { opened.push(s.id); }
+function showRow(id) { rowsShown.push(id); }
+const kid = (sub, state, extra) => Object.assign({ id: "c" + sub, no: 20, sub, parent: "p", title: "Child " + sub, state }, read, extra);
+const parent = Object.assign({ id: "p", no: 20, title: "Parent", state: "idle", summary: "The parent's summary." }, read);
+const asks = kid(1, "running"), quiet = kid(2, "idle"), finished = kid(3, "done"), archivedKid = kid(4, "you", { archived: true });
+state.streams = [parent, asks, quiet, finished, archivedKid];
+state.items = [{ id: "i1", stream: "c1", status: "open" }];
+const isChip = (n) => n.className.split(" ")[0] === "childchip";
+const chipsOf = (node) => all(node).filter(isChip).map(n => [n.className, n.children.map(textOf)]);
+expanded.p = false; const closed = renderStream(parent);
+const closedChips = chipsOf(closed.children[0]);
+expanded.p = true; const open = renderStream(parent);
+const lead = open.children.find(n => n.className === "lead");
+const leadParts = lead.children.map(n => n.className);
+all(closed.children[0]).find(isChip).on.click();
+const childCard = renderStream(asks), childRow = listRow(asks), parentRow = listRow(parent), paneCard = renderStream(asks, true);
+// With the home session's tab chosen, a child owned by another session has no chip.
+quiet.owner = "zed"; shownSession = "home"; expanded.p = false;
+const homeTabChips = chipsOf(renderStream(parent).children[0]);
+delete quiet.owner; shownSession = null;
+// Seven children in play: five chips, the newest first, then "+2 more".
+const many = [1, 2, 3, 4, 5, 6, 7].map(n => kid(n, "idle"));
+state.streams = [parent, ...many]; state.items = [];
+expanded.p = false; const manyHead = renderStream(parent).children[0];
+const more = all(manyHead).filter(n => n.className === "childmore").map(textOf);
+const noChildren = all(renderStream(asks).children[0]).filter(n => n.className === "childchips").length;
+console.log(JSON.stringify({ homeTabChips, paneCard: paneCard.className, closedChips, leadParts, openHeadChips: chipsOf(open.children[0]).length, opened, rowsShown,
+  manyLabels: chipsOf(manyHead).map(c => c[1][0]), more, noChildren,
+  childCard: childCard.className, childRow: childRow.className, parentCard: renderStream(parent).className, parentRow: parentRow.className }));
+"""
+        result = self.run_page_code(script)
+        # Two children in play: the newest first; the one with an open ask says so; done and archived ones left out.
+        self.assertEqual(result["closedChips"], [["childchip st-idle", ["W20.2", "idle"]], ["childchip st-you", ["W20.1", "needs you"]]])
+        # On the open card the chips go under the summary, not in the head.
+        self.assertEqual(result["leadParts"], ["stream-line", "childchips"])
+        self.assertEqual(result["openHeadChips"], 0)
+        self.assertEqual((result["opened"], result["rowsShown"]), (["c2"], ["c2"]))
+        self.assertEqual(result["manyLabels"], ["W20.7", "W20.6", "W20.5", "W20.4", "W20.3"])
+        self.assertEqual(result["more"], ["+2 more"])
+        self.assertEqual(result["noChildren"], 0)
+        # A child card and its row carry the indent class; the parent's do not.
+        self.assertEqual(result["childCard"].split(), ["stream", "need", "st-running", "child"])
+        self.assertEqual(result["childRow"].split(), ["splitrow", "need", "st-running", "child"])
+        self.assertNotIn("child", result["parentCard"].split() + result["parentRow"].split())
+        self.assertIn(".stream.child, .splitrow.child { position: relative; margin-left: 12px; }", page)
+        # The split view's pane does not indent its card.
+        self.assertEqual(result["paneCard"].split(), ["stream", "need", "st-running"])
+        # Chips follow the session tab shown: the child of another session is left out.
+        self.assertEqual(result["homeTabChips"], [["childchip st-you", ["W20.1", "needs you"]]])
+
+    def test_page_parked_and_done_cards_are_dim_unless_due_or_news(self):
+        page = PAGE.read_text()
+        script = self.split_script(page) + """
+const unread = { updatedAt: "2026-12-16T11:00:00Z", readAt: "2026-12-16T10:00:00Z" };
+const cards = {
+  parked: Object.assign({ id: "p", state: "parked", waitingOn: "a run", atDue: "check", due: "2026-12-17T09:00:00Z" }, read),
+  overdue: Object.assign({ id: "o", state: "parked", waitingOn: "a run", atDue: "check", due: "2026-12-15T09:00:00Z" }, read),
+  parkedNews: Object.assign({ id: "n", state: "parked", waitingOn: "a run", atDue: "check", due: "2026-12-17T09:00:00Z" }, unread),
+  scheduled: Object.assign({ id: "r", state: "parked", due: "2026-12-17T09:00:00Z", repeat: { every: "daily", at: "09:00", tz: "UTC" } }, read),
+  done: Object.assign({ id: "d", state: "done" }, read),
+  doneNews: Object.assign({ id: "dn", state: "done" }, unread),
+  idle: Object.assign({ id: "i", state: "idle" }, read),
+  odd: Object.assign({ id: "x", state: "waiting" }, read),
+};
+state.streams = Object.values(cards); state.items = [];
+const out = {};
+for (const [name, s] of Object.entries(cards)) { expanded[s.id] = false; out[name] = [renderStream(s).className, listRow(s).className]; }
+console.log(JSON.stringify(out));
+"""
+        result = self.run_page_code(script)
+        dim = {name: ["dim" in card.split(), "dim" in row.split()] for name, (card, row) in result.items()}
+        self.assertEqual(dim, {"parked": [True, True], "overdue": [False, False], "parkedNews": [False, False], "scheduled": [True, True],
+                               "done": [True, True], "doneNews": [False, False], "idle": [False, False], "odd": [False, False]})
+        # One state class per card, a state not in the order going with idle.
+        self.assertEqual(result["odd"][0].split(), ["stream", "st-idle"])
+        self.assertEqual(result["overdue"][0].split(), ["stream", "st-parked"])
+        self.assertIn(".stream.dim .stream-title, .splitrow.dim .rowtitle { color: var(--muted); }", page)
+
+    def test_page_a_parked_card_that_comes_due_is_drawn_again(self):
+        page = PAGE.read_text()
+        script = self.page_helpers(page) + page_function("cameDue", page) + """
+const now = Date.UTC(2026, 11, 17, 12, 0, 0), at = (s) => new Date(now + s * 1000).toISOString();
+const streams = [{ id: "p", state: "parked", due: at(3) }, { id: "old", state: "parked", due: at(-60) }, { id: "gone", state: "parked", due: at(2), archived: true }];
+console.log(JSON.stringify([cameDue(streams, now, now + 1000), cameDue(streams, now, now + 4000), cameDue(streams, now + 4000, now + 34000),
+  cameDue([{ id: "i", state: "idle", due: at(3) }], now, now + 4000)]));
+"""
+        # Not yet due; due 3 s later, after the last drawing; already drawn since; not parked.
+        self.assertEqual(self.run_page_code(script), [False, True, False, False])
+        tick = page_function("tick", page)
+        self.assertIn("if (cameDue(state.streams || [], drawnAt, Date.now())) render();", tick)
+        self.assertIn("drawnAt = Date.now();", page_function("render", page))
+
+    def test_page_split_list_width_goes_down_to_56_and_is_kept(self):
+        page = PAGE.read_text()
+        kept = next(line for line in page.splitlines() if line.startswith('try { const kept = Number(localStorage.getItem("board-split-width"))'))
+        script = self.FAKE_DOM + "\n".join(line for line in page.splitlines() if line.startswith("const LIST_MIN_WIDTH")) + "\n" + "\n".join(page_function(name, page) for name in ["splitWidth", "setListWidth", "keepChoice"]) + """
+const stored = {};
+globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); }, removeItem: (k) => { delete stored[k]; } };
+const box = () => { const props = {}; return { props, style: { setProperty: (k, v) => { props[k] = v; }, removeProperty: (k) => { delete props[k]; } }, getBoundingClientRect: () => ({ width: 1200 }) }; };
+const pageZoom = () => 1;
+let split = box();
+document.getElementById = (id) => id === "split" ? split : null;
+setListWidth(10);  // a drag past the end
+const dragged = [split.props["--list-w"], stored["board-split-width"]];
+split = box();     // the page loaded again
+""" + kept + """
+console.log(JSON.stringify({ dragged, reloaded: split.props["--list-w"] }));
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result, {"dragged": ["56px", "56"], "reloaded": "56px"})
+        self.assertIn("grid-template-columns: clamp(56px, var(--list-w, calc(100% / 3)), 50%) 14px minmax(0, 1fr);", page)
+
+    @unittest.skipUnless(CHROME, "needs Chrome to lay out the page's CSS")
+    def test_page_split_list_rows_by_list_width(self):
+        """The rows listRow draws, laid out by Chrome in lists 300, 200, 80 and 56 px wide, with the page's own CSS."""
+        page = PAGE.read_text()
+        script = self.split_script(page) + """
+const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+const html = (n) => typeof n === "string" ? esc(n) : "<" + n.tag + ' class="' + esc(n.className) + '" title="' + esc(n.title) + '">' + n.children.map(html).join("") + "</" + n.tag + ">";
+const unread = { updatedAt: "2026-12-16T11:00:00Z", readAt: "2026-12-16T10:00:00Z" };
+const cards = [
+  Object.assign({ id: "run", no: 3, title: "A running card with a long title", state: "running", summary: "Its summary.", next: "Its next step" }, read),
+  Object.assign({ id: "you", no: 12, title: "Needs you", state: "you", summary: "Two ways to go." }, read),
+  Object.assign({ id: "kid", no: 12, sub: 1, parent: "you", title: "A child", state: "idle" }, read),
+  Object.assign({ id: "nonum", title: "No number", state: "blocked" }, read),
+  Object.assign({ id: "park", no: 5, title: "Parked", state: "parked", waitingOn: "a run", atDue: "check", due: "2026-12-20T09:00:00Z" }, read),
+  Object.assign({ id: "news", no: 6, title: "Idle with news", state: "idle" }, unread),
+  Object.assign({ id: "big", no: 123, sub: 12, parent: "x", title: "A deep child", state: "idle" }, read),
+  Object.assign({ id: "small", no: 20, sub: 1, parent: "y", title: "A child that asks", state: "running" }, read),
+];
+state.streams = cards; state.items = ["you", "big", "small"].map((stream, n) => ({ id: "i" + n, stream, status: "open" }));
+console.log(JSON.stringify(cards.map(s => html(listRow(s))).join("")));
+"""
+        rows = self.run_page_code(script)
+        style = page[page.index("<style>"):page.index("</style>") + len("</style>")]
+        log = ('<section id="logSec"><details class="fold" id="logFold" open><summary id="logSum">Log (3)</summary><div class="logdays" id="log">'
+               '<div class="logrow"><time>10:00</time><span class="wno">W3</span><span class="logwho">Claude</span><span class="logtxt">A long log line that does not wrap</span></div></div></details></section>')
+        probe = """
+<script>
+const visible = (n) => !!n && getComputedStyle(n).display !== "none" && n.getClientRects().length > 0;
+const box = (n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+const out = { lists: {}, palettes: {} };
+for (const list of document.querySelectorAll(".splitlist")) {
+  out.lists[list.dataset.w] = { sideways: list.scrollWidth > list.clientWidth, rows: [...list.querySelectorAll(".splitrow")].map(row => {
+    const no = row.querySelector(".wno"), dot = row.querySelector(".rowdot"), style = getComputedStyle(row);
+    return {
+      shown: ["wno", "rowtitle", "pill", "rowdot", "rowtext", "stream-meta"].filter(c => [...row.querySelectorAll("." + c)].some(visible)),
+      height: Math.round(row.getBoundingClientRect().height),
+      edge: style.borderLeftColor, frame: style.borderTopColor,
+      number: no ? getComputedStyle(no).color : "", numberText: no ? no.innerText : "",
+      numberBox: no ? box(no) : null, dotBox: visible(dot) ? box(dot) : null,
+      inner: [row.getBoundingClientRect().left + parseFloat(style.borderLeftWidth), row.getBoundingClientRect().right - parseFloat(style.borderRightWidth)] }; }) };
+}
+// The parked and the idle row of the 80 px list in each palette, light and dark.
+const root = document.documentElement, list80 = document.querySelector('.splitlist[data-w="80"]').querySelectorAll(".splitrow");
+for (const palette of ["slate", "paper", "ocean", "contrast"]) for (const theme of ["light", "dark"]) {
+  if (palette === "slate") delete root.dataset.palette; else root.dataset.palette = palette;
+  root.dataset.theme = theme;
+  const color = (n, prop) => getComputedStyle(n)[prop];
+  out.palettes[palette + "-" + theme] = { parkedNumber: color(list80[4].querySelector(".wno"), "color"), idleNumber: color(list80[2].querySelector(".wno"), "color"),
+    parkedEdge: color(list80[4], "borderLeftColor"), idleEdge: color(list80[2], "borderLeftColor"), dimFrame: color(list80[4], "borderTopColor"),
+    line: getComputedStyle(root).getPropertyValue("--line").trim(), muted: getComputedStyle(root).getPropertyValue("--muted").trim() };
+}
+root.dataset.theme = "light"; delete root.dataset.palette;
+out.colors = Object.fromEntries(["--accent", "--warn", "--muted", "--line", "--parked"].map(v => [v, getComputedStyle(root).getPropertyValue(v).trim()]));
+document.getElementById("out").textContent = JSON.stringify(out);
+</script>"""
+        lists = "".join('<div class="splitlist" data-w="%d" style="width: %dpx">%s%s</div>' % (w, w, rows, log) for w in (300, 200, 80, 56))
+        folder = Path(tempfile.mkdtemp(prefix="board-chrome-"))
+        try:
+            (folder / "rows.html").write_text('<!doctype html><html data-theme="light"><head><meta charset="utf-8">' + style + '</head><body>' + lists + '<pre id="out"></pre>' + probe + '</body></html>')
+            dumped = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--use-mock-keychain", "--password-store=basic",
+                                     "--user-data-dir=" + str(folder / "profile"), "--dump-dom", (folder / "rows.html").as_uri()],
+                                    capture_output=True, text=True, timeout=60).stdout
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        found = re.search(r'<pre id="out">(.*?)</pre>', dumped, re.S)
+        self.assertTrue(found, dumped[-500:])
+        result = json.loads(found.group(1).replace("&quot;", '"').replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">"))
+        lists = result["lists"]
+        numbered, asks = [True, True, True, False, True, True, True, True], [False, True, False, False, False, False, True, True]
+        full = ["wno", "rowtitle", "pill", "rowtext", "stream-meta"]
+        expected = {
+            # Wide: the full row as before, the dot hidden (the pill says it).
+            "300": [full if n else full[1:] for n in numbered],
+            # 160 to 240: number and title, the dot on a card with an open ask.
+            "200": [(["wno"] if n else []) + ["rowtitle"] + (["rowdot"] if a else []) for n, a in zip(numbered, asks)],
+            # Below 160: the number alone with the dot; a card without a number keeps its title.
+            "80": [(["wno"] if n else ["rowtitle"]) + (["rowdot"] if a else []) for n, a in zip(numbered, asks)],
+        }
+        expected["56"] = expected["80"]
+        for w in ("300", "200", "80", "56"):
+            self.assertEqual([row["shown"] for row in lists[w]["rows"]], expected[w], w)
+            # The Log never makes the list scroll sideways.
+            self.assertFalse(lists[w]["sideways"], w)
+        # Every row as high as the others at each narrow step.
+        for w in ("200", "80", "56"):
+            self.assertEqual(len({row["height"] for row in lists[w]["rows"]}), 1, lists[w]["rows"])
+        hex_rgb = lambda h: "rgb(%d, %d, %d)" % tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
+        colors = {k: hex_rgb(v) for k, v in result["colors"].items()}
+        # The left edge in the state's colour at every width; an idle card with news keeps the plain edge.
+        for w in ("300", "200", "80"):
+            rows_w = lists[w]["rows"]
+            self.assertEqual([rows_w[0]["edge"], rows_w[1]["edge"], rows_w[5]["edge"]], [colors["--accent"], colors["--warn"], colors["--line"]])
+        # Below 160 the number is tinted (idle: muted) and loses its "W"; it keeps the "W" above.
+        self.assertEqual([row["number"] for row in lists["80"]["rows"][:3]], [colors["--accent"], colors["--warn"], colors["--muted"]])
+        self.assertEqual(lists["80"]["rows"][4]["number"], colors["--parked"])
+        self.assertEqual([lists["300"]["rows"][6]["numberText"], lists["56"]["rows"][6]["numberText"], lists["56"]["rows"][7]["numberText"]], ["W123.12", "123.12", "20.1"])
+        # At the minimum width a child's number fits whole inside its row and the open-ask dot does not touch it.
+        for row in lists["56"]["rows"][6:8]:
+            left, top, right, bottom = row["numberBox"]
+            self.assertGreaterEqual(left, row["inner"][0], row)
+            self.assertLessEqual(right, row["inner"][1], row)
+            d_left, d_top, d_right, d_bottom = row["dotBox"]
+            self.assertTrue(d_right <= left or d_left >= right or d_bottom <= top or d_top >= bottom, row)
+        # In every palette, light and dark: the parked number and edge differ from the idle ones, and a dimmed card
+        # keeps its frame in the line colour.
+        for name, p in result["palettes"].items():
+            self.assertNotEqual(p["parkedNumber"], p["idleNumber"], name)
+            self.assertNotEqual(p["parkedNumber"], hex_rgb(p["muted"]), name)
+            self.assertNotEqual(p["parkedEdge"], p["idleEdge"], name)
+            self.assertEqual(p["dimFrame"], hex_rgb(p["line"]), name)
 
     def test_page_split_render_keeps_the_list_scroll_and_shows_a_fallback_at_its_top(self):
         page = PAGE.read_text()
@@ -3922,7 +4153,7 @@ let dragging = false;
 state.loaded = COLLECTIONS.length; state.error = "";
 const noop = () => {};
 const readingAnchor = () => null, liveCards = () => [], drawView = noop, watchCardParts = noop, drawSessionTabs = noop, renderBar = noop, drawSessionChoice = noop, renderLog = noop;
-const chosenSession = () => null, inSession = () => true, liveOrder = (cards) => cards.slice(), splitShown = () => true;
+const chosenSession = () => null, liveOrder = (cards) => cards.slice(), splitShown = () => true;
 const fixed = { err: new FakeNode("div"), archiveSec: new FakeNode("section"), archiveSum: new FakeNode("summary"), archive: new FakeNode("div") };
 const find = (n, id) => { if (n.id === id) return n; for (const c of n.children) if (c instanceof FakeNode) { const f = find(c, id); if (f) return f; } return null; };
 document.getElementById = (id) => ({ splitList: list, streams: pane, splitPane: pane, archiveFold, logSec })[id] || fixed[id] || find(list, id) || find(pane, id);
@@ -3999,7 +4230,7 @@ console.log(JSON.stringify({ start, split, narrow, back, reload, unknown }));
         self.assertIn("const SPLIT_MIN_PAGE = 720;", page)
         self.assertIn("fitHeader(); followSplitFit(); showMenu(true);", page)
         self.assertIn(':root[data-view="split"] .wrap { max-width: none; }', page)
-        self.assertIn("clamp(240px, var(--list-w, calc(100% / 3)), 50%)", page)
+        self.assertIn("clamp(56px, var(--list-w, calc(100% / 3)), 50%)", page)
         self.assertIn("if (split) fellBack = drawSplit(live, old); else sb.replaceChildren(...live.map(s => renderStream(s)));", page)
         # map() passes the index second, which renderStream would take for inPane.
         self.assertNotIn("map(renderStream)", page)
@@ -4033,7 +4264,7 @@ const target = { isConnected: true, getBoundingClientRect: () => rect(1000, 40),
 const talkBox = { firstElementChild: { id: "t1", getBoundingClientRect: () => rect(300, 20) } }, lineAfter = { getBoundingClientRect: () => rect(420, 20) };
 globalThis.document = { documentElement: { dataset: {} }, getElementById: (id) => ({ "head-a": head, splitPane: pane, pageHead, "talk-a": talkBox, t1: lineAfter })[id] || null };
 const tabs = { a: "talk" };
-const chatOf = () => ({ first: "" }), chatLines = () => [], chatStart = () => 0;
+const chatOf = () => ({ first: "" }), chatLines = () => [], cardEntries = () => [], chatStart = () => 0;
 function render() {}
 const run = async () => {
   const out = {};
@@ -4077,7 +4308,7 @@ run();
                      ':root[data-view="split"] .pagehead.sticky { padding-bottom: 0; }',
                      ':root[data-view="split"] header.top { padding-bottom: 6px; }',
                      '.split.on .splitpane { overflow-y: auto; min-height: 0; --head-h: 0px; }',
-                     '.splitlist { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; padding: 1px; }']:
+                     '.splitlist { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; padding: 1px; container: splitlist / inline-size; }']:
             self.assertIn(rule, page)
         self.assertNotIn(".splitlist, .splithandle { position: sticky", page)
         # render keeps the pane's scroll, and reads no anchor there; a log line leaves the list where it is.

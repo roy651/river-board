@@ -14,7 +14,8 @@
   --pink: #c8479b;
 }
 /* Colour palettes, chosen per viewer in the settings menu (data-palette on the root, none means Slate). Each palette
-   has a light set and a dark set of the same tokens. The dark set applies when the device is dark and the viewer did
+   has a light set and a dark set of the same tokens. --parked, the parked state's tone, is a muted violet apart from
+   --muted, --line and the accent, at least 4.5:1 on the background. The dark set applies when the device is dark and the viewer did
    not pick light, or when the viewer picked dark. Only these tokens change between palettes. */
 
 /* Slate, the default */
@@ -22,72 +23,72 @@
   --bg: #f3f4f7; --surface: #e5e8ee; --line: #aab0bd; --fg: #171a22; --muted: #485062;
   --accent: #3836c4; --accent-soft: #e3e2fa;
   --ok: #176a41; --ok-soft: #d9eee1; --warn: #844d00; --warn-soft: #f8e7c6;
-  --bad: #a8231b; --bad-soft: #f9e0dd; --idle: #485062; --idle-soft: #e2e5ec; color-scheme: light;
+  --bad: #a8231b; --bad-soft: #f9e0dd; --idle: #485062; --idle-soft: #e2e5ec; --parked: #7b5f96; color-scheme: light;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #12141a; --surface: #1b1e27; --line: #363c4a; --fg: #e8eaf0; --muted: #9aa1b2;
   --accent: #a3a1ff; --accent-soft: #26264d;
   --ok: #6fd3a0; --ok-soft: #173326; --warn: #f0b860; --warn-soft: #3a2c10;
-  --bad: #ff8f86; --bad-soft: #3d1a18; --idle: #9aa1b2; --idle-soft: #262a35; color-scheme: dark } }
+  --bad: #ff8f86; --bad-soft: #3d1a18; --idle: #9aa1b2; --idle-soft: #262a35; --parked: #c27bc8; color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #12141a; --surface: #1b1e27; --line: #363c4a; --fg: #e8eaf0; --muted: #9aa1b2;
   --accent: #a3a1ff; --accent-soft: #26264d;
   --ok: #6fd3a0; --ok-soft: #173326; --warn: #f0b860; --warn-soft: #3a2c10;
-  --bad: #ff8f86; --bad-soft: #3d1a18; --idle: #9aa1b2; --idle-soft: #262a35; color-scheme: dark }
+  --bad: #ff8f86; --bad-soft: #3d1a18; --idle: #9aa1b2; --idle-soft: #262a35; --parked: #c27bc8; color-scheme: dark }
 
 /* Paper: warm off-white, and a warm dark */
 :root[data-palette="paper"] {
   --bg: #f7f3ec; --surface: #ebe5da; --line: #b8af9f; --fg: #211d17; --muted: #554c3f;
   --accent: #7a3f12; --accent-soft: #f1e1d0;
   --ok: #2f6b2a; --ok-soft: #e1ecd6; --warn: #855000; --warn-soft: #f6e5c4;
-  --bad: #a32a20; --bad-soft: #f6dfd8; --idle: #5c5448; --idle-soft: #e8e1d5; color-scheme: light;
+  --bad: #a32a20; --bad-soft: #f6dfd8; --idle: #5c5448; --idle-soft: #e8e1d5; --parked: #7a5e8e; color-scheme: light;
 }
 @media (prefers-color-scheme: dark) { :root[data-palette="paper"]:not([data-theme="light"]) {
   --bg: #1a1714; --surface: #24201b; --line: #423b32; --fg: #ede6da; --muted: #b0a594;
   --accent: #e6a970; --accent-soft: #3b2a1c;
   --ok: #9ccf8a; --ok-soft: #22301b; --warn: #e8bd6a; --warn-soft: #3a2c12;
-  --bad: #f39a88; --bad-soft: #3e1e18; --idle: #b0a594; --idle-soft: #2e2922; color-scheme: dark } }
+  --bad: #f39a88; --bad-soft: #3e1e18; --idle: #b0a594; --idle-soft: #2e2922; --parked: #c487c9; color-scheme: dark } }
 :root[data-palette="paper"][data-theme="dark"] {
   --bg: #1a1714; --surface: #24201b; --line: #423b32; --fg: #ede6da; --muted: #b0a594;
   --accent: #e6a970; --accent-soft: #3b2a1c;
   --ok: #9ccf8a; --ok-soft: #22301b; --warn: #e8bd6a; --warn-soft: #3a2c12;
-  --bad: #f39a88; --bad-soft: #3e1e18; --idle: #b0a594; --idle-soft: #2e2922; color-scheme: dark }
+  --bad: #f39a88; --bad-soft: #3e1e18; --idle: #b0a594; --idle-soft: #2e2922; --parked: #c487c9; color-scheme: dark }
 
 /* Ocean: a blue-green accent */
 :root[data-palette="ocean"] {
   --bg: #f1f6f7; --surface: #e0eaed; --line: #a0b2b8; --fg: #10222a; --muted: #3e5660;
   --accent: #006d77; --accent-soft: #d8eef0;
   --ok: #1c6b45; --ok-soft: #d9eee2; --warn: #8a4f00; --warn-soft: #f6e6c6;
-  --bad: #a62a22; --bad-soft: #f8e0dc; --idle: #475b63; --idle-soft: #dde7ea; color-scheme: light;
+  --bad: #a62a22; --bad-soft: #f8e0dc; --idle: #475b63; --idle-soft: #dde7ea; --parked: #76609a; color-scheme: light;
 }
 @media (prefers-color-scheme: dark) { :root[data-palette="ocean"]:not([data-theme="light"]) {
   --bg: #0e171b; --surface: #162227; --line: #2f4148; --fg: #e3eef1; --muted: #94adb5;
   --accent: #5fd0d8; --accent-soft: #133a3f;
   --ok: #74d6a4; --ok-soft: #15332a; --warn: #eebb63; --warn-soft: #392c12;
-  --bad: #ff9289; --bad-soft: #3c1b1a; --idle: #94adb5; --idle-soft: #1f2e33; color-scheme: dark } }
+  --bad: #ff9289; --bad-soft: #3c1b1a; --idle: #94adb5; --idle-soft: #1f2e33; --parked: #c283cf; color-scheme: dark } }
 :root[data-palette="ocean"][data-theme="dark"] {
   --bg: #0e171b; --surface: #162227; --line: #2f4148; --fg: #e3eef1; --muted: #94adb5;
   --accent: #5fd0d8; --accent-soft: #133a3f;
   --ok: #74d6a4; --ok-soft: #15332a; --warn: #eebb63; --warn-soft: #392c12;
-  --bad: #ff9289; --bad-soft: #3c1b1a; --idle: #94adb5; --idle-soft: #1f2e33; color-scheme: dark }
+  --bad: #ff9289; --bad-soft: #3c1b1a; --idle: #94adb5; --idle-soft: #1f2e33; --parked: #c283cf; color-scheme: dark }
 
 /* Contrast: the strongest text and lines, for bright rooms */
 :root[data-palette="contrast"] {
   --bg: #fbfbfb; --surface: #ececec; --line: #6b6b6b; --fg: #000000; --muted: #333333;
   --accent: #1f1fa8; --accent-soft: #e3e3fb;
   --ok: #0b5a32; --ok-soft: #dbefe3; --warn: #6b3d00; --warn-soft: #f7e6c4;
-  --bad: #8f1a14; --bad-soft: #f8dcd9; --idle: #333333; --idle-soft: #e4e4e4; color-scheme: light;
+  --bad: #8f1a14; --bad-soft: #f8dcd9; --idle: #333333; --idle-soft: #e4e4e4; --parked: #6a3f86; color-scheme: light;
 }
 @media (prefers-color-scheme: dark) { :root[data-palette="contrast"]:not([data-theme="light"]) {
   --bg: #000000; --surface: #141414; --line: #8a8a8a; --fg: #ffffff; --muted: #d0d0d0;
   --accent: #b8b6ff; --accent-soft: #1d1d4a;
   --ok: #82e6b0; --ok-soft: #0f2c1e; --warn: #ffcb70; --warn-soft: #33260a;
-  --bad: #ffa59c; --bad-soft: #3a1512; --idle: #d0d0d0; --idle-soft: #222222; color-scheme: dark } }
+  --bad: #ffa59c; --bad-soft: #3a1512; --idle: #d0d0d0; --idle-soft: #222222; --parked: #e08fe0; color-scheme: dark } }
 :root[data-palette="contrast"][data-theme="dark"] {
   --bg: #000000; --surface: #141414; --line: #8a8a8a; --fg: #ffffff; --muted: #d0d0d0;
   --accent: #b8b6ff; --accent-soft: #1d1d4a;
   --ok: #82e6b0; --ok-soft: #0f2c1e; --warn: #ffcb70; --warn-soft: #33260a;
-  --bad: #ffa59c; --bad-soft: #3a1512; --idle: #d0d0d0; --idle-soft: #222222; color-scheme: dark }
+  --bad: #ffa59c; --bad-soft: #3a1512; --idle: #d0d0d0; --idle-soft: #222222; --parked: #e08fe0; color-scheme: dark }
 
 /* Size, a viewer's choice in the settings menu: the whole page zooms as one, so every fixed pixel size follows. */
 :root { zoom: var(--page-zoom, 1); }
@@ -178,6 +179,33 @@ section { min-width: 0; }
 .stream { border: 1px solid var(--line); border-radius: 4px; min-width: 0; }
 .stream.need { border-color: var(--warn); }
 .stream.unread { border-color: var(--accent); }
+/* Each state's colour (--state-c), the one the pills use, idle the plain line's, whatever the frame shows. */
+.st-you { --state-c: var(--warn); }
+.st-running { --state-c: var(--accent); }
+.st-blocked { --state-c: var(--bad); }
+.st-idle { --state-c: var(--line); }
+.st-parked { --state-c: var(--parked); }
+.st-done { --state-c: var(--ok); }
+/* A parked or done card, unless it has news or an open ask or is overdue: a fainter left edge (--dim-edge) and a
+   muted title; the frame stays. Its due line keeps its colour. */
+.dim { --dim-edge: color-mix(in srgb, var(--state-c) 50%, var(--bg)); }
+.stream.dim .stream-title, .splitrow.dim .rowtitle { color: var(--muted); }
+/* A card's left edge in the state's colour. The class is doubled to win over the need and unread frames, which keep
+   the other three sides. A row of the split view's list has the same edge (see .splitrow below). */
+.stream.stream { border-left: 3px solid var(--dim-edge, var(--state-c)); }
+/* A child card (a result card, a spin-off) sits a little right of the others, with a thin guide at its left from
+   its own top, in the stacked view and the split view's list; the split view's pane does not indent its card. */
+.stream.child, .splitrow.child { position: relative; margin-left: 12px; }
+.splitrow.child { width: calc(100% - 12px); }
+.stream.child::before, .splitrow.child::before { content: ""; position: absolute; left: -10px; top: 0; bottom: 0; width: 2px; border-radius: 1px; background: var(--idle); opacity: 0.35; }
+/* A parent card's chips, one per child still in play: the number and the state, the left edge in the state's colour. */
+.childchips { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+button.childchip { display: inline-flex; gap: 6px; align-items: baseline; padding: 1px 8px 1px 6px; font-family: var(--mono); font-size: 12px; border-left: 3px solid var(--state-c); }
+button.childchip:hover { border-left-color: var(--state-c); }
+.childchip .childno { font-weight: 500; }
+.childchip .childstate { color: var(--state-c); }
+.childchip.st-idle .childstate { color: var(--muted); }
+.childmore { font-family: var(--mono); font-size: 12px; color: var(--muted); }
 .stream-head { width: 100%; text-align: left; border: 0; background: none; cursor: pointer; padding: 12px 16px; display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: baseline; color: inherit; font: inherit; border-radius: 4px; }
 .stream-head:hover { background: var(--surface); border-color: transparent; }
 /* With "Order cards manually", a drag handle left of the state pill. */
@@ -218,9 +246,10 @@ select.line.schedkind, input.line.schednum { width: auto; padding: 4px 8px; }
 .pill.you, .pill.needs { background: var(--warn-soft); color: var(--warn); }
 .pill.blocked { background: var(--bad-soft); color: var(--bad); }
 .pill.done { background: var(--ok-soft); color: var(--ok); }
-.pill.parked, .pill.idle { background: var(--idle-soft); color: var(--idle); }
+.pill.idle { background: var(--idle-soft); color: var(--idle); }
+.pill.parked { background: color-mix(in srgb, var(--parked) 14%, var(--bg)); color: var(--parked); }
 /* "scheduled" in place of "parked" on a recurring card: the parked look with a dashed edge. */
-.pill.scheduled { background: var(--idle-soft); color: var(--idle); outline: 1px dashed var(--idle); outline-offset: -1px; }
+.pill.scheduled { background: color-mix(in srgb, var(--parked) 14%, var(--bg)); color: var(--parked); outline: 1px dashed var(--parked); outline-offset: -1px; }
 /* Shown in place of the stored state while a reply or a note waits for Claude to read it. */
 .pill.sending { background: var(--surface); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
 /* "running" while Claude has read the reply and works on it has the look of the running pill: .pill.running above. */
@@ -230,7 +259,7 @@ select.line.schedkind, input.line.schednum { width: auto; padding: 4px 8px; }
    it, and the chosen card, open, at the right. The page itself does not scroll: the header, the session tabs and the
    New work stream form when it is open stay at the top, with less space between their rows, and the list and the
    pane fill the rest of the window, each with a scroll of its own. The Log sits at the end of the list, after the
-   Archive fold. The Width cap does not apply. The list's width (--list-w, set by the handle) stays between 240px and
+   Archive fold. The Width cap does not apply. The list's width (--list-w, set by the handle) stays between 56px and
    half the page, a third when not set. 100vh is divided by the Size zoom, which would otherwise multiply it past the
    window's bottom; the body's height leaves out its two 8px margins, so the page is exactly the window's height.
    Only when the header and an open New work stream form leave the list and the pane less than 240px does the page
@@ -242,10 +271,10 @@ select.line.schedkind, input.line.schednum { width: auto; padding: 4px 8px; }
 :root[data-view="split"] .pagehead { gap: 6px; }
 :root[data-view="split"] .pagehead.sticky { padding-bottom: 0; }
 :root[data-view="split"] header.top { padding-bottom: 6px; }
-.split.on { flex: 1 1 auto; min-height: 240px; display: grid; grid-template-columns: clamp(240px, var(--list-w, calc(100% / 3)), 50%) 14px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.split.on { flex: 1 1 auto; min-height: 240px; display: grid; grid-template-columns: clamp(56px, var(--list-w, calc(100% / 3)), 50%) 14px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .split.on .splitpane { overflow-y: auto; min-height: 0; --head-h: 0px; }
 .split.on .splitpane > h2 { display: none; }
-.splitlist { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; padding: 1px; }
+.splitlist { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; padding: 1px; container: splitlist / inline-size; }
 .splitlist > section { flex: none; }
 .splithandle { position: relative; cursor: col-resize; touch-action: none; }
 .splithandle::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 2px; background: var(--line); }
@@ -258,12 +287,37 @@ select.line.schedkind, input.line.schednum { width: auto; padding: 4px 8px; }
 .splitrow:hover { background: var(--surface); }
 /* The chosen row: the background tint and a frame twice as thick in the row's own colour (needs you, new or plain). */
 .splitrow[aria-current="true"] { background: var(--accent-soft); border-width: 2px; padding: 7px 9px; }
+/* The row's left edge in its card's state colour, as on the card, after the frames above so it keeps its width. */
+.splitrow.splitrow { border-left: 3px solid var(--dim-edge, var(--state-c)); padding-left: 8px; }
 .rowline { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
 .rowline .wno { margin-right: 0; cursor: inherit; }
 .rowline .pill { flex: none; }
 .rowtitle { flex: 1 1 auto; min-width: 0; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rowtext { flex: 1 1 auto; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rowtext.overdue { color: var(--warn); }
+.rowdot { display: none; flex: none; align-self: center; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+/* The list's rows by the list's own width. 160 to 240px: the number and the title, the state as the row's left edge
+   (shown at every width), a dot for an open ask. Below 160px: the number alone in the state's colour, with the dot;
+   the row's tooltip gives the title. A card without a number keeps its title, cut. */
+@container splitlist (width <= 240px) {
+  .splitrow > :not(:first-child), .splitrow .pill, .splitrow .stream-meta { display: none; }
+  .splitrow .rowdot { display: block; }
+  /* One height for every row, with or without a number chip. */
+  .splitrow > .rowline { align-items: center; min-height: 22px; }
+  /* The Log's rows do not fit: only its summary line shows. */
+  .splitlist #log { display: none; }
+}
+/* Below 160px the number is plain text without its "W", and the dot sits in the row's top right corner, above the
+   number's line, so the two never meet. A child keeps its 2px guide and loses its indent but for it. */
+@container splitlist (width < 160px) {
+  .splitrow.splitrow { position: relative; padding-left: 3px; padding-right: 3px; }
+  .splitrow .rowdot { position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; }
+  .splitrow .wno + .rowtitle, .splitrow .wnoW { display: none; }
+  .splitrow .wno { color: var(--state-c); border: 0; padding: 0; font-size: 11px; }
+  .splitrow.st-idle .wno { color: var(--muted); }
+  .splitrow.child { margin-left: 3px; width: calc(100% - 3px); }
+  .splitrow.child::before { left: -3px; opacity: 0.6; }
+}
 .splitlist details.fold { flex: none; }
 .splitlist details.fold > .stack { gap: 6px; }
 /* The chosen card's head opens and closes nothing in split view. */
@@ -754,7 +808,14 @@ function drawLastChange() {
   const text = el("span"); text.append("changed ", el("b", null, showTime(at, today ? "time" : "stamp"))); c.append(text);
   c.title = "Last change " + showTime(at, "day") + " " + showTime(at, "time") + " " + zoneLabel(at);
 }
+// A parked card that came due after the last drawing: tick() draws the board again, so the card brightens and says
+// "Overdue.".
+let drawnAt = Date.now();
+function cameDue(streams, since, now) {
+  return streams.some(s => { const due = s.state === "parked" && !s.archived ? logTime(s.due) : NaN; return due > since && due <= now; });
+}
 function tick() {
+  if (cameDue(state.streams || [], drawnAt, Date.now())) render();
   drawLastChange();
   // Optional countdowns to daily events, set by Claude in the document meta/board: clocks: [{label, utcHour}], drawn
   // in the header's second row. The time left is the same in every zone. Outside UTC the tooltip gives the target
@@ -1421,6 +1482,42 @@ function streamOrder(a, b) {
 // The archive keeps the order it had: need the person first, then news, then the rest, then the session's order.
 function archiveOrder(a, b) { return rankOf(a) - rankOf(b) || (a.order || 0) - (b.order || 0); }
 
+// A card's frame and its row in the split view's list read alike: the state's colour on the left edge (class st-<state>,
+// a state not in STATE_ORDER goes with idle) and a dimmer look for a parked or done card. The callers add "child" for
+// a card with a parent (a result card, a spin-off), but not in the split view's pane. A card with news or an open ask, or parked past its due
+// time, is not dimmed.
+function stateKey(s) { const st = String(s.state || "idle"); return STATE_ORDER.includes(st) ? st : "idle"; }
+function dimmed(s, f) {
+  if (f.unread || f.open.length) return false;
+  if (s.state === "done") return true;
+  if (s.state !== "parked") return false;
+  const due = logTime(s.due);
+  return !(isFinite(due) && due <= Date.now());
+}
+function frameClasses(s, f) {
+  return (f.open.length ? " need" : f.unread ? " unread" : "") + " st-" + stateKey(s) + (dimmed(s, f) ? " dim" : "");
+}
+// The session whose cards render() draws, null for all: a parent's chips name only children shown with it.
+let shownSession = null;
+// A parent card's children still in play (not archived, not done) and shown, newest first: a chip each, at most five, then
+// "+N more". A chip gives the child's number and its state, or "needs you" while it has an open ask. A click opens
+// the child: expanded and scrolled to, or chosen in the split view's list.
+function childChips(s) {
+  const children = state.streams.filter(c => c.parent === s.id && !c.archived && c.state !== "done" && inSession(c, shownSession))
+    .sort((a, b) => (b.sub || 0) - (a.sub || 0) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+  if (!children.length) return null;
+  const most = 5, row = el("div", "childchips");
+  for (const c of children.slice(0, most)) {
+    const needs = facts(c).open.length > 0, st = stateKey(c);
+    const chip = el("button", "childchip st-" + (needs ? "you" : st)); chip.title = c.title || c.id;
+    chip.append(el("span", "childno", hasNumber(c) ? cardLabel(c) : c.title || c.id), el("span", "childstate", needs ? "needs you" : st === "you" ? "your move" : st));
+    chip.addEventListener("click", () => { openFromLog(c); showRow(c.id); });
+    row.append(chip);
+  }
+  if (children.length > most) row.append(el("span", "childmore", "+" + (children.length - most) + " more"));
+  return row;
+}
+
 // A parked card says what it waits on and when it is due: `waitingOn`, `due` (ISO UTC) and `atDue`, written by the
 // session. Returns the line shown for it, with the due time in the chosen zone, and whether that time is past. A card
 // that is not parked, is archived, lacks the fields, or repeats on a schedule (it has its own line), gives null.
@@ -1839,7 +1936,7 @@ function chatLinks(lines, start) {
 function showLines(id, first) {
   const chat = chatOf(id), box = document.getElementById("talk-" + id), top = box && box.firstElementChild;
   const before = top ? { id: top.id, top: top.getBoundingClientRect().top } : null;
-  const lines = chatLines(id), shorter = chatStart(lines, first) > chatStart(lines, chat.first);
+  const lines = cardEntries(id), shorter = chatStart(lines, first) > chatStart(lines, chat.first);
   chat.first = first; render();
   if (shorter) { keepCardInView(id); return; }
   const again = before && document.getElementById(before.id);
@@ -1857,7 +1954,7 @@ function jumpInChat(id, step) {
   const chat = chatOf(id), count = chat.matches.length;
   if (!count) return;
   chat.at = chatJump(chat.at, count, step);
-  revealLine(chat, chatLines(id), chat.matches[chat.at]);
+  revealLine(chat, cardEntries(id), chat.matches[chat.at]);
   render();
   const hit = document.querySelector("#talk-" + id + " .said.current");
   if (hit) scrollToTarget(hit);
@@ -1883,13 +1980,14 @@ function chatFind(s, chat) {
   bar.append(box, count, newest);
   return bar;
 }
-// "Full text", per browser: under the last line of a turn on this card, the text Claude wrote in the terminal in that
-// turn, folded. The plugin's Stop hook keeps a turn in which the session wrote lines through board.py, with those
+// "Full text", per browser, on unless the person turned it off: Claude's lines of a turn on this card give way to one
+// entry at the place of the turn's last line, with the text Claude wrote in the terminal in that turn shown open, and
+// the lines themselves in a fold under it. The plugin's Stop hook keeps a turn in which the session wrote lines through board.py, with those
 // lines' ids as `lines`. The page asks the board's server for a card's turns only while Full text is on and the card's
 // Chat is shown, and asks again when a new line of Claude's arrives on the card, when the server says it kept a new
 // turn for the card (it keeps a turn after the turn's last line), and when Full text is ticked on. A failed ask is
 // tried again at the next drawing. Until an answer comes, none show.
-let fullOn = storedOn("board-full-text");
+let fullOn = (() => { try { return localStorage.getItem("board-full-text") !== "off"; } catch (e) { return true; } })();
 const turnsOf = {};  // stream id -> { key: the ids of Claude's lines asked for, turns, asking, again }
 function cardTurns(s, lines) {
   const key = lines.filter(t => t.who === "claude").map(t => t.id).join("\n");
@@ -1912,6 +2010,16 @@ function turnsChanged(streams) {
   if (fullOn) render();
 }
 function turnOf(t, turns) { return turns.find(x => Array.isArray(x.lines) && x.lines.includes(t.id)) || null; }
+// The chat's entries, oldest first, as lines: with Full text on, Claude's lines of a turn give way to the turn's last
+// line, which stands for the whole turn. The chat's window ("the last five", "Show N earlier"), its links and its
+// search count these entries.
+function chatEntries(lines, turns) {
+  const last = new Map();
+  for (const t of lines) { const turn = t.who === "claude" ? turnOf(t, turns) : null; if (turn) last.set(turn.id, t); }
+  return lines.filter(t => { const turn = t.who === "claude" ? turnOf(t, turns) : null; return !turn || last.get(turn.id) === t; });
+}
+// A card's entries outside its drawing (the chat's links, Enter in its search, Go to source): its turns as last asked.
+function cardEntries(id) { return chatEntries(chatLines(id), fullOn && turnsOf[id] ? turnsOf[id].turns : []); }
 function fullTextBox(s) {
   const box = el("input"); box.type = "checkbox"; box.id = "full-" + s.id; box.checked = fullOn;
   box.addEventListener("change", () => { fullOn = box.checked; saveOn("board-full-text", fullOn); if (fullOn) turnsChanged(Object.keys(turnsOf)); else render(); });
@@ -1927,15 +2035,14 @@ function talkFace(s) {
   const fullRow = fullOffered ? fullTextBox(s) : null;
   if (fullRow) face.append(fullRow);
   const turns = fullOn && fullOffered ? cardTurns(s, lines) : [];
-  const chat = chatOf(s.id), from = chatStart(lines, chat.first);
-  // The index of the last line of each turn on this card, by the turn's id.
-  const lastOfTurn = new Map();
-  lines.forEach((t, n) => { const turn = turnOf(t, turns); if (turn) lastOfTurn.set(turn.id, n); });
+  const entries = chatEntries(lines, turns);
+  const chat = chatOf(s.id), from = chatStart(entries, chat.first);
+  const turnOfLine = (t) => t.who === "claude" ? turnOf(t, turns) : null;
   const kinds = { ask: "asked", answer: "answered", update: "update", reply: "reply", click: "pressed", note: "note", chat: "in the chat", resume: "Back from park" };
   // Every line is drawn, so the search reads the line's text, and the terminal text folded under it, as the person
   // sees them, less the Copy buttons of their code boxes; only the lines shown go on the page.
   const searchText = (node) => { const read = node.cloneNode(true); read.querySelectorAll(".copy").forEach(b => b.remove()); return read.textContent; };
-  const drawn = lines.map((t, n) => {
+  const drawLine = (t) => {
     const item = t.item ? state.items.find(i => i.id === t.item) : null;
     const d = el("div", "said" + (t.who === "claude" ? " claude" : "") + (t.kind === "resume" ? " resume" : ""));
     const who = el("div", "who"); who.append(el("b", null, t.who === "claude" ? "Claude" : "You"));
@@ -1948,21 +2055,37 @@ function talkFace(s) {
     // The person's line on an item carries what Claude had written there, since the item itself is settled by now.
     const asked = t.who !== "claude" ? askedFold(item, "talk-" + t.id) : null;
     if (asked) d.append(asked);
-    const turn = turnOf(t, turns);
-    if (!turn || lastOfTurn.get(turn.id) !== n) return { t, d, text: searchText(txt) };
+    return { d, txt };
+  };
+  // With Full text on, a turn shows as one entry at the place of its last line on this card: "in the terminal", the
+  // turn's text open, and its lines on the card in a fold under it. The entry's search text is the turn's text and
+  // its lines; `foldText`, its lines alone, says whether a match lies in the fold.
+  const drawn = entries.map((t) => {
+    const turn = turnOfLine(t);
+    if (!turn) { const { d, txt } = drawLine(t); return { t, d, text: searchText(txt) }; }
+    const own = lines.filter(x => turnOfLine(x) === turn), short = own.map(drawLine);
+    const d = el("div", "said claude turn"); d.id = "turn-" + s.id + "-" + turn.id;
+    const at = turn.end || t.at;
+    const who = el("div", "who"); who.append(el("b", null, "Claude"), document.createTextNode(" · " + showTime(at, "stamp") + " " + zoneLabel(logTime(at)) + " · in the terminal"));
     const full = el("div", "txt"); full.append(structured(turn.text));
-    d.append(fold("turn-" + s.id + "-" + turn.id, "What Claude wrote in the terminal at " + showTime(turn.end, "time") + " " + zoneLabel(logTime(turn.end)), [full]));
-    return { t, d, text: searchText(txt) + "\n" + searchText(full) };
+    const folded = short.map((x, k) => pinnable(x.d, s.id, { from: "talk", talk: own[k].id }, own[k].text || ""));
+    const foldId = "turnlines-" + s.id + "-" + turn.id, foldText = short.map(x => searchText(x.txt)).join("\n");
+    const linesFold = fold(foldId, "Lines on the card (" + own.length + ")", folded);
+    d.append(who, full, linesFold);
+    return { t, d, turn: true, text: searchText(full) + "\n" + foldText, foldText, linesFold, foldId };
   });
   chat.matches = chatMatches(drawn.map(x => x.text), chat.find);
   if (chat.at >= chat.matches.length) chat.at = -1;
-  if (lines.length > CHAT_LAST) {
+  // The current match inside a turn's folded lines opens that fold.
+  const currentHit = chat.at >= 0 ? drawn[chat.matches[chat.at]] : null;
+  if (currentHit && currentHit.linesFold && chatMatches([currentHit.foldText], chat.find).length) { currentHit.linesFold.open = true; openFolds.add(currentHit.foldId); }
+  if (entries.length > CHAT_LAST) {
     const bar = chatFind(s, chat);
     // In a long chat the checkbox moves from its own row to the right end of the search row, which stays in view.
     if (fullRow) { const label = fullRow.querySelector("label"); label.classList.add("findend"); bar.append(label); fullRow.remove(); }
     face.append(bar);
   }
-  const links = chatLinks(lines, from);
+  const links = chatLinks(entries, from);
   if (links.length) {
     const row = el("div", "row");
     for (const [label, first] of links) { const b = el("button", "linkbtn", label); b.addEventListener("click", () => showLines(s.id, first)); row.append(b); }
@@ -1972,9 +2095,10 @@ function talkFace(s) {
   const newestYours = lines.filter(t => t.who !== "claude").pop();
   const current = chat.at >= 0 ? chat.matches[chat.at] : -1;
   for (let n = from; n < drawn.length; n++) {
-    const { t, d } = drawn[n];
+    const { t, d, turn } = drawn[n];
     if (chat.matches.includes(n)) d.className += n === current ? " hit current" : " hit";
-    box.append(pinnable(d, s.id, { from: "talk", talk: t.id }, t.text || ""));
+    // A turn's entry has no pin control of its own: its lines in the fold keep theirs.
+    box.append(turn ? d : pinnable(d, s.id, { from: "talk", talk: t.id }, t.text || ""));
     const status = t === newestYours ? chatStatus(lineItem(t), waits(cardSession(s))) : "";
     if (status) box.append(el("div", "wait", status));
   }
@@ -2056,13 +2180,18 @@ function goToSource(s, p) {
   tabs[s.id] = p.talk ? "talk" : p.item ? "needs" : "updates";
   if (p.item) openFolds.add("closed-" + s.id);
   if (p.talk) {
-    const lines = chatLines(s.id), at = lines.findIndex(t => t.id === p.talk);
-    if (at >= 0) revealLine(chatOf(s.id), lines, at);
+    // A line folded under a turn's full text is found at the turn's entry.
+    const turns = fullOn && turnsOf[s.id] ? turnsOf[s.id].turns : [], turn = turnOf({ id: p.talk }, turns);
+    const entries = cardEntries(s.id), at = entries.findIndex(t => t.id === p.talk || (!!turn && turnOf(t, turns) === turn));
+    if (at >= 0) revealLine(chatOf(s.id), entries, at);
   }
   flipId = s.id; render();
   // A settled item does not show its blocks, so fall back to the item, then to the card.
   const key = sourceKey(p);
   const target = (key && document.getElementById("src-" + s.id + "-" + key)) || (p.item && document.getElementById("src-" + s.id + "-i" + p.item)) || document.getElementById("head-" + s.id);
+  // A chat line folded under a turn's full text: its fold opens.
+  const folded = target.closest("details.fold");
+  if (folded) folded.open = true;
   target.classList.add("flash"); scrollToTarget(target);
 }
 function pinsFace(s) {
@@ -2186,7 +2315,7 @@ function newsPills(f) {
 // nothing, and it has no drag handle.
 function renderStream(s, inPane) {
   const f = facts(s);
-  const card = el("div", "stream" + (f.open.length ? " need" : f.unread ? " unread" : "")); card.dataset.stream = s.id;
+  const card = el("div", "stream" + frameClasses(s, f) + (s.parent && !inPane ? " child" : "")); card.dataset.stream = s.id;
   const isOpen = inPane || expanded[s.id] === true;  // every card starts closed; only an explicit choice opens it
   // While the title is being edited the head is a plain block, since a text box inside a button does not take
   // clicks in every browser, and a click in it must not open or close the card.
@@ -2209,13 +2338,17 @@ function renderStream(s, inPane) {
   head.append(badges);
   markParked(s, head, title);
   markSchedule(s, head, title);
-  if (!editingTitle && !inPane) head.addEventListener("click", (ev) => { if (ev.target.closest(".wno, .titlepen, .grip, .parkline, .backlink")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
+  // A parent's child chips: on a closed card at the end of the head, on an open one under the summary.
+  const chips = childChips(s);
+  if (chips && !isOpen) head.append(chips);
+  if (!editingTitle && !inPane) head.addEventListener("click", (ev) => { if (ev.target.closest(".wno, .titlepen, .grip, .parkline, .backlink, .childchip")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
   card.append(head);
   if (!isOpen) return card;
   head.className += " stick";
   const lead = el("div", "lead");
   if (f.unread && s.news) lead.append(timed("div", "stream-news", s.news));
   if (s.summary) lead.append(timed("div", "stream-line", s.summary));
+  if (chips) lead.append(chips);
   if (lead.children.length) card.append(lead);
 
   const shownTabs = cardTabs(s, f);
@@ -2348,6 +2481,7 @@ function watchCardParts() {
 }
 function render() {
   if (dragging) return;  // the drop draws the page again
+  drawnAt = Date.now();
   const active = document.activeElement; const keep = active && active.id ? { id: active.id, a: active.selectionStart, b: active.selectionEnd } : null;
   // In split view the pane's scroll is kept, and the order of the cards moves nothing: the pane holds one card.
   const pane = cardPane(), y = pane ? pane.scrollTop : window.scrollY;
@@ -2358,7 +2492,7 @@ function render() {
   let fellBack = false;
   if (state.loaded < COLLECTIONS.length && !state.error) sb.replaceChildren(el("div", "empty", "Loading the board…"));
   else {
-    const session = chosenSession();
+    const session = chosenSession(); shownSession = session;
     const live = liveOrder(state.streams.filter(x => !x.archived)).filter(x => inSession(x, session));
     const old = state.streams.filter(x => x.archived && inSession(x, session)).sort(archiveOrder);
     // In split view the archive's rows are in the list, and #streams, the pane, holds the chosen card alone.
@@ -3041,11 +3175,13 @@ function showChosen(id) { const pane = cardPane(); if (pane) pane.scrollTop = 0;
 // at the right. Its tooltip gives the title, the summary and what comes next whole, one to a line.
 function listRow(s) {
   const f = facts(s);
-  const row = el("button", "splitrow" + (f.open.length ? " need" : f.unread ? " unread" : "")); row.id = "row-" + s.id; row.dataset.stream = s.id;
+  const row = el("button", "splitrow" + frameClasses(s, f) + (s.parent ? " child" : "")); row.id = "row-" + s.id; row.dataset.stream = s.id;
   if (s.id === chosenId) row.setAttribute("aria-current", "true");
   const first = el("span", "rowline");
-  if (hasNumber(s)) first.append(el("span", "wno", cardLabel(s)));
+  if (hasNumber(s)) { const no = el("span", "wno"); no.append(el("span", "wnoW", "W"), cardLabel(s).slice(1)); first.append(no); }
   first.append(el("span", "rowtitle", s.title || s.id), statePill(s, f));
+  // Shown only when the list is narrow, where the pill is hidden: the card has an open ask.
+  if (f.open.length) first.append(el("span", "rowdot"));
   row.append(first);
   const summary = s.summary ? timed("span", "rowtext", s.summary) : null;
   if (summary) row.append(summary);
@@ -3102,10 +3238,10 @@ document.getElementById("splitList").addEventListener("keydown", (ev) => {
   if (row) { row.focus({ preventScroll: true }); showRow(chosenId); }
 });
 
-// The list's width, kept in this browser (board-split-width) in the page's own pixels, at least 240 and at most half
+// The list's width, kept in this browser (board-split-width) in the page's own pixels, at least 56 and at most half
 // the page; none kept means a third. The handle between list and pane drags it, Arrow Left and Arrow Right move it
 // while it has the focus, and a double-click puts it back to a third. The CSS clamps it again when the window changes.
-const LIST_MIN_WIDTH = 240, LIST_KEY_STEP = 24;
+const LIST_MIN_WIDTH = 56, LIST_KEY_STEP = 24;
 function splitWidth(px, pageWidth) { return Math.round(Math.max(LIST_MIN_WIDTH, Math.min(px, pageWidth / 2))); }
 function setListWidth(px) {
   const box = document.getElementById("split");
