@@ -6,11 +6,12 @@ or a quick ask needs none of it. "Writing a card" in `SKILL.md` still holds for 
 
 ## What a topic is
 
-A topic is one problem someone meets and one decision about it. It gets one id (T1, T2…), one row in the
-card's tracker, and one decision item. Before writing, answer these questions:
+A topic is one problem someone meets and one decision about it. On the board it is one decision item: the
+item is the topic's id and its row, so a topic gets no number or tracker of its own (a project may already use
+T-numbers for its backlog). Before writing, answer these questions:
 
 - **Is it one decision?** Two decisions that can be ruled apart are two topics. When one builds on the
-  other (B needs A's function), keep them as one topic and say so in the title: "T4 + T5".
+  other (B needs A's function), keep them as one topic and name both in the title.
 - **Who meets the problem?** It can be a person (a user, an operator, an author), a caller (a UI, a client
   service), or a process (a nightly job). Name the one who sees the effect, not the code that causes it.
 - **What kind of topic is it?** See "Which form fits" below. Not every topic needs the full form.
@@ -67,7 +68,9 @@ different outcomes. Other kinds of topics take less:
   the reader lacks. If an example needs its own explanation, use a plainer one.
 - **One form across a card's topics,** so the person can compare them side by side. Other cards may need
   another form.
-- **Length.** A decision card in this form runs long (about 35 lines for two topics). Accept that for cards
-  that wait on a ruling. Once the topic is ruled, shrink it to the ruled form.
+- **Length.** Write only the parts the ruling needs: every table and row earns its place, and the lighter
+  forms above come first. A full form runs long (about 35 lines for two topics), so split it into `h`, `p`,
+  `list` and `table` blocks, never one long `p` (`SKILL.md` warns at 400 characters). Once the topic is
+  ruled, shrink it to the ruled form.
 - **When the person says they don't follow,** add the missing layer (usually the trace table, or "why it
   is this way") instead of rewording the same layer.
