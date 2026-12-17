@@ -3427,7 +3427,9 @@ function gripIcon() { return document.getElementById("gripIcon").content.firstEl
 function dragHandle(s) {
   const b = el("button", "grip"); b.id = "grip-" + s.id; b.append(gripIcon());
   b.setAttribute("aria-label", "Move " + (hasNumber(s) ? cardLabel(s) + " " : "") + (s.title || s.id)); b.title = "Drag, or use the arrow keys, to move the card";
+  if (canMoveUnder(s)) b.title += ". → puts it under the card above it at its level, ← takes it out one level, Enter opens Move under";
   b.addEventListener("keydown", (ev) => {
+    if (canMoveUnder(s) && ["ArrowRight", "ArrowLeft", "Enter"].includes(ev.key)) { ev.preventDefault(); levelKey(s, ev.key); return; }
     const step = ev.key === "ArrowUp" ? -1 : ev.key === "ArrowDown" ? 1 : 0;
     if (!step) return;
     ev.preventDefault();
@@ -3438,6 +3440,23 @@ function dragHandle(s) {
   });
   b.addEventListener("pointerdown", (ev) => dragCard(ev, b));
   return b;
+}
+// The level keys on a card's grip, where the board's server can move cards (the Move under... button's rule).
+// → puts the card under the nearest card above it with the same parent, as an outline indents: under a top card for
+// a top card, under a sibling for a sub-card. ← takes it out one level (the server's move-out). Enter opens the card
+// with its Move under form, the picker focused. The grip keeps the focus: render keeps it by its id.
+function canMoveUnder(s) { return Boolean(window.board && window.board.moveUnder && window.board.moveOut) && s.state !== "incoming"; }
+function levelKey(s, key) {
+  if (key === "Enter") {
+    expanded[s.id] = true; movingUnder[s.id] = { parent: "" }; render();
+    const pick = document.getElementById("under-" + s.id);
+    if (pick) pick.focus();
+    return;
+  }
+  if (key === "ArrowLeft") { if (s.parent) window.board.moveOut(s.id).then(clearSendFailure, fail); return; }
+  const shown = liveCards().map(c => state.streams.find(x => x.id === c.dataset.stream)).filter(Boolean);
+  const above = shown.slice(0, shown.findIndex(c => c.id === s.id)).reverse().find(c => (c.parent || "") === (s.parent || ""));
+  if (above) window.board.moveUnder(s.id, above.id).then(clearSendFailure, fail);
 }
 function dragCard(ev, grip) {
   if (ev.button !== 0) return;

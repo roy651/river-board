@@ -44,7 +44,7 @@ import board_hooks
 import board_platform
 import board_team
 import board_updates
-from board_cards import Refused, move_under_writes, whole
+from board_cards import Refused, move_out_writes, move_under_writes, whole
 from snapshot import COLLECTIONS as SNAPSHOT_COLLECTIONS, DOC_ID
 
 # The server also keeps two collections that stay on this machine and off every generic channel: `turns` (the text of
@@ -186,6 +186,7 @@ STAND_IN = """
       done: (body) => call("POST", "/api/team/done", body),
     },
     moveUnder: (card, parent) => call("POST", "/api/move-under", { card, parent }),
+    moveOut: (card) => call("POST", "/api/move-out", { card }),
     // Uploads a pasted or dropped file as it is, and gives back {id, name, type, size}. The server checks its size.
     async attach(file) {
       const headers = { "Content-Type": file.type || "application/octet-stream", "X-File-Name": encodeURIComponent(file.name || ""), "X-Board-Token": TOKEN };
@@ -834,6 +835,13 @@ class Handler(BaseHTTPRequestHandler):
             store = self.server.store
             with store.lock:
                 writes, moved = move_under_writes(store.docs["streams"], str(body.get("card")), str(body.get("parent")))
+                store.write(writes)
+            self.send_json(200, {"moved": moved})
+        elif url.path == "/api/move-out":
+            # The page's ← on a card's grip: the same batch as board.py move-out, computed and written under one lock.
+            store = self.server.store
+            with store.lock:
+                writes, moved = move_out_writes(store.docs["streams"], store.get("meta", "board"), str(body.get("card")))
                 store.write(writes)
             self.send_json(200, {"moved": moved})
         elif url.path.startswith("/api/team/"):

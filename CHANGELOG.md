@@ -6,6 +6,13 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.32.0 (2026-12-18)
+
+- Move a card out one level: `board.py move-out <card>`, or Arrow Left on its grip. A card moved under a top card
+  gets its old number back (W20.7 "was W57" becomes W57), or the next number when it had none; its children follow.
+- Keys on a card's grip (manual order): Arrow Right moves the card under the nearest card above it at its own level,
+  Arrow Left moves it out one level, Enter opens "Move under...".
+
 ## 0.31.1 (2026-12-18)
 
 - A sub-card stays under its parent in the card list and the split view's list: a family takes the place of its most

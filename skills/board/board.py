@@ -22,6 +22,8 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 that card (W<n>.<k>), owned by the parent's session unless --owner says otherwise
   move-under <id> <parent id>   moves a card under another card: it takes the parent's number and the next sub
                                 (W57 becomes W20.7), keeps its old label as formerNo, and its children move with it
+  move-out <id>                 moves a card out one level: under its grandparent, or to the top with its old number
+                                back (W20.7 that was W57 becomes W57) or the next number; its children move with it
   next-due <id>                 for a recurring card: {"stream", "due" (the next run strictly after now, ISO UTC),
                                 "missed" (runs that fell between the card's due and now), "duringRun" (runs that fell
                                 due since the run marked running started), "running" (null, "alive" or "dead": a run
@@ -77,7 +79,7 @@ import board_platform
 import board_updates
 import mirror
 import snapshot
-from board_cards import Refused, last_sub_write, move_under_writes, next_sub
+from board_cards import Refused, last_sub_write, move_out_writes, move_under_writes, next_sub
 from board_server import ATTACHMENT_NAME, parkable, plugin_version, registry_dir
 
 try:
@@ -1165,6 +1167,25 @@ def move_under(server, card_id, parent_id):
     sys.exit("The cards kept changing. Try again.")
 
 
+def move_out(server, card_id):
+    """Moves a card out one level (board_cards.move_out_writes): one batch pinned on the versions it read, meta/board's
+    included when the card takes a new number. A 409 means another writer changed one of them first: read again, up to
+    five times."""
+    for _ in range(5):
+        cards = {doc["id"]: doc for doc in list_docs(server, "streams")}
+        try:
+            writes, moved = move_out_writes(cards, get_doc(server, "meta", "board"), card_id)
+        except Refused as refusal:
+            sys.exit(str(refusal))
+        status, answer = request(server, "POST", "/api/write", {"writes": writes})
+        if status == 409:
+            continue
+        checked(status, answer)
+        print(json.dumps({"moved": moved}))
+        return
+    sys.exit("The cards kept changing. Try again.")
+
+
 def team_command(server, args):
     """team join, leave and send, through the board's server, which holds the member token (see board_team.py)."""
     if args.team_command == "join":
@@ -1608,6 +1629,7 @@ def parse_arguments():
     under = commands.add_parser("move-under")
     under.add_argument("doc_id")
     under.add_argument("parent")
+    commands.add_parser("move-out").add_argument("doc_id")
     commands.add_parser("next-due").add_argument("doc_id")
     commands.add_parser("check").add_argument("--session")
     digest = commands.add_parser("digest")
@@ -1736,6 +1758,8 @@ def main():
         team_command(server, args)
     elif args.command == "move-under":
         move_under(server, args.doc_id, args.parent)
+    elif args.command == "move-out":
+        move_out(server, args.doc_id)
     elif args.command == "next-due":
         doc = get_doc(server, "streams", args.doc_id)
         if doc is None:
