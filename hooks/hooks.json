@@ -1,6 +1,9 @@
 {
-  "description": "river-board: keeps the text of a turn in which the session wrote to the board, for the board's Full text view",
+  "description": "river-board: keeps the text of a turn in which the session wrote to the board, for the board's Full text view, and at session start sets up or refreshes the board's session meters",
   "hooks": {
+    "SessionStart": [
+      {"hooks": [{"type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/board/board.py\" meters-setup --hook 2>/dev/null || python \"${CLAUDE_PLUGIN_ROOT}/skills/board/board.py\" meters-setup --hook 2>/dev/null || true", "timeout": 10}]}
+    ],
     "Stop": [
       {"hooks": [{"type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/board/board_hooks.py\" stop 2>/dev/null || python \"${CLAUDE_PLUGIN_ROOT}/skills/board/board_hooks.py\" stop 2>/dev/null || true", "timeout": 10}]}
     ]

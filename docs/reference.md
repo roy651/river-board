@@ -360,39 +360,34 @@ keeps the mark inside the central circle, so the 512 pixel icon also serves as t
 
 ## Session meters
 
-Claude Code gives the context window and the quotas only to your status line command. Run this once, from any
-folder (the page's "Meters off" tooltip shows the exact path):
+The board's header can show three small meters: the context window, the 5 hour quota and the 7 day quota. Claude
+Code gives these numbers only to the status line command, so the setup points your status line in
+`~/.claude/settings.json` at a small river-board script that feeds the board and still shows your own status line,
+unchanged. It keeps a backup of settings.json before it changes it.
 
-```
-python3 <plugin folder>/skills/board/board.py meters-setup
-```
+Turn the meters on in one of two ways:
 
-What it changes, after it shows you the change and asks `Proceed? [y/N]` (`--yes` skips the question):
+- **At install.** When the plugin is enabled, Claude Code asks about the option "Show session meters on the board".
+  With it on, the plugin sets the meters up at the start of your next session and tells you so, with the backup's
+  path. `/config` shows the option to change it later. If it cannot set them up, it says why once, not at every
+  session start.
+- **In a session.** Type `/river-board:board meters`. Claude shows you the change to settings.json and makes it
+  only after your yes in the chat. If Claude Code's permissions refuse the change, Claude gives you the line to type
+  yourself with the `!` prefix. In a terminal, `python3 <the plugin's skills/board/board.py> meters-setup` prints
+  the same change and asks before it writes.
 
-- It writes `~/.claude/river-board/board_meters.py` and `~/.claude/river-board/statusline.py`, and makes a backup
-  `~/.claude/settings.json.before-river-board-<time>` first.
-- In `~/.claude/settings.json` it sets `statusLine` to `python3 ~/.claude/river-board/statusline.py`. If you already
-  have a status line, it keeps its other keys and saves your command in `~/.claude/river-board/wrapped.json`. The
-  new script runs your command with the same input and prints its output unchanged. Without one, it prints a plain
-  line: model, `ctx`, `5h`, `7d`.
-- At every draw, in a project with a board (`.claude/board.json`), it writes the numbers to
-  `.claude/board/meters/<session id>.json`. The board's server reads them. No `jq` is needed.
+The meters show after the status line's next draw, in every project with a board. Your status line command runs
+through `/bin/sh`: move inline zsh- or bash-only syntax into a script file first.
 
-The wrapped command runs through `/bin/sh`, so a status line written as inline zsh- or bash-only syntax should be
-moved into a script file first (a script path with a shebang works unchanged).
-
-`board.py meters-setup --undo` puts your previous status line back (or removes `statusLine` if you had none) and
-removes `wrapped.json`. The scripts and the backups stay.
-
-A project's own `.claude/settings.json` or `.claude/settings.local.json` with a `statusLine` wins over yours, so
-the board is not fed in that project. The setup prints a note when the current folder has one.
-
-If you added the jq line of an older version to your status line script (it contains `.claude/board/meters`), you
-can delete it after the setup. The board reads its file too until you do.
-
-The quotas come from the newest draw of any session in the project, the context window from the home session's
-own draws (else from the most recent session's, which its tooltip then says). Each meter's tooltip says how old its
-numbers are, and the page greys a meter out after 30 minutes.
+- **Updates need nothing.** At each session start the plugin refreshes its copied scripts in `~/.claude/river-board/`
+  when they differ from the installed version.
+- **Undo.** Type `/river-board:board meters off` (or run `meters-setup --undo`). Your previous status line comes
+  back. After an undo, also one made before the meters were set up, the plugin never sets them up by itself, even
+  with the option on, until you type `/river-board:board meters`. Turning the option off in `/config` changes
+  nothing already set up: the undo is the way back.
+- **A project's own status line wins.** When a project's `.claude/settings.json` or `.claude/settings.local.json`
+  sets a statusLine, the board's meters are not fed in that project. The setup says so when it finds one.
+- **Windows.** The meters are not available on Windows in this version. Everything else works without them.
 
 ## Files
 

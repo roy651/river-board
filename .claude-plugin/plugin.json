@@ -1,8 +1,16 @@
 {
   "name": "river-board",
-  "version": "0.26.5",
+  "version": "0.27.0",
   "description": "A live management board for work that runs in several streams: one card per stream, the items that need you, your replies, a transcript per stream and a log, on a local page beside the session.",
   "author": {
     "name": "Roy Abitbol"
+  },
+  "userConfig": {
+    "feed_meters": {
+      "type": "boolean",
+      "title": "Show session meters on the board",
+      "description": "Points your status line in ~/.claude/settings.json at a small river-board script that feeds the board's meters and still shows your own status line. A backup is kept. Undo any time with /river-board:board meters off.",
+      "default": false
+    }
   }
 }

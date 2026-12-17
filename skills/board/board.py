@@ -30,8 +30,9 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 {"path", "hash", "changed", "cards", "asks"}; --off writes the switched-off page.
                                 It never publishes and never writes meta/mirror
   restore <snapshot.json>       loads a snapshot into a board that has no cards and no items
-  meters-setup [--undo] [--yes] run once by the person: makes the status line feed the board's meters (see
-                                "Session meters" in the skill); --undo puts the previous status line back
+  meters-setup [--undo] [--yes] [--hook]
+                                makes the status line feed the board's meters (see "Session meters" in the skill);
+                                --undo puts the previous status line back; --hook is the plugin's SessionStart hook
   boards                        the other boards of this user on this machine, one JSON line each
   join <folder> --session <name>
                                 makes this folder work on the board of <folder>, as the session <name>
@@ -47,12 +48,15 @@ files.
 """
 
 import argparse
+import contextlib
 import http.client
+import io
 import json
 import os
 import shutil
 import socket
 import sys
+import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -1295,31 +1299,56 @@ def stop_if_changed(path, raw):
         sys.exit(str(path) + " changed while you were answering. Nothing was changed. Run meters-setup again.")
 
 
-def write_settings(path, settings):
-    """Every key kept in its order, 2 space indent, a final newline. Written to a temporary file beside the real file
-    (a link is followed) with the real file's mode, then renamed onto it: a link stays a link, and no reader sees half
-    a file."""
-    real = path.resolve()
-    real.parent.mkdir(parents=True, exist_ok=True)
-    temporary = real.with_name(real.name + ".river-board.tmp")
+def replace_file(path, data):
+    """Writes the bytes to a temporary file of its own beside the file, with the file's mode when it exists, then
+    renames it onto the file: no reader sees half a file, and two writers at once never share a temporary file."""
+    descriptor, temporary = tempfile.mkstemp(prefix=path.name + ".", suffix=".river-board.tmp", dir=path.parent)
     try:
-        temporary.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        if real.exists():
-            shutil.copymode(real, temporary)
-        os.replace(temporary, real)
+        with os.fdopen(descriptor, "wb") as file:
+            file.write(data)
+        if path.exists():
+            shutil.copymode(path, temporary)
+        os.replace(temporary, path)
     except BaseException:
-        temporary.unlink(missing_ok=True)
+        Path(temporary).unlink(missing_ok=True)
         raise
 
 
+def write_settings(path, settings):
+    """Every key kept in its order, 2 space indent, a final newline. The link is followed, so a link stays a link."""
+    real = path.resolve()
+    real.parent.mkdir(parents=True, exist_ok=True)
+    replace_file(real, (json.dumps(settings, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+
+
 def install_scripts(folder):
+    """Each copy is replaced whole, so a status line draw never runs half a file."""
     folder.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(HERE / "board_meters.py", folder / "board_meters.py")
-    (folder / "statusline.py").write_text(STATUS_LINE_SCRIPT, encoding="utf-8")
+    replace_file(folder / "board_meters.py", (HERE / "board_meters.py").read_bytes())
+    replace_file(folder / "statusline.py", STATUS_LINE_SCRIPT.encode("utf-8"))
 
 
-def print_project_note(project, user_settings):
-    """A project's own statusLine wins over the user's, so the board is not fed in that project."""
+@contextlib.contextmanager
+def settings_lock(folder):
+    """Held while settings.json is read again and changed, so setups that run at once (sessions that start together)
+    take turns. Waits up to LOCK_SECONDS for the one before."""
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / "settings.lock", "a") as lock:
+        deadline = time.monotonic() + LOCK_SECONDS
+        while not board_platform.lock_exclusive(lock):
+            if time.monotonic() > deadline:
+                sys.exit("Another river-board setup kept " + str(folder / "settings.lock") + " for " + str(LOCK_SECONDS) + " seconds. Nothing was changed. Run meters-setup again.")
+            time.sleep(0.05)
+        try:
+            yield
+        finally:
+            board_platform.unlock(lock)
+
+
+def project_notes(project, user_settings):
+    """A project's own statusLine wins over the user's, so the board is not fed in that project: one note for each of
+    the project's settings files that sets one."""
+    notes = []
     for name in ("settings.json", "settings.local.json"):
         path = project / ".claude" / name
         if path.resolve() == user_settings.resolve():
@@ -1329,10 +1358,38 @@ def print_project_note(project, user_settings):
         except (OSError, ValueError, AttributeError):
             continue
         if line is not None and not is_ours(line):
-            print("Note: " + str(path) + " sets its own statusLine. It wins over your user settings in this project, so the board's meters are not fed here.")
+            notes.append("Note: " + str(path) + " sets its own statusLine. It wins over your user settings in this project, so the board's meters are not fed here.")
+    return notes
+
+
+def print_project_note(project, user_settings):
+    for note in project_notes(project, user_settings):
+        print(note)
+
+
+def refresh_setup(project, folder, settings_path):
+    """The meters are set up already: refresh the copied scripts, and drop a wrapped.json that names our own script."""
+    install_scripts(folder)
+    (folder / HOOK_FAILED).unlink(missing_ok=True)
+    print("The board's meters are set up already in " + str(settings_path) + ". Refreshed " + str(folder / "board_meters.py") + " and " + str(folder / "statusline.py") + ".")
+    wrapped_path = folder / "wrapped.json"
+    if is_ours(read_wrapped(wrapped_path)):
+        wrapped_path.unlink()
+        print("Dropped " + str(wrapped_path) + ": it named river-board's own status line, which would call itself.")
+    print_project_note(project, settings_path)
+
+
+def decline(folder):
+    """The person's undo: the hook does not set the meters up while this file exists."""
+    (folder / DECLINED).write_text(utc_now().isoformat() + "\n", encoding="utf-8")
+    (folder / HOOK_FAILED).unlink(missing_ok=True)
+    print(DECLINED_NOTE)
 
 
 def meters_setup(project, undo, yes):
+    """Prints the change, asks, and makes it. Returns {"backup": the backup of settings.json, or None when there was no
+    settings.json} when it pointed the status line at the meters script, else None. The change is made under
+    settings_lock, after settings.json is read again: a setup that finds the meters set up meanwhile only refreshes."""
     if board_platform.windows():
         sys.exit("The board's meters are not available on Windows in this version. Everything else works without them.")
     claude = Path.home() / ".claude"
@@ -1342,8 +1399,18 @@ def meters_setup(project, undo, yes):
     current = settings.get("statusLine")
     ours = is_ours(current)
     if undo and not ours:
-        print("The board's meters are not set up in " + str(settings_path) + ". Nothing changed.")
-        return
+        print("\n".join(["The board's meters are not set up in " + str(settings_path) + ". Your status line stays as it is.",
+                         "writes:", "  " + str(folder / DECLINED) + "  (so that the plugin's install option does not set the meters up)"]))
+        blocked = unwritable([folder])
+        if blocked:
+            sys.exit("Cannot write " + str(blocked) + ": it is read-only. Nothing was changed.")
+        if not confirmed(yes):
+            print("Nothing changed.")
+            return None
+        folder.mkdir(parents=True, exist_ok=True)
+        print("Done.")
+        decline(folder)
+        return None
     blocked = unwritable([settings_path.resolve(), settings_path.resolve().parent, folder])
     if blocked:
         sys.exit("Cannot write " + str(blocked) + ": it is read-only. Nothing was changed.")
@@ -1359,32 +1426,30 @@ def meters_setup(project, undo, yes):
         print("\n".join(["This changes statusLine in " + str(settings_path),
                          "  from: " + json.dumps(current, ensure_ascii=False),
                          "  to:   " + (json.dumps(previous, ensure_ascii=False) if previous is not None else "none (the key is removed)"),
-                         "writes:"] + backup_line + ["and removes " + str(wrapped_path) + ". The scripts in " + str(folder) + " and the backups stay."]))
+                         "writes:"] + backup_line + ["  " + str(folder / DECLINED) + "  (so that the plugin's install option does not set the meters up again)",
+                                                     "and removes " + str(wrapped_path) + ". The scripts in " + str(folder) + " and the backups stay."]))
         if dropped:
             print("wrapped.json names river-board's own status line, which would call itself, so it is not put back.")
         if not confirmed(yes):
             print("Nothing changed.")
-            return
-        stop_if_changed(settings_path, raw)
-        if raw is not None:
-            backup.write_bytes(raw)
-        if previous is None:
-            del settings["statusLine"]
-        else:
-            settings["statusLine"] = previous
-        write_settings(settings_path, settings)
-        wrapped_path.unlink(missing_ok=True)
-        print("Done. The previous status line is back.")
-        return
+            return None
+        with settings_lock(folder):
+            stop_if_changed(settings_path, raw)
+            if raw is not None:
+                backup.write_bytes(raw)
+            if previous is None:
+                del settings["statusLine"]
+            else:
+                settings["statusLine"] = previous
+            write_settings(settings_path, settings)
+            wrapped_path.unlink(missing_ok=True)
+            print("Done. The previous status line is back.")
+            decline(folder)
+        return None
 
     if ours:
-        install_scripts(folder)
-        print("The board's meters are set up already in " + str(settings_path) + ". Refreshed " + str(folder / "board_meters.py") + " and " + str(folder / "statusline.py") + ".")
-        if is_ours(read_wrapped(wrapped_path)):
-            wrapped_path.unlink()
-            print("Dropped " + str(wrapped_path) + ": it named river-board's own status line, which would call itself.")
-        print_project_note(project, settings_path)
-        return
+        refresh_setup(project, folder, settings_path)
+        return None
     if current is not None and not isinstance(current, dict):
         sys.exit("statusLine in " + str(settings_path) + " is not an object. Nothing was changed.")
     new = {"type": "command", "command": OUR_COMMAND} if current is None else dict(current, command=OUR_COMMAND)
@@ -1395,21 +1460,104 @@ def meters_setup(project, undo, yes):
                      "writes:"] + backup_line + ["  " + str(folder / "board_meters.py"), "  " + str(folder / "statusline.py")] + wrapped_line))
     if not confirmed(yes):
         print("Nothing changed.")
-        return
-    stop_if_changed(settings_path, raw)
-    if raw is not None:
-        backup.write_bytes(raw)
-    install_scripts(folder)
-    if current is not None:
-        wrapped_path.write_text(json.dumps(current, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    else:
-        wrapped_path.unlink(missing_ok=True)  # left from an earlier setup whose status line was removed by hand
-    settings["statusLine"] = new
-    write_settings(settings_path, settings)
+        return None
+    with settings_lock(folder):
+        if is_ours(read_settings(settings_path)[1].get("statusLine")):
+            refresh_setup(project, folder, settings_path)  # another setup, a session that started at the same time, came first
+            return None
+        stop_if_changed(settings_path, raw)
+        if raw is not None:
+            backup.write_bytes(raw)
+        install_scripts(folder)
+        if current is not None:
+            wrapped_path.write_text(json.dumps(current, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        else:
+            wrapped_path.unlink(missing_ok=True)  # left from an earlier setup whose status line was removed by hand
+        settings["statusLine"] = new
+        write_settings(settings_path, settings)
+        (folder / DECLINED).unlink(missing_ok=True)
+        (folder / HOOK_FAILED).unlink(missing_ok=True)
     print("Done. The board's meters show after the status line's next draw, in every project with a board. Undo with: meters-setup --undo")
     if current is not None:
         print(OLD_LINE_NOTE)
     print_project_note(project, settings_path)
+    return {"backup": backup if raw is not None else None}
+
+
+# The plugin's SessionStart hook. With the feed_meters option on, it sets the meters up as `meters-setup --yes` would,
+# unless the person undid them: the undo writes DECLINED, and only a later meters-setup removes it. With the meters
+# set up, it refreshes the two copied scripts when they differ from this plugin's, so an update needs nothing. It never
+# undoes anything. A failure that stays (a read-only settings.json, say) would repeat at every start, resume, clear and
+# compact: HOOK_FAILED keeps its reason, and the hook says a reason only when it differs from the one kept there.
+
+OPTION_VARIABLE = "CLAUDE_PLUGIN_OPTION_FEED_METERS"
+DECLINED = "declined"
+DECLINED_NOTE = "The plugin's install option will not set the meters up again. To turn them back on: /river-board:board meters"
+HOOK_FAILED = "hook_failed"
+LOCK_SECONDS = 5
+
+
+def option_on():
+    """The option's string form is not documented: true, 1 and yes count, in any case."""
+    return os.environ.get(OPTION_VARIABLE, "").strip().lower() in ("true", "1", "yes")
+
+
+def copies_differ(folder):
+    """True when a copied script is missing or is not this plugin's."""
+    try:
+        return ((folder / "board_meters.py").read_bytes() != (HERE / "board_meters.py").read_bytes()
+                or (folder / "statusline.py").read_text(encoding="utf-8") != STATUS_LINE_SCRIPT)
+    except OSError:
+        return True
+
+
+def failure_is_new(folder, reason):
+    """Keeps the reason in HOOK_FAILED. False when it holds this reason already: the person has been told."""
+    path = folder / HOOK_FAILED
+    try:
+        if path.read_text(encoding="utf-8") == reason:
+            return False
+    except OSError:
+        pass
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        path.write_text(reason, encoding="utf-8")
+    except OSError:
+        pass  # a folder that cannot be written: the reason is said again at the next start
+    return True
+
+
+def meters_hook(project):
+    """Prints nothing when there is nothing to do or nothing to say, else one line of hook JSON whose systemMessage
+    tells the person what it did, or why it could not. Any failure ends here: the session is never blocked."""
+    if board_platform.windows():
+        return
+    folder = Path.home() / ".claude" / "river-board"
+    settings_path = Path.home() / ".claude" / "settings.json"
+    try:
+        try:
+            current = json.loads(settings_path.read_text(encoding="utf-8")).get("statusLine")
+        except (OSError, ValueError, AttributeError):
+            current = None  # a settings.json that does not read: the setup below says why, when the option is on
+        if is_ours(current):
+            if copies_differ(folder):
+                install_scripts(folder)
+            return
+        if not option_on() or (folder / DECLINED).exists():
+            return
+        with contextlib.redirect_stdout(io.StringIO()):
+            done = meters_setup(project, False, True)
+        if done is None:
+            return  # another session set the meters up first
+        backup_text = " (backup: " + str(done["backup"]) + ")" if done["backup"] else ""
+        message = "\n".join(["river-board pointed your status line at its meters script" + backup_text + ". Undo: /river-board:board meters off."]
+                            + project_notes(project, settings_path))
+    except BaseException as error:  # meters_setup stops with SystemExit and a reason
+        reason = str(error.code if isinstance(error, SystemExit) else (str(error) or type(error).__name__))
+        if not failure_is_new(folder, reason):
+            return
+        message = "river-board could not set up the board's meters: " + reason
+    print(json.dumps({"systemMessage": message}))
 
 
 # The command line.
@@ -1475,6 +1623,7 @@ def parse_arguments():
     setup = commands.add_parser("meters-setup")
     setup.add_argument("--undo", action="store_true")
     setup.add_argument("--yes", action="store_true")
+    setup.add_argument("--hook", action="store_true")
     commands.add_parser("boards")
     joining = commands.add_parser("join")
     joining.add_argument("folder")
@@ -1516,6 +1665,9 @@ def main():
     args = parse_arguments()
     # boards, join and meters-setup need no board: they work on the folder itself.
     project = Path(args.project or ".").resolve()
+    if args.command == "meters-setup" and args.hook:
+        meters_hook(Path(os.environ.get("CLAUDE_PROJECT_DIR") or project).resolve())
+        return
     if args.command == "meters-setup":
         meters_setup(project, args.undo, args.yes)
         return

@@ -147,6 +147,7 @@ header.top.wrapall .headright { flex: 0 1 auto; min-width: 0; }
 .meter.full { --mc: var(--bad); }
 .meter.stale { --mc: var(--muted); }
 .metersoff { color: var(--muted); cursor: help; }
+#metersHint { white-space: pre-line; }
 /* The compact button, left of the context meter: neutral below 40 percent, warn from 40, bad from 70. */
 .compact { position: relative; display: inline-flex; align-items: center; }
 /* The ready, hold or not-listening explanation: a popup under the button, shown while it is hovered or has the
@@ -796,7 +797,7 @@ let meters = null;          // null until the server answers
 let setupCommand = "";      // "python3 '<this plugin's board.py>' meters-setup", from the server's ping
 // A path in single quotes for the shell, so one with spaces runs. A single quote inside it becomes '\''.
 function shellQuote(text) { return "'" + String(text).replace(/'/g, "'\\''") + "'"; }
-function setupLine() { return "Run once: " + (setupCommand || "python3 <the plugin's skills/board/board.py> meters-setup"); }
+function setupLine() { return "Type /river-board:board meters in the session\nOr run once in a terminal: " + (setupCommand || "python3 <the plugin's skills/board/board.py> meters-setup"); }
 function loadMeters() {
   if (!window.board || !window.board.meters) return;
   window.board.meters().then(m => { meters = m; drawMeters(); }).catch(() => {});
@@ -1614,7 +1615,7 @@ function markSchedule(s, head, title) {
   const parent = state.streams.find(x => x.id === s.parent);
   const at = s.run && logTime(s.run.at);
   const run = isFinite(at) ? ", run " + showTime(at, "day") + " " + showTime(at, "time") + " " + zoneLabel(at) : "";
-  if (!parent) { head.append(el("span", "stream-line", "From a recurring card that is gone" + run + ".")); return; }
+  if (!parent) { head.append(el("span", "stream-line", "From a card that is gone" + run + ".")); return; }
   const line = el("button", "stream-line backlink", "From " + cardLabel(parent) + " " + (parent.title || parent.id) + run + ".");
   line.addEventListener("click", () => openFromLog(parent));
   head.append(line);

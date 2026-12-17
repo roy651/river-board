@@ -1,6 +1,6 @@
 ---
-description: Open this project's management board, read the replies waiting on it, change its title or countdowns, snapshot it or restore it from a snapshot
-argument-hint: "[open | read | title <name> | countdowns <line> | snapshot | restore <snapshot.json> | <a note for a new work stream>]"
+description: Open this project's management board, read the replies waiting on it, change its title or countdowns, snapshot it or restore it from a snapshot, or turn its session meters on or off
+argument-hint: "[open | read | title <name> | countdowns <line> | snapshot | restore <snapshot.json> | meters | meters off | <a note for a new work stream>]"
 ---
 
 Load the `board` skill and follow it.
@@ -18,6 +18,11 @@ Load the `board` skill and follow it.
 - With `snapshot`: write the snapshot files as the skill's "Snapshot" says.
 - With `restore <path to snapshot.json>`: load that snapshot into an empty board as the skill's "Restore from a
   snapshot" says. Never as a routine sync.
+- With `meters`: turn on the header's session meters as the skill's "Session meters" says. Run `board.py
+  meters-setup </dev/null`, show the person the change it prints, and run `board.py meters-setup --yes` only on their
+  clear yes in the chat. With `meters off`: the same with `--undo`. Never on your own initiative. If the permission
+  system refuses the `--yes` command, do not retry: hand the person the line to type with the `!` prefix, as the
+  skill says.
 - With any other text: add a work stream to the board with that text as its first note, then plan it.
 
 A `W<n>` in any argument names the card with that number, and `W<n>.<k>` the result card numbered under it, as

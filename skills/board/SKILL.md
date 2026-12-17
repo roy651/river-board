@@ -179,9 +179,14 @@ folder as a background command (the Bash tool with `run_in_background`). `<name>
 
 Every card has a number, shown on the page as `W<n>` (W for workstream): W1, W2, and so on. It is the integer field
 `no` on the stream. A number is given once, never changes, is never reused, and stays when the card is archived,
-like a ticket number. Items have no number. A result card, opened by a run of a recurring card (see "Recurring
-cards"), carries its recurring card's number and one of its own under it: `W57.1`, `W57.2`. It holds the parent's
-`no`, the integer `sub`, and `parent`, the recurring card's id.
+like a ticket number. Items have no number. A card made under another card, a result card or a spin-off, carries its
+parent's number and one of its own under it: `W57.1`, `W57.2`. It holds the parent's `no`, the integer `sub`, and
+`parent`, the parent card's id. A result card is opened by a run of a recurring card (see "Recurring cards").
+
+- A spin-off is a thread taken out of a card into a card of its own. Make it with `board.py new-card <id> <title>
+  --parent <card>`, so it is numbered under that card (`W20.1`) and its title line links back to it. Its first
+  transcript line says what it was taken out of. The parent need not be recurring: `new-card` writes no `repeat`
+  on a parent that has none.
 
 - `board.py new-card <id> <title>` makes a card with the next number and does what this bullet says. The counter is
   `meta/board.lastNo` (absent means 0). To make a card by hand, read `meta/board`, then in one batch update
@@ -245,8 +250,25 @@ the 7 day quota. The board's server reads them itself. The session writes nothin
   status line at a small script that writes them to `.claude/board/meters/<session id>.json` in every project with
   a board, then shows the status line the person had, unchanged. It asks before it changes `~/.claude/settings.json`,
   keeps a backup, and `meters-setup --undo` puts the previous status line back.
-- `meters-setup` is the person's command. Never run it for them, and never edit their status line or settings. When
-  the page says "Meters off", tell them the line it shows (`Run once: python3 <board.py> meters-setup`) if they ask.
+- The person turns the meters on in one of two ways. At install: the plugin's option "Show session meters on the
+  board" (a row in `/config` changes it later). With it on, the plugin's SessionStart hook runs the setup itself and
+  says so in the session. Or in the session: `/river-board:board meters`.
+- `/river-board:board meters`: run `board.py meters-setup </dev/null`. It prints the change and, with no answer,
+  changes nothing. Show the person the printed change in the chat, and only on their clear yes run `board.py
+  meters-setup --yes`. `/river-board:board meters off` is the same with `--undo`: `meters-setup --undo </dev/null`,
+  then `meters-setup --undo --yes` on their yes. Run `meters-setup` only through this flow, only after the person's
+  yes to the printed change, never on your own initiative. Never edit their status line or settings any other way.
+- If the permission system refuses the `--yes` command, do not retry it: hand the person the line to type in the
+  prompt themselves, with the `!` prefix and this skill's real path: `! python3 "<this skill's folder>/board.py"
+  meters-setup --yes` (`meters-setup --undo --yes` for `meters off`).
+- The person's undo wins over the option: it writes `~/.claude/river-board/declined`, also when the meters were not
+  set up, and the hook never sets the meters up while it exists. A later `meters-setup` removes it. The hook never
+  undoes anything: turning the option off leaves the setup in place.
+- When the hook cannot set the meters up, it says why once: `~/.claude/river-board/hook_failed` keeps the reason, and
+  the hook stays quiet while the reason is the same. A completed `meters` or `meters off` removes the file.
+- After a plugin update nothing needs to be run: at the next session start the hook refreshes the copied scripts in
+  `~/.claude/river-board/` when they differ from the installed plugin's.
+- When the page says "Meters off" and the person asks, offer `/river-board:board meters`.
 - The server gives the page the quotas from the newest file, and the context window from the home session's file
   (the waiter sends the session's id, and the server keeps it across its own restarts in
   `.claude/board/claude_ids.json`), else from the newest, which the page then says in the meter's tooltip. An older

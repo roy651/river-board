@@ -1647,7 +1647,7 @@ const off = draw({});
 console.log(JSON.stringify({ before, fresh, oldQuotas, oldContext, noContext, off, quoted: shellQuote("/Users/a b/it's/board.py") }));
 """
         result = self.run_page_code(script)
-        self.assertEqual(result["before"], {"shown": [], "hint": [True, "Run once: python3 <the plugin's skills/board/board.py> meters-setup"]})
+        self.assertEqual(result["before"], {"shown": [], "hint": [True, "Type /river-board:board meters in the session\nOr run once in a terminal: python3 <the plugin's skills/board/board.py> meters-setup"]})
         # No age text in the row: the age is only in each meter's tooltip.
         self.assertEqual([c[:2] for c in result["fresh"]["shown"]], [["span", "compact"], ["span", "meter ctx"], ["span", "meter h5 high"], ["span", "meter d7"]])
         self.assertEqual(result["fresh"]["shown"][1][3], "Context window: 45% used, read 10 min ago")
@@ -1659,9 +1659,11 @@ console.log(JSON.stringify({ before, fresh, oldQuotas, oldContext, noContext, of
         self.assertEqual([c[1] for c in result["oldContext"]["shown"]], ["meter ctx stale", "meter h5", "meter d7"])
         self.assertEqual([c[1] for c in result["noContext"]["shown"]], ["meter h5", "meter d7"])
         self.assertNotIn('"age"', page_function("drawMeters"))
-        line = "Run once: python3 '/p/skills/board/board.py' meters-setup"
+        line = "Type /river-board:board meters in the session\nOr run once in a terminal: python3 '/p/skills/board/board.py' meters-setup"
         self.assertEqual(result["off"]["shown"], [["span", "metersoff", "Meters off", line]])
         self.assertEqual(result["off"]["hint"], [False, line])
+        # The hint shows the terminal line as a line of its own.
+        self.assertIn("#metersHint { white-space: pre-line; }", PAGE.read_text())
         # The quoted path runs in the shell as one word, a space and a single quote included.
         self.assertEqual(subprocess.run(["sh", "-c", "printf %s " + result["quoted"]], capture_output=True, text=True).stdout, "/Users/a b/it's/board.py")
         # The 7 day meter is pink, one variable for every palette; amber, red and stale still override it.
@@ -3758,7 +3760,7 @@ console.log(JSON.stringify({ chip: textOf(chip), labels: [cardLabel(parent), car
         # The line under a result card's title opens its recurring card.
         self.assertEqual(result["back"], ["button", "From W57 Nightly suite, run 2026-12-16 09:00 UTC."])
         self.assertEqual(result["opened"], ["nightly"])
-        self.assertEqual(result["orphan"], [["span", "From a recurring card that is gone, run 2026-12-16 09:00 UTC."]])
+        self.assertEqual(result["orphan"], [["span", "From a card that is gone, run 2026-12-16 09:00 UTC."]])
         # A new card goes on top in the manual order, the highest number first, and a result card above its parent.
         self.assertEqual(result["newest"], ["w58", "w57.2", "w57.1", "w57"])
         self.assertIn('const chip = e.card && hasNumber(e.card) ? el("span", "wno", cardLabel(e.card)) : el("span");', page)
@@ -5318,7 +5320,8 @@ class MetersSetupTest(BoardTest):
     def test_a_change_while_prompting_is_not_lost(self):
         self.given_settings('{"a": 1}')
         self.assertIn("changed while you were answering", self.setup_in_process(False, '{"a": 2}'))
-        self.assertEqual((self.settings.read_text(), self.backups(), self.folder.exists()), ('{"a": 2}', [], False))
+        # The change is checked under the lock, whose file is all the folder holds.
+        self.assertEqual((self.settings.read_text(), self.backups(), [path.name for path in self.folder.iterdir()]), ('{"a": 2}', [], ["settings.lock"]))
         self.assertEqual(self.setup_cli("--yes").returncode, 0)
         changed = json.dumps({"a": 3, "statusLine": {"type": "command", "command": board.OUR_COMMAND}})
         self.assertIn("changed while you were answering", self.setup_in_process(True, changed))
