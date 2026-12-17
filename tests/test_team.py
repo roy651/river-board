@@ -653,6 +653,35 @@ state.streams = [card, parent];
                                            ["moveUnder", "w12", "w20"]])
         self.assertEqual(result["alone"], ["Move under..."])
 
+    def test_grip_level_keys(self):
+        """→ on a card's grip moves it under the nearest card above it at its own level, ← moves it out one level, and
+        Enter opens the card with its Move under picker focused."""
+        script = self.team_script() + test_board.page_function("canMoveUnder") + test_board.page_function("levelKey") + """
+window.board.moveOut = async (card) => { calls.push(["moveOut", card]); };
+const expanded = {}, focused = [];
+const card = (id, fields) => Object.assign({ id, title: id, state: "idle" }, fields);
+state.streams = [card("w20", { no: 20 }), card("w20a", { no: 20, sub: 1, parent: "w20" }), card("w20b", { no: 20, sub: 2, parent: "w20" }),
+                 card("w30", { no: 30 }), card("note", { no: 31, state: "incoming" })];
+const liveCards = () => state.streams.map(s => ({ dataset: { stream: s.id } }));
+const byId = (id) => state.streams.find(s => s.id === id);
+document.getElementById = (id) => id === "under-w30" ? { focus: () => focused.push(id) } : null;
+(async () => {
+  for (const [id, key] of [["w30", "ArrowRight"], ["w20b", "ArrowRight"], ["w20a", "ArrowRight"], ["w20", "ArrowRight"],
+                           ["w20a", "ArrowLeft"], ["w30", "ArrowLeft"]]) levelKey(byId(id), key);
+  await tick();
+  levelKey(byId("w30"), "Enter");
+  const result = { calls, expanded, movingUnder, focused, incoming: canMoveUnder(byId("note")) };
+  delete window.board.moveOut;
+  result.withoutMoveOut = canMoveUnder(byId("w30"));
+  console.log(JSON.stringify(result));
+})();
+"""
+        result = self.run_page_code(script)
+        # w20a has no card above it at its level, w20 none at all, and w30 is not under a card: no call for those.
+        self.assertEqual(result["calls"], [["moveUnder", "w30", "w20"], ["moveUnder", "w20b", "w20a"], ["moveOut", "w20a"]])
+        self.assertEqual((result["expanded"], result["movingUnder"], result["focused"]), ({"w30": True}, {"w30": {"parent": ""}}, ["under-w30"]))
+        self.assertEqual((result["incoming"], result["withoutMoveOut"]), (False, False))
+
     def test_incoming_sorts_first_with_its_own_colour(self):
         script = self.order_script() + test_board.page_function("whyNoReminder") + """
 const card = (id, state, fields) => Object.assign({ id, title: id, state }, fields);

@@ -2443,7 +2443,7 @@ console.log(JSON.stringify({ first, unknown, on, off }));
     def card_script(self, page):
         """renderStream on an open card, with every face but the note box stood in for, so a test sees the card's
         frame: its head, its tabs and its note box."""
-        names = ["renderStream", "statePill", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen", "timed", "cardTabs", "noteBox", "remindOffered", "whyNoReminder", "enterSends", "pendingFiles", "acceptFiles", "dragHandle", "pinnable", "sourceKey"]
+        names = ["renderStream", "statePill", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen", "timed", "cardTabs", "noteBox", "remindOffered", "whyNoReminder", "enterSends", "pendingFiles", "acceptFiles", "dragHandle", "canMoveUnder", "pinnable", "sourceKey"]
         return self.order_script() + "\n".join(page_function(name, page) for name in names) + """
 document.createTextNode = (text) => String(text);
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
