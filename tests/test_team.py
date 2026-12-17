@@ -183,6 +183,57 @@ class MoveUnderTest(unittest.TestCase):
         self.assertEqual(self.board.call("POST", "/api/move-under", {"card": "w9", "parent": "w9"})[0], 400)
 
 
+class MoveOutTest(unittest.TestCase):
+    """Moving a card out one level: under its grandparent, or back to the top with its old number or the next one."""
+
+    setUp, make, labels = MoveUnderTest.setUp, MoveUnderTest.make, MoveUnderTest.labels
+
+    def test_returns_a_moved_card_to_its_old_number(self):
+        self.make("w20", no=20, title="Parent")
+        self.make("w57", no=57, title="Mover")
+        self.make("w57a", no=57, sub=1, parent="w57", title="Its child")
+        self.make("w57b", no=57, sub=2, parent="w57", title="Its other child")
+        self.assertEqual(self.board.cli("move-under", "w57", "w20").returncode, 0)
+        result = self.board.cli("move-out", "w57")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["moved"][0], {"id": "w57", "no": 57, "sub": None, "formerNo": "W20.1"})
+        self.assertEqual(self.labels(), {"w20": "W20", "w57": "W57", "w57a": "W57.1", "w57b": "W57.2"})
+        cards = {card_id: doc["data"] for card_id, doc in self.board.docs("streams").items()}
+        self.assertEqual((cards["w57"]["parent"], cards["w57"]["lastSub"]), (None, 2))
+        self.assertEqual((cards["w57a"]["parent"], cards["w57a"]["formerNo"]), ("w57", "W20.2"))
+        self.assertNotIn("held by more than one card", self.board.cli("check").stdout)
+
+    def test_takes_the_next_number_without_an_old_one(self):
+        self.make("w20", no=20, title="Parent")
+        self.assertEqual(self.board.cli("new-card", "born", "Made under", "--parent", "w20").returncode, 0)
+        self.make("w3", no=3, title="Holds W3")
+        self.make("came", no=20, sub=5, parent="w20", formerNo="W3", title="Its old number is taken")
+        self.assertEqual(self.board.cli("move-out", "born").returncode, 0)
+        self.assertEqual(self.board.cli("move-out", "came").returncode, 0)
+        labels = self.labels()
+        self.assertEqual((labels["born"], labels["came"], labels["w3"]), ("W21", "W22", "W3"))
+        self.assertEqual(self.board.docs("meta")["board"]["data"]["lastNo"], 22)
+
+    def test_a_deeper_card_moves_under_its_grandparent(self):
+        self.make("w20", no=20, title="Top")
+        self.make("mid", no=20, sub=1, parent="w20", title="Middle")
+        self.make("deep", no=20, sub=2, parent="mid", title="Deep")
+        self.assertEqual(self.board.cli("move-out", "deep").returncode, 0)
+        self.assertEqual(self.board.card("deep")["parent"], "w20")
+        self.assertEqual(self.labels()["deep"], "W20.3")
+
+    def test_out_refusals_and_page_route(self):
+        self.make("w1", no=1, title="Top")
+        self.make("w1a", no=1, sub=1, parent="w1", title="Child")
+        for card_id, message in [("w1", "is not under a card"), ("nope", "no card nope")]:
+            result = self.board.cli("move-out", card_id)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(message, result.stderr)
+        status, answer = self.board.call("POST", "/api/move-out", {"card": "w1a"})
+        self.assertEqual((status, answer["moved"][0]["no"]), (200, 2))
+        self.assertEqual(self.board.call("POST", "/api/move-out", {"card": "w1a"})[0], 400)
+
+
 class TeamTest(unittest.TestCase):
     """A hub and two boards, A (Alice) and B (Bob), and for the group note C (Cara) and D (Dan)."""
 
