@@ -13,12 +13,14 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/river-board.gif" width="900" alt="A demo board. The person picks the recommended launch date on W3 and sends a short reply. The session at the right wakes, answers on the card and sets it running, then asks for a row count check on W1. The board switches to the split view.">
+  <img src="docs/media/river-board.gif" width="900" alt="A demo board with five cards and session meters in the header. The person picks the recommended launch date on W3 and presses Send. The card shows running, then its update arrives. The parked card W5 comes due, moves to the top with a new decision, and the need-you count goes back to one.">
 </p>
 
-<p align="center"><sub>A demo board. Your reply on W3 wakes the session, which answers on the card and asks for the next step on W1.</sub></p>
+<p align="center"><sub>A demo board. Your pick on W3 wakes the session, which answers on the card. Then the parked W5 comes due and asks for you.</sub></p>
 
 ## Quick start
+
+River Board works with Claude Code only, for now.
 
 1. Install, in a shell:
 
@@ -40,51 +42,48 @@ versions by itself. See [Updates](docs/reference.md#updates).
 
 ## Why
 
-A session that runs several streams of work at once reports on all of them in one chat. Its questions scroll away
-under the next report, and your answers become long replies that cover every stream. It gets hard to see which
-stream needs you, and for what.
+A session that runs several streams of work reports on all of them in one chat. Its questions scroll away under the
+next report, and it gets hard to see which stream needs you, and for what. One session per stream does not fix it:
+it makes more chats to watch, each asking in its own scrollback.
 
-The board moves that exchange to a page you keep open beside the session. Each stream is a card with its state and
-what is new, and each thing that needs you is an item with its options and a reply box. You answer per item, and the
-session picks your reply up at once.
+The board moves that exchange to one page beside your sessions. Each stream is a card with its state and what is
+new, each thing that needs you is an item with its options, and you answer per item. Your reply wakes the session
+that owns the card.
 
 ## Features
 
-- **One card per stream, what needs you first.** Every card has a number (W1, W2), a state and a one-line summary.
-  A decision shows its options and Claude's recommendation. An action shows the exact command with a Copy button.
+- **What needs you, first.** A chip in the header counts the items that need you, and their cards come first. A
+  decision shows its options with Claude's recommendation. An action shows the exact command with a Copy button.
   See [What you get](docs/reference.md#what-you-get).
 
-  <img src="docs/media/board-needs-you.png" width="800" alt="The stacked view: the Website launch card open on a decision with three options and Claude's recommendation, a reply box and a Send button. Two more cards above and below need the person.">
+  <img src="docs/media/board-needs-you.png" width="800" alt="The stacked view with three need-you cards first: the Website launch card open on a decision with three options and Claude's recommendation, a reply box and a Send button.">
 
-- **Replies that wake the session.** While the header says "listening", Send wakes the session. The card shows
-  when Claude has read your reply and when it is working on it. A chat side per card keeps what was said on that
-  stream.
+- **Replies that wake the session.** While the header says "listening", Send wakes the session with nothing typed in
+  the chat. The card shows when Claude has read your reply and when it is working on it.
 
-- **A split view.** The cards as a list at the left and the chosen card at the right, as in a mail client. Arrow
-  keys move through the list.
+- **Parking and reminders.** A card that waits on a date or a check is parked, with what it waits on and when. It
+  comes back on its own when that time comes: the session wakes, runs the check or asks you, and the card returns
+  with its news. Park a card yourself with "Remind me". See [Reminders](docs/reference.md#reminders).
 
-  <img src="docs/media/board-split.png" width="800" alt="The split view: a list of five cards at the left, and at the right the Orders database migration card open on an action with a command and a Copy button.">
+  <img src="docs/media/board-parked.png" width="800" alt="The board's header with the need-you count, a Compact button and three meters (context 34 percent, 5 hours 22 percent, 7 days 41 percent), above six cards. The last, Docs refresh, is open and parked: waiting on the team review, due on a date.">
 
-- **Recurring cards.** Standing instructions on a schedule: every few hours, daily or weekly. A quiet run adds one
-  line to the card. A run with findings opens a result card, such as W2.1, for you to read and answer. See
-  [Recurring cards](docs/reference.md#recurring-cards).
+- **Recurring checks with result cards.** Standing instructions on a schedule: every few hours, daily or weekly. A
+  quiet run adds one line to the card. A run with findings opens a result card, such as W2.1, for you to read and
+  answer. See [Recurring cards](docs/reference.md#recurring-cards).
 
   <img src="docs/media/board-recurring.png" width="800" alt="A result card, W2.1, with a table of weekly metrics, above its recurring card W2, which lists its last three runs and has Pause, Run now and Edit schedule buttons.">
 
-- **Reminders.** Park a card until a date. At that time the session wakes by itself to run its check or ask you.
-  See [Reminders](docs/reference.md#reminders).
+- **Session meters.** The header shows the session's context window and its 5 hour and 7 day quotas, as your status
+  line shows them, beside a Compact button. See [Session meters](docs/reference.md#session-meters).
 
 - **Several sessions, one board.** A second session, or a session in another folder, joins the board under its own
   name. Tabs per session are one click in the settings.
 
-- **Explain and full text.** The question mark beside any block explains it in plain words. Full text shows what
-  Claude wrote in the terminal during that turn. See [Explain](docs/reference.md#explain) and
-  [Full text of a turn](docs/reference.md#full-text-of-a-turn).
+- **A read-only copy for your phone.** Tick one box and the home session publishes a private copy of the open cards
+  to claude.ai. See [Read-only copy on claude.ai](docs/reference.md#read-only-copy-on-claudeai).
 
-- **Yours, on your machine.** The page is served on 127.0.0.1 and the data are plain files in the project. Install
-  the page as an app with a badge for what needs you, or publish a private read-only copy to claude.ai for your
-  phone. See [Install as an app](docs/reference.md#install-as-an-app) and
-  [Read-only copy on claude.ai](docs/reference.md#read-only-copy-on-claudeai).
+Also: a split view with the cards as a list beside the chosen card, an explanation of any block in plain words,
+the full text of each turn, and the page as an installed app. See [What you get](docs/reference.md#what-you-get).
 
 ## How it works
 
@@ -96,6 +95,12 @@ flowchart LR
     server -- "a reply waits" --> waiter["board.py wait<br/>in the background"]
     waiter -- "wakes" --> session
 ```
+
+<p align="center">
+  <img src="docs/media/how-it-works.gif" width="900" alt="The board page at the left and the session's terminal at the right. The person presses Send on W3. The terminal shows the reply arriving, the reply marked read, the deploy being scheduled and the card's update written, and the card turns to running with its new lines.">
+</p>
+
+<p align="center"><sub>What runs behind the page: the session wakes on your reply, marks it read and writes the card's update.</sub></p>
 
 - A small server serves the page from your machine, one per project. Every card, item and chat line is a file under
   `.claude/board/data/` in the project folder.
@@ -124,7 +129,7 @@ The full reference is in [docs/reference.md](docs/reference.md):
 
 ## Requirements
 
-- Claude Code.
+- Claude Code. River Board works with Claude Code only, for now.
 - `python3` (standard library only) and a browser on the same machine. Recurring cards need Python 3.9 or later.
 
 ## Limits
