@@ -1283,6 +1283,27 @@ console.log(JSON.stringify({
         self.assertNotIn("div.codebox", result["selection"])
         self.assertIn("make update", result["selection"])
 
+    def test_page_draws_a_table_pin_as_a_table(self):
+        """A pin from a table block is drawn as a table with the block's head and cells, from its saved type or, on an
+        older pin, from its source block; inline code and a "|" inside a cell stay in their cell."""
+        page = PAGE.read_text()
+        script = self.structure_script(page) + page_function("pinnedBlock", page) + page_function("pinBody", page) + page_function("pinTableMarkdown", page) + page_function("blockText", page) + page_function("tableParts", page) + """
+const table = { t: "table", head: ["Thing", "Run (`make update`)"], rows: [["Evaluator", "PUT /evaluators/{name}"], ["Try", "a|b"]] };
+const card = { id: "s1", blocks: [table] };
+const state = { items: [] };
+const text = blockText(table);
+const textIn = (node) => typeof node === "string" ? node : node.children.map(textIn).join("");
+const cellsOf = (node) => typeof node === "string" ? [] : ["th", "td"].includes(node.tag) ? [[node.tag, textIn(node)]] : node.children.flatMap(cellsOf);
+console.log(JSON.stringify({
+  saved: cellsOf(pinBody(card, { from: "block", block: 0, blockType: "table", text }, true)),
+  older: cellsOf(pinBody(card, { from: "block", block: 0, text }, true)),
+}));
+"""
+        result = self.run_page_code(script)
+        expected = [["th", "Thing"], ["th", "Run (make update)"], ["td", "Evaluator"], ["td", "PUT /evaluators/{name}"], ["td", "Try"], ["td", "a|b"]]
+        self.assertEqual(result["saved"], expected)
+        self.assertEqual(result["older"], expected)
+
     def test_page_keeps_what_claude_wrote_on_a_settled_item(self):
         """A settled item's text is folded under "What Claude wrote", for the item and for a transcript line about it;
         an item with no text has no fold."""
