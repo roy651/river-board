@@ -3379,7 +3379,18 @@ function manualOrder(cards, ids) {
   const newest = (a, b) => (b.no || 0) - (a.no || 0) || (b.sub || 0) - (a.sub || 0) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
   return cards.filter(s => !place.has(s.id)).sort(newest).concat(cards.filter(s => place.has(s.id)).sort((a, b) => place.get(a.id) - place.get(b.id)));
 }
-function liveOrder(cards) { return manualOn ? manualOrder(cards, storedOrder()) : cards.slice().sort(streamOrder); }
+function liveOrder(cards) { return familiesTogether(manualOn ? manualOrder(cards, storedOrder()) : cards.slice().sort(streamOrder)); }
+// A sub-card follows its parent. A family, a card and the cards under it at any depth, takes the place of its first
+// member in `cards` (the most urgent one in the automatic order), and the cards under the top card follow it by number.
+// A card whose parent is not in `cards` (archived or gone) stands alone.
+function familiesTogether(cards) {
+  const byId = new Map(cards.map(s => [s.id, s]));
+  const topOf = (s) => { const seen = new Set([s.id]); let c = s; while (c.parent && byId.has(c.parent) && !seen.has(c.parent)) { c = byId.get(c.parent); seen.add(c.id); } return c; };
+  const families = new Map();
+  for (const s of cards) { const top = topOf(s); if (!families.has(top.id)) families.set(top.id, []); families.get(top.id).push(s); }
+  const byNumber = (a, b) => (a.no || 0) - (b.no || 0) || (a.sub || 0) - (b.sub || 0);
+  return [...families.entries()].flatMap(([id, members]) => [byId.get(id)].concat(members.filter(s => s.id !== id).sort(byNumber)));
+}
 // The whole order after a move among the cards shown (a session tab shows only some): `shown` holds their ids in
 // their new order. Each place that held a shown card takes the next of them, so hidden cards keep their places.
 function placeShown(all, shown) {

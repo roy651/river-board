@@ -1294,6 +1294,31 @@ console.log(JSON.stringify({
         self.assertNotIn("div.codebox", result["selection"])
         self.assertIn("make update", result["selection"])
 
+    def test_page_keeps_a_sub_card_under_its_parent(self):
+        """A sub-card that sorts above its parent pulls the family up, with the sub-card right under the parent; cards
+        without sub-cards keep their places; a sub-card whose parent is not in the list stands alone. Manual order too."""
+        page = PAGE.read_text()
+        script = page_function("liveOrder", page) + page_function("familiesTogether", page) + """
+let manualOn = false;
+const streamOrder = (a, b) => a.rank - b.rank;
+const manualOrder = (cards, ids) => ids.map(id => cards.find(s => s.id === id));
+const storedOrder = () => ["w16", "w5", "w9", "w16-1"];
+const cards = [
+  { id: "w16", no: 16, rank: 3 },
+  { id: "w9", no: 9, rank: 0 },
+  { id: "w16-1", no: 16, sub: 1, parent: "w16", rank: 1 },
+  { id: "w5", no: 5, rank: 2 },
+  { id: "w7-1", no: 7, sub: 1, parent: "w7-archived", rank: 4 },
+];
+const ids = (list) => list.map(s => s.id);
+const automatic = ids(liveOrder(cards));
+manualOn = true;
+console.log(JSON.stringify({ automatic, manual: ids(liveOrder(cards)) }));
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result["automatic"], ["w9", "w16", "w16-1", "w5", "w7-1"])
+        self.assertEqual(result["manual"], ["w16", "w16-1", "w5", "w9"])
+
     def test_page_draws_a_table_pin_as_a_table(self):
         """A pin from a table block is drawn as a table with the block's head and cells, from its saved type or, on an
         older pin, from its source block; inline code and a "|" inside a cell stay in their cell."""
@@ -2638,7 +2663,7 @@ console.log(JSON.stringify([
 
     def test_page_order_and_tab_edge_cases(self):
         page = PAGE.read_text()
-        names = ["storedOn", "saveOn", "storedOrder", "manualOrder", "liveOrder", "placeShown", "moveCards", "saveOrder", "sessionNames", "cardSession", "tabSessions", "chosenSession"]
+        names = ["storedOn", "saveOn", "storedOrder", "manualOrder", "liveOrder", "familiesTogether", "placeShown", "moveCards", "saveOrder", "sessionNames", "cardSession", "tabSessions", "chosenSession"]
         script = "\n".join(page_function(name, page) for name in names) + """
 const stored = {};
 globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); } };

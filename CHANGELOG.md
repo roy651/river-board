@@ -6,6 +6,11 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## Unreleased
+
+- A sub-card stays under its parent in the card list and the split view's list: a family takes the place of its most
+  urgent card. Before, a sub-card that needed you sorted away from its parent and its indent put it under another card.
+
 ## 0.31.0 (2026-12-17)
 
 - Move a card under another card: "Move under..." on a card, or `board.py move-under <card> <parent>`. The card takes
