@@ -6,6 +6,13 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.32.1 (2026-12-18)
+
+- A card moved out with Arrow Left stays right after the family it left in manual order. Before, it went back to its
+  own stored place, which could be above its old parent.
+- A card that comes back under the card it was moved away from takes back its old label (W9.1 → W10 → W9.1), when no
+  card holds it. Before, it took the next sub (W9.2).
+
 ## 0.32.0 (2026-12-18)
 
 - Move a card out one level: `board.py move-out <card>`, or Arrow Left on its grip. A card moved under a top card

@@ -182,6 +182,43 @@ class MoveUnderTest(unittest.TestCase):
         self.assertEqual((status, answer["moved"][0]["formerNo"]), (200, "W9"))
         self.assertEqual(self.board.call("POST", "/api/move-under", {"card": "w9", "parent": "w9"})[0], 400)
 
+    def test_a_card_back_under_its_old_number_takes_its_old_label(self):
+        """Out and back in: W9.1 → W10 → W9.1 again, not W9.2, and the parent's highest sub stays 1."""
+        self.make("w9", no=9, title="Parent")
+        self.assertEqual(self.board.cli("new-card", "c", "Child", "--parent", "w9").returncode, 0)
+        self.assertEqual(self.board.cli("move-out", "c").returncode, 0)
+        self.assertEqual((self.labels()["c"], self.board.card("c")["formerNo"]), ("W10", "W9.1"))
+        result = self.board.cli("move-under", "c", "w9")
+        self.assertEqual(json.loads(result.stdout)["moved"][0], {"id": "c", "no": 9, "sub": 1, "formerNo": "W10"})
+        self.assertEqual(self.board.card("w9")["lastSub"], 1)
+        self.assertEqual(self.board.cli("new-card", "c2", "Second child", "--parent", "w9").returncode, 0)
+        self.assertEqual(self.labels()["c2"], "W9.2")
+
+    def test_an_old_label_held_by_another_card_is_not_given_back(self):
+        self.make("w9", no=9, title="Parent", lastSub=1)
+        self.make("w9a", no=9, sub=1, parent="w9", title="Holds W9.1")
+        self.make("c", no=12, formerNo="W9.1", title="Was W9.1")
+        self.make("d", no=13, formerNo="W9.4", title="Was W9.4, above the parent's highest")
+        self.assertEqual(self.board.cli("move-under", "c", "w9").returncode, 0)
+        self.assertEqual(self.labels()["c"], "W9.2")
+        self.assertEqual(self.board.cli("move-under", "d", "w9").returncode, 0)
+        self.assertEqual(self.labels()["d"], "W9.4")
+        self.assertEqual(self.board.card("w9")["lastSub"], 4)
+        self.assertEqual(self.board.cli("new-card", "e", "Next child", "--parent", "w9").returncode, 0)
+        self.assertEqual(self.labels()["e"], "W9.5")
+
+
+    def test_old_label_back_with_children_and_a_recurring_parent(self):
+        """The card takes its old label, its child the next sub after it; a recurring parent keeps the highest in
+        repeat.lastSub."""
+        repeat = {"every": "daily", "at": "09:00", "tz": "UTC", "lastSub": 0}
+        self.make("rec", no=9, title="Daily", state="parked", repeat=repeat, waitingOn="its run", due="2099-01-01T09:00:00Z", atDue="check")
+        self.make("c", no=12, formerNo="W9.1", title="Was W9.1")
+        self.make("c1", no=12, sub=1, parent="c", title="Its child")
+        self.assertEqual(self.board.cli("move-under", "c", "rec").returncode, 0)
+        self.assertEqual((self.labels()["c"], self.labels()["c1"]), ("W9.1", "W9.2"))
+        self.assertEqual(self.board.card("rec")["repeat"]["lastSub"], 2)
+
 
 class MoveOutTest(unittest.TestCase):
     """Moving a card out one level: under its grandparent, or back to the top with its old number or the next one."""
@@ -656,9 +693,13 @@ state.streams = [card, parent];
     def test_grip_level_keys(self):
         """→ on a card's grip moves it under the nearest card above it at its own level, ← moves it out one level, and
         Enter opens the card with its Move under picker focused."""
-        script = self.team_script() + test_board.page_function("canMoveUnder") + test_board.page_function("levelKey") + """
+        names = ["canMoveUnder", "levelKey", "orderAfterMoveOut", "liveOrder", "familiesTogether", "manualOrder"]
+        script = self.team_script() + "".join(test_board.page_function(name) for name in names) + """
 window.board.moveOut = async (card) => { calls.push(["moveOut", card]); };
-const expanded = {}, focused = [];
+const expanded = {}, focused = [], manualOn = true;
+// W20.1 stored first: its family takes that place, and after ← it goes right after the family, not back to the top.
+const storedOrder = () => ["w20a", "w30", "note", "w20", "w20b"];
+const saveOrder = (ids) => calls.push(["saveOrder", ids]);
 const card = (id, fields) => Object.assign({ id, title: id, state: "idle" }, fields);
 state.streams = [card("w20", { no: 20 }), card("w20a", { no: 20, sub: 1, parent: "w20" }), card("w20b", { no: 20, sub: 2, parent: "w20" }),
                  card("w30", { no: 30 }), card("note", { no: 31, state: "incoming" })];
@@ -678,9 +719,32 @@ document.getElementById = (id) => id === "under-w30" ? { focus: () => focused.pu
 """
         result = self.run_page_code(script)
         # w20a has no card above it at its level, w20 none at all, and w30 is not under a card: no call for those.
-        self.assertEqual(result["calls"], [["moveUnder", "w30", "w20"], ["moveUnder", "w20b", "w20a"], ["moveOut", "w20a"]])
+        self.assertEqual(result["calls"], [["moveUnder", "w30", "w20"], ["moveUnder", "w20b", "w20a"], ["moveOut", "w20a"],
+                                           ["saveOrder", ["w20", "w20b", "w20a", "w30", "note"]]])
         self.assertEqual((result["expanded"], result["movingUnder"], result["focused"]), ({"w30": True}, {"w30": {"parent": ""}}, ["under-w30"]))
         self.assertEqual((result["incoming"], result["withoutMoveOut"]), (False, False))
+
+    def test_order_after_move_out(self):
+        """The order saved after ←: right after the family left, the card's own cards with it; none for a card that
+        stays in a shown family; under an archived grandparent the card is placed too, since it will stand alone."""
+        names = ["orderAfterMoveOut", "liveOrder", "familiesTogether", "manualOrder"]
+        script = self.team_script() + "".join(test_board.page_function(name) for name in names) + """
+const manualOn = true;
+let stored = [];
+const storedOrder = () => stored;
+const card = (id, fields) => Object.assign({ id, title: id, state: "idle" }, fields);
+const byId = (id) => state.streams.find(s => s.id === id);
+state.streams = [card("w20", { no: 20 }), card("a", { no: 20, sub: 1, parent: "w20" }), card("b", { no: 20, sub: 2, parent: "w20" }),
+                 card("deep", { no: 20, sub: 3, parent: "a" }), card("w30", { no: 30 }),
+                 card("w5", { no: 5, archived: true }), card("p", { no: 5, sub: 1, parent: "w5" }), card("q", { no: 5, sub: 2, parent: "p" })];
+stored = ["a", "w30", "q", "w20", "b", "deep", "p"];
+const result = { withChild: orderAfterMoveOut(byId("a")), deeper: orderAfterMoveOut(byId("deep")), archivedGrandparent: orderAfterMoveOut(byId("q")) };
+console.log(JSON.stringify(result));
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result["withChild"], ["w20", "b", "a", "deep", "w30", "p", "q"])
+        self.assertIsNone(result["deeper"])
+        self.assertEqual(result["archivedGrandparent"], ["w20", "a", "b", "deep", "w30", "p", "q"])
 
     def test_incoming_sorts_first_with_its_own_colour(self):
         script = self.order_script() + test_board.page_function("whyNoReminder") + """

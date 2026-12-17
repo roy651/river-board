@@ -239,7 +239,8 @@ Three more choices in the cog, each off by default and kept per viewer in the br
   dots left of its state, or focus the dots and press Arrow Up or Arrow Down. The order is kept on the board
   (`meta/order`), so the installed app and every browser show the same one. The archive keeps its own order.
   On the dots, Arrow Right moves the card under the nearest card above it at its own level (W30 under W20, or
-  W20.2 under W20.1), Arrow Left moves it out one level, and Enter opens the card's "Move under..." form.
+  W20.2 under W20.1), Arrow Left moves it out one level, right after the family it leaves, and Enter opens the
+  card's "Move under..." form. A card moved out and back in keeps its label: W9.1 becomes W10 and then W9.1 again.
 - **Show pins**: the Pins side, the pin beside each block and chat line, and "Pin selection". Off, your pins stay
   stored and come back when you tick it again.
 

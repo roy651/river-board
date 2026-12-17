@@ -3443,9 +3443,26 @@ function dragHandle(s) {
 }
 // The level keys on a card's grip, where the board's server can move cards (the Move under... button's rule).
 // → puts the card under the nearest card above it with the same parent, as an outline indents: under a top card for
-// a top card, under a sibling for a sub-card. ← takes it out one level (the server's move-out). Enter opens the card
-// with its Move under form, the picker focused. The grip keeps the focus: render keeps it by its id.
+// a top card, under a sibling for a sub-card. ← takes it out one level (the server's move-out); a card that becomes a
+// top card is placed right after the family it left (orderAfterMoveOut). Enter opens the card with its Move under
+// form, the picker focused. The grip keeps the focus: render keeps it by its id.
 function canMoveUnder(s) { return Boolean(window.board && window.board.moveUnder && window.board.moveOut) && s.state !== "incoming"; }
+// The manual order after ← takes a card out from under a top card: the card, with the cards under it, right after the
+// family it leaves. Without this it would go back to its own stored place, which can be anywhere, since a family's
+// cards follow their top card whatever their own places. Null when the card stays in a family the page shows (under a
+// grandparent that is not archived). Under an archived or missing grandparent the card stands alone on the page, so it
+// is placed like a card that leaves a top card.
+function orderAfterMoveOut(s) {
+  const cards = liveOrder(state.streams.filter(c => !c.archived)), byId = new Map(cards.map(c => [c.id, c]));
+  const parent = byId.get(s.parent);
+  if (!parent || (parent.parent && byId.has(parent.parent))) return null;
+  const within = (c, topId) => { for (let x = c, n = 0; x && n <= cards.length; x = byId.get(x.parent), n++) if (x.id === topId) return true; return false; };
+  const moving = cards.filter(c => within(c, s.id)).map(c => c.id);
+  const rest = cards.map(c => c.id).filter(id => !moving.includes(id));
+  const lastOfFamily = rest.reduce((at, id, n) => within(byId.get(id), parent.id) ? n : at, -1);
+  rest.splice(lastOfFamily + 1, 0, ...moving);
+  return rest;
+}
 function levelKey(s, key) {
   if (key === "Enter") {
     expanded[s.id] = true; movingUnder[s.id] = { parent: "" }; render();
@@ -3453,7 +3470,12 @@ function levelKey(s, key) {
     if (pick) pick.focus();
     return;
   }
-  if (key === "ArrowLeft") { if (s.parent) window.board.moveOut(s.id).then(clearSendFailure, fail); return; }
+  if (key === "ArrowLeft") {
+    if (!s.parent) return;
+    const order = orderAfterMoveOut(s);
+    window.board.moveOut(s.id).then(() => { clearSendFailure(); if (order) saveOrder(order); }, fail);
+    return;
+  }
   const shown = liveCards().map(c => state.streams.find(x => x.id === c.dataset.stream)).filter(Boolean);
   const above = shown.slice(0, shown.findIndex(c => c.id === s.id)).reverse().find(c => (c.parent || "") === (s.parent || ""));
   if (above) window.board.moveUnder(s.id, above.id).then(clearSendFailure, fail);
