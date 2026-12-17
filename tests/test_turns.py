@@ -23,6 +23,7 @@ from test_board import NODE, PAGE, BoardTest, page_function, wait_until
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "board"
 HOOKS = SKILL / "board_hooks.py"
 sys.path.insert(0, str(SKILL))
+import agent_claude  # noqa: E402
 import board_hooks  # noqa: E402
 import mirror  # noqa: E402
 
@@ -91,27 +92,27 @@ def last_first(records):
 
 class TranscriptTest(unittest.TestCase):
     def test_the_last_turn_is_its_text_blocks_only_across_a_compaction(self):
-        start, said_text = board_hooks.turn_of(last_first(transcript()), "Part two.")
+        start, said_text = agent_claude.turn_of(last_first(transcript()), "Part two.")
         self.assertEqual(start, "2026-12-15T10:05:00.500Z")
         self.assertEqual(said_text, "Part one.\n\nPart two.")
 
     def test_a_task_notification_starts_a_turn(self):
         records = transcript() + [prompt("2026-12-15T10:06:00.000Z", "<task-notification>done</task-notification>", origin={"kind": "task-notification"}),
                                   said("2026-12-15T10:06:01.000Z", text("The task finished."))]
-        self.assertEqual(board_hooks.turn_of(last_first(records), None), ("2026-12-15T10:06:00.000Z", "The task finished."))
+        self.assertEqual(agent_claude.turn_of(last_first(records), None), ("2026-12-15T10:06:00.000Z", "The task finished."))
 
     def test_a_turn_with_no_text(self):
         records = transcript() + [prompt("2026-12-15T10:07:00.000Z", "run it"), said("2026-12-15T10:07:01.000Z", tool_call("Bash")),
                                   tool_result("2026-12-15T10:07:02.000Z", "ok")]
-        self.assertEqual(board_hooks.turn_of(last_first(records), None), ("2026-12-15T10:07:00.000Z", ""))
+        self.assertEqual(agent_claude.turn_of(last_first(records), None), ("2026-12-15T10:07:00.000Z", ""))
 
     def test_the_last_message_is_added_when_the_transcript_lags(self):
-        start, said_text = board_hooks.turn_of(last_first(transcript()), "Part three, not written yet.")
+        start, said_text = agent_claude.turn_of(last_first(transcript()), "Part three, not written yet.")
         self.assertEqual(said_text, "Part one.\n\nPart two.\n\nPart three, not written yet.")
 
     def test_a_line_that_is_not_json_is_skipped(self):
         lines = lines_of(transcript()[:6]) + ["{broken", ""] + lines_of(transcript()[6:])
-        self.assertEqual(board_hooks.turn_of(reversed(lines), None), ("2026-12-15T10:05:00.500Z", "Part one.\n\nPart two."))
+        self.assertEqual(agent_claude.turn_of(reversed(lines), None), ("2026-12-15T10:05:00.500Z", "Part one.\n\nPart two."))
 
     def test_a_long_text_is_cut_with_a_note(self):
         cut = board_hooks.cut("x" * 25000)
@@ -127,13 +128,13 @@ class TranscriptTest(unittest.TestCase):
         path = Path(tempfile.mkdtemp(prefix="board-test-transcript-")) / "large.jsonl"
         path.write_text("\n".join(lines_of(records)) + "\n")
         self.assertGreater(path.stat().st_size, 1_000_000)
-        whole = board_hooks.turn_of(reversed(path.read_text().splitlines()), None)
+        whole = agent_claude.turn_of(reversed(path.read_text().splitlines()), None)
         self.assertEqual(whole, ("2026-12-15T10:05:00.500Z", "Part one.\n\nPart two."))
-        with mock.patch.object(board_hooks, "READ_CHUNK", 4093):
-            self.assertEqual(board_hooks.turn_of(board_hooks.lines_from_end(path), None), whole)
-            with mock.patch.object(board_hooks, "READ_MAX", 200000):
-                self.assertEqual(board_hooks.turn_of(board_hooks.lines_from_end(path), None), (None, "Part two."))
-        self.assertEqual(list(board_hooks.lines_from_end(path.with_name("missing.jsonl"))), [])
+        with mock.patch.object(agent_claude, "READ_CHUNK", 4093):
+            self.assertEqual(agent_claude.turn_of(agent_claude.lines_from_end(path), None), whole)
+            with mock.patch.object(agent_claude, "READ_MAX", 200000):
+                self.assertEqual(agent_claude.turn_of(agent_claude.lines_from_end(path), None), (None, "Part two."))
+        self.assertEqual(list(agent_claude.lines_from_end(path.with_name("missing.jsonl"))), [])
 
 
 class HookTest(BoardTest):

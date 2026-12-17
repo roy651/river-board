@@ -291,6 +291,16 @@ make it). Make one with the plus button and "New recurring card", or ask Claude 
 - The schedule's times are worked out by `board.py` with Python's `zoneinfo` (Python 3.9 or later; on Windows also
   the `tzdata` package), daylight saving included.
 
+### Morning digest
+
+Every board gets one recurring card, "Morning digest", the first time its server starts with a card on the board.
+Each morning (09:00 in your machine's zone at first) the board's server, not a session, opens a card under it,
+"Morning digest, <date>", with what you have not read since its last update, the asks waiting on you (oldest first,
+with their age), what is due or runs in the next 24 hours, cards that stalled (running with no update for a day,
+blocked or parked for more than three days), and the meters. It needs no session open: a morning when the server was
+not running gives one digest at its next start. Pause or archive the card to stop it (an archived or deleted card
+is not made again); Edit schedule changes the time. `board.py digest` prints the same digest in the terminal.
+
 ## Full text of a turn
 
 What Claude writes in the terminal at the end of a turn is often fuller than the lines it puts on a card. The plugin
@@ -419,6 +429,34 @@ through `/bin/sh`: move inline zsh- or bash-only syntax into a script file first
   sets a statusLine, the board's meters are not fed in that project. The setup says so when it finds one.
 - **Windows.** The meters are not available on Windows in this version. Everything else works without them.
 
+## Agents
+
+Everything river-board knows about the coding agent that runs its sessions sits in one module,
+`skills/board/agent_claude.py`, for Claude Code. The rest of the board asks it through `agent.current()` in
+`skills/board/agent.py`, which picks the module named by `RIVER_BOARD_AGENT`, in any case (default and only value so
+far: `claude`; an unknown name gets one warning on stderr and the Claude Code adapter).
+The adapter covers:
+
+- the session id a session's shell commands carry (stamped on Claude's talk lines as `sid`, and sent by the waiter);
+- the project folder and the plugin options the hooks receive;
+- river-board's own folder, `~/.claude/river-board`, and the settings files and the status line command and script
+  the meters use. `RIVER_BOARD_HOME` moves only the registry of boards (`boards/`), the update check's
+  `published.json` and `check_updates_off`; `meters-setup` and `statusline.py` always use the adapter's folder;
+- the installs and marketplaces the update dot and What's new read;
+- the Stop hook's input and the transcript the turn's full text comes from;
+- the `claude` command Explain runs: its arguments, its environment and its model.
+
+`board_meters.py`, which the status line runs, still reads Claude Code's status line fields itself: `meters-setup`
+copies it alone beside `statusline.py`, so it cannot import the adapter.
+
+A second agent is a sibling module, `agent_<name>.py`, with the same functions, added to `AGENTS` in `agent.py`. A
+test (`tests/test_agent_guard.py`) fails when a file other than `agent_claude.py` has one of these on a line: a
+`CLAUDE_` variable, `~/.claude`, a `".claude"` string other than the project's `.claude/board` and
+`.claude/board.json`, `installed_plugins` or `known_marketplaces`, `claude -p` or the `claude` command,
+`"--model"` or `"haiku"`, the hook input's `transcript_path` or `last_assistant_message`, or the transcript's
+`isMeta` or `isCompactSummary`. It is a tripwire on these names, not a proof that nothing else depends on Claude
+Code.
+
 ## Files
 
 | File | What it is |
@@ -434,6 +472,7 @@ through `/bin/sh`: move inline zsh- or bash-only syntax into a script file first
 | `skills/board/board_hooks.py`, `hooks/hooks.json` | The Stop hook that sends each turn's full text to the board's server |
 | `skills/board/board_explain.py` | Explain: the prompt, the `claude -p` call and the kept answers |
 | `skills/board/board_updates.py` | The daily check of the published version, and the changelog's reader for What's new |
+| `skills/board/agent.py`, `skills/board/agent_claude.py` | The agent adapter: everything that depends on Claude Code (see Agents) |
 | `CHANGELOG.md` | What changed in each version, shown under What's new |
 | `skills/board/sw.js`, `offline.html`, `icon*` | For the installed app: the service worker, the page shown when the server is not running, the icons |
 | `commands/board.md` | The `/board` command |
@@ -441,6 +480,8 @@ through `/bin/sh`: move inline zsh- or bash-only syntax into a script file first
 | `tests/test_mirror.py` | Tests for the read-only copy and `board.py mirror` |
 | `tests/test_turns.py`, `tests/test_explain.py` | Tests for the full text of a turn and for Explain |
 | `tests/test_updates.py` | Tests for the update check, What's new's changelog route and the changelog's headings |
+| `tests/test_agent_claude.py`, `tests/fixtures/claude/` | The contract with Claude Code: recorded hook inputs, status line input and transcript |
+| `tests/test_agent_guard.py` | Fails when a file other than the adapter names Claude Code |
 
 ## Limits
 

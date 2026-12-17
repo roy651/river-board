@@ -22,7 +22,10 @@ from unittest import mock
 from test_board import CLI, PLUGIN_VERSION, SKILL, BoardTest
 
 sys.path.insert(0, str(SKILL))
+import agent_claude  # noqa: E402
 import board_updates  # noqa: E402
+
+OPTION = "CLAUDE_PLUGIN_OPTION_CHECK_UPDATES"
 
 PLUGIN = SKILL.parent.parent
 CHANGELOG = PLUGIN / "CHANGELOG.md"
@@ -87,7 +90,7 @@ class UpdateCheckTest(BoardTest):
         environment = mock.patch.dict(os.environ, {"HOME": str(self.home)})
         environment.start()
         self.addCleanup(environment.stop)
-        os.environ.pop(board_updates.OPTION_VARIABLE, None)  # the check is on, as by default
+        os.environ.pop(OPTION, None)  # the check is on, as by default
         self.github = FakeGitHub()
         self.addCleanup(self.github.stop)
         host = mock.patch.object(board_updates, "RAW_HOST", self.github.host)
@@ -134,8 +137,8 @@ class UpdateCheckTest(BoardTest):
         listing = self.home / ".claude" / "plugins" / "marketplaces" / "mk" / ".claude-plugin" / "marketplace.json"
         listing.write_text(json.dumps(dict(json.loads(listing.read_text()), metadata={"pluginRoot": "./plugins"})))
         self.assertEqual(board_updates.published_base("mk"), self.github.host + "/owner/repo/HEAD/plugins/river-board/")
-        self.assertEqual(board_updates.plugin_folder("./other/river-board", "./plugins"), "other/river-board")
-        self.assertEqual(board_updates.plugin_folder(".", None), "")
+        self.assertEqual(agent_claude.plugin_folder("./other/river-board", "./plugins"), "other/river-board")
+        self.assertEqual(agent_claude.plugin_folder(".", None), "")
         # No published version: a local folder, another git host, river-board from a source of its own, an unknown name.
         for source, plugin_source in [({"source": "directory", "path": "/somewhere"}, "./plugins/river-board"),
                                       ({"source": "git", "url": "https://gitlab.example.com/owner/repo.git"}, "./plugins/river-board"),
@@ -249,16 +252,16 @@ class UpdateCheckTest(BoardTest):
     def test_the_option_off_or_a_local_marketplace_asks_nothing(self):
         self.marketplace({"source": "github", "repo": "owner/repo"})
         self.github.publish("0.99.0")
-        with mock.patch.dict(os.environ, {board_updates.OPTION_VARIABLE: "false"}):
+        with mock.patch.dict(os.environ, {OPTION: "false"}):
             self.assertIsNone(board_updates.published("mk", wait=True))
         # The hook records the option for the server, which is not started with it.
         hook = lambda option: subprocess.run([sys.executable, str(CLI), "meters-setup", "--hook"], input="{}", capture_output=True, text=True, timeout=30,
-                                             env=dict(os.environ, CLAUDE_PROJECT_DIR=str(self.project), PYTHONDONTWRITEBYTECODE="1", **{board_updates.OPTION_VARIABLE: option}))
+                                             env=dict(os.environ, CLAUDE_PROJECT_DIR=str(self.project), PYTHONDONTWRITEBYTECODE="1", **{OPTION: option}))
         self.assertEqual(hook("false").returncode, 0)
         self.assertTrue((self.board_home / board_updates.OFF_FILE).exists())
         self.assertIsNone(board_updates.published("mk", wait=True))
         # No option given (an older Claude Code): the choice stays.
-        environment = {key: value for key, value in os.environ.items() if key != board_updates.OPTION_VARIABLE}
+        environment = {key: value for key, value in os.environ.items() if key != OPTION}
         result = subprocess.run([sys.executable, str(CLI), "meters-setup", "--hook"], input="{}", capture_output=True, text=True, timeout=30,
                                 env=dict(environment, CLAUDE_PROJECT_DIR=str(self.project), PYTHONDONTWRITEBYTECODE="1"))
         self.assertEqual(result.returncode, 0)

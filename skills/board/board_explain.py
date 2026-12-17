@@ -19,11 +19,11 @@ import subprocess
 import tempfile
 from datetime import datetime, timezone
 
+import agent
 import board_platform
 import snapshot
 from board_hooks import NO_TURNS_VARIABLE
 
-MODEL = "haiku"
 TIMEOUT_SECONDS = 45
 CLICKED_MAX = 4000        # characters of the clicked text sent, and of the block a selection was made in
 CHAT_LINE_MAX = 1000      # characters of each chat line sent
@@ -37,19 +37,6 @@ TERM_MAX, MEANING_MAX, SUMMARY_MAX = 80, 200, 850   # characters of an answer's 
 DRAIN_SECONDS = 5         # after a timeout, how long to wait for the ended call's output to close
 REASON_MAX = 200          # characters of what Claude Code said shown with a failure
 SYSTEM_PROMPT_FILE = "system-prompt.txt"   # written in the call's temporary folder, which is its working folder
-
-# The only variables of the server's environment that reach `claude`: what it needs to find the person's login and
-# reach Anthropic, which are the user name (the macOS keychain finds the login by it), home and profile folders, PATH,
-# temp folders, locale, proxies and certificates, CLAUDE_CONFIG_DIR, and CLAUDE_CODE_OAUTH_TOKEN, which is the login
-# itself for a person who signs in with a token from `claude setup-token`; plus any LC_* variable. Nothing else: no
-# ANTHROPIC_* (an API key would replace the login), none of the starting session's CLAUDE_* variables, no
-# RIVER_BOARD_* but the guard. Compared in upper case, as Windows names are.
-CHILD_VARIABLES = {
-    "USER", "LOGNAME", "USERNAME", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA",
-    "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATH", "PATHEXT", "TMPDIR", "TMP", "TEMP", "LANG", "LANGUAGE", "XDG_CONFIG_HOME",
-    "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
-    "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN",
-}
 
 SYSTEM_PROMPT = """You explain one piece of a project management board to the person reading it.
 
@@ -136,16 +123,9 @@ def prompt_text(clicked, card, question="", block=""):
 def child_environment():
     """The allowed variables of the server's environment, and the variable that keeps the plugin's Stop hook from
     keeping this call as a turn."""
-    environment = {name: value for name, value in os.environ.items() if name.upper() in CHILD_VARIABLES or name.upper().startswith("LC_")}
+    environment = agent.current().explain_environment(os.environ)
     environment[NO_TURNS_VARIABLE] = "1"
     return environment
-
-
-def command_line(executable):
-    """No argument holds a line break: `claude.cmd` on Windows goes through cmd.exe, which cuts an argument there. The
-    system prompt goes by file, named relative to the call's working folder."""
-    return [executable, "-p", "--model", MODEL, "--safe-mode", "--tools", "", "--no-session-persistence",
-            "--output-format", "json", "--json-schema", json.dumps(SCHEMA), "--system-prompt-file", SYSTEM_PROMPT_FILE]
 
 
 def said_lines(text):
@@ -216,14 +196,15 @@ def end_child():
 def ask_claude(prompt):
     """Runs `claude` in a group of its own, so a timeout or the server's end stops it with its children."""
     global running
-    executable = shutil.which("claude")
+    adapter = agent.current()
+    executable = adapter.explain_executable()
     if not executable:
         raise Failed(502, NOT_FOUND)
     folder = tempfile.mkdtemp(prefix="river-board-explain-")
     try:
         with open(os.path.join(folder, SYSTEM_PROMPT_FILE), "w", encoding="utf-8") as file:
             file.write(SYSTEM_PROMPT)
-        running = subprocess.Popen(command_line(executable), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        running = subprocess.Popen(adapter.explain_command(executable, SCHEMA, SYSTEM_PROMPT_FILE), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                    text=True, encoding="utf-8", errors="replace", cwd=folder, env=child_environment(), **board_platform.own_group())
         try:
             stdout, stderr = running.communicate(prompt, timeout=TIMEOUT_SECONDS)

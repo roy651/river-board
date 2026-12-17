@@ -25,6 +25,7 @@ SKILL = Path(__file__).resolve().parent.parent / "skills" / "board"
 CLI = SKILL / "board.py"
 HOOKS = SKILL.parent.parent / "hooks" / "hooks.json"
 sys.path.insert(0, str(SKILL))
+import agent_claude  # noqa: E402
 import board  # noqa: E402
 import board_platform  # noqa: E402
 
@@ -82,7 +83,7 @@ class MetersHookTest(unittest.TestCase):
         message = self.message(self.hook("True"))
         [backup] = self.backups()
         self.assertEqual(message, "river-board pointed your status line at its meters script (backup: " + str(backup) + "). Undo: /river-board:board meters off.")
-        self.assertEqual(json.loads(self.settings.read_text())["statusLine"]["command"], board.OUR_COMMAND)
+        self.assertEqual(json.loads(self.settings.read_text())["statusLine"]["command"], agent_claude.STATUS_LINE_COMMAND)
         self.assertEqual(json.loads((self.folder / "wrapped.json").read_text())["command"], "echo hi")
         # The next session finds it set up, with the same copies: nothing to do, nothing printed.
         again = self.hook("True")
@@ -94,11 +95,11 @@ class MetersHookTest(unittest.TestCase):
             with self.subTest(option=option):
                 self.settings.unlink(missing_ok=True)
                 self.assertIn("pointed your status line", self.message(self.hook(option)))
-                self.assertEqual(json.loads(self.settings.read_text())["statusLine"]["command"], board.OUR_COMMAND)
+                self.assertEqual(json.loads(self.settings.read_text())["statusLine"]["command"], agent_claude.STATUS_LINE_COMMAND)
 
     def test_no_settings_file_names_no_backup(self):
         self.assertEqual(self.message(self.hook("true")), "river-board pointed your status line at its meters script. Undo: /river-board:board meters off.")
-        self.assertEqual(json.loads(self.settings.read_text()), {"statusLine": {"type": "command", "command": board.OUR_COMMAND}})
+        self.assertEqual(json.loads(self.settings.read_text()), {"statusLine": {"type": "command", "command": agent_claude.STATUS_LINE_COMMAND}})
 
     def test_declined_wins_over_the_option(self):
         original = {"statusLine": {"type": "command", "command": "echo hi"}}
@@ -124,7 +125,7 @@ class MetersHookTest(unittest.TestCase):
         self.assertTrue((self.folder / "declined").exists())
 
     def test_set_up_with_the_same_copies_is_silent(self):
-        self.given_settings({"statusLine": {"type": "command", "command": board.OUR_COMMAND}})
+        self.given_settings({"statusLine": {"type": "command", "command": agent_claude.STATUS_LINE_COMMAND}})
         board.install_scripts(self.folder)
         stamps = [path.stat().st_mtime_ns for path in (self.folder / "board_meters.py", self.folder / "statusline.py")]
         result = self.hook()
@@ -133,13 +134,13 @@ class MetersHookTest(unittest.TestCase):
 
     def test_set_up_with_other_copies_refreshes_them_silently(self):
         # With the option off too: the refresh follows the setup, not the option.
-        self.given_settings({"statusLine": {"type": "command", "command": board.OUR_COMMAND}})
+        self.given_settings({"statusLine": {"type": "command", "command": agent_claude.STATUS_LINE_COMMAND}})
         self.folder.mkdir(parents=True)
         (self.folder / "board_meters.py").write_text("an older version")
         result = self.hook()
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
         self.assertEqual((self.folder / "board_meters.py").read_bytes(), (SKILL / "board_meters.py").read_bytes())
-        self.assertEqual((self.folder / "statusline.py").read_text(), board.STATUS_LINE_SCRIPT)
+        self.assertEqual((self.folder / "statusline.py").read_text(), agent_claude.STATUS_LINE_SCRIPT)
         self.assertEqual(self.backups(), [])
 
     def test_project_status_line_is_noted(self):
@@ -157,7 +158,7 @@ class MetersHookTest(unittest.TestCase):
         self.assertEqual(self.settings.read_text(), '{"statusLine": ')
 
     def test_windows_does_nothing(self):
-        self.given_settings({"statusLine": {"type": "command", "command": board.OUR_COMMAND}})
+        self.given_settings({"statusLine": {"type": "command", "command": agent_claude.STATUS_LINE_COMMAND}})
         output = io.StringIO()
         with mock.patch.dict(os.environ, {"HOME": str(self.home), OPTION: "true"}), mock.patch.object(board_platform, "windows", return_value=True), \
                 contextlib.redirect_stdout(output):
@@ -207,7 +208,7 @@ class MetersHookTest(unittest.TestCase):
         self.given_settings({"statusLine": {"type": "command", "command": "echo hi"}})
 
         def other_session_first(yes):
-            self.settings.write_text(json.dumps({"statusLine": {"type": "command", "command": board.OUR_COMMAND}}))
+            self.settings.write_text(json.dumps({"statusLine": {"type": "command", "command": agent_claude.STATUS_LINE_COMMAND}}))
             return True
         output = io.StringIO()
         with mock.patch.dict(os.environ, {"HOME": str(self.home), OPTION: "true"}), mock.patch.object(board, "confirmed", other_session_first), \
@@ -216,7 +217,7 @@ class MetersHookTest(unittest.TestCase):
             board.meters_hook(self.project)
         self.assertEqual(output.getvalue(), "")
         self.assertEqual((self.backups(), (self.folder / "wrapped.json").exists()), ([], False))
-        self.assertEqual((self.folder / "statusline.py").read_text(), board.STATUS_LINE_SCRIPT)
+        self.assertEqual((self.folder / "statusline.py").read_text(), agent_claude.STATUS_LINE_SCRIPT)
 
     def test_sessions_that_start_together(self):
         """Ten real hook processes at once in one HOME, while a reader parses settings.json as often as it can."""
@@ -247,7 +248,7 @@ class MetersHookTest(unittest.TestCase):
         self.assertEqual(len(self.backups()), 1)
         self.assertEqual(unreadable, [])
         self.assertGreater(reads[0], 10)
-        self.assertEqual(json.loads(self.settings.read_text()), {"a": 1, "statusLine": {"type": "command", "command": board.OUR_COMMAND}})
+        self.assertEqual(json.loads(self.settings.read_text()), {"a": 1, "statusLine": {"type": "command", "command": agent_claude.STATUS_LINE_COMMAND}})
         self.assertEqual(json.loads((self.folder / "wrapped.json").read_text())["command"], "echo hi")
         self.assertEqual(sorted(path.name for path in self.claude.glob("*.tmp")) + sorted(path.name for path in self.folder.glob("*.tmp")), [])
 
@@ -269,12 +270,12 @@ class MetersHookTest(unittest.TestCase):
         result = subprocess.run(["sh", "-c", command["command"]], input="{}", capture_output=True, text=True, timeout=30, env=environment)
         self.assertEqual(result.returncode, 0)
         self.assertTrue(json.loads(result.stdout)["systemMessage"].startswith("river-board pointed your status line at its meters script (backup: "))
-        self.assertEqual(json.loads(self.settings.read_text())["statusLine"]["command"], board.OUR_COMMAND)
+        self.assertEqual(json.loads(self.settings.read_text())["statusLine"]["command"], agent_claude.STATUS_LINE_COMMAND)
 
     def test_nothing_to_do_is_fast(self):
         """A real python3 process, as Claude Code starts the hook at every session start, on the path taken most: set
         up already, with the same copies."""
-        self.given_settings({"statusLine": {"type": "command", "command": board.OUR_COMMAND}})
+        self.given_settings({"statusLine": {"type": "command", "command": agent_claude.STATUS_LINE_COMMAND}})
         board.install_scripts(self.folder)
         times = []
         for _ in range(5):

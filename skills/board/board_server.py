@@ -8,8 +8,9 @@ token. The file stays after the server ends, so the next server takes the same t
 free, and an open page reconnects by itself. Every document is one file, <project>/.claude/board/data/<collection>/<id>.json, holding
 {"id", "data", "version"}. The server is the only writer. A write with a stale `if_version` is refused.
 
-At every start it also lists the board in the user's registry of boards, ~/.claude/river-board/boards/ (or
-$RIVER_BOARD_HOME/boards/ when that is set), so a session in another folder can find it and join it.
+At every start it also lists the board in the user's registry of boards, boards/ in the agent's river-board folder
+(agent_claude.river_board_folder) or in $RIVER_BOARD_HOME when that is set, so a session in another folder can find
+it and join it.
 
 The page and board.py read the documents over HTTP and get every change on one event stream. The server ends by
 itself after the idle time with no page open and no waiter connected. board.py starts it when it is not running,
@@ -37,6 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
+import agent
 import board_explain
 import board_hooks
 import board_platform
@@ -264,6 +266,7 @@ REPEAT_KEYS = {
     "runStartedAt": lambda v: iso_utc(v) is not None,
     "missed": lambda v: whole(v) and v >= 0,
     "lastSub": lambda v: whole(v) and v >= 0,
+    "by": lambda v: v == "server",  # a card the server runs itself, not a session: the morning digest
 }
 # The keys each kind of schedule needs, besides every and tz.
 REPEAT_NEEDS = {"hours": ["hours"], "daily": ["at"], "weekly": ["day", "at"]}
@@ -278,7 +281,7 @@ def repeat_problem(repeat):
         return "repeat has keys it does not know: " + ", ".join(unknown)
     bad = [key for key, value in repeat.items() if value is not None and not REPEAT_KEYS[key](value)]
     if bad:
-        return "repeat has bad values for " + ", ".join(bad) + " (every: hours, daily or weekly; hours: a whole number from 1; at: HH:MM; day: 0 (Monday) to 6; tz: a zone name this machine knows, such as Europe/London; paused and running: true or false; lastRunAt and runStartedAt: ISO UTC; missed and lastSub: whole numbers from 0)"
+        return "repeat has bad values for " + ", ".join(bad) + " (every: hours, daily or weekly; hours: a whole number from 1; at: HH:MM; day: 0 (Monday) to 6; tz: a zone name this machine knows, such as Europe/London; paused and running: true or false; lastRunAt and runStartedAt: ISO UTC; missed and lastSub: whole numbers from 0; by: server)"
     missing = [key for key in ["every", "tz"] + REPEAT_NEEDS.get(repeat.get("every"), []) if repeat.get(key) is None]
     if missing:
         return "repeat needs " + ", ".join(missing) + " for a schedule of every " + str(repeat.get("every"))
@@ -364,36 +367,20 @@ def version_key(text):
         return None
 
 
-def reaches_project(entry, project):
-    """True when an install reaches the sessions in this project folder: a user install reaches every folder, a
-    project or local install only the folder it names in projectPath."""
-    if entry.get("scope") == "user":
-        return True
-    project_path = entry.get("projectPath")
-    return entry.get("scope") in ("project", "local") and isinstance(project_path, str) and Path(project_path).resolve() == project
-
-
 def installed_version(project):
-    """The highest river-board version Claude Code has installed for the sessions in this project folder (resolved),
-    from ~/.claude/plugins/installed_plugins.json, or None when the file is missing, unreadable or lists none. The
-    file has a list of installs (one per scope) under each "<plugin>@<marketplace>" id, and the marketplace name
-    differs between machines. An install in another project does not count: the note would show on every board and
-    never clear. The file is read on every ask: an update or an auto-update rewrites it while this server runs. Any
-    unexpected shape gives None, since the ping that carries this must always answer."""
+    """The highest river-board version the agent has installed for the sessions in this project folder (resolved), as
+    the agent adapter lists the installs (agent_claude.installs), or None when it lists none. An install in another
+    project does not count: the note would show on every board and never clear. The installs are read on every ask: an
+    update or an auto-update rewrites them while this server runs. Any unexpected shape gives None, since the ping that
+    carries this must always answer."""
     install = highest_install(project)
     return install[1]["version"] if install else None
 
 
 def highest_install(project):
     """The install installed_version reads, as (marketplace name, entry), or None. The entry has `version`, and
-    `installPath` when Claude Code wrote one."""
-    path = Path.home() / ".claude" / "plugins" / "installed_plugins.json"
-    try:
-        plugins = json.loads(path.read_text(encoding="utf-8"))["plugins"]
-        installs = [(plugin_id.split("@", 1)[1], entry) for plugin_id, entries in plugins.items() if plugin_id.startswith("river-board@") for entry in entries]
-        reaching = [(market, entry) for market, entry in installs if reaches_project(entry, project) and version_key(entry.get("version")) is not None]
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return None
+    `installPath` when the agent wrote one."""
+    reaching = [(market, entry) for market, entry in agent.current().installs(project) if version_key(entry.get("version")) is not None]
     return max(reaching, key=lambda install: version_key(install[1]["version"]), default=None)
 
 
@@ -978,7 +965,7 @@ def write_server_file(path, port, token):
 def registry_dir():
     """The user's registry of boards: one file per board, so that `board.py boards` in another folder finds them."""
     base = os.environ.get("RIVER_BOARD_HOME")
-    return (Path(base) if base else Path.home() / ".claude" / "river-board") / "boards"
+    return (Path(base) if base else agent.current().river_board_folder()) / "boards"
 
 
 def registry_file(project):
@@ -1017,12 +1004,28 @@ def previous_address(path):
     return (port if isinstance(port, int) else 0), (token if isinstance(token, str) and token else None)
 
 
-def stop_when_idle(server, store, idle_seconds):
+def stop_when_idle(store, idle_seconds):
     while True:
         time.sleep(min(30, idle_seconds / 4))
         if store.idle_seconds() > idle_seconds:
-            server.shutdown()
-            return
+            stop_between_writes(store)  # as a signal does: never in the middle of a write, such as a digest run's
+
+
+def run_server_cards(store):
+    """Makes the board's morning digest card once, then runs the cards the server runs itself (repeat.by "server")
+    at the start and once a minute. See board_digest.py. A run that fails is tried again at the next minute."""
+    import board_digest  # here, not at the top: board_digest imports board.py, which imports this file
+    meters = lambda: read_meters(store.data_dir.parent, None)  # the newest meters file
+    try:
+        board_digest.make_digest_card(store, datetime.now(timezone.utc))
+    except Exception as error:
+        print("The morning digest card was not made: " + repr(error), file=sys.stderr, flush=True)
+    while True:
+        try:
+            board_digest.run_due(store, meters=meters)
+        except Exception as error:
+            print("The morning digest did not run: " + repr(error), file=sys.stderr, flush=True)
+        time.sleep(60)
 
 
 def stop_between_writes(store):
@@ -1075,7 +1078,8 @@ def main():
     atexit.register(board_explain.end_child)
     write_server_file(server_file, server.server_port, server.token)
     register(project, board_dir.parent / "board.json")
-    threading.Thread(target=stop_when_idle, args=(server, server.store, args.idle_seconds), daemon=True).start()
+    threading.Thread(target=stop_when_idle, args=(server.store, args.idle_seconds), daemon=True).start()
+    threading.Thread(target=run_server_cards, args=(server.store,), daemon=True).start()
     server.serve_forever()
 
 

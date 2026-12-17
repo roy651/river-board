@@ -21,6 +21,7 @@ from test_board import BoardTest, wait_until
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "board"
 sys.path.insert(0, str(SKILL))
+import agent_claude  # noqa: E402
 import board_explain  # noqa: E402
 
 # The stand-in `claude`: records its arguments, folder, stdin, system prompt file, pid and the names of its environment,
@@ -102,7 +103,7 @@ class ExplainTest(BoardTest):
         for name in ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDECODE",
                      "CLAUDE_CODE_SESSION_ID", "RIVER_BOARD_HOME"]:
             self.assertNotIn(name, call["environment"])
-        allowed = board_explain.CHILD_VARIABLES | {"RIVER_BOARD_NO_TURNS"}
+        allowed = agent_claude.EXPLAIN_VARIABLES | {"RIVER_BOARD_NO_TURNS"}
         self.assertEqual([n for n in call["environment"] if n.upper() not in allowed and not n.upper().startswith("LC_")
                           and n not in ("__CF_USER_TEXT_ENCODING", "PWD", "SHLVL", "_")], [])
         argv = call["argv"]
@@ -377,9 +378,9 @@ class ExplainCommandAndMessagesTest(unittest.TestCase):
 
     def test_no_argument_holds_a_line_break_or_a_character_cmd_reads(self):
         # `claude.cmd` on Windows goes through cmd.exe, which cuts an argument at a line break and reads these characters.
-        for argument in board_explain.command_line("claude")[1:]:
+        for argument in agent_claude.explain_command("claude", board_explain.SCHEMA, board_explain.SYSTEM_PROMPT_FILE)[1:]:
             self.assertNotRegex(argument, r"[\r\n&|<>^%]", argument)
-        self.assertEqual(board_explain.command_line("claude")[-2:], ["--system-prompt-file", board_explain.SYSTEM_PROMPT_FILE])
+        self.assertEqual(agent_claude.explain_command("claude", board_explain.SCHEMA, board_explain.SYSTEM_PROMPT_FILE)[-2:], ["--system-prompt-file", board_explain.SYSTEM_PROMPT_FILE])
 
     def test_the_exit_code_and_the_first_line_of_stderr(self):
         stderr = "\n  Error: something went wrong  \nsecond line\n"

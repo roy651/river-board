@@ -662,6 +662,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
 <button type="button" class="askbtn asksel" id="askSel" hidden aria-label="Explain the selection" title="Explain the selection">?</button>
 <template id="pinIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></template>
 <template id="gripIcon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></template>
+<template id="archiveIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg></template>
 <template id="penIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg></template>
 
 <script>
@@ -1279,6 +1280,7 @@ function sourceKey(src) {
 }
 function pinIcon() { return document.getElementById("pinIcon").content.firstElementChild.cloneNode(true); }
 function penIcon() { return document.getElementById("penIcon").content.firstElementChild.cloneNode(true); }
+function archiveIcon() { return document.getElementById("archiveIcon").content.firstElementChild.cloneNode(true); }
 // A refused pin write turns the pin controls off for the rest of this visit (state.pinsRefused), and nothing else.
 // The message goes after a few seconds.
 function pinFail(e) {
@@ -1739,9 +1741,10 @@ function recurringNote(s) {
   }
   if (runUnderWay(s)) return "Running now. " + words;
   const due = s.state === "parked" ? logTime(s.due) : NaN;
-  if (!isFinite(due)) return "Next run not set yet: Claude sets it at its next turn. " + words;
+  const server = s.repeat.by === "server";  // run by the board's server, not a session (the morning digest)
+  if (!isFinite(due)) return "Next run not set yet: " + (server ? "the board's server sets it within a minute. " : "Claude sets it at its next turn. ") + words;
   const when = "Next run " + showTime(due, "day") + " " + showTime(due, "time") + " " + zoneLabel(due) + ".";
-  return when + (due <= Date.now() ? " Waiting for a session to run it." : "") + " " + words;
+  return when + (due <= Date.now() ? (server ? " The board's server runs it within a minute of its start." : " Waiting for a session to run it.") : "") + " " + words;
 }
 // Under a recurring card's title, its schedule line; under a result card's title, a line back to its recurring card.
 function markSchedule(s, head, title) {
@@ -1843,7 +1846,7 @@ function pauseSchedule(s) {
 function resumeSchedule(s) {
   const at = new Date().toISOString();
   return writeRecurring(s.id, [{ op: "update", collection: "streams", doc_id: s.id, data: Object.assign({ repeat: { paused: false } }, cardTouch(s, at)) }]
-    .concat(noteWrites(s.id, "Resumed from the page: set the next run and park the card for it.", at)));
+    .concat(s.repeat.by === "server" ? [talkAdd(s.id, "note", "Resumed from the page.", at)] : noteWrites(s.id, "Resumed from the page: set the next run and park the card for it.", at)));
 }
 function runNow(s) {
   const at = new Date().toISOString(), due = new Date(Date.now() + 5000).toISOString();
@@ -1859,7 +1862,9 @@ async function saveSchedule(id) {
   delete scheduling[id];
   const at = new Date().toISOString();
   const text = "Schedule changed from the page to " + scheduleWords(made.schedule) + ": set the next run and park the card for it.";
-  await writeRecurring(id, [{ op: "update", collection: "streams", doc_id: id, data: Object.assign({ repeat: made.schedule }, cardTouch(s, at)) }].concat(noteWrites(id, text, at)));
+  // A card the board's server runs gets a transcript line only: no note item, which would wake a session.
+  const note = s.repeat.by === "server" ? [talkAdd(id, "note", "Schedule changed from the page to " + scheduleWords(made.schedule) + ".", at)] : noteWrites(id, text, at);
+  await writeRecurring(id, [{ op: "update", collection: "streams", doc_id: id, data: Object.assign({ repeat: made.schedule }, cardTouch(s, at)) }].concat(note));
 }
 // The buttons in a recurring card's note row: Pause or Resume, Run now (not while paused or while a run is under way
 // within its timeout), Edit schedule.
@@ -2297,6 +2302,17 @@ function titlePencil(s) {
   });
   return b;
 }
+// A done card's archive button in its title row, the same write as "Move to archive" inside the card. The click stays
+// with the button: the card does not open or close.
+function titleArchive(s) {
+  const b = el("button", "titlepen titlearchive"); b.append(archiveIcon());
+  b.title = "Move to archive"; b.setAttribute("aria-label", "Move to archive");
+  b.addEventListener("click", async (ev) => {
+    ev.stopPropagation(); b.disabled = true;
+    try { await state.db.doc("streams/" + s.id).update({ archived: true }); clearSendFailure(); } catch (e) { fail(e); }
+  });
+  return b;
+}
 function titleBox(s) {
   const box = el("input", "line titlebox"); box.id = "rename-" + s.id; box.type = "text"; box.maxLength = 90;
   box.value = renaming[s.id]; box.setAttribute("aria-label", "Title of the card");
@@ -2376,6 +2392,7 @@ function renderStream(s, inPane) {
   else {
     title.append(document.createTextNode(s.title || s.id));
     if (!s.archived && state.canWrite) title.append(titlePencil(s));
+    if (s.state === "done" && !s.archived && state.canWrite) title.append(titleArchive(s));
   }
   if (movable) head.append(dragHandle(s));
   head.append(statePill(s, f), title);

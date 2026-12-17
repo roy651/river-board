@@ -6,6 +6,18 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.30.0 (2026-12-17)
+
+- No change in what the board does. Everything that depends on Claude Code (its environment variables, files, hook
+  input, status line and the `claude` command of Explain) now goes through one module, `agent_claude.py`, so another
+  agent can be added beside it.
+- A done card shows an archive button in its title row, so it can be archived without opening it.
+- A morning digest of the board: a recurring card "Morning digest", made once on every board, gets a card under it
+  each morning with what you have not read, the asks waiting on you, what is due today and what has stalled. The
+  board's server writes it, so it comes with no session open. Pause or archive the card to stop it; Edit schedule
+  changes the time (09:00 in your machine's zone at first).
+- `board.py digest [--since <ISO>] [--format md|json]` prints the same digest.
+
 ## 0.29.0 (2026-12-17)
 
 - A dot by the settings button says when an update waits: reload this page, type /reload-plugins in your sessions,

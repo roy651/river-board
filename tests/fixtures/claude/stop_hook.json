@@ -1,0 +1,9 @@
+{
+  "session_id": "d7141425-45a8-43a5-a8ac-ca21cb4db7d7",
+  "transcript_path": "transcript.jsonl",
+  "cwd": "PROJECT",
+  "permission_mode": "default",
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "The check is green."
+}

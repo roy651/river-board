@@ -1,0 +1,38 @@
+{
+  "_about": "A board seen at 2026-12-18T07:00:00Z (now in the tests), with a card for every digest section and cards each section leaves out. Read marks: readAt 2026-12-18T00:00:00Z unless the card is meant to be unread.",
+  "meta": [
+    {"id": "board", "title": "Fixture", "lastNo": 14, "digestCard": "digest"}
+  ],
+  "reads": [
+    {"id": "readmark", "at": "2026-12-17T21:00:00Z"}
+  ],
+  "streams": [
+    {"id": "unread", "no": 1, "title": "Unread card", "state": "idle", "updatedAt": "2026-12-17T20:00:00Z", "readAt": "2026-12-17T10:00:00Z", "news": "Build passed.\nSecond line not shown."},
+    {"id": "readmark", "no": 2, "title": "Read through reads", "state": "idle", "updatedAt": "2026-12-17T20:00:00Z", "news": "Seen already."},
+    {"id": "asks", "no": 3, "title": "Asks", "state": "you", "updatedAt": "2026-12-15T07:00:00Z", "readAt": "2026-12-18T00:00:00Z"},
+    {"id": "duesoon", "no": 4, "title": "Due soon", "state": "parked", "waitingOn": "the deploy", "due": "2026-12-18T15:00:00Z", "atDue": "check", "updatedAt": "2026-12-17T08:00:00Z", "readAt": "2026-12-18T00:00:00Z"},
+    {"id": "overdue", "no": 5, "title": "Overdue", "state": "parked", "waitingOn": "CI", "due": "2026-12-18T06:00:00Z", "atDue": "check", "updatedAt": "2026-12-17T08:00:00Z", "readAt": "2026-12-18T00:00:00Z"},
+    {"id": "duelater", "no": 6, "title": "Due later", "state": "parked", "waitingOn": "a reply", "due": "2026-12-20T00:00:00Z", "atDue": "ask", "updatedAt": "2026-12-17T08:00:00Z", "readAt": "2026-12-18T00:00:00Z"},
+    {"id": "daily", "no": 7, "title": "Daily PRs", "state": "parked", "waitingOn": "the next run", "due": "2026-12-18T09:00:00Z", "atDue": "check", "updatedAt": "2026-12-17T09:05:00Z", "readAt": "2026-12-18T00:00:00Z",
+     "repeat": {"every": "daily", "at": "09:00", "tz": "Europe/London", "paused": false, "lastRunAt": "2026-12-17T09:00:00Z", "lastSub": 1}},
+    {"id": "daily1", "no": 7, "sub": 1, "parent": "daily", "title": "Daily PRs (W7): run 12-17 09:00", "state": "you", "updatedAt": "2026-12-17T09:05:00Z", "readAt": "2026-12-18T00:00:00Z"},
+    {"id": "paused", "no": 8, "title": "Paused weekly", "state": "idle", "updatedAt": "2026-12-01T00:00:00Z", "readAt": "2026-12-18T00:00:00Z",
+     "repeat": {"every": "weekly", "day": 0, "at": "09:00", "tz": "Europe/London", "paused": true, "lastRunAt": "2026-12-17T09:00:00Z"}},
+    {"id": "stuck", "no": 9, "title": "Running stuck", "state": "running", "updatedAt": "2026-12-16T00:00:00Z", "readAt": "2026-12-18T00:00:00Z"},
+    {"id": "fresh", "no": 10, "title": "Running fresh", "state": "running", "updatedAt": "2026-12-17T20:00:00Z", "readAt": "2026-12-18T00:00:00Z"},
+    {"id": "blockedold", "no": 11, "title": "Blocked old", "state": "blocked", "blocked": "IT has the ticket.", "updatedAt": "2026-12-13T00:00:00Z", "readAt": "2026-12-18T00:00:00Z"},
+    {"id": "parkedold", "no": 12, "title": "Parked old", "state": "parked", "waitingOn": "Ezra", "due": "2026-12-25T00:00:00Z", "atDue": "ask", "updatedAt": "2026-12-10T00:00:00Z", "readAt": "2026-12-18T00:00:00Z"},
+    {"id": "archived", "no": 13, "title": "Archived", "state": "running", "archived": true, "updatedAt": "2026-12-01T00:00:00Z"},
+    {"id": "digest", "no": 14, "title": "Morning digest", "state": "parked", "waitingOn": "the next run", "due": "2026-12-18T09:00:00Z", "atDue": "check", "updatedAt": "2026-12-17T09:00:00Z",
+     "repeat": {"every": "daily", "at": "09:00", "tz": "Europe/London", "by": "server", "paused": false, "lastRunAt": "2026-12-17T07:00:00Z", "lastSub": 1}},
+    {"id": "digest1", "no": 14, "sub": 1, "parent": "digest", "title": "Morning digest, 2026-12-17", "state": "done", "updatedAt": "2026-12-17T07:00:00Z"}
+  ],
+  "items": [
+    {"id": "old", "stream": "asks", "askedBy": "claude", "status": "open", "title": "Pick a host?", "updatedAt": "2026-12-15T07:00:00Z"},
+    {"id": "young", "stream": "asks", "askedBy": "claude", "status": "open", "title": "Merge the fix?", "updated": "12-17 19:00"},
+    {"id": "answered", "stream": "asks", "askedBy": "claude", "status": "answered", "title": "Answered already", "updatedAt": "2026-12-10T00:00:00Z"},
+    {"id": "mine", "stream": "asks", "askedBy": "you", "status": "open", "title": "The person's own note", "updatedAt": "2026-12-10T00:00:00Z"},
+    {"id": "onarchived", "stream": "archived", "askedBy": "claude", "status": "open", "title": "On an archived card", "updatedAt": "2026-12-10T00:00:00Z"},
+    {"id": "ondigest", "stream": "digest1", "askedBy": "claude", "status": "open", "title": "On a digest card", "updatedAt": "2026-12-10T00:00:00Z"}
+  ]
+}

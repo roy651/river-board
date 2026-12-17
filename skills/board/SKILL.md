@@ -37,6 +37,7 @@ writes them by hand. It needs `python3` and a browser on this machine. The page 
 | `new-card <id> <title> [--owner <name>] [--parent <id>]` | Makes a card with the next card number. With `--parent`, a result card numbered under that card (`W<n>.<k>`, see "Card numbers"), owned by the parent's session unless `--owner` says otherwise. Prints `{id, no}`, with `sub` for a result card. |
 | `next-due <id>` | For a recurring card (see "Recurring cards"): `{stream, due, missed, duringRun, running}`: the next run strictly after now (ISO UTC), the runs that fell between the card's `due` and now, the runs that fell due since the run marked running started (by the schedule as it is now), and `null`, `"alive"` or `"dead"` for a run marked running. Refuses a card without `repeat`, and a zone this machine does not know. |
 | `check [--session <name>]` | The checks of "Before a report" that need no judgement. |
+| `digest [--since <ISO>] [--format md\|json]` | The board's digest, no model involved: cards not read since their last update, open asks oldest first, what is due or runs today, stalled cards, the meters. `--since` defaults to the last morning digest, else 24 hours ago. |
 | `snapshot` | Writes `open.md`, `archived.md` and `snapshot.json` (see "Snapshot"). |
 | `restore <snapshot.json>` | Loads a snapshot into a board that has no cards and no items. |
 | `mirror [--off]` | Writes the read-only copy for claude.ai to `.claude/board/mirror/index.html` and prints one JSON line: `path`, `hash`, `changed`, `cards`, `asks` (see "Read-only copy on claude.ai"). `--off` writes the switched-off page. Reads the data files, starts no server, publishes nothing. |
@@ -695,6 +696,13 @@ write, then answer and close the note. Run now writes `due` five seconds ahead a
 card if it was not), which wakes the waiter as any due does; an hours schedule then counts its runs from that run.
 The page shows "Running now." only while a run is within its timeout; after it, it says the run did not finish and
 offers Run now.
+
+**Cards the server runs.** A recurring card with `repeat.by: "server"` is run by the board's server, not by a
+session: the "Morning digest" card, made once on every board, whose result cards hold each morning's digest (state
+`done`). The waiter never wakes for its due, `status` and `check` never call it overdue, and Resume and Edit
+schedule on it add a transcript line but no note: the server parks it itself within a minute. Leave it alone: do not
+park, run or number under it. When it is more than a day late (the server was not running), `check` says so once, for
+information. Act on it only when the person asks.
 
 **Replies on a result card.** `Seen` alone: close the ask with a short answer, set the card `done` and archive it.
 Anything else is a reply like any other: act on it on the result card. The recurring card is not touched.

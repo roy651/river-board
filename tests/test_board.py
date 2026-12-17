@@ -39,6 +39,7 @@ CHROME = next((path for path in [shutil.which("google-chrome"), shutil.which("ch
                                  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"] if path and os.path.exists(path)), None)
 PLUGIN_VERSION = json.loads((SKILL.parent.parent / ".claude-plugin" / "plugin.json").read_text())["version"]
 sys.path.insert(0, str(SKILL))
+import agent_claude  # noqa: E402
 import board  # noqa: E402
 import board_meters  # noqa: E402
 import board_server  # noqa: E402
@@ -90,7 +91,7 @@ class BoardTest(unittest.TestCase):
         # Every server a test starts, and every board.py it runs, lists boards here, never under ~/.claude/river-board.
         # No server asks GitHub for a newer version: the tests of that check turn it on themselves (test_updates.py).
         self.board_home = Path(tempfile.mkdtemp(prefix="board-registry-"))
-        environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.board_home), "CLAUDE_PLUGIN_OPTION_CHECK_UPDATES": "false"})
+        environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.board_home), "CLAUDE_PLUGIN_OPTION_CHECK_UPDATES": "false", "RIVER_BOARD_DIGEST_CARD": "off"})
         environment.start()
         self.addCleanup(environment.stop)
 
@@ -2423,6 +2424,7 @@ const updatesFace = face, needsFace = face, talkFace = face, pinsFace = face;
 function gripIcon() { return new FakeNode("svg"); }
 function pinIcon() { return new FakeNode("svg"); }
 function titlePencil() { return new FakeNode("button"); }
+function titleArchive() { return new FakeNode("button"); }
 function render() {}
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
 const card = { id: "a", no: 3, title: "A", state: "running", updatedAt: "2026-12-08T11:00:00Z", readAt: "2026-12-08T11:00:00Z" };
@@ -2807,6 +2809,72 @@ const open = (typed) => { const pen = find("a", n => n.className === "titlepen")
                                             [["update", "streams", "a", ["title", "titleBy", "updated", "updatedAt"]]]])
         self.assertIn(".stream-head:hover .titlepen, .titlepen:focus-visible { opacity: 1; }", page)
         self.assertIn("@media (hover: none) { .titlepen { opacity: 1; } }", page)
+
+    def test_page_archives_a_done_card_from_its_title(self):
+        self.start_server()
+        self.write({"op": "set", "collection": "streams", "doc_id": "a", "data": {"no": 1, "title": "Done", "state": "done", "order": 1, "summary": "S"}},
+                   {"op": "set", "collection": "streams", "doc_id": "b", "data": {"no": 2, "title": "Running", "state": "running", "order": 2}},
+                   {"op": "set", "collection": "streams", "doc_id": "z", "data": {"no": 3, "title": "Gone", "state": "done", "archived": True}})
+        page = PAGE.read_text()
+        renaming_line = next(line for line in page.splitlines() if line.startswith("const renaming"))
+        server_down = next(line for line in page.splitlines() if line.startswith("const SERVER_DOWN"))
+        names = ["renderStream", "statePill", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen", "titlePencil", "titleArchive", "fail", "clearSendFailure"]
+        script = self.NODE_PRELUDE + self.order_script() + renaming_line + "\n" + server_down + "\n" + "\n".join(page_function(name, page) for name in names) + """
+const token = process.argv[4];
+const posted = [];
+globalThis.fetch = (path, options) => { if (options && options.method === "POST") posted.push(JSON.parse(options.body)); return realFetch(base + path, options); };
+eval(fs.readFileSync(standInPath, "utf8"));
+document.createTextNode = (text) => String(text);
+FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
+FakeNode.prototype.addEventListener = function (name, handler) { (this.on || (this.on = {}))[name] = handler; };
+FakeNode.prototype.closest = function (selector) {
+  const wanted = selector.split(",").map(s => s.trim().slice(1));
+  for (let n = this; n; n = n.parent) if (n.className.split(" ").some(c => wanted.includes(c))) return n;
+  return null;
+};
+Object.defineProperty(FakeNode.prototype, "dataset", { get() { return this._dataset || (this._dataset = {}); } });
+function penIcon() { return new FakeNode("svg"); }
+function archiveIcon() { return new FakeNode("svg"); }
+const expanded = { a: false, b: false, z: false }, tabs = {};
+let cards = {};
+function render() { cards = {}; for (const s of state.streams) cards[s.id] = renderStream(s); }
+const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
+const button = (id) => all(cards[id]).find(n => n.className === "titlepen titlearchive");
+async function load() {
+  const docs = (await (await realFetch(base + "/api/docs/streams", { headers: { "X-Board-Token": token } })).json()).docs;
+  state.streams = docs.map(d => Object.assign({ id: d.id }, d.data)); render();
+}
+(async () => {
+  state.db = await window.claude.use("db"); state.canWrite = true; state.error = "";
+  applyZone("UTC");
+  await load();
+  const result = {};
+  const b = button("a");
+  result.shown = { a: !!b, b: !!button("b"), z: !!button("z") };
+  result.button = [b.tag, b["aria-label"], b.title, cards.a.children[0].tag];
+  // The click stops at the button; a head click that still saw it would be ignored by the head as well.
+  let stopped = false;
+  await b.on.click({ target: b, stopPropagation() { stopped = true; } });
+  cards.a.children[0].on.click({ target: b });
+  result.clicked = [stopped, expanded.a];
+  await load();
+  result.after = [state.streams.find(s => s.id === "a").archived, !!button("a"), state.error];
+  result.writes = posted.map(w => w.writes.map(x => [x.op, x.collection, x.doc_id, x.data]));
+  state.canWrite = false; state.streams.find(s => s.id === "a").archived = false; render();
+  result.readOnly = !!button("a");
+  console.log(JSON.stringify(result));
+})();
+"""
+        result = self.run_node(script, self.info["token"])
+        # Only the done card that is not archived has the button, and the head stays the button that opens the card.
+        self.assertEqual(result["shown"], {"a": True, "b": False, "z": False})
+        self.assertEqual(result["button"], ["button", "Move to archive", "Move to archive", "button"])
+        # One click archives the card, as "Move to archive" inside it does, and the card stays closed.
+        self.assertEqual(result["clicked"], [True, False])
+        self.assertEqual(result["after"], [True, False, ""])
+        self.assertEqual(result["writes"], [[["update", "streams", "a", {"archived": True}]]])
+        # A read-only page shows no button.
+        self.assertFalse(result["readOnly"])
 
     def test_page_session_chip(self):
         script = self.header_script() + """
@@ -5797,7 +5865,7 @@ class MetersSetupTest(BoardTest):
     def test_no_settings_file(self):
         result = self.setup_cli("--yes")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(self.settings.read_text()), {"statusLine": {"type": "command", "command": board.OUR_COMMAND}})
+        self.assertEqual(json.loads(self.settings.read_text()), {"statusLine": {"type": "command", "command": agent_claude.STATUS_LINE_COMMAND}})
         self.assertTrue((self.folder / "board_meters.py").exists() and (self.folder / "statusline.py").exists())
         self.assertFalse((self.folder / "wrapped.json").exists())
         self.assertEqual(self.backups(), [])
@@ -5811,7 +5879,7 @@ class MetersSetupTest(BoardTest):
         self.assertEqual(result.returncode, 0, result.stderr)
         after = json.loads(self.settings.read_text())
         self.assertEqual(list(after), ["model", "permissions", "env", "statusLine"])
-        self.assertEqual(after["statusLine"], {"type": "command", "command": board.OUR_COMMAND})
+        self.assertEqual(after["statusLine"], {"type": "command", "command": agent_claude.STATUS_LINE_COMMAND})
         self.assertTrue(self.settings.read_text().endswith("}\n") and '\n  "model": "opus",' in self.settings.read_text())
         self.assertEqual([b.read_text() for b in self.backups()], [original])
         self.assertIn("  from: none", result.stdout)
@@ -5825,7 +5893,7 @@ class MetersSetupTest(BoardTest):
         self.assertEqual(result.returncode, 0, result.stderr)
         after = json.loads(self.settings.read_text())
         self.assertEqual(list(after), ["a", "statusLine", "z"])
-        self.assertEqual(after["statusLine"], {"type": "command", "command": board.OUR_COMMAND, "padding": 2})
+        self.assertEqual(after["statusLine"], {"type": "command", "command": agent_claude.STATUS_LINE_COMMAND, "padding": 2})
         self.assertEqual((after["a"], after["z"]), (1, [1, {"b": "é"}]))
         self.assertEqual(json.loads((self.folder / "wrapped.json").read_text()), {"type": "command", "command": "echo hi", "padding": 2})
         self.assertIn(board.OLD_LINE_NOTE, result.stdout)
@@ -5846,12 +5914,12 @@ class MetersSetupTest(BoardTest):
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertIn("set up already", again.stdout)
         self.assertEqual((self.settings.read_text(), self.backups()), (settings_before, backups_before))
-        self.assertEqual((self.folder / "statusline.py").read_text(), board.STATUS_LINE_SCRIPT)
+        self.assertEqual((self.folder / "statusline.py").read_text(), agent_claude.STATUS_LINE_SCRIPT)
         self.assertEqual(json.loads((self.folder / "wrapped.json").read_text())["command"], "echo hi")
 
     def test_any_spelling_of_ours_is_never_wrapped(self):
         spellings = ["python3 $HOME/.claude/river-board/statusline.py", "python3 " + str(self.home) + "/.claude/river-board/statusline.py",
-                     board.OUR_COMMAND + " | head -1"]
+                     agent_claude.STATUS_LINE_COMMAND + " | head -1"]
         for command in spellings:
             with self.subTest(command=command):
                 original = json.dumps({"statusLine": {"type": "command", "command": command}})
@@ -5905,7 +5973,7 @@ class MetersSetupTest(BoardTest):
         self.assertEqual((self.settings.read_text(), self.backups(), self.folder.exists()), (original, [], False))
         self.assertEqual(self.setup_cli(answer="y\n").returncode, 0)
         changed = self.settings.read_text()
-        self.assertIn(board.OUR_COMMAND, changed)
+        self.assertIn(agent_claude.STATUS_LINE_COMMAND, changed)
         self.assertIn("Nothing changed.", self.setup_cli("--undo", answer="\n").stdout)
         self.assertEqual(self.settings.read_text(), changed)
 
@@ -5915,7 +5983,7 @@ class MetersSetupTest(BoardTest):
         # The change is checked under the lock, whose file is all the folder holds.
         self.assertEqual((self.settings.read_text(), self.backups(), [path.name for path in self.folder.iterdir()]), ('{"a": 2}', [], ["settings.lock"]))
         self.assertEqual(self.setup_cli("--yes").returncode, 0)
-        changed = json.dumps({"a": 3, "statusLine": {"type": "command", "command": board.OUR_COMMAND}})
+        changed = json.dumps({"a": 3, "statusLine": {"type": "command", "command": agent_claude.STATUS_LINE_COMMAND}})
         self.assertIn("changed while you were answering", self.setup_in_process(True, changed))
         self.assertEqual((self.settings.read_text(), len(self.backups())), (changed, 1))
 
@@ -5942,7 +6010,7 @@ class MetersSetupTest(BoardTest):
         self.settings.symlink_to(real)
         self.assertEqual(self.setup_cli("--yes").returncode, 0)
         self.assertTrue(self.settings.is_symlink())
-        self.assertEqual(json.loads(real.read_text())["statusLine"]["command"], board.OUR_COMMAND)
+        self.assertEqual(json.loads(real.read_text())["statusLine"]["command"], agent_claude.STATUS_LINE_COMMAND)
         self.assertEqual(real.stat().st_mode & 0o777, 0o600)
         self.assertEqual(list(real.parent.iterdir()), [real])
 

@@ -1,0 +1,330 @@
+"""The Claude Code adapter: everything river-board knows about Claude Code, and the only module that names it.
+
+agent.py picks this module. The board's core asks it for the session id, the project folder and the plugin's options
+Claude Code passes in the environment, for river-board's folder and Claude Code's settings files, and for the status
+line command and script that feed the board's meters (board.py meters-setup installs them), and for the river-board
+installs and marketplaces Claude Code keeps, for the update dot and What's new, and for the session, folder and turn
+text of the Stop hook's input, and for the `claude` command Explain runs.
+"""
+
+import json
+import os
+import re
+import shutil
+from pathlib import Path
+
+
+def session_id():
+    """The Claude Code session id, which Claude Code puts in CLAUDE_CODE_SESSION_ID for the session's shell commands,
+    or "" outside a session."""
+    return os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+
+
+def project_dir():
+    """The project folder Claude Code names in CLAUDE_PROJECT_DIR for the plugin's hooks, or None."""
+    return os.environ.get("CLAUDE_PROJECT_DIR") or None
+
+
+def plugin_option(name):
+    """A plugin option as Claude Code gives it to the plugin's hooks, in CLAUDE_PLUGIN_OPTION_<NAME>: its text, or ""
+    when it is not given."""
+    return os.environ.get("CLAUDE_PLUGIN_OPTION_" + name.upper(), "")
+
+
+def river_board_folder():
+    """river-board's own folder in Claude Code's: the registry of boards, the update check's answer, and the status
+    line scripts meters-setup copies."""
+    return Path.home() / ".claude" / "river-board"
+
+
+def settings_path():
+    """The person's Claude Code settings, whose statusLine meters-setup points at the meters script."""
+    return Path.home() / ".claude" / "settings.json"
+
+
+def project_settings_paths(project):
+    """The project's own Claude Code settings files. A statusLine set in either wins over the person's."""
+    return [project / ".claude" / "settings.json", project / ".claude" / "settings.local.json"]
+
+
+def read_json(path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def reaches_project(entry, project):
+    """True when an install reaches the sessions in this project folder: a user install reaches every folder, a
+    project or local install only the folder it names in projectPath."""
+    if entry.get("scope") == "user":
+        return True
+    project_path = entry.get("projectPath")
+    return entry.get("scope") in ("project", "local") and isinstance(project_path, str) and Path(project_path).resolve() == project
+
+
+def installs(project):
+    """river-board's installs that reach the sessions in this project folder (resolved), from
+    ~/.claude/plugins/installed_plugins.json, as (marketplace name, entry) pairs. The file has a list of installs (one
+    per scope) under each "<plugin>@<marketplace>" id, and the marketplace name differs between machines. The entry has
+    `version`, and `installPath` when Claude Code wrote one. A missing or unreadable file, or any unexpected shape,
+    gives []."""
+    path = Path.home() / ".claude" / "plugins" / "installed_plugins.json"
+    try:
+        plugins = json.loads(path.read_text(encoding="utf-8"))["plugins"]
+        found = [(plugin_id.split("@", 1)[1], entry) for plugin_id, entries in plugins.items() if plugin_id.startswith("river-board@") for entry in entries]
+        return [(market, entry) for market, entry in found if reaches_project(entry, project)]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []
+
+
+# A GitHub repository as a git URL: https:// or http://, ssh:// or git:// (with a user or not), or git@github.com:.
+GITHUB_URL = re.compile(r"(?:(?:https?|ssh|git)://(?:[^@/]+@)?github\.com(?::\d+)?/|git@github\.com:)([\w.-]+/[\w.-]+?)(?:\.git)?/?")
+
+
+def published_source(marketplace):
+    """Where the marketplace publishes river-board on GitHub, as (repository "owner/name", ref, folder), or None when
+    the marketplace is not on GitHub or its files do not say where river-board is. The marketplace's source is the one
+    Claude Code keeps in ~/.claude/plugins/known_marketplaces.json (a `github` repo, or a `git` or `url` source on
+    github.com); the ref is the source's, else HEAD (the default branch); the folder is the path river-board's entry
+    gives in the marketplace's own marketplace.json."""
+    known = read_json(Path.home() / ".claude" / "plugins" / "known_marketplaces.json")
+    entry = known.get(marketplace) if isinstance(known, dict) else None
+    source = entry.get("source") if isinstance(entry, dict) else None
+    if not isinstance(source, dict):
+        return None
+    if source.get("source") == "github" and isinstance(source.get("repo"), str):
+        repo = source["repo"]
+    elif source.get("source") in ("git", "url") and isinstance(source.get("url"), str) and GITHUB_URL.fullmatch(source["url"].strip()):
+        repo = GITHUB_URL.fullmatch(source["url"].strip()).group(1)
+    else:
+        return None
+    listing = read_json(Path(str(entry.get("installLocation"))) / ".claude-plugin" / "marketplace.json")
+    plugins = listing.get("plugins") if isinstance(listing, dict) else None
+    ours = next((p for p in plugins if isinstance(p, dict) and p.get("name") == "river-board"), None) if isinstance(plugins, list) else None
+    metadata = listing.get("metadata") if isinstance(listing, dict) else None
+    path = plugin_folder(ours.get("source") if ours else None, metadata.get("pluginRoot") if isinstance(metadata, dict) else None)
+    if path is None:
+        return None  # river-board from a source of its own, or not listed
+    ref = source.get("ref") if isinstance(source.get("ref"), str) and source.get("ref") else "HEAD"
+    return repo, ref, path
+
+
+def plugin_folder(source, plugin_root):
+    """The folder of a plugin entry's relative source in the marketplace's repository, without slashes at either end
+    ("" for the root), as Claude Code resolves it: "./<path>", "." for the root, or a bare name (no "/") under
+    metadata.pluginRoot, which has no effect on a "./" path. None for any other source."""
+    if not isinstance(source, str):
+        return None
+    source = source.strip()
+    if source == ".":
+        path = ""
+    elif source.startswith("./"):
+        path = source[2:]
+    elif source and "/" not in source and isinstance(plugin_root, str) and plugin_root.strip():
+        root = plugin_root.strip()
+        path = (root[2:] if root.startswith("./") else root).rstrip("/") + "/" + source
+    else:
+        return None
+    if ".." in path.split("/"):
+        return None
+    return path.strip("/")
+
+
+# The Stop hook's input: Claude Code sends {session_id, transcript_path, cwd, last_assistant_message, ...} on stdin.
+
+def hook_session(hook):
+    """The session id and the project folder of a hook's input: the folder Claude Code names in CLAUDE_PROJECT_DIR,
+    else the input's cwd."""
+    return str(hook.get("session_id") or ""), Path(project_dir() or hook.get("cwd") or ".")
+
+
+def turn_from_hook(hook):
+    """The start time of the turn that just ended (None when its prompt is not found) and the text Claude wrote in it,
+    from the transcript the Stop hook's input names."""
+    return turn_of(lines_from_end(hook.get("transcript_path")), hook.get("last_assistant_message"))
+
+
+READ_CHUNK = 1024 * 1024
+READ_MAX = 20 * 1024 * 1024   # bytes read back from the end of a transcript at most
+
+
+# The turn in the transcript. Claude Code writes one JSON record per line. A turn starts at a `user` record that is a
+# prompt: typed by the person, or sent by Claude Code as one (a task notification). A tool's result also comes as a
+# `user` record, a skill's text as a `user` record marked isMeta, and the summary of a compaction as one marked
+# isCompactSummary and isVisibleInTranscriptOnly: none of them starts a turn. Each block of Claude's answer is an
+# `assistant` record of its own; only its `text` blocks are kept, never tool calls or thinking.
+
+def is_prompt(record):
+    if record.get("type") != "user" or record.get("isMeta") or record.get("isCompactSummary") or record.get("isVisibleInTranscriptOnly"):
+        return False
+    content = (record.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return True
+    return isinstance(content, list) and not any(isinstance(part, dict) and part.get("type") == "tool_result" for part in content)
+
+
+def assistant_text(record):
+    content = (record.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return content
+    parts = content if isinstance(content, list) else []
+    return "\n\n".join(part["text"] for part in parts if isinstance(part, dict) and part.get("type") == "text" and isinstance(part.get("text"), str))
+
+
+def lines_from_end(path):
+    """The transcript's lines, last first, read backwards in chunks so only the tail is in memory. Stops after READ_MAX
+    bytes; the line cut by that limit is left out. A file that cannot be read gives no lines."""
+    try:
+        file = open(path, "rb")
+    except (OSError, TypeError):
+        return
+    with file:
+        position = file.seek(0, os.SEEK_END)
+        read, rest = 0, b""
+        while position > 0 and read < READ_MAX:
+            size = min(READ_CHUNK, position, READ_MAX - read)
+            position -= size
+            read += size
+            file.seek(position)
+            pieces = (file.read(size) + rest).split(b"\n")
+            rest = pieces[0]
+            for piece in reversed(pieces[1:]):
+                yield piece.decode("utf-8", errors="replace")
+        if position == 0:
+            yield rest.decode("utf-8", errors="replace")
+
+
+def turn_of(lines_last_first, last_message):
+    """The start time of the last turn (None when its prompt is not found) and the text Claude wrote in it, from the
+    transcript's lines given last first, which are parsed only as far back as the turn's prompt. A line that is not JSON
+    is skipped. Claude Code may not have written the turn's last message to the transcript yet when the hook runs: the
+    hook's `last_assistant_message` is added when the text does not hold it."""
+    texts, start = [], None
+    for line in lines_last_first:
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict) or record.get("isSidechain"):
+            continue
+        if record.get("type") == "assistant":
+            texts.append(assistant_text(record))
+        elif is_prompt(record):
+            start = record.get("timestamp")
+            break
+    text = "\n\n".join(t for t in reversed(texts) if t.strip())
+    if isinstance(last_message, str) and last_message.strip() and last_message.strip() not in text:
+        text = (text + "\n\n" + last_message).strip()
+    return start, text
+
+
+# Explain (board_explain.py) asks Claude through the `claude` command.
+
+EXPLAIN_MODEL = "haiku"
+
+# The only variables of the server's environment that reach `claude`: what it needs to find the person's login and
+# reach Anthropic, which are the user name (the macOS keychain finds the login by it), home and profile folders, PATH,
+# temp folders, locale, proxies and certificates, CLAUDE_CONFIG_DIR, and CLAUDE_CODE_OAUTH_TOKEN, which is the login
+# itself for a person who signs in with a token from `claude setup-token`; plus any LC_* variable. Nothing else: no
+# ANTHROPIC_* (an API key would replace the login), none of the starting session's CLAUDE_* variables, no
+# RIVER_BOARD_* but the guard. Compared in upper case, as Windows names are.
+EXPLAIN_VARIABLES = {
+    "USER", "LOGNAME", "USERNAME", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA",
+    "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATH", "PATHEXT", "TMPDIR", "TMP", "TEMP", "LANG", "LANGUAGE", "XDG_CONFIG_HOME",
+    "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
+    "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN",
+}
+
+
+def explain_executable():
+    """The `claude` command's path, or None when it is not found."""
+    return shutil.which("claude")
+
+
+def explain_command(executable, schema, system_prompt_file):
+    """`claude` in print mode, on a small fast model, in safe mode, with no tools and no saved session, answering by
+    the JSON schema. No argument holds a line break: `claude.cmd` on Windows goes through cmd.exe, which cuts an
+    argument there. The system prompt goes by file, named relative to the call's working folder."""
+    return [executable, "-p", "--model", EXPLAIN_MODEL, "--safe-mode", "--tools", "", "--no-session-persistence",
+            "--output-format", "json", "--json-schema", json.dumps(schema), "--system-prompt-file", system_prompt_file]
+
+
+def explain_environment(environment):
+    """The variables of this environment that reach `claude`: EXPLAIN_VARIABLES and any LC_* variable."""
+    return {name: value for name, value in environment.items() if name.upper() in EXPLAIN_VARIABLES or name.upper().startswith("LC_")}
+
+
+# Claude Code passes the context window and the quotas only to the status line command. meters-setup points the
+# person's status line at this command, which runs STATUS_LINE_SCRIPT, copied to river_board_folder() as statusline.py.
+
+STATUS_LINE_COMMAND = "python3 ~/.claude/river-board/statusline.py"
+
+STATUS_LINE_SCRIPT = '''"""The status line command that river-board's `board.py meters-setup` installed.
+
+It feeds the board's meters (board_meters.py, beside this file), then runs the status line command that was set
+before, kept in wrapped.json, through /bin/sh with the same input, and prints its output unchanged. With none, it
+prints one plain line. `board.py meters-setup --undo` puts the previous status line back.
+"""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+# Set while the wrapped command runs. A wrapped command that calls this script again finds it and ends at once, so
+# the script never calls itself without end.
+MARKER = "RIVER_BOARD_STATUSLINE"
+
+
+def field(data, *keys):
+    for key in keys:
+        data = data.get(key) if isinstance(data, dict) else None
+    return data
+
+
+def plain_line(status):
+    """The model name, then ctx, 5h and 7d in percent. A part without a number is left out."""
+    model = field(status, "model", "display_name")
+    parts = [model] if isinstance(model, str) and model else []
+    for label, keys in (("ctx", ("context_window",)), ("5h", ("rate_limits", "five_hour")), ("7d", ("rate_limits", "seven_day"))):
+        value = field(status, *keys, "used_percentage")
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            parts.append(label + " " + str(round(value)) + "%")
+    return " | ".join(parts)
+
+
+def main():
+    if os.environ.get(MARKER):
+        return
+    raw = sys.stdin.buffer.read()
+    try:
+        status = json.loads(raw)
+    except ValueError:
+        status = None
+    try:
+        import board_meters
+        board_meters.feed(status)
+    except Exception:
+        pass
+    try:
+        wrapped = json.loads((HERE / "wrapped.json").read_text(encoding="utf-8")).get("command")
+    except (OSError, ValueError, AttributeError):
+        wrapped = None
+    if isinstance(wrapped, str) and wrapped:
+        try:
+            result = subprocess.run(wrapped, shell=True, input=raw, stdout=subprocess.PIPE, env=dict(os.environ, **{MARKER: "1"}))
+        except Exception:
+            sys.exit(1)  # nothing to show, and no traceback under the status line
+        sys.stdout.buffer.write(result.stdout)
+        sys.stdout.flush()
+        sys.exit(result.returncode)
+    print(plain_line(status))
+
+
+if __name__ == "__main__":
+    main()
+'''
