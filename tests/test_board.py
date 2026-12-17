@@ -322,6 +322,60 @@ class ServerTest(BoardTest):
         self.start_server()
         self.assertEqual(self.call("GET", "/api/ping")[1]["version"], PLUGIN_VERSION)
 
+    def fake_home(self, installed=None):
+        """A home folder for this test, with Claude Code's installed_plugins.json when `installed` is given."""
+        home = Path(tempfile.mkdtemp(prefix="board-home-"))
+        if installed is not None:
+            (home / ".claude" / "plugins").mkdir(parents=True)
+            (home / ".claude" / "plugins" / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": installed}))
+        environment = mock.patch.dict(os.environ, {"HOME": str(home)})
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def test_ping_carries_the_highest_installed_version(self):
+        # River-board under another marketplace's name: the user install and this project's project install, the
+        # higher one by number, not by text. Project and local installs of other folders, an entry without a version
+        # and other plugins do not count.
+        other = str(self.project) + "-other"
+        self.fake_home({"river-board@other-market": [{"scope": "user", "version": "0.26.9"},
+                                                     {"scope": "project", "projectPath": str(self.project), "version": "0.26.10"},
+                                                     {"scope": "project", "projectPath": other, "version": "0.30.0"},
+                                                     {"scope": "local", "projectPath": other, "version": "0.31.0"},
+                                                     {"scope": "local", "projectPath": str(self.project)}],
+                        "bearings@other-market": [{"scope": "user", "version": "9.0.0"}]})
+        self.assertEqual(board_server.installed_version(self.project.resolve()), "0.26.10")
+        self.start_server()
+        self.assertEqual(self.call("GET", "/api/ping")[1]["installed"], "0.26.10")
+        # An update while the server runs shows at the next ping: no cache.
+        listing = Path(os.environ["HOME"]) / ".claude" / "plugins" / "installed_plugins.json"
+        listing.write_text(json.dumps({"version": 2, "plugins": {"river-board@cc-plugins": [{"scope": "user", "version": "0.27.0"}]}}))
+        self.assertEqual(self.call("GET", "/api/ping")[1]["installed"], "0.27.0")
+
+    def test_ping_carries_no_installed_version_without_the_file(self):
+        self.fake_home()
+        self.assertIsNone(board_server.installed_version(self.project.resolve()))
+        self.start_server()
+        answer = self.call("GET", "/api/ping")[1]
+        self.assertIn("installed", answer)
+        self.assertIsNone(answer["installed"])
+        broken = Path(os.environ["HOME"]) / ".claude" / "plugins" / "installed_plugins.json"
+        broken.parent.mkdir(parents=True)
+        broken.write_text("{not json")
+        self.assertIsNone(board_server.installed_version(self.project.resolve()))
+
+    def test_ping_carries_no_installed_version_for_an_unexpected_file(self):
+        # `plugins` as a list, or an install that is a number: the ping still answers, with no installed version.
+        self.fake_home([{"scope": "user", "version": "0.27.0"}])
+        self.assertIsNone(board_server.installed_version(self.project.resolve()))
+        self.start_server()
+        status, answer = self.call("GET", "/api/ping")
+        self.assertEqual((status, answer["installed"]), (200, None))
+        listing = Path(os.environ["HOME"]) / ".claude" / "plugins" / "installed_plugins.json"
+        listing.write_text(json.dumps({"version": 2, "plugins": {"river-board@cc-plugins": [7, {"scope": "user", "version": "0.27.0"}]}}))
+        self.assertIsNone(board_server.installed_version(self.project.resolve()))
+        status, answer = self.call("GET", "/api/ping")
+        self.assertEqual((status, answer["installed"]), (200, None))
+
     def test_second_waiter_under_a_taken_name_refused(self):
         self.start_server()
         first_events, first = self.open_stream("waiter", "home")
@@ -1515,13 +1569,16 @@ globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setI
 """ + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + "\n"
 
     def test_page_menu_shows_the_running_servers_version(self):
-        script = self.page_helpers() + page_function("showVersion") + """
+        script = self.page_helpers() + "\n".join(page_function(name) for name in ["showVersion", "showInstalled", "versionAbove"]) + """
 const menuVersion = { hidden: true, textContent: "" };
+const note = new FakeNode("span"), chip = new FakeNode("span");
+note.hidden = true;
+document.getElementById = (id) => ({ installedNote: note, installedChip: chip })[id];
 const settle = () => new Promise(r => setTimeout(r, 10));
 (async () => {
-  globalThis.window = { board: { ping: async () => ({ version: "0.22.1" }) } };
+  globalThis.window = { board: { ping: async () => ({ version: "0.22.1", installed: "0.23.0" }) } };
   showVersion(); await settle();
-  const older = { hidden: menuVersion.hidden, text: menuVersion.textContent };
+  const older = { hidden: menuVersion.hidden, text: menuVersion.textContent, note: [note.hidden, chip.textContent] };
   globalThis.window = { board: { ping: async () => ({ version: null }) } };
   showVersion(); await settle();
   const unknown = { hidden: menuVersion.hidden, text: menuVersion.textContent };
@@ -1530,8 +1587,50 @@ const settle = () => new Promise(r => setTimeout(r, 10));
   console.log(JSON.stringify({ older, unknown, noServer: menuVersion.hidden }));
 })();
 """
-        self.assertEqual(self.run_page_code(script), {"older": {"hidden": False, "text": "river-board 0.22.1"},
+        # Opening the menu also draws the installed note from the same ping.
+        self.assertEqual(self.run_page_code(script), {"older": {"hidden": False, "text": "river-board 0.22.1",
+                                                                "note": [False, "river-board 0.23.0 is installed: type /reload-plugins in your sessions"]},
                                                       "unknown": {"hidden": True, "text": ""}, "noServer": True})
+
+    def test_page_asks_for_the_installed_version_at_open_and_every_tick(self):
+        start = next(line for line in PAGE.read_text().splitlines() if line.startswith("tick(); loadMeters();"))
+        script = """
+const calls = [];
+const tick = () => calls.push("tick"), loadMeters = () => calls.push("meters"), checkInstalled = () => calls.push("installed");
+let repeated = null, every = null;
+const setInterval = (fn, ms) => { repeated = fn; every = ms; };
+""" + start + """
+const atOpen = calls.slice(); calls.length = 0;
+repeated();
+console.log(JSON.stringify({ atOpen, atTick: calls, every }));
+"""
+        self.assertEqual(self.run_page_code(script), {"atOpen": ["tick", "meters", "installed"], "atTick": ["tick", "meters", "installed"], "every": 30000})
+
+    def test_page_header_notes_a_newer_installed_version(self):
+        # The note shows only when an installed version is above the running server's, compared as numbers.
+        script = self.page_helpers() + "\n".join(page_function(name) for name in ["checkInstalled", "showInstalled", "versionAbove"]) + """
+const note = new FakeNode("span"), chip = new FakeNode("span");
+note.hidden = true;
+document.getElementById = (id) => ({ installedNote: note, installedChip: chip })[id];
+const seen = (version, installed) => { showInstalled({ version, installed }); return [note.hidden, chip.textContent, chip.title]; };
+const settle = () => new Promise(r => setTimeout(r, 10));
+(async () => {
+  const result = { higher: seen("0.26.4", "0.26.10"), equal: seen("0.26.5", "0.26.5"), lower: seen("0.27.0", "0.26.5"),
+                   none: seen("0.26.5", null), notAVersion: seen("0.26.5", "latest") };
+  globalThis.window = { board: { ping: async () => ({ version: "0.26.5", installed: "0.27.0" }) } };
+  checkInstalled(); await settle();
+  result.asked = [note.hidden, chip.textContent];
+  globalThis.window = {};
+  note.hidden = true; checkInstalled(); await settle();
+  result.noServer = note.hidden;
+  console.log(JSON.stringify(result));
+})();
+"""
+        tip = "river-board 0.26.10 is installed and this board's server runs 0.26.4. Type /reload-plugins in each running session. The board's server moves to the new version at the next board command. If this board runs from a checkout of the plugin, pull it."
+        self.assertEqual(self.run_page_code(script), {
+            "higher": [False, "river-board 0.26.10 is installed: type /reload-plugins in your sessions", tip],
+            "equal": [True, "", ""], "lower": [True, "", ""], "none": [True, "", ""], "notAVersion": [True, "", ""],
+            "asked": [False, "river-board 0.27.0 is installed: type /reload-plugins in your sessions"], "noServer": True})
 
     def test_page_meters_and_meters_off(self):
         script = self.meters_script() + """
@@ -2618,7 +2717,7 @@ console.log(JSON.stringify({
         self.assertEqual(result["homeNamedReply"], running)
         page = PAGE.read_text()
         # The chip sits right after the need-you chip, outside the part of the row that fitHeader() trims.
-        self.assertIn('<span class="needchip" id="needChip" hidden></span>\n    <span class="sessionchip" id="listening"></span>\n    <div class="headright" id="headRight">', page)
+        self.assertIn('<span class="needchip" id="needChip" hidden></span>\n    <span class="sessionchip" id="listening"></span>\n    <span class="installednote" id="installedNote" hidden><span class="installedchip" id="installedChip"></span></span>\n    <div class="headright" id="headRight">', page)
         self.assertIn(".sessionchip.running { background: var(--accent-soft); color: var(--accent); }", page)
         self.assertIn(".pill.running { background: var(--accent-soft); color: var(--accent); }", page)
         self.assertIn('const FIT_STEPS = ["noml", "noclock", "wrapall"];', page)

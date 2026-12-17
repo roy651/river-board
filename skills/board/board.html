@@ -115,6 +115,11 @@ header.top h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -0
 /* The read-only copy's chip, beside the title: muted while Claude publishes, red with a link once published. */
 .mirrorchip { flex: none; font-family: var(--mono); font-size: 12px; padding: 1px 9px; border-radius: 10px; white-space: nowrap; background: var(--idle-soft); color: var(--idle); text-decoration: none; }
 a.mirrorchip.published { background: var(--bad); color: var(--bg); }
+/* The note that a newer river-board is installed than the server that runs this board (see showInstalled). Quiet.
+   Its holder takes only the room the row has left, so the note never cuts the title or wraps the row: when the
+   row is short, the note ends with an ellipsis. */
+.installednote { flex: 1 1 0; min-width: 0; display: flex; }
+.installedchip { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 12px; padding: 1px 9px; border-radius: 10px; white-space: nowrap; background: var(--idle-soft); color: var(--idle); }
 .headright { display: flex; flex-wrap: nowrap; gap: 8px 16px; align-items: center; margin-left: auto; flex: none; }
 header.top.noml .meter .ml, header.top.noclock .clock { display: none; }
 header.top.wrapall, header.top.wrapall .headright, header.top.wrapall .meters { flex-wrap: wrap; }
@@ -469,6 +474,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
     <a class="mirrorchip" id="mirrorChip" hidden></a>
     <span class="needchip" id="needChip" hidden></span>
     <span class="sessionchip" id="listening"></span>
+    <span class="installednote" id="installedNote" hidden><span class="installedchip" id="installedChip"></span></span>
     <div class="headright" id="headRight">
       <div class="clock" id="clock"></div>
       <div class="meters" id="meters"></div>
@@ -884,7 +890,7 @@ function drawMeters() {
     box.append(meter);
   }
 }
-tick(); loadMeters(); setInterval(() => { tick(); loadMeters(); }, 30000);
+tick(); loadMeters(); checkInstalled(); setInterval(() => { tick(); loadMeters(); checkInstalled(); }, 30000);
 
 function copyButton(text) {
   const b = el("button", "small copy", "Copy");
@@ -2460,7 +2466,33 @@ function showVersion() {
   window.board.ping().then(p => {
     menuVersion.hidden = !p.version;
     menuVersion.textContent = p.version ? "river-board " + p.version : "";
+    showInstalled(p);
   }).catch(() => {});
+}
+// The note in the header when Claude Code has installed a newer river-board than the server that runs this board, from
+// the server's ping: {version} is the running server's, {installed} the newest installed one or null. A server run
+// from a newer checkout than the installed copy shows nothing. Asked when the page opens, with the meters every 30
+// seconds, and when the menu opens.
+function checkInstalled() {
+  if (!(window.board && window.board.ping)) return;
+  window.board.ping().then(showInstalled).catch(() => {});
+}
+// True when version text `a` is above `b`, part by part as numbers. Text that is not a version is never above.
+function versionAbove(a, b) {
+  const pattern = /^\d+(\.\d+)*$/;
+  if (typeof a !== "string" || typeof b !== "string" || !pattern.test(a) || !pattern.test(b)) return false;
+  const left = a.split(".").map(Number), right = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    if ((left[i] || 0) !== (right[i] || 0)) return (left[i] || 0) > (right[i] || 0);
+  }
+  return false;
+}
+function showInstalled(p) {
+  const note = document.getElementById("installedNote"), chip = document.getElementById("installedChip");
+  const newer = versionAbove(p.installed, p.version);
+  note.hidden = !newer;
+  chip.textContent = newer ? "river-board " + p.installed + " is installed: type /reload-plugins in your sessions" : "";
+  chip.title = newer ? "river-board " + p.installed + " is installed and this board's server runs " + p.version + ". Type /reload-plugins in each running session. The board's server moves to the new version at the next board command. If this board runs from a checkout of the plugin, pull it." : "";
 }
 cog.addEventListener("click", () => showMenu(menu.hidden));
 document.addEventListener("click", (ev) => { if (!menu.hidden && !ev.target.closest(".menuwrap")) showMenu(false); });

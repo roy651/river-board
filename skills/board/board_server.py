@@ -348,6 +348,40 @@ def plugin_version():
         return None
 
 
+def version_key(text):
+    """A version such as "0.26.5" as a tuple of numbers to compare, or None when it does not read as one."""
+    try:
+        return tuple(int(part) for part in text.split("."))
+    except (AttributeError, ValueError):
+        return None
+
+
+def reaches_project(entry, project):
+    """True when an install reaches the sessions in this project folder: a user install reaches every folder, a
+    project or local install only the folder it names in projectPath."""
+    if entry.get("scope") == "user":
+        return True
+    project_path = entry.get("projectPath")
+    return entry.get("scope") in ("project", "local") and isinstance(project_path, str) and Path(project_path).resolve() == project
+
+
+def installed_version(project):
+    """The highest river-board version Claude Code has installed for the sessions in this project folder (resolved),
+    from ~/.claude/plugins/installed_plugins.json, or None when the file is missing, unreadable or lists none. The
+    file has a list of installs (one per scope) under each "<plugin>@<marketplace>" id, and the marketplace name
+    differs between machines. An install in another project does not count: the note would show on every board and
+    never clear. The file is read on every ask: an update or an auto-update rewrites it while this server runs. Any
+    unexpected shape gives None, since the ping that carries this must always answer."""
+    path = Path.home() / ".claude" / "plugins" / "installed_plugins.json"
+    try:
+        plugins = json.loads(path.read_text(encoding="utf-8"))["plugins"]
+        installs = [entry for plugin_id, entries in plugins.items() if plugin_id.startswith("river-board@") for entry in entries]
+        versions = [entry["version"] for entry in installs if reaches_project(entry, project) and version_key(entry.get("version")) is not None]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return max(versions, key=version_key, default=None)
+
+
 class Store:
     """The documents in memory and on disk, the open event streams and the leases. One lock guards them all. It is
     re-entrant, so a write that holds it can list a collection for its broadcast."""
@@ -683,8 +717,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_events(role, query.get("session", [""])[0], query.get("claude_session", [""])[0])
         elif url.path == "/api/ping":
             # `board` is this plugin's board.py, for the page's "Run once: python3 <board.py> meters-setup".
+            # `installed` is the newest river-board Claude Code has installed, for the page's note when it is newer
+            # than `version`, the version of this running server.
             self.send_json(200, {"pages": store.count("page"), "waiters": store.count("waiter"), "sessions": store.waiting_sessions(),
-                                 "version": self.server.version, "board": str(PAGE.resolve().with_name("board.py"))})
+                                 "version": self.server.version, "board": str(PAGE.resolve().with_name("board.py")),
+                                 "installed": installed_version(self.server.project)})
         elif url.path == "/api/meters":
             with store.lock:
                 home_claude_id = store.claude_ids.get(store.home_session())
@@ -988,6 +1025,7 @@ def main():
     server.store = Store(board_dir / "data", board_dir.parent / "board.json")
     server.token = token or secrets.token_urlsafe(32)
     server.version = plugin_version()
+    server.project = project
     server.explaining = threading.Lock()  # one Explain call at a time on this board
     for name in ["SIGTERM", "SIGINT", "SIGHUP"]:  # Windows has no SIGHUP
         if hasattr(signal, name):
