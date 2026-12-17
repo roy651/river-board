@@ -197,6 +197,21 @@ section { min-width: 0; }
 .st-idle { --state-c: var(--line); }
 .st-parked { --state-c: var(--parked); }
 .st-done { --state-c: var(--ok); }
+/* incoming: a team note that waits for the person (see board_team.py), in the 7 day meter's pink. */
+.st-incoming { --state-c: var(--pink); }
+.pill.incoming { background: color-mix(in srgb, var(--pink) 14%, var(--bg)); color: var(--pink); }
+/* "was W57" after the number of a card moved under another card. */
+.wasno { font-family: var(--mono); font-size: 12px; font-weight: 400; color: var(--muted); margin-right: 8px; white-space: nowrap; }
+/* A teammate's line in the chat, and a team note's item. */
+.said.team { border-left-color: var(--pink); }
+.item.team { border-left-color: var(--pink); }
+/* The forms of Send to... and Move under..., in the card's note box, and the Team view. */
+.teamform { display: flex; flex-direction: column; gap: 8px; }
+select.line.teamunder { width: auto; max-width: 40ch; padding: 4px 8px; }
+.teamtable td, .teamtable th { padding-right: 18px; }
+.presence { font-family: var(--mono); font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--idle-soft); color: var(--idle); }
+.presence.online { background: var(--ok-soft); color: var(--ok); }
+.presence.idle { background: var(--warn-soft); color: var(--warn); }
 /* A parked or done card, unless it has news or an open ask or is overdue: a fainter left edge (--dim-edge) and a
    muted title; the frame stays. Its due line keeps its colour. */
 .dim { --dim-edge: color-mix(in srgb, var(--state-c) 50%, var(--bg)); }
@@ -565,6 +580,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
         <button class="iconbtn" id="newStream" title="New work stream" aria-label="New work stream"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
         <button class="iconbtn" id="collapseAll" title="Collapse all" aria-label="Collapse all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></svg></button>
         <button class="iconbtn" id="expandAll" title="Expand all" aria-label="Expand all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg></button>
+        <button class="iconbtn" id="teamToggle" title="Team" aria-label="Team" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></button>
         <button class="iconbtn" id="viewToggle" title="Split view" aria-label="Split view"><svg id="splitIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg><svg id="stackIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18"/></svg></button>
       </div>
       <span class="updatewrap" id="updateWrap" hidden><button type="button" class="updatedot" id="updateDot" aria-haspopup="dialog"></button><span class="updatetip" id="updateTip" aria-hidden="true"></span></span>
@@ -643,6 +659,10 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
       <div class="stack" id="streams"><div class="empty">Loading the board…</div></div>
     </section>
   </div>
+  <section id="teamSec" hidden>
+    <h2>Team</h2>
+    <div class="stack" id="teamBody"></div>
+  </section>
   <section id="archiveSec" hidden>
     <details class="fold" id="archiveFold"><summary id="archiveSum">Archive</summary><div class="stack" id="archive"></div></details>
   </section>
@@ -1447,6 +1467,7 @@ function askedFold(item, key) {
 }
 
 function renderItem(item) {
+  if (item.askedBy === "team") return teamItem(item);
   const sent = item.status === "answered" && !editing.has(item.id);
   const closed = item.status === "closed";
   const card = el("div", "item" + (sent ? " sent" : "") + (closed ? " closed" : ""));
@@ -1511,8 +1532,9 @@ function facts(s) {
   return { mine, asked, open, sent, unread, readAt, rank: open.length ? 0 : unread ? 1 : 2 };
 }
 function rankOf(s) { return heldRead && heldRead.id === s.id ? heldRead.rank : facts(s).rank; }
-// Cards on the board go by state in this order. A card without a state, or with another one, goes with idle.
-const STATE_ORDER = ["you", "running", "blocked", "idle", "parked", "done"];
+// Cards on the board go by state in this order. A card without a state, or with another one, goes with idle. An
+// incoming team note leads, beside the cards that need the person.
+const STATE_ORDER = ["incoming", "you", "running", "blocked", "idle", "parked", "done"];
 // Within a state, parked cards go by due time only, soonest first (so an overdue card leads), those without a readable
 // due last; the "new" pill does not lift them. Other cards with the "new" pill first, then those that need the person,
 // then those with news, then the rest. Then the card updated last first, then the session's order.
@@ -1599,6 +1621,7 @@ function whyNoReminder(s, edit) {
   if (isRecurring(s)) return "the card repeats on a schedule";
   if (edit) return s.state === "parked" ? "" : "the card is no longer parked";
   if (s.state === "parked") return "the card is parked already";
+  if (s.state === "incoming") return "the card is a team note";
   if (["done", "running"].includes(s.state)) return "the card is " + s.state + " now";
   const mine = state.items.filter(i => i.stream === s.id);
   if (mine.some(i => i.status === "open" && i.askedBy !== "you")) return "the card has an open ask";
@@ -1920,7 +1943,8 @@ function updatesFace(s, f) {
 function noteBox(s) {
   const bar = el("div", "notebar"); bar.id = "notebar-" + s.id;
   const row = el("div", "noterow");
-  if (state.canWrite) {
+  if (state.canWrite && s.state === "incoming") bar.append(el("div", "wait", "A note from the team: answer it on the Needs you tab."));
+  else if (state.canWrite) {
     const dk = "ask:" + s.id;
     const ask = el("textarea"); ask.id = "ask-" + s.id; ask.placeholder = "Write to Claude about this stream: a question, a decision, a correction"; ask.setAttribute("aria-label", "Note on " + (s.title || s.id));
     const draft = drafts[dk] || (drafts[dk] = { reply: "", files: [] });
@@ -1945,6 +1969,11 @@ function noteBox(s) {
     const stale = s.id in reminding && whyNoReminder(s, reminding[s.id].edit);
     if (stale) { delete reminding[s.id]; setTimeout(() => sayNotSaved(stale), 0); }
     if (s.id in reminding) bar.append(remindForm(s));
+    if (!s.archived) row.append(...cardTeamButtons(s));
+    if (s.id in sendingTo) bar.append(sendForm(s));
+    if (s.id in movingUnder) bar.append(moveForm(s));
+    const taken = takenNote(s);
+    if (taken) bar.append(teamControls(s, taken));
     bar.append(row, pendingFiles(draft, render));
   }
   if (s.archived || s.state === "done") {
@@ -1954,6 +1983,170 @@ function noteBox(s) {
     if (!row.parentElement) bar.prepend(row);
   }
   return bar.children.length ? bar : null;
+}
+
+// Team notes (see board_team.py). A teammate's line in the chat is a talk line with who "team" and by {id, name}.
+function whoName(t) { return t.who === "claude" ? "Claude" : t.who === "team" ? String(t.by && t.by.name || "Teammate") : "You"; }
+// What the page knows of the team: the board server's link ({state, name, memberId, role, hub, ...}) and the roster
+// from the hub, read by loadTeam. Null until the first answer, and on a page without the board's server.
+let team = null;
+function teamJoined() { return !!(team && team.link && team.link.state !== "not joined"); }
+async function loadTeam() {
+  if (!(window.board && window.board.team)) return;
+  try { team = await window.board.team.info(); } catch (e) { team = null; }
+  render();
+}
+function teamCall(action, body, button) {
+  if (button) button.disabled = true;
+  return window.board.team[action](body).then(() => { clearSendFailure(); }, (e) => { if (button) button.disabled = false; fail(e); throw e; });
+}
+// The cards a note can go under: the person's open cards with a number, not the note itself and not another note.
+function underChoices(s) {
+  return state.streams.filter(c => c.id !== s.id && hasNumber(c) && !c.archived && c.state !== "done" && c.state !== "incoming")
+    .sort((a, b) => a.no - b.no || (a.sub || 0) - (b.sub || 0));
+}
+function underSelect(s, value, changed) {
+  const pick = el("select", "line teamunder"); pick.id = "under-" + s.id; pick.setAttribute("aria-label", "Under which card");
+  pick.append(Object.assign(el("option", null, "Not under a card"), { value: "" }));
+  for (const c of underChoices(s)) { const o = el("option", null, cardLabel(c) + " " + (c.title || c.id)); o.value = c.id; o.selected = c.id === value; pick.append(o); }
+  pick.addEventListener("change", () => changed(pick.value));
+  return pick;
+}
+// A team note's item: who sent it and to whom, its text, and the person's options. A received note: Take it
+// (optionally under one of the person's cards), Reply to the sender, Reply to all for a group note, Done with the
+// box's text as the answer. An FYI note, and a card of answers to the person's own note, have Got it alone.
+function teamItem(item) {
+  const s = state.streams.find(x => x.id === item.stream) || { id: item.stream, team: {} };
+  const t = s.team || {}, closed = item.status !== "open";
+  const card = el("div", "item team" + (closed ? " closed" : ""));
+  card.id = "src-" + item.stream + "-i" + item.id;
+  const head = el("div", "item-head");
+  head.append(el("span", "chip", item.fyi ? "FYI" : "note"), rich("span", "item-title", item.title || ""));
+  if (item.at) head.append(el("span", "stream-meta", showTime(item.at, "stamp")));
+  card.append(head);
+  const from = item.by && item.by.name || "A teammate";
+  const to = Array.isArray(t.to) && t.to.length ? t.to.map(m => m.id === (team && team.link && team.link.memberId) ? "you" : m.name).join(", ") : "you";
+  card.append(el("div", "wait", t.role === "answers" ? "From " + from + ", on your note." : "From " + from + " to " + to + "."));
+  if (item.blocks) card.append(renderBlocks(item.blocks, { stream: item.stream, item: item.id }));
+  if (closed) { if (item.reply) card.append(said("You", item.reply)); return card; }
+  if (state.canWrite) card.append(teamControls(s, item));
+  return card;
+}
+// The box and the buttons that answer a team note: on its open item, and in the note box once the person took it.
+function teamControls(s, item) {
+  const t = s.team || {}, incoming = s.state === "incoming", gotItOnly = !!item.fyi || t.role === "answers";
+  const box = el("div", "teamform");
+  const dk = "team:" + s.id, d = drafts[dk] || (drafts[dk] = { reply: "", under: "" });
+  const sender = t.from && t.from.name || "the sender";
+  if (!gotItOnly) {
+    const ta = el("textarea"); ta.id = "teamtext-" + s.id; ta.value = d.reply; ta.setAttribute("aria-label", "Answer to " + sender);
+    ta.placeholder = "A reply to " + sender + ", or the answer that comes with Done";
+    ta.addEventListener("input", () => { d.reply = ta.value; });
+    box.append(ta);
+  }
+  const row = el("div", "row actions");
+  const text = () => d.reply.trim();
+  const after = () => { delete drafts[dk]; };
+  if (gotItOnly) {
+    const ok = el("button", "primary", "Got it");
+    ok.addEventListener("click", () => teamCall("done", { card: s.id }, ok).then(after, () => {}));
+    row.append(ok);
+  } else {
+    if (incoming) {
+      const take = el("button", "primary", "Take it");
+      take.addEventListener("click", () => teamCall("take", { card: s.id, under: d.under || undefined }, take).then(after, () => {}));
+      row.append(take, underSelect(s, d.under, (v) => { d.under = v; }));
+    }
+    const reply = el("button", null, "Reply to " + sender);
+    reply.addEventListener("click", () => { if (text()) teamCall("reply", { card: s.id, text: text() }, reply).then(after, () => {}); });
+    row.append(reply);
+    if (Array.isArray(t.to) && t.to.length > 1) {
+      const all = el("button", null, "Reply to all");
+      all.addEventListener("click", () => { if (text()) teamCall("reply", { card: s.id, text: text(), all: true }, all).then(after, () => {}); });
+      row.append(all);
+    }
+    const done = el("button", null, "Done");
+    done.title = "Moves the card to done and tells " + sender + ", with the box's text as the answer";
+    done.addEventListener("click", () => teamCall("done", { card: s.id, text: text() || undefined }, done).then(after, () => {}));
+    row.append(done);
+  }
+  box.append(row);
+  return box;
+}
+// A received note the person took and has not finished: its controls stay in the card's note box.
+function takenNote(s) {
+  const t = s.team || {};
+  if (t.role !== "recipient" || s.state === "incoming" || s.state === "done" || s.archived) return null;
+  return state.items.find(i => i.stream === s.id && i.askedBy === "team") || { stream: s.id, fyi: t.fyi };
+}
+
+// Send to... and Move under..., two buttons in a card's note box, each opening a small form above the note. The
+// forms keep what was typed in `sendingTo` and `movingUnder`, per card id, so a re-render keeps it.
+const sendingTo = {}, movingUnder = {};
+function cardTeamButtons(s) {
+  const buttons = [];
+  if (window.board && window.board.team && teamJoined() && !(s.id in sendingTo)) {
+    const b = el("button", null, "Send to..."); b.addEventListener("click", () => { sendingTo[s.id] = { to: [], text: "", fyi: false, track: true }; render(); });
+    buttons.push(b);
+  }
+  if (window.board && window.board.moveUnder && !(s.id in movingUnder) && s.state !== "incoming") {
+    const b = el("button", null, "Move under..."); b.addEventListener("click", () => { movingUnder[s.id] = { parent: "" }; render(); });
+    buttons.push(b);
+  }
+  return buttons;
+}
+function sendForm(s) {
+  const f = sendingTo[s.id], me = team && team.link && team.link.memberId;
+  const form = el("div", "teamform"); form.setAttribute("role", "group"); form.setAttribute("aria-label", "Send to the team");
+  const who = el("div", "opts");
+  const members = (team && team.members || []).filter(m => m.id !== me);
+  const everyone = el("button", "opt", "Everyone"); everyone.setAttribute("aria-pressed", String(f.to === "all"));
+  everyone.addEventListener("click", () => { f.to = f.to === "all" ? [] : "all"; render(); });
+  who.append(el("span", "sub", "Send to"), everyone);
+  for (const m of members) {
+    const on = Array.isArray(f.to) && f.to.includes(m.id);
+    const b = el("button", "opt", m.name); b.setAttribute("aria-pressed", String(on));
+    b.addEventListener("click", () => { f.to = (Array.isArray(f.to) ? f.to : []).filter(x => x !== m.id).concat(on ? [] : [m.id]); render(); });
+    who.append(b);
+  }
+  if (!members.length) who.append(el("span", "wait", team && team.rosterError ? "The hub did not answer: " + team.rosterError : "Nobody else on the team yet."));
+  const ta = el("textarea"); ta.id = "sendtext-" + s.id; ta.value = f.text; ta.placeholder = "The note: what you need, or what they should know";
+  ta.setAttribute("aria-label", "Note to the team");
+  const ticks = el("div", "row");
+  const tick = (label, key, changed) => {
+    const l = el("label", "check"), box = el("input"); box.type = "checkbox"; box.checked = f[key];
+    box.addEventListener("change", () => { f[key] = box.checked; if (changed) changed(); render(); });
+    l.append(box, document.createTextNode(" " + label)); return l;
+  };
+  ticks.append(tick("FYI, no answer expected", "fyi", () => { f.track = !f.fyi; }), tick("Keep a tracking card", "track"));
+  const send = el("button", "primary", "Send");
+  const ready = () => (f.to === "all" || f.to.length > 0) && f.text.trim() !== "";
+  send.disabled = !ready();
+  // Typing draws nothing, so the box keeps the focus: it sets the button itself.
+  ta.addEventListener("input", () => { f.text = ta.value; send.disabled = !ready(); });
+  send.addEventListener("click", () => teamCall("send", { card: s.id, to: f.to, text: f.text.trim(), fyi: f.fyi, track: f.track }, send).then(() => { delete sendingTo[s.id]; render(); }, () => {}));
+  const cancel = el("button", null, "Cancel"); cancel.addEventListener("click", () => { delete sendingTo[s.id]; render(); });
+  const actions = el("div", "row"); actions.append(send, cancel);
+  form.append(who, ta, ticks, actions);
+  return form;
+}
+// Moving a card under another card gives it that card's number and the next sub (W57 becomes W20.7); it keeps
+// "was W57". Its children move with it. The board's server writes the batch.
+function moveForm(s) {
+  const m = movingUnder[s.id];
+  const form = el("div", "teamform"); form.setAttribute("role", "group"); form.setAttribute("aria-label", "Move under");
+  const row = el("div", "row");
+  const pick = underSelect(s, m.parent, (v) => { m.parent = v; render(); });
+  pick.firstChild.textContent = "Choose a card";
+  const move = el("button", "primary", "Move"); move.disabled = !m.parent;
+  move.addEventListener("click", async () => {
+    move.disabled = true;
+    try { await window.board.moveUnder(s.id, m.parent); delete movingUnder[s.id]; clearSendFailure(); render(); } catch (e) { move.disabled = false; fail(e); }
+  });
+  const cancel = el("button", null, "Cancel"); cancel.addEventListener("click", () => { delete movingUnder[s.id]; render(); });
+  row.append(el("span", "sub", "Move under"), pick, move, cancel);
+  form.append(row, el("div", "hint", "The card takes that card's number and keeps its own as \"was " + (hasNumber(s) ? cardLabel(s) : "...") + "\". Its children move with it."));
+  return form;
 }
 
 // Chat shows a card's last five lines, with links above them to show more. What a card shows is kept for the visit,
@@ -2086,14 +2279,14 @@ function talkFace(s) {
   const entries = chatEntries(lines, turns);
   const chat = chatOf(s.id), from = chatStart(entries, chat.first);
   const turnOfLine = (t) => t.who === "claude" ? turnOf(t, turns) : null;
-  const kinds = { ask: "asked", answer: "answered", update: "update", reply: "reply", click: "pressed", note: "note", chat: "in the chat", resume: "Back from park" };
+  const kinds = { ask: "asked", answer: "answered", update: "update", reply: "reply", click: "pressed", note: "note", chat: "in the chat", resume: "Back from park", done: "done", taken: "took it", left: "left the team" };
   // Every line is drawn, so the search reads the line's text, and the terminal text folded under it, as the person
   // sees them, less the Copy buttons of their code boxes; only the lines shown go on the page.
   const searchText = (node) => { const read = node.cloneNode(true); read.querySelectorAll(".copy").forEach(b => b.remove()); return read.textContent; };
   const drawLine = (t) => {
     const item = t.item ? state.items.find(i => i.id === t.item) : null;
-    const d = el("div", "said" + (t.who === "claude" ? " claude" : "") + (t.kind === "resume" ? " resume" : ""));
-    const who = el("div", "who"); who.append(el("b", null, t.who === "claude" ? "Claude" : "You"));
+    const d = el("div", "said" + (t.who === "claude" ? " claude" : t.who === "team" ? " team" : "") + (t.kind === "resume" ? " resume" : ""));
+    const who = el("div", "who"); who.append(el("b", null, whoName(t)));
     who.append(document.createTextNode(" · " + showTime(t.at, "stamp") + " " + zoneLabel(logTime(t.at)) + " · " + (kinds[t.kind] || t.kind || "") + (item && t.who !== "claude" ? " on: " : "")));
     if (item && t.who !== "claude") who.append(zoneTimes(item.title || ""));
     const parts = t.who !== "claude" ? splitChoice(t.text || "", item) : { choice: "", reply: t.text || "" };
@@ -2140,7 +2333,7 @@ function talkFace(s) {
     face.append(row);
   }
   const box = el("div", "talk"); box.id = "talk-" + s.id;
-  const newestYours = lines.filter(t => t.who !== "claude").pop();
+  const newestYours = lines.filter(t => t.who === "you").pop();
   const current = chat.at >= 0 ? chat.matches[chat.at] : -1;
   for (let n = from; n < drawn.length; n++) {
     const { t, d, turn } = drawn[n];
@@ -2392,6 +2585,7 @@ function renderStream(s, inPane) {
   const head = el(editingTitle || inPane ? "div" : "button", "stream-head" + (movable ? " movable" : "")); head.id = "head-" + s.id; head.setAttribute("aria-expanded", String(isOpen));
   const title = el("span", "stream-title");
   if (hasNumber(s)) title.append(numberChip(s));
+  if (s.formerNo) { const was = el("span", "wasno", "was " + s.formerNo); was.title = "Moved under another card; it was " + s.formerNo; title.append(was); }
   if (editingTitle) title.append(titleBox(s));
   else {
     title.append(document.createTextNode(s.title || s.id));
@@ -2557,6 +2751,7 @@ function render() {
   const pane = cardPane(), y = pane ? pane.scrollTop : window.scrollY;
   const anchor = pane ? null : readingAnchor(); const orderBefore = liveCards().map(c => c.dataset.stream).join("\n");
   drawView();
+  drawTeam();
   const err = document.getElementById("err"); err.hidden = !state.error; err.textContent = state.error;
   const sb = document.getElementById("streams");
   let fellBack = false;
@@ -2568,7 +2763,7 @@ function render() {
     // In split view the archive's rows are in the list, and #streams, the pane, holds the chosen card alone.
     const split = splitShown();
     if (split) fellBack = drawSplit(live, old); else sb.replaceChildren(...live.map(s => renderStream(s)));
-    document.getElementById("archiveSec").hidden = split || !old.length;
+    document.getElementById("archiveSec").hidden = split || !old.length || teamOn;
     document.getElementById("archiveSum").textContent = "Archive (" + old.length + ")";
     document.getElementById("archive").replaceChildren(...(split ? [] : old.map(s => renderStream(s))));
     const anyLive = state.streams.some(x => !x.archived);
@@ -2579,6 +2774,7 @@ function render() {
   renderBar();
   drawSessionChoice();
   renderLog();
+  if (teamOn) for (const id of ["sessionTabs", "logSec"]) document.getElementById(id).hidden = true;
   // A row of the split view's list takes the focus back without scrolling the list, which drawSplit put back in place.
   if (keep) { const e = document.getElementById(keep.id); if (e) { e.focus({ preventScroll: !!e.closest("#splitList") }); try { e.setSelectionRange(keep.a, keep.b); } catch (x) {} } }
   // The window, or in split view the pane, goes back where it was. A switch between the views starts at the top.
@@ -2986,7 +3182,7 @@ function firstSentence(text) {
 }
 function logEntries() {
   const cards = new Map(state.streams.map(s => [s.id, s]));
-  const fromTalk = state.talk.map(t => ({ key: "t-" + t.id, at: t.at, text: t.text, who: t.who === "claude" ? "Claude" : "You", card: cards.get(t.stream) || null }));
+  const fromTalk = state.talk.map(t => ({ key: "t-" + t.id, at: t.at, text: t.text, who: whoName(t), card: cards.get(t.stream) || null }));
   const fromLog = state.log.map(l => ({ key: "l-" + l.id, at: l.at, text: l.text, who: "", card: null }));
   const all = fromTalk.concat(fromLog);
   for (const e of all) e.time = logTime(e.at);
@@ -3267,7 +3463,7 @@ const VIEWS = ["stacked", "split"];
 let viewChoice = storedChoice("board-view", VIEWS, "stacked");
 const SPLIT_MIN_PAGE = 720;
 function splitFits() { return window.innerWidth / pageZoom() >= SPLIT_MIN_PAGE; }
-function splitShown() { return viewChoice === "split" && splitFits(); }
+function splitShown() { return viewChoice === "split" && splitFits() && !teamOn; }
 function drawView() {
   const split = splitShown(), toggle = document.getElementById("viewToggle"), label = split ? "Stacked view" : "Split view";
   toggle.hidden = !splitFits(); toggle.title = label; toggle.setAttribute("aria-label", label);
@@ -3832,6 +4028,102 @@ explainDialog.addEventListener("close", () => {
   if (button) button.focus();
 });
 
+// The Team view, beside the board (the people button in the header): the roster with each member's time zone and
+// presence, this board's link to the hub with Leave, a box for an invite link when the board is not on a team, and
+// for an admin the invites and a new link. Presence comes from the hub: online (its board is connected and has a page
+// open, in the last 5 minutes), idle (connected), away (with when it was last seen). While the view is open it reads
+// the team again every 15 seconds; otherwise every minute, for Send to....
+let teamOn = false;
+const teamForm = { link: "", inviteName: "", inviteRole: "member", made: null, invites: null };
+function drawTeam() {
+  // The board's own parts step aside: the cards here, the archive, session tabs and log at the end of render().
+  document.getElementById("teamSec").hidden = !teamOn;
+  document.getElementById("split").hidden = teamOn;
+  const toggle = document.getElementById("teamToggle");
+  toggle.hidden = !(window.board && window.board.team); toggle.setAttribute("aria-pressed", String(teamOn));
+  if (!teamOn) return;
+  const body = document.getElementById("teamBody");
+  const link = team && team.link;
+  if (!link) { body.replaceChildren(el("div", "empty", "Reading the team…")); return; }
+  const parts = [];
+  if (link.state === "not joined") {
+    parts.push(el("p", "hint", "This board is not on a team. Paste the invite link an admin of the team's hub gave you."));
+    const input = el("input", "line"); input.id = "teamJoinLink"; input.placeholder = "http://<hub>:<port>/join/..."; input.value = teamForm.link;
+    input.addEventListener("input", () => { teamForm.link = input.value; });
+    const join = el("button", "primary", "Join");
+    join.addEventListener("click", () => teamCall("join", { link: teamForm.link.trim(), timeZone: deviceZone }, join).then(() => { teamForm.link = ""; loadTeam(); }, () => {}));
+    const row = el("div", "row"); row.append(join);
+    parts.push(input, row);
+    body.replaceChildren(...parts); return;
+  }
+  const line = el("div", "row");
+  line.append(el("span", null, (link.team || "Team") + " on " + link.hub + ", as " + link.name + (link.role === "admin" ? " (admin)" : "")),
+    el("span", "presence " + (link.state === "connected" ? "online" : "idle"), link.state));
+  if (link.outbox) line.append(el("span", "wait", link.outbox + " waiting to go out"));
+  const leave = el("button", null, "Leave");
+  leave.addEventListener("click", () => { if (confirm("Leave the team? Notes stop coming to this board.")) teamCall("leave", undefined, leave).then(loadTeam, () => {}); });
+  line.append(leave);
+  parts.push(line);
+  if (link.error) parts.push(el("div", "wait", link.error));
+  if (link.quarantine) parts.push(el("div", "wait", link.quarantine));
+  if (team.rosterError) parts.push(el("div", "err", "The hub did not answer: " + team.rosterError));
+  if (Array.isArray(team.members)) {
+    const box = el("div", "tablebox"), table = el("table", "teamtable"), headRow = el("tr");
+    for (const h of ["Name", "Time zone", "Presence", "Last seen"]) headRow.append(el("th", null, h));
+    table.append(headRow);
+    for (const m of team.members) {
+      const tr = el("tr"), presence = el("td"); presence.append(el("span", "presence " + m.presence, m.presence));
+      tr.append(el("td", null, m.name + (m.id === link.memberId ? " (you)" : "") + (m.role === "admin" ? ", admin" : "")), el("td", null, m.timeZone || ""), presence,
+        el("td", null, m.presence === "away" && m.lastSeen ? showTime(m.lastSeen, "stamp") + " " + zoneLabel(logTime(m.lastSeen)) : ""));
+      table.append(tr);
+    }
+    box.append(table); parts.push(el("div", "sub", "Members"), box);
+  }
+  if (link.role === "admin") parts.push(...adminParts());
+  body.replaceChildren(...parts);
+}
+function adminParts() {
+  const parts = [el("div", "sub", "Invites")];
+  if (teamForm.invites) {
+    const table = el("table", "teamtable"), headRow = el("tr");
+    for (const h of ["Name", "Role", "Expires", "Used"]) headRow.append(el("th", null, h));
+    table.append(headRow);
+    for (const i of teamForm.invites) {
+      const tr = el("tr");
+      tr.append(el("td", null, i.name), el("td", null, i.role), el("td", null, showTime(i.expiresAt, "day")), el("td", null, i.usedAt ? showTime(i.usedAt, "day") : ""));
+      table.append(tr);
+    }
+    const box = el("div", "tablebox"); box.append(table); parts.push(box);
+  }
+  const name = el("input", "line remindwait"); name.id = "teamInviteName"; name.placeholder = "Their name"; name.value = teamForm.inviteName;
+  name.addEventListener("input", () => { teamForm.inviteName = name.value; });
+  const role = el("select", "line teamunder"); role.id = "teamInviteRole";
+  for (const r of ["member", "admin"]) { const o = el("option", null, r); o.value = r; o.selected = teamForm.inviteRole === r; role.append(o); }
+  role.addEventListener("change", () => { teamForm.inviteRole = role.value; });
+  const make = el("button", "primary", "New link");
+  make.addEventListener("click", async () => {
+    if (!teamForm.inviteName.trim()) return;
+    make.disabled = true;
+    try { teamForm.made = await window.board.team.invite({ name: teamForm.inviteName.trim(), role: teamForm.inviteRole }); teamForm.inviteName = ""; clearSendFailure(); await loadInvites(); }
+    catch (e) { make.disabled = false; fail(e); }
+  });
+  const row = el("div", "row"); row.append(name, role, make); parts.push(row);
+  if (teamForm.made) {
+    parts.push(codeBox({ t: "code", v: teamForm.made.link }), el("div", "hint", "One use, for " + teamForm.made.invite.name + ", until " + showTime(teamForm.made.invite.expiresAt, "day") + ". They join with it on their Team view, or with board.py team join."));
+  }
+  return parts;
+}
+async function loadInvites() {
+  try { teamForm.invites = (await window.board.team.invites()).invites; } catch (e) { teamForm.invites = null; }
+  render();
+}
+document.getElementById("teamToggle").addEventListener("click", () => {
+  teamOn = !teamOn; render();
+  if (teamOn) { loadTeam(); if (team && team.link && team.link.role === "admin") loadInvites(); }
+});
+setInterval(() => { if (teamOn || !team) loadTeam(); }, 15000);
+setInterval(() => { if (!teamOn) loadTeam(); }, 60000);
+
 function start() {
   const timer = setTimeout(() => { if (state.loaded < COLLECTIONS.length) { state.error = "The board's store did not answer. Reload the page, or run /board in the session."; render(); } }, 10000);
   const seen = new Set();
@@ -3877,5 +4169,6 @@ installApp.addEventListener("click", async () => {
   // Whether a waiter of the session is connected, so a reply wakes Claude at once.
   if (window.board) window.board.onListening(listeningChanged);
   if (window.board && window.board.onTurn) window.board.onTurn(turnsChanged);
+  loadTeam();
 })();
 </script>

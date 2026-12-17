@@ -6,6 +6,22 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.31.0 (2026-12-17)
+
+- Move a card under another card: "Move under..." on a card, or `board.py move-under <card> <parent>`. The card takes
+  the parent's number (W57 becomes W20.7) and shows "was W57"; its children move with it.
+- Team boards, phase 1. A team hub (`river_hub.py`, run on a shared machine) knows the team's members and carries
+  notes between their boards. Join with an invite link (`board.py team join <link>`, or on the new Team view).
+- A note from a teammate lands on your board as a card in a new state, incoming, at the top with the cards that
+  need you. Take it (optionally under one of your cards), reply to the sender or to all, or finish it with an
+  answer; an FYI note has Got it.
+- Send to... on any card sends a note to teammates. A tracking card under it waits on them, shows their replies and
+  who has taken and finished it, and moves to done when everyone is done.
+- The Team view (the people button in the header) lists the members with their time zone and whether they are
+  online, idle or away. An admin makes invite links there.
+- A card numbered under any parent now keeps that parent's highest sub (`lastSub`), so a deleted child's number is
+  never given again, also on parents that do not repeat.
+
 ## 0.30.1 (2026-12-17)
 
 - A done card's archive button shows at all times, not only on hover, and also in the split view's list.

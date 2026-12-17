@@ -1233,13 +1233,22 @@ const tree = (n) => typeof n === "string" ? n : [n.tag + (n.className ? "." + n.
 const rendered = (frag) => frag.children.map(tree).filter(c => c !== "");
 """
 
+    # The team parts of the card's note box and of render(), stood in for in the tests of the board's own parts;
+    # test_team.py tests the real ones. `var` and function declarations, so a script may include them twice.
+    TEAM_STUBS = """
+var sendingTo = {}, movingUnder = {}, teamOn = false;
+function cardTeamButtons() { return []; }
+function takenNote() { return null; }
+function drawTeam() {}
+"""
+
     def structure_script(self, page=None):
         """The page's text helpers and its structured-text renderer, with the stand-in document."""
         page = PAGE.read_text() if page is None else page
         names = ["richText", "rich", "structured", "inlineText", "codeBox", "copyButton", "pathAtStart", "trimUrl", "webLink",
-                 "pathChip", "freshLine", "replyText", "splitChoice", "said", "firstSentence", "endsSentence", "chatOf", "chatLines", "chatEntries", "cardEntries", "chatStart", "revealLine", "chatLinks", "chatMatches", "chatJump", "jumpInChat", "chatFind"]
+                 "pathChip", "freshLine", "replyText", "splitChoice", "said", "firstSentence", "endsSentence", "chatOf", "chatLines", "chatEntries", "cardEntries", "chatStart", "revealLine", "chatLinks", "chatMatches", "chatJump", "jumpInChat", "chatFind", "whoName"]
         consts = [line for line in page.splitlines() if line.startswith(("const FILE_EXT", "const WORD", "const PATH_START", "const LOG_LINE_MAX", "const CHAT_LAST", "const chats"))]
-        return self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + self.TREE
+        return self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + self.TREE + self.TEAM_STUBS
 
     def test_page_renders_a_multi_line_paragraph_block_as_structured_text(self):
         """A paragraph block written with line breaks keeps its numbered list and its command box; a one-line
@@ -2416,6 +2425,7 @@ FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 Object.defineProperty(FakeNode.prototype, "dataset", { get() { return this._dataset || (this._dataset = {}); } });
 const expanded = {}, tabs = {}, renaming = {}, drafts = {}, reminding = {}, scheduling = {};
 let flipId = "", pinsOn = false;
+""" + self.TEAM_STUBS + """
 applyZone("UTC");
 globalThis.window = globalThis;  // no board server here, so the note box takes no files
 state.talk = []; state.pins = []; state.canWrite = true;
@@ -3611,7 +3621,7 @@ const fill = (id) => { openReminder(card(id)); if (!reminding[id].edit) press(id
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
         names = ["timed", "unseen", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
-                 "fileLinks", "pendingFiles", "askedFold", "renderItem", "enterSends", "talkFace", "lineItem", "chatStatus", "cardSession"]
+                 "fileLinks", "pendingFiles", "askedFold", "renderItem", "enterSends", "talkFace", "lineItem", "chatStatus", "cardSession", "whoName"]
         script = self.NODE_PRELUDE + """
 const token = process.argv[4];
 const writes = [];
@@ -4675,7 +4685,7 @@ console.log(JSON.stringify({ update, fallback }));
     def test_page_split_view_toggle(self):
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const VIEWS")]
-        script = "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in ["storedChoice", "keepChoice", "splitShown", "drawView", "setView"]) + """
+        script = "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in ["storedChoice", "keepChoice", "splitShown", "drawView", "setView"]) + self.TEAM_STUBS + """
 const stored = {};
 globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); } };
 const nodes = {};

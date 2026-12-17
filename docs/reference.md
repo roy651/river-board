@@ -457,6 +457,81 @@ test (`tests/test_agent_guard.py`) fails when a file other than `agent_claude.py
 `isMeta` or `isCompactSummary`. It is a tripwire on these names, not a proof that nothing else depends on Claude
 Code.
 
+## Team
+
+Phase 1 of team boards: a hub that knows the team, and notes between the members' boards. Shared cards, an overview
+of the team's boards and stats come later.
+
+### The hub
+
+`skills/board/river_hub.py` is a small standard-library server, run once for the team on a machine everyone
+reaches (for us, the VM over the VPN). It keeps its data in one folder: `team.json`, the members, the invites, the
+notes and one event log per member. Tokens are never stored, only their SHA-256. The event logs are not trimmed yet:
+each grows by one line per event, which phase 1 leaves for later.
+
+```
+python3 river_hub.py serve --data ~/river-hub --port 8790 --url http://<host>:8790
+python3 river_hub.py invite --data ~/river-hub --name Avery [--role admin] [--days 7]
+python3 river_hub.py remove --data ~/river-hub avery
+python3 river_hub.py members --data ~/river-hub
+```
+
+`invite` prints a one-time link, valid 7 days, for the name given: the person joins under that name. `remove`
+revokes a member's token at once. Both work on the data folder while the hub runs. A removed member's id is never
+given again (a later Avery becomes `avery-2`), and its event log moves aside, so nobody inherits its notes.
+
+### Joining
+
+`board.py team join <link>` (or paste the link on the Team view) trades the invite for a member token and writes
+`.claude/board/team.json` (readable by you only) and lists the team's files in `.claude/board/.gitignore`. The page
+never sees the token: the board's server talks to the hub, and the page talks only to the board's server. `board.py
+team leave` leaves the team; a board on a team joins another only after it leaves. An admin makes new links on the
+Team view. The link may be `http` or `https`.
+
+### Notes
+
+- Send to... on a card (or `board.py team send --to avery,iris --text ... [--fyi] [--card <id>] [--no-track]`)
+  sends a note to some members or to all. FYI means no answer is expected. "Keep a tracking card" (on unless FYI)
+  makes a card under the one you sent from, in state blocked, that shows each reply and who has taken, answered
+  and finished the note (a table for a group note), and moves to done when everyone is done. Without a tracking
+  card, answers come back as a small incoming card.
+- A note to you lands as a card in state incoming, at the top beside the cards that need you. Take it (optionally
+  under one of your cards: it is numbered under that card), Reply to the sender, Reply to all for a group note, or
+  Done with an optional answer. An FYI note has Got it. No session owns an incoming card, so no waiter wakes for it.
+- A note card you took that reaches done any other way (the card's state on the page, `board.py`, a session) also
+  tells the sender, once, with the card's last answer line if it has one.
+- A recipient who leaves the team or is removed counts as finished on the tracking card, marked "left".
+- Lines from teammates show with their names in the card's chat. Cards of team notes stay out of the read-only copy
+  (`board.py mirror`), since they hold teammates' words.
+
+### Sync
+
+The board's server keeps one event stream open to the hub. Events are numbered per member, so after a break the
+server asks for what came after the last one it applied, and the hub sends it: notes wait on the hub while your
+board's server is not running. Your sends, replies and answers wait in `.claude/board/outbox.json` while the hub is
+out of reach and go out in order when it is back; each carries an id, so a resend is not delivered twice. The
+server retries after 1 s, then twice as long each time, up to 60 s. The Team view shows the link's state:
+connected, retrying, removed from the team (the hub refused the token: nothing more is sent, and sends are refused)
+or not joined. An event the board cannot apply is kept in `.claude/board/team_quarantine.jsonl`, the Team view says
+so, and the next event is applied.
+
+### Presence
+
+The Team view lists each member's name, time zone and presence: online (their board is connected and has a page
+open, seen in the last 5 minutes), idle (connected, no page open), away (not connected), with when they were last
+seen.
+
+### Security
+
+- Phase 1 speaks plain HTTP inside the VPN. Put the hub behind TLS before anyone from outside that network joins.
+- A member token is sent as a header on every request to the hub. Anyone with `team.json` can act as you: it is
+  written readable by you only, and the page never receives it.
+- Invites are one-time and expire after 7 days. An admin's `remove` revokes a member at once, and closes its open stream within 15 seconds.
+- The hub checks the token before it reads a request's body, closes a connection idle for 30 seconds, serves at most
+  64 connections at once, and closes a stream that falls 1000 events behind (the board reconnects for the rest). It
+  keeps the answer to each client id for 30 days.
+- Only admins list invites, make links and remove members.
+
 ## Files
 
 | File | What it is |
@@ -465,6 +540,9 @@ Code.
 | `skills/board/topics.md` | Lessons on putting a problem to the person for a ruling, read by the session only when a card needs one |
 | `skills/board/board.html` | The page: a generic renderer, served as it is |
 | `skills/board/board_server.py` | The local server: serves the page, keeps the documents as files, sends live updates |
+| `skills/board/river_hub.py` | The team hub: members, invites, notes and their event logs (see Team) |
+| `skills/board/board_team.py` | The board's side of a team: the link to the hub, the outbox, the cards notes become |
+| `skills/board/board_cards.py` | Card numbers: the next sub under a number, and moving a card under another card |
 | `skills/board/board.py` | The session's command line: reads, writes, the waiter, status, new cards, checks, snapshot, restore, the list of boards and join |
 | `skills/board/board_meters.py` | The meters' feed: the status line passes its input to it, and it writes the numbers for the board's server |
 | `skills/board/snapshot.py` | Writes the md files, and the snapshot of a claude.ai board when one is moved here |
@@ -481,6 +559,7 @@ Code.
 | `tests/test_turns.py`, `tests/test_explain.py` | Tests for the full text of a turn and for Explain |
 | `tests/test_updates.py` | Tests for the update check, What's new's changelog route and the changelog's headings |
 | `tests/test_agent_claude.py`, `tests/fixtures/claude/` | The contract with Claude Code: recorded hook inputs, status line input and transcript |
+| `tests/test_hub.py`, `tests/test_team.py` | Tests for the hub alone, and for moves and notes between two boards and a hub on loopback |
 | `tests/test_agent_guard.py` | Fails when a file other than the adapter names Claude Code |
 
 ## Limits

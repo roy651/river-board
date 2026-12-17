@@ -359,6 +359,7 @@ class LeftOutTest(BoardTest):
 class TurnPageTest(BoardTest):
     FAKE_DOM = test_board.PageCodeTest.FAKE_DOM
     TREE = test_board.PageCodeTest.TREE
+    TEAM_STUBS = test_board.PageCodeTest.TEAM_STUBS
     page_helpers = test_board.PageCodeTest.page_helpers
     structure_script = test_board.PageCodeTest.structure_script
     run_page_code = test_board.PageCodeTest.run_page_code

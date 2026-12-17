@@ -71,6 +71,17 @@ class MirrorPageTest(unittest.TestCase):
         self.assertIn("<p>tasks/BRIEF.md</p>", page)
         self.assertNotIn("/Users/someone", page)
 
+    def test_team_note_cards_are_left_out(self):
+        """Cards of team notes hold teammates' words, which the copy must not publish."""
+        write_docs(self.data, [
+            ("streams", "note-abc", {"no": 40, "title": "From Bob: teammate words", "state": "incoming", "team": {"noteId": "abc", "role": "recipient"}}),
+            ("streams", "track-def", {"no": 41, "title": "To Bob: my words", "state": "blocked", "summary": "Bob: teammate answer", "team": {"noteId": "def", "role": "sender"}}),
+            ("items", "note-abc", {"stream": "note-abc", "status": "open", "askedBy": "team", "title": "teammate words", "order": 1})])
+        page, _, cards, asks = mirror.build(self.data, NOW)
+        self.assertNotIn("teammate", page)
+        self.assertNotIn("my words", page)
+        self.assertEqual((cards, asks), (2, 1))
+
     def test_several_asks_are_numbered_and_own_letters_are_dropped(self):
         write_docs(self.data, [("items", "open2", {"stream": "ask", "status": "open", "askedBy": "claude", "title": "Second ask", "order": 2,
                                                    "options": ["A: approve", "B. later", "C) drop", "A: not its letter", "Eat later"]})])

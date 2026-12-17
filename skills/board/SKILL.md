@@ -197,9 +197,9 @@ parent's number and one of its own under it: `W57.1`, `W57.2`. It holds the pare
   same batch also changes other fields of `meta/board`, such as the title, put them all in this one entry.
 - The page numbers the cards the person makes there the same way.
 - `board.py new-card <id> <title> --parent <id>` makes a result card: `sub` is one more than the highest `sub` of
-  the parent's children, archived ones included, and of the parent's `repeat.lastSub`; it writes that `sub` as the
-  parent's `repeat.lastSub` in the same batch, pinned on the parent's version, so a number is never given twice,
-  also after a child is deleted. The server refuses a `sub` that is not a whole number from 1, a `parent` that names
+  the cards with the parent's number, archived ones included, and of the highest the parent ever gave; it writes
+  that `sub` back to the parent in the same batch, pinned on the parent's version, so a number is never given twice,
+  also after a child is deleted. A recurring parent keeps it in `repeat.lastSub`, any other parent in `lastSub`. The server refuses a `sub` that is not a whole number from 1, a `parent` that names
   no card with a number, a `no` other than the parent's, and either field without the other.
 - A board with cards that have no `no` (made before cards had numbers): number every one of them, archived ones
   included, after the highest number in use. Cards with `createdAt` go first, oldest first, then the rest in the
@@ -212,6 +212,11 @@ parent's number and one of its own under it: `W57.1`, `W57.2`. It holds the pare
   suite`, or `W<n>.<k> <title>` for a result card.
 - Merging two cards: the emptied card's `summary` starts with "Merged into W<n>.", and the receiving card's `news`
   names the card it took in, as `W<n> <title>`.
+- Moving a card under another card: `board.py move-under <id> <parent id>`, or "Move under..." on the page. The card
+  takes the parent's `no`, the next `sub` under that number and `parent`, and keeps its old label as `formerNo`
+  (`W57` becomes `W20.7`, and the page shows "was W57"). Its children move with it, each with a next `sub` of its own.
+  One batch, pinned on the versions of the cards it changes and of both parents. This is the one case where a
+  card's number changes. Move a card only when the person asks.
 
 ## Change the title
 
@@ -422,7 +427,7 @@ change.
 | `meta` | `sessionLabels` | `labels`: session name to the label the person gave that session's tab on the page (1 to 20 characters). Written by the page only; a session never writes it. The server refuses any other shape |
 | `streams` | one per work stream, a short stable id | `no` (the card number, see "Card numbers"), `order`, `title`, `state`, `summary`, `news`, `running`, `blocked`, `next`, `blocks`, `updated`, `updatedAt`, `archived`, on a parked card `waitingOn`, `due`, `atDue`, `dueHandled` and `parkedBy` (see "Parked cards"), `unparkedAt` (stamped by the server when the card leaves parking), `titleBy` (`you` after the person renamed the card from the page), and optional `readAt` (marks the card read up to that time) and `owner` (the name of the session that owns the card). A recurring card has `repeat`; a result card has `sub`, `parent` and `run` (see "Recurring cards") |
 | `items` | one per thing that needs the person | `order`, `stream`, `kind`, `title`, `blocks`, `options`, `recommend`, `status`, `askedBy`, `answer`, `seenAt`, `updated` (short time text beside the title). The page writes `choice`, `reply`, `repliedAt`, and `files` (`{id, name, type, size}` per file attached to the reply; the file is `.claude/board/attachments/<id>`) |
-| `talk` | one per line of a stream's transcript, which the page shows on the card's Chat tab | `stream`, `item`, `who` (`you` or `claude`), `kind`, `text`, `at`, and on the person's lines `files` as on the item |
+| `talk` | one per line of a stream's transcript, which the page shows on the card's Chat tab | `stream`, `item`, `who` (`you`, `claude`, or `team` for a teammate's line, with `by`: `{id, name}`), `kind`, `text`, `at`, and on the person's lines `files` as on the item |
 | `log` | one per event that belongs to no card: the title or the countdowns changed, a snapshot restored, a card number repaired | `at`, `text` |
 | `reads` | one per stream, written by the page only | `at`: when the person last pressed "Mark read" |
 | `pins` | one per pin, written by the page only | `stream`, `text`, `from` (`block`, `talk` or `selection`), `block` (the block's index in the card's or the item's blocks), `blockType` (that block's `t` when the pin was made, so a `code` or `note` pin keeps its code box; a selection inside the block carries it too and still shows as plain text; absent on older pins and on chat lines), `item` (when the block is an item's), `talk` (the transcript line's id), `at`, and `by` (the id of who pinned, when the page could read it) |
@@ -438,12 +443,14 @@ change.
   `log` lines, newest first, one short line each. The session keeps it current by writing `talk` lines as it
   already must, and writes nothing else for it. Never write a `log` line for something that happens on a card.
 - `state`: `running` (work under way), `you` (the person's move), `blocked`, `done`, `parked` (waits for a run, a
-  date or a person, see "Parked cards"), `idle`. A recurring card is `parked` between runs, `running` during one, and
+  date or a person, see "Parked cards"), `idle`, and `incoming` (a team note waiting for the person, written by the
+  board's server only, see "Team notes"). A recurring card is `parked` between runs, `running` during one, and
   `idle` while paused; it is never `you`. The page shows a parked recurring card as "scheduled"; the state stays
   `parked`.
 - `kind` of an item: `decision` (with `options` and `recommend`), `action` (something the person does, often with a
   command in a code block), `question`.
-- `status` of an item: `open`, `answered` (the person sent a reply), `closed`. `askedBy`: `claude` or `you`.
+- `status` of an item: `open`, `answered` (the person sent a reply), `closed`. `askedBy`: `claude` or `you`, or
+  `team` on a team note (see "Team notes").
 - `kind` of a transcript line: `ask`, `answer`, `update`, `resume` (Claude; `resume` when a card leaves parking, see
   "Parked cards"); `reply`, `click`, `note` (written by the page); `chat` (an exchange that happened in the chat,
   recorded by Claude).
@@ -764,6 +771,25 @@ Several sessions may work behind one board, each on its own cards.
 - The person can give a session's tab a label of their own on the page (`meta/sessionLabels`). It changes only what
   the tab and the cards' session chips show: the session keeps its name for `--session`, `owner` and the waiter.
   Leave `meta/sessionLabels` to the person.
+
+## Team notes
+
+When the board is on a team (`.claude/board/team.json`, made by `board.py team join <link>`), the board's server
+keeps a link to the team's hub and carries notes between the members' boards. The person handles notes on the page.
+
+- A note to the person arrives as a card in state `incoming`, with `team` (`noteId`, `role` "recipient", `from`,
+  `to`, `fyi`) and the note as an item with `askedBy` "team". No session owns it: it never wakes a waiter, and
+  `check` and `status` leave it out. Leave it to the person. Once the person takes it, it is an ordinary card of the
+  home session, and the session may work on it when asked. When that card reaches done, the server tells the sender
+  once, with the card's last talk line of kind `answer` as the answer: write the answer there.
+- A teammate's line is a talk line with `who` "team" and `by` (`id`, `name`). Never write one: only the board's
+  server does.
+- A tracking card follows a note the person sent (`team.role` "sender"): state `blocked` while it waits on
+  teammates, then `done`. The server writes its state, `blocked`, `blocks` and `summary`; leave them as they are.
+- The session sends a note only when the person asks: `board.py team send --to <id>,<id> | all --text <text>
+  [--fyi] [--card <id>] [--no-track]`. The tracking card goes under `--card`. The member ids are on the page's Team
+  view.
+- Never read or copy `team.json`: it holds the member token.
 
 ## Clerk work
 

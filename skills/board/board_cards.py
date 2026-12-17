@@ -1,0 +1,98 @@
+"""Card numbers, shared by the board's server, board.py and the team link (board_team.py): a card's label, the next
+sub under a number, and the batch that moves a card under another card. Also Refused, the error the server answers
+with, kept here so every module that the server loads raises the same class."""
+
+
+class Refused(Exception):
+    """A request the server turns down, with the HTTP status to answer."""
+
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+
+
+def whole(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def recurring(doc):
+    """A card's repeat when it is a recurring card, else None."""
+    return doc["data"].get("repeat") if isinstance(doc["data"].get("repeat"), dict) else None
+
+
+def next_sub(cards, no, parent):
+    """The next sub under the number `no`: one more than every sub any card with that number holds, and than the
+    highest sub the parent ever gave (see last_sub_write), so no label is given twice, also after a child is deleted."""
+    kept = [parent["data"].get("lastSub"), (recurring(parent) or {}).get("lastSub")] if parent else []
+    taken = [doc["data"].get("sub") for doc in cards.values() if doc["data"].get("no") == no] + kept
+    return max([sub for sub in taken if whole(sub)] + [0]) + 1
+
+
+def last_sub_write(parent, sub):
+    """The parent's update that keeps `sub` as the highest sub given under it, pinned on the parent's version. A card
+    keeps it in one place: a recurring card in repeat.lastSub, where its runs read and write it, any other card in
+    lastSub."""
+    data = {"repeat": {"lastSub": sub}} if recurring(parent) else {"lastSub": sub}
+    return {"op": "update", "collection": "streams", "doc_id": parent["id"], "data": data, "if_version": parent["version"]}
+
+
+def next_number(cards, meta):
+    """The next card number, and the write of meta/board.lastNo that takes it, pinned on meta/board's version. `meta`
+    is meta/board's document or None."""
+    counter = meta["data"].get("lastNo") if meta else 0
+    highest = max((doc["data"]["no"] for doc in cards.values() if whole(doc["data"].get("no"))), default=0)
+    no = max(counter if whole(counter) else 0, highest) + 1
+    if meta:
+        return no, {"op": "update", "collection": "meta", "doc_id": "board", "data": {"lastNo": no}, "if_version": meta["version"]}
+    return no, {"op": "set", "collection": "meta", "doc_id": "board", "data": {"lastNo": no}}
+
+
+def label_of(data):
+    """A card's label, W<no> or W<no>.<sub>, or "" for a card without a number."""
+    no, sub = data.get("no"), data.get("sub")
+    if not whole(no):
+        return ""
+    return "W" + str(no) + ("." + str(sub) if whole(sub) else "")
+
+
+def move_under_writes(cards, card_id, parent_id):
+    """The batch that moves a card under another card, and what it does. `cards` maps each card's id to its document.
+
+    The card gets parent, the parent's no, the next sub under that number, and formerNo, its label before the move
+    (when it had one). Its children, and theirs, follow it: each gets the same no, a next sub of its own (so no two
+    cards share a label) and its own formerNo. Every write is pinned on the version it was computed from, and so are
+    the new parent, which keeps the highest sub given (last_sub_write, as new_child_card does), and the old parent,
+    which gets an empty update that only checks its version. Refuses a card or parent
+    that does not exist, a parent without a number, a move under the card itself or one of its children, and a move
+    under the parent the card already has."""
+    card, parent = cards.get(card_id), cards.get(parent_id)
+    if card is None:
+        raise Refused(404, "no card " + card_id)
+    if parent is None or not whole(parent["data"].get("no")):
+        raise Refused(400, "no card " + parent_id + " with a number to move under")
+    moving, index = [card], 0
+    while index < len(moving):  # the card, then its children, then theirs: each after its own parent
+        moving += [doc for doc in cards.values() if doc["data"].get("parent") == moving[index]["id"]]
+        index += 1
+    if parent_id in {doc["id"] for doc in moving}:
+        raise Refused(400, "a card cannot move under itself or one of its own children")
+    if card["data"].get("parent") == parent_id:
+        raise Refused(400, card_id + " is already under " + parent_id)
+
+    no = parent["data"]["no"]
+    last = next_sub(cards, no, parent) - 1
+    writes, moved = [], []
+    for doc in moving:
+        last += 1
+        fields = {"no": no, "sub": last}
+        if doc is card:
+            fields["parent"] = parent_id
+        if label_of(doc["data"]):
+            fields["formerNo"] = label_of(doc["data"])
+        writes.append({"op": "update", "collection": "streams", "doc_id": doc["id"], "data": fields, "if_version": doc["version"]})
+        moved.append({"id": doc["id"], "no": no, "sub": last, "formerNo": fields.get("formerNo")})
+    writes.append(last_sub_write(parent, last))
+    old_parent = cards.get(card["data"].get("parent"))
+    if old_parent is not None:
+        writes.append({"op": "update", "collection": "streams", "doc_id": old_parent["id"], "data": {}, "if_version": old_parent["version"]})
+    return writes, moved

@@ -42,7 +42,9 @@ import agent
 import board_explain
 import board_hooks
 import board_platform
+import board_team
 import board_updates
+from board_cards import Refused, move_under_writes, whole
 from snapshot import COLLECTIONS as SNAPSHOT_COLLECTIONS, DOC_ID
 
 # The server also keeps two collections that stay on this machine and off every generic channel: `turns` (the text of
@@ -170,6 +172,20 @@ STAND_IN = """
     changelog: async () => (await call("GET", "/api/changelog")).entries,
     // Ends the waiter of the session whose tab the person closed, when one is connected.
     endWaiter: (session) => call("POST", "/api/end-waiter", { session }),
+    // The team (see board_team.py): the link's state and the roster, and the person's team actions. The member token
+    // stays with the board's server.
+    team: {
+      info: () => call("GET", "/api/team"),
+      invites: () => call("GET", "/api/team/invites"),
+      join: (body) => call("POST", "/api/team/join", body),
+      leave: () => call("POST", "/api/team/leave", {}),
+      invite: (body) => call("POST", "/api/team/invite", body),
+      send: (body) => call("POST", "/api/team/send", body),
+      reply: (body) => call("POST", "/api/team/reply", body),
+      take: (body) => call("POST", "/api/team/take", body),
+      done: (body) => call("POST", "/api/team/done", body),
+    },
+    moveUnder: (card, parent) => call("POST", "/api/move-under", { card, parent }),
     // Uploads a pasted or dropped file as it is, and gives back {id, name, type, size}. The server checks its size.
     async attach(file) {
       const headers = { "Content-Type": file.type || "application/octet-stream", "X-File-Name": encodeURIComponent(file.name || ""), "X-Board-Token": TOKEN };
@@ -183,14 +199,6 @@ STAND_IN = """
   };
 })();
 """
-
-
-class Refused(Exception):
-    """A request the server turns down, with the HTTP status to answer."""
-
-    def __init__(self, status, message):
-        super().__init__(message)
-        self.status = status
 
 
 def merge(base, patch):
@@ -246,10 +254,6 @@ def is_zone(name):
     text."""
     zones = known_zones()
     return isinstance(name, str) and name.strip() != "" and (zones is None or name in zones)
-
-
-def whole(value):
-    return isinstance(value, int) and not isinstance(value, bool)
 
 
 # A recurring card's `repeat`: each known key with the test its value must pass when it is not null.
@@ -426,6 +430,8 @@ class Store:
         if not isinstance(self.claude_ids, dict):
             self.claude_ids = {}
         self.quiet_since = time.monotonic()
+        # Called with each card a write moves into done (not a restore): the team link tells the hub (board_team.py).
+        self.on_card_done = None
         for name in COLLECTIONS:
             folder = data_dir / name
             folder.mkdir(parents=True, exist_ok=True)
@@ -447,7 +453,17 @@ class Store:
 
     def write(self, writes, restore=False):
         with self.lock:
-            planned = [self.plan(write, restore) for write in writes]
+            # Each write is checked against the cards as the writes before it in the batch leave them, so a batch can
+            # renumber a card and its children together (see move_under_writes).
+            planned, cards = [], dict(self.docs["streams"])
+            for write in writes:
+                planned.append(self.plan(write, restore, cards))
+                if planned[-1][0] == "streams":
+                    collection, doc_id, doc = planned[-1]
+                    if doc is None:
+                        cards.pop(doc_id, None)
+                    else:
+                        cards[doc_id] = doc
             named = [(collection, doc_id.lower()) for collection, doc_id, _ in planned]
             if len(named) != len(set(named)):
                 raise Refused(400, "a batch may name a document only once (ids that differ only in case count as one)")
@@ -461,9 +477,14 @@ class Store:
                 raise Refused(500, "the batch was not applied: " + str(error))
             for collection in dict.fromkeys(collection for collection, _, _ in planned if collection in SNAPSHOT_COLLECTIONS):
                 self.broadcast(event_text("docs", {"collection": collection, "docs": self.listing(collection)}))
+            finished = [doc for (collection, _, before), (_, _, doc) in zip(done, planned)
+                        if collection == "streams" and doc and doc["data"].get("state") == "done" and (before or {"data": {}})["data"].get("state") != "done"]
+            if self.on_card_done and not restore:
+                for doc in finished:
+                    self.on_card_done(doc)
         return [{"id": doc_id, "version": doc["version"] if doc else None} for _, doc_id, doc in planned]
 
-    def plan(self, write, restore=False):
+    def plan(self, write, restore=False, cards=None):
         """The document one write leads to, or None for a delete. Refuses a bad write or a stale if_version. A restore
         skips the parking, schedule and result card checks, since a snapshot keeps cards as they were saved."""
         op, collection = write.get("op"), write.get("collection")
@@ -509,7 +530,7 @@ class Store:
             if problem:
                 raise Refused(400, collection + "/" + doc_id + ": " + problem)
         if collection == "streams" and not restore and any(key in write["data"] for key in ("no", "sub", "parent")):
-            problem = child_problem(data, self.docs["streams"])
+            problem = child_problem(data, self.docs["streams"] if cards is None else cards)
             if problem:
                 raise Refused(400, collection + "/" + doc_id + ": " + problem)
         # A write of a card's blocks (its Updates and findings) stamps when they were written, so `board.py check` can
@@ -747,10 +768,21 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {"pages": store.count("page"), "waiters": store.count("waiter"), "sessions": store.waiting_sessions(),
                                  "version": self.server.version, "board": str(PAGE.resolve().with_name("board.py")),
                                  "installed": install[1]["version"] if install else None,
-                                 "published": published["version"] if published else None})
+                                 "published": published["version"] if published else None, "team": self.server.team.info()})
         elif url.path == "/api/changelog":
             install = highest_install(self.server.project)
             self.send_json(200, {"entries": changelog(self.server.project, board_updates.published(install[0]) if install else None)})
+        elif url.path == "/api/team":
+            # The link's state, and the roster from the hub when it answers.
+            answer = {"link": self.server.team.info(), "members": None, "rosterError": ""}
+            if answer["link"]["state"] != "not joined":
+                try:
+                    answer["members"] = self.server.team.roster()
+                except Refused as refusal:
+                    answer["rosterError"] = str(refusal)
+            self.send_json(200, answer)
+        elif url.path == "/api/team/invites":
+            self.send_json(200, self.server.team.ask_hub("GET", "/api/invites"))
         elif url.path == "/api/meters":
             with store.lock:
                 home_claude_id = store.claude_ids.get(store.home_session())
@@ -797,6 +829,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, board_explain.explain(self.server.store, body, self.server.explaining))
             except board_explain.Failed as failure:
                 raise Refused(failure.status, str(failure))
+        elif url.path == "/api/move-under":
+            # The page's "Move under...": the same batch as board.py move-under, computed and written under one lock.
+            store = self.server.store
+            with store.lock:
+                writes, moved = move_under_writes(store.docs["streams"], str(body.get("card")), str(body.get("parent")))
+                store.write(writes)
+            self.send_json(200, {"moved": moved})
+        elif url.path.startswith("/api/team/"):
+            self.send_json(200, self.team_action(url.path[len("/api/team/"):], body))
         elif url.path == "/api/end-waiter":
             # The page asks this after the person closed a session's tab.
             if not isinstance(body.get("session"), str):
@@ -811,6 +852,18 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=stop_between_writes, args=(self.server.store,), daemon=True).start()
         else:
             raise Refused(404, "no such address")
+
+    def team_action(self, action, body):
+        team = self.server.team
+        if action == "join":
+            return team.join(body.get("link"), body.get("timeZone"))
+        if action == "leave":
+            return team.leave()
+        if action == "invite":
+            return team.ask_hub("POST", "/api/invites", {"name": body.get("name"), "role": body.get("role") or "member"})
+        if action in ("send", "reply", "take", "done"):
+            return getattr(team, action)(body)
+        raise Refused(404, "no such address")
 
     def content_length(self):
         """The body's length from Content-Length. A missing, negative or non-numeric value is refused, since a read of a
@@ -1080,6 +1133,8 @@ def main():
     register(project, board_dir.parent / "board.json")
     threading.Thread(target=stop_when_idle, args=(server.store, args.idle_seconds), daemon=True).start()
     threading.Thread(target=run_server_cards, args=(server.store,), daemon=True).start()
+    server.team = board_team.TeamLink(server.store, board_dir, lambda: server.store.count("page"))
+    server.team.start()
     server.serve_forever()
 
 

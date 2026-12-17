@@ -20,6 +20,8 @@ Usage: python3 board.py [--project <folder>] <command> ...
   new-card <id> <title> [--owner <name>] [--parent <id>]
                                 makes a card with the next card number; with --parent, a result card numbered under
                                 that card (W<n>.<k>), owned by the parent's session unless --owner says otherwise
+  move-under <id> <parent id>   moves a card under another card: it takes the parent's number and the next sub
+                                (W57 becomes W20.7), keeps its old label as formerNo, and its children move with it
   next-due <id>                 for a recurring card: {"stream", "due" (the next run strictly after now, ISO UTC),
                                 "missed" (runs that fell between the card's due and now), "duringRun" (runs that fell
                                 due since the run marked running started), "running" (null, "alive" or "dead": a run
@@ -35,6 +37,12 @@ Usage: python3 board.py [--project <folder>] <command> ...
   meters-setup [--undo] [--yes] [--hook]
                                 makes the status line feed the board's meters (see "Session meters" in the skill);
                                 --undo puts the previous status line back; --hook is the plugin's SessionStart hook
+  team join <link> [--tz <zone>]
+                                joins the team of a hub (see river_hub.py) with a one-time invite link
+  team leave                    leaves the team
+  team send --to <id,id | all> --text <text> [--fyi] [--card <id>] [--no-track]
+                                a note to teammates; a tracking card follows the answers unless --fyi or --no-track,
+                                under --card when given
   boards                        the other boards of this user on this machine, one JSON line each
   join <folder> --session <name>
                                 makes this folder work on the board of <folder>, as the session <name>
@@ -69,6 +77,7 @@ import board_platform
 import board_updates
 import mirror
 import snapshot
+from board_cards import Refused, last_sub_write, move_under_writes, next_sub
 from board_server import ATTACHMENT_NAME, parkable, plugin_version, registry_dir
 
 try:
@@ -364,7 +373,10 @@ def join(project, folder_text, session):
 # Cards, items and ownership, as the skill defines them.
 
 def owns(card, session, home):
-    """A card with no owner belongs to the home session."""
+    """A card with no owner belongs to the home session. An incoming team note belongs to no session: it waits for the
+    person, so it never wakes a waiter and `check` and `status` leave it out."""
+    if card.get("state") == "incoming":
+        return False
     return (card.get("owner") or home) == session
 
 
@@ -817,8 +829,10 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments):
 
 def is_stale(card, now):
     """A card still in play whose last update is more than a day old, or has no readable time. A recurring card is
-    never stale: between runs it is parked or paused, and waits on no one."""
-    if card.get("archived") or card.get("state") in ("done", "parked") or is_recurring(card):
+    never stale: between runs it is parked or paused, and waits on no one. Nor is a tracking card of a team note,
+    which waits on teammates."""
+    team_role = card.get("team").get("role") if isinstance(card.get("team"), dict) else None
+    if card.get("archived") or card.get("state") in ("done", "parked") or is_recurring(card) or team_role == "sender":
         return False
     updated = parse_time(card.get("updatedAt"))
     return updated is None or now - updated > STALE_AFTER
@@ -1077,9 +1091,9 @@ def print_write_findings(server, writes, results):
 
 
 def new_child_card(server, card_id, title, owner, parent_id):
-    """Writes a result card numbered under its parent: the parent's `no`, and as `sub` one more than the highest of
-    its children's and of the parent's repeat.lastSub, so a number is never reused. The parent's lastSub is written in
-    the same batch, pinned on the parent's version."""
+    """Writes a result card numbered under its parent: the parent's `no`, and as `sub` one more than the highest sub
+    under that number and than the highest the parent ever gave (board_cards.next_sub), so a number is never reused.
+    The parent keeps the new highest in the same batch, pinned on its version (board_cards.last_sub_write)."""
     for _ in range(5):
         parent = get_doc(server, "streams", parent_id)
         if parent is None or not has_number(parent["data"]):
@@ -1087,9 +1101,7 @@ def new_child_card(server, card_id, title, owner, parent_id):
         streams = list_docs(server, "streams")
         if any(doc["id"] == card_id for doc in streams):
             sys.exit("A card with the id " + card_id + " exists already.")
-        repeat = parent["data"].get("repeat") if isinstance(parent["data"].get("repeat"), dict) else {}
-        subs = [whole_number(doc["data"].get("sub")) for doc in streams if doc["data"].get("parent") == parent_id]
-        sub = max(subs + [whole_number(repeat.get("lastSub"))]) + 1
+        sub = next_sub({doc["id"]: doc for doc in streams}, parent["data"]["no"], parent)
         now = utc_now()
         card = {"no": parent["data"]["no"], "sub": sub, "parent": parent_id, "title": title, "state": "idle",
                 "order": max((doc["data"].get("order") or 0 for doc in streams), default=0) + 1,
@@ -1097,8 +1109,7 @@ def new_child_card(server, card_id, title, owner, parent_id):
         owner = owner or parent["data"].get("owner")
         if owner:
             card["owner"] = owner
-        writes = [{"op": "update", "collection": "streams", "doc_id": parent_id, "data": {"repeat": {"lastSub": sub}} if repeat else {}, "if_version": parent["version"]},
-                  {"op": "set", "collection": "streams", "doc_id": card_id, "data": card}]
+        writes = [last_sub_write(parent, sub), {"op": "set", "collection": "streams", "doc_id": card_id, "data": card}]
         status, answer = request(server, "POST", "/api/write", {"writes": writes})
         if status == 409:
             continue  # another writer changed the parent first: read again
@@ -1134,6 +1145,38 @@ def new_card(server, card_id, title, owner, parent_id=None):
         print(json.dumps({"id": card_id, "no": no}))
         return
     sys.exit("The card counter kept moving. Try again.")
+
+
+def move_under(server, card_id, parent_id):
+    """Moves a card under another card (board_server.move_under_writes): one batch pinned on the versions it read. A
+    409 means another writer changed one of those cards first: read again, up to five times."""
+    for _ in range(5):
+        cards = {doc["id"]: doc for doc in list_docs(server, "streams")}
+        try:
+            writes, moved = move_under_writes(cards, card_id, parent_id)
+        except Refused as refusal:
+            sys.exit(str(refusal))
+        status, answer = request(server, "POST", "/api/write", {"writes": writes})
+        if status == 409:
+            continue
+        checked(status, answer)
+        print(json.dumps({"moved": moved}))
+        return
+    sys.exit("The cards kept changing. Try again.")
+
+
+def team_command(server, args):
+    """team join, leave and send, through the board's server, which holds the member token (see board_team.py)."""
+    if args.team_command == "join":
+        body = {"link": args.link, "timeZone": args.tz}
+    elif args.team_command == "leave":
+        body = {}
+    else:
+        to = "all" if args.to == "all" else [member.strip() for member in args.to.split(",") if member.strip()]
+        body = {"to": to, "text": args.text, "fyi": args.fyi, "card": args.card}
+        if args.no_track:
+            body["track"] = False
+    print(json.dumps(checked(*request(server, "POST", "/api/team/" + args.team_command, body)), ensure_ascii=False))
 
 
 def write_snapshot(server, project):
@@ -1562,6 +1605,9 @@ def parse_arguments():
     card.add_argument("title")
     card.add_argument("--owner")
     card.add_argument("--parent")
+    under = commands.add_parser("move-under")
+    under.add_argument("doc_id")
+    under.add_argument("parent")
     commands.add_parser("next-due").add_argument("doc_id")
     commands.add_parser("check").add_argument("--session")
     digest = commands.add_parser("digest")
@@ -1575,6 +1621,17 @@ def parse_arguments():
     setup.add_argument("--yes", action="store_true")
     setup.add_argument("--hook", action="store_true")
     commands.add_parser("boards")
+    team = commands.add_parser("team").add_subparsers(dest="team_command", required=True)
+    team_join = team.add_parser("join")
+    team_join.add_argument("link")
+    team_join.add_argument("--tz")
+    team.add_parser("leave")
+    team_send = team.add_parser("send")
+    team_send.add_argument("--to", required=True)
+    team_send.add_argument("--text", required=True)
+    team_send.add_argument("--fyi", action="store_true")
+    team_send.add_argument("--card")
+    team_send.add_argument("--no-track", action="store_true")
     joining = commands.add_parser("join")
     joining.add_argument("folder")
     joining.add_argument("--session", required=True)
@@ -1675,6 +1732,10 @@ def main():
         status(read_board(server), args.session or default_session, home)
     elif args.command == "new-card":
         new_card(server, args.doc_id, args.title, args.owner, args.parent)
+    elif args.command == "team":
+        team_command(server, args)
+    elif args.command == "move-under":
+        move_under(server, args.doc_id, args.parent)
     elif args.command == "next-due":
         doc = get_doc(server, "streams", args.doc_id)
         if doc is None:

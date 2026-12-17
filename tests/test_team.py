@@ -1,0 +1,619 @@
+"""Tests for moving a card under another card, and for team notes between two boards and a hub, all on loopback.
+Standard library only.
+
+Run from the plugin folder:
+  python3 -m unittest tests.test_team
+"""
+
+import http.client
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from test_hub import HUB, HubFixture, wait_until
+
+SKILL = Path(__file__).resolve().parent.parent / "skills" / "board"
+SERVER = SKILL / "board_server.py"
+CLI = SKILL / "board.py"
+sys.path.insert(0, str(SKILL))
+import board  # noqa: E402
+import board_team  # noqa: E402
+
+
+class Board:
+    """One project folder with its own board server, started and stopped by the test."""
+
+    def __init__(self, test, title):
+        self.test = test
+        self.project = Path(tempfile.mkdtemp(prefix="team-board-"))
+        (self.project / ".claude").mkdir()
+        (self.project / ".claude" / "board.json").write_text(json.dumps({"mode": "local", "title": title, "session": "home"}))
+        self.board_dir = self.project / ".claude" / "board"
+        self.process = None
+        test.addCleanup(self.stop)
+
+    def start(self):
+        self.process = subprocess.Popen([sys.executable, str(SERVER), "--project", str(self.project)])
+        server_file = self.board_dir / "server.json"
+
+        def written():
+            try:
+                return json.loads(server_file.read_text())["pid"] == self.process.pid
+            except (OSError, ValueError):
+                return False
+        self.test.assertTrue(wait_until(written, 5), "the board server wrote no server.json")
+        self.info = json.loads(server_file.read_text())
+        return self
+
+    def stop(self):
+        if self.process and self.process.poll() is None:
+            self.process.kill()
+            self.process.wait()
+
+    def call(self, method, path, body=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.info["port"], timeout=10)
+        connection.request(method, path, body=None if body is None else json.dumps(body), headers={"Content-Type": "application/json", "X-Board-Token": self.info["token"]})
+        response = connection.getresponse()
+        answer = json.loads(response.read() or b"{}")
+        connection.close()
+        return response.status, answer
+
+    def cli(self, *args):
+        result = subprocess.run([sys.executable, str(CLI), "--project", str(self.project), *args], capture_output=True, text=True, timeout=30)
+        return result
+
+    def docs(self, collection):
+        return {doc["id"]: doc for doc in self.call("GET", "/api/docs/" + collection)[1]["docs"]}
+
+    def card(self, card_id):
+        doc = self.docs("streams").get(card_id)
+        return doc["data"] if doc else None
+
+    def team_state(self):
+        return self.call("GET", "/api/ping")[1]["team"]["state"]
+
+
+def board_environment(test):
+    home = Path(tempfile.mkdtemp(prefix="team-registry-"))
+    environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(home), "CLAUDE_PLUGIN_OPTION_CHECK_UPDATES": "false", "RIVER_BOARD_DIGEST_CARD": "off"})
+    environment.start()
+    test.addCleanup(environment.stop)
+
+
+class MoveUnderTest(unittest.TestCase):
+    def setUp(self):
+        board_environment(self)
+        self.board = Board(self, "Moves").start()
+
+    def make(self, card_id, **data):
+        status, answer = self.board.call("POST", "/api/write", {"writes": [{"op": "set", "collection": "streams", "doc_id": card_id, "data": data}]})
+        self.assertEqual(status, 200, answer)
+
+    def labels(self):
+        return {card_id: board.card_label(dict(doc["data"])) for card_id, doc in self.board.docs("streams").items()}
+
+    def test_moves_a_card_and_its_children(self):
+        self.make("w20", no=20, title="Parent")
+        self.make("w20a", no=20, sub=6, parent="w20", title="Existing child")
+        self.make("w57", no=57, title="Mover")
+        self.make("w57a", no=57, sub=1, parent="w57", title="Its child")
+        self.make("w57b", no=57, sub=2, parent="w57", title="Its other child")
+        result = self.board.cli("move-under", "w57", "w20")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["moved"][0], {"id": "w57", "no": 20, "sub": 7, "formerNo": "W57"})
+        self.assertEqual(self.labels(), {"w20": "W20", "w20a": "W20.6", "w57": "W20.7", "w57a": "W20.8", "w57b": "W20.9"})
+        cards = {card_id: doc["data"] for card_id, doc in self.board.docs("streams").items()}
+        self.assertEqual(cards["w57"]["parent"], "w20")
+        self.assertEqual((cards["w57a"]["parent"], cards["w57a"]["formerNo"]), ("w57", "W57.1"))
+        # The page shows "was W57" from formerNo; board.py check finds no label held twice.
+        check = self.board.cli("check")
+        self.assertNotIn("held by more than one card", check.stdout)
+
+    def test_refusals(self):
+        self.make("w1", no=1, title="One")
+        self.make("w2", no=2, title="Two")
+        self.make("w2a", no=2, sub=1, parent="w2", title="Child")
+        self.make("plain", title="No number")
+        for args, message in [(("w2", "w2a"), "cannot move under itself or one of its own children"),
+                              (("w2", "w2"), "cannot move under itself"),
+                              (("w2a", "w2"), "is already under"),
+                              (("w1", "plain"), "with a number to move under"),
+                              (("nope", "w1"), "no card nope")]:
+            result = self.board.cli("move-under", *args)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(message, result.stderr)
+        self.assertEqual(self.labels()["w2a"], "W2.1")
+
+    def test_recurring_parent_keeps_last_sub(self):
+        repeat = {"every": "daily", "at": "09:00", "tz": "UTC", "lastSub": 4}
+        self.make("rec", no=5, title="Daily", state="parked", repeat=repeat, waitingOn="its run", due="2099-01-01T09:00:00Z", atDue="check")
+        self.make("loose", no=9, title="Loose")
+        self.assertEqual(self.board.cli("move-under", "loose", "rec").returncode, 0)
+        self.assertEqual(self.labels()["loose"], "W5.5")
+        self.assertEqual(self.board.card("rec")["repeat"]["lastSub"], 5)
+
+    def test_retries_when_a_card_changes_first(self):
+        """Another writer changes the parent between the read and the write: the pinned batch gets 409, and the move is
+        read again and lands."""
+        self.make("w3", no=3, title="Parent")
+        self.make("w8", no=8, title="Mover")
+        server = {"port": self.board.info["port"], "token": self.board.info["token"]}
+        real, posts = board.request, []
+
+        def racing(server_arg, method, path, body=None, timeout=30):
+            if path == "/api/write" and not posts:
+                real(server_arg, "POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": "w3", "data": {"title": "Renamed"}}]})
+            if path == "/api/write":
+                posts.append(real(server_arg, method, path, body, timeout)[0])
+                return posts[-1], {} if posts[-1] == 200 else {"error": "moved on"}
+            return real(server_arg, method, path, body, timeout)
+        with mock.patch.object(board, "request", racing), mock.patch("sys.stdout"):
+            board.move_under(server, "w8", "w3")
+        self.assertEqual(posts, [409, 200])
+        self.assertEqual(self.labels()["w8"], "W3.1")
+
+    def test_plain_parent_never_gives_a_sub_twice(self):
+        """A parent that does not repeat keeps its highest sub in lastSub, so a deleted child's label is not given
+        again, by move-under or by new-card --parent."""
+        self.make("w6", no=6, title="Parent")
+        self.make("loose", no=11, title="Loose")
+        self.assertEqual(self.board.cli("new-card", "c1", "First child", "--parent", "w6").returncode, 0)
+        self.assertEqual(self.board.card("w6")["lastSub"], 1)
+        self.board.call("POST", "/api/write", {"writes": [{"op": "delete", "collection": "streams", "doc_id": "c1"}]})
+        self.assertEqual(self.board.cli("move-under", "loose", "w6").returncode, 0)
+        self.assertEqual(self.labels()["loose"], "W6.2")
+        self.assertEqual(self.board.cli("new-card", "c2", "Second child", "--parent", "w6").returncode, 0)
+        self.assertEqual(self.labels()["c2"], "W6.3")
+        self.assertEqual(self.board.card("w6")["lastSub"], 3)
+
+    def test_page_route_moves_too(self):
+        self.make("w4", no=4, title="Parent")
+        self.make("w9", no=9, title="Mover")
+        status, answer = self.board.call("POST", "/api/move-under", {"card": "w9", "parent": "w4"})
+        self.assertEqual((status, answer["moved"][0]["formerNo"]), (200, "W9"))
+        self.assertEqual(self.board.call("POST", "/api/move-under", {"card": "w9", "parent": "w9"})[0], 400)
+
+
+class TeamTest(unittest.TestCase):
+    """A hub and two boards, A (Alice) and B (Bob), and for the group note C (Cara) and D (Dan)."""
+
+    def setUp(self):
+        board_environment(self)
+        self.hub = HubFixture(self).start()
+
+    def joined(self, name, role="member"):
+        member = Board(self, name).start()
+        result = member.cli("team", "join", self.hub.invite(name, role), "--tz", "Europe/London")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["name"], name)
+        self.assertEqual(oct((member.board_dir / "team.json").stat().st_mode & 0o777), "0o600")
+        ignored = (member.board_dir / ".gitignore").read_text().splitlines()
+        self.assertTrue({"team.json", "team_state.json", "outbox.json", "team_quarantine.jsonl"} <= set(ignored), ignored)
+        self.assertTrue(wait_until(lambda: member.team_state() == "connected", 10), member.call("GET", "/api/ping")[1]["team"])
+        return member
+
+    def incoming(self, member):
+        return {card_id: doc["data"] for card_id, doc in member.docs("streams").items() if doc["data"].get("state") == "incoming"}
+
+    def test_a_note_from_a_to_b(self):
+        alice, bob = self.joined("Alice"), self.joined("Bob")
+        self.assertEqual(alice.call("POST", "/api/write", {"writes": [{"op": "set", "collection": "streams", "doc_id": "w12", "data": {"no": 12, "title": "Release"}}]})[0], 200)
+        result = alice.cli("team", "send", "--to", "bob", "--text", "Can you check the release notes?\nThey are in docs/.", "--card", "w12")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        sent = json.loads(result.stdout)
+        note = sent["note"]
+        self.assertTrue(wait_until(lambda: "note-" + note in self.incoming(bob), 10))
+        card = bob.card("note-" + note)
+        self.assertEqual((card["title"], card["team"]["from"]["name"], card["team"]["fyi"], card.get("owner")),
+                         ("From Alice: Can you check the release notes?", "Alice", False, None))
+        item = bob.docs("items")["note-" + note]["data"]
+        self.assertEqual((item["askedBy"], item["status"], item["blocks"][0]["v"]), ("team", "open", "Can you check the release notes?\nThey are in docs/."))
+        lines = [d["data"] for d in bob.docs("talk").values() if d["data"]["stream"] == "note-" + note]
+        self.assertEqual([(t["who"], t["by"]["name"]) for t in lines], [("team", "Alice")])
+        # The tracking card sits under W12, waiting on Bob by name once the hub answered.
+        track = alice.card(sent["tracking"])
+        self.assertEqual((board.card_label(track), track["parent"], track["state"]), ("W12.1", "w12", "blocked"))
+        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["blocked"] == "Waiting on Bob", 5))
+        # board.py check and status say nothing about the incoming card, and no waiter would wake for it.
+        check = bob.cli("check")
+        self.assertEqual(check.stdout.splitlines()[0], "No findings.")
+        self.assertNotIn("note-", bob.cli("status").stdout)
+        self.assertEqual(board.owns(dict(card, id="note-" + note), "home", "home"), False)
+
+        # Bob replies, takes it under his own card, and finishes with an answer.
+        bob.call("POST", "/api/write", {"writes": [{"op": "set", "collection": "streams", "doc_id": "b3", "data": {"no": 30, "title": "Bob's work"}}]})
+        self.assertEqual(bob.call("POST", "/api/team/reply", {"card": "note-" + note, "text": "On it"})[0], 200)
+        status, answer = bob.call("POST", "/api/team/take", {"card": "note-" + note, "under": "b3"})
+        self.assertEqual(status, 200, answer)
+        taken = bob.card("note-" + note)
+        self.assertEqual((taken["state"], board.card_label(taken), taken["formerNo"]), ("idle", "W30.1", "W1"))
+        self.assertEqual(bob.docs("items")["note-" + note]["data"]["status"], "closed")
+        self.assertEqual(bob.call("POST", "/api/team/done", {"card": "note-" + note, "text": "Fixed two typos"})[0], 200)
+        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["state"] == "done", 10))
+        track = alice.card(sent["tracking"])
+        lines = sorted((d["data"] for d in alice.docs("talk").values() if d["data"]["stream"] == sent["tracking"]), key=lambda t: t["at"])
+        self.assertEqual([(t["who"], t.get("by", {}).get("name"), t["text"]) for t in lines],
+                         [("you", None, "Sent to bob:\nCan you check the release notes?\nThey are in docs/."), ("team", "Bob", "On it"),
+                          ("team", "Bob", "Took it"), ("team", "Bob", "Fixed two typos")])
+        self.assertEqual(track["team"]["status"]["bob"], {"name": "Bob", "taken": True, "answered": True, "done": True, "answer": "Fixed two typos"})
+        self.assertIsNone(track["blocked"])
+        self.assertIn("Everyone is done.", track["summary"])
+        # Each event landed once: nothing more after a restart of A's server, which replays nothing (lastSeq kept).
+        count = len(alice.docs("talk"))
+        alice.stop()
+        alice.start()
+        self.assertTrue(wait_until(lambda: alice.team_state() == "connected", 10))
+        time.sleep(0.5)
+        self.assertEqual(len(alice.docs("talk")), count)
+
+    def test_b_offline_then_back(self):
+        alice, bob = self.joined("Alice"), self.joined("Bob")
+        bob.stop()
+        result = alice.cli("team", "send", "--to", "bob", "--text", "While you were away", "--fyi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        note = json.loads(result.stdout)["note"]
+        self.assertIsNone(json.loads(result.stdout)["tracking"])  # FYI keeps no tracking card by default
+        self.assertTrue(wait_until(lambda: alice.call("GET", "/api/ping")[1]["team"]["outbox"] == 0, 10))
+        bob.start()
+        self.assertTrue(wait_until(lambda: "note-" + note in self.incoming(bob), 10))
+        # Got it: done, and the sender, who kept no tracking card for an FYI, gets no card for it.
+        self.assertEqual(bob.call("POST", "/api/team/done", {"card": "note-" + note})[0], 200)
+        bob.stop()
+        bob.start()
+        self.assertTrue(wait_until(lambda: bob.team_state() == "connected", 10))
+        time.sleep(1)
+        self.assertEqual([c for c in bob.docs("streams") if c.startswith("note-")], ["note-" + note])
+        self.assertEqual(bob.card("note-" + note)["state"], "done")
+        self.assertEqual([c for c in alice.docs("streams") if c.startswith("reply-")], [])
+
+    def test_hub_down_then_back(self):
+        alice, bob = self.joined("Alice"), self.joined("Bob")
+        port = self.hub.port
+        self.hub.stop()
+        self.assertTrue(wait_until(lambda: alice.team_state() == "retrying", 10))
+        result = alice.cli("team", "send", "--to", "bob", "--text", "Sent while the hub was down", "--no-track")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        note = json.loads(result.stdout)["note"]
+        self.assertEqual(alice.call("GET", "/api/ping")[1]["team"]["outbox"], 1)
+        self.assertEqual(json.loads((alice.board_dir / "outbox.json").read_text())[0]["body"]["text"], "Sent while the hub was down")
+        self.hub.process = subprocess.Popen([sys.executable, str(HUB), "serve", "--data", str(self.hub.data), "--port", str(port), "--host", "127.0.0.1"], stdout=subprocess.DEVNULL)
+        self.assertTrue(wait_until(lambda: "note-" + note in self.incoming(bob), 70))
+        self.assertTrue(wait_until(lambda: alice.call("GET", "/api/ping")[1]["team"]["outbox"] == 0, 10))
+        # Once: the hub's log for Bob holds one note, though the outbox may have been posted again.
+        events = [json.loads(line) for line in (self.hub.data / "events" / "bob.jsonl").read_text().splitlines()]
+        self.assertEqual([e["type"] for e in events], ["note"])
+        # Without a tracking card, Bob's answer lands on a small incoming card on A's board.
+        bob.call("POST", "/api/team/done", {"card": "note-" + note, "text": "Seen, thanks"})
+        self.assertTrue(wait_until(lambda: (alice.card("reply-" + note) or {}).get("state") == "incoming", 10))
+        self.assertEqual(alice.docs("items")["reply-" + note]["data"]["title"], "Seen, thanks")
+        self.assertEqual(alice.call("POST", "/api/team/done", {"card": "reply-" + note})[0], 200)
+        self.assertEqual(alice.card("reply-" + note)["state"], "done")
+
+    def test_group_note_with_mixed_answers(self):
+        alice = self.joined("Alice")
+        others = {name: self.joined(name) for name in ("Bob", "Cara", "Dan")}
+        result = alice.cli("team", "send", "--to", "bob,cara,dan", "--text", "Who can review PR 12?")
+        sent = json.loads(result.stdout)
+        note, track = sent["note"], sent["tracking"]
+        self.assertTrue(all(wait_until(lambda m=m: "note-" + note in self.incoming(m), 10) for m in others.values()))
+        self.assertTrue(wait_until(lambda: alice.card(track)["blocked"] == "Waiting on Bob, Cara, Dan", 5))
+        others["Bob"].call("POST", "/api/team/take", {"card": "note-" + note})
+        others["Cara"].call("POST", "/api/team/reply", {"card": "note-" + note, "text": "Not me this week", "all": True})
+        others["Cara"].call("POST", "/api/team/done", {"card": "note-" + note})
+        others["Dan"].call("POST", "/api/team/done", {"card": "note-" + note, "text": "Reviewed"})
+        self.assertTrue(wait_until(lambda: alice.card(track)["blocked"] == "Waiting on Bob", 10))
+        self.assertEqual(alice.card(track)["blocks"][0], {"t": "table", "head": ["Recipient", "Taken", "Answered", "Done"],
+                                                           "rows": [["Bob", "yes", "", ""], ["Cara", "yes", "yes", "yes"], ["Dan", "yes", "yes", "yes"]]})
+        # Cara's reply to all reached Bob's and Dan's note cards too.
+        for name in ("Bob", "Dan"):
+            self.assertTrue(wait_until(lambda m=others[name]: any(d["data"]["text"] == "Not me this week" for d in m.docs("talk").values()), 10))
+        others["Bob"].call("POST", "/api/team/done", {"card": "note-" + note, "text": "Approved"})
+        self.assertTrue(wait_until(lambda: alice.card(track)["state"] == "done", 10))
+        self.assertEqual(alice.card(track)["summary"], "Everyone is done. Bob: Approved Dan: Reviewed")
+
+    def test_presence(self):
+        """Online: the board's link is connected and a page is open (seen in the last 5 minutes); idle: connected with
+        no page; away: not connected, with when it was last seen."""
+        alice, bob = self.joined("Alice"), self.joined("Bob")
+        roster = lambda: {m["id"]: m for m in alice.call("GET", "/api/team")[1]["members"] or []}
+        self.assertTrue(wait_until(lambda: roster()["bob"]["presence"] == "idle", 10), roster())
+        page = socket.create_connection(("127.0.0.1", bob.info["port"]), timeout=30)
+        self.addCleanup(page.close)
+        page.sendall(("GET /events?role=page&token=" + bob.info["token"] + " HTTP/1.1\r\nHost: 127.0.0.1:" + str(bob.info["port"]) + "\r\n\r\n").encode())
+        self.assertTrue(wait_until(lambda: roster()["bob"]["presence"] == "online", 15), roster())
+        # Alice's own page reads the roster through her board's server, which cached the names for her next note.
+        self.assertEqual(alice.call("POST", "/api/team/send", {"to": ["bob"], "text": "Hi"})[0], 200)
+        # (The talk line is written at the send and never again, unlike the title, which the hub's answer renames.)
+        line = next(d["data"] for d in alice.docs("talk").values() if d["data"]["stream"].startswith("track-"))
+        self.assertEqual(line["text"], "Sent to Bob:\nHi")
+        bob.stop()
+        self.assertTrue(wait_until(lambda: roster()["bob"]["presence"] == "away", 25), roster())
+        self.assertRegex(roster()["bob"]["lastSeen"], r"^\d{4}-\d{2}-\d{2}T")
+
+    def team_token(self, member):
+        return json.loads((member.board_dir / "team.json").read_text())["token"]
+
+    def test_an_event_that_fails_is_quarantined_and_the_next_applies(self):
+        alice, bob = self.joined("Alice"), self.joined("Bob")
+        # A card on Bob's board whose id differs only in case from the one the next note makes: its write is refused.
+        bob.call("POST", "/api/write", {"writes": [{"op": "set", "collection": "streams", "doc_id": "note-probenoteaaaa", "data": {"title": "Local"}}]})
+        status, _ = self.hub.call("POST", "/api/send", {"clientId": "ProbeNoteAAAA", "to": ["bob"], "text": "The twin"}, token=self.team_token(alice))
+        self.assertEqual(status, 200)
+        result = alice.cli("team", "send", "--to", "bob", "--text", "After the bad one", "--no-track")
+        note = json.loads(result.stdout)["note"]
+        self.assertTrue(wait_until(lambda: "note-" + note in self.incoming(bob), 10), bob.call("GET", "/api/ping")[1]["team"])
+        link = bob.call("GET", "/api/ping")[1]["team"]
+        self.assertEqual(link["state"], "connected")
+        self.assertTrue(link["quarantine"].startswith("1 hub event could not be applied"), link["quarantine"])
+        kept = [json.loads(line) for line in (bob.board_dir / "team_quarantine.jsonl").read_text().splitlines()]
+        self.assertEqual([(entry["seq"], json.loads(entry["event"])["note"]["text"]) for entry in kept], [(1, "The twin")])
+        self.assertEqual(json.loads((bob.board_dir / "team_state.json").read_text())["lastSeq"], 2)
+
+    def test_done_by_a_plain_write_tells_the_sender_once(self):
+        alice, bob = self.joined("Alice"), self.joined("Bob")
+        sent = json.loads(alice.cli("team", "send", "--to", "bob", "--text", "Fix the typo").stdout)
+        card_id = "note-" + sent["note"]
+        self.assertTrue(wait_until(lambda: card_id in self.incoming(bob), 10))
+        finish = lambda state: bob.call("POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": card_id, "data": {"state": state}}]})
+        bob.call("POST", "/api/write", {"writes": [{"op": "add", "collection": "talk", "data": {"stream": card_id, "item": "", "who": "claude", "kind": "answer", "text": "Fixed it", "at": "2026-12-17T10:00:00Z"}}]})
+        self.assertEqual(finish("done")[0], 200)
+        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["state"] == "done", 10))
+        self.assertEqual(alice.card(sent["tracking"])["summary"], "Everyone is done. Bob: Fixed it")
+        self.assertTrue(bob.card(card_id)["team"]["doneSent"])
+        self.assertEqual(bob.docs("items")[card_id]["data"]["status"], "closed")
+        # Reopened and done again: the hub hears it once.
+        finish("idle")
+        finish("done")
+        time.sleep(1.5)
+        self.assertEqual(bob.call("GET", "/api/ping")[1]["team"]["outbox"], 0)
+        done = [e for e in map(json.loads, (self.hub.data / "events" / "alice.jsonl").read_text().splitlines()) if e.get("status") == "done"]
+        self.assertEqual(len(done), 1)
+
+    def test_a_removed_recipient_counts_as_left(self):
+        alice, bob, _ = self.joined("Alice"), self.joined("Bob"), self.joined("Cara")
+        sent = json.loads(alice.cli("team", "send", "--to", "bob,cara", "--text", "Who has time?").stdout)
+        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["blocked"] == "Waiting on Bob, Cara", 10))
+        self.assertEqual(self.hub.command("remove", "cara").returncode, 0)
+        self.hub.call("GET", "/api/hello")  # the hub settles the removal at its next request
+        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["blocked"] == "Waiting on Bob", 10))
+        self.assertEqual(alice.card(sent["tracking"])["blocks"][0]["rows"], [["Bob", "", "", ""], ["Cara", "", "", "left"]])
+        note = "note-" + sent["note"]
+        self.assertTrue(wait_until(lambda: note in self.incoming(bob), 10))
+        bob.call("POST", "/api/team/done", {"card": note, "text": "Me"})
+        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["state"] == "done", 10))
+        self.assertEqual(alice.card(sent["tracking"])["summary"], "Everyone is done or has left (Cara left the team). Bob: Me")
+
+    def test_a_removed_board_stops_sending(self):
+        self.joined("Alice")
+        bob = self.joined("Bob")
+        self.assertEqual(self.hub.command("remove", "bob").returncode, 0)
+        self.hub.call("GET", "/api/hello")  # settles the removal, which closes Bob's stream
+        self.assertTrue(wait_until(lambda: bob.team_state() == "removed from the team", 20), bob.call("GET", "/api/ping")[1]["team"])
+        result = bob.cli("team", "send", "--to", "alice", "--text", "Still here?")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("removed from the team", result.stderr)
+        self.assertEqual(bob.call("GET", "/api/ping")[1]["team"]["outbox"], 0)
+
+    def test_second_join_is_refused(self):
+        alice = self.joined("Alice")
+        result = alice.cli("team", "join", self.hub.invite("Alice again"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("leave first", result.stderr)
+        self.assertEqual(json.loads((alice.board_dir / "team.json").read_text())["memberId"], "alice")
+
+    def test_leave(self):
+        alice = self.joined("Alice")
+        result = alice.cli("team", "leave")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["hubTold"], True)
+        self.assertFalse((alice.board_dir / "team.json").exists())
+        self.assertTrue(wait_until(lambda: alice.team_state() == "not joined", 5))
+        self.assertEqual(self.hub.command("members").stdout, "")  # the hub removed Alice
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+import test_board  # noqa: E402  (its page helpers; it holds no test case of its own at module level that runs twice)
+
+
+class LinkTest(unittest.TestCase):
+    """The team link alone, without a hub or a board's server."""
+
+    def setUp(self):
+        self.board_dir = Path(tempfile.mkdtemp(prefix="team-link-"))
+        self.addCleanup(shutil.rmtree, self.board_dir, ignore_errors=True)
+
+    def test_https_links(self):
+        secure = board_team.connection_to("https://hub.example:8443", 5)
+        self.assertEqual((type(secure).__name__, secure.port), ("HTTPSConnection", 8443))
+        self.assertEqual(board_team.connection_to("https://hub.example", 5).port, 443)
+        self.assertEqual((type(board_team.connection_to("http://hub.example", 5)).__name__, board_team.connection_to("http://hub.example", 5).port), ("HTTPConnection", 80))
+        link = board_team.TeamLink(None, self.board_dir, lambda: 0)
+        for bad in ("ftp://hub.example/join/abc", "file:///join/abc", "hub.example/join/abc"):
+            with self.assertRaises(board_team.Refused) as refused:
+                link.join(bad)
+            self.assertEqual(refused.exception.status, 400)
+
+    def test_no_threads_without_a_team(self):
+        before = threading.active_count()
+        link = board_team.TeamLink(None, self.board_dir, lambda: 0)
+        link.start()
+        self.assertEqual((link.started, threading.active_count()), (False, before))
+
+    def test_leave_waits_for_a_flush(self):
+        team = {"hub": "http://127.0.0.1:9", "token": "t", "memberId": "a", "name": "A", "role": "member"}
+        (self.board_dir / "team.json").write_text(json.dumps(team))
+        (self.board_dir / "outbox.json").write_text(json.dumps([{"clientId": "reply-one", "path": "/api/reply", "body": {"clientId": "reply-one"}}]))
+        link = board_team.TeamLink(None, self.board_dir, lambda: 0)
+        posting, release = threading.Event(), threading.Event()
+
+        def hub(hub_url, token, method, path, body=None, timeout=10):
+            if path == "/api/reply":
+                posting.set()
+                release.wait(5)
+            return 200, {}
+        with mock.patch.object(board_team, "hub_request", hub):
+            flush = threading.Thread(target=link.flush, args=(link.team(),))
+            flush.start()
+            self.assertTrue(posting.wait(5))
+            leave = threading.Thread(target=link.leave)
+            leave.start()
+            time.sleep(0.3)
+            self.assertTrue(leave.is_alive(), "leave did not wait for the flush under way")
+            release.set()
+            flush.join(5)
+            leave.join(5)
+        self.assertFalse((self.board_dir / "outbox.json").exists())
+        self.assertFalse((self.board_dir / "team.json").exists())
+
+
+class TeamPageTest(unittest.TestCase):
+    """The page's team parts under node, with the fake DOM of test_board.PageCodeTest."""
+
+    FAKE_DOM = test_board.PageCodeTest.FAKE_DOM
+    page_helpers = test_board.PageCodeTest.page_helpers
+    run_page_code = test_board.PageCodeTest.run_page_code
+    order_script = test_board.PageCodeTest.order_script
+
+    def team_script(self):
+        page = test_board.PAGE.read_text()
+        names = ["whoName", "teamJoined", "teamCall", "underChoices", "underSelect", "teamItem", "teamControls", "takenNote",
+                 "cardTeamButtons", "sendForm", "moveForm", "hasNumber", "cardLabel"]
+        return self.page_helpers(page) + "\n".join(test_board.page_function(name, page) for name in names) + """
+FakeNode.prototype.addEventListener = function (type, handler) { (this.on = this.on || {})[type] = handler; };
+FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
+Object.defineProperty(FakeNode.prototype, "firstChild", { get() { return this.children[0]; } });
+const rich = (tag, cls, text) => el(tag, cls, text);
+const renderBlocks = (blocks) => el("div", "blocks", blocks.map(b => b.v).join("|"));
+const said = (who, text) => el("div", "said", who + ": " + text);
+const drafts = {}, calls = [];
+const state = { canWrite: true, streams: [], items: [] };
+let team = { link: { state: "connected", memberId: "bob", name: "Bob" }, members: [{ id: "alice", name: "Alice" }, { id: "bob", name: "Bob" }, { id: "cara", name: "Cara" }] };
+function render() {}
+function fail(e) { calls.push(["fail", String(e)]); }
+function clearSendFailure() {}
+window = globalThis;
+window.board = { team: {}, moveUnder: async (card, parent) => { calls.push(["moveUnder", card, parent]); } };
+for (const action of ["take", "reply", "done", "send"]) window.board.team[action] = async (body) => { calls.push([action, body]); return {}; };
+const sendingTo = {}, movingUnder = {};
+const find = (node, test) => { if (!(node instanceof FakeNode)) return []; return (test(node) ? [node] : []).concat(...node.children.map(c => find(c, test))); };
+const buttons = (node) => find(node, n => n.tag === "button").map(b => textOf(b));
+const button = (node, label) => find(node, n => n.tag === "button" && textOf(n) === label)[0];
+const tick = () => new Promise(r => setTimeout(r, 0));
+"""
+
+    def test_note_items_offer_the_team_options(self):
+        script = self.team_script() + """
+const to = [{ id: "bob", name: "Bob" }, { id: "cara", name: "Cara" }];
+const group = { id: "note-n1", no: 7, title: "From Alice: Review", state: "incoming", team: { noteId: "n1", role: "recipient", from: { id: "alice", name: "Alice" }, to, fyi: false } };
+const fyi = { id: "note-n2", no: 8, title: "From Alice: FYI", state: "incoming", team: { noteId: "n2", role: "recipient", from: { id: "alice", name: "Alice" }, to: [to[0]], fyi: true } };
+const answers = { id: "reply-n3", no: 9, title: "Answer from Cara", state: "incoming", team: { noteId: "n3", role: "answers" } };
+const mine = { id: "w3", no: 3, title: "Bob's work", state: "running" };
+const finished = { id: "w4", no: 4, title: "Old", state: "done" };
+state.streams = [group, fyi, answers, mine, finished];
+const item = (s, extra) => Object.assign({ id: s.id, stream: s.id, askedBy: "team", by: { id: "alice", name: "Alice" }, title: "Review PR 12", blocks: [{ t: "p", v: "Review PR 12 please" }], status: "open" }, extra);
+(async () => {
+  const groupItem = teamItem(item(group));
+  const result = { group: buttons(groupItem), line: textOf(groupItem.children[1]), under: find(groupItem, n => n.tag === "option").map(o => o.value) };
+  result.fyi = buttons(teamItem(item(fyi, { fyi: true })));
+  result.answers = buttons(teamItem(item(answers, { fyi: true })));
+  result.closed = buttons(teamItem(item(group, { status: "closed", reply: "Taken" })));
+  // Take it under W3, then a reply to all with the box's text, then Done with it as the answer.
+  drafts["team:note-n1"] = { reply: "", under: "w3" };
+  await button(teamItem(item(group)), "Take it").on.click(); await tick();
+  drafts["team:note-n1"] = { reply: "Not this week", under: "" };
+  await button(teamItem(item(group)), "Reply to all").on.click(); await tick();
+  drafts["team:note-n1"] = { reply: "Reviewed", under: "" };
+  await button(teamItem(item(group)), "Done").on.click(); await tick();
+  await button(teamItem(item(fyi, { fyi: true })), "Got it").on.click(); await tick();
+  // A reply with an empty box sends nothing.
+  drafts["team:note-n1"] = { reply: "  ", under: "" };
+  await button(teamItem(item(group)), "Reply to Alice").on.click(); await tick();
+  // A taken note keeps Reply and Done in the note box, without Take it.
+  const taken = Object.assign({}, group, { state: "idle" });
+  result.taken = buttons(teamControls(taken, takenNote(taken)));
+  result.whoNames = [whoName({ who: "team", by: { name: "Alice" } }), whoName({ who: "claude" }), whoName({ who: "you" }), whoName({ who: "team" })];
+  result.calls = calls;
+  console.log(JSON.stringify(result));
+})();
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result["group"], ["Take it", "Reply to Alice", "Reply to all", "Done"])
+        self.assertEqual(result["line"], "From Alice to you, Cara.")
+        # Under: not under a card, or one of the person's open numbered cards; never the note itself, a done card or another note.
+        self.assertEqual(result["under"], ["", "w3"])
+        self.assertEqual((result["fyi"], result["answers"], result["closed"]), (["Got it"], ["Got it"], []))
+        self.assertEqual(result["calls"], [["take", {"card": "note-n1", "under": "w3"}], ["reply", {"card": "note-n1", "text": "Not this week", "all": True}],
+                                           ["done", {"card": "note-n1", "text": "Reviewed"}], ["done", {"card": "note-n2"}]])
+        self.assertEqual(result["taken"], ["Reply to Alice", "Reply to all", "Done"])
+        self.assertEqual(result["whoNames"], ["Alice", "Claude", "You", "Teammate"])
+
+    def test_send_and_move_forms(self):
+        script = self.team_script() + """
+const card = { id: "w12", no: 12, title: "Release", state: "running" };
+const parent = { id: "w20", no: 20, title: "Parent", state: "idle" };
+state.streams = [card, parent];
+(async () => {
+  const result = { offered: buttons(el("div", null)) };
+  const row = el("div"); row.append(...cardTeamButtons(card)); result.offered = buttons(row);
+  await button(row, "Send to...").on.click();
+  let form = sendForm(card);
+  result.people = buttons(form);
+  result.disabledEmpty = button(form, "Send").disabled;
+  await button(form, "Alice").on.click(); await button(sendForm(card), "Cara").on.click();
+  // Typing in the box, with no new drawing, readies Send.
+  form = sendForm(card);
+  const box = find(form, n => n.tag === "textarea")[0];
+  box.value = "Can you check this?"; box.on.input();
+  result.readyAfterTyping = !button(form, "Send").disabled;
+  result.pressed = find(form, n => n.tag === "button" && n["aria-pressed"] === "true").map(textOf);
+  await button(form, "Send").on.click(); await tick();
+  sendingTo.w12 = { to: "all", text: "Heads up", fyi: true, track: false };
+  await button(sendForm(card), "Send").on.click(); await tick();
+  await button(row, "Move under...").on.click();
+  movingUnder.w12.parent = "w20";
+  await button(moveForm(card), "Move").on.click(); await tick();
+  // Not on a team: no Send to....
+  team = { link: { state: "not joined" } };
+  const alone = el("div"); alone.append(...cardTeamButtons(parent)); result.alone = buttons(alone);
+  result.calls = calls;
+  console.log(JSON.stringify(result));
+})();
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result["offered"], ["Send to...", "Move under..."])
+        self.assertEqual(result["people"], ["Everyone", "Alice", "Cara", "Send", "Cancel"])  # never yourself
+        self.assertTrue(result["disabledEmpty"])
+        self.assertTrue(result["readyAfterTyping"])
+        self.assertEqual(result["pressed"], ["Alice", "Cara"])
+        self.assertEqual(result["calls"], [["send", {"card": "w12", "to": ["alice", "cara"], "text": "Can you check this?", "fyi": False, "track": True}],
+                                           ["send", {"card": "w12", "to": "all", "text": "Heads up", "fyi": True, "track": False}],
+                                           ["moveUnder", "w12", "w20"]])
+        self.assertEqual(result["alone"], ["Move under..."])
+
+    def test_incoming_sorts_first_with_its_own_colour(self):
+        script = self.order_script() + test_board.page_function("whyNoReminder") + """
+const card = (id, state, fields) => Object.assign({ id, title: id, state }, fields);
+state.streams = [card("idle", "idle"), card("you", "you"), card("note", "incoming"), card("run", "running"), card("done", "done")];
+const order = state.streams.slice().sort(streamOrder).map(s => s.id);
+const note = state.streams[2];
+console.log(JSON.stringify({ order, key: stateKey(note), frame: frameClasses(note, facts(note)), dim: dimmed(note, facts(note)), remind: whyNoReminder(note, false) }));
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result["order"], ["note", "you", "run", "idle", "done"])
+        self.assertEqual((result["key"], result["frame"], result["dim"]), ("incoming", " st-incoming", False))
+        self.assertEqual(result["remind"], "the card is a team note")
+        page = test_board.PAGE.read_text()
+        self.assertIn(".st-incoming { --state-c: var(--pink); }", page)
+        self.assertIn(".pill.incoming {", page)

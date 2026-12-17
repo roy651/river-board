@@ -112,8 +112,9 @@ def open_asks(card, items):
 def open_cards(board):
     """(card, open asks) for every card that is not done and not archived, in the board's order of states. Within a
     state, parked cards by due time (soonest first, those without a readable due last), other cards with an open ask
-    first; then the card updated last; then the session's order."""
-    cards = [c for c in board["streams"] if not c.get("archived") and c.get("state") != "done"]
+    first; then the card updated last; then the session's order. A team note's card (one with `team`: an incoming or
+    taken note, a tracking card, a card of answers) is left out, since it holds teammates' words."""
+    cards = [c for c in board["streams"] if not c.get("archived") and c.get("state") != "done" and "team" not in c]
 
     def place(card):
         due = parse_time(card.get("due"))
