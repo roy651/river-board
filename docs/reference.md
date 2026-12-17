@@ -371,9 +371,9 @@ Turn the meters on in one of two ways:
   With it on, the plugin sets the meters up at the start of your next session and tells you so, with the backup's
   path. `/config` shows the option to change it later. If it cannot set them up, it says why once, not at every
   session start.
-- **In a session.** Type `/river-board:board meters`. Claude shows you the change to settings.json and makes it
-  only after your yes in the chat. If Claude Code's permissions refuse the change, Claude gives you the line to type
-  yourself with the `!` prefix. In a terminal, `python3 <the plugin's skills/board/board.py> meters-setup` prints
+- **In a session.** Type `/river-board:board meters` (or `meters on`). Claude makes the change at once and tells you
+  what changed, with the backup path; `/river-board:board meters off` undoes it the same way. If Claude Code's
+  permissions refuse the change, Claude gives you the line to type yourself with the `!` prefix. In a terminal, `python3 <the plugin's skills/board/board.py> meters-setup` prints
   the same change and asks before it writes.
 
 The meters show after the status line's next draw, in every project with a board. Your status line command runs

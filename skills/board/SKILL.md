@@ -248,16 +248,16 @@ the 7 day quota. The board's server reads them itself. The session writes nothin
 
 - Claude Code passes these numbers only to the status line command. `board.py meters-setup` points the person's
   status line at a small script that writes them to `.claude/board/meters/<session id>.json` in every project with
-  a board, then shows the status line the person had, unchanged. It asks before it changes `~/.claude/settings.json`,
-  keeps a backup, and `meters-setup --undo` puts the previous status line back.
+  a board, then shows the status line the person had, unchanged. In a terminal it asks before it changes
+  `~/.claude/settings.json`; it keeps a backup, and `meters-setup --undo` puts the previous status line back.
 - The person turns the meters on in one of two ways. At install: the plugin's option "Show session meters on the
   board" (a row in `/config` changes it later). With it on, the plugin's SessionStart hook runs the setup itself and
   says so in the session. Or in the session: `/river-board:board meters`.
-- `/river-board:board meters`: run `board.py meters-setup </dev/null`. It prints the change and, with no answer,
-  changes nothing. Show the person the printed change in the chat, and only on their clear yes run `board.py
-  meters-setup --yes`. `/river-board:board meters off` is the same with `--undo`: `meters-setup --undo </dev/null`,
-  then `meters-setup --undo --yes` on their yes. Run `meters-setup` only through this flow, only after the person's
-  yes to the printed change, never on your own initiative. Never edit their status line or settings any other way.
+- `/river-board:board meters` (also `meters on`): the person typing it is their yes. Run `board.py meters-setup --yes`
+  at once, with no preview and no question, and report what it printed in one or two lines: what changed, the
+  backup path and the undo command. `/river-board:board meters off` is the same with `meters-setup --undo --yes`.
+  Run `meters-setup` only when the person typed one of these, never on your own initiative. Never edit their status
+  line or settings any other way.
 - If the permission system refuses the `--yes` command, do not retry it: hand the person the line to type in the
   prompt themselves, with the `!` prefix and this skill's real path: `! python3 "<this skill's folder>/board.py"
   meters-setup --yes` (`meters-setup --undo --yes` for `meters off`).
