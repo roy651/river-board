@@ -6,6 +6,15 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.34.2 (2026-12-20)
+
+- Times a session writes: `board.py` writes the clock time in place of an `at`, `updatedAt`, `seenAt` or
+  `handledAt` more than 2 minutes ahead of the clock, and prints what it replaced. A guessed time no longer keeps a
+  read answer listed as new, or hides the person's next reply from the waiter.
+- A card counts as unread when Claude wrote a transcript line after the read mark, not only when its `updatedAt` is
+  after it, on the page and in the morning digest. Mark read stores the latest of the clock, `updatedAt` and that
+  line.
+
 ## 0.34.1 (2026-12-20)
 
 - topics.md: how several topics toward one goal are laid out. A few stay on one card; more become sub-cards of a

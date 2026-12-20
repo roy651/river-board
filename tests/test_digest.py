@@ -80,6 +80,18 @@ class DigestBuildTest(unittest.TestCase):
         # With no digest card, the digest covers the last 24 hours.
         self.assertEqual(board_digest.default_since(docs, FIXTURE_NOW), FIXTURE_NOW - timedelta(days=1))
 
+    def test_unread_counts_claudes_newest_line(self):
+        """A card read after its updatedAt is listed when Claude wrote a line after the read mark; the person's own
+        line does not count."""
+        docs = {"meta": [{"id": "board", "title": "Lines"}], "items": [], "reads": [{"id": "a", "at": "2026-12-17T21:00:00Z"}],
+                "streams": [{"id": "a", "no": 1, "title": "Answered", "state": "idle", "updatedAt": "2026-12-17T20:00:00Z"},
+                            {"id": "b", "no": 2, "title": "Noted", "state": "idle", "updatedAt": "2026-12-17T20:00:00Z", "readAt": "2026-12-17T21:00:00Z"}],
+                "talk": [{"id": "t1", "stream": "a", "who": "claude", "kind": "answer", "at": "2026-12-17T21:30:00Z", "text": "Answer."},
+                         {"id": "t2", "stream": "b", "who": "you", "kind": "note", "at": "2026-12-17T21:30:00Z", "text": "My note."}]}
+        digest = board_digest.build(docs, FIXTURE_NOW, FIXTURE_NOW - timedelta(days=1), {})
+        entries = lines_and_items(digest, "unread")
+        self.assertEqual([(item["card"], item["reason"][:16]) for item in entries], [("W1", "Claude wrote at ")])
+
     def test_board_order_follows_the_manual_order(self):
         docs = fixture()
         docs["meta"].append({"id": "order", "ids": ["overdue", "daily", "duesoon"]})

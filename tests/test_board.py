@@ -2465,6 +2465,49 @@ console.log(JSON.stringify({
         self.assertIn(".newbox li.resume { list-style: none; margin-left: -18px; border-left: 3px solid var(--accent);", page)
         self.assertIn(".said.resume { background: var(--accent-soft);", page)
 
+    def test_page_counts_claudes_newest_line_as_news(self):
+        """A card read after its updatedAt still shows as unread when Claude wrote a line after the read mark; the
+        person's own lines do not count. Mark read stores the latest of the clock, updatedAt and Claude's newest line."""
+        page = PAGE.read_text()
+        script = self.structure_script() + "\n".join(page_function(name) for name in ["facts", "timed", "updatesFace", "talkFace", "acceptFiles", "pendingFiles", "cardSession"]) + """
+applyZone("UTC");
+document.createTextNode = (text) => String(text);
+FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
+FakeNode.prototype.addEventListener = function (name, handler) { (this.on || (this.on = {}))[name] = handler; };
+const drafts = {};
+const render = () => {};
+globalThis.window = globalThis;
+const pinnable = (node) => node;
+const waits = () => false;
+const listening = { sessions: [], home: "home" };
+let fullOn = false;
+const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
+const editing = new Set();
+let heldRead = null;
+const clearSendFailure = () => {}, fail = (e) => { throw e; };
+const stored = [];
+const state = { items: [], reads: [{ id: "a", at: "2026-12-08T11:00:00Z" }, { id: "b", at: "2026-12-08T11:00:00Z" }], talk: [
+  { id: "t1", stream: "a", who: "claude", kind: "answer", text: "An answer.", at: "2099-01-01T00:00:00Z" },
+  { id: "t2", stream: "b", who: "you", kind: "note", text: "My note.", at: "2026-12-08T11:30:00Z" },
+  { id: "t3", stream: "b", who: "claude", kind: "update", text: "Read already.", at: "2026-12-08T10:50:00Z" },
+], db: { doc: (path) => ({ set: async (value) => { stored.push([path, value]); } }) } };
+const a = { id: "a", title: "A", state: "idle", updatedAt: "2026-12-08T10:00:00Z" };
+const b = { id: "b", title: "B", state: "idle", updatedAt: "2026-12-08T10:00:00Z" };
+const fa = facts(a), fb = facts(b);
+const row = updatesFace(a, fa).querySelectorAll(".newbox")[0].children.find(c => c.className === "row");
+const button = row.children.find(c => c.tag === "button");
+Promise.resolve(button.on.click()).then(() => console.log(JSON.stringify({
+  a: [fa.unread, fa.newest], b: [fb.unread, fb.newest], stored,
+})));
+"""
+        result = self.run_page_code(script)
+        # "a": its updatedAt is before the read mark, Claude's answer after it.
+        self.assertEqual(result["a"], [True, "2099-01-01T00:00:00Z"])
+        # "b": only the person's own note and an older line of Claude's.
+        self.assertEqual(result["b"], [False, "2026-12-08T10:50:00Z"])
+        # The answer's time is ahead of this test's clock, so the stored mark shows the line was counted.
+        self.assertEqual(result["stored"], [["reads/a", {"at": "2099-01-01T00:00:00Z"}]])
+
     def test_page_layout_choices_are_off_by_default(self):
         page = PAGE.read_text()
         script = """
@@ -5633,6 +5676,54 @@ class CliTest(BoardTest):
         self.assertEqual(self.cli("batch", str(path)).returncode, 0)
         self.assertEqual([line["text"] for line in lines("s1")], ["Build done.", "Review done."])
         self.assertEqual([line["text"] for line in lines("s2")], ["Parked."])
+
+    def test_writes_correct_session_times_ahead_of_the_clock(self):
+        """A session time more than two minutes ahead of the clock is written as the clock time and named on stderr. A
+        time within the margin, and a due time, stay as written."""
+        self.start_server()
+        ahead, close, due = utc_in(600), utc_in(30), utc_in(86400)
+        path = self.project / "writes.json"
+        path.write_text(json.dumps([
+            {"op": "set", "collection": "streams", "doc_id": "s1", "data": {"title": "T", "due": due, "updatedAt": ahead, "updated": ahead[5:16].replace("T", " ")}},
+            {"op": "set", "collection": "talk", "doc_id": "said", "data": {"stream": "s1", "who": "claude", "kind": "answer", "at": close, "text": "Done."}}]))
+        before = utc_in(-1)
+        result = self.cli("batch", str(path))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        card = self.call("GET", "/api/docs/streams/s1")[1]["data"]
+        self.assertTrue(before < card["updatedAt"] <= utc_in(1), card["updatedAt"])
+        self.assertEqual(card["updated"], card["updatedAt"][5:16].replace("T", " "))
+        self.assertEqual(card["due"], due)
+        self.assertEqual(self.call("GET", "/api/docs/talk/said")[1]["data"]["at"], close)
+        self.assertIn("streams/s1: updatedAt " + ahead + " was 9 min ahead of the clock; written as " + card["updatedAt"], result.stderr)
+        self.assertNotIn("talk/said", result.stderr)
+
+        # update does the same: a seenAt ahead of the clock would hide the person's next reply from the waiter.
+        self.cli("set", "items", "i1", "--data", json.dumps({"stream": "s1", "status": "answered", "repliedAt": before}))
+        result = self.cli("update", "items", "i1", "--data", json.dumps({"seenAt": ahead}))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(result.stdout.splitlines()), 1)
+        seen = self.call("GET", "/api/docs/items/i1")[1]["data"]["seenAt"]
+        self.assertTrue(before < seen <= utc_in(1), seen)
+        self.assertIn("items/i1: seenAt " + ahead + " was 9 min ahead", result.stderr)
+
+        # The correction comes before the news line is made, so that line carries the corrected time too; a talk
+        # line's at and a handledAt ahead of the clock are corrected; dueHandled, a copy of due, is not looked at.
+        path.write_text(json.dumps([
+            {"op": "update", "collection": "streams", "doc_id": "s1", "data": {"news": "Built.", "updatedAt": ahead, "dueHandled": due}},
+            {"op": "add", "collection": "talk", "data": {"stream": "s2", "who": "claude", "kind": "answer", "at": ahead, "text": "Late."}},
+            {"op": "set", "collection": "meta", "doc_id": "compact", "data": {"handled": 1, "handledAt": ahead}}]))
+        result = self.cli("batch", str(path))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        card = self.call("GET", "/api/docs/streams/s1")[1]["data"]
+        self.assertTrue(card["updatedAt"] <= utc_in(1), card["updatedAt"])
+        self.assertEqual(card["dueHandled"], due)
+        talk = self.call("GET", "/api/docs/talk")[1]["docs"]
+        self.assertEqual([line["data"]["at"] for line in talk if line["data"].get("text") == "Built."], [card["updatedAt"]])
+        late = [line["data"]["at"] for line in talk if line["data"].get("text") == "Late."]
+        self.assertEqual(len(late), 1)
+        self.assertTrue(late[0] <= utc_in(1), late[0])
+        self.assertTrue(self.call("GET", "/api/docs/meta/compact")[1]["data"]["handledAt"] <= utc_in(1))
+        self.assertEqual(result.stderr.count("min ahead of the clock"), 3, result.stderr)
 
     def test_writes_print_check_findings_for_their_cards(self):
         self.start_server()
