@@ -6,6 +6,19 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.34.1 (2026-12-20)
+
+- A teammate's reply, or a done with an answer, brings your tracking card back to Needs you with the text and Got it;
+  Got it returns it to blocked, or to done when everyone is done.
+- A teammate's FYI note about one of your cards lands on your open note to them under that card, as their reply,
+  when exactly one such note waits on them.
+- Take it under a card gives the note that card's session, and so does Move under for a team note's card.
+- Take it and Move under no longer offer the card the note is under already, and a refused move says why in the form.
+- Reply to the sender or to all with an empty box says "Write the reply first".
+- Every new team note, FYI included, pushes to your phone once through the home session ("W5 needs you: Note from
+  Bob"); notes from before this version do not.
+- A reply, take or done the hub refuses shows on the note card as "Not delivered: <why>".
+
 ## 0.34.0 (2026-12-20)
 
 - Team boards, phase 2: teammates see each other's cards, read-only, on the new Team page (the Board and Team switch

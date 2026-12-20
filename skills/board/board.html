@@ -2035,11 +2035,11 @@ function teamCall(action, body, button) {
   if (button) button.disabled = true;
   return window.board.team[action](body).then(() => { clearSendFailure(); }, (e) => { if (button) button.disabled = false; fail(e); throw e; });
 }
-// The cards a note can go under: the person's open cards with a number, not the note itself and not another note.
-// A note about one of the person's own cards offers that card first.
+// The cards a note can go under: the person's open cards with a number, not the note itself, not another note and
+// not the card it is under already. A note about one of the person's own cards offers that card first.
 function underChoices(s) {
   const about = s.team && s.team.about && s.team.about.mine ? s.team.about.card : "";
-  return state.streams.filter(c => c.id !== s.id && hasNumber(c) && !c.archived && c.state !== "done" && c.state !== "incoming")
+  return state.streams.filter(c => c.id !== s.id && c.id !== s.parent && hasNumber(c) && !c.archived && c.state !== "done" && c.state !== "incoming")
     .sort((a, b) => (b.id === about) - (a.id === about) || a.no - b.no || (a.sub || 0) - (b.sub || 0));
 }
 function underSelect(s, value, changed) {
@@ -2061,7 +2061,8 @@ function aboutLink(about) {
 }
 // A team note's item: who sent it and to whom, its text, and the person's options. A received note: Take it
 // (optionally under one of the person's cards), Reply to the sender, Reply to all for a group note, Done with the
-// box's text as the answer. An FYI note, and a card of answers to the person's own note, have Got it alone.
+// box's text as the answer. An FYI note, a card of answers to the person's own note, and a reply on the tracking
+// card of the person's note, have Got it alone.
 function teamItem(item) {
   const s = state.streams.find(x => x.id === item.stream) || { id: item.stream, team: {} };
   const t = s.team || {}, closed = item.status !== "open";
@@ -2073,7 +2074,7 @@ function teamItem(item) {
   card.append(head);
   const from = item.by && item.by.name || "A teammate";
   const to = Array.isArray(t.to) && t.to.length ? t.to.map(m => m.id === (team && team.link && team.link.memberId) ? "you" : m.name).join(", ") : "you";
-  card.append(el("div", "wait", t.role === "answers" ? "From " + from + ", on your note." : "From " + from + " to " + to + "."));
+  card.append(el("div", "wait", t.role === "answers" || t.role === "sender" ? "From " + from + ", on your note." : "From " + from + " to " + to + "."));
   if (t.about) card.append(aboutLink(t.about));
   if (item.blocks) card.append(renderBlocks(item.blocks, { stream: item.stream, item: item.id }));
   if (closed) { if (item.reply) card.append(said("You", item.reply)); return card; }
@@ -2081,15 +2082,16 @@ function teamItem(item) {
   return card;
 }
 // The box and the buttons that answer a team note: on its open item, and in the note box once the person took it.
+// A reply with an empty box sends nothing and says so next to the buttons.
 function teamControls(s, item) {
-  const t = s.team || {}, incoming = s.state === "incoming", gotItOnly = !!item.fyi || t.role === "answers";
+  const t = s.team || {}, incoming = s.state === "incoming", gotItOnly = !!item.fyi || t.role === "answers" || t.role === "sender";
   const box = el("div", "teamform");
   const dk = "team:" + s.id, d = drafts[dk] || (drafts[dk] = { reply: "", under: t.about && t.about.mine && state.streams.some(c => c.id === t.about.card) ? t.about.card : "" });
   const sender = t.from && t.from.name || "the sender";
   if (!gotItOnly) {
     const ta = el("textarea"); ta.id = "teamtext-" + s.id; ta.value = d.reply; ta.setAttribute("aria-label", "Answer to " + sender);
     ta.placeholder = "A reply to " + sender + ", or the answer that comes with Done";
-    ta.addEventListener("input", () => { d.reply = ta.value; });
+    ta.addEventListener("input", () => { d.reply = ta.value; d.empty = false; });
     box.append(ta);
   }
   const row = el("div", "row actions");
@@ -2105,18 +2107,20 @@ function teamControls(s, item) {
       take.addEventListener("click", () => teamCall("take", { card: s.id, under: d.under || undefined }, take).then(after, () => {}));
       row.append(take, underSelect(s, d.under, (v) => { d.under = v; }));
     }
+    const empty = () => { d.empty = true; render(); };
     const reply = el("button", null, "Reply to " + sender);
-    reply.addEventListener("click", () => { if (text()) teamCall("reply", { card: s.id, text: text() }, reply).then(after, () => {}); });
+    reply.addEventListener("click", () => { if (!text()) return empty(); teamCall("reply", { card: s.id, text: text() }, reply).then(after, () => {}); });
     row.append(reply);
     if (Array.isArray(t.to) && t.to.length > 1) {
       const all = el("button", null, "Reply to all");
-      all.addEventListener("click", () => { if (text()) teamCall("reply", { card: s.id, text: text(), all: true }, all).then(after, () => {}); });
+      all.addEventListener("click", () => { if (!text()) return empty(); teamCall("reply", { card: s.id, text: text(), all: true }, all).then(after, () => {}); });
       row.append(all);
     }
     const done = el("button", null, "Done");
     done.title = "Moves the card to done and tells " + sender + ", with the box's text as the answer";
     done.addEventListener("click", () => teamCall("done", { card: s.id, text: text() || undefined }, done).then(after, () => {}));
     row.append(done);
+    if (d.empty) row.append(el("span", "wait", "Write the reply first"));
   }
   box.append(row);
   return box;
@@ -2181,20 +2185,23 @@ function sendForm(s) {
   return form;
 }
 // Moving a card under another card gives it that card's number and the next sub (W57 becomes W20.7); it keeps
-// "was W57". Its children move with it. The board's server writes the batch.
+// "was W57". Its children move with it. The board's server writes the batch. A move it refuses says why in the form,
+// not in the banner for lost text.
 function moveForm(s) {
   const m = movingUnder[s.id];
   const form = el("div", "teamform"); form.setAttribute("role", "group"); form.setAttribute("aria-label", "Move under");
   const row = el("div", "row");
-  const pick = underSelect(s, m.parent, (v) => { m.parent = v; render(); });
+  const pick = underSelect(s, m.parent, (v) => { m.parent = v; m.refused = ""; render(); });
   pick.firstChild.textContent = "Choose a card";
   const move = el("button", "primary", "Move"); move.disabled = !m.parent;
   move.addEventListener("click", async () => {
     move.disabled = true;
-    try { await window.board.moveUnder(s.id, m.parent); delete movingUnder[s.id]; clearSendFailure(); render(); } catch (e) { move.disabled = false; fail(e); }
+    try { await window.board.moveUnder(s.id, m.parent); delete movingUnder[s.id]; clearSendFailure(); render(); }
+    catch (e) { if (e instanceof TypeError) return fail(e); m.refused = "Not moved: " + (e && e.message || "the board's server refused") + "."; render(); }
   });
   const cancel = el("button", null, "Cancel"); cancel.addEventListener("click", () => { delete movingUnder[s.id]; render(); });
   row.append(el("span", "sub", "Move under"), pick, move, cancel);
+  if (m.refused) row.append(el("span", "wait", m.refused));
   form.append(row, el("div", "hint", "The card takes that card's number and keeps its own as \"was " + (hasNumber(s) ? cardLabel(s) : "...") + "\". Its children move with it."));
   return form;
 }

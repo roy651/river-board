@@ -41,7 +41,7 @@ writes them by hand. It needs `python3` and a browser on this machine. The page 
 | `snapshot` | Writes `open.md`, `archived.md` and `snapshot.json` (see "Snapshot"). |
 | `restore <snapshot.json>` | Loads a snapshot into a board that has no cards and no items. |
 | `mirror [--off] [--slug <slug>] [--record <file> ...]` | Plans the database writes of the read-only copy on claude.ai and prints the plan: `ops`, `cards`, `asks`, `changed`, `slug`, `migrate` (see "Read-only copy on claude.ai"). `--off` plans the switched-off copy; `--record` stores what `db_write` returned, or what `db_list` found. Reads the data files, starts no server, writes nothing to claude.ai. |
-| `push-text <item id> ...` | The one line to push to the person's phone for these new asks, or nothing (see "Phone push"). Reads the data files, starts no server. |
+| `push-text <item id> ...` | The one line to push to the person's phone for these new asks, or nothing (see "Phone push"). Reads the data files. On team notes it also stamps `pushedAt` through the server (see "Team"). |
 | `boards` | The person's other boards on this machine, one JSON line each: `project`, `title`, `session` (its home session), `running`. Starts no server. |
 | `join <folder> --session <name>` | Makes this folder work on the board of `<folder>`, as the session `<name>` (see "Open a board"). Starts no server. |
 
@@ -147,6 +147,8 @@ folder as a background command (the Bash tool with `run_in_background`). `<name>
   due time to stamp. Replies and due cards may come in one output.
 - The home session's waiter also ends when the person presses Compact on the page (see "Compact request"). A
   request not handled yet ends it at once, so write `handled` first.
+- The home session's waiter also ends for each new team note not pushed yet: one JSON line per note with
+  `"teamNote": true`, `card`, `stream`, `item` and `from`. Push it as "Team" says, and nothing more.
 - The home session's waiter also ends when the person ticks or clears "Publish a read-only copy to claude.ai" in the
   cog, with `The mirror is requested.` or `The mirror is switched off.` (see "Read-only copy on claude.ai"). A wish
   not handled yet ends it at once, so write `handledWanted` before starting it again.
@@ -861,14 +863,23 @@ keeps a link to the team's hub, carries notes between the members' boards, and s
 teammates, read-only. The person handles notes and teammates' cards on the page's Team page.
 
 - A note to the person arrives as a card in state `incoming`, with `team` (`noteId`, `role` "recipient", `from`,
-  `to`, `fyi`) and the note as an item with `askedBy` "team". No session owns it: it never wakes a waiter, and
-  `check` and `status` leave it out. Leave it to the person. Once the person takes it, it is an ordinary card of the
-  home session, and the session may work on it when asked. When that card reaches done, the server tells the sender
-  once, with the card's last talk line of kind `answer` as the answer: write the answer there.
+  `to`, `fyi`) and the note as an item with `askedBy` "team". No session owns it: `check` and `status` leave it out.
+  Leave it to the person. Once the person takes it, it is an ordinary card: of the session that owns the card it was
+  taken under, else of the home session, and the session may work on it when asked. When that card reaches done, the
+  server tells the sender once, with the card's last talk line of kind `answer` as the answer: write the answer there.
+- Every new team note waits for its phone push: the home session's waiter wakes once for each open item with
+  `askedBy` "team" and `pushedAt` null (a line with `"teamNote": true`). On such a wake, run `board.py push-text <its
+  item ids>` and call `PushNotification` with the line it prints, then do nothing else with the note: the person
+  handles it on the page. push-text stamps `pushedAt`, so the waiter does not wake for it again. An item without
+  `pushedAt` (from before 0.34.1) counts as pushed.
 - A teammate's line is a talk line with `who` "team" and `by` (`id`, `name`). Never write one: only the board's
   server does.
 - A tracking card follows a note the person sent (`team.role` "sender"): state `blocked` while it waits on
-  teammates, then `done`. The server writes its state, `blocked`, `blocks` and `summary`; leave them as they are.
+  teammates, then `done`. A reply, or an answer with done, brings it back in state `you` with an open item
+  (`askedBy` "team", "Bob replied" or "Bob is done") until the person presses Got it, after which it is `blocked` or
+  `done` again. So does a teammate's FYI note about the card it sits under, when it is the one open tracking card
+  there that waits on that teammate. The server writes its state, `blocked`, `blocks`, `summary` and that item; leave them
+  as they are.
 - The session sends a note only when the person asks: `board.py team send --to <id>,<id> | all --text <text>
   [--fyi] [--card <id>] [--no-track]`. The tracking card goes under `--card`. The member ids are on the page's Team
   view.

@@ -20,6 +20,7 @@ from test_board import CHROME, BoardTest, utc_in
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "board"
 PAGE = SKILL / "mirror_page.html"
 sys.path.insert(0, str(SKILL))
+import board  # noqa: E402
 import board_push  # noqa: E402
 import mirror  # noqa: E402
 
@@ -343,6 +344,41 @@ class MirrorCommandTest(BoardTest):
         self.assertEqual(self.cli("push-text", "i").stdout, "W35 needs you\n")
         none = self.cli("push-text", "other")
         self.assertEqual((none.returncode, none.stdout), (0, ""))
+
+    def test_push_text_for_a_team_note_stamps_pushed_at(self):
+        """The home waiter woke for a new team note: push-text prints its line, keeps the note's words off it, and
+        stamps pushedAt, so the waiter does not wake for it again."""
+        self.start_server()
+        self.write({"op": "set", "collection": "streams", "doc_id": "note-n1", "data": {"no": 5, "title": "From Bob: Secret plan", "state": "incoming", "team": {"role": "recipient"}}},
+                   {"op": "set", "collection": "items", "doc_id": "note-n1", "data": {"stream": "note-n1", "status": "open", "askedBy": "team", "by": {"id": "bob", "name": "Bob"},
+                                                                                      "title": "Secret plan", "pushedAt": None}},
+                   {"op": "set", "collection": "streams", "doc_id": "track-n2", "data": {"no": 6, "title": "To Bob: check", "state": "you", "team": {"role": "sender"}}},
+                   {"op": "set", "collection": "items", "doc_id": "track-n2", "data": {"stream": "track-n2", "status": "open", "askedBy": "team", "by": {"id": "bob", "name": "Bob"},
+                                                                                       "title": "Bob replied", "pushedAt": None}})
+        self.assertEqual(self.cli("push-text", "note-n1").stdout, "W5 needs you: Note from Bob\n")
+        self.assertEqual(self.cli("push-text", "track-n2").stdout, "W6 needs you: Bob replied\n")
+        self.write({"op": "set", "collection": "streams", "doc_id": "reply-n3", "data": {"no": 7, "title": "Answer from Bob", "state": "incoming", "team": {"role": "answers"}}},
+                   {"op": "set", "collection": "items", "doc_id": "reply-n3", "data": {"stream": "reply-n3", "status": "open", "askedBy": "team", "by": {"id": "bob", "name": "Bob"},
+                                                                                       "title": "Seen, thanks", "pushedAt": None}})
+        self.assertEqual(self.cli("push-text", "reply-n3").stdout, "W7 needs you: Bob replied\n")
+        items = {item["id"]: item for item in mirror.read_data(self.project / ".claude" / "board" / "data")["items"]}
+        self.assertRegex(str(items["note-n1"]["pushedAt"]), r"^\d{4}-\d{2}-\d{2}T")
+        self.assertRegex(str(items["track-n2"]["pushedAt"]), r"^\d{4}-\d{2}-\d{2}T")
+        board_docs = mirror.read_data(self.project / ".claude" / "board" / "data")
+        self.assertEqual(board.new_team_notes(board_docs, "home", "home"), [])
+
+    def test_a_pushed_at_stamp_on_an_item_that_changed_since_is_refused(self):
+        """A second reply rewrote the item after push-text read it: the stamp, pinned on the version read, is refused,
+        and the item stays unpushed for the next wake."""
+        self.start_server()
+        self.write({"op": "set", "collection": "items", "doc_id": "track-n2", "data": {"stream": "track-n2", "status": "open", "askedBy": "team", "title": "Bob replied", "pushedAt": None}})
+        read = json.loads(self.cli("get", "items", "track-n2").stdout)["version"]
+        self.write({"op": "set", "collection": "items", "doc_id": "track-n2", "data": {"stream": "track-n2", "status": "open", "askedBy": "team", "title": "Cara replied", "pushedAt": None}})
+        server = board.read_server_file(self.project)
+        board.stamp_pushed(server, {"track-n2": read})
+        self.assertIsNone(json.loads(self.cli("get", "items", "track-n2").stdout)["data"]["pushedAt"])
+        board.stamp_pushed(server, {"track-n2": read + 1})
+        self.assertRegex(str(json.loads(self.cli("get", "items", "track-n2").stdout)["data"]["pushedAt"]), r"^\d{4}-")
 
     def test_command_refuses_a_folder_without_a_board(self):
         # setUp wrote the pointer, but there is no data folder yet.

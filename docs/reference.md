@@ -249,6 +249,10 @@ leave the title out ("W35, W41 need you"). There is no push for asks you wrote, 
 ask. Setup: Claude Code sends it only with "Push when Claude decides" on in `/config` (`board.py doctor` shows the
 setting), and skips it while you are at the terminal. Codex has no push.
 
+A new team note pushes too, once: the home session's waiter wakes for it, and the session pushes "W5 needs you: Note
+from Bob" (or "W12.1 needs you: Bob replied" for a reply on a tracking card). The note's own text stays off the
+phone. You still handle the note on the page.
+
 ## Layout choices and Chat
 
 Three more choices in the cog, each off by default and kept per viewer in the browser:
@@ -604,11 +608,21 @@ Team view. The link may be `http` or `https`.
 - Send to... on a card (or `board.py team send --to avery,iris --text ... [--fyi] [--card <id>] [--no-track]`)
   sends a note to some members or to all. FYI means no answer is expected. "Keep a tracking card" (on unless FYI)
   makes a card under the one you sent from, in state blocked, that shows each reply and who has taken, answered
-  and finished the note (a table for a group note), and moves to done when everyone is done. Without a tracking
-  card, answers come back as a small incoming card.
-- A note to you lands as a card in state incoming, at the top beside the cards that need you. Take it (optionally
-  under one of your cards: it is numbered under that card), Reply to the sender, Reply to all for a group note, or
-  Done with an optional answer. An FYI note has Got it. No session owns an incoming card, so no waiter wakes for it.
+  and finished the note (a table for a group note), and moves to done when everyone is done. A reply, or a done
+  with an answer, brings the card back to Needs you (state you) with the text and Got it; Got it returns it to
+  blocked, or to done when everyone is done. A take, or a done without an answer, only adds a line. Without a
+  tracking card, answers come back as a small incoming card.
+- When a teammate sends you an FYI note about one of your cards (Send to on your card on the Team page), and exactly
+  one open tracking card under that card waits on them, the note lands there as their reply instead of as a card of
+  its own. A note that asks for an answer always gets its own card.
+- A note to you lands as a card in state incoming, at the top beside the cards that need you, and counts in the
+  header's "needs you". Take it (optionally under one of your cards: it is numbered under that card and goes to
+  that card's session), Reply to the sender, Reply to all for a group note, or Done with an optional answer. A
+  reply with an empty box says "Write the reply first". An FYI note has Got it. No session owns an incoming card;
+  the home session only pushes it to your phone (see Phone push).
+- Move under... lists every open numbered card but the one the card is under already; a move the board refuses says
+  why in the form.
+- A reply, take or done the hub refuses for good adds the line "Not delivered: <why>" on the note card.
 - A note card you took that reaches done any other way (the card's state on the page, `board.py`, a session) also
   tells the sender, once, with the card's last answer line if it has one.
 - A recipient who leaves the team or is removed counts as finished on the tracking card, marked "left".

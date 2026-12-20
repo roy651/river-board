@@ -14,7 +14,9 @@ Usage: python3 board.py [--project <folder>] <command> ...
   batch <writes.json>           a list of {"op": "set" | "update" | "delete", "collection", "doc_id", "data" or
                                 "file_path", "if_version"}, written all or nothing
   wait --session <name>         ends when a reply waits, a parked card falls due, or a recurring card's run is past
-                                its timeout, on a card that session owns, and prints them
+                                its timeout, on a card that session owns, and prints them; the home session's waiter
+                                also ends for each new team note not pushed yet (an open item askedBy team with
+                                pushedAt null)
   status [--session <name>]     open and answered items per owned card, parked cards with their due time, stale
                                 cards, cards without a number
   new-card <id> <title> [--owner <name>] [--parent <id>]
@@ -41,7 +43,8 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 what db_list found ({"collection", "docs"}, several files taken together), in
                                 .claude/board/mirror/state.json, kept per slug. It never writes to claude.ai and never
                                 writes meta/mirror
-  push-text <item id> ...       the one line to push to the person's phone for these new asks, or nothing
+  push-text <item id> ...       the one line to push to the person's phone for these new asks, or nothing; stamps
+                                pushedAt on the team notes among them, so the waiter does not wake for them again
   restore <snapshot.json>       loads a snapshot into a board that has no cards and no items
   meters-setup [--undo] [--yes] [--hook]
                                 makes the status line feed the board's meters (see "Session meters" in the skill);
@@ -79,7 +82,7 @@ command but meters-setup, boards, join, doctor and init refuses, and starts no s
 join, doctor, init and meters-setup work on the current folder, or the one --project names. In a folder that joined another folder's board,
 every command but meters-setup works on that board. Every command but meters-setup, boards, join, mirror and
 push-text starts the server when it is not running, and restarts it when it runs an older version of the plugin.
-mirror and push-text read the data files.
+mirror and push-text read the data files; push-text writes pushedAt through the server, which it starts then.
 """
 
 import argparse
@@ -695,6 +698,18 @@ def compact_request(board, session, home):
     return compact if compact and not is_old_request(compact) else None
 
 
+def new_team_notes(board, session, home):
+    """The (card, item) of each team note the home session has not pushed to the phone yet: an open item askedBy
+    team with pushedAt null (board_team.py writes it so). An item without pushedAt came before 0.34.1 and counts as
+    pushed. Only the home session is asked, since an incoming note belongs to no session."""
+    if session != home:
+        return []
+    cards = {card["id"]: card for card in board["streams"] if not card.get("archived")}
+    return [(cards[item["stream"]], item) for item in board["items"]
+            if item.get("stream") in cards and item.get("askedBy") == "team" and item.get("status") == "open"
+            and "pushedAt" in item and item["pushedAt"] is None]
+
+
 def mirror_request(board, session, home):
     """meta/mirror when the person ticked or cleared the read-only copy in the cog and the home session has not acted
     on it yet: `wanted` differs from `handledWanted` (absent counts as false), else None. Only the home session is
@@ -713,6 +728,18 @@ def wake_reasons(board, session, home, versions):
     replies, due = waiting_replies(board, session, home), due_cards(board, session, home, utc_now())
     compact, copy = compact_request(board, session, home), mirror_request(board, session, home)
     return (board, replies, due, compact, copy, versions) if replies or due or compact or copy else None
+
+
+def waiter_wake(board, session, home, versions):
+    """What ends the waiter: wake_reasons with the new team notes added, (board, replies, due cards, compact request,
+    mirror request, versions, notes), else None. Only the waiter wakes for team notes, for their phone push; the
+    Codex hooks (board_hooks.py), with no push, use wake_reasons alone."""
+    if not all(collection in board for collection in ("meta", "streams", "items")):
+        return None
+    woken, notes = wake_reasons(board, session, home, versions), new_team_notes(board, session, home)
+    if woken:
+        return woken + (notes,)
+    return (board, [], [], None, None, versions, notes) if notes else None
 
 
 class NameTaken(Exception):
@@ -748,7 +775,7 @@ def wait_once(server, session, home, processes):
             try:
                 name, payload = next(events)
             except (TimeoutError, socket.timeout):  # one class from Python 3.10, two before
-                woken = wake_reasons(board, session, home, versions)
+                woken = waiter_wake(board, session, home, versions)
                 if woken:
                     return woken
                 raise  # no line within STREAM_TIMEOUT: the caller reconnects
@@ -759,7 +786,7 @@ def wait_once(server, session, home, processes):
             if name == "docs":
                 board[payload["collection"]] = [dict(doc["data"], id=doc["id"]) for doc in payload["docs"]]
                 versions[payload["collection"]] = {doc["id"]: doc["version"] for doc in payload["docs"]}
-            woken = wake_reasons(board, session, home, versions)
+            woken = waiter_wake(board, session, home, versions)
             if woken:
                 return woken
     finally:
@@ -801,8 +828,8 @@ def wait(given, session):
         if result is None:
             print("The session that started this waiter is gone. Nothing to read.")
             sys.exit(2)
-        board, replies, due, compact, copy, versions = result
-        print_wake(meta_board(board), replies, due, compact, copy, versions, board_dir(project) / "attachments")
+        board, replies, due, compact, copy, versions, notes = result
+        print_wake(meta_board(board), replies, due, compact, copy, versions, board_dir(project) / "attachments", notes)
         return
 
 
@@ -814,7 +841,7 @@ def reply_files(item, attachments):
             for f in files if isinstance(f, dict) and isinstance(f.get("id"), str) and ATTACHMENT_NAME.fullmatch(f["id"])]
 
 
-def print_wake(meta, replies, due, compact, copy, versions, attachments):
+def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=()):
     echo = "on" if meta.get("echoReplies") is True else "off"
     counts = []
     if replies:
@@ -830,6 +857,8 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments):
         counts.append("A compact is requested.")
     if copy:
         counts.append("The mirror is requested." if copy.get("wanted") is True else "The mirror is switched off.")
+    if notes:
+        counts.append(str(len(notes)) + (" team note waits for its phone push." if len(notes) == 1 else " team notes wait for their phone push."))
     print(" ".join(counts) + " echoReplies: " + echo + ".")
     if compact:
         print(json.dumps({"compact": True, "request": compact.get("request"), "requestedAt": compact.get("requestedAt")}))
@@ -841,6 +870,9 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments):
         if files:
             fields["files"] = files
         print(json.dumps(fields, ensure_ascii=False))
+    for card, item in notes:
+        print(json.dumps({"teamNote": True, "card": card_name(card), "stream": card["id"], "item": item["id"],
+                          "from": (item.get("by") or {}).get("name")}, ensure_ascii=False))
     for card in due:
         fields = {"card": card_name(card), "stream": card["id"], "waitingOn": card.get("waitingOn"), "due": card.get("due"),
                   "atDue": card.get("atDue"), "version": versions["streams"].get(card["id"])}
@@ -1302,14 +1334,61 @@ def write_mirror(project, off, records, slug):
     print(json.dumps(shown if len(shown) > 1 else shown[0] if shown else dict({"ops": [], "cards": cards, "asks": asks, "changed": False}, **extra)))
 
 
+def team_push_text(board, item_ids):
+    """The push line for the team notes among these items, when none of them is another ask: board_push leaves team
+    cards out, since the read-only copy never holds teammates' words. "W5 needs you: Note from Bob" for an incoming
+    note, "W12.1 needs you: Bob replied" for a reply on a tracking card (its item's own title) or on a card of answers;
+    the note's text stays off the phone."""
+    wanted = set(item_ids)
+    asks = {item["stream"]: item for item in board["items"]
+            if item["id"] in wanted and item.get("askedBy") == "team" and item.get("status") == "open"}
+    cards = [card for card in board["streams"]
+             if card["id"] in asks and isinstance(card.get("team"), dict) and not card.get("archived") and card.get("state") in ("incoming", "you")]
+    if not cards:
+        return ""
+    head = board_push.names([card_label(card) or "a card" for card in cards])
+    first, role = asks[cards[0]["id"]], cards[0]["team"].get("role")
+    name = str((first.get("by") or {}).get("name") or "a teammate")
+    title = first.get("title") if role == "sender" else name + " replied" if role == "answers" else "Note from " + name
+    settings = next((m for m in board["meta"] if m["id"] == "settings"), {})
+    if settings.get("pushNumbersOnly") is True or len(head) + len(": ") + len(str(title)) > board_push.LIMIT:
+        return head
+    return head + ": " + str(title)
+
+
 def print_push_text(project, item_ids):
-    """Prints the push line for these items (see board_push.py), or nothing when none of them asks the person."""
+    """Prints the push line for these items (see board_push.py), or nothing when none of them asks the person. The
+    team notes among them that the waiter woke for (pushedAt null) get pushedAt, so it does not wake for them again."""
     data_dir = board_dir(project) / "data"
     if not data_dir.is_dir():
         sys.exit("No board data in " + str(project) + ".")
-    line = board_push.push_text(mirror.read_data(data_dir), item_ids)
+    versions = read_versions(data_dir, "items")  # first: a version older than the text read only refuses the stamp
+    data = mirror.read_data(data_dir)
+    line = board_push.push_text(data, item_ids) or team_push_text(data, item_ids)
     if line:
         print(line)
+    unpushed = {item["id"]: versions.get(item["id"]) for item in data["items"]
+                if item["id"] in item_ids and item.get("askedBy") == "team" and "pushedAt" in item and item["pushedAt"] is None}
+    if unpushed:
+        stamp_pushed(connect(project), unpushed)
+
+
+def read_versions(data_dir, collection):
+    """{id: version} of a collection's documents in the board's data files."""
+    folder = data_dir / collection
+    files = sorted(folder.glob("*.json")) if folder.is_dir() else []
+    return {doc["id"]: doc["version"] for doc in (json.loads(f.read_text(encoding="utf-8")) for f in files)}
+
+
+def stamp_pushed(server, versions):
+    """Stamps pushedAt on each item ({id: the version its pushed text was read at}), pinned on that version. An item
+    that changed since (a second reply rewrote it) is refused and stays unstamped, so the next wake pushes its new
+    text."""
+    at = iso(utc_now())
+    for item_id, version in versions.items():
+        status, answer = request(server, "POST", "/api/write", {"writes": [{"op": "update", "collection": "items", "doc_id": item_id, "data": {"pushedAt": at}, "if_version": version}]})
+        if status != 409:
+            checked(status, answer)
 
 
 def restore(server, snapshot_path):

@@ -29,7 +29,8 @@ Cards (ids are fixed by the note, so an event applied twice changes nothing):
   note-<note id>   on a recipient's board: state incoming, no owner session (board.py owns() leaves it out), the
                    note as its first item (askedBy "team"), team {noteId, role "recipient", from, to, fyi}
   track-<note id>  on the sender's board, when the sender kept a tracking card: state blocked while it waits, team
-                   {noteId, role "sender", to, fyi, status per recipient}; done when every recipient is done
+                   {noteId, role "sender", to, fyi, status per recipient}; done when every recipient is done; you
+                   while a reply (or an answer, or an FYI note about the card it sits under) waits for Got it
   reply-<note id>  on the sender's board, without a tracking card: a small incoming card for each reply or answer
 Teammates' lines are talk lines with who "team" and by {id, name}.
 """
@@ -542,7 +543,15 @@ class TeamLink:
                     private_write(self.board_dir / OUTBOX_FILE, [e for e in outbox if e["clientId"] != entry["clientId"]])
 
     def refused(self, entry, why):
-        """A note the hub refused for good: its tracking card says so, in place of what it waited on."""
+        """A change the hub refused for good shows on its card. A note: its tracking card says so, in place of what it
+        waited on. A reply, a take or a done: the note card gets the line "Not delivered: ..."."""
+        if entry["path"] in ("/api/reply", "/api/take", "/api/done"):
+            card_id, at = "note-" + entry["body"]["noteId"], now_text()
+            with self.store.lock:
+                if self.store.get("streams", card_id):
+                    self.store.write([{"op": "update", "collection": "streams", "doc_id": card_id, "data": touched(at)},
+                                      talk(card_id, "you", "click", "Not delivered: " + why, at)])
+            return
         if entry["path"] != "/api/send":
             return
         with self.store.lock:
@@ -977,7 +986,8 @@ class TeamLink:
 
     def take(self, body):
         """Takes an incoming note: the card becomes the person's (idle), the note item closes, the sender is told.
-        With `under`, the card moves under that card."""
+        With `under`, the card moves under that card and takes its owner (move_under_writes), so it shows in that
+        card's session; without, it stays the home session's."""
         card_id, under = body.get("card"), body.get("under")
         self.require_link()
         with self.store.lock:
@@ -1012,12 +1022,16 @@ class TeamLink:
 
     def done(self, body):
         """Finishes a note: the card moves to done, with the optional answer as a talk line of kind answer, and
-        card_done tells the sender. On a card of answers (reply-<id>), only the card moves to done: Got it."""
+        card_done tells the sender. On a card of answers (reply-<id>), only the card moves to done: Got it. On a
+        tracking card, Got it closes the reply that brought it back (got_it)."""
         card_id, text = body.get("card"), body.get("text")
         text = text.strip() if isinstance(text, str) and text.strip() else None
         if text and len(text) > TEXT_MAX:
             raise Refused(400, "text is at most " + str(TEXT_MAX) + " characters")
         with self.store.lock:
+            track = self.store.get("streams", card_id)
+            if track and isinstance(track["data"].get("team"), dict) and track["data"]["team"].get("role") == "sender":
+                return self.got_it(track)
             card, team = self.recipient_card(card_id)
             if card["data"].get("state") == "done":
                 raise Refused(409, "the card is done already")
@@ -1056,6 +1070,11 @@ class TeamLink:
         with self.store.lock:
             if self.store.get("streams", card_id):
                 return
+            track = self.linked_track(note)
+            if track is not None:
+                line = talk(None, "team", "reply", note["text"], note["at"], by=note["from"], doc_id=line_id(event))
+                self.answer_on_track(track, note["from"], "reply", note["text"], line, now_text())
+                return
             cards = self.store.docs["streams"]
             at = now_text()
             card = dict({"title": "From " + note["from"]["name"] + ": " + first_line(note["text"]), "state": "incoming",
@@ -1071,10 +1090,28 @@ class TeamLink:
                 card["team"]["about"] = dict(about, mine=mine)
             counter = self.number(card, None)
             item = {"stream": card_id, "kind": "team", "askedBy": "team", "by": note["from"], "title": first_line(note["text"], 90),
-                    "blocks": [{"t": "p", "v": note["text"]}], "status": "open", "order": 1, "fyi": note["fyi"], "at": note["at"]}
+                    "blocks": [{"t": "p", "v": note["text"]}], "status": "open", "order": 1, "fyi": note["fyi"], "at": note["at"], "pushedAt": None}
             self.store.write(counter + [{"op": "set", "collection": "streams", "doc_id": card_id, "data": card},
                                         {"op": "set", "collection": "items", "doc_id": card_id, "data": item},
                                         talk(card_id, "team", "note", note["text"], note["at"], by=note["from"], doc_id=line_id(event))])
+
+    def linked_track(self, note):
+        """The tracking card an FYI note about one of the person's cards answers, or None: the one tracking card under
+        that card that is not done and still waits on the note's sender. Zero or several such cards: None, and the
+        note gets a card of its own. A note that asks for an answer always gets its own card, so the person can take
+        it or press Done and the sender hears so."""
+        about, sender = note.get("about"), note["from"]["id"]
+        if note.get("fyi") is not True or not isinstance(about, dict) or about.get("member") != (self.team() or {}).get("memberId"):
+            return None
+        found = []
+        for doc in self.store.docs["streams"].values():
+            data, team = doc["data"], doc["data"].get("team")
+            if data.get("parent") != about.get("card") or data.get("state") == "done" or not isinstance(team, dict) or team.get("role") != "sender":
+                continue
+            owing = (team.get("status") or {}).get(sender)
+            if owing is not None and not owing.get("done") and not owing.get("left"):
+                found.append(doc)
+        return found[0] if len(found) == 1 else None
 
     def on_sent(self, note_id, to):
         """The hub's answer to a send names the recipients: the tracking card gets their names (and, for "all",
@@ -1099,26 +1136,58 @@ class TeamLink:
             track = self.store.get("streams", "track-" + note_id)
             mine = self.store.get("streams", "note-" + note_id)
             if track is not None:
-                data = track["data"]
-                status = dict(data["team"]["status"])
-                entry = dict(status.get(member["id"], {"taken": False, "answered": False, "done": False}), name=member["name"])
-                entry["taken"] = entry["taken"] or kind != "left"
-                entry["answered"] = entry["answered"] or kind == "reply" or bool(text)
-                entry["done"] = entry["done"] or kind == "done"
-                if kind == "left":
-                    entry["left"] = True
-                if kind == "done" and text:
-                    entry["answer"] = text
-                status[member["id"]] = entry
-                fields = dict({"team": {"status": status}, "news": member["name"] + " " + {"reply": "replied", "taken": "took it", "done": "is done", "left": "left the team"}[kind]},
-                              **progress(data["team"]["to"], status, data), **touched(at))
-                line["data"]["stream"] = track["id"]
-                self.store.write([{"op": "update", "collection": "streams", "doc_id": track["id"], "data": fields}, line])
+                self.answer_on_track(track, member, kind, text, line, at)
             elif mine is not None:
                 line["data"]["stream"] = mine["id"]
                 self.store.write([{"op": "update", "collection": "streams", "doc_id": mine["id"], "data": touched(at)}, line])
             elif kind in ("reply", "done") and not event.get("fyi"):
                 self.answers_card(note_id, member, line, at)
+
+    def answer_on_track(self, track, member, kind, text, line, at):
+        """A teammate's reply or status on the tracking card of the person's note. A reply, or a done with an answer,
+        brings the card back to the person: state you, with one open item that the latest of them rewrites (earlier
+        ones stay in the chat) and Got it. A take, a done without text or a leave changes the state only through
+        progress(), and never while that item is open. An event applied before (its line is there) changes nothing,
+        so a replay never reopens an item after Got it."""
+        if self.store.get("talk", line["doc_id"]):
+            return
+        data = track["data"]
+        status = dict(data["team"]["status"])
+        entry = dict(status.get(member["id"], {"taken": False, "answered": False, "done": False}), name=member["name"])
+        entry["taken"] = entry["taken"] or kind != "left"
+        entry["answered"] = entry["answered"] or kind == "reply" or bool(text)
+        entry["done"] = entry["done"] or kind == "done"
+        if kind == "left":
+            entry["left"] = True
+        if kind == "done" and text:
+            entry["answer"] = text
+        status[member["id"]] = entry
+        fields = dict({"team": {"status": status}, "news": member["name"] + " " + {"reply": "replied", "taken": "took it", "done": "is done", "left": "left the team"}[kind]},
+                      **progress(data["team"]["to"], status, data), **touched(at))
+        line["data"]["stream"] = track["id"]
+        writes = [line]
+        item = self.store.get("items", track["id"])
+        if kind == "reply" or (kind == "done" and text):
+            fields.update(state="you", archived=False)
+            writes.append({"op": "set", "collection": "items", "doc_id": track["id"], "data": {
+                "stream": track["id"], "kind": "team", "askedBy": "team", "by": {"id": member["id"], "name": member["name"]},
+                "title": member["name"] + (" replied" if kind == "reply" else " is done"), "blocks": [{"t": "p", "v": text}],
+                "status": "open", "order": 1, "at": line["data"]["at"], "pushedAt": None}})
+        elif item and item["data"].get("status") == "open":
+            fields["state"] = "you"
+        self.store.write([{"op": "update", "collection": "streams", "doc_id": track["id"], "data": fields}] + writes)
+
+    def got_it(self, card):
+        """Got it on a tracking card that a reply brought back: the reply item closes and the card returns to what
+        progress() says, blocked while others still owe, else done."""
+        item = self.store.get("items", card["id"])
+        if not item or item["data"].get("status") != "open":
+            raise Refused(409, "no reply waits on " + card["id"])
+        data, at = card["data"], now_text()
+        self.store.write(close_note(card["id"], "Got it", at) + [
+            {"op": "update", "collection": "streams", "doc_id": card["id"], "data": dict(progress(data["team"]["to"], data["team"]["status"], data), **touched(at))},
+            talk(card["id"], "you", "done", "Got it", at)])
+        return {"done": card["id"]}
 
     def answers_card(self, note_id, member, line, at):
         """The small incoming card a reply or an answer lands on when the sender kept no tracking card. A later
@@ -1136,7 +1205,7 @@ class TeamLink:
         line["data"]["stream"] = card_id
         writes.append({"op": "set", "collection": "items", "doc_id": card_id, "data": {
             "stream": card_id, "kind": "team", "askedBy": "team", "by": member, "title": first_line(line["data"]["text"], 90),
-            "blocks": [{"t": "p", "v": line["data"]["text"]}], "status": "open", "order": 1, "fyi": True, "at": line["data"]["at"]}})
+            "blocks": [{"t": "p", "v": line["data"]["text"]}], "status": "open", "order": 1, "fyi": True, "at": line["data"]["at"], "pushedAt": None}})
         self.store.write(writes + [line])
 
 

@@ -5,7 +5,9 @@ Run from the plugin folder:
   python3 -m unittest tests.test_team
 """
 
+import contextlib
 import http.client
+import io
 import json
 import os
 import shutil
@@ -292,6 +294,10 @@ class TeamTest(unittest.TestCase):
     def incoming(self, member):
         return {card_id: doc["data"] for card_id, doc in member.docs("streams").items() if doc["data"].get("state") == "incoming"}
 
+    def got_it(self, member, card_id):
+        status, answer = member.call("POST", "/api/team/done", {"card": card_id})
+        self.assertEqual(status, 200, answer)
+
     def test_a_note_from_a_to_b(self):
         alice, bob = self.joined("Alice"), self.joined("Bob")
         self.assertEqual(alice.call("POST", "/api/write", {"writes": [{"op": "set", "collection": "streams", "doc_id": "w12", "data": {"no": 12, "title": "Release"}}]})[0], 200)
@@ -326,15 +332,19 @@ class TeamTest(unittest.TestCase):
         self.assertEqual((taken["state"], board.card_label(taken), taken["formerNo"]), ("idle", "W30.1", "W1"))
         self.assertEqual(bob.docs("items")["note-" + note]["data"]["status"], "closed")
         self.assertEqual(bob.call("POST", "/api/team/done", {"card": "note-" + note, "text": "Fixed two typos"})[0], 200)
-        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["state"] == "done", 10))
+        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["team"]["status"]["bob"]["done"], 10))
+        self.got_it(alice, sent["tracking"])
         track = alice.card(sent["tracking"])
-        lines = sorted((d["data"] for d in alice.docs("talk").values() if d["data"]["stream"] == sent["tracking"]), key=lambda t: t["at"])
+        lines = sorted((d["data"] for d in alice.docs("talk").values() if d["data"]["stream"] == sent["tracking"] and d["data"]["text"] != "Got it"), key=lambda t: t["at"])
         self.assertEqual([(t["who"], t.get("by", {}).get("name"), t["text"]) for t in lines],
                          [("you", None, "Sent to bob:\nCan you check the release notes?\nThey are in docs/."), ("team", "Bob", "On it"),
                           ("team", "Bob", "Took it"), ("team", "Bob", "Fixed two typos")])
+        # (Got it is checked apart: the hub stamps seconds and this board milliseconds, so a sort within one second is not by time.)
+        self.assertEqual([d["data"]["who"] for d in alice.docs("talk").values() if d["data"]["stream"] == sent["tracking"] and d["data"]["text"] == "Got it"], ["you"])
         self.assertEqual(track["team"]["status"]["bob"], {"name": "Bob", "taken": True, "answered": True, "done": True, "answer": "Fixed two typos"})
         self.assertIsNone(track["blocked"])
         self.assertIn("Everyone is done.", track["summary"])
+        self.assertEqual(track["state"], "done")
         # Each event landed once: nothing more after a restart of A's server, which replays nothing (lastSeq kept).
         count = len(alice.docs("talk"))
         alice.stop()
@@ -405,8 +415,43 @@ class TeamTest(unittest.TestCase):
         for name in ("Bob", "Dan"):
             self.assertTrue(wait_until(lambda m=others[name]: any(d["data"]["text"] == "Not me this week" for d in m.docs("talk").values()), 10))
         others["Bob"].call("POST", "/api/team/done", {"card": "note-" + note, "text": "Approved"})
-        self.assertTrue(wait_until(lambda: alice.card(track)["state"] == "done", 10))
+        self.assertTrue(wait_until(lambda: alice.card(track)["team"]["status"]["bob"]["done"], 10))
+        self.got_it(alice, track)
+        self.assertEqual(alice.card(track)["state"], "done")
         self.assertEqual(alice.card(track)["summary"], "Everyone is done. Bob: Approved Dan: Reviewed")
+
+    def test_a_reply_brings_the_tracking_card_back(self):
+        """A reply, or a done with an answer, sets the tracking card to you with an open item and Got it; Got it returns
+        it to blocked while others still owe, else done. A take, and a done without text, change no state."""
+        alice, bob, cara = self.joined("Alice"), self.joined("Bob"), self.joined("Cara")
+        sent = json.loads(alice.cli("team", "send", "--to", "bob,cara", "--text", "Who can review PR 12?").stdout)
+        note, track = "note-" + sent["note"], sent["tracking"]
+        self.assertTrue(wait_until(lambda: note in self.incoming(bob) and note in self.incoming(cara), 10))
+        bob.call("POST", "/api/team/take", {"card": note})
+        self.assertTrue(wait_until(lambda: alice.card(track).get("news") == "Bob took it", 10))
+        self.assertEqual(alice.card(track)["state"], "blocked")
+        self.assertNotIn(track, alice.docs("items"))
+
+        bob.call("POST", "/api/team/reply", {"card": note, "text": "I can, after lunch"})
+        self.assertTrue(wait_until(lambda: alice.card(track)["state"] == "you", 10))
+        item = alice.docs("items")[track]["data"]
+        self.assertEqual((item["askedBy"], item["status"], item["title"], item["blocks"], item["by"]["name"], item["pushedAt"]),
+                         ("team", "open", "Bob replied", [{"t": "p", "v": "I can, after lunch"}], "Bob", None))
+        self.got_it(alice, track)
+        self.assertEqual((alice.card(track)["state"], alice.card(track)["blocked"]), ("blocked", "Waiting on Bob, Cara"))
+        self.assertEqual(alice.docs("items")[track]["data"]["status"], "closed")
+        # A second Got it with nothing waiting is refused.
+        self.assertEqual(alice.call("POST", "/api/team/done", {"card": track})[0], 409)
+
+        cara.call("POST", "/api/team/done", {"card": note})  # no text: a line and news, still blocked
+        self.assertTrue(wait_until(lambda: alice.card(track).get("news") == "Cara is done", 10))
+        self.assertEqual((alice.card(track)["state"], alice.card(track)["blocked"]), ("blocked", "Waiting on Bob"))
+        bob.call("POST", "/api/team/done", {"card": note, "text": "Approved"})
+        self.assertTrue(wait_until(lambda: alice.card(track)["state"] == "you", 10))
+        self.assertEqual((alice.docs("items")[track]["data"]["title"], alice.docs("items")[track]["data"]["status"]), ("Bob is done", "open"))
+        self.got_it(alice, track)
+        self.assertEqual(alice.card(track)["state"], "done")
+        self.assertEqual(alice.card(track)["summary"], "Everyone is done. Bob: Approved")
 
     def test_presence(self):
         """Online: the board's link is connected and a page is open (seen in the last 5 minutes); idle: connected with
@@ -460,7 +505,8 @@ class TeamTest(unittest.TestCase):
         finish = lambda state: bob.call("POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": card_id, "data": {"state": state}}]})
         bob.call("POST", "/api/write", {"writes": [{"op": "add", "collection": "talk", "data": {"stream": card_id, "item": "", "who": "claude", "kind": "answer", "text": "Fixed it", "at": "2026-12-17T10:00:00Z"}}]})
         self.assertEqual(finish("done")[0], 200)
-        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["state"] == "done", 10))
+        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["state"] == "you", 10))
+        self.got_it(alice, sent["tracking"])
         track = alice.card(sent["tracking"])
         self.assertEqual(track["summary"], "Everyone is done. Bob: Fixed it")
         self.assertEqual(track["team"]["status"]["bob"], {"name": "Bob", "taken": True, "answered": True, "done": True, "answer": "Fixed it"})
@@ -481,7 +527,9 @@ class TeamTest(unittest.TestCase):
         finish = lambda state: bob.call("POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": card_id, "data": {"state": state}}]})
         bob.call("POST", "/api/write", {"writes": [{"op": "add", "collection": "talk", "data": {"stream": card_id, "item": "", "who": "claude", "kind": "answer", "text": "Fixed it", "at": "2026-12-17T10:00:00Z"}}]})
         self.assertEqual(finish("done")[0], 200)
-        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["state"] == "done", 10))
+        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["state"] == "you", 10))
+        self.got_it(alice, sent["tracking"])
+        self.assertEqual(alice.card(sent["tracking"])["state"], "done")
         self.assertEqual(alice.card(sent["tracking"])["summary"], "Everyone is done. Bob: Fixed it")
         self.assertTrue(bob.card(card_id)["team"]["doneSent"])
         self.assertEqual(bob.docs("items")[card_id]["data"]["status"], "closed")
@@ -504,7 +552,9 @@ class TeamTest(unittest.TestCase):
         note = "note-" + sent["note"]
         self.assertTrue(wait_until(lambda: note in self.incoming(bob), 10))
         bob.call("POST", "/api/team/done", {"card": note, "text": "Me"})
-        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["state"] == "done", 10))
+        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["state"] == "you", 10))
+        self.got_it(alice, sent["tracking"])
+        self.assertEqual(alice.card(sent["tracking"])["state"], "done")
         self.assertEqual(alice.card(sent["tracking"])["summary"], "Everyone is done or has left (Cara left the team). Bob: Me")
 
     def test_a_removed_board_stops_sending(self):
@@ -621,6 +671,135 @@ class LinkTest(unittest.TestCase):
         self.assertEqual(said, {"down": "The hub did not answer: [Errno 61] Connection refused",
                                 "403": "The hub refused (403): this board may not read the roster",
                                 "401": "This board was removed from the team."})
+
+
+import board_cards  # noqa: E402
+import board_server  # noqa: E402
+
+
+class NoteLinkTest(unittest.TestCase):
+    """The team link of Alice's board with a real store and no hub: hub events applied by hand, the hub's answers
+    faked."""
+
+    def setUp(self):
+        self.board_dir = Path(tempfile.mkdtemp(prefix="team-notes-"))
+        self.addCleanup(shutil.rmtree, self.board_dir, ignore_errors=True)
+        (self.board_dir / "team.json").write_text(json.dumps({"hub": "http://127.0.0.1:9", "token": "t", "memberId": "alice", "name": "Alice", "role": "member"}))
+        (self.board_dir / "team_state.json").write_text(json.dumps({"lastSeq": 0, "visibility": "private", "sharing": {"answer": "new-only", "at": "x"}}))
+        self.store = board_server.Store(self.board_dir / "data", self.board_dir / "board.json")
+        self.link = board_team.TeamLink(self.store, self.board_dir, lambda: 0)
+        self.seq = 0
+        self.store.write([{"op": "set", "collection": "streams", "doc_id": "w12", "data": {"no": 12, "title": "Release", "state": "running"}}])
+
+    def card(self, card_id):
+        doc = self.store.get("streams", card_id)
+        return doc["data"] if doc else None
+
+    def event(self, event):
+        self.seq += 1
+        self.link.apply(dict(event, seq=self.seq))
+
+    def tracking(self, note_id, parent, status):
+        """A tracking card of Alice's under `parent`, as send() makes it, with each recipient's status."""
+        to = [{"id": member, "name": member.title()} for member in status]
+        self.store.write([{"op": "set", "collection": "streams", "doc_id": "track-" + note_id, "data": {
+            "no": 12, "sub": len(self.store.docs["streams"]), "parent": parent, "title": "To Bob: check", "state": "blocked",
+            "team": {"noteId": note_id, "role": "sender", "to": to, "fyi": False, "all": False,
+                     "status": {member: dict({"name": member.title(), "taken": False, "answered": False, "done": False}, **fields) for member, fields in status.items()}}}}])
+
+    def note_about(self, note_id, card_id="w12", member="alice", text="test", fyi=True):
+        self.event({"type": "note", "note": {"id": note_id, "from": {"id": "bob", "name": "Bob"}, "to": [{"id": "alice", "name": "Alice"}], "text": text,
+                                             "fyi": fyi, "at": "2026-12-20T14:10:00Z", "about": {"member": member, "card": card_id, "label": "W12", "title": "Release"}}})
+
+    def test_a_note_about_my_card_lands_on_my_one_open_note_to_its_sender(self):
+        self.tracking("n1", "w12", {"bob": {}})
+        self.tracking("n0", "w12", {"bob": {"done": True}})  # finished by Bob: not a match
+        self.note_about("n9")
+        self.assertIsNone(self.card("note-n9"))
+        track = self.card("track-n1")
+        self.assertEqual((track["state"], track["news"], track["team"]["status"]["bob"]["answered"]), ("you", "Bob replied", True))
+        item = self.store.get("items", "track-n1")["data"]
+        self.assertEqual((item["title"], item["blocks"], item["status"]), ("Bob replied", [{"t": "p", "v": "test"}], "open"))
+        lines = [d["data"] for d in self.store.docs["talk"].values() if d["data"]["stream"] == "track-n1"]
+        self.assertEqual([(t["who"], t["by"]["name"], t["text"]) for t in lines], [("team", "Bob", "test")])
+        self.assertEqual(self.card("track-n0").get("state"), "blocked")
+
+    def test_a_note_about_my_card_with_two_open_notes_or_none_gets_its_own_card(self):
+        self.tracking("n1", "w12", {"bob": {}})
+        self.tracking("n2", "w12", {"bob": {}, "cara": {}})
+        self.note_about("n9")
+        self.assertEqual(self.card("note-n9")["state"], "incoming")
+        self.assertEqual((self.card("track-n1")["state"], self.card("track-n2")["state"]), ("blocked", "blocked"))
+        # None: a note about a card with no tracking card under it, and one about a teammate's card.
+        self.note_about("n10", card_id="w99")
+        self.note_about("n11", member="cara")
+        self.assertEqual((self.card("note-n10")["state"], self.card("note-n11")["state"]), ("incoming", "incoming"))
+
+    def test_a_note_about_my_card_that_asks_for_an_answer_gets_its_own_card(self):
+        """Only an FYI note links: one that asks for an answer keeps its own card, to be taken or done."""
+        self.tracking("n1", "w12", {"bob": {}})
+        self.note_about("n9", fyi=False)
+        self.assertEqual(self.card("note-n9")["state"], "incoming")
+        self.assertEqual(self.card("track-n1")["state"], "blocked")
+        self.assertIsNone(self.store.get("items", "track-n1"))
+
+    def test_a_reply_unarchives_the_tracking_card_and_a_replay_changes_nothing(self):
+        self.tracking("n1", "w12", {"bob": {}})
+        self.store.write([{"op": "update", "collection": "streams", "doc_id": "track-n1", "data": {"archived": True}}])
+        reply = {"type": "reply", "noteId": "n1", "fyi": False, "from": {"id": "bob", "name": "Bob"}, "text": "On it", "at": "2026-12-20T14:20:00Z", "seq": 41}
+        self.link.apply(reply)
+        self.assertEqual((self.card("track-n1")["state"], self.card("track-n1")["archived"]), ("you", False))
+        self.link.done({"card": "track-n1"})
+        self.link.apply(reply)  # the same hub event again, after Got it
+        self.assertEqual(self.card("track-n1")["state"], "blocked")
+        self.assertEqual(self.store.get("items", "track-n1")["data"]["status"], "closed")
+        self.assertEqual(len([d for d in self.store.docs["talk"].values() if d["data"]["stream"] == "track-n1" and d["data"]["text"] == "On it"]), 1)
+
+    def test_a_refused_reply_take_or_done_shows_on_the_note_card(self):
+        self.event({"type": "note", "note": {"id": "n5", "from": {"id": "bob", "name": "Bob"}, "to": [{"id": "alice", "name": "Alice"}], "text": "Look", "fyi": False, "at": "2026-12-20T14:00:00Z"}})
+        before = self.card("note-n5")["updatedAt"]
+        (self.board_dir / "outbox.json").write_text(json.dumps([{"clientId": path, "path": "/api/" + path, "body": {"clientId": path, "noteId": "n5"}} for path in ("reply", "take", "done")]))
+        time.sleep(0.01)
+        with mock.patch.object(board_team, "hub_request", lambda *args, **kwargs: (409, {"error": "the note is closed"})):
+            self.link.flush(self.link.team())
+        lines = [d["data"]["text"] for d in self.store.docs["talk"].values() if d["data"]["stream"] == "note-n5" and d["data"]["who"] == "you"]
+        self.assertEqual(lines, ["Not delivered: the hub refused a change for good (409): the note is closed"] * 3)
+        self.assertGreater(self.card("note-n5")["updatedAt"], before)
+        self.assertEqual(json.loads((self.board_dir / "outbox.json").read_text()), [])
+
+    def test_take_under_a_card_takes_its_owner(self):
+        self.store.write([{"op": "set", "collection": "streams", "doc_id": "b3", "data": {"no": 30, "title": "Review", "owner": "review"}},
+                          {"op": "set", "collection": "streams", "doc_id": "plain", "data": {"no": 40, "title": "Plain"}}])
+        for note_id in ("n6", "n7"):
+            self.event({"type": "note", "note": {"id": note_id, "from": {"id": "bob", "name": "Bob"}, "to": [{"id": "alice", "name": "Alice"}], "text": "Look", "fyi": False, "at": "2026-12-20T14:00:00Z"}})
+        self.link.take({"card": "note-n6", "under": "b3"})
+        self.link.take({"card": "note-n7"})
+        self.assertEqual((self.card("note-n6")["owner"], board.card_label(self.card("note-n6")), self.card("note-n6")["state"]), ("review", "W30.1", "idle"))
+        self.assertIsNone(self.card("note-n7").get("owner"))
+        # Move under: a team note's card takes the parent's owner too, another card keeps its own.
+        for card_id in ("note-n7", "plain"):
+            writes, _ = board_cards.move_under_writes(self.store.docs["streams"], card_id, "b3")
+            self.store.write(writes)
+        self.assertEqual((self.card("note-n7")["owner"], self.card("plain").get("owner")), ("review", None))
+
+    def test_the_waiter_wakes_once_for_each_new_team_note(self):
+        card = {"id": "note-n1", "no": 5, "title": "From Bob: Look", "state": "incoming", "team": {"role": "recipient"}}
+        item = {"id": "note-n1", "stream": "note-n1", "askedBy": "team", "status": "open", "by": {"name": "Bob"}, "pushedAt": None}
+        data = lambda *items: {"meta": [], "streams": [card], "items": list(items)}
+        woken = board.waiter_wake(data(item), "home", "home", {})
+        self.assertEqual([(c["id"], i["id"]) for c, i in woken[6]], [("note-n1", "note-n1")])
+        self.assertIsNone(board.waiter_wake(data(item), "review", "home", {}))  # only the home session's waiter
+        self.assertIsNone(board.wake_reasons(data(item), "home", "home", {}))  # the Codex hooks, with no push, are not woken
+        # Pushed, from before 0.34.1 (no pushedAt), or closed: no wake.
+        before = {key: value for key, value in item.items() if key != "pushedAt"}
+        for other in (dict(item, pushedAt="2026-12-20T14:11:00Z"), before, dict(item, status="closed")):
+            self.assertIsNone(board.waiter_wake(data(other), "home", "home", {}), other)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            board.print_wake({}, [], [], None, None, {}, Path("."), woken[6])
+        first, second = output.getvalue().splitlines()
+        self.assertEqual(first, "1 team note waits for its phone push. echoReplies: off.")
+        self.assertEqual(json.loads(second), {"teamNote": True, "card": "W5 From Bob: Look", "stream": "note-n1", "item": "note-n1", "from": "Bob"})
 
 
 class TeamPageTest(unittest.TestCase):
@@ -746,6 +925,82 @@ state.streams = [card, parent];
                                            ["send", {"card": "w12", "to": "all", "text": "Heads up", "fyi": True, "track": False}],
                                            ["moveUnder", "w12", "w20"]])
         self.assertEqual(result["alone"], ["Move under..."])
+
+    def test_a_reply_on_a_tracking_card_and_an_empty_reply(self):
+        """A reply that brought the tracking card back has Got it alone; a reply with an empty box says so."""
+        script = self.team_script() + """
+const track = { id: "track-n4", no: 12, sub: 1, title: "To Bob: check", state: "you", team: { noteId: "n4", role: "sender", to: [{ id: "bob", name: "Bob" }], status: {} } };
+const group = { id: "note-n1", no: 7, title: "From Alice: Review", state: "incoming", team: { noteId: "n1", role: "recipient", from: { id: "alice", name: "Alice" }, to: [{ id: "bob", name: "Bob" }, { id: "cara", name: "Cara" }], fyi: false } };
+state.streams = [track, group];
+const item = (s, extra) => Object.assign({ id: s.id, stream: s.id, askedBy: "team", by: { id: "bob", name: "Bob" }, title: "Bob replied", blocks: [{ t: "p", v: "Done by Friday" }], status: "open" }, extra);
+const hint = (node) => find(node, n => n.tag === "span" && textOf(n) === "Write the reply first").length;
+(async () => {
+  const shown = teamItem(item(track));
+  const result = { track: buttons(shown), line: textOf(shown.children[1]) };
+  await button(shown, "Got it").on.click(); await tick();
+  result.before = hint(teamItem(item(group)));
+  drafts["team:note-n1"] = { reply: "  ", under: "" };
+  await button(teamItem(item(group)), "Reply to Alice").on.click(); await tick();
+  result.afterReply = hint(teamItem(item(group)));
+  drafts["team:note-n1"] = { reply: "", under: "" };
+  await button(teamItem(item(group)), "Reply to all").on.click(); await tick();
+  result.afterAll = hint(teamItem(item(group)));
+  result.calls = calls;
+  console.log(JSON.stringify(result));
+})();
+"""
+        result = self.run_page_code(script)
+        self.assertEqual((result["track"], result["line"]), (["Got it"], "From Bob, on your note."))
+        self.assertEqual((result["before"], result["afterReply"], result["afterAll"]), (0, 1, 1))
+        self.assertEqual(result["calls"], [["done", {"card": "track-n4"}]])  # the empty replies sent nothing
+
+    def test_move_under_leaves_out_the_current_parent_and_says_why_a_move_is_refused(self):
+        script = self.team_script() + """
+const parent = { id: "w20", no: 20, title: "Parent", state: "idle" };
+const other = { id: "w30", no: 30, title: "Other", state: "idle" };
+const child = { id: "w20a", no: 20, sub: 1, parent: "w20", title: "Child", state: "idle", team: { role: "recipient", noteId: "n1" } };
+state.streams = [parent, other, child];
+window.board.moveUnder = async (card, under) => { calls.push(["moveUnder", card, under]); throw new Error(card + " is already under " + under); };
+(async () => {
+  const result = { choices: underChoices(child).map(c => c.id), options: find(moveForm(Object.assign(movingUnder, { w20a: { parent: "" } }) && child), n => n.tag === "option").map(o => o.value) };
+  movingUnder.w20a = { parent: "w30" };
+  await button(moveForm(child), "Move").on.click(); await tick();
+  result.said = find(moveForm(child), n => n.tag === "span" && n.className === "wait").map(textOf);
+  result.calls = calls;
+  console.log(JSON.stringify(result));
+})();
+"""
+        result = self.run_page_code(script)
+        self.assertEqual((result["choices"], result["options"]), (["w30"], ["", "w30"]))
+        self.assertEqual(result["said"], ["Not moved: w20a is already under w30."])
+        self.assertEqual(result["calls"], [["moveUnder", "w20a", "w30"]])  # no "fail": the banner for lost text stays out
+
+    def test_every_incoming_note_counts_as_needs_you(self):
+        """An incoming note, FYI included, and a tracking card a reply brought back count in the header chip, the tab
+        title, the app badge, the card's Needs you tab and its frame."""
+        script = self.order_script() + "".join(test_board.page_function(name) for name in ["renderBar", "cardTabs"]) + """
+const nodes = {};
+document.getElementById = (id) => nodes[id] || (nodes[id] = { id });
+const boardTitle = () => "Board";
+let badge = null;
+Object.defineProperty(globalThis, "navigator", { value: { setAppBadge: async (n) => { badge = n; }, clearAppBadge: async () => { badge = 0; } }, configurable: true });
+function sessionStatus() { return { text: "", look: "", title: "" }; }
+function drawMirror() {} function drawLastChange() {} function fitHeader() {}
+const pinsOn = false;
+const card = (id, state, team) => ({ id, no: 1, title: id, state, team });
+state.streams = [card("note-fyi", "incoming", { role: "recipient", fyi: true }), card("note-ask", "incoming", { role: "recipient", fyi: false }),
+                 card("track-n1", "you", { role: "sender" }), card("w1", "idle")];
+state.talk = []; state.pins = [];
+state.items = state.streams.filter(s => s.team).map(s => ({ id: s.id, stream: s.id, askedBy: "team", status: "open", fyi: s.team.fyi }));
+renderBar();
+const fyi = state.streams[0];
+console.log(JSON.stringify({ chip: nodes.needChip.textContent, hidden: nodes.needChip.hidden, title: document.title, badge,
+                             tab: cardTabs(fyi, facts(fyi))[1], frame: frameClasses(fyi, facts(fyi)) }));
+"""
+        result = self.run_page_code(script)
+        self.assertEqual((result["chip"], result["hidden"], result["title"], result["badge"]), ("3 need you", False, "(3) Board", 3))
+        self.assertEqual(result["tab"], ["needs", "Needs you", 1, True])
+        self.assertTrue(result["frame"].startswith(" need st-incoming"), result["frame"])
 
     def test_grip_level_keys(self):
         """→ on a card's grip moves it under the nearest card above it at its own level, ← moves it out one level, and
