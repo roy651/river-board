@@ -129,6 +129,9 @@ LINES_BEHIND_MAX = 5      # Claude's transcript lines after the last write of a 
 RESUME_MARGIN = timedelta(minutes=5)
 STATUS_LINES_MAX = 40
 COMPACT_MAX_AGE = timedelta(minutes=30)  # a compact request older than this is not acted on
+# The times a session writes as text, which the page and the waiter compare with the clock (see correct_future_times).
+SESSION_TIMES = ("at", "updatedAt", "seenAt", "handledAt")
+FUTURE_MARGIN = timedelta(minutes=2)  # a session time further ahead of the clock than this is replaced with the clock
 # A recurring card's run still marked running after twice its period, kept between these bounds, counts as dead.
 RUN_TIMEOUT_MIN = timedelta(hours=1)
 RUN_TIMEOUT_MAX = timedelta(hours=6)
@@ -292,6 +295,31 @@ def news_lines(server, writes):
                       "data": {"stream": stream, "who": "claude", "kind": "update", "at": at, "text": news}})
         spoken.add(stream)
     return lines
+
+
+def correct_future_times(writes, now):
+    """Replaces, in place, each of SESSION_TIMES in these writes that lies more than FUTURE_MARGIN after `now` with
+    `now`, and returns one line per time replaced. A session takes the time from the machine's clock (`date -u`), so a
+    later time is a guess: it would keep an answer listed as new after it was read, and a `seenAt` ahead of the clock
+    would hide the person's next reply from the waiter. A card's `updated`, the short form of its updatedAt, follows
+    the corrected time. `due` and schedule times are meant to be in the future and are not looked at."""
+    written = now.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    notes = []
+    for entry in writes:
+        data = entry.get("data")
+        if not isinstance(data, dict):
+            continue
+        for field in SESSION_TIMES:
+            moment = parse_time(data[field]) if isinstance(data.get(field), str) else None
+            if moment is None or moment - now <= FUTURE_MARGIN:
+                continue
+            minutes = int((moment - now).total_seconds() // 60)
+            notes.append(str(entry.get("collection")) + "/" + str(entry.get("doc_id")) + ": " + field + " " + data[field] + " was "
+                         + str(minutes) + " min ahead of the clock; written as " + written + ". Take times from `date -u`.")
+            data[field] = written
+            if field == "updatedAt" and "updated" in data:
+                data["updated"] = written[5:16].replace("T", " ")
+    return notes
 
 
 def stamp_session(writes):
@@ -700,7 +728,7 @@ def compact_request(board, session, home):
 
 def new_team_notes(board, session, home):
     """The (card, item) of each team note the home session has not pushed to the phone yet: an open item askedBy
-    team with pushedAt null (board_team.py writes it so). An item without pushedAt came before 0.34.1 and counts as
+    team with pushedAt null (board_team.py writes it so). An item without pushedAt came before 0.34.3 and counts as
     pushed. Only the home session is asked, since an incoming note belongs to no session."""
     if session != home:
         return []
@@ -1124,6 +1152,13 @@ def written_card_name(entry, result, board):
         card_id = stored_doc(entry, result, board).get("stream")
     card = next((card for card in board["streams"] if card["id"] == card_id), None)
     return card_name(card) if card else str(card_id)
+
+
+def print_corrected(notes):
+    """Prints on stderr the session times correct_future_times replaced, after the write's results."""
+    if notes:
+        sys.stdout.flush()
+        print("Times ahead of the clock, corrected:\n" + "\n".join(notes), file=sys.stderr)
 
 
 def print_write_findings(server, writes, results):
@@ -1934,16 +1969,20 @@ def main():
                 print(json.dumps(doc, ensure_ascii=False))
     elif args.command in ("set", "update"):
         entry = {"op": args.command, "collection": args.collection, "doc_id": args.doc_id, "data": data_argument(args), "if_version": args.if_version}
+        corrected = correct_future_times([entry], utc_now())
         writes = stamp_session([entry] + news_lines(server, [entry]))
         results = write(server, writes)
         print(json.dumps(results[0]))
+        print_corrected(corrected)
         print_write_findings(server, writes, results)
     elif args.command == "batch":
         writes = batch_writes(Path(args.file))
+        corrected = correct_future_times(writes, utc_now())
         writes = stamp_session(writes + news_lines(server, writes))
         results = write(server, writes)
         for result in results:
             print(json.dumps(result))
+        print_corrected(corrected)
         print_write_findings(server, writes, results)
     elif args.command == "status":
         status(read_board(server), args.session or default_session, home)

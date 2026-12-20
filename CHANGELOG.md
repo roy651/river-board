@@ -6,7 +6,7 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
-## 0.34.1 (2026-12-20)
+## 0.34.3 (2026-12-20)
 
 - A teammate's reply, or a done with an answer, brings your tracking card back to Needs you with the text and Got it;
   Got it returns it to blocked, or to done when everyone is done.
@@ -18,6 +18,22 @@ plugin.json has no heading here.
 - Every new team note, FYI included, pushes to your phone once through the home session ("W5 needs you: Note from
   Bob"); notes from before this version do not.
 - A reply, take or done the hub refuses shows on the note card as "Not delivered: <why>".
+
+## 0.34.2 (2026-12-20)
+
+- Times a session writes: `board.py` writes the clock time in place of an `at`, `updatedAt`, `seenAt` or
+  `handledAt` more than 2 minutes ahead of the clock, and prints what it replaced. A guessed time no longer keeps a
+  read answer listed as new, or hides the person's next reply from the waiter.
+- A card counts as unread when Claude wrote a transcript line after the read mark, not only when its `updatedAt` is
+  after it, on the page and in the morning digest. Mark read stores the latest of the clock, `updatedAt` and that
+  line.
+
+## 0.34.1 (2026-12-20)
+
+- topics.md: how several topics toward one goal are laid out. A few stay on one card; more become sub-cards of a
+  main card that holds the tracker (Topic, Subject, Card, Status, PR) and the status words. Topics recorded in a
+  design folder keep its ids, and one item may ask for a batch of them. They stay together by goal, not by pull
+  request.
 
 ## 0.34.0 (2026-12-20)
 

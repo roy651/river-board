@@ -583,8 +583,8 @@ write `sid` or `sidAt` yourself.
 - Every decision or action asked of the person on a card this session owns is an item, so it shows under "Needs
   you". Never leave it only as text or a command in a card's blocks. The blocks may repeat the command for
   context, but the item must exist.
-- Every update to a stream (but a quiet run of a recurring card, see "Recurring cards") sets `updatedAt` to the real current UTC time (run `date -u` first: a stamp in the
-  future keeps the card unread for ever), `updated` to the same time as short text, `news` to one line, and adds
+- Every update to a stream (but a quiet run of a recurring card, see "Recurring cards") sets `updatedAt` to the real current UTC time (run `date -u` first: `board.py` writes the
+  clock time in place of a time more than 2 minutes ahead of it, and says so), `updated` to the same time as short text, `news` to one line, and adds
   a `talk` line of kind `update` saying what changed. The card's "New since you last read" list is built from
   those transcript lines, so an update without one shows nothing as new. As a safety net, `board.py` adds that line
   itself, with the `news` as its text, when a write changes a card's `news` and says nothing in the transcript of
@@ -598,9 +598,9 @@ write `sid` or `sidAt` yourself.
 - An item states the decision or action so that it stands alone, puts the recommended option first in
   `recommend`, and carries the exact command or draft message in a block. Adding an item also adds a `talk` line
   of kind `ask`.
-- When a card puts a problem to the person for a ruling, read `topics.md` beside this file and take what fits the
-  problem: lessons on stating a topic (story, cases, options and their effect), not a template. A status update, a
-  question of fact or a quick ask does not need it.
+- When a card puts a problem to the person for a ruling, or a goal brings several topics, read `topics.md` beside
+  this file and take what fits the problem: lessons on stating a topic (story, cases, options and their effect), not
+  a template. A status update, a question of fact or a quick ask does not need it.
 - A stream that is done with no further work gets `archived: true`. Never write the `reads` collection.
 
 ## Reading replies
@@ -871,7 +871,7 @@ teammates, read-only. The person handles notes and teammates' cards on the page'
   `askedBy` "team" and `pushedAt` null (a line with `"teamNote": true`). On such a wake, run `board.py push-text <its
   item ids>` and call `PushNotification` with the line it prints, then do nothing else with the note: the person
   handles it on the page. push-text stamps `pushedAt`, so the waiter does not wake for it again. An item without
-  `pushedAt` (from before 0.34.1) counts as pushed.
+  `pushedAt` (from before 0.34.3) counts as pushed.
 - A teammate's line is a talk line with `who` "team" and `by` (`id`, `name`). Never write one: only the board's
   server does.
 - A tracking card follows a note the person sent (`team.role` "sender"): state `blocked` while it waits on
