@@ -6,7 +6,7 @@
 <meta name="claude:search" content="A private phone view of a work board: the open cards in tabs by state, each folding open to its news, next step, findings and the questions that wait for an answer. Each question has its options as buttons and a text box, and a reply is saved here for the session to read. One plain column on a white background, with small coloured state labels and a bar at the bottom for replies still waiting.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-/* Shell version 4: raise mirror.SHELL_VERSION with every change of this page, so the session republishes it.
+/* Shell version 5: raise mirror.SHELL_VERSION with every change of this page, so the session republishes it.
    The board's Slate colours, light and dark. The card text comes from the page's database. */
 :root { color-scheme: light dark; --bg: light-dark(#ffffff, #14161c); --ink: light-dark(#171a22, #e8eaf0); --muted: light-dark(#485062, #a9b0bf);
   --line: light-dark(#aab0bd, #4a5160); --soft: light-dark(#f3f4f7, #1f232c); --accent: light-dark(#3836c4, #a5a4ff);
@@ -60,7 +60,7 @@ th, td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vert
 .letter { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 600; color: var(--accent); flex: none; }
 textarea { width: 100%; min-height: 72px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
 .replyrow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
-.count, .saving { color: var(--muted); font-size: 14px; }
+.count, .saving, .sent { color: var(--muted); font-size: 14px; }
 .error { color: var(--bad); font-size: 14px; }
 .replies { list-style: none; padding: 0; margin: 8px 0; }
 .replies li { border-left: 3px solid var(--line); padding: 2px 10px; margin: 6px 0; }
@@ -69,6 +69,8 @@ textarea { width: 100%; min-height: 72px; font: inherit; color: var(--ink); back
 .bar > div { max-width: 760px; margin: 0 auto; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
 dialog { max-width: min(680px, calc(100vw - 24px)); width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); padding: 16px; }
 dialog pre { user-select: all; -webkit-user-select: all; }
+.switch { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; }
+.switch input { width: 20px; height: 20px; margin: 0; }
 </style>
 </head>
 <body>
@@ -79,6 +81,7 @@ dialog pre { user-select: all; -webkit-user-select: all; }
 <nav class="tabs" id="tabs" aria-label="Cards by state" hidden></nav>
 <div id="cards"></div>
 <section id="recent" hidden></section>
+<p class="asof"><label class="switch"><input type="checkbox" id="sound"> Sound</label></p>
 </main>
 <div class="bar" id="bar" hidden><div><span id="barText"></span><button type="button" class="primary" id="sendNow">Send now</button></div></div>
 <dialog id="sendDialog" aria-labelledby="sendTitle">
@@ -90,7 +93,7 @@ dialog pre { user-select: all; -webkit-user-select: all; }
 </dialog>
 <script>
 {
-  const GROUPS = { you: "Needs you", running: "Running", blocked: "Blocked", idle: "Idle", parked: "Parked" };
+  const GROUPS = { you: "Needs you", sent: "Sent", running: "Running", blocked: "Blocked", idle: "Idle", parked: "Parked" };
   const STATE_LABELS = { you: "your move" };
   const MAX_TEXT = 4000, COUNT_FROM = 3500, SLOW_MS = 10000, LATE_MS = 3 * 60 * 1000;
   const $ = (id) => document.getElementById(id);
@@ -99,7 +102,15 @@ dialog pre { user-select: all; -webkit-user-select: all; }
   // drafts: ask ref -> {id, choice, text, saving, slow, error, doc}. The id is made when the draft is first edited and
   // kept until its write is acknowledged, so a second tap or a retry writes the same document.
   const drafts = {}, opened = {};
-  let tab = null, renderLater = false;
+  let tab = null, renderLater = false, sent = new Set();
+  // Sounds, per device and off by default: a new ask, a reply picked up by the session, a team note. The tones are the
+  // Mac board's chime and two of its kin.
+  const TONES = { ask: [[660, 0], [880, 0.18]], picked: [[880, 0], [660, 0.18]], team: [[660, 0], [830, 0.15], [990, 0.3]] };
+  const audio = { on: false, ctx: null };
+  try { audio.on = localStorage.getItem("board-copy-sound") === "1"; } catch (e) {}
+  // What the page knew at the last snapshot of each part, null before its first one: copy/board's teamNotes, every
+  // open ask ref seen since the page loaded, and the ids of the replies waiting.
+  const heard = { teamNotes: null, refs: null, waiting: null };
 
   // Every value from the database is text: it goes in with textContent only.
   function node(tag, className, text) {
@@ -166,8 +177,21 @@ dialog pre { user-select: all; -webkit-user-select: all; }
   function shownCards() {
     return (board && Array.isArray(board.order) ? board.order : []).map((id) => ({ id, card: cards[id] })).filter((c) => c.card);
   }
-  function groupOf(card) { return GROUPS[card.state] ? card.state : "idle"; }
+  // A card that needs the person goes under Sent once each of its open asks has a reply (see sentCards).
+  function groupOf(id, card) {
+    const group = GROUPS[card.state] ? card.state : "idle";
+    return group === "you" && sent.has(id) ? "sent" : group;
+  }
   function asksOf(card) { return Array.isArray(card.asks) ? card.asks : []; }
+  // The ids of the cards whose open asks all have a reply the session holds or is about to: one on the page, waiting or
+  // received, written against the ask's current ans, or a draft of it still saving. An answered ask needs none, and a
+  // card without an ask is not sent. A new ans in the copy, or a refused write, takes the card out again.
+  function sentCards(list, replies, drafts) {
+    const written = Object.values(replies).filter((r) => r.status === "waiting" || r.status === "received")
+      .concat(Object.values(drafts).filter((d) => d.saving && d.doc).map((d) => d.doc));
+    const replied = (ask) => written.some((r) => r.item === ask.ref && r.ans === (ask.ans || ""));
+    return new Set(list.filter(({ card }) => asksOf(card).length && asksOf(card).filter((ask) => ask.status !== "answered").every(replied)).map(({ id }) => id));
+  }
   const byTime = (a, b) => String(a.at || "").localeCompare(String(b.at || "")) || a.id.localeCompare(b.id);
   function repliesTo(ref) {
     return Object.entries(replies).filter(([, r]) => r.item === ref).map(([id, r]) => Object.assign({ id }, r)).sort(byTime);
@@ -222,7 +246,7 @@ dialog pre { user-select: all; -webkit-user-select: all; }
     return box;
   }
 
-  function askNode(cardId, ask, number) {
+  function askNode(cardId, ask, number, sentAsk) {
     const box = node("div", "ask"), heading = node("h4", "", (number ? "Ask " + number + ": " : "") + (ask.title || ""));
     if (ask.status === "answered") heading.append(node("span", "answered", "Answered"));
     box.append(heading);
@@ -259,6 +283,7 @@ dialog pre { user-select: all; -webkit-user-select: all; }
     if (left <= MAX_TEXT - COUNT_FROM) row.append(node("span", "count", left + " characters left"));
     if (draft.saving) row.append(node("span", "saving", draft.slow ? "Not sent yet, it will send when you are online." : "Saving"));
     if (draft.error) row.append(node("span", "error", draft.error));
+    if (sentAsk && !draft.saving && !draft.error && !draft.choice && !(draft.text || "").trim()) row.append(node("span", "sent", "Sent, with Claude"));
     box.append(text, row);
     const list = repliesTo(ask.ref);
     if (list.length) box.append(replyList(list, ask));
@@ -266,9 +291,9 @@ dialog pre { user-select: all; -webkit-user-select: all; }
   }
 
   function cardNode(id, card) {
-    const group = groupOf(card), asks = asksOf(card);
+    const group = groupOf(id, card), asks = asksOf(card);
     const waiting = asks.reduce((sum, ask) => sum + repliesTo(ask.ref).filter((r) => r.status === "waiting").length, 0);
-    const open = id in opened ? opened[id] : group === "you" || waiting > 0;
+    const open = id in opened ? opened[id] : group === "you" || group === "sent" || waiting > 0;
     const section = node("section", "card " + group), head = node("button", "cardhead");
     head.type = "button"; head.dataset.fold = id; head.setAttribute("aria-expanded", String(open));
     const title = node("span", "cardtitle");
@@ -287,7 +312,7 @@ dialog pre { user-select: all; -webkit-user-select: all; }
     if (card.next) { const p = node("p"); p.append(node("b", "", "Next:"), " " + card.next); body.append(p); }
     if (card.waiting && card.news) body.append(node("p", "muted", card.waiting));
     addBlocks(body, card.blocks);
-    asks.forEach((ask, index) => body.append(askNode(id, ask, asks.length > 1 ? index + 1 : 0)));
+    asks.forEach((ask, index) => body.append(askNode(id, ask, asks.length > 1 ? index + 1 : 0, group === "sent" && ask.status !== "answered")));
     section.append(body);
     return section;
   }
@@ -317,12 +342,14 @@ dialog pre { user-select: all; -webkit-user-select: all; }
 
   function drawTabs(list) {
     const counts = { all: list.length };
-    for (const { card } of list) counts[groupOf(card)] = (counts[groupOf(card)] || 0) + 1;
+    for (const { id, card } of list) counts[groupOf(id, card)] = (counts[groupOf(id, card)] || 0) + 1;
     // Opens on Needs you when it has cards, else All, once the cards are in. The choice then stays while the page is open.
     if (!tab && list.length) tab = counts.you ? "you" : "all";
     const tabs = $("tabs");
     tabs.replaceChildren();
     for (const key of Object.keys(GROUPS).concat("all")) {
+      // Sent shows only with a card in it, or while it is the tab chosen.
+      if (key === "sent" && !counts.sent && tab !== "sent") continue;
       const button = node("button", "", (key === "all" ? "All" : GROUPS[key]) + " " + (counts[key] || 0));
       button.type = "button"; button.dataset.tab = key; button.setAttribute("aria-pressed", String((tab || "all") === key));
       tabs.append(button);
@@ -341,12 +368,13 @@ dialog pre { user-select: all; -webkit-user-select: all; }
     $("tabs").hidden = off; $("recent").hidden = true;
     if (off) return;
     const shown = shownCards();
+    sent = sentCards(shown, replies, drafts);
     drawTabs(shown);
     let group = null;
     const showing = tab || "all";
     for (const { id, card } of shown) {
-      if (showing !== "all" && groupOf(card) !== showing) continue;
-      if (showing === "all" && groupOf(card) !== group) { group = groupOf(card); list.append(node("h2", "", GROUPS[group])); }
+      if (showing !== "all" && groupOf(id, card) !== showing) continue;
+      if (showing === "all" && groupOf(id, card) !== group) { group = groupOf(id, card); list.append(node("h2", "", GROUPS[group])); }
       list.append(cardNode(id, card));
     }
     if (!list.children.length) list.append(node("p", "muted", shown.length ? "No card in this tab." : "No open cards."));
@@ -356,6 +384,43 @@ dialog pre { user-select: all; -webkit-user-select: all; }
       $("recent").replaceChildren(node("h2", "", "Your recent replies (asks now closed)"), replyList(recent, null));
       $("recent").hidden = false;
     }
+  }
+
+  // The sound one snapshot plays, from what the page knew before it and knows after: "team" when teamNotes rose, "ask"
+  // when an open ask appears that this load has not seen, "picked" when a reply that was waiting is received. One at
+  // most, in that order. None for a part the page had not read before, so the first snapshot after load is silent.
+  function soundFor(before, after) {
+    if (before.teamNotes !== null && after.teamNotes > before.teamNotes) return "team";
+    if (before.refs && after.refs.some((ref) => !before.refs.has(ref))) return "ask";
+    if (before.waiting && after.received.some((id) => before.waiting.has(id))) return "picked";
+    return "";
+  }
+
+  function play(tones) {
+    const c = audio.ctx;
+    if (!c) return;
+    try {
+      const t = c.currentTime;
+      for (const [freq, delay] of tones) {
+        const o = c.createOscillator(), g = c.createGain();
+        o.frequency.value = freq;
+        g.gain.setValueAtTime(0.0001, t + delay); g.gain.exponentialRampToValueAtTime(0.15, t + delay + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + delay + 0.35);
+        o.connect(g); g.connect(c.destination); o.start(t + delay); o.stop(t + delay + 0.4);
+      }
+    } catch (e) {}
+  }
+
+  // After a snapshot of one part (copy, cards or replies): its sound, while the page is visible and Sound is on, then
+  // what the page now knows of that part.
+  function hear(part) {
+    const after = { teamNotes: Number(board && board.teamNotes) || 0,
+                    refs: Object.values(cards).flatMap((card) => asksOf(card).filter((ask) => ask.status === "open").map((ask) => ask.ref)),
+                    received: Object.keys(replies).filter((id) => replies[id].status === "received") };
+    const sound = soundFor(heard, after);
+    if (sound && audio.on && document.visibilityState === "visible") play(TONES[sound]);
+    if (part === "copy") heard.teamNotes = after.teamNotes;
+    if (part === "cards") heard.refs = new Set([...(heard.refs || []), ...after.refs]);
+    if (part === "replies") heard.waiting = new Set(Object.keys(replies).filter((id) => replies[id].status === "waiting"));
   }
 
   function draftFor(ref) {
@@ -438,6 +503,20 @@ dialog pre { user-select: all; -webkit-user-select: all; }
     catch (refused) { $("copyNote").textContent = "Select the text above and copy it."; }
   });
   $("closeSend").addEventListener("click", () => $("sendDialog").close());
+
+  // A phone lets a page play sound only after a tap: the first one after load makes the audio context. iOS sends no
+  // click for a tap on plain text, hence touchend too.
+  function armSound() {
+    if (!audio.ctx) { try { audio.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+    if (audio.ctx && audio.ctx.state === "suspended") audio.ctx.resume().catch(() => {});
+  }
+  for (const type of ["click", "touchend"]) document.addEventListener(type, () => { if (audio.on) armSound(); });
+  $("sound").checked = audio.on;
+  $("sound").addEventListener("change", () => {
+    audio.on = $("sound").checked;
+    try { localStorage.setItem("board-copy-sound", audio.on ? "1" : "0"); } catch (e) {}
+    if (audio.on) armSound();
+  });
   setInterval(drawHeader, 15000);
 
   // An error stays on the page until a read answers: the loading timer does not write over it.
@@ -459,17 +538,20 @@ dialog pre { user-select: all; -webkit-user-select: all; }
       poll = read ? read.data() : null;
       boardRead = true;
       draw();
+      hear("copy");
     }, unread);
     db.collection("cards").onSnapshot((snap) => {
       cards = {};
       for (const doc of snap.docs) cards[doc.id] = doc.data();
       draw();
+      hear("cards");
     }, unread);
     db.collection("replies").onSnapshot((snap) => {
       replies = {};
       for (const doc of snap.docs) replies[doc.id] = doc.data();
       forgetMarkedDrafts();
       draw();
+      hear("replies");
     }, unread);
   }, (refused) => failed("Could not open the copy's data: " + (refused && refused.message || "refused") + ". Reopen the page."));
 }

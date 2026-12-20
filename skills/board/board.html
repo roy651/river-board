@@ -2972,34 +2972,50 @@ function unseen(i) {
 }
 
 // Alerts: a short chime, and a desktop notification where the browser allows one, when a new item needs the
-// operator while this tab is not in front. Sound needs one click on the page after each load.
-const alerts = { on: false, known: null, ctx: null };
+// operator while this tab is not in front, and a rising three-tone chime when a team note comes in, also with the tab
+// in front. Sound needs one click on the page after each load.
+const alerts = { on: false, known: null, knownNotes: null, ctx: null };
+const ASK_TONES = [[660, 0], [880, 0.18]], TEAM_TONES = [[660, 0], [830, 0.15], [990, 0.3]];
 try { alerts.on = localStorage.getItem("board-alerts") === "1"; } catch (e) {}
 function armSound() {
   if (!alerts.ctx) { try { alerts.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
   if (alerts.ctx && alerts.ctx.state === "suspended") alerts.ctx.resume().catch(() => {});
 }
-function chime() {
+function chime(tones = ASK_TONES) {
   const c = alerts.ctx; if (!c) return;
   try {
     const t = c.currentTime;
-    for (const [freq, delay] of [[660, 0], [880, 0.18]]) {
+    for (const [freq, delay] of tones) {
       const o = c.createOscillator(), g = c.createGain(); o.frequency.value = freq;
       g.gain.setValueAtTime(0.0001, t + delay); g.gain.exponentialRampToValueAtTime(0.15, t + delay + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + delay + 0.35);
       o.connect(g); g.connect(c.destination); o.start(t + delay); o.stop(t + delay + 0.4);
     }
   } catch (e) {}
 }
-function noticeNew() {
+// The chime a snapshot plays: "team" when a card came into state incoming (a team note) since the last streams
+// snapshot, tab in front or not; else "ask" when a new open item appears while the tab is not in front. An item on a
+// team note's card plays nothing more: the server sends a write's cards before its items, so its note has played.
+// Nothing with alerts off, or before the first snapshot of the collection (its known set is still null).
+function alertSound(known, now, on, away) {
+  if (!on) return "";
+  if (known.notes && now.notes.some(id => !known.notes.has(id))) return "team";
+  const fresh = known.items ? now.open.filter(i => !known.items.has(i.id) && !now.notes.includes(i.stream)) : [];
+  return fresh.length && away ? "ask" : "";
+}
+function noticeNew(name) {
   const open = state.items.filter(i => i.askedBy !== "you" && i.status === "open");
+  const notes = state.streams.filter(s => s.state === "incoming" && !s.archived).map(s => s.id);
+  const away = document.hidden || !document.hasFocus();
+  const sound = alertSound({ items: alerts.known, notes: alerts.knownNotes }, { open, notes }, alerts.on, away);
+  if (sound) chime(sound === "team" ? TEAM_TONES : ASK_TONES);
   if (alerts.known) {
     const fresh = open.filter(i => !alerts.known.has(i.id));
-    if (fresh.length && alerts.on && (document.hidden || !document.hasFocus())) {
-      chime();
+    if (fresh.length && alerts.on && away) {
       try { if (window.Notification && Notification.permission === "granted") new Notification(boardTitle() + " needs you", { body: fresh[0].title || "" }); } catch (e) {}
     }
   }
-  alerts.known = new Set(open.map(i => i.id));
+  if (name === "items") alerts.known = new Set(open.map(i => i.id));
+  if (name === "streams") alerts.knownNotes = new Set(notes);
 }
 // "Alerts" in the settings menu, per viewer. Turning it on plays the chime once and asks for the notification permission.
 function setAlerts(on) {
@@ -4720,7 +4736,7 @@ function start() {
   const seen = new Set();
   const watch = (name) => state.db.collection(name).onSnapshot(snap => {
     state[name] = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
-    if (name === "items") noticeNew();
+    if (name === "items" || name === "streams") noticeNew(name);
     if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showPhoneSettings(); }
     if (!seen.has(name)) { seen.add(name); state.loaded++; }
     if (state.loaded >= COLLECTIONS.length) { clearTimeout(timer); if (state.error.startsWith("The board")) state.error = ""; }

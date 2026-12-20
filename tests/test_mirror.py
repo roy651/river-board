@@ -180,7 +180,8 @@ class PlanTest(unittest.TestCase):
         self.assertEqual([(op["op"], op["path"].split("/")[0], "ifVersion" in op) for op in ops], [("set", "cards", False), ("set", "cards", False), ("set", "copy", False)])
         self.assertEqual(ops[-1]["path"], "copy/board")
         self.assertEqual(ops[-1]["data"], {"title": "Sample board", "order": [op["path"].split("/")[1] for op in ops[:2]], "cards": 2, "asks": 1,
-                                           "pasteTo": "your Claude Code session in " + self.data.resolve().parents[2].name, "copiedAt": "2026-12-09T10:00:00Z"})
+                                           "pasteTo": "your Claude Code session in " + self.data.resolve().parents[2].name, "teamNotes": 0,
+                                           "copiedAt": "2026-12-09T10:00:00Z"})
         self.written(ops)
         self.assertEqual(sorted(self.state["docs"]), sorted(op["path"] for op in ops))
         self.assertEqual(self.state["pending"], [])
@@ -203,6 +204,24 @@ class PlanTest(unittest.TestCase):
         write_docs(self.data, [("streams", "wait", {"no": 7, "title": "Parked card", "state": "parked", "waitingOn": "the nightly run", "due": "2026-12-10T08:00:00Z", "atDue": "check"})])
         ops = self.plan()
         self.assertEqual((ops[0]["op"], "news" in ops[0]["data"]), ("set", False))
+
+    def test_team_notes_go_as_a_count_and_a_new_one_changes_the_copy(self):
+        self.assertEqual(self.plan()[-1]["data"]["teamNotes"], 0)
+        write_docs(self.data, [
+            ("streams", "note-abc", {"no": 40, "title": "From Bob: teammate words", "state": "incoming", "team": {"noteId": "abc", "role": "recipient"}}),
+            ("streams", "note-old", {"no": 41, "title": "From Bob: older words", "state": "incoming", "archived": True, "team": {"noteId": "old", "role": "recipient"}})])
+        self.state = {"docs": {}, "pending": []}
+        ops = self.plan()
+        self.assertEqual(ops[-1]["data"]["teamNotes"], 1)
+        # Both cards stay out of cards/, and no word of them goes.
+        self.assertEqual(sorted(op["path"] for op in ops if op["path"].startswith("cards/")), sorted("cards/" + mirror.doc_id({"id": card_id}) for card_id in ["ask", "wait"]))
+        self.assertNotIn("words", json.dumps(ops))
+        self.written(ops)
+        self.assertEqual(self.plan(), [])
+        # One more note: the head is written again (board.py mirror says changed), with the new count only.
+        write_docs(self.data, [("streams", "note-new", {"no": 42, "title": "From Ann: new words", "state": "incoming", "team": {"noteId": "new", "role": "recipient"}})])
+        ops = self.plan()
+        self.assertEqual([(op["path"], op["data"]["teamNotes"]) for op in ops], [("copy/board", 2)])
 
     def test_a_closed_card_is_deleted(self):
         self.written(self.plan())
@@ -597,6 +616,8 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
   out.afterRetry = { disabled: sendFor(second).disabled, pressed: all("[data-ask='" + second + "'][aria-pressed=true]").length };
   // The first write lands; the next draft on that ask gets a new id.
   window.writes[0].resolve(); await tick();
+  // Its one open ask has a reply: the card moves from Needs you to Sent.
+  out.sentView = { groups: seen().groups, tabs: seen().tabs, sent: text(".replyrow .sent"), sound: document.getElementById("sound").checked };
   await click(choice(first, "A")); await click(sendFor(first));
   out.ids = window.writes.map(w => w.path);
   out.doc = window.writes[0].data;
@@ -722,6 +743,8 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
         self.assertEqual(len(set(result["retry"])), 1)
         self.assertEqual(len(result["retry"]), 3)
         self.assertEqual(result["afterRetry"], {"disabled": True, "pressed": 0})
+        self.assertEqual(result["sentView"], {"groups": ["Sent", "Running", "Idle", "Parked"], "tabs": ["Needs you 0", "Sent 1", "Running 1", "Blocked 0", "Idle 1", "Parked 1", "All 4"],
+                                              "sent": ["Sent, with Claude"], "sound": False})
         # The next draft after a saved one gets a new id.
         ids = result["ids"]
         self.assertRegex(ids[0], r"^replies/r[A-HJ-NP-Z2-9]{12}$")
@@ -828,6 +851,57 @@ console.log(JSON.stringify({ before, kept, received }));
         self.assertEqual(result["kept"], ["a2", "a3"])
         self.assertEqual(result["received"], 0)
 
+
+
+@unittest.skipUnless(NODE, "needs node to run the page's code")
+class SentAndSoundTest(unittest.TestCase):
+    """The page's Sent group (sentCards) and its choice of sound (soundFor) under node, on fixed inputs."""
+
+    def run_page_code(self, names, script):
+        page = PAGE.read_text()
+        done = subprocess.run([NODE, "-e", "\n".join(page_function(name, page) for name in names) + "\n" + script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
+    def test_a_card_is_sent_when_each_open_ask_has_a_reply_to_its_current_ans(self):
+        result = self.run_page_code(["asksOf", "sentCards"], """
+const ask = (ref, ans, status) => ({ ref, ans, status: status || "open" });
+const card = (id, ...asks) => ({ id, card: { state: "you", asks } });
+const reply = (item, ans, status) => ({ item, ans, status });
+const sent = (list, replies, drafts) => [...sentCards(list, replies, drafts || {})];
+console.log(JSON.stringify({
+  waitingMatch: sent([card("c1", ask("a1", "x1"))], { r1: reply("a1", "x1", "waiting") }),
+  oldAns: sent([card("c1", ask("a1", "x2"))], { r1: reply("a1", "x1", "waiting") }),
+  twoAsksOneReply: sent([card("c1", ask("a1", "x1"), ask("a2", "y1"))], { r1: reply("a1", "x1", "waiting") }),
+  receivedMatch: sent([card("c1", ask("a1", "x1"))], { r1: reply("a1", "x1", "received") }),
+  draftSaving: sent([card("c1", ask("a1", "x1"))], {}, { a1: { saving: true, doc: reply("a1", "x1", "waiting") } }),
+  draftNotSaving: sent([card("c1", ask("a1", "x1"))], {}, { a1: { saving: false, doc: reply("a1", "x1", "waiting") } }),
+  answeredAskNeedsNone: sent([card("c1", ask("a1", "x1"), ask("a2", "y1", "answered"))], { r1: reply("a1", "x1", "received") }),
+  noAsk: sent([card("c1")], {}),
+}));
+""")
+        self.assertEqual(result, {"waitingMatch": ["c1"], "oldAns": [], "twoAsksOneReply": [], "receivedMatch": ["c1"], "draftSaving": ["c1"],
+                                  "draftNotSaving": [], "answeredAskNeedsNone": ["c1"], "noAsk": []})
+
+    def test_one_sound_per_snapshot_and_none_on_the_first(self):
+        result = self.run_page_code(["soundFor"], """
+const known = (teamNotes, refs, waiting) => ({ teamNotes, refs: refs && new Set(refs), waiting: waiting && new Set(waiting) });
+const now = (teamNotes, refs, received) => ({ teamNotes, refs, received });
+console.log(JSON.stringify({
+  firstLoad: soundFor(known(null, null, null), now(2, ["a1"], ["r1"])),
+  nothingNew: soundFor(known(1, ["a1"], ["r1"]), now(1, ["a1"], [])),
+  ask: soundFor(known(1, ["a1"], []), now(1, ["a1", "a2"], [])),
+  askSeenEarlierInThisLoad: soundFor(known(1, ["a1", "a2"], []), now(1, ["a2"], [])),
+  picked: soundFor(known(1, ["a1"], ["r1", "r2"]), now(1, ["a1"], ["r1", "r2"])),
+  receivedNeverWaiting: soundFor(known(1, ["a1"], []), now(1, ["a1"], ["r1"])),
+  team: soundFor(known(1, ["a1"], []), now(2, ["a1"], [])),
+  teamFell: soundFor(known(2, ["a1"], []), now(1, ["a1"], [])),
+  teamFirst: soundFor(known(0, ["a1"], ["r1"]), now(1, ["a1", "a2"], ["r1"])),
+  askBeforePicked: soundFor(known(0, ["a1"], ["r1"]), now(0, ["a1", "a2"], ["r1"])),
+}));
+""")
+        self.assertEqual(result, {"firstLoad": "", "nothingNew": "", "ask": "ask", "askSeenEarlierInThisLoad": "", "picked": "picked",
+                                  "receivedNeverWaiting": "", "team": "team", "teamFell": "", "teamFirst": "team", "askBeforePicked": "ask"})
 
 if __name__ == "__main__":
     unittest.main()

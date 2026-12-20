@@ -100,7 +100,8 @@ plugin's session start hook passes the option on to the server, so a change take
   look at stays in place. A card's left edge carries its state's colour. A child card (W57.1) goes by its own state,
   not under its parent, a little indented with a thin guide at its left; its parent shows a chip per child still in
   play (number and state, or "needs you"), at most five, and a click on a chip opens the child.
-- **Alerts**: a chime when a new item needs you while the tab is not in front ("Alerts" in the cog, per viewer).
+- **Alerts**: a chime when a new item needs you while the tab is not in front, and a rising three-tone chime when a
+  team note comes in, also with the tab in front ("Alerts" in the cog, per viewer).
 - **An archive** for finished streams, and **a log**: every card's transcript in one timeline, one short line each,
   folded until you open it, and off in the cog if you do not use it.
 - **A settings menu** (the cog in the header): change the title or the countdowns, choose whether Claude echoes
@@ -213,7 +214,7 @@ fresh snapshot of it and loads it into the local board. The old page is left as 
 Tick "Board on my phone (private claude.ai page)" in the cog to see and answer the board away from your Mac. The home
 session publishes one private page on your claude.ai account, titled "Board copy": a fixed shell
 (`skills/board/mirror_page.html`) with no card text in it. The card text goes into the page's database, and the page
-shows it live: the open cards in tabs by state (Needs you, Running, Blocked, Idle, Parked, All, each with its count),
+shows it live: the open cards in tabs by state (Needs you, Sent, Running, Blocked, Idle, Parked, All, each with its count),
 each card folding open to its news, next step, what a parked card waits on, its findings and its asks with their
 recommendation and options. While the box is ticked, the session writes the database again at the end of each turn
 that changed the board's content (`board.py mirror` plans the writes, and keeps what the database holds in
@@ -230,6 +231,18 @@ open. The session puts the reply on the board as your answer, as if you had answ
 reply to the same ask sent from the same page, before the session copied your first answer back, replaces the first:
 your latest reply is the answer. When the ask closed or changed in between, or someone answered it on the board since,
 the reply comes in as a note on the card instead, and the page says so under the reply. Replies to asks no longer on the page show under "Your recent replies".
+
+Once each open ask of a card that needs you has your reply (saving, waiting or received, written against the ask as
+the page shows it now), the card moves from Needs you to Sent, and each of those asks says "Sent, with Claude". The
+Sent tab shows only when it has a card. When the session changes the ask or the card's state, the card follows the
+copy again.
+
+Sound: the "Sound" switch at the foot of the page, off by default and kept per phone, plays a short chime while the
+page is open and in front: two rising tones for a new ask, the same two falling when the session picks up one of
+your replies, and three rising tones when a team note comes in (the copy holds only how many team notes wait, never
+their words). One sound at most per change, team note first, and none for what was there when the page loaded. A
+phone plays sound only after a tap, so the first tap after opening the page turns it on. The page cannot sound
+while it is closed: pushes then come from the session.
 
 When the session reads the page: after each push for new asks, every minute for 10 minutes, every 10 minutes to the
 hour, then hourly up to the hours set in the cog (8 by default). In the cog you can turn on quiet hours, which drop

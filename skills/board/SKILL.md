@@ -326,7 +326,8 @@ The person can tick "Board on my phone (private claude.ai page)" in the cog, off
 phone page is one private artifact on the person's claude.ai account. It is a fixed shell, `mirror_page.html` in this
 skill's folder, that holds no card text. The card text is in the page's database, which the session writes with
 `db_write` and the page shows live: the board's title, the time of the copy, and every card that is not done, not
-archived and not a team note, in tabs by state (Needs you, Running, Blocked, Idle, Parked, All), each folding open to
+archived and not a team note, in tabs by state (Needs you, Sent, Running, Blocked, Idle, Parked, All; Sent holds the
+cards that need the person whose open asks all have a reply, and shows only when it has one), each folding open to
 its news, next, what a parked card waits on and its due time, its findings, and its asks (open or answered, not the
 person's own notes) with their recommendation and their options. It holds no transcript, closed item, log, pin, card
 id or archived card, and no attached file: an ask with files says "(N files, on the local board only)" instead.
@@ -347,8 +348,9 @@ chip too, but the joined session leaves `meta/mirror`, the page and its replies 
   `state`, `news`, `next`, `waiting` (a parked card's wait and due time), `blocks` and `asks` (each with `ref`, a hash
   of the item's id, `rev` (title and options), `ans` (answer state), `status`, `title`, `recommend`, `blocks`, `files`
   as a count, and `options`).
-- `copy/board`: `title`, `copiedAt`, `order` (the card documents in the board's order), `cards`, `asks` and `pasteTo`
-  (`meta/mirror.pasteTo`, else "your Claude Code session in <project folder>": the session the Send now dialog names).
+- `copy/board`: `title`, `copiedAt`, `order` (the card documents in the board's order), `cards`, `asks`, `pasteTo`
+  (`meta/mirror.pasteTo`, else "your Claude Code session in <project folder>": the session the Send now dialog names)
+  and `teamNotes` (the number of cards in state incoming, not archived: a count only, for the page's team note sound).
   Switched off it is `{"off": true}`.
 - `copy/poll`: `polledAt`, `nextPollAt`, `every` (`1 min`, `10 min` or `1 h`, the tier of the next read), `until` (when
   that tier ends) and `note` (why there is no next read), the read schedule as the page shows it.

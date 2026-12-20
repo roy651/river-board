@@ -6,6 +6,13 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.35.3 (2026-12-20)
+
+- The phone page moves a card whose asks you all answered from Needs you to a new Sent group, marked "Sent, with
+  Claude", until the session changes the ask or the card.
+- The phone page has a Sound switch (off by default): a chime for a new ask, one for a reply the session picked up,
+  and one for a new team note. The board at the Mac plays that team note chime too, also with the tab in front.
+
 ## 0.35.2 (2026-12-20)
 
 - Two replies to one ask sent from the phone before the session copied the first back are both taken, and the later

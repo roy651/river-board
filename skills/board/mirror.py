@@ -11,7 +11,8 @@ closed item, and no attached file (only their number). A paragraph that is only 
 parts.
 
 The database holds one document per open card, `cards/<doc id>`; `copy/board` with the board's title, the time of the
-copy, the cards' order and the name of the session to paste a reply into; `copy/poll` with the time of the session's
+copy, the cards' order, the name of the session to paste a reply into and the number of team notes waiting (`teamNotes`,
+a count only, so the page can sound when one comes in); `copy/poll` with the time of the session's
 last read of the page and of its next; and `replies/<id>`, which the page writes, one per reply. The plan has four
 parts, each writing only its own documents: cards, the head (`copy/board`), the poll (`copy/poll`) and the replies
 (the session's marks, and deletes a day after a reply's ask left the copy). Switched off, every card, the poll and
@@ -45,7 +46,7 @@ OFF = {"off": True}
 MAX_OPS = 50
 # The version of mirror_page.html. Raise it with every change of the page: `board.py mirror` then says to republish
 # the page over its slug. A page published before 0.35.0 has none in meta/mirror.
-SHELL_VERSION = 4
+SHELL_VERSION = 5
 # A reply stays on the page this long after its ask left the copy.
 REPLY_KEPT = timedelta(days=1)
 
@@ -233,8 +234,9 @@ def wanted_docs(data_dir):
     shown = [(card, copied_asks(card, board["items"])) for card, _ in open_cards(board)]
     docs = {"cards/" + doc_id(card): card_doc(card, asks) for card, asks in shown}
     asks = sum(len(asks) for _, asks in shown)
+    team_notes = sum(1 for card in board["streams"] if card.get("state") == "incoming" and not card.get("archived"))
     head = {"title": board_title(board), "order": [path.split("/", 1)[1] for path in docs], "cards": len(shown), "asks": asks,
-            "pasteTo": paste_to(board, data_dir)}
+            "pasteTo": paste_to(board, data_dir), "teamNotes": team_notes}
     return docs, head, len(shown), asks
 
 

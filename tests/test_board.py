@@ -2212,6 +2212,43 @@ console.log(JSON.stringify({ noCountdowns, countdowns, again, zoned, removed, ze
             self.assertIn('<button class="iconbtn" id="' + button_id + '" title="' + name + '" aria-label="' + name + '"><svg viewBox="0 0 24 24"', page)
         self.assertIn(".iconbtn svg { width: 16px; height: 16px; }", page)
 
+    def test_page_alert_sound_for_a_team_note_and_a_new_ask(self):
+        page = PAGE.read_text()
+        script = page_function("alertSound", page) + "\n" + page_function("noticeNew", page) + """
+const sets = (items, notes) => ({ items: items && new Set(items), notes: notes && new Set(notes) });
+const ask = { id: "i1", stream: "a" }, noteItem = { id: "note-x", stream: "note-x" };
+const cases = {
+  firstLoad: alertSound(sets(null, null), { open: [ask], notes: ["note-x"] }, true, true),
+  newAskAway: alertSound(sets([], []), { open: [ask], notes: [] }, true, true),
+  newAskInFront: alertSound(sets([], []), { open: [ask], notes: [] }, true, false),
+  newNoteInFront: alertSound(sets([], []), { open: [], notes: ["note-x"] }, true, false),
+  newNoteAndAskAway: alertSound(sets([], []), { open: [ask], notes: ["note-x"] }, true, true),
+  noteItemAway: alertSound(sets([], ["note-x"]), { open: [noteItem], notes: ["note-x"] }, true, true),
+  knownNote: alertSound(sets([], ["note-x"]), { open: [], notes: ["note-x"] }, true, false),
+  alertsOff: alertSound(sets([], []), { open: [ask], notes: ["note-x"] }, false, true),
+};
+// noticeNew as the page calls it: the first streams and items snapshots, then a team note's card and its item, as
+// the server sends one write (cards first), with the tab hidden, then a new ask.
+const alerts = { on: true, known: null, knownNotes: null }, played = [], notified = [];
+const ASK_TONES = "ask", TEAM_TONES = "team";
+const chime = (tones) => played.push(tones), boardTitle = () => "Board";
+globalThis.document = { hidden: true, hasFocus: () => false };
+globalThis.window = { Notification: function (title, options) { notified.push(options.body); } };
+globalThis.Notification = Object.assign(window.Notification, { permission: "granted" });
+const state = { streams: [{ id: "a", state: "you" }], items: [] };
+noticeNew("streams"); noticeNew("items");
+state.streams.push({ id: "note-x", state: "incoming" }); noticeNew("streams");
+state.items.push(Object.assign({ status: "open", askedBy: "team", title: "From Bob" }, noteItem)); noticeNew("items");
+state.items.push(Object.assign({ status: "open", askedBy: "claude", title: "Which way?" }, ask)); noticeNew("items");
+console.log(JSON.stringify({ cases, played, notified }));
+"""
+        result = self.run_page_code(script)
+        self.assertEqual(result["cases"], {"firstLoad": "", "newAskAway": "ask", "newAskInFront": "", "newNoteInFront": "team", "newNoteAndAskAway": "team",
+                                           "noteItemAway": "", "knownNote": "", "alertsOff": ""})
+        # One team chime for the note, none more for its item; the ask chimes. The notifications stay as they were.
+        self.assertEqual(result["played"], ["team", "ask"])
+        self.assertEqual(result["notified"], ["From Bob", "Which way?"])
+
     def test_page_app_badge_shows_the_need_you_count(self):
         script = self.header_script() + """
 top.scrollWidth = top.clientWidth = 1000; title.scrollWidth = title.clientWidth = 200;
