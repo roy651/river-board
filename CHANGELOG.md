@@ -6,6 +6,13 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.35.1 (2026-12-20)
+
+- A read of the phone page that cannot make sense of the replies it fetched now fails and says so on the "published"
+  chip, instead of reporting no reply while one waits.
+- The phone page says when it was read and when it reads next in minutes ("2 min ago", "in about 4 min", "Reading
+  soon."), so the two no longer show the same clock time.
+
 ## 0.35.0 (2026-12-20)
 
 - The read-only copy is now the board on your phone: "Board on my phone (private claude.ai page)" in the cog makes a

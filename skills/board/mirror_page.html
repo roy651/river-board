@@ -6,7 +6,7 @@
 <meta name="claude:search" content="A private phone view of a work board: the open cards in tabs by state, each folding open to its news, next step, findings and the questions that wait for an answer. Each question has its options as buttons and a text box, and a reply is saved here for the session to read. One plain column on a white background, with small coloured state labels and a bar at the bottom for replies still waiting.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-/* Shell version 2: raise mirror.SHELL_VERSION with every change of this page, so the session republishes it.
+/* Shell version 3: raise mirror.SHELL_VERSION with every change of this page, so the session republishes it.
    The board's Slate colours, light and dark. The card text comes from the page's database. */
 :root { color-scheme: light dark; --bg: light-dark(#ffffff, #14161c); --ink: light-dark(#171a22, #e8eaf0); --muted: light-dark(#485062, #a9b0bf);
   --line: light-dark(#aab0bd, #4a5160); --soft: light-dark(#f3f4f7, #1f232c); --accent: light-dark(#3836c4, #a5a4ff);
@@ -138,6 +138,26 @@ dialog pre { user-select: all; -webkit-user-select: all; }
     return moment.toLocaleString(undefined, withDate ? { dateStyle: "medium", timeStyle: "short" } : { timeStyle: "short" });
   }
 
+  // How the header and the Send now hint word the read times. Clock times alone misled: right after a push the reads
+  // are a minute apart and land up to a minute after their slot, so "Read 8:38" and "Next read 8:38" showed together.
+  // Returns {read, next, late}: read and next are "" when the time is missing, late is true past LATE_MS.
+  function readTimes(polledAt, nextPollAt, nowMs) {
+    const last = polledAt ? new Date(polledAt).getTime() : NaN, next = nextPollAt ? new Date(nextPollAt).getTime() : NaN;
+    let read = "", nextText = "", late = false;
+    if (!isNaN(last)) {
+      const ago = nowMs - last;
+      read = ago < 60000 ? "just now" : ago < 3600000 ? Math.floor(ago / 60000) + " min ago" : timeText(polledAt);
+    }
+    if (!isNaN(next)) {
+      const ahead = next - nowMs;
+      if (ahead > 60000) nextText = "in about " + Math.round(ahead / 60000) + " min";
+      else if (ahead >= 0) nextText = "within a minute";
+      else if (-ahead <= LATE_MS) nextText = "soon";
+      else late = true;
+    }
+    return { read, next: nextText, late };
+  }
+
   function newId() {
     const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", bytes = crypto.getRandomValues(new Uint8Array(12));
     return "r" + Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
@@ -266,14 +286,15 @@ dialog pre { user-select: all; -webkit-user-select: all; }
     $("title").textContent = off ? "Board copy" : board.title || "Board";
     if (!boardRead) return;
     if (off) { $("asof").textContent = board ? "This copy is switched off." : "This copy has not been written yet."; $("poll").hidden = true; return; }
-    const read = poll && poll.polledAt ? " Read by the session " + timeText(poll.polledAt) + "." : "";
-    $("asof").textContent = "Copied " + timeText(board.copiedAt, true) + "." + read;
-    const line = $("poll"), next = poll && poll.nextPollAt ? new Date(poll.nextPollAt).getTime() : NaN;
+    const times = readTimes(poll && poll.polledAt, poll && poll.nextPollAt, now());
+    $("asof").textContent = "Copied " + timeText(board.copiedAt, true) + "." + (times.read ? " Read by the session " + times.read + "." : "");
+    const line = $("poll");
     line.className = "asof";
-    if (!isNaN(next) && now() > next + LATE_MS) {
+    if (times.late) {
       line.className = "asof late";
       line.textContent = "The session has not read the page since " + timeText(poll.polledAt || board.copiedAt) + ". It may be busy, at the Mac, or gone. Send now reaches it if it runs.";
-    } else if (!isNaN(next)) line.textContent = "Next read about " + timeText(poll.nextPollAt) + ".";
+    } else if (times.next === "soon") line.textContent = "Reading soon.";
+    else if (times.next) line.textContent = "Next read " + times.next + ".";
     else line.textContent = poll && poll.note ? poll.note : "";
     line.hidden = !line.textContent;
   }
@@ -396,7 +417,8 @@ dialog pre { user-select: all; -webkit-user-select: all; }
   $("sendNow").addEventListener("click", () => {
     const waiting = waitingReplies();
     $("sendBlock").textContent = ["river-board replies from the phone (Board copy: " + (board && board.title || "Board") + ")"].concat(waiting.map(blockLine)).join("\n");
-    const next = poll && poll.nextPollAt ? ", next about " + timeText(poll.nextPollAt) : "";
+    const times = readTimes(poll && poll.polledAt, poll && poll.nextPollAt, now());
+    const next = times.next ? ", next " + times.next : "";
     $("sendHint").textContent = "Paste this into " + (board && board.pasteTo || "your Claude Code session") + " in the Claude app. A new chat on claude.ai cannot reach the board. The session also reads this page by itself" + next + ".";
     $("copyNote").textContent = "";
     $("sendDialog").showModal();
@@ -406,7 +428,7 @@ dialog pre { user-select: all; -webkit-user-select: all; }
     catch (refused) { $("copyNote").textContent = "Select the text above and copy it."; }
   });
   $("closeSend").addEventListener("click", () => $("sendDialog").close());
-  setInterval(drawHeader, 30000);
+  setInterval(drawHeader, 15000);
 
   // An error stays on the page until a read answers: the loading timer does not write over it.
   const loading = setTimeout(() => { if (!boardRead) $("asof").textContent = "Could not reach the copy. Reopen the page."; }, 10000);

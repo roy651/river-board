@@ -205,15 +205,21 @@ def turn_read_due(mirror, settings, now, active, open_asks):
 def read_listing(text):
     """The replies in what db_query or db_list returned, saved as it is: its JSON lines, each document an object with
     `id`, `data`, `version` and `updatedAt` (the summary line and anything else is skipped), or one JSON object
-    {"docs": [...]} or a list of documents. Returns [{id, data, version, updatedAt}]."""
+    {"docs": [...]} or {"documents": [...]}, or a list of documents. Returns [{id, data, version, updatedAt}].
+
+    Raises ValueError when text that is not blank cannot be trusted: fewer documents read than the summary's count, or
+    no document and none of the empty answers ({"docs": []}, [], a summary with count 0). A reader that reshaped the
+    tool's text would otherwise look like a read with no reply, and the waiting replies would go unseen."""
     try:
         whole = json.loads(text)
     except ValueError:
         whole = None
     if isinstance(whole, dict) and isinstance(whole.get("docs"), list):
-        found = whole["docs"]
+        found, summaries = whole["docs"], [whole]
+    elif isinstance(whole, dict) and isinstance(whole.get("documents"), list):
+        found, summaries = whole["documents"], [whole]
     elif isinstance(whole, list):
-        found = whole
+        found, summaries = whole, []
     else:
         found = []
         for line in text.splitlines():
@@ -221,6 +227,7 @@ def read_listing(text):
                 found.append(json.loads(line))
             except ValueError:
                 continue
+        summaries = found
     replies = []
     for doc in found:
         if not (isinstance(doc, dict) and isinstance(doc.get("id"), str) and isinstance(doc.get("data"), dict)):
@@ -229,7 +236,20 @@ def read_listing(text):
         if not isinstance(version, int) or isinstance(version, bool):
             continue
         replies.append({"id": doc["id"].split("/")[-1], "data": doc["data"], "version": version, "updatedAt": str(doc.get("updatedAt") or "")})
+    if text.strip():
+        check_listing(whole, summaries, replies)
     return replies
+
+
+def check_listing(whole, summaries, replies):
+    """Raises ValueError when the replies read fall short of the listing's own count, or when none were read from text
+    that is not one of the empty answers."""
+    counts = [s["count"] for s in summaries if isinstance(s, dict) and isinstance(s.get("count"), int) and not isinstance(s["count"], bool)]
+    if counts and len(replies) < counts[0]:
+        raise ValueError("the listing counts " + str(counts[0]) + " documents but " + str(len(replies)) + " could be read")
+    empty = whole == [] or (isinstance(whole, dict) and whole.get("docs") == []) or counts[:1] == [0]
+    if not replies and not empty:
+        raise ValueError("no document could be read and the text is not an empty listing")
 
 
 def block_line(reply, label, number):

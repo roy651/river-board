@@ -1551,7 +1551,11 @@ def read_page(project, slug, session, replies, paste, read_mode, off, poll_error
 
     box_off = not board_phone.box_on(copy)
     off_plan = off or box_off  # the box off: nothing but the switched-off page is written, so no card text goes back
-    listed = [] if replies in (None, "none") else board_phone.read_listing(Path(replies).read_text(encoding="utf-8"))
+    try:
+        listed = [] if replies in (None, "none") else board_phone.read_listing(Path(replies).read_text(encoding="utf-8"))
+    except ValueError as error:  # noted as a failed read, so the page and the next read do not take it for an empty one
+        update_mirror_meta(server, {"pollError": {"reason": "the replies file could not be read: " + str(error), "at": board_phone.iso_ms(now)}})
+        sys.exit("The replies file could not be read (" + str(error) + "): nothing was imported. Save db_query's text exactly as it came back and read again.")
     pasted, unread = board_phone.parse_block(Path(paste).read_text(encoding="utf-8")) if paste else ([], [])
     batch, later = board_phone.order_replies([r for r in listed if r["data"].get("status") == "waiting"], pasted)
     if off_plan:  # every waiting reply is read before the page is wiped

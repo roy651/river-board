@@ -6,6 +6,7 @@ Run from the plugin folder:
 """
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -15,7 +16,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from test_board import CHROME, BoardTest, utc_in
+from test_board import CHROME, NODE, BoardTest, page_function, utc_in
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "board"
 PAGE = SKILL / "mirror_page.html"
@@ -694,7 +695,7 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
         first = result["first"]
         self.assertEqual(first["title"], "Sample board")
         self.assertRegex(first["asof"], r"^Copied .+\d.*\. Read by the session .+\.$")
-        self.assertRegex(first["poll"], r"^Next read about .+\.$")
+        self.assertRegex(first["poll"], r"^Next read in about \d+ min\.$")
         # Tabs with counts, opened on Needs you.
         self.assertEqual(first["tabs"], ["Needs you 1", "Running 1", "Blocked 0", "Idle 1", "Parked 1", "All 4"])
         self.assertEqual(first["pressed"], ["Needs you 1"])
@@ -738,6 +739,7 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
         self.assertTrue(any(" W35 B " in line for line in lines), lines)
         self.assertIn("Paste this into your Claude Code session in ", result["hint"])
         self.assertIn("A new chat on claude.ai cannot reach the board.", result["hint"])
+        self.assertRegex(result["hint"], r"reads this page by itself, next in about \d+ min\.$")
         self.assertEqual(result["copied"], [result["block"]])
         self.assertIn("Not sent yet, it will send when you are online.", result["slow"])
         self.assertTrue(any(line.startswith("B Option twoReceived ") for line in result["received"]), result["received"])
@@ -771,6 +773,28 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
         self.assertEqual(result["first"]["width"], 390)
         self.assertFalse(result["first"]["wide"])
         self.assertFalse(result["all"]["wide"])
+
+
+@unittest.skipUnless(NODE, "needs node to run the page's code")
+class ReadTimesTest(unittest.TestCase):
+    """The page's readTimes under node, on a fixed clock, one case per wording."""
+
+    def test_each_wording(self):
+        page = PAGE.read_text()
+        script = "const LATE_MS = 3 * 60 * 1000;\n" + page_function("timeText", page) + "\n" + page_function("readTimes", page) + """
+const nowMs = Date.parse("2026-12-20T20:38:30Z"), at = (seconds) => new Date(nowMs + seconds * 1000).toISOString();
+const reads = [-20, -59, -60, -59 * 60, -61 * 60].map(s => readTimes(at(s), null, nowMs).read);
+const nexts = [240, 61, 60, 10, -30, -180, -181].map(s => readTimes(null, at(s), nowMs));
+console.log(JSON.stringify({ reads, nexts, missing: readTimes(undefined, undefined, nowMs) }));
+"""
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30, env=dict(os.environ, LC_ALL="en_US.UTF-8", TZ="UTC"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        result = json.loads(done.stdout)
+        self.assertEqual(result["reads"], ["just now", "just now", "1 min ago", "59 min ago", "7:37 PM"])
+        self.assertEqual([(n["next"], n["late"]) for n in result["nexts"]],
+                         [("in about 4 min", False), ("in about 1 min", False), ("within a minute", False), ("within a minute", False),
+                          ("soon", False), ("soon", False), ("", True)])
+        self.assertEqual(result["missing"], {"read": "", "next": "", "late": False})
 
 
 if __name__ == "__main__":

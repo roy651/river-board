@@ -233,15 +233,16 @@ instead, and the page says so under the reply. Replies to asks no longer on the 
 When the session reads the page: after each push for new asks, every minute for 10 minutes, every 10 minutes to the
 hour, then hourly up to the hours set in the cog (8 by default). In the cog you can turn on quiet hours, which drop
 the hourly reads inside them. No reads while you use the board page at the Mac (a touch in the last minute; when you
-stop, the reads go on), while no ask is open, or after the last hourly read. The page shows when it was last read and
-when the next read comes. When a read is more than 3 minutes late, the line turns amber: the session may be busy, at
+stop, the reads go on), while no ask is open, or after the last hourly read. The page shows when it was last read
+("just now", "5 min ago", or the time once it is an hour old) and when the next read comes ("in about 4 min", "within a
+minute", or "Reading soon." once its time has passed, as a read lands up to a minute after its time). When a read is more than 3 minutes late, the line turns amber: the session may be busy, at
 the Mac, or gone. Then tap "Send now" on the bar at the bottom: it shows your waiting replies as one block of text to
 copy and paste into the session through Remote Control in the Claude app. A new chat on claude.ai cannot reach the
 board. The session also reads the page at the end of a turn when a read is due, and at most hourly outside the read
 times while an ask is open.
 
 Each read runs in a small helper agent on Claude Haiku, so the main session's context grows by one line a read. A
-read that fails (the VPN down, signed out of claude.ai) is noted on the "published" chip's tooltip, and the session
+read that fails (the VPN down, signed out of claude.ai, a list of replies it cannot read) is noted on the "published" chip's tooltip, and the session
 tries again at the next read time. When the page is shared with anyone, the session reads no reply, says so, and stops the reads until the page is
 private again.
 

@@ -335,6 +335,37 @@ class BlockTest(unittest.TestCase):
         self.assertEqual(len(board_phone.read_listing(json.dumps({"docs": [{"id": "replies/rB", "data": {}, "version": 1}]}))), 1)
 
 
+class ListingTest(unittest.TestCase):
+    """read_listing on the shapes a reader may save, and the text it refuses rather than read as no reply."""
+
+    DOC = {"data": {"item": "a1", "status": "waiting"}, "id": "rAAAAAAAAAAAA", "updatedAt": "2026-12-20T10:00:00Z", "version": 2}
+    SUMMARY = {"notice": "Documents written by others.", "count": 1, "nextCursor": ""}
+
+    def ids(self, text):
+        return [r["id"] for r in board_phone.read_listing(text)]
+
+    def test_each_accepted_shape(self):
+        self.assertEqual(self.ids(json.dumps(self.SUMMARY) + "\n" + json.dumps(self.DOC)), ["rAAAAAAAAAAAA"])
+        self.assertEqual(self.ids(json.dumps({"docs": [self.DOC], "nextCursor": ""})), ["rAAAAAAAAAAAA"])
+        # The shape the reader saved on 12-20, which read as no reply before 0.35.1.
+        self.assertEqual(self.ids(json.dumps({"documents": [self.DOC]})), ["rAAAAAAAAAAAA"])
+        self.assertEqual(self.ids(json.dumps([self.DOC])), ["rAAAAAAAAAAAA"])
+
+    def test_the_empty_answers_read_as_no_reply(self):
+        for text in ['{"docs":[],"nextCursor":""}', "[]", json.dumps(dict(self.SUMMARY, count=0)), "", " \n"]:
+            self.assertEqual(board_phone.read_listing(text), [], text)
+
+    def test_fewer_documents_than_the_count_is_refused(self):
+        two = json.dumps(dict(self.SUMMARY, count=2)) + "\n" + json.dumps(self.DOC)
+        with self.assertRaisesRegex(ValueError, "the listing counts 2 documents but 1 could be read"):
+            board_phone.read_listing(two)
+
+    def test_unknown_text_is_refused(self):
+        for text in [json.dumps({"results": [self.DOC]}), "No replies are waiting.", json.dumps({"docs": [{"id": "rB"}]}), json.dumps({"documents": []})]:
+            with self.assertRaisesRegex(ValueError, "no document could be read", msg=text):
+                board_phone.read_listing(text)
+
+
 class PlanPartsTest(unittest.TestCase):
     """Step 2: the copy's asks and the four plan parts."""
 
@@ -592,6 +623,27 @@ class ReadCommandTest(BoardTest):
                          [("delete", "replies/rAAAAAAAAAAAA"), ("delete", "replies/rAAAAAAAAAAAB")])
         self.assertEqual(plan["ops"][0]["data"], {"off": True})
         self.assertEqual(self.item_now()[0]["phoneReplies"], ["rAAAAAAAAAAAA"])
+
+    def test_a_replies_file_it_cannot_read_imports_nothing_and_notes_the_failed_read(self):
+        one = reply("rK7M2Q9XW4T1B", self.item_now()[0], "A", "go")
+        before = self.call("GET", "/api/docs/meta/mirror")[1]["data"]
+        version = self.item_now()[1]
+        self.listing.write_text(json.dumps({"results": [one]}))
+        done = self.read()
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("The replies file could not be read (no document could be read", done.stderr)
+        self.assertIn("nothing was imported", done.stderr)
+        self.assertEqual(done.stdout, "")  # no plan: no reply is marked read, copy/poll is not written
+        self.assertEqual(self.item_now()[1], version)
+        after = self.call("GET", "/api/docs/meta/mirror")[1]["data"]
+        self.assertEqual(after["polledAt"], before["polledAt"])
+        self.assertTrue(after["pollError"]["reason"].startswith("the replies file could not be read: "), after["pollError"])
+        # The next read, saved as it came back, records the reply and clears the error.
+        self.list_replies(one)
+        again = self.read()
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertIn("1 recorded", again.stdout)
+        self.assertIsNone(self.call("GET", "/api/docs/meta/mirror")[1]["data"]["pollError"])
 
     def test_a_failed_read_is_noted(self):
         done = self.cli("mirror", "--session", "home", "--poll-error", "the VPN is down")

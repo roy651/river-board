@@ -447,8 +447,11 @@ The home session reads the page in three cases: the waiter's read wake, a turn r
 
 A read, run in a subagent on the haiku model (the reader), so the main session's context grows by one line:
 
-1. `db_query` the page's `replies` with `where` `{"status": "waiting"}` and `limit` 1000, and save what it returned
-   as it is to a file. When it returned nothing, use `none` instead of a file.
+1. `db_query` the page's `replies` with `where` `{"status": "waiting"}` and `limit` 1000, and save the tool's text to
+   a file exactly as it came back: the summary line and the document lines, never reshaped into other JSON. When it
+   returned nothing, use `none` instead of a file. A file board.py cannot read (fewer documents than the summary's
+   `count`, or no document and not an empty listing) imports nothing: the command writes `meta/mirror.pollError`,
+   says the replies file could not be read, and exits non-zero. Query again, save the text as it came back, and rerun.
 2. When replies wait, a pasted block is read, or `meta/mirror.readRefused` is set, `get_artifact` the slug and take
    its read mode.
 3. Run `board.py mirror --session <home> --replies <file | none> [--paste <file>] [--read-mode <mode>]`. It refuses
