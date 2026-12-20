@@ -6,6 +6,13 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.34.1 (2026-12-20)
+
+- topics.md: how several topics toward one goal are laid out. A few stay on one card; more become sub-cards of a
+  main card that holds the tracker (Topic, Subject, Card, Status, PR) and the status words. Topics recorded in a
+  design folder keep its ids, and one item may ask for a batch of them. They stay together by goal, not by pull
+  request.
+
 ## 0.34.0 (2026-12-20)
 
 - Team boards, phase 2: teammates see each other's cards, read-only, on the new Team page (the Board and Team switch
