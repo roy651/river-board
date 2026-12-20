@@ -62,7 +62,9 @@ def move_under_writes(cards, card_id, parent_id):
     (when it had one). Its children, and theirs, follow it: each gets the same no, a next sub of its own (so no two
     cards share a label) and its own formerNo. Every write is pinned on the version it was computed from, and so are
     the new parent, which keeps the highest sub given (last_sub_write, as new_child_card does), and the old parent,
-    which gets an empty update that only checks its version. Refuses a card or parent
+    which gets an empty update that only checks its version. A card that comes back under the number it was moved
+    away from takes back its old label (formerNo W9.1 under W9 gives W9.1 again) when no card holds it: only this card
+    can have held that label, since every other card under W9 got a sub above the parent's highest. Refuses a card or parent
     that does not exist, a parent without a number, a move under the card itself or one of its children, and a move
     under the parent the card already has."""
     card, parent = cards.get(card_id), cards.get(parent_id)
@@ -81,18 +83,89 @@ def move_under_writes(cards, card_id, parent_id):
 
     no = parent["data"]["no"]
     last = next_sub(cards, no, parent) - 1
+    back = old_sub(cards, card, no)
+    if back:  # the parent's highest stays at least the label given back, so no later card takes it again
+        last = max(last, back)
     writes, moved = [], []
     for doc in moving:
-        last += 1
-        fields = {"no": no, "sub": last}
+        if doc is card and back:
+            sub = back
+        else:
+            last += 1
+            sub = last
+        fields = {"no": no, "sub": sub}
         if doc is card:
             fields["parent"] = parent_id
         if label_of(doc["data"]):
             fields["formerNo"] = label_of(doc["data"])
         writes.append({"op": "update", "collection": "streams", "doc_id": doc["id"], "data": fields, "if_version": doc["version"]})
-        moved.append({"id": doc["id"], "no": no, "sub": last, "formerNo": fields.get("formerNo")})
+        moved.append({"id": doc["id"], "no": no, "sub": sub, "formerNo": fields.get("formerNo")})
     writes.append(last_sub_write(parent, last))
     old_parent = cards.get(card["data"].get("parent"))
     if old_parent is not None:
         writes.append({"op": "update", "collection": "streams", "doc_id": old_parent["id"], "data": {}, "if_version": old_parent["version"]})
+    return writes, moved
+
+
+def old_sub(cards, card, no):
+    """The sub of the card's old label under the number `no` (formerNo W<no>.<sub>) when no card holds that label now,
+    else None."""
+    former = str(card["data"].get("formerNo") or "")
+    head, _, sub = former.partition(".")
+    if head != "W" + str(no) or not sub.isdigit():
+        return None
+    taken = any(doc["data"].get("no") == no and doc["data"].get("sub") == int(sub) for doc in cards.values())
+    return None if taken else int(sub)
+
+
+def move_out_writes(cards, meta, card_id):
+    """The batch that moves a card out one level, and what it does. `cards` maps each card's id to its document;
+    `meta` is meta/board's document or None.
+
+    A card under a card that is itself under another moves under that one (move_under_writes). A card under a top card
+    becomes a top card: it takes back its own number from before it was moved under (formerNo, such as W57) when it had
+    one and no card holds that number now, else the next number (next_number, which takes it in meta/board). It loses
+    parent and sub, and its formerNo becomes its label before the move. Its children, and theirs, follow it: each gets
+    the new number, a next sub of its own and its own formerNo, and the card keeps the highest sub given. Every write
+    is pinned on the version it was computed from, and so is the old parent, which gets an empty update. Refuses a
+    card that does not exist and a card that is not under a card."""
+    card = cards.get(card_id)
+    if card is None:
+        raise Refused(404, "no card " + card_id)
+    parent = cards.get(card["data"].get("parent"))
+    if parent is None:
+        raise Refused(400, card_id + " is not under a card")
+    if parent["data"].get("parent") in cards:
+        return move_under_writes(cards, card_id, parent["data"]["parent"])
+
+    moving, index = [card], 0
+    while index < len(moving):  # the card, then its children, then theirs: each after its own parent
+        moving += [doc for doc in cards.values() if doc["data"].get("parent") == moving[index]["id"]]
+        index += 1
+    former = str(card["data"].get("formerNo") or "")
+    old = int(former[1:]) if former[:1] == "W" and former[1:].isdigit() else None
+    writes = []
+    if old is not None and not any(doc["data"].get("no") == old for doc in cards.values()):
+        no = old
+    else:
+        no, counter = next_number(cards, meta)
+        writes.append(counter)
+
+    last = next_sub(cards, no, card) - 1
+    moved, card_fields = [], None
+    for doc in moving:
+        fields = {"no": no}
+        if doc is card:
+            fields.update(parent=None, sub=None)
+            card_fields = fields
+        else:
+            last += 1
+            fields["sub"] = last
+        if label_of(doc["data"]):
+            fields["formerNo"] = label_of(doc["data"])
+        writes.append({"op": "update", "collection": "streams", "doc_id": doc["id"], "data": fields, "if_version": doc["version"]})
+        moved.append({"id": doc["id"], "no": no, "sub": fields.get("sub"), "formerNo": fields.get("formerNo")})
+    if len(moving) > 1:  # the card keeps the highest sub given under it, in its own write (a batch names it once)
+        card_fields.update({"repeat": dict(recurring(card), lastSub=last)} if recurring(card) else {"lastSub": last})
+    writes.append({"op": "update", "collection": "streams", "doc_id": parent["id"], "data": {}, "if_version": parent["version"]})
     return writes, moved

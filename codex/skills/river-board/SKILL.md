@@ -247,8 +247,14 @@ parent's number and one of its own under it: `W57.1`, `W57.2`. It holds the pare
 - Moving a card under another card: `board.py move-under <id> <parent id>`, or "Move under..." on the page. The card
   takes the parent's `no`, the next `sub` under that number and `parent`, and keeps its old label as `formerNo`
   (`W57` becomes `W20.7`, and the page shows "was W57"). Its children move with it, each with a next `sub` of its own.
-  One batch, pinned on the versions of the cards it changes and of both parents. This is the one case where a
-  card's number changes. Move a card only when the person asks.
+  A card that comes back under the number it left takes back its old label when no card holds it (`formerNo` `W9.1`
+  under W9 gives `W9.1` again, not `W9.2`).
+  One batch, pinned on the versions of the cards it changes and of both parents.
+- Moving a card out one level: `board.py move-out <id>`, or Arrow Left on its grip on the page. A card under a card
+  that has a parent moves under that grandparent. A card under a top card becomes a top card: it takes back its
+  `formerNo` when that was a `W<n>` no card holds, else the next number; `parent` and `sub` are cleared and its old
+  label becomes `formerNo`. Its children follow it. Moving under and moving out are the only cases where a card's
+  number changes. Move a card only when the person asks.
 
 ## Change the title
 

@@ -6,7 +6,7 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
-## 0.32.0 (2026-12-18)
+## 0.33.0 (2026-12-20)
 
 - river-board works with OpenAI's Codex CLI. `board.py init --agent codex` adds its hooks to Codex and links the
   skill; replies reach a Codex session through its hooks, at the end of a turn and when you type. No meters, update
@@ -21,6 +21,25 @@ plugin.json has no heading here.
   such as W35 A, for pasting into the Claude app.
 - Claude Code pushes one notification to your phone when a turn leaves a new ask for you. "Phone push shows card
   numbers only" in the cog leaves the ask's title out.
+
+## 0.32.1 (2026-12-18)
+
+- A card moved out with Arrow Left stays right after the family it left in manual order. Before, it went back to its
+  own stored place, which could be above its old parent.
+- A card that comes back under the card it was moved away from takes back its old label (W9.1 → W10 → W9.1), when no
+  card holds it. Before, it took the next sub (W9.2).
+
+## 0.32.0 (2026-12-18)
+
+- Move a card out one level: `board.py move-out <card>`, or Arrow Left on its grip. A card moved under a top card
+  gets its old number back (W20.7 "was W57" becomes W57), or the next number when it had none; its children follow.
+- Keys on a card's grip (manual order): Arrow Right moves the card under the nearest card above it at its own level,
+  Arrow Left moves it out one level, Enter opens "Move under...".
+
+## 0.31.1 (2026-12-18)
+
+- A sub-card stays under its parent in the card list and the split view's list: a family takes the place of its most
+  urgent card. Before, a sub-card that needed you sorted away from its parent and its indent put it under another card.
 
 ## 0.31.0 (2026-12-17)
 
