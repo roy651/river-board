@@ -2,23 +2,41 @@
 environment variables, files, hook payloads and command line). The rest of the board asks the adapter and never reads
 those itself.
 
-$RIVER_BOARD_AGENT names the agent, in any case; left out, it is "claude", the only one there is so far
-(agent_claude.py). A name river-board does not know gets one warning on stderr per process, and the Claude Code adapter.
+$RIVER_BOARD_AGENT names the agent, in any case: "claude" (agent_claude.py) or "codex" (agent_codex.py). Left out, the
+shell tells: a Codex session's shell is Codex's, anything else Claude Code's. A shell with both agents' variables (one
+agent started from the other's shell) belongs to the agent whose process is the nearest above this one.
+A name river-board does not know gets one warning on stderr per process, and the Claude Code adapter.
 """
 
 import os
 import sys
 
 import agent_claude
+import agent_codex
+import board_platform
 
-AGENTS = {"claude": agent_claude}
+AGENTS = {"claude": agent_claude, "codex": agent_codex}
 VARIABLE = "RIVER_BOARD_AGENT"
 warned = False
+nearest = []   # the nearest agent process's name, once looked up
+
+
+def nearest_agent():
+    """The name of the nearest agent process above this one, or None; looked up once per process."""
+    if not nearest:
+        nearest.append(board_platform.nearest_ancestor(set(AGENTS))[0])
+    return nearest[0]
 
 
 def current():
     global warned
-    name = (os.environ.get(VARIABLE) or "claude").lower()
+    name = (os.environ.get(VARIABLE) or "").lower()
+    if not name:
+        if not agent_codex.in_session():
+            return agent_claude
+        if not agent_claude.in_session():
+            return agent_codex
+        return agent_codex if nearest_agent() == agent_codex.NAME else agent_claude
     if name in AGENTS:
         return AGENTS[name]
     if not warned:

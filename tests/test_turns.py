@@ -347,7 +347,8 @@ class LeftOutTest(BoardTest):
         self.start_server()
         self.write({"op": "set", "collection": "streams", "doc_id": "a", "data": {"no": 1, "title": "Card", "state": "running"}},
                    {"op": "set", "collection": "talk", "doc_id": "l", "data": {"stream": "a", "who": "claude", "text": "hi"}})
-        page, _, _, _ = mirror.build(data, datetime.now(timezone.utc))
+        ops, _, _ = mirror.plan(data, {}, datetime.now(timezone.utc))
+        page = json.dumps(ops)
         self.assertIn("Card", page)
         self.assertNotIn("SECRET TURN TEXT", page)
         self.assertNotIn("turns", mirror.read_data(data))

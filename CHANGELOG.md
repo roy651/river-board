@@ -6,6 +6,22 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.32.0 (2026-12-18)
+
+- river-board works with OpenAI's Codex CLI. `board.py init --agent codex` adds its hooks to Codex and links the
+  skill; replies reach a Codex session through its hooks, at the end of a turn and when you type. No meters, update
+  dot or idle wake on Codex. Details in docs/reference.md, Agents.
+- `board.py doctor` says whether this session's agent is wired up to the board, one line per check with its fix.
+  The settings menu's Connection check shows the same per session.
+- `board.py init` finds Claude Code and Codex on this machine and connects them, showing each change first.
+- On a board removed from its team, the Team view now says "This board was removed from the team."; a hub that
+  answers with a refusal shows "The hub refused (<status>): <message>".
+- The read-only copy on claude.ai is now one page published once, whose card text sits in the page's database and
+  is refreshed after each turn. Clearing the box deletes that text. Tap an option on the copy to copy its answer,
+  such as W35 A, for pasting into the Claude app.
+- Claude Code pushes one notification to your phone when a turn leaves a new ask for you. "Phone push shows card
+  numbers only" in the cog leaves the ask's title out.
+
 ## 0.31.0 (2026-12-17)
 
 - Move a card under another card: "Move under..." on a card, or `board.py move-under <card> <parent>`. The card takes

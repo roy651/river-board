@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Board copy</title>
+<meta name="claude:search" content="A read-only copy of a work board: the open cards with their state, latest news and next step, and the questions that wait for an answer, each with its options as a lettered list. Tapping an option copies a short answer to paste into a chat with the session. One plain column on a white background, with small coloured state labels.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* The board's Slate colours, light and dark. This page is published once; the card text comes from its database. */
+:root { color-scheme: light dark; --bg: light-dark(#ffffff, #14161c); --ink: light-dark(#171a22, #e8eaf0); --muted: light-dark(#485062, #a9b0bf);
+  --line: light-dark(#aab0bd, #4a5160); --soft: light-dark(#f3f4f7, #1f232c); --accent: light-dark(#3836c4, #a5a4ff);
+  --you: light-dark(#844d00, #f0b45a); --you-bg: light-dark(#f8e7c6, #3a2a10); --run-bg: light-dark(#e3e2fa, #26254a);
+  --bad: light-dark(#a8231b, #ff8f86); --bad-bg: light-dark(#f9e0dd, #3d1a17); --pill: light-dark(#e2e5ec, #2a2f3a); }
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; overflow-x: clip; }
+main { max-width: 760px; margin: 0 auto; padding-bottom: 72px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+h2 { font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 24px 0 8px; }
+h3 { font-size: 17px; font-weight: 600; margin: 0 0 6px; }
+h4 { font-size: 15px; font-weight: 600; margin: 12px 0 4px; }
+p, li { overflow-wrap: break-word; }
+p { margin: 6px 0; }
+ul { margin: 6px 0; padding-left: 22px; }
+.asof { color: var(--muted); font-size: 14px; margin: 0; }
+.copynote { background: var(--soft); border-left: 3px solid var(--accent); padding: 8px 12px; margin: 12px 0 0; }
+.card { border: 1px solid var(--line); border-radius: 4px; padding: 12px 14px; margin: 12px 0; }
+.card.you { border-color: var(--you); }
+.no { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; font-weight: 500; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; margin-right: 6px; }
+.state { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; padding: 1px 8px; border-radius: 10px; background: var(--pill); color: var(--muted); }
+.state.running { background: var(--run-bg); color: var(--accent); }
+.state.you { background: var(--you-bg); color: var(--you); }
+.state.blocked { background: var(--bad-bg); color: var(--bad); }
+.news { color: var(--accent); font-weight: 500; }
+.muted { color: var(--muted); }
+.label { color: var(--muted); font-size: 13px; margin-bottom: 0; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--soft); border-radius: 4px; padding: 8px 10px; margin: 6px 0; font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; }
+.tablebox { overflow-x: auto; margin: 6px 0; }
+table { border-collapse: collapse; font-size: 14px; }
+th, td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+.ask { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 4px; }
+.options { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
+.options button { display: flex; gap: 10px; align-items: baseline; width: 100%; min-height: 44px; padding: 10px 12px; text-align: left;
+  font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.options button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.options button:active { background: var(--soft); }
+.letter { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 600; color: var(--accent); flex: none; }
+.plain { display: flex; gap: 10px; padding: 4px 0; }
+.toast { position: fixed; left: 12px; right: 12px; bottom: 12px; max-width: 736px; margin: 0 auto; padding: 12px 14px; border-radius: 6px;
+  background: var(--ink); color: var(--bg); font-size: 15px; }
+.answer { user-select: all; -webkit-user-select: all; font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 600; padding: 0 4px; border: 1px dashed var(--bg); border-radius: 4px; }
+</style>
+</head>
+<body>
+<main>
+<h1 id="title">Board copy</h1>
+<p class="asof" id="asof">Loading the copy.</p>
+<p class="copynote" id="note" hidden>This is a copy. Tap an option to copy its answer, for example W35 A, and paste it into the Claude app to send it to the session. On a card with several asks the answer names the ask: W36 2 A. An ask without options is answered in words: W36 2 done.</p>
+<div id="cards"></div>
+</main>
+<p class="toast" id="toast" role="status" hidden></p>
+<script>
+{
+  const GROUPS = { you: "Needs you", running: "Running", blocked: "Blocked", idle: "Idle", parked: "Parked" };
+  const STATE_LABELS = { you: "your move" };
+  const $ = (id) => document.getElementById(id);
+  let board = null, boardRead = false, cards = {}, toastTimer = 0;
+
+  // Every value from the database is text: it goes in with textContent only.
+  function node(tag, className, text) {
+    const made = document.createElement(tag);
+    if (className) made.className = className;
+    if (text !== undefined && text !== null) made.textContent = String(text);
+    return made;
+  }
+
+  function addBlocks(parent, blocks) {
+    for (const block of Array.isArray(blocks) ? blocks : []) {
+      if (!block || typeof block !== "object") continue;
+      if (block.t === "p") parent.append(node("p", "", block.v));
+      else if (block.t === "h") parent.append(node("h4", "", block.v));
+      else if (block.t === "list") {
+        const list = node("ul");
+        for (const entry of Array.isArray(block.v) ? block.v : []) list.append(node("li", "", entry));
+        parent.append(list);
+      } else if (block.t === "code" || block.t === "note") {
+        if (block.label) parent.append(node("p", "label", block.label));
+        parent.append(node("pre", "", block.v));
+      } else if (block.t === "table") {
+        const box = node("div", "tablebox"), table = node("table");
+        const head = Array.isArray(block.head) ? block.head : [], rows = Array.isArray(block.rows) ? block.rows : [];
+        if (head.length) { const row = node("tr"); for (const cell of head) row.append(node("th", "", cell)); table.append(row); }
+        for (const cells of rows) { const row = node("tr"); for (const cell of Array.isArray(cells) ? cells : []) row.append(node("td", "", cell)); table.append(row); }
+        box.append(table);
+        parent.append(box);
+      }
+    }
+  }
+
+  // The answer to type to the session: the card, the ask's number when the card shows several, the option's letter.
+  function answerText(label, number, letter) {
+    return [label, number, letter].filter(Boolean).join(" ");
+  }
+
+  function askNode(card, ask, number) {
+    const box = node("div", "ask");
+    box.append(node("h4", "", (number ? "Ask " + number + ": " : "") + (ask.title || "")));
+    if (ask.recommend) {
+      const line = node("p");
+      line.append(node("b", "", "Recommended:"), " " + ask.recommend);
+      box.append(line);
+    }
+    addBlocks(box, ask.blocks);
+    if (ask.files) box.append(node("p", "muted", "(" + ask.files + (ask.files === 1 ? " file" : " files") + ", on the local board only)"));
+    const options = Array.isArray(ask.options) ? ask.options : [];
+    if (options.length) {
+      const list = node("ol", "options");
+      options.forEach((option, index) => {
+        const letter = String.fromCharCode(65 + index), item = node("li");
+        // A card without a number cannot be answered by its number: its options are shown, not tappable.
+        const holder = card.label ? node("button") : node("div", "plain");
+        if (card.label) { holder.type = "button"; holder.dataset.answer = answerText(card.label, number, letter); }
+        holder.append(node("span", "letter", letter), node("span", "", option));
+        item.append(holder);
+        list.append(item);
+      });
+      box.append(list);
+    }
+    return box;
+  }
+
+  function cardNode(card, group) {
+    const section = node("section", "card " + group), heading = node("h3");
+    if (card.label) heading.append(node("span", "no", card.label));
+    heading.append(card.title || "");
+    const pill = node("p");
+    pill.append(node("span", "state " + group, STATE_LABELS[group] || group));
+    section.append(heading, pill);
+    if (card.news) section.append(node("p", "news", card.news));
+    if (card.next) { const line = node("p"); line.append(node("b", "", "Next:"), " " + card.next); section.append(line); }
+    if (card.waiting) section.append(node("p", "muted", card.waiting));
+    addBlocks(section, card.blocks);
+    const asks = Array.isArray(card.asks) ? card.asks : [];
+    asks.forEach((ask, index) => section.append(askNode(card, ask, asks.length > 1 ? index + 1 : 0)));
+    return section;
+  }
+
+  function timeText(iso) {
+    const moment = new Date(iso);
+    return isNaN(moment) ? "an unknown time" : moment.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  }
+
+  // copy/board missing: the session has not written the copy yet. {off: true}: the person switched it off.
+  function draw() {
+    if (!boardRead) return;
+    const empty = !board || board.off === true, list = $("cards");
+    list.replaceChildren();
+    $("note").hidden = empty;
+    if (empty) {
+      $("title").textContent = "Board copy";
+      $("asof").textContent = board ? "This copy is switched off." : "This copy has not been written yet.";
+      return;
+    }
+    $("title").textContent = board.title || "Board";
+    $("asof").textContent = "Copied at " + timeText(board.copiedAt);
+    const shown = (Array.isArray(board.order) ? board.order : []).map((id) => cards[id]).filter(Boolean);
+    let group = null;
+    for (const card of shown) {
+      const own = GROUPS[card.state] ? card.state : "idle";
+      if (own !== group) { group = own; list.append(node("h2", "", GROUPS[own])); }
+      list.append(cardNode(card, own));
+    }
+    if (!shown.length) list.append(node("p", "muted", "No open cards."));
+  }
+
+  function showToast(message, answer) {
+    const toast = $("toast");
+    toast.replaceChildren(message);
+    if (answer) toast.append(node("span", "answer", answer));
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    if (!answer) toastTimer = setTimeout(() => { toast.hidden = true; }, 8000);
+  }
+
+  // The clipboard takes text only from a click. When it refuses, the answer is shown to select and copy by hand.
+  $("cards").addEventListener("click", async (event) => {
+    const button = event.target.closest("button[data-answer]");
+    if (!button) return;
+    const answer = button.dataset.answer;
+    try {
+      await navigator.clipboard.writeText(answer);
+      showToast("Copied: " + answer + ", paste it into the Claude app");
+    } catch (refused) {
+      showToast("Copy this answer and paste it into the Claude app: ", answer);
+    }
+  });
+
+  // An error stays on the page until a read answers: the loading timer does not write over it.
+  const loading = setTimeout(() => { if (!boardRead) $("asof").textContent = "Could not reach the copy. Reopen the page."; }, 10000);
+  function failed(what) {
+    clearTimeout(loading);
+    $("asof").textContent = what;
+  }
+  new Promise((done) => done(window.claude && typeof window.claude.use === "function" ? window.claude.use("db") : null)).then((db) => {
+    if (!db) { failed("Sign in to claude.ai to read this copy."); return; }
+    const unread = () => failed("Could not read the copy. Reopen the page.");
+    db.collection("copy").onSnapshot((snap) => {
+      // An empty answer from the cache does not mean the copy is off: wait for the server's.
+      if (!snap.docs.length && snap.metadata && snap.metadata.fromCache) return;
+      const found = snap.docs.find((doc) => doc.id === "board");
+      clearTimeout(loading);
+      board = found ? found.data() : null;
+      boardRead = true;
+      draw();
+    }, unread);
+    db.collection("cards").onSnapshot((snap) => {
+      cards = {};
+      for (const doc of snap.docs) cards[doc.id] = doc.data();
+      draw();
+    }, unread);
+  }, (refused) => failed("Could not open the copy's data: " + (refused && refused.message || "refused") + ". Reopen the page."));
+}
+</script>
+</body>
+</html>

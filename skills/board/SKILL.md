@@ -40,7 +40,8 @@ writes them by hand. It needs `python3` and a browser on this machine. The page 
 | `digest [--since <ISO>] [--format md\|json]` | The board's digest, no model involved: cards not read since their last update, open asks oldest first, what is due or runs today, stalled cards, the meters. `--since` defaults to the last morning digest, else 24 hours ago. |
 | `snapshot` | Writes `open.md`, `archived.md` and `snapshot.json` (see "Snapshot"). |
 | `restore <snapshot.json>` | Loads a snapshot into a board that has no cards and no items. |
-| `mirror [--off]` | Writes the read-only copy for claude.ai to `.claude/board/mirror/index.html` and prints one JSON line: `path`, `hash`, `changed`, `cards`, `asks` (see "Read-only copy on claude.ai"). `--off` writes the switched-off page. Reads the data files, starts no server, publishes nothing. |
+| `mirror [--off] [--slug <slug>] [--record <file> ...]` | Plans the database writes of the read-only copy on claude.ai and prints the plan: `ops`, `cards`, `asks`, `changed`, `slug`, `migrate` (see "Read-only copy on claude.ai"). `--off` plans the switched-off copy; `--record` stores what `db_write` returned, or what `db_list` found. Reads the data files, starts no server, writes nothing to claude.ai. |
+| `push-text <item id> ...` | The one line to push to the person's phone for these new asks, or nothing (see "Phone push"). Reads the data files, starts no server. |
 | `boards` | The person's other boards on this machine, one JSON line each: `project`, `title`, `session` (its home session), `running`. Starts no server. |
 | `join <folder> --session <name>` | Makes this folder work on the board of `<folder>`, as the session `<name>` (see "Open a board"). Starts no server. |
 
@@ -309,57 +310,129 @@ compaction, "Resume a board" covers the session.
 
 The person can tick "Publish a read-only copy to claude.ai" in the cog, off by default. The page then writes
 `meta/mirror.wanted` (`true` or `false`) and `wantedAt`, and nothing else. An absent `meta/mirror` means off. The copy
-is one private page on the person's claude.ai account, to read on a phone: the board's title, the time it was
-written, and every card that is not done and not archived, with its state, news, next, what a parked card waits on
-and its due time, its findings, and its open items with their recommendation and their options as a lettered list.
-It holds no transcript, closed item, log, pin or archived card, and no attached file: an ask with files says "(N
-files, on the local board only)" instead. It is a copy for reading: the local board stays the
-only store, and the person answers by typing to the session. The copy is private to the person's claude.ai account;
-the session cannot change who sees it.
+is one private page on the person's claude.ai account, to read on a phone. The page is a fixed shell,
+`mirror_page.html` in this skill's folder, published once, that holds no card text. The card text is in the page's
+database, which the session writes with `db_write` and the page shows live: the board's title, the time of the copy,
+and every card that is not done, not archived and not a team note, with its state, news, next, what a parked card
+waits on and its due time, its findings, and its open items with their recommendation and their options as a
+lettered list. It holds no transcript, closed item, log, pin, card id or archived card, and no attached file: an ask
+with files says "(N files, on the local board only)" instead. Tapping an option on the phone copies its answer, for
+example `W35 A`, for the person to paste into the Claude app. Nothing comes back from the page: the local board stays
+the only store, and the person answers by typing to the session. The copy is private to the person's claude.ai
+account; the session cannot change who sees it.
 
 Only the home session acts on it, and only its waiter wakes for it. A joined session's page shows the box and the
-chip too, but the joined session leaves `meta/mirror` and the publishing to the home session.
+chip too, but the joined session leaves `meta/mirror` and the copy to the home session.
+
+The database holds one document per open card, `cards/<doc id>` (the id is a hash of the card's id), with `label`
+(`W35`, or `""` for a card without a number), `title`, `state`, `news`, `next`, `waiting` (a parked card's wait and
+due time), `blocks` and `asks` (each with `title`, `recommend`, `blocks`, `files` as a count, and `options`); and
+`copy/board`: `title`, `copiedAt`, `order` (the card documents in the board's order), `cards` and `asks`. Switched
+off, no card document is left and `copy/board` is `{"off": true}`. `board.py mirror` plans the writes from the data
+files and keeps what the page's database holds, each document's hash and version, in
+`.claude/board/mirror/state.json`, per page by its slug: a page it does not know starts with nothing known.
+
+- `board.py mirror [--slug <slug>]` prints one JSON line, the plan for the page `--slug` names (else
+  `meta/mirror.slug`): `ops` (db_write's ops as they are: `op` `set` or `delete`, `path`, `data`, and `ifVersion` on
+  a document the page already holds), `cards`, `asks`, `changed` (false when `ops` is empty), `slug`, and `migrate`
+  `true` when that slug is an old HTML copy (below). Past 50 ops it prints a JSON list of plans: send them in order,
+  one `db_write` and one `--record` each, 2 seconds apart. With no slug at all it prints the plan and keeps nothing.
+  It refuses, with a non-zero exit and nothing written, a folder that has no board.
+- `board.py mirror --off [--slug <slug>]` plans deleting every card document it knows of that page, then
+  `copy/board` set to `{"off": true}`. On an old HTML copy it writes that copy's switched-off page to
+  `.claude/board/mirror/index.html` instead, and prints `{"format": "html", "path", "slug"}`.
+- `board.py mirror --slug <slug> --record <file> ...` stores what `db_write` returned for the plan (`{"results":
+  [...]}`, saved as it is; several files go to the waiting plans in order) and prints `{"slug", "recorded",
+  "waiting"}` (documents known, plans still waiting). A result that does not match its plan (another number of
+  results, a version that is not the pinned one plus one) is refused with a non-zero exit, and nothing is stored.
+  Files `{"collection": "<name>", "docs": [<the documents db_list returned>]}` store what `db_list` found instead:
+  give every page of a paged listing in one call, since the files of one collection are taken together as all of
+  it, and it drops the plans that wait.
+
+To list a collection: `db_list` it with `limit` 1000, following `nextCursor` until there is none, save each page as
+one listing file, and record them all in one `--record` call. To wipe a page (`<slug>`): list `cards` and `copy` and
+record the listings, run `board.py mirror --off --slug <slug>`, send it with `db_write` and `--record` the result,
+then list `cards` again. When a document is left, record that listing and wipe once more; when one is still left, set
+`error` and tell the person, with the page's link, that it still holds card text.
+
+What the session does:
 
 - `The mirror is requested.` (`wanted` is true, `handledWanted` is not):
-  1. Run `board.py mirror`. It writes `.claude/board/mirror/index.html` and prints one JSON line: `path`, `hash` (of
-     the card content, not of the time), `changed` (the hash differs from `meta/mirror.hash`), `cards` and `asks`. It
-     never publishes and never writes `meta/mirror`. It refuses, with a non-zero exit and nothing written, a folder
-     that has no board. A result with `cards` 0 while the board has open cards is not published: handle it as a
-     refusal (below).
-  2. Never put a token, key or secret on the copy. Read the file's card text for one. If a card's text holds one,
-     publish nothing and handle it as a refusal (below), with an `error` that names the card.
-  3. Publish the file at `path` as a private artifact, with the publishing tool that takes a file path. With a
-     non-empty `slug` in `meta/mirror`: republish that artifact, with the stored `version` as the version it
-     replaces. Without one: first look in your artifact list for an artifact of your own titled `<board title>
-     (copy)` and republish that one, with its live version; only when there is none, create a new artifact with that
-     title.
-  4. Update `meta/mirror` with `state` `published`, the `url`, `slug` and `version` the publish returned,
-     `publishedAt` (ISO UTC now), the `hash` from step 1, `handledWanted` `true` and `handledAt`. The page's header
-     then shows a red "published" chip beside the title that opens `url`. Until then it shows a muted "publishing".
+  1. Run `board.py mirror`. A plan with `cards` 0 while the board has open cards is not sent: handle it as a refusal
+     (below).
+  2. Never put a token, key or secret on the copy. Read the plan's card text for one. If a card's text holds one,
+     send nothing and handle it as a refusal, with an `error` that names the card.
+  3. The page. With `migrate` true, move the old HTML copy (below) and go to step 4. With a non-empty `slug`, go to
+     step 4. Without one: publish `mirror_page.html` as a new private artifact titled `Board copy`, with the
+     publishing tool that takes a file path (the title says nothing of the board, since titles stay in the
+     artifact's history), then declare `db` on it with `declare_capabilities` (`{"db": {}}`, against the version the
+     publish returned).
+  4. Run `board.py mirror --slug <slug>` (the plan for that page), send its `ops` with one `db_write` on the slug,
+     save what it returned to a file in your scratch space, and run `board.py mirror --slug <slug> --record <that
+     file>`. A refused write, or a refused `--record` (the result is not this plan's), is handled as a refused
+     `db_write` (below).
+  5. Update `meta/mirror` with `state` `published`, `format` `db`, the `url`, `slug` and `version` (the page's
+     artifact version, from the declaration), `publishedAt` (the plan's `copiedAt`: the time of the copy),
+     `handledWanted` `true` and `handledAt`. The page's header then shows a red "published" chip beside the title
+     that opens `url`, with the time of the copy as its tooltip. Until then it shows a muted "publishing".
 - Only while `wanted` is true and `state` is `published`: before ending any turn in which you wrote to the board, run
-  `board.py mirror`, and publish again (step 3, then step 4) only when `changed` is true.
-- A republish rejected because the stored `version` is no longer the live one: read the artifact's live version once
-  with the artifact tool and retry once with it. When the artifact is gone or deleted, or the retry is rejected too:
-  update `meta/mirror` with `slug`, `url` and `version` empty (`""`), and handle it as a refusal. The next tick of the
-  box then makes a new artifact.
-- `The mirror is switched off.` (`wanted` is false, `handledWanted` is true): with a non-empty `slug`, run `board.py
-  mirror --off`, publish that file over the stored `slug` and `version`, then update `meta/mirror` with `state`
-  `off`, the new `version`, `publishedAt`, `hash`, `handledWanted` `false` and `handledAt`. The switched-off page
-  holds the title and one sentence, no card text. Do not delete the artifact. With no `slug` (nothing was ever
-  published), publish nothing: only update `meta/mirror` with `state` `off`, `handledWanted` `false` and `handledAt`.
-- A refusal (publishing refused, no publishing tool in this session, a secret in a card's text, an empty copy, an
-  artifact that is gone): update `meta/mirror` with `state` `off`, an `error` text, `handledWanted` equal to `wanted`
-  and `handledAt`, and tell the person in one line. Do not retry: no publish and no refresh runs until the person
-  clears the box and ticks it again. The chip then reads "not published", with the error as its tooltip.
-- The person answers from the phone by typing to the session the card number and the option's letter, for example
-  `W35 A`. On a card that shows two or more asks, the copy numbers them ("Ask 1", "Ask 2"), and the answer names the
-  ask between the two: `W36 2 A`. An ask without options is answered in words: `W36 2 done`, or `W35 done` on a card
-  with one ask. When an answer does not name an ask on a card that has several, ask the person which one instead of
-  guessing. Record the answer on the board as theirs (on the item: `choice` as the option's text, `reply` with their
-  words when they wrote more, `repliedAt` and `status` `answered`; and a `talk` line of kind `chat`), then act as
-  "Reading replies" says.
+  `board.py mirror`. With `migrate` true, move the old HTML copy first (below), whether or not anything changed.
+  When `changed` is true, read it for secrets (step 2), send it with one `db_write`, `--record` the result, and update
+  `meta/mirror.publishedAt` to the plan's `copiedAt`. When `changed` is false, send nothing.
+- A refused `db_write` (`version_mismatch`, a document that exists or is missing): list `cards` and `copy` and record
+  the listings, run `board.py mirror` again and send that plan, once. When it is refused again, or the artifact is
+  gone or deleted: wipe the page (above) unless it is gone, then update `meta/mirror` with `slug`, `url`, `version`
+  and `format` empty (`""`), and handle it as a refusal. When the wipe fails too, also write `orphanSlug` (the old
+  slug) and `orphanUrl`, and tell the person that the page at that link still holds card text. The next tick of the
+  box then makes a new page.
+- `The mirror is switched off.` (`wanted` is false, `handledWanted` is true): with a non-empty `slug` and `format`
+  `db`, wipe the page (above). With a `slug` and no `format` `db` (an old HTML copy), run `board.py mirror --off`,
+  which prints `"format": "html"` and writes the switched-off page, and publish that file over the stored `slug` and
+  `version`, as versions 0.31 and older did. Then update `meta/mirror` with `state` `off`, `publishedAt`,
+  `handledWanted` `false` and `handledAt`. The page then says "This copy is switched off.", and no card text is left
+  in its database. With an `orphanSlug`, wipe that page too (`--slug <orphanSlug>`), then set `orphanSlug` and
+  `orphanUrl` empty (`""`); when that wipe fails, keep them and tell the person once more. Do not delete an artifact
+  unless the person asks. With no `slug` and no `orphanSlug` (nothing was ever published), send nothing: only update
+  `meta/mirror` with `state` `off`, `handledWanted` `false` and `handledAt`.
+- A refusal (publishing or declaring refused, no artifact tools in this session, a secret in a card's text, an empty
+  copy, an artifact that is gone): update `meta/mirror` with `state` `off`, an `error` text, `handledWanted` equal to
+  `wanted` and `handledAt`, and tell the person in one line. Do not retry: nothing is sent until the person clears the
+  box and ticks it again. The chip then reads "not published", with the error as its tooltip.
+- Moving an old HTML copy (`migrate` true: a `slug` without `format` `db`, a page of card text written by version
+  0.31 or older): republish that artifact with `mirror_page.html` over its live version, titled `Board copy`,
+  declare `db` on it, and update `meta/mirror` with `format` `db` and the new `version`. Then send the plan as in
+  step 4. Tell the person once that the artifact's earlier versions still hold the card text of the old copies, and
+  that deleting the artifact removes them. Delete it only when the person asks; the next tick of the box then makes
+  a new page.
+- The person answers from the phone by typing to the session (through Remote Control in the Claude app, or by
+  pasting what a tap on the copy copied) the card number and the option's letter, for example `W35 A`. On a card
+  that shows two or more asks, the copy numbers them ("Ask 1", "Ask 2"), and the answer names the ask between the
+  two: `W36 2 A`. An ask without options is answered in words: `W36 2 done`, or `W35 done` on a card with one ask.
+  When an answer does not name an ask on a card that has several, ask the person which one instead of guessing.
+  Record the answer on the board as theirs (on the item: `choice` as the option's text, `reply` with their words when
+  they wrote more, `repliedAt` and `status` `answered`; and a `talk` line of kind `chat`), then act as "Reading
+  replies" says.
 - Limit: the copy refreshes only at the end of the home session's turns. Cards a joined session writes, and changes
-  made in the cog, reach it at the home session's next turn. The chip's tooltip gives the time of the copy.
+  made in the cog, reach it at the home session's next turn. The page shows the time of the copy.
+
+## Phone push
+
+For any session on an agent that has a push tool: Claude Code's `PushNotification`. Codex has none (its `board.py
+doctor` push line says "not available"), so a Codex session skips this section. The session that created the asks
+sends the push, the home session or a joined one.
+
+- At the end of a turn that left one or more new open asks for the person (items you created in that turn with
+  `status` `open`, on cards in state `you`), run `board.py push-text <their item ids>` and call `PushNotification`
+  once with the line it prints, as it is, however many asks. It reads `W35, W41 need you: <the first ask's title>`
+  (`W35 needs you: ...` for one card): the cards' labels in the board's order, the whole line under 200 characters.
+  When `meta/settings.pushNumbersOnly` is true (the cog's "Phone push shows card numbers only"), it leaves the title
+  out: `W35, W41 need you`. When it prints nothing (none of the items is an open ask on a card in state `you`), send
+  no push.
+- No push for items the person created (`askedBy` `you`), for an ask that only changed, for progress, or in a turn
+  that added no new ask.
+- Claude Code skips the push while the person is at the terminal, and sends it only when "Push when Claude decides"
+  is on in /config (`board.py doctor` shows the setting). From the push the person opens the Claude app, reads the
+  copy, and answers by typing to the session through Remote Control, which shows the whole session there.
 
 ## Snapshot
 
@@ -422,7 +495,8 @@ change.
 |---|---|---|
 | `meta` | `board` | `title`, `clocks`: up to four `{label, utcHour}` shown as countdowns in the header (see "Countdowns"), `lastNo`: the last card number given (see "Card numbers"), and `echoReplies`: `true` or `false`, set by the person in the cog (see "Reading replies") |
 | `meta` | `compact` | `request` (a counter, one up per press) and `requestedAt`, written by the page's Compact button; `handled` (the request number answered), `handledAt`, `ctxAtReady`, `state` (`ready` or `hold`) and `note`, written by the home session (see "Compact request") |
-| `meta` | `mirror` | `wanted` (`true` or `false`) and `wantedAt`, written by the page's cog; `state` (`published` or `off`), `url`, `slug`, `version`, `publishedAt`, `hash`, `handledWanted` (the `wanted` value last acted on), `handledAt` and, when publishing failed, `error`, written by the home session (see "Read-only copy on claude.ai") |
+| `meta` | `mirror` | `wanted` (`true` or `false`) and `wantedAt`, written by the page's cog; `state` (`published` or `off`), `format` (`db` for a page whose card text is in its database), `url`, `slug`, `version`, `publishedAt` (the time of the copy), `handledWanted` (the `wanted` value last acted on), `handledAt`, when the copy failed `error`, and `orphanSlug` and `orphanUrl` for an earlier page that could not be wiped, written by the home session (see "Read-only copy on claude.ai") |
+| `meta` | `settings` | `pushNumbersOnly` (`true` or `false`), written by the page's cog; `board.py push-text` reads it (see "Phone push") |
 | `meta` | `order` | `ids`: card ids, top first, the person's manual order of the cards ("Order cards manually" in the cog). Written by the page only; a session never writes it. The server refuses any other field |
 | `meta` | `sessionLabels` | `labels`: session name to the label the person gave that session's tab on the page (1 to 20 characters). Written by the page only; a session never writes it. The server refuses any other shape |
 | `streams` | one per work stream, a short stable id | `no` (the card number, see "Card numbers"), `order`, `title`, `state`, `summary`, `news`, `running`, `blocked`, `next`, `blocks`, `updated`, `updatedAt`, `archived`, on a parked card `waitingOn`, `due`, `atDue`, `dueHandled` and `parkedBy` (see "Parked cards"), `unparkedAt` (stamped by the server when the card leaves parking), `titleBy` (`you` after the person renamed the card from the page), and optional `readAt` (marks the card read up to that time) and `owner` (the name of the session that owns the card). A recurring card has `repeat`; a result card has `sub`, `parent` and `run` (see "Recurring cards") |
@@ -723,6 +797,8 @@ The page sends Claude no requests. In the cog the person can:
 - set "Echo my replies in the chat", which the page writes as `meta/board.echoReplies` (see "Reading replies");
 - tick "Publish a read-only copy to claude.ai", which the page writes as `meta/mirror.wanted` (see "Read-only copy on
   claude.ai");
+- tick "Phone push shows card numbers only", which the page writes as `meta/settings.pushNumbersOnly` (see "Phone
+  push");
 - tick "Order cards manually", and move cards, which the page writes as `meta/order`. That document is the page's:
   never write it.
 
@@ -807,8 +883,7 @@ Routine board work leaves the main model:
 - The board holds state, decisions and their history. Chat holds new requests and short notices.
 - After a milestone, update the stream's card instead of writing a long chat report, and say in one or two chat
   sentences what changed and where.
-- When a new item needs the person and they may be away, also send one notification if a notification tool is
-  available. Never notify for routine progress.
+- When a new item needs the person, push as "Phone push" says. Never notify for routine progress.
 - Keep secrets, tokens and key values off the board.
 
 ## Releases

@@ -531,6 +531,12 @@ dialog.explain[open] { display: flex; flex-direction: column; gap: 12px; }
 .newsdate { font-size: 13px; color: var(--muted); }
 .newtag { font-size: 12px; padding: 0 7px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); }
 .newsver ul { margin: 0; padding-left: 20px; }
+.doctorline { display: grid; grid-template-columns: 70px 170px 1fr; gap: 4px 10px; align-items: baseline; }
+.doctorline .state { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.doctorline.problem .state { color: var(--bad); }
+.doctorline .fix { grid-column: 3; color: var(--muted); }
+.doctorsessions { border-collapse: collapse; font-size: 13px; }
+.doctorsessions th, .doctorsessions td { text-align: left; padding: 3px 10px 3px 0; border-bottom: 1px solid var(--line); }
 dialog.explain details.fold > dl { margin-top: 8px; }
 dialog.explain::backdrop { background: rgba(0, 0, 0, 0.25); }
 dialog.explain h3 { margin: 0; font-size: 15px; }
@@ -623,10 +629,12 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
           <label class="check"><input type="checkbox" id="mirrorWanted"> Publish a read-only copy to claude.ai</label>
           <div class="hint">Claude publishes a private page with the open cards and refreshes it after changes. Answers still go through the session.</div>
           <div class="hint" id="mirrorHint" hidden></div>
+          <label class="check"><input type="checkbox" id="pushNumbersOnly"> Phone push shows card numbers only</label>
           <div class="hint" id="metersHint" hidden></div>
           <div class="hint" id="menuHint"></div>
           <div class="row"><button type="button" id="installApp" hidden>Install as an app</button></div>
           <button type="button" id="newsOpen">What's new</button>
+          <button type="button" id="doctorOpen">Connection check</button>
           <div class="hint" id="menuVersion" hidden></div>
         </div>
       </div>
@@ -680,6 +688,11 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
     <div class="hint" id="newsNotice" hidden></div>
     <div class="dialogbody stack" id="newsBody"></div>
     <div class="row"><button type="button" id="newsClose">Close</button></div>
+  </dialog>
+  <dialog class="explain" id="doctorDialog" aria-labelledby="doctorTitle">
+    <h3 id="doctorTitle">Connection check</h3>
+    <div class="dialogbody stack" id="doctorBody"></div>
+    <div class="row"><button type="button" id="doctorClose">Close</button></div>
   </dialog>
 </div>
 <button class="primary pinsel" id="pinSel" hidden>Pin selection</button>
@@ -2109,7 +2122,7 @@ function sendForm(s) {
     b.addEventListener("click", () => { f.to = (Array.isArray(f.to) ? f.to : []).filter(x => x !== m.id).concat(on ? [] : [m.id]); render(); });
     who.append(b);
   }
-  if (!members.length) who.append(el("span", "wait", team && team.rosterError ? "The hub did not answer: " + team.rosterError : "Nobody else on the team yet."));
+  if (!members.length) who.append(el("span", "wait", team && team.rosterError ? team.rosterError : "Nobody else on the team yet."));
   const ta = el("textarea"); ta.id = "sendtext-" + s.id; ta.value = f.text; ta.placeholder = "The note: what you need, or what they should know";
   ta.setAttribute("aria-label", "Note to the team");
   const ticks = el("div", "row");
@@ -2956,6 +2969,47 @@ document.getElementById("updateDot").addEventListener("click", openNews);
 document.getElementById("newsOpen").hidden = !(window.board && window.board.changelog);
 document.getElementById("newsOpen").addEventListener("click", () => { showMenu(false); openNews(); });
 document.getElementById("newsClose").addEventListener("click", () => newsDialog.close());
+// Connection check: what `board.py doctor` says, from the board's server (GET /api/doctor), read-only. The checks for
+// the home session, then each agent session whose hooks reached the server, newest first.
+const doctorDialog = document.getElementById("doctorDialog");
+async function openDoctor() {
+  const body = document.getElementById("doctorBody");
+  body.replaceChildren(el("div", "wait", "Checking…"));
+  if (!doctorDialog.open) doctorDialog.showModal();
+  try {
+    drawDoctor(await window.board.doctor());
+  } catch (e) {
+    body.replaceChildren(el("div", "err", "The board's server did not answer the check: " + (e && e.message || "no answer") + "."));
+  }
+}
+function drawDoctor(report) {
+  const lines = report.lines.map(line => {
+    const row = el("div", "doctorline " + line.state);
+    row.append(el("span", "state", line.state), el("span", "sub", line.label), el("span", null, line.detail));
+    if (line.fix && line.state === "problem") row.append(el("span", "fix", "Fix: " + line.fix));
+    return row;
+  });
+  const parts = [el("div", "hint", "Agent of the board's server: " + report.agent + ". The same as board.py doctor."), ...lines];
+  const when = (at) => at ? showTime(at, "stamp") : "not seen";
+  if (report.sessions.length) {
+    const table = el("table", "doctorsessions"), head = el("tr");
+    for (const name of ["Session", "Agent", "Started", "Last turn end", "Last prompt", "Waiter"]) head.append(el("th", null, name));
+    table.append(head);
+    for (const s of report.sessions) {
+      const row = el("tr");
+      const waiter = s.listening === undefined ? "n/a" : s.listening ? "listening" : "not listening";
+      for (const cell of [(s.name ? s.name + " · " : "") + s.sid.slice(0, 8), s.agent || "", when(s.start), when(s.stop), s.agent === "claude" ? "n/a" : when(s.prompt), waiter]) row.append(el("td", null, cell));
+      table.append(row);
+    }
+    parts.push(el("h4", null, "Sessions whose hooks reached the board"), table);
+  } else {
+    parts.push(el("div", "empty", "No session's hooks have reached this board's server yet."));
+  }
+  document.getElementById("doctorBody").replaceChildren(...parts);
+}
+document.getElementById("doctorOpen").hidden = !(window.board && window.board.doctor);
+document.getElementById("doctorOpen").addEventListener("click", () => { showMenu(false); openDoctor(); });
+document.getElementById("doctorClose").addEventListener("click", () => doctorDialog.close());
 cog.addEventListener("click", () => showMenu(menu.hidden));
 document.addEventListener("click", (ev) => { if (!menu.hidden && !ev.target.closest(".menuwrap")) showMenu(false); });
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !menu.hidden) { showMenu(false); cog.focus(); } });
@@ -3064,6 +3118,22 @@ async function mirrorChanged() {
   mirrorBox.disabled = false; drawMirror();
 }
 mirrorBox.addEventListener("change", mirrorChanged);
+
+// "Phone push shows card numbers only" writes meta/settings.pushNumbersOnly. Off when absent: Claude's push to the
+// phone then also names the first new ask (see the skill's "Phone push").
+const pushBox = document.getElementById("pushNumbersOnly");
+function settingsDoc() { return (state.meta || []).find(m => m.id === "settings") || {}; }
+function showPushSetting() { pushBox.checked = settingsDoc().pushNumbersOnly === true; }
+async function setPushNumbersOnly(on) {
+  const ref = state.db.doc("meta/settings");
+  if ((await ref.get()).exists) await ref.update({ pushNumbersOnly: on }); else await ref.set({ pushNumbersOnly: on });
+}
+pushBox.addEventListener("change", async () => {
+  pushBox.disabled = true;
+  try { await setPushNumbersOnly(pushBox.checked); menuHint.textContent = "Saved."; }
+  catch (e) { menuHint.textContent = "Could not save: " + (e && e.message || "unknown error") + "."; showPushSetting(); }
+  pushBox.disabled = false;
+});
 
 // Theme: light, dark, or system (follow the device). Kept per viewer in this browser.
 function applyTheme(choice) {
@@ -4066,7 +4136,7 @@ function drawTeam() {
   parts.push(line);
   if (link.error) parts.push(el("div", "wait", link.error));
   if (link.quarantine) parts.push(el("div", "wait", link.quarantine));
-  if (team.rosterError) parts.push(el("div", "err", "The hub did not answer: " + team.rosterError));
+  if (team.rosterError) parts.push(el("div", "err", team.rosterError));
   if (Array.isArray(team.members)) {
     const box = el("div", "tablebox"), table = el("table", "teamtable"), headRow = el("tr");
     for (const h of ["Name", "Time zone", "Presence", "Last seen"]) headRow.append(el("th", null, h));
@@ -4130,7 +4200,7 @@ function start() {
   const watch = (name) => state.db.collection(name).onSnapshot(snap => {
     state[name] = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
     if (name === "items") noticeNew();
-    if (name === "meta") { tick(); showEcho(); showMirror(); }
+    if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); }
     if (!seen.has(name)) { seen.add(name); state.loaded++; }
     if (state.loaded >= COLLECTIONS.length) { clearTimeout(timer); if (state.error.startsWith("The board")) state.error = ""; }
     render();

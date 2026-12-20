@@ -1,5 +1,7 @@
-"""Guard: only agent_claude.py names Claude Code's variables, files and command. Every other .py file of the skill (the
-board's core and agent.py) asks the adapter through agent.current(). Standard library only.
+"""Guard: only the adapters, agent_claude.py and agent_codex.py, name an agent's variables, files and command. Every
+other .py file of the skill (the board's core and agent.py) asks the adapter through agent.current(). Standard library
+only. (agent_codex.py may name Claude Code's: on a Codex board Explain runs `claude`, and the registry of boards is
+shared.)
 
 The patterns are a tripwire, not a proof: they catch the names below, in code, strings and comments alike. They leave
 these out on purpose, since they are not Claude Code's:
@@ -19,6 +21,7 @@ from pathlib import Path
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "board"
 ADAPTER = "agent_claude.py"
+ADAPTERS = {ADAPTER, "agent_codex.py"}
 
 FORBIDDEN = {
     "a Claude Code environment variable": re.compile(r"CLAUDE_"),
@@ -33,6 +36,10 @@ FORBIDDEN = {
     "a field of Claude Code's hook input": re.compile(r"transcript_path|last_assistant_message"),
     "a field of Claude Code's transcript": re.compile(r"isCompactSummary|isMeta"),
     "the claude command": re.compile(r"""which\(\s*["']claude["']|\[\s*["']claude["']\s*,|(?:Popen|run|call|check_output)\(\s*["']claude"""),
+    "a Codex environment variable": re.compile(r"\bCODEX_(?:HOME|SESSION_ID|THREAD_ID|API_KEY)\b"),
+    "a path in ~/.codex": re.compile(r"~/\.codex"),
+    "a .codex folder": re.compile(r"""["']\.codex"""),
+    "the codex command": re.compile(r"""which\(\s*["']codex["']|\[\s*["']codex["']\s*,|codex exec"""),
 }
 
 
@@ -45,7 +52,7 @@ def findings(folder):
     """Each line of the core files that matches a forbidden pattern, as "file:line: what (text)"."""
     found = []
     for path in sorted(folder.glob("*.py")):
-        if path.name == ADAPTER:
+        if path.name in ADAPTERS:
             continue
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             for what in matches(line):
@@ -76,6 +83,11 @@ class AgentGuardTest(unittest.TestCase):
             'lines = lines_from_end(hook.get("transcript_path"))',
             'text = hook.get("last_assistant_message")',
             'if record.get("isMeta") or record.get("isCompactSummary"):',
+            'sid = os.environ.get("CODEX_SESSION_ID")',
+            'path = Path.home() / ".codex" / "hooks.json"',
+            'path = "~/.codex/hooks.json"',
+            'executable = shutil.which("codex")',
+            'argv = ["codex", "exec", "--json"]',
         ]
         self.assertEqual([line for line in caught if not matches(line.split("\n")[-1])], [])
 
@@ -96,6 +108,7 @@ class AgentGuardTest(unittest.TestCase):
         names = {path.name for path in SKILL.glob("*.py")}
         self.assertTrue({"board.py", "board_server.py", "board_hooks.py", "board_explain.py", "board_meters.py", "board_updates.py", "agent.py"} <= names)
         self.assertTrue(FORBIDDEN["a Claude Code environment variable"].search((SKILL / ADAPTER).read_text(encoding="utf-8")))
+        self.assertTrue(FORBIDDEN["a Codex environment variable"].search((SKILL / "agent_codex.py").read_text(encoding="utf-8")))
 
 
 if __name__ == "__main__":

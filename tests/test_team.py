@@ -358,6 +358,33 @@ class TeamTest(unittest.TestCase):
         self.assertEqual([(entry["seq"], json.loads(entry["event"])["note"]["text"]) for entry in kept], [(1, "The twin")])
         self.assertEqual(json.loads((bob.board_dir / "team_state.json").read_text())["lastSeq"], 2)
 
+    def test_a_taken_note_done_by_a_plain_write_tells_the_sender_once(self):
+        """A note Bob took (it is idle, its item closed), then finished by a plain write of state done, as a session
+        writes it through board.py: Alice's tracking card gets the answer once, also after a reopen and a second done."""
+        alice, bob = self.joined("Alice"), self.joined("Bob")
+        sent = json.loads(alice.cli("team", "send", "--to", "bob", "--text", "Fix the typo").stdout)
+        card_id = "note-" + sent["note"]
+        self.assertTrue(wait_until(lambda: card_id in self.incoming(bob), 10))
+        status, answer = bob.call("POST", "/api/team/take", {"card": card_id})
+        self.assertEqual(status, 200, answer)
+        self.assertEqual(bob.card(card_id)["state"], "idle")
+        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["team"]["status"]["bob"].get("taken") is True, 10))
+        finish = lambda state: bob.call("POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": card_id, "data": {"state": state}}]})
+        bob.call("POST", "/api/write", {"writes": [{"op": "add", "collection": "talk", "data": {"stream": card_id, "item": "", "who": "claude", "kind": "answer", "text": "Fixed it", "at": "2026-12-17T10:00:00Z"}}]})
+        self.assertEqual(finish("done")[0], 200)
+        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["state"] == "done", 10))
+        track = alice.card(sent["tracking"])
+        self.assertEqual(track["summary"], "Everyone is done. Bob: Fixed it")
+        self.assertEqual(track["team"]["status"]["bob"], {"name": "Bob", "taken": True, "answered": True, "done": True, "answer": "Fixed it"})
+        finish("idle")
+        finish("done")
+        time.sleep(1.5)
+        self.assertEqual(bob.call("GET", "/api/ping")[1]["team"]["outbox"], 0)
+        done = [e for e in map(json.loads, (self.hub.data / "events" / "alice.jsonl").read_text().splitlines()) if e.get("status") == "done"]
+        self.assertEqual(len(done), 1)
+        answers = [d["data"]["text"] for d in alice.docs("talk").values() if d["data"]["stream"] == sent["tracking"] and d["data"]["text"] == "Fixed it"]
+        self.assertEqual(answers, ["Fixed it"])
+
     def test_done_by_a_plain_write_tells_the_sender_once(self):
         alice, bob = self.joined("Alice"), self.joined("Bob")
         sent = json.loads(alice.cli("team", "send", "--to", "bob", "--text", "Fix the typo").stdout)
@@ -402,6 +429,18 @@ class TeamTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("removed from the team", result.stderr)
         self.assertEqual(bob.call("GET", "/api/ping")[1]["team"]["outbox"], 0)
+
+    def test_a_removed_board_hears_so_in_the_team_view(self):
+        """The hub answers a removed member's roster request with 401: the Team view says the board was removed, not
+        that the hub did not answer."""
+        self.joined("Alice")
+        bob = self.joined("Bob")
+        self.assertEqual(bob.call("GET", "/api/team")[1]["rosterError"], "")
+        self.assertEqual(self.hub.command("remove", "bob").returncode, 0)
+        self.hub.call("GET", "/api/hello")
+        self.assertTrue(wait_until(lambda: bob.team_state() == "removed from the team", 20))
+        status, team = bob.call("GET", "/api/team")
+        self.assertEqual((status, team["members"], team["rosterError"]), (200, None, "This board was removed from the team."))
 
     def test_second_join_is_refused(self):
         alice = self.joined("Alice")
@@ -476,6 +515,24 @@ class LinkTest(unittest.TestCase):
             leave.join(5)
         self.assertFalse((self.board_dir / "outbox.json").exists())
         self.assertFalse((self.board_dir / "team.json").exists())
+
+    def test_the_team_views_roster_error_tells_no_answer_from_a_refusal(self):
+        (self.board_dir / "team.json").write_text(json.dumps({"hub": "http://127.0.0.1:9", "token": "t", "memberId": "a", "name": "A", "role": "member"}))
+        link = board_team.TeamLink(None, self.board_dir, lambda: 0)
+        answers = {"down": ConnectionRefusedError(61, "Connection refused"), "403": (403, {"error": "this board may not read the roster"}),
+                   "401": (401, {"error": "unknown member token"})}
+        said = {}
+        for name, answer in answers.items():
+            def hub(hub_url, token, method, path, body=None, timeout=10, answer=answer):
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+            with mock.patch.object(board_team, "hub_request", hub), self.assertRaises(board_team.Refused) as refused:
+                link.roster()
+            said[name] = board_team.roster_error(refused.exception)
+        self.assertEqual(said, {"down": "The hub did not answer: [Errno 61] Connection refused",
+                                "403": "The hub refused (403): this board may not read the roster",
+                                "401": "This board was removed from the team."})
 
 
 class TeamPageTest(unittest.TestCase):

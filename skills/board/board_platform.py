@@ -132,6 +132,42 @@ def parent_of(pid):
     return int(above) if above else None
 
 
+ANCESTORS_MAX = 40   # parents walked at most by nearest_ancestor
+
+
+def process_of(pid):
+    """POSIX only: (parent pid, executable name, command line) of a running process, or None when it is gone or ps
+    cannot be run."""
+    try:
+        found = subprocess.run(["ps", "-o", "ppid=,comm=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+        arguments = subprocess.run(["ps", "-o", "args=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    except OSError:
+        return None
+    if not found:
+        return None
+    above, executable = (found.split(None, 1) + [""])[:2]
+    return int(above), os.path.basename(executable), arguments
+
+
+def nearest_ancestor(names):
+    """(name, command line) of the nearest process above this one whose executable is one of `names`, or (None, "").
+    POSIX only: on Windows (None, "")."""
+    if windows():
+        return None, ""
+    pid = os.getppid()
+    for _ in range(ANCESTORS_MAX):
+        if pid <= 1:
+            break
+        found = process_of(pid)
+        if found is None:
+            break
+        above, executable, arguments = found
+        if executable in names:
+            return executable, arguments
+        pid = above
+    return None, ""
+
+
 def process_table():
     """Windows only: every running process as pid -> (parent pid, image name), from one Toolhelp snapshot."""
     library = kernel32()

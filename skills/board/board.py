@@ -30,9 +30,16 @@ Usage: python3 board.py [--project <folder>] <command> ...
   digest [--since <ISO>] [--format md|json]
                                 the board's digest (see board_digest.py); --since defaults to the last digest, else 24 h ago
   snapshot                      writes open.md, archived.md and snapshot.json into .claude/board/
-  mirror [--off]                writes the read-only copy for claude.ai to .claude/board/mirror/index.html and prints
-                                {"path", "hash", "changed", "cards", "asks"}; --off writes the switched-off page.
-                                It never publishes and never writes meta/mirror
+  mirror [--off] [--slug <slug>] [--record <file> ...]
+                                plans the database writes of the read-only copy on claude.ai (the page --slug names,
+                                else meta/mirror.slug) and prints the plan, {"ops", "cards", "asks", "changed", "slug"}
+                                and "migrate" for an old HTML copy (a JSON list of such plans past 50 ops); --off plans
+                                deleting every card document known, or for an old HTML copy writes its switched-off
+                                page to .claude/board/mirror/index.html; --record stores what db_write returned, or
+                                what db_list found ({"collection", "docs"}, several files taken together), in
+                                .claude/board/mirror/state.json, kept per slug. It never writes to claude.ai and never
+                                writes meta/mirror
+  push-text <item id> ...       the one line to push to the person's phone for these new asks, or nothing
   restore <snapshot.json>       loads a snapshot into a board that has no cards and no items
   meters-setup [--undo] [--yes] [--hook]
                                 makes the status line feed the board's meters (see "Session meters" in the skill);
@@ -43,6 +50,15 @@ Usage: python3 board.py [--project <folder>] <command> ...
   team send --to <id,id | all> --text <text> [--fyi] [--card <id>] [--no-track]
                                 a note to teammates; a tracking card follows the answers unless --fyi or --no-track,
                                 under --card when given
+  doctor [--session <name>] [--agent claude|codex]
+                                whether this session's agent is wired up to the board: one line per check (agent,
+                                hooks installed, session-start and end-of-turn hooks seen, server, waiter, Explain),
+                                each problem with its fix; exits 1 on a problem. It starts no server. --agent
+                                checks that agent instead of the one running this session
+  init [--agent claude|codex|all] [--yes] [--undo]
+                                connects the agents installed here: says Claude Code's plugin install command, and
+                                for Codex adds river-board's hooks to its hooks file and links the skill, each change
+                                shown first and made only with --yes; --undo puts them back. Then runs doctor
   boards                        the other boards of this user on this machine, one JSON line each
   join <folder> --session <name>
                                 makes this folder work on the board of <folder>, as the session <name>
@@ -50,11 +66,11 @@ Usage: python3 board.py [--project <folder>] <command> ...
 The project folder is the one --project names, else the nearest folder that holds .claude/board.json, the current
 folder first and then its parents (as git finds a repository). Inside the home folder the search stops at the home
 folder; outside it, it goes up to /. A symlinked folder is searched by its real path. With no such folder, every
-command but meters-setup, boards and join refuses, and starts no server and creates nothing. boards, join and
-meters-setup work on the current folder, or the one --project names. In a folder that joined another folder's board,
-every command but meters-setup works on that board. Every command but meters-setup, boards, join and mirror starts
-the server when it is not running, and restarts it when it runs an older version of the plugin. mirror reads the data
-files.
+command but meters-setup, boards, join, doctor and init refuses, and starts no server and creates nothing. boards,
+join, doctor, init and meters-setup work on the current folder, or the one --project names. In a folder that joined another folder's board,
+every command but meters-setup works on that board. Every command but meters-setup, boards, join, mirror and
+push-text starts the server when it is not running, and restarts it when it runs an older version of the plugin.
+mirror and push-text read the data files.
 """
 
 import argparse
@@ -74,6 +90,7 @@ from urllib.parse import quote
 
 import agent
 import board_platform
+import board_push
 import board_updates
 import mirror
 import snapshot
@@ -1196,24 +1213,71 @@ def write_snapshot(server, project):
     print("Wrote open.md (" + str(len(open_cards)) + " cards), archived.md (" + str(len(archived_cards)) + " cards) and snapshot.json (" + counts + ") in " + str(folder) + ".")
 
 
-def write_mirror(project, off):
-    """Writes the read-only copy, or with off the switched-off page, from the data files, and prints one JSON line.
-    `changed` compares the hash with meta/mirror.hash, which only the session writes, after it published. A folder
-    with no board is refused, so an empty copy is never written for it."""
+def write_mirror(project, off, records, slug):
+    """Prints the plan of database writes that brings the read-only copy up to the board's data files (see
+    mirror.py), or with off to the switched-off copy, and keeps it in .claude/board/mirror/state.json, for that page's
+    slug, until the session records what db_write returned. A plan for no slug (no page yet) is printed and not kept.
+    A folder with no board is refused, so no plan empties the copy for it."""
     data_dir = board_dir(project) / "data"
     if not (project / ".claude" / "board.json").is_file() or not data_dir.is_dir():
         sys.exit("No board in " + str(project) + ": it has no .claude/board.json or no .claude/board/data. Nothing was written.")
-    now = utc_now()
-    if off:
-        page, digest = mirror.build_off(data_dir, now)
-        cards = asks = 0
-    else:
-        page, digest, cards, asks = mirror.build(data_dir, now)
-    path = board_dir(project) / "mirror" / "index.html"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(page, encoding="utf-8")
-    stored = next((m for m in mirror.read_data(data_dir)["meta"] if m["id"] == "mirror"), {}).get("hash")
-    print(json.dumps({"path": str(path), "hash": digest, "changed": digest != stored, "cards": cards, "asks": asks}))
+    copy = next((m for m in mirror.read_data(data_dir)["meta"] if m["id"] == "mirror"), {})
+    slug = str(copy.get("slug") or "") if slug is None else slug
+    # A page published by version 0.31 or older: HTML card text, no database.
+    old_page = bool(slug) and slug == copy.get("slug") and copy.get("format") != "db"
+    folder = board_dir(project) / "mirror"
+    if off and old_page and not records:
+        page = folder / "index.html"
+        folder.mkdir(parents=True, exist_ok=True)
+        page.write_text(mirror.old_off_page(data_dir, utc_now()), encoding="utf-8")
+        print(json.dumps({"format": "html", "path": str(page), "slug": slug}))
+        return
+
+    # One entry per page, by slug: a page the file does not know starts with nothing known.
+    path = folder / "state.json"
+    pages = json.loads(path.read_text(encoding="utf-8")).get("pages", {}) if path.is_file() else {}
+    state = pages.get(slug) or {"docs": {}, "pending": []}
+    if records:
+        if not slug:
+            sys.exit("No page to record for: give --slug <slug>. Nothing was recorded.")
+        given = [json.loads(Path(record).read_text(encoding="utf-8")) for record in records]
+        listings = [found for found in given if isinstance(found, dict) and "collection" in found]
+        try:
+            if listings and len(listings) < len(given):
+                raise ValueError("Give db_write results or db_list listings, not both.")
+            if listings:
+                mirror.record_listings(state, listings)
+            else:
+                for result in given:
+                    mirror.record_result(state, result)
+        except ValueError as refused:
+            sys.exit(str(refused) + " Nothing was recorded.")
+        pages[slug] = state
+        folder.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"pages": pages}, indent=2), encoding="utf-8")
+        print(json.dumps({"slug": slug, "recorded": len(state["docs"]), "waiting": len(state["pending"])}))
+        return
+
+    ops, cards, asks = mirror.plan(data_dir, state["docs"], utc_now(), off)
+    plans = mirror.split(ops)
+    if slug:
+        state["pending"] = plans
+        pages[slug] = state
+        folder.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"pages": pages}, indent=2), encoding="utf-8")
+    extra = {"slug": slug, **({"migrate": True} if old_page and not off else {})}
+    shown = [dict({"ops": [mirror.without_hash(op) for op in part], "cards": cards, "asks": asks, "changed": True}, **extra) for part in plans]
+    print(json.dumps(shown if len(shown) > 1 else shown[0] if shown else dict({"ops": [], "cards": cards, "asks": asks, "changed": False}, **extra)))
+
+
+def print_push_text(project, item_ids):
+    """Prints the push line for these items (see board_push.py), or nothing when none of them asks the person."""
+    data_dir = board_dir(project) / "data"
+    if not data_dir.is_dir():
+        sys.exit("No board data in " + str(project) + ".")
+    line = board_push.push_text(mirror.read_data(data_dir), item_ids)
+    if line:
+        print(line)
 
 
 def restore(server, snapshot_path):
@@ -1383,6 +1447,8 @@ def meters_setup(project, undo, yes):
     if board_platform.windows():
         sys.exit("The board's meters are not available on Windows in this version. Everything else works without them.")
     adapter = agent.current()
+    if adapter.METERS_UNAVAILABLE:
+        sys.exit(adapter.METERS_UNAVAILABLE)
     folder, settings_path = adapter.river_board_folder(), adapter.settings_path()
     wrapped_path = folder / "wrapped.json"
     raw, settings = read_settings(settings_path)
@@ -1614,13 +1680,24 @@ def parse_arguments():
     digest.add_argument("--since")
     digest.add_argument("--format", choices=["md", "json"], default="md")
     commands.add_parser("snapshot")
-    commands.add_parser("mirror").add_argument("--off", action="store_true")
+    copy_command = commands.add_parser("mirror")
+    copy_command.add_argument("--off", action="store_true")
+    copy_command.add_argument("--slug")
+    copy_command.add_argument("--record", nargs="+")
+    commands.add_parser("push-text").add_argument("item_ids", nargs="+")
     commands.add_parser("restore").add_argument("file")
     setup = commands.add_parser("meters-setup")
     setup.add_argument("--undo", action="store_true")
     setup.add_argument("--yes", action="store_true")
     setup.add_argument("--hook", action="store_true")
     commands.add_parser("boards")
+    checkup = commands.add_parser("doctor")
+    checkup.add_argument("--session")
+    checkup.add_argument("--agent", choices=sorted(agent.AGENTS))
+    initialize = commands.add_parser("init")
+    initialize.add_argument("--agent", choices=sorted(agent.AGENTS) + ["all"])
+    initialize.add_argument("--yes", action="store_true")
+    initialize.add_argument("--undo", action="store_true")
     team = commands.add_parser("team").add_subparsers(dest="team_command", required=True)
     team_join = team.add_parser("join")
     team_join.add_argument("link")
@@ -1636,6 +1713,22 @@ def parse_arguments():
     joining.add_argument("folder")
     joining.add_argument("--session", required=True)
     return parser.parse_args()
+
+
+def doctor(given, session, adapter):
+    """Prints doctor's lines for the board this folder works on, or the one --project names, as `adapter`'s agent
+    sees it. Starts no server. Returns the exit code."""
+    import board_doctor
+    start = Path(given or ".").resolve()
+    found = (start if (start / ".claude" / "board.json").is_file() else None) if given else find_project(start)
+    folder, default_session = board_folder(found) if found else (start, None)
+    server = read_server_file(folder) if found else None
+    answer = ping(server) if server else None
+    seen = board_doctor.read_seen(board_dir(folder)) if found else {}
+    print("river-board doctor: " + adapter.DISPLAY_NAME + ", " + (str(folder) + (" (joined from " + str(found) + ")" if folder != found else "") if found else "no board found from " + str(start)))
+    lines = board_doctor.report(adapter, found or start, found is not None, answer, seen, session or default_session,
+                                adapter.session_id(), plugin_version())
+    return board_doctor.print_report(lines)
 
 
 def find_project(start):
@@ -1683,6 +1776,11 @@ def main():
     if args.command == "boards":
         list_boards(project)
         return
+    if args.command == "doctor":
+        sys.exit(doctor(args.project, args.session, agent.AGENTS[args.agent] if args.agent else agent.current()))
+    if args.command == "init":
+        import board_init
+        sys.exit(board_init.init(project, args.agent, args.yes, args.undo, lambda adapter: doctor(args.project, None, adapter)))
     if args.command == "join":
         join(project, args.folder, args.session)
         return
@@ -1692,7 +1790,10 @@ def main():
     project = board_project(args.project)
     project, default_session = board_folder(project)
     if args.command == "mirror":
-        write_mirror(project, args.off)
+        write_mirror(project, args.off, args.record, args.slug)
+        return
+    if args.command == "push-text":
+        print_push_text(project, args.item_ids)
         return
     server = connect(project)
     home = pointer(project).get("session")

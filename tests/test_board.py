@@ -877,6 +877,44 @@ eval(fs.readFileSync(standInPath, "utf8"));
         self.assertEqual(result["second"], dict(session_fields, wanted=False, wantedAt=result["second"]["wantedAt"]))
         self.assertNotEqual(result["second"]["wantedAt"], result["first"]["wantedAt"])
 
+    def test_page_push_setting_round_trip(self):
+        """The cog's "Phone push shows card numbers only" writes meta/settings.pushNumbersOnly, keeps the document's
+        other fields, and shows the stored value again."""
+        self.start_server()
+        self.write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "Test"}})
+        script = self.NODE_PRELUDE + """
+const bodies = [];
+globalThis.fetch = (path, options) => { if (options && options.method === "POST") bodies.push(JSON.parse(options.body)); return realFetch(base + path, options); };
+eval(fs.readFileSync(standInPath, "utf8"));
+const read = async () => (await (await realFetch(base + "/api/docs/meta/settings", { headers: { "X-Board-Token": process.argv[4] } })).json());
+(async () => {
+  const state = { db: await window.claude.use("db"), meta: [] };
+  const pushBox = { checked: false };
+  eval(""" + json.dumps("\n".join(page_function(name, PAGE.read_text()) for name in ["settingsDoc", "showPushSetting", "setPushNumbersOnly"])) + """);
+  const shown = [];
+  showPushSetting(); shown.push(pushBox.checked);
+  await setPushNumbersOnly(true);
+  const first = await read();
+  state.meta = [Object.assign({ id: "settings" }, first.data)]; showPushSetting(); shown.push(pushBox.checked);
+  await realFetch(base + "/api/write", { method: "POST", headers: { "Content-Type": "application/json", "X-Board-Token": process.argv[4] },
+    body: JSON.stringify({ writes: [{ op: "update", collection: "meta", doc_id: "settings", data: { other: 1 } }] }) });
+  await setPushNumbersOnly(false);
+  const second = await read();
+  state.meta = [Object.assign({ id: "settings" }, second.data)]; showPushSetting(); shown.push(pushBox.checked);
+  console.log(JSON.stringify({ written: bodies.map(b => b.writes.map(w => [w.op, w.collection + "/" + w.doc_id, w.data])), first: first.data, second: second.data, shown }));
+})();
+"""
+        result = self.run_node(script, self.info["token"])
+        self.assertEqual(result["written"], [[["set", "meta/settings", {"pushNumbersOnly": True}]], [["update", "meta/settings", {"pushNumbersOnly": False}]]])
+        self.assertEqual(result["first"], {"pushNumbersOnly": True})
+        self.assertEqual(result["second"], {"pushNumbersOnly": False, "other": 1})
+        self.assertEqual(result["shown"], [False, True, False])
+        # The session reads it as any document.
+        self.assertEqual(json.loads(self.cli("get", "meta", "settings").stdout)["data"], {"pushNumbersOnly": False, "other": 1})
+        page = PAGE.read_text()
+        self.assertIn('<label class="check"><input type="checkbox" id="pushNumbersOnly"> Phone push shows card numbers only</label>', page)
+        self.assertIn('if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); }', page)
+
     def test_page_listening_follows_home_and_resets_on_error(self):
         self.start_server()
         script = self.NODE_PRELUDE + """
@@ -4109,7 +4147,7 @@ const state = { canWrite: true, error: "", loaded: 0, items: [], talk: [], db: {
   doc: () => ({ update: write }),
   collection: () => ({ add: write, onSnapshot: (callback, onError) => { snapshots.push(callback); streamErrors.push(onError); } }) } };
 const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
-const noticeNew = () => {}, tick = () => {}, showEcho = () => {}, showMirror = () => {};
+const noticeNew = () => {}, tick = () => {}, showEcho = () => {}, showMirror = () => {}, showPushSetting = () => {};
 function render() {}
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
 const button = (node, label) => all(node).find(n => n.tag === "button" && textOf(n) === label);
@@ -6554,7 +6592,7 @@ class PointerLookupTest(BoardTest):
         commands = [["start"], ["get", "meta", "board"], ["list", "streams"], ["query", "items", "stream=a"],
                     ["set", "meta", "x", "--data", "{}"], ["update", "meta", "x", "--data", "{}"], ["batch", str(root / "writes.json")],
                     ["wait", "--session", "side"], ["status"], ["new-card", "a", "A"], ["next-due", "a"], ["check"], ["snapshot"],
-                    ["mirror"], ["mirror", "--off"], ["restore", str(root / "data.json")]]
+                    ["mirror"], ["mirror", "--off"], ["push-text", "x"], ["restore", str(root / "data.json")]]
         for command in commands:
             for given in (None, nested):
                 with self.subTest(command=command, project=given):

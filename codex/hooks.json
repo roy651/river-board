@@ -1,0 +1,38 @@
+{
+  "description": "river-board's hooks for Codex. board.py init adds them to ~/.codex/hooks.json with this plugin's real path in place of RIVER_BOARD_PLUGIN; to add them by hand, do the same, then trust them with /hooks.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"RIVER_BOARD_PLUGIN/skills/board/board_hooks.py\" start --agent codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"RIVER_BOARD_PLUGIN/skills/board/board_hooks.py\" prompt --agent codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"RIVER_BOARD_PLUGIN/skills/board/board_hooks.py\" stop --agent codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{"timestamp":"2026-12-15T10:00:00.000Z","type":"session_meta","payload":{"id":"019b2a6e-7c1d-7b52-9a40-3f2e8d1c5a77","cwd":"PROJECT"}}
+{"timestamp":"2026-12-15T10:00:01.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}
+{"timestamp":"2026-12-15T10:00:02.000Z","type":"event_msg","payload":{"type":"user_message","message":"Open the board."}}
+{"timestamp":"2026-12-15T10:00:09.000Z","type":"event_msg","payload":{"type":"agent_message","message":"The board is open."}}
+{"timestamp":"2026-12-15T10:00:10.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-1","last_agent_message":"The board is open."}}
+{"timestamp":"2026-12-15T10:05:00.500Z","type":"turn_context","payload":{"cwd":"PROJECT","model":"gpt-5.2-codex"}}
+{"timestamp":"2026-12-15T10:05:00.600Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-2","started_at":1765793100}}
+{"timestamp":"2026-12-15T10:05:00.700Z","type":"event_msg","payload":{"type":"user_message","message":"Run the check."}}
+{"timestamp":"2026-12-15T10:05:02.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Running the check now."}]}}
+{"timestamp":"2026-12-15T10:05:02.100Z","type":"event_msg","payload":{"type":"agent_message","message":"Running the check now.","phase":"commentary"}}
+{"timestamp":"2026-12-15T10:05:03.000Z","type":"event_msg","payload":{"type":"exec_command_begin","call_id":"c1","command":["make","check"]}}
+{"timestamp":"2026-12-15T10:05:09.000Z","type":"event_msg","payload":{"type":"agent_message","message":"The check is green.","phase":"final_answer"}}
+not json

@@ -1,10 +1,12 @@
-"""The Claude Code adapter: everything river-board knows about Claude Code, and the only module that names it.
+"""The Claude Code adapter: everything river-board knows about Claude Code. Only the adapters name an agent; the Codex
+adapter (agent_codex.py) also uses this module's Explain command and the same river-board folder.
 
 agent.py picks this module. The board's core asks it for the session id, the project folder and the plugin's options
 Claude Code passes in the environment, for river-board's folder and Claude Code's settings files, and for the status
 line command and script that feed the board's meters (board.py meters-setup installs them), and for the river-board
 installs and marketplaces Claude Code keeps, for the update dot and What's new, and for the session, folder and turn
-text of the Stop hook's input, and for the `claude` command Explain runs.
+text of the Stop hook's input, and for the `claude` command Explain runs, and for what `board.py doctor` checks
+(the `claude` command, the plugin install) and `board.py init` says.
 """
 
 import json
@@ -12,6 +14,19 @@ import os
 import re
 import shutil
 from pathlib import Path
+
+NAME = "claude"
+DISPLAY_NAME = "Claude Code"
+INSTALL_HINT = "Install Claude Code (see https://code.claude.com), then run init again."
+INSTALL_COMMAND = "claude plugin install river-board --marketplace roy651/cc-plugins"
+# The board's waiter wakes a Claude Code session when a reply waits: the hooks hand nothing back.
+REPLIES_THROUGH_HOOKS = False
+METERS_UNAVAILABLE = None
+
+
+def in_session():
+    """True in the shell of a Claude Code session."""
+    return bool(os.environ.get("CLAUDE_CODE_SESSION_ID"))
 
 
 def session_id():
@@ -131,6 +146,62 @@ def plugin_folder(source, plugin_root):
     return path.strip("/")
 
 
+PLUGIN_DIRS_VARIABLE = "CLAUDE_CODE_PLUGIN_DIRS"
+
+
+def loaded_for_session(plugin_root):
+    """How this session loads river-board without an install, or "": the folder named in $CLAUDE_CODE_PLUGIN_DIRS
+    (absolute or ~ paths, separated by os.pathsep), or a --plugin-dir naming it on the command line of the `claude`
+    process above this one (https://code.claude.com/docs/en/env-vars, CLAUDE_CODE_PLUGIN_DIRS)."""
+    import board_platform
+    root = Path(plugin_root).resolve()
+    for folder in (os.environ.get(PLUGIN_DIRS_VARIABLE) or "").split(os.pathsep):
+        if folder.strip() and Path(folder.strip()).expanduser().resolve() == root:
+            return "loaded from " + str(root) + " by " + PLUGIN_DIRS_VARIABLE
+    name, arguments = board_platform.nearest_ancestor({NAME})
+    if name and "--plugin-dir" in arguments and str(root) in arguments:
+        return "loaded from " + str(root) + " by --plugin-dir"
+    return ""
+
+
+def hooks_check(project, hooks_script):
+    """(ok, what was found, the fix) for river-board's plugin install that reaches this project folder, or the plugin
+    folder this session loads with --plugin-dir. The plugin system owns the hooks: an install brings them."""
+    found = installs(Path(project).resolve())
+    loaded = loaded_for_session(Path(hooks_script).resolve().parent.parent.parent)
+    if not found and loaded:
+        return True, "river-board " + loaded, ""
+    if not found:
+        return False, "river-board is not installed in Claude Code for " + str(project), "Run: " + INSTALL_COMMAND + " (then /reload-plugins in a running session)."
+    market, entry = found[0]
+    return True, "river-board " + str(entry.get("version") or "") + " from " + market + " (" + str(entry.get("scope")) + " scope)", ""
+
+
+# "Push when Claude decides" in /config: the agentPushNotifEnabled key, which any settings file may hold, the project's
+# local and shared settings over the person's; Claude Code also reads a value older versions left in ~/.claude.json.
+# Unset, Claude Code uses the value saved to the person's account, which no local file holds
+# (https://code.claude.com/docs/en/settings-reference#agentpushnotifenabled). Managed settings are not read here.
+PUSH_KEY = "agentPushNotifEnabled"
+# The tool a session calls to push to the person's phone (the skill's "Phone push").
+PUSH_TOOL = "PushNotification"
+
+
+def phone_push(project):
+    """("on" | "off" | "unknown", where the value comes from) for Claude Code's phone push setting."""
+    project = Path(project)
+    places = [project / ".claude" / "settings.local.json", project / ".claude" / "settings.json", settings_path(), Path.home() / ".claude.json"]
+    for path in places:
+        found = read_json(path)
+        if isinstance(found, dict) and isinstance(found.get(PUSH_KEY), bool):
+            return ("on" if found[PUSH_KEY] else "off"), PUSH_KEY + " is " + str(found[PUSH_KEY]).lower() + " in " + str(path)
+    return "unknown", PUSH_KEY + " is in no settings file here, so Claude Code uses the value saved to your account (/config shows it)"
+
+
+def hook_output(event, text):
+    """Claude Code's hooks print nothing: replies reach the session through the waiter."""
+    return ""
+
+
 # The Stop hook's input: Claude Code sends {session_id, transcript_path, cwd, last_assistant_message, ...} on stdin.
 
 def hook_session(hook):
@@ -238,6 +309,11 @@ EXPLAIN_VARIABLES = {
 
 
 def explain_executable():
+    """The `claude` command's path, or None when it is not found."""
+    return shutil.which("claude")
+
+
+def cli_executable():
     """The `claude` command's path, or None when it is not found."""
     return shutil.which("claude")
 

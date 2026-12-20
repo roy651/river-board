@@ -39,6 +39,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 import agent
+import board_doctor
 import board_explain
 import board_hooks
 import board_platform
@@ -170,6 +171,9 @@ STAND_IN = """
     version: __VERSION__,
     // The changelog's released versions, newest first: [{title, version, date, lines}].
     changelog: async () => (await call("GET", "/api/changelog")).entries,
+    // board.py doctor's checks as this server sees them: {agent, lines: [{check, label, state, detail, fix}],
+    // sessions: [{sid, agent, name, start, stop, prompt, listening}]}.
+    doctor: () => call("GET", "/api/doctor"),
     // Ends the waiter of the session whose tab the person closed, when one is connected.
     endWaiter: (session) => call("POST", "/api/end-waiter", { session }),
     // The team (see board_team.py): the link's state and the roster, and the person's team actions. The member token
@@ -429,6 +433,8 @@ class Store:
             self.claude_ids = {}
         if not isinstance(self.claude_ids, dict):
             self.claude_ids = {}
+        # Agent session id -> when each of the plugin's hooks last reached this server, for board.py doctor.
+        self.hooks_seen = board_doctor.read_seen(data_dir.parent)
         self.quiet_since = time.monotonic()
         # Called with each card a write moves into done (not a restore): the team link tells the hub (board_team.py).
         self.on_card_done = None
@@ -580,6 +586,28 @@ class Store:
                 pass
 
     # Leases: the page holds one on meta/board for a second while it takes a card number.
+
+    def note_hook(self, sid, event, agent_name=None):
+        """A hook of this agent session reached the server (see board_doctor). The hook names its agent; a turn does
+        not, and keeps the one noted before, else this server's."""
+        if not isinstance(sid, str) or not board_hooks.SESSION_ID.match(sid) or event not in board_doctor.EVENTS:
+            raise Refused(400, "a sighting is {sid, event, agent}, with an agent session id and an event of " + ", ".join(board_doctor.EVENTS))
+        if agent_name not in agent.AGENTS:
+            agent_name = None
+        with self.lock:
+            agent_name = agent_name or (self.hooks_seen.get(sid) or {}).get("agent") or agent.current().NAME
+            board_doctor.note_hook(self.data_dir.parent, self.hooks_seen, sid, event, agent_name, datetime.now(timezone.utc))
+
+    def doctor(self, project, version):
+        """board_doctor's lines for the home session, as the server sees them, and the sessions whose hooks it saw."""
+        adapter = agent.current()
+        answer = {"version": version, "pages": self.count("page"), "sessions": self.waiting_sessions()}
+        with self.lock:
+            seen = json.loads(json.dumps(self.hooks_seen))
+            names = {claude_id: name for name, claude_id in self.claude_ids.items()}
+        return {"agent": adapter.DISPLAY_NAME,
+                "lines": board_doctor.report(adapter, project, True, answer, seen, self.home_session(), "", version),
+                "sessions": board_doctor.session_report(adapter, seen, answer["sessions"], names)}
 
     def acquire(self, collection, doc_id, holder, ttl_ms):
         key, now = collection + "/" + doc_id, time.monotonic()
@@ -773,16 +801,19 @@ class Handler(BaseHTTPRequestHandler):
             install = highest_install(self.server.project)
             self.send_json(200, {"entries": changelog(self.server.project, board_updates.published(install[0]) if install else None)})
         elif url.path == "/api/team":
-            # The link's state, and the roster from the hub when it answers.
+            # The link's state, and the roster from the hub when it answers. rosterError is the sentence the page
+            # shows (board_team.roster_error).
             answer = {"link": self.server.team.info(), "members": None, "rosterError": ""}
             if answer["link"]["state"] != "not joined":
                 try:
                     answer["members"] = self.server.team.roster()
                 except Refused as refusal:
-                    answer["rosterError"] = str(refusal)
+                    answer["rosterError"] = board_team.roster_error(refusal)
             self.send_json(200, answer)
         elif url.path == "/api/team/invites":
             self.send_json(200, self.server.team.ask_hub("GET", "/api/invites"))
+        elif url.path == "/api/doctor":
+            self.send_json(200, self.server.store.doctor(self.server.project, self.server.version))
         elif url.path == "/api/meters":
             with store.lock:
                 home_claude_id = store.claude_ids.get(store.home_session())
@@ -821,7 +852,13 @@ class Handler(BaseHTTPRequestHandler):
             acquired = self.server.store.acquire(str(body.get("collection")), str(body.get("doc_id")), str(body.get("holder")), ttl)
             self.send_json(200, {"acquired": acquired})
         elif url.path == "/api/turn":
+            if isinstance(body.get("sid"), str) and board_hooks.SESSION_ID.match(body["sid"]):
+                self.server.store.note_hook(body["sid"], "stop")
             self.send_json(200, keep_turn(self.server.store, body))
+        elif url.path == "/api/seen":
+            # A hook of the plugin ran (board_hooks.py start, prompt, or stop with no text).
+            self.server.store.note_hook(body.get("sid"), body.get("event"), body.get("agent"))
+            self.send_json(200, {"noted": True})
         elif url.path == "/api/explain":
             # Runs on this request's own thread for up to board_explain.TIMEOUT_SECONDS; the server answers other
             # requests meanwhile.

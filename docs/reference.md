@@ -139,8 +139,9 @@ plugin's session start hook passes the option on to the server, so a change take
   context moves or a card changes. With no session listening it shows "Not listening", the popup says why, and it
   asks nothing. The button keeps one width whatever it shows.
 - **A read-only copy on claude.ai** (optional, off by default): tick "Publish a read-only copy to claude.ai" in the
-  cog, and the home session publishes a private page with the open cards and their asks, to read on your phone. A
-  red "published" chip beside the title links to it. See [Read-only copy on claude.ai](#read-only-copy-on-claudeai).
+  cog, and the home session keeps a private page with the open cards and their asks, to read on your phone; tapping
+  an option copies its answer to paste into the Claude app. A red "published" chip beside the title links to it. See
+  [Read-only copy on claude.ai](#read-only-copy-on-claudeai).
 
 ## How it works
 
@@ -210,18 +211,43 @@ fresh snapshot of it and loads it into the local board. The old page is left as 
 
 ## Read-only copy on claude.ai
 
-Tick "Publish a read-only copy to claude.ai" in the cog to read the board away from your Mac. The home session runs
-`board.py mirror`, which writes `.claude/board/mirror/index.html`, and publishes that file as a private artifact on
-your claude.ai account: the open cards with their state, news, next step and findings, and every open item with its
-recommendation and its options as a lettered list, as of the time it was written. While the box is ticked, the session
-publishes again after each turn that changed the board's content. The page has no buttons: to answer, type to the
-Claude session, for example `W35 A` (or `W36 2 A` on a card with several asks), and the session records your answer
-on the board.
+Tick "Publish a read-only copy to claude.ai" in the cog to read the board away from your Mac. The home session
+publishes one private page on your claude.ai account, titled "Board copy", once: a fixed shell
+(`skills/board/mirror_page.html`) with no card text in it. The card text goes into the page's database, and the page
+shows it live: the open cards with their state, news, next step, what a parked card waits on and its findings, and
+every open ask with its recommendation and its options as a lettered list, with the time of the copy. While the box is
+ticked, the session writes the database again at the end of each turn that changed the board's content
+(`board.py mirror` plans the writes, and keeps what the database holds in `.claude/board/mirror/state.json`).
 
-The header shows a muted "publishing" chip until the first publish, then a red "published" chip that opens the copy.
-Clear the box and the session publishes one last page that says the copy was switched off, with no card text. The
-artifact is not deleted. The local board stays the only store. Only the home session publishes, and only when its
-session has a publishing tool; otherwise the chip reads "not published" and its tooltip says why.
+What leaves the Mac: only that text. No transcript, closed item, log, pin, done or archived card, team note, card id,
+token, server address or attached file (an ask with files says how many). A paragraph that is only a file path shows
+its last two parts. The session reads the text for secrets before each write and sends nothing when it finds one.
+
+Answering: tap an option on the copy to copy its answer, such as `W35 A` (`W36 2 A` on a card with several asks), and
+paste it into the Claude app, where Remote Control lets you type to the session. Nothing goes back from the page
+itself. Note that Remote Control shows the whole session in the Claude app, not only the board.
+
+The header shows a muted "publishing" chip until the first copy, then a red "published" chip that opens the page; its
+tooltip gives the time of the copy. Clear the box and the session deletes every card document from the database (it
+lists what is there first, and checks again after), and the page says "This copy is switched off.": no card text
+stays on claude.ai. The page itself is kept, for the next time. If the session has to give up a page it can no longer
+write to and cannot empty it either, it keeps that page's link in `meta/mirror.orphanSlug`, tells you, and empties it
+at the next switch-off. Only the home session writes the copy, and only when its session has claude.ai's artifact
+tools; otherwise the chip reads "not published" and its tooltip says why.
+
+A copy made by version 0.31 or older is an HTML page of card text. At its next turn the session turns that page into
+the new shell and tells you once that its earlier versions still hold the card text of the old copies. Deleting the
+artifact on claude.ai removes them; the session deletes it only when you ask. Clearing the box on such a copy before
+it moved publishes the old switched-off page, as before.
+
+### Phone push
+
+When a turn leaves a new ask for you on a card that needs you, Claude Code pushes one notification to the Claude app
+on your phone: "W35, W41 need you: <the first ask's title>". The session that wrote the ask sends it, the home session
+or a joined one; `board.py push-text <item ids>` makes the line. Tick "Phone push shows card numbers only" in the cog to
+leave the title out ("W35, W41 need you"). There is no push for asks you wrote, for progress, or for a turn with no new
+ask. Setup: Claude Code sends it only with "Push when Claude decides" on in `/config` (`board.py doctor` shows the
+setting), and skips it while you are at the terminal. Codex has no push.
 
 ## Layout choices and Chat
 
@@ -431,31 +457,113 @@ through `/bin/sh`: move inline zsh- or bash-only syntax into a script file first
 
 ## Agents
 
-Everything river-board knows about the coding agent that runs its sessions sits in one module,
-`skills/board/agent_claude.py`, for Claude Code. The rest of the board asks it through `agent.current()` in
-`skills/board/agent.py`, which picks the module named by `RIVER_BOARD_AGENT`, in any case (default and only value so
-far: `claude`; an unknown name gets one warning on stderr and the Claude Code adapter).
-The adapter covers:
+river-board works with Claude Code and with OpenAI's Codex CLI. Everything it knows about the agent that runs its
+sessions sits in one module per agent: `skills/board/agent_claude.py` for Claude Code, `skills/board/agent_codex.py`
+for Codex. The rest of the board asks the module through `agent.current()` in `skills/board/agent.py`. That picks the
+module `RIVER_BOARD_AGENT` names, in any case (`claude` or `codex`). Left out, the session's shell tells: a Codex
+session's shell (Codex sets `CODEX_SESSION_ID`) uses Codex's module, anything else Claude Code's. A shell with both
+agents' variables (one agent started from the other's shell) uses the module of the agent whose process is the nearest
+above it. Each agent's hooks pass `--agent` so they never depend on the shell. An unknown name gets one warning on
+stderr and Claude Code's module.
+Each module covers:
 
-- the session id a session's shell commands carry (stamped on Claude's talk lines as `sid`, and sent by the waiter);
+- the session id a session's shell commands carry (stamped on the agent's talk lines as `sid`, and sent by the waiter);
 - the project folder and the plugin options the hooks receive;
-- river-board's own folder, `~/.claude/river-board`, and the settings files and the status line command and script
-  the meters use. `RIVER_BOARD_HOME` moves only the registry of boards (`boards/`), the update check's
-  `published.json` and `check_updates_off`; `meters-setup` and `statusline.py` always use the adapter's folder;
+- river-board's own folder, `~/.claude/river-board`, on Codex too, so the registry of boards is one per machine, and
+  the settings files and the status line command and script the meters use. `RIVER_BOARD_HOME` moves only the registry
+  of boards (`boards/`), the update check's `published.json` and `check_updates_off`; `meters-setup` and
+  `statusline.py` always use the module's folder;
 - the installs and marketplaces the update dot and What's new read;
-- the Stop hook's input and the transcript the turn's full text comes from;
-- the `claude` command Explain runs: its arguments, its environment and its model.
+- the hooks' input, the transcript the turn's full text comes from, and what the hooks print back to the agent;
+- the `claude` command Explain runs: its arguments, its environment and its model;
+- what `doctor` checks for the agent (its command, the plugin or hooks installed) and what `init` installs.
 
 `board_meters.py`, which the status line runs, still reads Claude Code's status line fields itself: `meters-setup`
 copies it alone beside `statusline.py`, so it cannot import the adapter.
 
-A second agent is a sibling module, `agent_<name>.py`, with the same functions, added to `AGENTS` in `agent.py`. A
-test (`tests/test_agent_guard.py`) fails when a file other than `agent_claude.py` has one of these on a line: a
+A test (`tests/test_agent_guard.py`) fails when a file other than the two modules has one of these on a line: a
 `CLAUDE_` variable, `~/.claude`, a `".claude"` string other than the project's `.claude/board` and
 `.claude/board.json`, `installed_plugins` or `known_marketplaces`, `claude -p` or the `claude` command,
-`"--model"` or `"haiku"`, the hook input's `transcript_path` or `last_assistant_message`, or the transcript's
-`isMeta` or `isCompactSummary`. It is a tripwire on these names, not a proof that nothing else depends on Claude
-Code.
+`"--model"` or `"haiku"`, the hook input's `transcript_path` or `last_assistant_message`, the transcript's
+`isMeta` or `isCompactSummary`, Codex's `CODEX_HOME`, `CODEX_SESSION_ID`, `CODEX_THREAD_ID` or `CODEX_API_KEY`,
+`~/.codex`, a `".codex"` string, or the `codex` command. It is a tripwire on these names, not a proof that nothing
+else depends on an agent.
+
+### Codex
+
+What river-board relies on about Codex, each fact with its source and the Codex version it describes, is in
+[docs/agents/codex.md](agents/codex.md). None of it was checked against a running Codex yet.
+
+Set it up with `python3 <the board's scripts folder>/board.py init --agent codex`: it shows the change as a diff,
+and with `--yes` adds river-board's three hooks to Codex's hooks file (`~/.codex/hooks.json`, or `$CODEX_HOME/hooks.json`)
+and links the Codex skill (`codex/skills/river-board`) into `~/.agents/skills/river-board`. Then, in Codex, type
+`/hooks` and trust the three hooks: Codex runs a hook only once it is trusted. `codex/hooks.json` shows the same hooks,
+for adding them by hand. Start the board with `$river-board`.
+
+What works on Codex:
+
+- Cards, items, replies, the transcript, the page, several sessions on one board, team notes, snapshot and restore.
+- Replies reach the session through the hooks, not the waiter. When a turn ends with a reply waiting, the Stop hook
+  continues the session with the replies as its next prompt (once per turn, and only for something not handed to
+  that session before: `.claude/board/hooks_handed.json` remembers what each session was handed). When the person types, the
+  UserPromptSubmit hook adds the waiting replies to the prompt. At session start the SessionStart hook gives the
+  board's status, the scripts folder and the replies waiting.
+- The full text of a turn, from the Stop hook's input and Codex's rollout file (or the hook's last message alone when
+  the rollout cannot be read).
+- Explain, with Claude Code's `claude` command when it is installed on the machine.
+
+What does not:
+
+- The session meters: Codex's status line is a list of built-in items and runs no command. `meters-setup` says so.
+- The update dot and What's new marks: Codex keeps no list of installed plugins river-board can read.
+- Waking an idle session: no agent but Claude Code documents a wake when a background command ends, so a reply sent
+  while a Codex session sits idle waits for its next prompt or turn end.
+- The read-only copy on claude.ai and moving a claude.ai board here: they need claude.ai's artifact tools. A Codex
+  session answers a mirror request with `error` "the read-only copy needs Claude Code", which closes it.
+- The page labels the agent's lines "Claude": Codex writes `"who": "claude"` too, the role's name in the data.
+
+The Codex skill is made from the Claude Code skill by `codex/make_skill.py`, which changes only the agent's name and
+tool names and adds the section in `codex/skill_preface.md`; a test fails when the made file is out of date.
+
+### doctor
+
+`python3 <the board's scripts folder>/board.py doctor [--session <name>] [--agent claude|codex]` prints one line per
+check, `ok`, `problem`, `info` or `n/a`, with the fix under each problem, and exits 1 when any check is a problem.
+`--agent` checks that agent instead of the one running this session:
+
+- agent: the agent's command on PATH, and its version;
+- hooks installed: Claude Code's plugin install that reaches this project (or the plugin folder this session loads
+  with `--plugin-dir` or `CLAUDE_CODE_PLUGIN_DIRS`), or on Codex river-board's three hooks in
+  the hooks file and the skill link (whether you trusted them in `/hooks` is not something a tool can read);
+- session-start hook and end-of-turn hook: whether the board's server saw them for this session (by its agent session
+  id), or, run outside a session, for any session in the last day. Every hook tells the server it ran; the server keeps
+  the times in `.claude/board/hooks_seen.json` (kept out of git by `.claude/board/.gitignore`) for the last 50
+  sessions. A hook that runs while the server is down is not seen. A session whose other hooks were seen counts as
+  started; one with no end of turn yet is in its first turn (`info`);
+- board server: answering, and its version. `doctor` starts no server;
+- waiter: listening for this session (Claude Code only; `n/a` on Codex);
+- Explain command: the `claude` command Explain runs (`info` when it is missing);
+- phone push, for information only (never a problem): Claude Code's "Push when Claude decides" in `/config`
+  (`agentPushNotifEnabled`), on or off as the project's `.claude/settings.local.json`, its `.claude/settings.json`,
+  `~/.claude/settings.json` or, from older versions, `~/.claude.json` sets it, in that order. Set in none of them,
+  Claude Code uses the value saved to your account, which no file holds, and the line says unknown. Managed settings are
+  not read. Phone pushes need it on. `n/a` on Codex.
+
+The settings menu's Connection check shows the same, as the board's server sees it (the home session), and a table of
+the sessions whose hooks reached the server: agent, last start, last turn end, last prompt and, on Claude Code, whether
+its waiter listens.
+
+### init
+
+`python3 <the board's scripts folder>/board.py init [--agent claude|codex|all] [--yes] [--undo]` finds the agents on
+PATH (`claude`, `codex`) and connects the one `--agent` names, or the only one found, or asks which. For Claude Code it
+changes nothing and says the install command (`claude plugin install river-board --marketplace roy651/cc-plugins`):
+the plugin system owns the hooks. For Codex it does what "Codex" above says, each change shown first and made only with
+`--yes`, then runs `doctor`. A skill link to another copy of river-board (the plugin moved, or a new version in Claude
+Code's cache) is replaced; any other file or link there is refused. It keeps what it found before its first run in
+`~/.codex/river-board-init/`, so `init --undo --yes` puts the hooks file back byte for byte, puts back or removes the
+link and removes any folder init made. When the hooks file was changed since init last wrote it, the undo takes out
+only river-board's hooks. A hooks file whose events are not lists of matcher groups is refused, unchanged.
 
 ## Team
 
@@ -546,11 +654,15 @@ seen.
 | `skills/board/board.py` | The session's command line: reads, writes, the waiter, status, new cards, checks, snapshot, restore, the list of boards and join |
 | `skills/board/board_meters.py` | The meters' feed: the status line passes its input to it, and it writes the numbers for the board's server |
 | `skills/board/snapshot.py` | Writes the md files, and the snapshot of a claude.ai board when one is moved here |
-| `skills/board/mirror.py` | Builds the read-only copy for claude.ai from the board's data files |
-| `skills/board/board_hooks.py`, `hooks/hooks.json` | The Stop hook that sends each turn's full text to the board's server |
+| `skills/board/mirror.py`, `skills/board/mirror_page.html` | The read-only copy for claude.ai: what goes into the page's database and the plan of writes, and the page that shows it |
+| `skills/board/board_push.py` | The line of the phone push (`board.py push-text`) |
+| `skills/board/board_hooks.py`, `hooks/hooks.json` | The hooks: the Stop hook that sends each turn's full text to the board's server, and the session start; on Codex they also hand replies to the session |
 | `skills/board/board_explain.py` | Explain: the prompt, the `claude -p` call and the kept answers |
 | `skills/board/board_updates.py` | The daily check of the published version, and the changelog's reader for What's new |
-| `skills/board/agent.py`, `skills/board/agent_claude.py` | The agent adapter: everything that depends on Claude Code (see Agents) |
+| `skills/board/agent.py`, `skills/board/agent_claude.py`, `skills/board/agent_codex.py` | The agent adapters: everything that depends on Claude Code or Codex (see Agents) |
+| `skills/board/board_doctor.py`, `skills/board/board_init.py` | `board.py doctor` and `board.py init` (see Agents) |
+| `codex/` | For Codex: the skill made from the Claude Code skill, its preface and maker, and the hooks example |
+| `docs/agents/codex.md` | What river-board relies on about Codex, with sources |
 | `CHANGELOG.md` | What changed in each version, shown under What's new |
 | `skills/board/sw.js`, `offline.html`, `icon*` | For the installed app: the service worker, the page shown when the server is not running, the icons |
 | `commands/board.md` | The `/board` command |
@@ -559,8 +671,10 @@ seen.
 | `tests/test_turns.py`, `tests/test_explain.py` | Tests for the full text of a turn and for Explain |
 | `tests/test_updates.py` | Tests for the update check, What's new's changelog route and the changelog's headings |
 | `tests/test_agent_claude.py`, `tests/fixtures/claude/` | The contract with Claude Code: recorded hook inputs, status line input and transcript |
+| `tests/test_agent_codex.py`, `tests/fixtures/codex/` | The contract with Codex, from its documented hook inputs and rollout format, and the Codex hooks |
+| `tests/test_doctor.py` | Tests for `doctor`, the hook sightings and `init` |
 | `tests/test_hub.py`, `tests/test_team.py` | Tests for the hub alone, and for moves and notes between two boards and a hub on loopback |
-| `tests/test_agent_guard.py` | Fails when a file other than the adapter names Claude Code |
+| `tests/test_agent_guard.py` | Fails when a file other than the adapters names Claude Code or Codex |
 
 ## Limits
 
@@ -568,7 +682,8 @@ seen.
 - The page opens only on the machine that runs the session. From a phone or another device you can only read the
   optional read-only copy on claude.ai, and answer by typing to the session.
 - The read-only copy refreshes only at the end of the home session's turns. Cards a joined session writes, and changes
-  made in the cog, reach it at the home session's next turn. The "published" chip's tooltip gives the copy's time.
+  made in the cog, reach it at the home session's next turn. The page and the "published" chip's tooltip give the
+  copy's time.
 - Desktop notifications from the page depend on the browser allowing them. The chime does not.
 - Joining a board from another folder works only for the same user on the same machine. The list shows every board
   of this user, and nothing is joined without your yes.

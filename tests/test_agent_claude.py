@@ -117,7 +117,7 @@ class SessionStartContractTest(unittest.TestCase):
 class AgentChoiceTest(unittest.TestCase):
     def current(self, value):
         """agent.current() with RIVER_BOARD_AGENT as given (left out when None), twice, and what it wrote to stderr."""
-        environment = {key: v for key, v in os.environ.items() if key != "RIVER_BOARD_AGENT"}
+        environment = {key: v for key, v in os.environ.items() if key not in ("RIVER_BOARD_AGENT", "CODEX_SESSION_ID", "CODEX_THREAD_ID")}
         if value is not None:
             environment["RIVER_BOARD_AGENT"] = value
         said = io.StringIO()
@@ -133,9 +133,9 @@ class AgentChoiceTest(unittest.TestCase):
         self.assertEqual(self.current("Claude"), ([agent_claude, agent_claude], ""))
 
     def test_an_unknown_name_warns_once_and_uses_claude(self):
-        chosen, said = self.current("codex")
+        chosen, said = self.current("gemini")
         self.assertEqual(chosen, [agent_claude, agent_claude])
-        self.assertEqual(said, "river-board: RIVER_BOARD_AGENT is 'codex', which river-board does not know (it knows claude). Using claude.\n")
+        self.assertEqual(said, "river-board: RIVER_BOARD_AGENT is 'gemini', which river-board does not know (it knows claude, codex). Using claude.\n")
 
 
 class SessionIdContractTest(unittest.TestCase):

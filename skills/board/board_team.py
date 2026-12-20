@@ -108,6 +108,24 @@ def public(team):
     return {key: team.get(key) for key in ("hub", "memberId", "name", "role", "team")}
 
 
+class HubDown(Refused):
+    """A request the hub never answered (a connection failure), not one it refused."""
+
+    def __init__(self, error):
+        super().__init__(502, "the hub did not answer: " + str(error))
+        self.reason = str(error)
+
+
+def roster_error(refusal):
+    """The Team view's sentence for a roster request that failed. A 401 is the hub's answer that this board's member
+    token is unknown or revoked."""
+    if refusal.status == 401:
+        return "This board was removed from the team."
+    if isinstance(refusal, HubDown):
+        return "The hub did not answer: " + refusal.reason
+    return "The hub refused (" + str(refusal.status) + "): " + str(refusal)
+
+
 def ignore_team_files(board_dir):
     """Adds the team's files to .claude/board/.gitignore, so a board kept in git never commits the token or notes."""
     path = board_dir / ".gitignore"
@@ -242,7 +260,7 @@ class TeamLink:
         try:
             status, answer = hub_request(team["hub"], team["token"], method, path, body)
         except (OSError, http.client.HTTPException) as error:
-            raise Refused(502, "the hub did not answer: " + str(error))
+            raise HubDown(error)
         if status != 200:
             raise Refused(status, str(answer.get("error")))
         return answer

@@ -261,8 +261,9 @@ class MetersHookTest(unittest.TestCase):
         self.assertEqual(sorted(path.name for path in self.folder.iterdir()), ["board_meters.py", "statusline.py"])
 
     def test_the_hooks_json_command(self):
-        """The SessionStart command exactly as hooks.json holds it, run through sh as Claude Code runs it."""
-        [entry] = json.loads(HOOKS.read_text())["hooks"]["SessionStart"]
+        """The SessionStart command exactly as hooks.json holds it, run through sh as Claude Code runs it. The second
+        SessionStart command is board_hooks.py start (test_doctor.py)."""
+        entry = json.loads(HOOKS.read_text())["hooks"]["SessionStart"][0]
         [command] = entry["hooks"]
         self.assertEqual(command["timeout"], 10)
         self.given_settings({"statusLine": {"type": "command", "command": "echo hi"}})
