@@ -7,8 +7,9 @@ or a quick ask needs none of it. "Writing a card" in `SKILL.md` still holds for 
 ## What a topic is
 
 A topic is one problem someone meets and one decision about it. On the board it is one decision item: the
-item is the topic's id and its row, so a topic gets no number or tracker of its own (a project may already use
-T-numbers for its backlog). Before writing, answer these questions:
+item is the topic's id and its row, so a topic on its own card gets no number or tracker. Topics spread over
+sub-cards get a number and a row in the main card's tracker (see "Several topics toward one goal"); topics recorded
+in a design folder keep its ids. Before writing, answer these questions:
 
 - **Is it one decision?** Two decisions that can be ruled apart are two topics. When one builds on the
   other (B needs A's function), keep them as one topic and name both in the title.
@@ -29,6 +30,38 @@ different outcomes. Other kinds of topics take less:
 | A question for a third party | What we know, the question, and a draft message ready to send, in a `note` block |
 | A ruled topic | Title marked "· ruled X (date)", one line on what the ruling does, and the story kept; the results table and the decision item are closed |
 | A status update | Not a topic: it goes in the card's news or transcript |
+
+## Several topics toward one goal
+
+Topics that serve one goal stay together under one card, even when they are ruled at different times and built in
+several pull requests. The goal decides what belongs together; pull requests do not.
+
+- **A few topics:** one card, each topic a decision item on it. No numbers, no tracker.
+- **More topics than one card can show in the full form** (about three): the card becomes the main card and the
+  topics move to its sub-cards (`board.py new-card <id> <title> --parent <main card>`, or Move under), grouped by
+  what they share: the same screen, the same code, or one building on another. Each topic stays its own decision
+  item, in one form across the sub-card. The sub-card's title names the group and its topics: "Judge model and
+  price (T1, T9)".
+
+The main card holds no decision item. It holds:
+
+- the tracker: one row per topic, with Topic (T1, T2…, the link between the row and its item), Subject, Card,
+  Status and PR;
+- what each pull request took, and the message to whoever asked;
+- the next step across the sub-cards.
+
+Status words: asked, waits for a ruling, ruled <option> (<date>), in PR <n>, merged (<date>), parked (<why>).
+Change a topic's row in the same write that changes its item.
+
+### When the decisions live in a design folder
+
+A design effort records its decisions in its own folder (a decision register, with ids such as D1 or S-3, and the
+alternatives in full). The folder is the record; the board carries the ruling:
+
+- use the folder's ids on the card and in the items, and link the register; give the card no tracker of its own;
+- one item may ask for a batch of decisions (for example the decisions of one wave) when the folder states each in
+  full and the item lists each id with its options and recommendation;
+- fold each ruling into the folder before the next gate, then close the item.
 
 ## The full form
 
