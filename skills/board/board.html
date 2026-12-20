@@ -1562,8 +1562,12 @@ function facts(s) {
   const sent = mine.filter(i => i.status === "answered" && !editing.has(i.id));
   const mark = state.reads.find(r => r.id === s.id);
   const readAt = [String(s.readAt || ""), String(mark && mark.at || "")].sort().pop();
-  const unread = !!s.updatedAt && String(s.updatedAt) > readAt;
-  return { mine, asked, open, sent, unread, readAt, rank: open.length ? 0 : unread ? 1 : 2 };
+  // The card's news: the later of its updatedAt and Claude's newest transcript line on it, so an answer written
+  // without a new updatedAt still shows as new.
+  const lines = (state.talk || []).filter(t => t.stream === s.id && t.who === "claude" && t.at).map(t => String(t.at));
+  const newest = [String(s.updatedAt || ""), ...lines].sort().pop();
+  const unread = !!newest && newest > readAt;
+  return { mine, asked, open, sent, unread, readAt, newest, rank: open.length ? 0 : unread ? 1 : 2 };
 }
 function rankOf(s) { return heldRead && heldRead.id === s.id ? heldRead.rank : facts(s).rank; }
 // Cards on the board go by state in this order. A card without a state, or with another one, goes with idle. An
@@ -1952,7 +1956,7 @@ function updatesFace(s, f) {
   if (f.unread) {
     const row = el("div", "row");
     const b = el("button", "primary", "Mark read");
-    b.addEventListener("click", async () => { b.disabled = true; heldRead = { id: s.id, rank: f.rank, unread: f.unread }; try { await state.db.doc("reads/" + s.id).set({ at: [new Date().toISOString(), String(s.updatedAt || "")].sort().pop() }); clearSendFailure(); } catch (e) { fail(e); } });
+    b.addEventListener("click", async () => { b.disabled = true; heldRead = { id: s.id, rank: f.rank, unread: f.unread }; try { await state.db.doc("reads/" + s.id).set({ at: [new Date().toISOString(), facts(s).newest].sort().pop() }); clearSendFailure(); } catch (e) { fail(e); } });
     row.append(b, el("span", "wait", "Marks everything below as read.")); 
     // Oldest first, but a "Back from park" line leads the list.
     const resumeFirst = (t) => t.kind === "resume" ? 0 : 1;

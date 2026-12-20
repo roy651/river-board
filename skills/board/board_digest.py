@@ -161,7 +161,7 @@ def build(board_docs, now, since, meters=None):
             if not card.get("archived") and card["id"] not in left_out and card.get("parent") not in left_out]
     reads = {doc["id"]: doc.get("at") for doc in board_docs.get("reads", [])}
     sections = [
-        ("unread", "Since you last read", unread_entries(live, reads, zone)),
+        ("unread", "Since you last read", unread_entries(live, reads, board_docs.get("talk", []), zone)),
         ("waiting", "Waiting on you", waiting_entries(live, board_docs.get("items", []), board_docs.get("talk", []), now)),
         ("today", "Today", today_entries(live, cards, now, since, zone)),
         ("stalled", "Stalled", stalled_entries(live, now)),
@@ -171,14 +171,22 @@ def build(board_docs, now, since, meters=None):
             "meters": meters_line(meters, zone)}
 
 
-def unread_entries(live, reads, zone):
-    """Cards updated after their read mark: the later of the card's readAt and its reads document."""
+def unread_entries(live, reads, talk, zone):
+    """Cards with news after their read mark (the later of the card's readAt and its reads document): an updatedAt
+    after it, or a transcript line of Claude's after it, as the page counts them (board.html `facts`)."""
+    newest_line = {}
+    for line in talk:
+        if line.get("who") == "claude" and line.get("at"):
+            newest_line[line.get("stream")] = max(newest_line.get(line.get("stream"), ""), str(line["at"]))
     found = []
     for card in live:
         mark = max(str(card.get("readAt") or ""), str(reads.get(card["id"]) or ""))
         updated = board.parse_time(card.get("updatedAt")) if card.get("updatedAt") else None
+        line_at = newest_line.get(card["id"], "")
         if updated is not None and str(card["updatedAt"]) > mark:
             found.append(entry(card, short(card.get("news")) or "updated " + shown(updated, zone)))
+        elif line_at > mark and board.parse_time(line_at) is not None:
+            found.append(entry(card, "Claude wrote at " + shown(board.parse_time(line_at), zone)))
     return found
 
 
