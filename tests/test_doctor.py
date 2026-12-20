@@ -171,6 +171,36 @@ class DoctorLinesTest(unittest.TestCase):
         self.assertEqual((lines["stop"]["state"], lines["stop"]["detail"]), ("problem", "last seen at 2026-12-15T11:00:00Z, more than a day ago"))
         self.assertEqual(self.report(agent_claude)["start"]["detail"], "never seen on this board")
 
+    def test_the_page_check_counts_a_session_seen_at_end_of_turn_as_started(self):
+        """The page asks with no session id. A session that started before the server only has an end of turn (or a
+        prompt) seen: its start counts."""
+        seen = {SID: {"agent": "claude", "stop": "2026-12-17T11:00:00Z"}}
+        line = self.report(agent_claude, answer={"version": "0.31.0", "sessions": ["home"]}, seen=seen)["start"]
+        self.assertEqual((line["state"], line["detail"]),
+                         ("ok", "seen at 2026-12-17T11:00:00Z (session " + SID + ", a session that started before the server saw it (its end of turn was seen))"))
+        # An end of turn more than a day old does not count.
+        old = {SID: {"agent": "claude", "stop": "2026-12-15T11:00:00Z"}}
+        self.assertEqual(self.report(agent_claude, seen=old)["start"]["state"], "problem")
+
+    def test_starting_the_server_is_advised_only_when_it_does_not_answer(self):
+        answering = self.report(agent_claude, answer={"version": "0.31.0", "sessions": []})["start"]
+        self.assertEqual(answering["state"], "problem")
+        self.assertNotIn(" start)", answering["fix"])
+        self.assertTrue(answering["fix"].startswith("Start a new session in this project."))
+        down = self.report(agent_claude)["start"]
+        self.assertTrue(down["fix"].startswith("Start the board's server (python3 "), down["fix"])
+        self.assertNotIn(" start)", self.report(agent_claude, answer={"version": "0.31.0"}, sid=SID)["stop"]["fix"])
+
+    def test_a_waiter_heard_lately_is_between_replies(self):
+        answer = {"version": "0.31.0", "sessions": [], "heard": {"home": "2026-12-17T11:57:00Z"}}
+        line = self.report(agent_claude, answer=answer)["waiter"]
+        self.assertEqual((line["state"], line["detail"]),
+                         ("info", "between replies: the waiter of session home was heard at 2026-12-17T11:57:00Z and restarts after each wake"))
+        stale = self.report(agent_claude, answer=dict(answer, heard={"home": "2026-12-17T11:54:59Z"}))["waiter"]
+        self.assertEqual(stale["state"], "problem")
+        other = self.report(agent_claude, answer=dict(answer, heard={"review": "2026-12-17T11:59:00Z"}))["waiter"]
+        self.assertEqual(other["state"], "problem")
+
     def test_server_waiter_and_explain(self):
         answer = {"version": "0.31.0", "pages": 1, "sessions": ["home"]}
         lines = self.report(agent_claude, answer=answer)
@@ -258,9 +288,13 @@ class DoctorCommandTest(BoardTest):
         waiter.kill()
         waiter.wait()
         self.assertTrue(wait_until(lambda: "home" not in self.call("GET", "/api/ping")[1]["sessions"], 15))
+        # A waiter gone a moment ago is restarting after a wake: information, not a problem.
         done = self.doctor(CLAUDE_CODE_SESSION_ID=SID)
-        self.assertEqual(done.returncode, 1)
-        self.assertIn("problem waiter", " ".join(done.stdout.split()))
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertIn("info waiter between replies: the waiter of session home was heard at", " ".join(done.stdout.split()))
+        # The page's check (no session id) says the same.
+        waiter_line = by_check(self.call("GET", "/api/doctor")[1]["lines"])["waiter"]
+        self.assertEqual(waiter_line["state"], "info")
 
     def test_doctor_starts_no_server(self):
         done = self.doctor()

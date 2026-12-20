@@ -646,10 +646,18 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
           <label class="check"><input type="checkbox" id="pinsShow"> Show pins</label>
           <label class="check"><input type="checkbox" id="alertsShow"> Alerts</label>
           <label class="check"><input type="checkbox" id="echoReplies"> Echo my replies in the chat</label>
-          <label class="check"><input type="checkbox" id="mirrorWanted"> Publish a read-only copy to claude.ai</label>
-          <div class="hint">Claude publishes a private page with the open cards and refreshes it after changes. Answers still go through the session.</div>
+          <label class="check"><input type="checkbox" id="mirrorWanted"> Board on my phone (private claude.ai page)</label>
+          <div class="hint">Claude keeps a private page on claude.ai with the open cards, where you can answer asks. It reads the page after a push, every minute at first, then less often. Clearing the box deletes the page's card text and replies. A reply sent from the phone after that stays on the page until you tick the box again: Claude then takes it as a late note and deletes it.</div>
           <div class="hint" id="mirrorHint" hidden></div>
           <label class="check"><input type="checkbox" id="pushNumbersOnly"> Phone push shows card numbers only</label>
+          <div class="sub">Phone push, besides new asks</div>
+          <label class="check"><input type="checkbox" data-push-kind="done"> Cards done</label>
+          <label class="check"><input type="checkbox" data-push-kind="results"> Results of recurring cards</label>
+          <label class="check"><input type="checkbox" data-push-kind="due"> Parked cards coming due</label>
+          <label class="sub" for="pollHours">Hours of phone page reads after a push</label>
+          <input class="line" id="pollHours" type="number" min="1" max="24" step="1" inputmode="numeric">
+          <label class="check"><input type="checkbox" id="quietOn"> Quiet hours: no hourly reads at night</label>
+          <div class="row" id="quietRow" hidden><input class="line" id="quietFrom" type="time" aria-label="Quiet hours from"> to <input class="line" id="quietTo" type="time" aria-label="Quiet hours to"></div>
           <div class="hint" id="metersHint" hidden></div>
           <div class="hint" id="menuHint"></div>
           <div class="row"><button type="button" id="installApp" hidden>Install as an app</button></div>
@@ -3229,11 +3237,12 @@ echoBox.addEventListener("change", async () => {
   echoBox.disabled = false;
 });
 
-// "Publish a read-only copy to claude.ai". The page writes only meta/mirror.wanted and wantedAt; the home session
-// publishes the copy and writes state, url, slug, version, publishedAt, hash, handledWanted and handledAt (see the
-// skill's "Read-only copy on claude.ai"). The chip beside the title reads "published", a link to the copy, once the
-// session published it, "publishing" until then, and "not published" when the session could not publish (its error
-// as the tooltip). No chip while the box is clear. Only an https address becomes a link.
+// "Board on my phone (private claude.ai page)". The page writes only meta/mirror.wanted and wantedAt; the home session
+// publishes the page and writes state, url, slug, version, publishedAt, handledWanted and handledAt, and the read
+// times (see the skill's "Board on the phone"). The chip beside the title reads "published", a link to the page, once
+// the session published it, "publishing" until then, and "not published" when the session could not publish (its
+// error as the tooltip). A read of the page that failed shows in the published chip's tooltip. No chip while the box
+// is clear. Only an https address becomes a link.
 const mirrorBox = document.getElementById("mirrorWanted");
 let mirrorRefused = false;  // the last change found no listening home session
 function mirrorDoc() { return (state.meta || []).find(m => m.id === "mirror") || {}; }
@@ -3241,7 +3250,8 @@ function mirrorView(m) {
   if (!m || m.wanted !== true) return null;
   if (m.state === "published" && typeof m.url === "string" && m.url.startsWith("https://")) {
     const at = logTime(m.publishedAt);
-    return { text: "published", cls: "mirrorchip published", href: m.url, title: "Read-only copy on claude.ai, as of " + showTime(at, "time") + " " + zoneLabel(at) + ". Click to open." };
+    const failed = m.pollError && typeof m.pollError === "object" && m.pollError.reason ? " The last read failed at " + showTime(logTime(m.pollError.at), "time") + ": " + String(m.pollError.reason) + "." : "";
+    return { text: "published", cls: "mirrorchip published", href: m.url, title: "Board on the phone, as of " + showTime(at, "time") + " " + zoneLabel(at) + "." + failed + " Click to open." };
   }
   if (m.state === "off" && m.handledWanted === true && m.error) return { text: "not published", cls: "mirrorchip", href: "", title: String(m.error) };
   return { text: "publishing", cls: "mirrorchip", href: "", title: "" };
@@ -3286,6 +3296,69 @@ pushBox.addEventListener("change", async () => {
   catch (e) { menuHint.textContent = "Could not save: " + (e && e.message || "unknown error") + "."; showPushSetting(); }
   pushBox.disabled = false;
 });
+
+// The phone page's settings, in meta/settings, read by board.py: pushKinds (which pushes go besides new asks, which
+// always push), pollHours (how long Claude reads the page after a push, 8 when absent) and quietHours ({from, to,
+// zone}: no hourly reads inside them; absent when off). The zone is the one the cog shows times in.
+const POLL_HOURS = 8;
+const pushKindBoxes = [...document.querySelectorAll("[data-push-kind]")];
+const pollHoursBox = document.getElementById("pollHours"), quietBox = document.getElementById("quietOn");
+const quietRow = document.getElementById("quietRow"), quietFrom = document.getElementById("quietFrom"), quietTo = document.getElementById("quietTo");
+async function saveSettings(fields) {
+  const ref = state.db.doc("meta/settings");
+  if ((await ref.get()).exists) await ref.update(fields); else await ref.set(fields);
+}
+function showPhoneSettings() {
+  const s = settingsDoc(), kinds = s.pushKinds && typeof s.pushKinds === "object" ? s.pushKinds : {};
+  for (const box of pushKindBoxes) box.checked = kinds[box.dataset.pushKind] === true;
+  pollHoursBox.value = Number.isInteger(s.pollHours) ? s.pollHours : POLL_HOURS;
+  const quiet = s.quietHours && typeof s.quietHours === "object" ? s.quietHours : null;
+  quietBox.checked = !!quiet; quietRow.hidden = !quiet;
+  quietFrom.value = quiet && quiet.from || "22:00"; quietTo.value = quiet && quiet.to || "07:00";
+}
+// The fields one change writes. pushKinds is written whole, asks always true.
+function phoneSettingsFields(changed) {
+  if (changed === "kinds") {
+    const kinds = { asks: true };
+    for (const box of pushKindBoxes) kinds[box.dataset.pushKind] = box.checked;
+    return { pushKinds: kinds };
+  }
+  if (changed === "hours") {
+    const hours = Math.round(Number(pollHoursBox.value));
+    return hours >= 1 && hours <= 24 ? { pollHours: hours } : null;
+  }
+  if (!quietBox.checked) return { quietHours: null };
+  return /^\d{2}:\d{2}$/.test(quietFrom.value) && /^\d{2}:\d{2}$/.test(quietTo.value) ? { quietHours: { from: quietFrom.value, to: quietTo.value, zone } } : null;
+}
+async function phoneSettingChanged(changed) {
+  const fields = phoneSettingsFields(changed);
+  quietRow.hidden = !quietBox.checked;
+  if (!fields) { menuHint.textContent = changed === "hours" ? "Write a number of hours from 1 to 24." : "Write both times, such as 22:00 and 07:00."; return; }
+  try { await saveSettings(fields); menuHint.textContent = "Saved."; }
+  catch (e) { menuHint.textContent = "Could not save: " + (e && e.message || "unknown error") + "."; showPhoneSettings(); }
+}
+for (const box of pushKindBoxes) box.addEventListener("change", () => phoneSettingChanged("kinds"));
+pollHoursBox.addEventListener("change", () => phoneSettingChanged("hours"));
+for (const box of [quietBox, quietFrom, quietTo]) box.addEventListener("change", () => phoneSettingChanged("quiet"));
+
+// Presence: while this page is visible and touched (pointer, key, scroll) it tells the board's server, at most once
+// a minute, that the board is in use; hidden or closed, that it no longer is. Claude's timed reads of the phone page
+// wait meanwhile. The server keeps it for 3 minutes, and the stand-in says it again after a reconnect.
+let presenceSentAt = 0;
+function boardTouched() {
+  if (!window.board || !window.board.presence || document.visibilityState !== "visible") return;
+  if (Date.now() - presenceSentAt < 60000) return;
+  presenceSentAt = Date.now();
+  window.board.presence(true);
+}
+function boardLeft() {
+  if (!window.board || !window.board.presence || !presenceSentAt) return;
+  presenceSentAt = 0;
+  window.board.presence(false);
+}
+for (const type of ["pointerdown", "keydown", "scroll", "wheel"]) addEventListener(type, boardTouched, { capture: true, passive: true });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState !== "visible") boardLeft(); });
+addEventListener("pagehide", boardLeft);
 
 // Theme: light, dark, or system (follow the device). Kept per viewer in this browser.
 function applyTheme(choice) {
@@ -4648,7 +4721,7 @@ function start() {
   const watch = (name) => state.db.collection(name).onSnapshot(snap => {
     state[name] = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
     if (name === "items") noticeNew();
-    if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); }
+    if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showPhoneSettings(); }
     if (!seen.has(name)) { seen.add(name); state.loaded++; }
     if (state.loaded >= COLLECTIONS.length) { clearTimeout(timer); if (state.error.startsWith("The board")) state.error = ""; }
     render();

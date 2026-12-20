@@ -913,7 +913,70 @@ const read = async () => (await (await realFetch(base + "/api/docs/meta/settings
         self.assertEqual(json.loads(self.cli("get", "meta", "settings").stdout)["data"], {"pushNumbersOnly": False, "other": 1})
         page = PAGE.read_text()
         self.assertIn('<label class="check"><input type="checkbox" id="pushNumbersOnly"> Phone push shows card numbers only</label>', page)
-        self.assertIn('if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); }', page)
+        self.assertIn('if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showPhoneSettings(); }', page)
+
+    def test_page_phone_settings_round_trip(self):
+        """The cog's push kinds, hours of reads and quiet hours write meta/settings and show the stored values."""
+        self.start_server()
+        script = self.NODE_PRELUDE + """
+eval(fs.readFileSync(standInPath, "utf8"));
+const read = async () => (await (await realFetch(base + "/api/docs/meta/settings", { headers: { "X-Board-Token": process.argv[4] } })).json()).data;
+globalThis.fetch = (path, options) => realFetch(base + path, options);
+(async () => {
+  const state = { db: await window.claude.use("db"), meta: [] };
+  const box = (kind) => ({ dataset: { pushKind: kind }, checked: false });
+  const pushKindBoxes = [box("done"), box("results"), box("due")];
+  const pollHoursBox = { value: "" }, quietBox = { checked: false }, quietRow = { hidden: true }, quietFrom = { value: "" }, quietTo = { value: "" };
+  const menuHint = { textContent: "" }, POLL_HOURS = 8, zone = "Asia/Jerusalem";
+  eval(""" + json.dumps("\n".join(page_function(name, PAGE.read_text()) for name in ["settingsDoc", "saveSettings", "showPhoneSettings", "phoneSettingsFields", "phoneSettingChanged"])) + """);
+  showPhoneSettings();
+  const shownFirst = [pushKindBoxes.map(b => b.checked), pollHoursBox.value, quietBox.checked, quietRow.hidden];
+  pushKindBoxes[0].checked = true; await phoneSettingChanged("kinds");
+  pollHoursBox.value = "5"; await phoneSettingChanged("hours");
+  pollHoursBox.value = "30"; await phoneSettingChanged("hours"); const badHours = menuHint.textContent;
+  quietBox.checked = true; quietFrom.value = "23:00"; quietTo.value = "06:30"; await phoneSettingChanged("quiet");
+  const saved = await read();
+  state.meta = [Object.assign({ id: "settings" }, saved)]; showPhoneSettings();
+  const shownAfter = [pushKindBoxes.map(b => b.checked), pollHoursBox.value, quietBox.checked, quietRow.hidden, quietFrom.value, quietTo.value];
+  quietBox.checked = false; await phoneSettingChanged("quiet");
+  console.log(JSON.stringify({ shownFirst, saved, badHours, shownAfter, off: (await read()).quietHours }));
+})();
+"""
+        result = self.run_node(script, self.info["token"])
+        self.assertEqual(result["shownFirst"], [[False, False, False], 8, False, True])
+        self.assertEqual(result["saved"], {"pushKinds": {"asks": True, "done": True, "results": False, "due": False}, "pollHours": 5,
+                                           "quietHours": {"from": "23:00", "to": "06:30", "zone": "Asia/Jerusalem"}})
+        self.assertEqual(result["badHours"], "Write a number of hours from 1 to 24.")
+        self.assertEqual(result["shownAfter"], [[True, False, False], 5, True, False, "23:00", "06:30"])
+        self.assertIsNone(result["off"])
+
+    def test_page_posts_presence_on_touch_visibility_and_reconnect(self):
+        """The page says the board is in use when touched while visible (at most once a minute), no longer when hidden,
+        and the stand-in says it again after its event stream reconnects."""
+        self.start_server()
+        script = self.NODE_PRELUDE + """
+const posts = [];
+globalThis.fetch = (path, options) => { if (path === "/api/presence") posts.push(JSON.parse(options.body).active); return realFetch(base + path, options); };
+globalThis.crypto = globalThis.crypto || require("crypto").webcrypto;
+eval(fs.readFileSync(standInPath, "utf8"));
+globalThis.document = { visibilityState: "visible" };
+eval(""" + json.dumps("let presenceSentAt = 0;\n" + page_function("boardTouched") + "\n" + page_function("boardLeft")) + """);
+(async () => {
+  boardTouched(); boardTouched();
+  await new Promise(done => setTimeout(done, 100));
+  const status = await (await realFetch(base + "/api/ping", { headers: { "X-Board-Token": process.argv[4] } })).json();
+  document.visibilityState = "hidden"; boardLeft(); boardTouched();
+  document.visibilityState = "visible"; boardTouched();
+  sources.last.onopenEvent();
+  await new Promise(done => setTimeout(done, 100));
+  console.log(JSON.stringify({ posts, active: status.active }));
+})();
+"""
+        result = self.run_node(script, self.info["token"])
+        self.assertEqual(result, {"posts": [True, False, True, True], "active": True})
+        page = PAGE.read_text()
+        self.assertIn('for (const type of ["pointerdown", "keydown", "scroll", "wheel"]) addEventListener(type, boardTouched, { capture: true, passive: true });', page)
+        self.assertIn('document.addEventListener("visibilitychange", () => { if (document.visibilityState !== "visible") boardLeft(); });', page)
 
     def test_page_listening_follows_home_and_resets_on_error(self):
         self.start_server()
@@ -3059,6 +3122,7 @@ const result = {
   wantedFalse: run(Object.assign({}, published, { wanted: false })),
   notHttps: run(Object.assign({}, published, { url: "javascript:alert(1)" })),
   refusedPublish: run({ wanted: true, state: "off", handledWanted: true, error: "no publishing tool in this session" }),
+  failedRead: run(Object.assign({}, published, { pollError: { reason: "the VPN is down", at: "2026-12-09T09:06:00Z" } })),
 };
 mirrorRefused = true; run(published, ["home"]); result.hintWhileHomeListens = nodes.mirrorHint.hidden;
 mirrorRefused = true; run(published, []); result.hintWhileAway = [nodes.mirrorHint.hidden, textOf(nodes.mirrorHint)];
@@ -3067,8 +3131,9 @@ console.log(JSON.stringify(result));
         result = self.run_page_code(script)
         self.assertEqual(result["none"][0], True)
         self.assertEqual(result["publishing"], [False, "mirrorchip", "publishing", "", "", ""])
-        self.assertEqual(result["published"], [False, "mirrorchip published", "published", "Read-only copy on claude.ai, as of 09:05 UTC. Click to open.",
+        self.assertEqual(result["published"], [False, "mirrorchip published", "published", "Board on the phone, as of 09:05 UTC. Click to open.",
                                                "https://claude.ai/artifact/abc", "_blank"])
+        self.assertEqual(result["failedRead"][3], "Board on the phone, as of 09:05 UTC. The last read failed at 09:06: the VPN is down. Click to open.")
         self.assertEqual(result["wantedFalse"][0], True)
         self.assertEqual(result["notHttps"], [False, "mirrorchip", "publishing", "", "", ""])
         self.assertEqual(result["refusedPublish"], [False, "mirrorchip", "not published", "no publishing tool in this session", "", ""])
@@ -3077,8 +3142,9 @@ console.log(JSON.stringify(result));
         page = PAGE.read_text()
         self.assertIn('<h1 id="boardTitle">River Board</h1>\n    <a class="mirrorchip" id="mirrorChip" hidden></a>', page)
         self.assertIn("a.mirrorchip.published { background: var(--bad); color: var(--bg); }", page)
-        self.assertIn('<label class="check"><input type="checkbox" id="mirrorWanted"> Publish a read-only copy to claude.ai</label>', page)
-        self.assertIn("Claude publishes a private page with the open cards and refreshes it after changes. Answers still go through the session.", page)
+        self.assertIn('<label class="check"><input type="checkbox" id="mirrorWanted"> Board on my phone (private claude.ai page)</label>', page)
+        self.assertIn("Clearing the box deletes the page's card text and replies. A reply sent from the phone after that stays on the page until you tick "
+                      "the box again: Claude then takes it as a late note and deletes it.", page)
 
     def test_page_mirror_box_change_says_when_nobody_listens(self):
         page = PAGE.read_text()
@@ -4222,7 +4288,7 @@ const state = { canWrite: true, error: "", loaded: 0, items: [], talk: [], db: {
   doc: () => ({ update: write }),
   collection: () => ({ add: write, onSnapshot: (callback, onError) => { snapshots.push(callback); streamErrors.push(onError); } }) } };
 const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
-const noticeNew = () => {}, tick = () => {}, showEcho = () => {}, showMirror = () => {}, showPushSetting = () => {};
+const noticeNew = () => {}, tick = () => {}, showEcho = () => {}, showMirror = () => {}, showPushSetting = () => {}, showPhoneSettings = () => {};
 function render() {}
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
 const button = (node, label) => all(node).find(n => n.tag === "button" && textOf(n) === label);
@@ -5455,7 +5521,8 @@ class CliTest(BoardTest):
             store.streams.clear()
             store.end_waiter("zed")
             clock[0] += board_server.END_MARK_SECONDS + 1
-            self.assertTrue(first_events(store.open_stream("waiter", "zed")).startswith("event: docs"))
+            # No tabclosed: a waiter's stream then starts with the page's presence.
+            self.assertTrue(first_events(store.open_stream("waiter", "zed")).startswith("event: presence"))
             self.assertEqual(store.end_marks, {})
             # A page's stream never takes the mark.
             store.streams.clear()

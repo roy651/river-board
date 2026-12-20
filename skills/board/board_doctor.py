@@ -23,6 +23,7 @@ HOOKS_SEEN = "hooks_seen.json"
 SEEN_KEPT = 50                    # sessions whose hook sightings are kept, newest first
 EVENTS = ("start", "stop", "prompt")
 RECENT = timedelta(days=1)        # with no session id to look for, a hook seen this recently counts
+BETWEEN_REPLIES = timedelta(minutes=5)  # a waiter heard this recently is restarting after a wake, not missing
 VERSION_SECONDS = 10
 HOOKS_SCRIPT = Path(__file__).resolve().with_name("board_hooks.py")
 BOARD_SCRIPT = Path(__file__).resolve().with_name("board.py")
@@ -107,8 +108,11 @@ def hooks_line(adapter, project):
     return line("hooks", "ok" if ok else "problem", detail, fix)
 
 
-def hook_fix(adapter, event):
-    fix = "Start the board's server (python3 " + str(BOARD_SCRIPT) + " start), then start a new session in this project."
+def hook_fix(adapter, event, server_answers):
+    """The fix for a hook not seen. Starting the server is advised only when it does not answer."""
+    fix = "Start a new session in this project."
+    if not server_answers:
+        fix = "Start the board's server (python3 " + str(BOARD_SCRIPT) + " start), then start a new session in this project."
     if adapter.REPLIES_THROUGH_HOOKS:
         fix += " In Codex, check that river-board's hooks are trusted: type /hooks."
     elif event == "start":
@@ -116,10 +120,11 @@ def hook_fix(adapter, event):
     return fix
 
 
-def seen_line(adapter, event, seen, sid, now):
+def seen_line(adapter, event, seen, sid, now, server_answers=True):
     """Whether the server saw this session's hook; with no session id, whether it saw one of any session lately. A
-    session that started before the server or the plugin has no start sighting: any other hook of it seen is enough.
-    A session whose other hooks were seen but no end of turn yet is in its first turn."""
+    session that started before the server or the plugin has no start sighting: any other hook of it seen is enough,
+    with a session id or without one (the page's check has none). A session whose other hooks were seen but no end of
+    turn yet is in its first turn."""
     check = "start" if event == "start" else "stop"
     if sid:
         times = seen.get(sid) or {}
@@ -131,16 +136,18 @@ def seen_line(adapter, event, seen, sid, now):
             return line(check, "ok", "this session started before the server saw it; its other hooks were seen (" + ", ".join(others) + ")")
         if others:
             return line(check, "info", "not yet (first turn)")
-        return line(check, "problem", "not seen for this session (" + sid + ")", hook_fix(adapter, event))
-    times = [(parse_time(times.get(event)), key) for key, times in seen.items() if times.get(event)]
-    times = [(when, key) for when, key in times if when]
+        return line(check, "problem", "not seen for this session (" + sid + ")", hook_fix(adapter, event, server_answers))
+    counted = (event,) if event != "start" else EVENTS
+    times = [(parse_time(times.get(kind)), key, kind) for key, times in seen.items() for kind in counted if times.get(kind)]
+    times = [(when, key, kind) for when, key, kind in times if when]
     if not times:
-        return line(check, "problem", "never seen on this board", hook_fix(adapter, event))
-    when, key = max(times)
+        return line(check, "problem", "never seen on this board", hook_fix(adapter, event, server_answers))
+    when, key, kind = max(times)
     stamp = when.isoformat(timespec="seconds").replace("+00:00", "Z")
     if now - when <= RECENT:
-        return line(check, "ok", "seen at " + stamp + " (session " + key + ")")
-    return line(check, "problem", "last seen at " + stamp + ", more than a day ago", hook_fix(adapter, event))
+        how = "" if kind == event else ", a session that started before the server saw it (its " + {"stop": "end of turn", "prompt": "prompt"}[kind] + " was seen)"
+        return line(check, "ok", "seen at " + stamp + " (session " + key + how + ")")
+    return line(check, "problem", "last seen at " + stamp + ", more than a day ago", hook_fix(adapter, event, server_answers))
 
 
 def server_line(answer, version):
@@ -150,13 +157,20 @@ def server_line(answer, version):
                 + ("" if answer.get("version") == version else "; this plugin is " + version + ", the next board.py command restarts it"))
 
 
-def waiter_line(adapter, answer, session):
+def waiter_line(adapter, answer, session, now=None):
+    """A waiter that listens is ok. One heard in the last few minutes is restarting after a wake (it ends at each
+    reply and the session starts it again): information, not a problem."""
     if adapter.REPLIES_THROUGH_HOOKS:
         return line("waiter", "n/a", "not used on " + adapter.DISPLAY_NAME + ": replies reach the session through its hooks")
     if answer is None:
         return line("waiter", "problem", "the server is not answering, so no waiter listens", "Start the server first.")
     if session and session in (answer.get("sessions") or []):
         return line("waiter", "ok", "listening for session " + session)
+    heard = parse_time((answer.get("heard") or {}).get(session) or "") if session else None
+    now = now or datetime.now(timezone.utc)
+    if heard is not None and now - heard <= BETWEEN_REPLIES:
+        return line("waiter", "info", "between replies: the waiter of session " + session + " was heard at "
+                    + heard.isoformat(timespec="seconds").replace("+00:00", "Z") + " and restarts after each wake")
     return line("waiter", "problem", "no waiter listens for session " + str(session or "(no name)"),
                 "In the session, start python3 " + str(BOARD_SCRIPT) + " wait --session " + str(session or "<name>") + " as a background command (the skill's Wake-up).")
 
@@ -186,8 +200,9 @@ def report(adapter, project, has_board, answer, seen, session, sid, version, now
     if not has_board:
         fix = "Open a board in this project: /board in Claude Code, $river-board in Codex."
         return lines + [line(check, "problem", "no board in this folder or a parent", fix) for check in ("start", "stop", "server")] + [explain_line(adapter), push_line(adapter, project)]
-    return lines + [seen_line(adapter, "start", seen, sid, now), seen_line(adapter, "stop", seen, sid, now),
-                    server_line(answer, version), waiter_line(adapter, answer, session), explain_line(adapter), push_line(adapter, project)]
+    answers = answer is not None
+    return lines + [seen_line(adapter, "start", seen, sid, now, answers), seen_line(adapter, "stop", seen, sid, now, answers),
+                    server_line(answer, version), waiter_line(adapter, answer, session, now), explain_line(adapter), push_line(adapter, project)]
 
 
 def session_report(adapter, seen, listening, names):

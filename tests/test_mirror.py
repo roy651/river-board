@@ -21,6 +21,7 @@ SKILL = Path(__file__).resolve().parent.parent / "skills" / "board"
 PAGE = SKILL / "mirror_page.html"
 sys.path.insert(0, str(SKILL))
 import board  # noqa: E402
+import board_phone  # noqa: E402
 import board_push  # noqa: E402
 import mirror  # noqa: E402
 
@@ -80,7 +81,8 @@ class CopyDocsTest(unittest.TestCase):
         asking, parked = [docs["cards/" + doc_id] for doc_id in head["order"]]
         # Needs you first, then parked, as on the board.
         self.assertEqual((asking["label"], asking["state"], parked["label"], parked["state"]), ("W35", "you", "W7", "parked"))
-        self.assertEqual(asking["asks"], [{"title": "Which way?", "recommend": "Option one first", "blocks": [{"t": "table", "head": ["a", "b"], "rows": [["1", "2"]]}],
+        self.assertEqual(asking["asks"], [{"ref": board_phone.ref("open1"), "rev": asking["asks"][0]["rev"], "ans": asking["asks"][0]["ans"], "status": "open",
+                                           "title": "Which way?", "recommend": "Option one first", "blocks": [{"t": "table", "head": ["a", "b"], "rows": [["1", "2"]]}],
                                            "options": ["Option one", "Option two", "Option three"]}])
         # A paragraph that is only a path goes as its last two parts.
         self.assertEqual(asking["blocks"][1], {"t": "p", "v": "tasks/BRIEF.md"})
@@ -176,7 +178,8 @@ class PlanTest(unittest.TestCase):
         ops = self.plan()
         self.assertEqual([(op["op"], op["path"].split("/")[0], "ifVersion" in op) for op in ops], [("set", "cards", False), ("set", "cards", False), ("set", "copy", False)])
         self.assertEqual(ops[-1]["path"], "copy/board")
-        self.assertEqual(ops[-1]["data"], {"title": "Sample board", "order": [op["path"].split("/")[1] for op in ops[:2]], "cards": 2, "asks": 1, "copiedAt": "2026-12-09T10:00:00Z"})
+        self.assertEqual(ops[-1]["data"], {"title": "Sample board", "order": [op["path"].split("/")[1] for op in ops[:2]], "cards": 2, "asks": 1,
+                                           "pasteTo": "your Claude Code session in " + self.data.resolve().parents[2].name, "copiedAt": "2026-12-09T10:00:00Z"})
         self.written(ops)
         self.assertEqual(sorted(self.state["docs"]), sorted(op["path"] for op in ops))
         self.assertEqual(self.state["pending"], [])
@@ -211,11 +214,11 @@ class PlanTest(unittest.TestCase):
         self.written(ops)
         self.assertNotIn(path, self.state["docs"])
 
-    def test_off_deletes_every_document_it_knows_then_marks_the_board_off(self):
+    def test_off_marks_the_board_off_first_then_deletes_every_document_it_knows(self):
         self.written(self.plan())
         ops = self.plan(off=True)
-        self.assertEqual([op["op"] for op in ops], ["delete", "delete", "set"])
-        self.assertEqual(ops[-1], {"op": "set", "path": "copy/board", "data": {"off": True}, "ifVersion": 1, "hash": mirror.digest({"off": True})})
+        self.assertEqual([op["op"] for op in ops], ["set", "delete", "delete"])
+        self.assertEqual(ops[0], {"op": "set", "path": "copy/board", "data": {"off": True}, "ifVersion": 1, "hash": mirror.digest({"off": True})})
         self.assertNotIn("Card that asks", json.dumps(ops))
         self.written(ops)
         self.assertEqual(list(self.state["docs"]), ["copy/board"])
@@ -280,7 +283,9 @@ class PlanTest(unittest.TestCase):
         ops = self.plan(off=True)
         self.assertEqual(len(ops), 51)
         self.assertEqual(sorted(op["path"] for op in ops if op["op"] == "delete"), sorted("cards/c" + str(n) for n in range(50)))
-        self.assertEqual(ops[-1], {"op": "set", "path": "copy/board", "data": {"off": True}, "ifVersion": 1, "hash": mirror.digest({"off": True})})
+        # Past 50 ops, the board goes off in the first plan, so the page hides its reply buttons before the deletes.
+        self.assertEqual(ops[0], {"op": "set", "path": "copy/board", "data": {"off": True}, "ifVersion": 1, "hash": mirror.digest({"off": True})})
+        self.assertEqual(mirror.split(ops)[0][0]["path"], "copy/board")
 
     def test_more_than_50_ops_split_into_plans_with_the_board_last(self):
         write_docs(self.data, [("streams", "many" + str(n), {"no": 100 + n, "title": "Card " + str(n), "state": "running"}) for n in range(58)])
@@ -409,8 +414,10 @@ class MirrorCommandTest(BoardTest):
         result = self.cli("mirror", "--slug", "page-1")
         self.assertEqual(result.returncode, 0, result.stderr)
         plan = json.loads(result.stdout)
-        self.assertEqual(sorted(plan), ["asks", "cards", "changed", "ops", "slug"])
-        self.assertEqual((plan["changed"], plan["cards"], plan["asks"], len(plan["ops"])), (True, 2, 1, 3))
+        self.assertEqual(sorted(plan), ["asks", "cards", "changed", "ops", "read", "shellVersion", "slug"])
+        # The two cards, copy/poll and copy/board.
+        self.assertEqual((plan["changed"], plan["cards"], plan["asks"], len(plan["ops"])), (True, 2, 1, 4))
+        self.assertEqual([op["path"] for op in plan["ops"]][2:], ["copy/poll", "copy/board"])
         # The ops are db_write's as they are: no hash, no field of ours.
         self.assertEqual({key for op in plan["ops"] for key in op}, {"op", "path", "data"})
         self.assertIn("Visible card", result.stdout)
@@ -422,8 +429,9 @@ class MirrorCommandTest(BoardTest):
         result_file.write_text(json.dumps(answer(plan["ops"])))
         recorded = self.cli("mirror", "--slug", "page-1", "--record", str(result_file))
         self.assertEqual(recorded.returncode, 0, recorded.stderr)
-        self.assertEqual(json.loads(recorded.stdout), {"slug": "page-1", "recorded": 3, "waiting": 0})
-        self.assertEqual(json.loads(self.cli("mirror", "--slug", "page-1").stdout), {"ops": [], "cards": 2, "asks": 1, "changed": False, "slug": "page-1"})
+        self.assertEqual(json.loads(recorded.stdout), {"slug": "page-1", "recorded": 4, "waiting": 0})
+        self.assertEqual(json.loads(self.cli("mirror", "--slug", "page-1").stdout),
+                         {"ops": [], "cards": 2, "asks": 1, "changed": False, "slug": "page-1", "read": False, "shellVersion": mirror.SHELL_VERSION})
         # A result recorded twice is refused, and nothing changes.
         state = (board / "mirror" / "state.json").read_text()
         again = self.cli("mirror", "--slug", "page-1", "--record", str(result_file))
@@ -432,8 +440,9 @@ class MirrorCommandTest(BoardTest):
         self.assertEqual((board / "mirror" / "state.json").read_text(), state)
 
         off = json.loads(self.cli("mirror", "--off", "--slug", "page-1").stdout)
-        self.assertEqual([(op["op"], op.get("ifVersion")) for op in off["ops"]], [("delete", 1), ("delete", 1), ("set", 1)])
-        self.assertEqual(off["ops"][-1]["data"], {"off": True})
+        self.assertEqual([(op["op"], op.get("ifVersion")) for op in off["ops"]], [("set", 1), ("delete", 1), ("delete", 1), ("delete", 1)])
+        self.assertEqual(off["ops"][-1]["path"], "copy/poll")
+        self.assertEqual(off["ops"][0]["data"], {"off": True})
         self.assertNotIn("Visible card", json.dumps(off))
         # The command never writes meta/mirror.
         self.assertEqual(self.call("GET", "/api/docs/meta/mirror")[0], 404)
@@ -444,7 +453,7 @@ class MirrorCommandTest(BoardTest):
         state = self.project / ".claude" / "board" / "mirror" / "state.json"
         # No slug anywhere: the plan is printed and nothing is kept.
         first = json.loads(self.cli("mirror").stdout)
-        self.assertEqual((first["slug"], len(first["ops"])), ("", 2))
+        self.assertEqual((first["slug"], len(first["ops"])), ("", 3))
         self.assertFalse(state.exists())
         refused = self.cli("mirror", "--record", str(self.project / "none.json"))
         self.assertIn("give --slug", refused.stderr)
@@ -455,7 +464,7 @@ class MirrorCommandTest(BoardTest):
         self.assertEqual(json.loads(self.cli("mirror", "--slug", "one").stdout)["ops"], [])
         # Another page starts afresh: every document is set, none pinned.
         other = json.loads(self.cli("mirror", "--slug", "two").stdout)
-        self.assertEqual([("ifVersion" in op, op["op"]) for op in other["ops"]], [(False, "set"), (False, "set")])
+        self.assertEqual([("ifVersion" in op, op["op"]) for op in other["ops"]], [(False, "set")] * 3)
         # ...and the first page keeps what it knew.
         self.assertEqual(json.loads(self.cli("mirror", "--slug", "one").stdout)["ops"], [])
         self.assertEqual(sorted(json.loads(state.read_text())["pages"]), ["one", "two"])
@@ -469,7 +478,7 @@ class MirrorCommandTest(BoardTest):
                    {"op": "set", "collection": "streams", "doc_id": "a", "data": {"no": 1, "title": "Visible card", "state": "running"}},
                    {"op": "set", "collection": "meta", "doc_id": "mirror", "data": {"wanted": True, "state": "published", "slug": "old-page", "version": "v1", "handledWanted": True}})
         plan = json.loads(self.cli("mirror").stdout)
-        self.assertEqual((plan["slug"], plan["migrate"], len(plan["ops"])), ("old-page", True, 2))
+        self.assertEqual((plan["slug"], plan["migrate"], len(plan["ops"])), ("old-page", True, 3))
         # Switched off before it moved: the old switched-off page, no card text, and no database plan.
         off = self.cli("mirror", "--off")
         self.assertEqual(off.returncode, 0, off.stderr)
@@ -481,10 +490,22 @@ class MirrorCommandTest(BoardTest):
         self.assertIn("This copy was switched off at ", text)
         self.assertNotIn("Visible card", text)
         self.assertNotIn("<script", text)
-        # Once moved (format db), a plan, never the old page; a plan for another page never migrates.
+        # A db page from before 0.35.0 (no shellVersion) is left alone, on and off: a new page takes its place.
         self.write({"op": "update", "collection": "meta", "doc_id": "mirror", "data": {"format": "db"}})
-        self.assertNotIn("migrate", json.loads(self.cli("mirror").stdout))
-        self.assertEqual(json.loads(self.cli("mirror", "--off").stdout)["ops"][-1]["data"], {"off": True})
+        for args in [(), ("--off",)]:
+            said = json.loads(self.cli("mirror", *args).stdout)
+            self.assertEqual((said["ops"], said["newPage"], said["slug"], said["orphanSlug"]), ([], True, "old-page", "old-page"), args)
+            self.assertIn("still holds card text: delete it on claude.ai", said["tell"])
+            self.assertNotIn("migrate", said)
+        # Once on this version's shell, a plan, never the old page; a plan for another page never migrates.
+        self.write({"op": "update", "collection": "meta", "doc_id": "mirror", "data": {"shellVersion": mirror.SHELL_VERSION}})
+        self.assertNotIn("newPage", json.loads(self.cli("mirror").stdout))
+        self.assertNotIn("republish", json.loads(self.cli("mirror").stdout))
+        # A page on an older shell of 0.35.0 or later is republished over its slug.
+        self.write({"op": "update", "collection": "meta", "doc_id": "mirror", "data": {"shellVersion": mirror.SHELL_VERSION - 1}})
+        self.assertIs(json.loads(self.cli("mirror").stdout)["republish"], True)
+        self.write({"op": "update", "collection": "meta", "doc_id": "mirror", "data": {"shellVersion": mirror.SHELL_VERSION}})
+        self.assertEqual(json.loads(self.cli("mirror", "--off").stdout)["ops"][0]["data"], {"off": True})
         self.write({"op": "update", "collection": "meta", "doc_id": "mirror", "data": {"format": ""}})
         self.assertNotIn("migrate", json.loads(self.cli("mirror", "--slug", "new-page").stdout))
 
@@ -498,7 +519,7 @@ class MirrorCommandTest(BoardTest):
         recorded = self.cli("mirror", "--slug", "s", "--record", *map(str, pages))
         self.assertEqual(json.loads(recorded.stdout), {"slug": "s", "recorded": 3, "waiting": 0})
         off = json.loads(self.cli("mirror", "--off", "--slug", "s").stdout)
-        self.assertEqual([(op["op"], op["path"]) for op in off["ops"][:3]], [("delete", "cards/x1"), ("delete", "cards/x2"), ("delete", "cards/x3")])
+        self.assertEqual([(op["op"], op["path"]) for op in off["ops"][1:4]], [("delete", "cards/x1"), ("delete", "cards/x2"), ("delete", "cards/x3")])
         # A result and a listing together are refused.
         (self.project / "r.json").write_text(json.dumps({"results": []}))
         mixed = self.cli("mirror", "--slug", "s", "--record", str(pages[0]), str(self.project / "r.json"))
@@ -509,46 +530,105 @@ class MirrorCommandTest(BoardTest):
         self.write(*[{"op": "set", "collection": "streams", "doc_id": "s" + str(n), "data": {"no": n + 1, "title": "Card " + str(n), "state": "running"}} for n in range(60)])
         plans = json.loads(self.cli("mirror").stdout)
         self.assertIsInstance(plans, list)
-        self.assertEqual([len(part["ops"]) for part in plans], [50, 11])
+        self.assertEqual([len(part["ops"]) for part in plans], [50, 12])
         self.assertEqual(plans[1]["ops"][-1]["path"], "copy/board")
         self.assertTrue(all(part["changed"] and part["cards"] == 60 for part in plans))
 
 
 class CopyPageTest(unittest.TestCase):
-    """mirror_page.html in headless Chrome, its database a stand-in that answers onSnapshot from fixture documents."""
+    """mirror_page.html in headless Chrome, its database a stand-in that answers onSnapshot from fixture documents and
+    keeps each write the page makes, resolved or refused when the probe says so."""
 
     STAND_IN = """<script>
-window.copied = []; window.refuse = false; window.listeners = {};
-window.fixture = { copy: [], cards: [] };
+window.listeners = {}; window.fixture = { copy: [], cards: [], replies: [] }; window.writes = []; window.copied = [];
 const snapOf = (name) => ({ docs: (window.fixture[name] || []).map(doc => ({ id: doc.id, data: () => doc.data })), metadata: { fromCache: false } });
 window.feed = (name) => (window.listeners[name] || []).forEach(listener => listener(snapOf(name)));
-window.claude = { use: async (name) => name !== "db" ? null : { collection: (name) => ({ onSnapshot: (listener) => {
+// Each set waits until the probe settles it: window.writes[n].resolve() or .reject({code, message}).
+const doc = (path) => ({ set: (data) => new Promise((resolve, reject) => { window.writes.push({ path, data, resolve, reject }); }) });
+window.claude = { use: async (name) => name !== "db" ? null : { doc, collection: (name) => ({ onSnapshot: (listener) => {
   (window.listeners[name] = window.listeners[name] || []).push(listener); listener(snapOf(name)); return () => {}; } }) } };
-Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => { if (window.refuse) throw new Error("refused"); window.copied.push(text); } } });
+Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => { window.copied.push(text); } } });
 </script>"""
 
     PROBE = """<script>
 (async () => {
-  const tick = () => new Promise(done => setTimeout(done, 30));
-  const text = (selector) => [...document.querySelectorAll(selector)].map(node => node.textContent);
+  const tick = (ms) => new Promise(done => setTimeout(done, ms || 30));
+  const all = (selector) => [...document.querySelectorAll(selector)];
+  const text = (selector) => all(selector).map(node => node.textContent);
+  const click = async (node) => { node.click(); await tick(); };
   const seen = () => ({ title: document.getElementById("title").textContent, asof: document.getElementById("asof").textContent,
-    note: !document.getElementById("note").hidden, groups: text("h2"), cards: text("h3"), asks: text(".ask h4"), pills: text(".state"),
-    answers: [...document.querySelectorAll("button[data-answer]")].map(b => b.dataset.answer), plain: text(".plain"),
-    pre: text("pre"), cells: text("td"), muted: text(".muted"), scripts: document.querySelectorAll("#cards script").length,
-    wide: document.documentElement.scrollWidth > innerWidth, width: innerWidth });
+    poll: document.getElementById("poll").textContent, late: document.getElementById("poll").classList.contains("late"),
+    tabs: text("#tabs button"), pressed: text("#tabs button[aria-pressed=true]"), groups: text("#cards h2"), heads: text(".cardtitle"), lines: text(".headline"),
+    open: all(".cardhead").map(b => b.getAttribute("aria-expanded")), asks: text(".ask h4"), choices: all("[data-choice]").length,
+    replies: text(".replies li"), bar: document.getElementById("bar").hidden ? "" : document.getElementById("barText").textContent,
+    pre: text("pre"), cells: text("td"), muted: text(".muted"), scripts: document.querySelectorAll("#cards script").length, recent: text("#recent li"),
+    wide: document.documentElement.scrollWidth > innerWidth, width: innerWidth,
+    shown: ["tabs", "bar", "poll"].filter(id => getComputedStyle(document.getElementById(id)).display !== "none") });
+  const sendFor = (ref) => document.querySelector("[data-send='" + ref + "']");
+  const choice = (ref, letter) => document.querySelector("[data-ask='" + ref + "'][data-choice='" + letter + "']");
   window.fixture = FIXTURE;
-  await tick(); feed("copy"); feed("cards"); await tick();
-  const out = { on: seen() };
-  const buttons = document.querySelectorAll("button[data-answer]");
-  buttons[0].click(); await tick();
-  out.tapped = { copied: window.copied.slice(), toast: document.getElementById("toast").textContent, shown: !document.getElementById("toast").hidden };
-  window.refuse = true; buttons[buttons.length - 1].click(); await tick();
-  const selectable = document.querySelector("#toast .answer");
-  out.refused = { copied: window.copied.slice(), toast: document.getElementById("toast").textContent, selectable: selectable && selectable.textContent,
-                  userSelect: selectable && getComputedStyle(selectable).userSelect };
-  window.fixture = { copy: [{ id: "board", data: { off: true } }], cards: FIXTURE.cards }; feed("copy"); await tick();
+  await tick(); feed("copy"); feed("cards"); feed("replies"); await tick();
+  const out = { first: seen() };
+  await click(document.querySelector("#tabs [data-tab=all]"));
+  out.all = seen();
+  // Folding: the running card opens on a tap, and closes again.
+  const two = all(".cardhead")[1];
+  await click(two); out.unfolded = seen().open;
+  await click(all(".cardhead")[1]); out.folded = seen().open;
+  await click(all(".cardhead")[1]);
+  const [first, second] = FIXTURE.refs;
+  // A reply: tap B, Reply; a double tap and taps while saving write nothing more.
+  await click(choice(first, "B"));
+  out.pressed = all("[data-ask='" + first + "'][aria-pressed=true]").map(b => b.dataset.choice);
+  await click(sendFor(first)); sendFor(first).click(); await tick();
+  out.saving = { writes: window.writes.length, disabled: sendFor(first).disabled, row: sendFor(first).parentNode.textContent, bar: seen().bar };
+  window.fixture.replies = [{ id: window.writes[0].path.split("/")[1], data: Object.assign({}, window.writes[0].data) }]; feed("replies"); await tick();
+  out.listed = seen().replies;
+  // A refusal keeps the draft and its id; the next Reply writes the same document. "unavailable" is tried once more.
+  await click(choice(second, "A"));
+  await click(sendFor(second));
+  window.writes[1].reject({ code: "invalid_argument", message: "too big" }); await tick();
+  out.refused = sendFor(second).parentNode.textContent;
+  await click(sendFor(second));
+  window.writes[2].reject({ code: "unavailable", message: "try later" }); await tick();
+  out.retry = window.writes.slice(1).map(w => w.path);
+  window.writes[3].resolve(); await tick();
+  out.afterRetry = { disabled: sendFor(second).disabled, pressed: all("[data-ask='" + second + "'][aria-pressed=true]").length };
+  // The first write lands; the next draft on that ask gets a new id.
+  window.writes[0].resolve(); await tick();
+  await click(choice(first, "A")); await click(sendFor(first));
+  out.ids = window.writes.map(w => w.path);
+  out.doc = window.writes[0].data;
+  // Send now: every reply still waiting as one block.
+  await click(document.getElementById("sendNow"));
+  out.block = document.getElementById("sendBlock").textContent;
+  out.hint = document.getElementById("sendHint").textContent;
+  await click(document.getElementById("copyBlock"));
+  out.copied = window.copied;
+  document.getElementById("closeSend").click();
+  // Slow: after 10 seconds unacknowledged, the page says it will send when online.
+  await tick(10500);
+  out.slow = sendFor(first).parentNode.textContent;
+  // Received: the session marked the first reply.
+  window.fixture.replies = [{ id: window.writes[0].path.split("/")[1], data: Object.assign({}, window.writes[0].data, { status: "received", receivedAt: "2026-12-09T10:04:00Z" }) }];
+  feed("replies"); await tick();
+  out.received = seen().replies;
+  // The 4,000 character cap and the count from 3,500.
+  const box = document.querySelector("textarea[data-ask='" + first + "']");
+  box.focus(); box.value = "x".repeat(3600); box.dispatchEvent(new Event("input", { bubbles: true })); await tick();
+  out.cap = { max: box.maxLength, count: box.parentNode.querySelector(".count").textContent };
+  box.blur(); await tick(400);
+  // An ask no longer on the copy: its replies show under Your recent replies.
+  window.fixture.replies.push({ id: "rOLDOLDOLDOLD", data: { item: "agone", choice: "A", text: "earlier", status: "received", receivedAt: "2026-12-08T10:00:00Z", at: "2026-12-08T09:00:00Z" } });
+  feed("replies"); await tick(400);
+  out.recent = seen().recent;
+  // Late: the next read is more than 3 minutes past.
+  window.fixture.copy = window.fixture.copy.map(d => d.id === "poll" ? { id: "poll", data: Object.assign({}, d.data, { nextPollAt: new Date(Date.now() - 4 * 60000).toISOString() }) } : d);
+  feed("copy"); await tick();
+  out.late = seen();
+  window.fixture.copy = [{ id: "board", data: { off: true } }]; feed("copy"); await tick();
   out.off = seen();
-  window.fixture = { copy: [], cards: [] }; feed("copy"); feed("cards"); await tick();
+  window.fixture = { copy: [], cards: [], replies: [] }; feed("copy"); feed("cards"); feed("replies"); await tick();
   out.missing = seen();
   parent.postMessage(JSON.stringify(out), "*");
 })();
@@ -558,18 +638,21 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
         self.data = Path(tempfile.mkdtemp(prefix="board-mirror-")) / "data"
         self.addCleanup(shutil.rmtree, self.data.parent, ignore_errors=True)
         write_docs(self.data, sample_board() + [
-            ("streams", "two", {"no": 36, "title": "Card with two asks", "state": "running",
+            ("streams", "two", {"no": 36, "title": "Card with two asks", "state": "running", "news": "Two asks wait",
                                 "blocks": [{"t": "note", "label": "Draft", "v": "<script>window.ran = 1</script> & a very long line " + "x" * 300}]}),
             ("streams", "nono", {"title": "Card without a number", "state": "idle"}),
             ("items", "q1", {"stream": "two", "status": "open", "askedBy": "claude", "title": "First of two", "order": 1, "options": ["Yes", "No"]}),
-            ("items", "q2", {"stream": "two", "status": "open", "askedBy": "claude", "title": "Second of two", "order": 2, "options": ["Now", "Later"]}),
+            ("items", "q2", {"stream": "two", "status": "answered", "askedBy": "claude", "title": "Second of two", "order": 2, "options": ["Now", "Later"], "choice": "Now"}),
             ("items", "q3", {"stream": "nono", "status": "open", "askedBy": "claude", "title": "Ask on a card without a number", "options": ["Fine"]})])
 
     def run_page(self, width):
         """Runs the page in a frame `width` pixels wide (headless Chrome's window is at least 500), with the database's
         documents planned from the fixture board, and returns what the probe saw."""
-        ops, _, _ = mirror.plan(self.data, {}, NOW)
-        fixture = {"copy": [{"id": "board", "data": ops[-1]["data"]}], "cards": [{"id": op["path"].split("/")[1], "data": op["data"]} for op in ops[:-1]]}
+        poll = {"data": {"polledAt": "2026-12-09T10:00:00Z", "nextPollAt": "2099-01-01T10:01:00Z", "note": ""}, "always": True}
+        ops, _, _ = mirror.plan(self.data, {}, NOW, poll=poll)
+        fixture = {"copy": [{"id": op["path"].split("/")[1], "data": op["data"]} for op in ops if op["path"].startswith("copy/")],
+                   "cards": [{"id": op["path"].split("/")[1], "data": op["data"]} for op in ops if op["path"].startswith("cards/")], "replies": [],
+                   "refs": [board_phone.ref("open1"), board_phone.ref("q1")]}
         return self.run_framed(self.STAND_IN, self.PROBE.replace("FIXTURE", json.dumps(fixture).replace("<", "\\u003c")), width)
 
     def run_framed(self, stand_in, probe, width):
@@ -581,8 +664,8 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
             (folder / "probe.html").write_text('<!DOCTYPE html><html><body style="margin:0"><pre id="out"></pre><iframe src="page.html" style="width:' + str(width)
                                                + 'px;height:800px;border:0"></iframe><script>addEventListener("message", (event) => { document.getElementById("out").textContent = event.data; });</script></body></html>')
             dumped = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--use-mock-keychain", "--password-store=basic",
-                                     "--window-size=1280,1000", "--virtual-time-budget=15000", "--user-data-dir=" + str(folder / "profile"), "--dump-dom", (folder / "probe.html").as_uri()],
-                                    capture_output=True, text=True, timeout=60).stdout
+                                     "--window-size=1280,1000", "--virtual-time-budget=40000", "--user-data-dir=" + str(folder / "profile"), "--dump-dom", (folder / "probe.html").as_uri()],
+                                    capture_output=True, text=True, timeout=90).stdout
         finally:
             shutil.rmtree(folder, ignore_errors=True)
         found = re.search(r'<pre id="out">(.*?)</pre>', dumped, re.S)
@@ -599,39 +682,78 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
         self.assertLess(len(search.group(1)), 600)
         self.assertIn(search.group(1).count(". ") + 1, (2, 3, 4))
         self.assertIn('<meta name="viewport" content="width=device-width, initial-scale=1">', page)
+        # The shell names its version, which board.py compares with meta/mirror.shellVersion.
+        self.assertIn("Shell version " + str(mirror.SHELL_VERSION) + ":", page)
         # The shell holds no card text and loads nothing: the session declares db, and every value goes in as text.
         for absent in ["src=", "<link", "viewport-fit", "<form", "innerHTML", "insertAdjacentHTML", "outerHTML", "document.write", "fetch(", "Sample board"]:
             self.assertNotIn(absent, page)
 
     @unittest.skipUnless(CHROME, "needs Chrome to run the page")
-    def test_page_renders_the_copy_and_copies_an_answer(self):
+    def test_page_shows_the_board_and_writes_each_reply_once(self):
         result = self.run_page(760)
-        on = result["on"]
-        self.assertEqual((on["title"], on["note"]), ("Sample board", True))
-        self.assertRegex(on["asof"], r"^Copied at .*\d")
-        self.assertNotIn("unknown", on["asof"])
-        self.assertEqual(on["groups"], ["Needs you", "Running", "Idle", "Parked"])
-        self.assertEqual(on["cards"], ["W35Card that asks", "W36Card with two asks", "Card without a number", "W7Parked card"])
-        self.assertEqual(on["pills"], ["your move", "running", "idle", "parked"])
-        # One ask on a card: no number. Two: numbered, and the answer names the ask.
-        self.assertEqual(on["asks"], ["Which way?", "Ask 1: First of two", "Ask 2: Second of two", "Ask on a card without a number"])
-        self.assertEqual(on["answers"], ["W35 A", "W35 B", "W35 C", "W36 1 A", "W36 1 B", "W36 2 A", "W36 2 B"])
-        # A card without a number shows its options, not tappable.
-        self.assertEqual(on["plain"], ["AFine"])
-        self.assertIn("Waiting on the nightly run. Due 2026-12-10 08:00 UTC.", on["muted"])
-        self.assertEqual(on["cells"], ["1", "2"])
+        first = result["first"]
+        self.assertEqual(first["title"], "Sample board")
+        self.assertRegex(first["asof"], r"^Copied .+\d.*\. Read by the session .+\.$")
+        self.assertRegex(first["poll"], r"^Next read about .+\.$")
+        # Tabs with counts, opened on Needs you.
+        self.assertEqual(first["tabs"], ["Needs you 1", "Running 1", "Blocked 0", "Idle 1", "Parked 1", "All 4"])
+        self.assertEqual(first["pressed"], ["Needs you 1"])
+        self.assertEqual(len(first["heads"]), 1)
+        all_cards = result["all"]
+        self.assertEqual(all_cards["groups"], ["Needs you", "Running", "Idle", "Parked"])
+        self.assertEqual([h.split("your move")[0].split("running")[0].split("idle")[0].split("parked")[0] for h in all_cards["heads"]],
+                         ["W35Card that asks", "W36Card with two asks", "Card without a number", "W7Parked card"])
+        # The card in state you opens unfolded, the rest folded; a tap toggles.
+        self.assertEqual(all_cards["open"], ["true", "false", "false", "false"])
+        self.assertEqual(result["unfolded"][1], "true")
+        self.assertEqual(result["folded"][1], "false")
+        # A folded card shows its news, or what a parked card waits on, on one line.
+        self.assertEqual(all_cards["lines"], ["News of the asking card", "Two asks wait", "Waiting on the nightly run. Due 2026-12-10 08:00 UTC."])
+        # A tap selects; Reply writes once, and is disabled while it saves.
+        self.assertEqual(result["pressed"], ["B"])
+        self.assertEqual((result["saving"]["writes"], result["saving"]["disabled"]), (1, True))
+        self.assertIn("Saving", result["saving"]["row"])
+        self.assertEqual(result["saving"]["bar"], "1 reply waiting")
+        self.assertEqual(result["listed"], ["B Option two" + "Saving"])
+        # A refusal shows and keeps the id; unavailable is tried again at once, with the same id.
+        self.assertIn("Could not save: too big. Your reply is still here.", result["refused"])
+        self.assertEqual(len(set(result["retry"])), 1)
+        self.assertEqual(len(result["retry"]), 3)
+        self.assertEqual(result["afterRetry"], {"disabled": True, "pressed": 0})
+        # The next draft after a saved one gets a new id.
+        ids = result["ids"]
+        self.assertRegex(ids[0], r"^replies/r[A-HJ-NP-Z2-9]{12}$")
+        self.assertNotEqual(ids[-1], ids[0])
+        self.assertEqual(len(ids), 5)
+        doc = result["doc"]
+        self.assertEqual({k: doc[k] for k in ("item", "card", "choice", "text", "status")},
+                         {"item": board_phone.ref("open1"), "card": mirror.doc_id({"id": "ask"}), "choice": "B", "text": "", "status": "waiting"})
+        self.assertEqual(sorted(doc), ["ans", "at", "card", "choice", "item", "rev", "status", "text"])
+        # Send now: the head line, then one line per reply still waiting, in board_phone's format.
+        lines = result["block"].splitlines()
+        self.assertEqual(lines[0], "river-board replies from the phone (Board copy: Sample board)")
+        parsed, unread = board_phone.parse_block(result["block"])
+        self.assertEqual(unread, [])
+        self.assertEqual(sorted((p["id"], p["data"]["choice"]) for p in parsed), sorted([(ids[0][8:], "B"), (ids[-1][8:], "A")]))
+        self.assertTrue(any(" W35 B " in line for line in lines), lines)
+        self.assertIn("Paste this into your Claude Code session in ", result["hint"])
+        self.assertIn("A new chat on claude.ai cannot reach the board.", result["hint"])
+        self.assertEqual(result["copied"], [result["block"]])
+        self.assertIn("Not sent yet, it will send when you are online.", result["slow"])
+        self.assertTrue(any(line.startswith("B Option twoReceived ") for line in result["received"]), result["received"])
+        self.assertEqual(result["cap"], {"max": 4000, "count": "400 characters left"})
+        self.assertEqual(result["recent"][0].split("Received")[0], "A: earlier")
+        self.assertTrue(result["late"]["late"])
+        self.assertIn("The session has not read the page since ", result["late"]["poll"])
         # Card text is text: the script in a note shows as written and never runs.
-        self.assertTrue(on["pre"][0].startswith("<script>window.ran = 1</script> & a very long line"))
-        self.assertEqual(on["scripts"], 0)
-
-        self.assertEqual(result["tapped"], {"copied": ["W35 A"], "toast": "Copied: W35 A, paste it into the Claude app", "shown": True})
-        # The clipboard refused: nothing copied, and the answer is shown to select by hand.
-        self.assertEqual(result["refused"], {"copied": ["W35 A"], "toast": "Copy this answer and paste it into the Claude app: W36 2 B",
-                                             "selectable": "W36 2 B", "userSelect": "all"})
-
+        self.assertTrue(any(p.startswith("<script>window.ran = 1</script> & a very long line") for p in result["late"]["pre"]), result["late"]["pre"])
+        self.assertEqual((all_cards["scripts"], result["late"]["scripts"]), (0, 0))
+        self.assertEqual(first["shown"], ["tabs", "poll"])
         for state, said in [("off", "This copy is switched off."), ("missing", "This copy has not been written yet.")]:
-            self.assertEqual((result[state]["title"], result[state]["asof"], result[state]["note"], result[state]["cards"], result[state]["answers"]),
-                             ("Board copy", said, False, [], []), state)
+            # Hidden for real: the tabs' own display rule does not override the hidden attribute.
+            self.assertEqual(result[state]["shown"], [], state)
+            self.assertEqual((result[state]["title"], result[state]["asof"], result[state]["heads"], result[state]["choices"], result[state]["bar"]),
+                             ("Board copy", said, [], 0, ""), state)
 
     @unittest.skipUnless(CHROME, "needs Chrome to run the page")
     def test_page_says_at_once_when_the_database_is_refused_and_keeps_a_read_error(self):
@@ -644,10 +766,11 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
         self.assertEqual(self.run_framed(failing, report.replace("WAIT", "11000"), 400), "Could not read the copy. Reopen the page.")
 
     @unittest.skipUnless(CHROME, "needs Chrome to lay out the page's CSS")
-    def test_page_has_no_sideways_scroll_at_360_px(self):
-        result = self.run_page(360)
-        self.assertEqual(result["on"]["width"], 360)
-        self.assertFalse(result["on"]["wide"])
+    def test_page_has_no_sideways_scroll_at_390_px(self):
+        result = self.run_page(390)
+        self.assertEqual(result["first"]["width"], 390)
+        self.assertFalse(result["first"]["wide"])
+        self.assertFalse(result["all"]["wide"])
 
 
 if __name__ == "__main__":

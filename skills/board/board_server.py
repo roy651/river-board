@@ -58,6 +58,9 @@ TURNS_KEPT = 300
 
 PAGE = Path(__file__).with_name("board.html")
 PING_SECONDS = 10
+# A board page counts as in use for this long after it said so (it says so at most once a minute while touched).
+PRESENCE_SECONDS = 180
+PAGE_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 MAX_BODY = 20 * 1024 * 1024
 # How long a closed tab's session stays marked to end, when no waiter of it was connected at the close: its next
 # waiter within this time ends at once. Kept in memory only, so a restart forgets it.
@@ -116,6 +119,15 @@ STAND_IN = """
     listening = JSON.parse(event.data);
     for (const callback of listeningListeners) callback(listening);
   });
+  // Presence: the page says it is in use (touched in the last minute while visible) or no longer. The server keeps it
+  // for 3 minutes. After a reconnect (a restarted server knows no page), the page says it again while still in use.
+  const PAGE_ID = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join("");
+  let presentAt = 0;
+  function presence(active) {
+    presentAt = active ? Date.now() : 0;
+    return fetch("/api/presence", { method: "POST", headers: HEADERS, body: JSON.stringify({ page: PAGE_ID, active }), keepalive: true }).catch(() => {});
+  }
+  events.addEventListener("open", () => { if (presentAt && Date.now() - presentAt < 60000) presence(true); });
   // The stream reconnects by itself. Until it does, no session counts as listening.
   events.onerror = () => {
     listening = { sessions: [], home: listening.home };
@@ -161,6 +173,7 @@ STAND_IN = """
   window.board = {
     onListening(callback) { listeningListeners.push(callback); callback(listening); },
     onTurn(callback) { turnListeners.push(callback); },
+    presence,
     meters: () => call("GET", "/api/meters"),
     // {stream, text, again} -> {terms, summary, at, cached}. A failure throws with the message for the dialog.
     explain: (body) => call("POST", "/api/explain", body),
@@ -211,6 +224,10 @@ STAND_IN = """
   };
 })();
 """
+
+
+def now_iso():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def merge(base, patch):
@@ -432,6 +449,12 @@ class Store:
         self.streams = []           # (role, session, queue) for every open event stream
         self.leases = {}            # "collection/id" -> (holder, expires)
         self.end_marks = {}         # session name -> time.monotonic() until which its next waiter ends at once
+        # Presence: page id -> time.monotonic() until which that board page counts as in use (touched lately while
+        # visible). In memory only: a restarted server reads every page as not in use until one says so again.
+        self.presence = {}
+        self.in_use = False         # the last answer sent to the waiters: is any board page in use
+        # Session name -> when its waiter was last connected (ISO UTC), for the doctor's "between replies".
+        self.waiter_heard = {}
         # Session name -> the Claude Code session id its waiter sent. Kept in a file beside the data, so a restarted
         # server still knows the home session's meters file before its waiter reconnects.
         self.claude_ids_file = data_dir.parent / "claude_ids.json"
@@ -627,7 +650,7 @@ class Store:
     def doctor(self, project, version):
         """board_doctor's lines for the home session, as the server sees them, and the sessions whose hooks it saw."""
         adapter = agent.current()
-        answer = {"version": version, "pages": self.count("page"), "sessions": self.waiting_sessions()}
+        answer = {"version": version, "pages": self.count("page"), "sessions": self.waiting_sessions(), "heard": self.heard()}
         with self.lock:
             seen = json.loads(json.dumps(self.hooks_seen))
             names = {claude_id: name for name, claude_id in self.claude_ids.items()}
@@ -666,6 +689,9 @@ class Store:
             # `tabclosed` goes first, before anything it could wake for.
             if role == "waiter" and self.end_marks.pop(session, 0) > time.monotonic():
                 stream.put(event_text("tabclosed", {}))
+            # A waiter learns at once whether the board page is in use, so a reconnected waiter knows it.
+            if role == "waiter":
+                stream.put(event_text("presence", {"active": self.in_use}))
             for name in SNAPSHOT_COLLECTIONS:
                 stream.put(event_text("docs", {"collection": name, "docs": self.listing(name)}))
             self.streams.append((role, session, stream))
@@ -674,6 +700,9 @@ class Store:
 
     def close_stream(self, stream):
         with self.lock:
+            for role, session, open_one in self.streams:
+                if open_one is stream and role == "waiter":
+                    self.waiter_heard[session] = now_iso()
             self.streams = [entry for entry in self.streams if entry[2] is not stream]
             self.announce_listening()
             if not self.streams:
@@ -692,6 +721,42 @@ class Store:
             if not found:
                 self.end_marks[session] = time.monotonic() + END_MARK_SECONDS
             return bool(found)
+
+    def heard(self):
+        """{session: when its waiter was last heard}: now for a waiter connected, else when its stream closed."""
+        with self.lock:
+            heard = dict(self.waiter_heard)
+            heard.update({session: now_iso() for session in self.waiting_sessions()})
+            return heard
+
+    def set_presence(self, page, active):
+        """A board page says it is in use (touched in the last minute while visible) or no longer."""
+        with self.lock:
+            if active:
+                self.presence[page] = time.monotonic() + PRESENCE_SECONDS
+            else:
+                self.presence.pop(page, None)
+        self.check_presence()
+
+    def page_in_use(self):
+        with self.lock:
+            now = time.monotonic()
+            return any(until > now for until in self.presence.values())
+
+    def check_presence(self):
+        """Drops expired pages and, when "any page in use" flipped, tells every waiter. Run on each change and every
+        PING_SECONDS by a timer, so an expiry reaches the waiters within 10 seconds."""
+        with self.lock:
+            now = time.monotonic()
+            self.presence = {page: until for page, until in self.presence.items() if until > now}
+            in_use = bool(self.presence)
+            if in_use == self.in_use:
+                return
+            self.in_use = in_use
+            text = event_text("presence", {"active": in_use})
+            for role, _, stream in self.streams:
+                if role == "waiter":
+                    stream.put(text)
 
     def announce_listening(self):
         self.broadcast(event_text("listening", {"sessions": self.waiting_sessions(), "home": self.home_session()}))
@@ -819,7 +884,9 @@ class Handler(BaseHTTPRequestHandler):
             # version of this running server.
             install = highest_install(self.server.project)
             published = board_updates.published(install[0]) if install else None
+            # `active`: whether a board page is in use (presence); `heard`: when each session's waiter was last connected.
             self.send_json(200, {"pages": store.count("page"), "waiters": store.count("waiter"), "sessions": store.waiting_sessions(),
+                                 "active": store.page_in_use(), "heard": store.heard(),
                                  "version": self.server.version, "board": str(PAGE.resolve().with_name("board.py")),
                                  "installed": install[1]["version"] if install else None,
                                  "published": published["version"] if published else None, "team": self.server.team.info()})
@@ -913,6 +980,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {"moved": moved})
         elif url.path.startswith("/api/team/"):
             self.send_json(200, self.team_action(url.path[len("/api/team/"):], body))
+        elif url.path == "/api/presence":
+            # The board page: {page, active}. `page` is a random id per page load.
+            if not (isinstance(body.get("page"), str) and PAGE_ID.fullmatch(body["page"]) and isinstance(body.get("active"), bool)):
+                raise Refused(400, "presence is {page: an id of 8 to 64 letters, digits, _ or -, active: true or false}")
+            self.server.store.set_presence(body["page"], body["active"])
+            self.send_json(200, {"active": self.server.store.page_in_use()})
         elif url.path == "/api/end-waiter":
             # The page asks this after the person closed a session's tab.
             if not isinstance(body.get("session"), str):
@@ -1141,6 +1214,12 @@ def stop_when_idle(store, idle_seconds):
             stop_between_writes(store)  # as a signal does: never in the middle of a write, such as a digest run's
 
 
+def watch_presence(store):
+    while True:
+        time.sleep(PING_SECONDS)
+        store.check_presence()
+
+
 def run_server_cards(store):
     """Makes the board's morning digest card once, then runs the cards the server runs itself (repeat.by "server")
     at the start and once a minute. See board_digest.py. A run that fails is tried again at the next minute."""
@@ -1210,6 +1289,7 @@ def main():
     register(project, board_dir.parent / "board.json")
     threading.Thread(target=stop_when_idle, args=(server.store, args.idle_seconds), daemon=True).start()
     threading.Thread(target=run_server_cards, args=(server.store,), daemon=True).start()
+    threading.Thread(target=watch_presence, args=(server.store,), daemon=True).start()
     server.team = board_team.TeamLink(server.store, board_dir, lambda: server.store.count("page"))
     server.team.own_tokens = [server.token]
     server.team.start()

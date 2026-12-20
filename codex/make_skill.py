@@ -30,7 +30,7 @@ RENAMES = [
 ]
 
 # Sections Codex skips (the preface says so). They name Claude Code's products, which the renames would get wrong.
-LEFT_OUT = ["Read-only copy on claude.ai", "Phone push"]
+LEFT_OUT = ["Board on the phone", "Phone push"]
 
 
 def without_sections(text, titles):

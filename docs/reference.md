@@ -47,7 +47,7 @@ plugin's session start hook passes the option on to the server, so a change take
 | A second session on the same project | Start it with a name of its own ("work on the board as <name>"), then type `/river-board:board` | It joins the board and offers to add its own work streams |
 | A session in another folder on the same board | In that folder, type `/river-board:board` and choose the board to join | It lists your other boards, asks whether to open a new board here or join one, and on join works on that board under its own name |
 | The board again in a later session | `/river-board:board` | It says what waits for you and starts listening |
-| To read the board on your phone (optional) | Tick "Publish a read-only copy to claude.ai" in the cog | The home session publishes a private copy of the open cards on claude.ai, and a red "published" chip beside the title links to it. See [Read-only copy on claude.ai](#read-only-copy-on-claudeai) |
+| To see and answer the board on your phone (optional) | Tick "Board on my phone (private claude.ai page)" in the cog | The home session publishes a private page of the open cards on claude.ai, where you can reply to asks, and a red "published" chip beside the title links to it. See [Board on the phone](#board-on-the-phone) |
 | Meters in the header (optional, once per person) | Run `board.py meters-setup` yourself, in your own terminal | See [Session meters](#session-meters) |
 
 ## What you get
@@ -138,10 +138,9 @@ plugin's session start hook passes the option on to the server, so a change take
   note" means Claude found a gap, and the popup's note says which. Ready and Hold lapse back to "Compact" when the
   context moves or a card changes. With no session listening it shows "Not listening", the popup says why, and it
   asks nothing. The button keeps one width whatever it shows.
-- **A read-only copy on claude.ai** (optional, off by default): tick "Publish a read-only copy to claude.ai" in the
-  cog, and the home session keeps a private page with the open cards and their asks, to read on your phone; tapping
-  an option copies its answer to paste into the Claude app. A red "published" chip beside the title links to it. See
-  [Read-only copy on claude.ai](#read-only-copy-on-claudeai).
+- **The board on your phone** (optional, off by default): tick "Board on my phone (private claude.ai page)" in the
+  cog, and the home session keeps a private page with the open cards and their asks on claude.ai; reply there and the
+  session reads it. A red "published" chip beside the title links to it. See [Board on the phone](#board-on-the-phone).
 
 ## How it works
 
@@ -209,45 +208,72 @@ waiting for your replies.
 A board published on claude.ai by version 0.7 or older is moved here on `/board` when you agree: Claude takes a
 fresh snapshot of it and loads it into the local board. The old page is left as it is.
 
-## Read-only copy on claude.ai
+## Board on the phone
 
-Tick "Publish a read-only copy to claude.ai" in the cog to read the board away from your Mac. The home session
-publishes one private page on your claude.ai account, titled "Board copy", once: a fixed shell
+Tick "Board on my phone (private claude.ai page)" in the cog to see and answer the board away from your Mac. The home
+session publishes one private page on your claude.ai account, titled "Board copy": a fixed shell
 (`skills/board/mirror_page.html`) with no card text in it. The card text goes into the page's database, and the page
-shows it live: the open cards with their state, news, next step, what a parked card waits on and its findings, and
-every open ask with its recommendation and its options as a lettered list, with the time of the copy. While the box is
-ticked, the session writes the database again at the end of each turn that changed the board's content
-(`board.py mirror` plans the writes, and keeps what the database holds in `.claude/board/mirror/state.json`).
+shows it live: the open cards in tabs by state (Needs you, Running, Blocked, Idle, Parked, All, each with its count),
+each card folding open to its news, next step, what a parked card waits on, its findings and its asks with their
+recommendation and options. While the box is ticked, the session writes the database again at the end of each turn
+that changed the board's content (`board.py mirror` plans the writes, and keeps what the database holds in
+`.claude/board/mirror/state.json`). The page's database rules let only you, its owner, read or write it.
 
 What leaves the Mac: only that text. No transcript, closed item, log, pin, done or archived card, team note, card id,
-token, server address or attached file (an ask with files says how many). A paragraph that is only a file path shows
-its last two parts. The session reads the text for secrets before each write and sends nothing when it finds one.
+token, server address or attached file (an ask with files says how many). The session reads the text for secrets
+before each write and sends nothing when it finds one.
 
-Answering: tap an option on the copy to copy its answer, such as `W35 A` (`W36 2 A` on a card with several asks), and
-paste it into the Claude app, where Remote Control lets you type to the session. Nothing goes back from the page
-itself. Note that Remote Control shows the whole session in the Claude app, not only the board.
+Answering from the phone: tap an option, add words if you like (up to 4,000 characters), and tap Reply. The reply
+shows "Saving", then "Waiting for the session", then "Received HH:MM" once the session took it. Offline, it says "Not
+sent yet, it will send when you are online": the reply waits in the browser and is sent the next time the page is
+open. The session puts the reply on the board as your answer, as if you had answered on the board page. When the ask
+closed or changed in between, or someone answered it on the board since, the reply comes in as a note on the card
+instead, and the page says so under the reply. Replies to asks no longer on the page show under "Your recent replies".
+
+When the session reads the page: after each push for new asks, every minute for 10 minutes, every 10 minutes to the
+hour, then hourly up to the hours set in the cog (8 by default). In the cog you can turn on quiet hours, which drop
+the hourly reads inside them. No reads while you use the board page at the Mac (a touch in the last minute; when you
+stop, the reads go on), while no ask is open, or after the last hourly read. The page shows when it was last read and
+when the next read comes. When a read is more than 3 minutes late, the line turns amber: the session may be busy, at
+the Mac, or gone. Then tap "Send now" on the bar at the bottom: it shows your waiting replies as one block of text to
+copy and paste into the session through Remote Control in the Claude app. A new chat on claude.ai cannot reach the
+board. The session also reads the page at the end of a turn when a read is due, and at most hourly outside the read
+times while an ask is open.
+
+Each read runs in a small helper agent on Claude Haiku, so the main session's context grows by one line a read. A
+read that fails (the VPN down, signed out of claude.ai) is noted on the "published" chip's tooltip, and the session
+tries again at the next read time. When the page is shared with anyone, the session reads no reply, says so, and stops the reads until the page is
+private again.
+
+You can also answer by typing to the session through Remote Control in the Claude app, for example `W35 A` (`W36 2 A`
+on a card with several asks). Note that Remote Control shows the whole session in the Claude app, not only the board.
 
 The header shows a muted "publishing" chip until the first copy, then a red "published" chip that opens the page; its
-tooltip gives the time of the copy. Clear the box and the session deletes every card document from the database (it
-lists what is there first, and checks again after), and the page says "This copy is switched off.": no card text
-stays on claude.ai. The page itself is kept, for the next time. If the session has to give up a page it can no longer
-write to and cannot empty it either, it keeps that page's link in `meta/mirror.orphanSlug`, tells you, and empties it
-at the next switch-off. Only the home session writes the copy, and only when its session has claude.ai's artifact
-tools; otherwise the chip reads "not published" and its tooltip says why.
+tooltip gives the time of the copy. Clear the box and the session marks the page off first (it hides the Reply
+buttons), takes any reply still waiting, then deletes every document from the page's database, and the page says
+"This copy is switched off.". A reply sent from the phone after that stays on the page until you tick the box again:
+the session then takes it as a late note and deletes it. The page itself is kept, for the next time. Only the home
+session writes and reads the page, and only when its session has claude.ai's artifact tools; otherwise the chip reads
+"not published" and its tooltip says why.
 
-A copy made by version 0.31 or older is an HTML page of card text. At its next turn the session turns that page into
-the new shell and tells you once that its earlier versions still hold the card text of the old copies. Deleting the
-artifact on claude.ai removes them; the session deletes it only when you ask. Clearing the box on such a copy before
-it moved publishes the old switched-off page, as before.
+Pages from before 0.35.0 are not reused. When the stored page is one from before 0.35.0, the session makes a new page
+(at the next tick of the box, or at its next turn while the box is ticked), never writes to the old one, and tells you
+once to delete it on claude.ai, since it still holds card text. A page made by 0.35.0 or later is
+updated in place (its shell republished, its documents kept) when a later version changes the shell. A copy made by
+version 0.31 or older is an HTML page of card text: the session turns that page into the new shell and tells you once
+that its earlier versions still hold the card text of the old copies.
 
 ### Phone push
 
 When a turn leaves a new ask for you on a card that needs you, Claude Code pushes one notification to the Claude app
-on your phone: "W35, W41 need you: <the first ask's title>". The session that wrote the ask sends it, the home session
-or a joined one; `board.py push-text <item ids>` makes the line. Tick "Phone push shows card numbers only" in the cog to
-leave the title out ("W35, W41 need you"). There is no push for asks you wrote, for progress, or for a turn with no new
-ask. Setup: Claude Code sends it only with "Push when Claude decides" on in `/config` (`board.py doctor` shows the
-setting), and skips it while you are at the terminal. Codex has no push.
+on your phone: "W35, W41 need you: <the first ask's title>", with the phone page's link while it is published. The
+session first refreshes the page so the new ask is on it, then pushes. The session that wrote the ask sends it, the
+home session or a joined one; `board.py push-text <item ids>` makes the line. Tick "Phone push shows card numbers only"
+in the cog to leave the title out ("W35, W41 need you"). In the cog you can also turn on pushes for a card done, a
+recurring card's result and a parked card falling due ("W12 done: <title>"); they are off by default and do not start
+reads. There is no push for asks you wrote, for progress, or for a turn with no new ask. Setup: Claude Code sends it
+only with "Push when Claude decides" on in `/config` (`board.py doctor` shows the setting), and skips it while you are
+at the terminal. Codex has no push.
 
 A new team note pushes too, once: the home session's waiter wakes for it, and the session pushes "W5 needs you: Note
 from Bob" (or "W12.1 needs you: Bob replied" for a reply on a tracking card). The note's own text stays off the
@@ -356,7 +382,7 @@ server that is already running: with no server, or in a folder without a board, 
 never stops a turn and gives up after 5 seconds.
 
 Turns stay on your machine, in `.claude/board/data/turns/`, in files only your user can read. They never go out on
-the page's live updates, the generic write and read routes, the read-only copy on claude.ai or snapshots; the page
+the page's live updates, the generic write and read routes, the phone page on claude.ai or snapshots; the page
 asks for a card's turns only while Full text is ticked. To stop storing them, set `RIVER_BOARD_NO_TURNS=1` in the
 environment Claude Code starts with, for example in `.claude/settings.json` under `"env"`; turning the plugin off
 also stops them, with the rest of the board.
@@ -403,7 +429,7 @@ other request. One call runs at a time per board; it gives up after 45 seconds, 
 server stopping, ends `claude` and anything it started. The dialog says so when `claude` is not installed, not
 logged in, too slow, or answers something that cannot be read. Answers are cut at 80 characters a term, 200 a
 meaning and 850 for the summary. The newest 200 answers are kept in the collection `explains`, on your machine
-only, in files only your user can read; only the server writes them. The read-only copy on claude.ai has no
+only, in files only your user can read; only the server writes them. The phone page on claude.ai has no
 question marks.
 
 ## Install as an app
@@ -525,8 +551,8 @@ What does not:
 - The update dot and What's new marks: Codex keeps no list of installed plugins river-board can read.
 - Waking an idle session: no agent but Claude Code documents a wake when a background command ends, so a reply sent
   while a Codex session sits idle waits for its next prompt or turn end.
-- The read-only copy on claude.ai and moving a claude.ai board here: they need claude.ai's artifact tools. A Codex
-  session answers a mirror request with `error` "the read-only copy needs Claude Code", which closes it.
+- The board on the phone and moving a claude.ai board here: they need claude.ai's artifact tools. A Codex session
+  answers a mirror request with `error` "the read-only copy needs Claude Code", which closes it.
 - The page labels the agent's lines "Claude": Codex writes `"who": "claude"` too, the role's name in the data.
 
 The Codex skill is made from the Claude Code skill by `codex/make_skill.py`, which changes only the agent's name and
@@ -626,7 +652,7 @@ Team view. The link may be `http` or `https`.
 - A note card you took that reaches done any other way (the card's state on the page, `board.py`, a session) also
   tells the sender, once, with the card's last answer line if it has one.
 - A recipient who leaves the team or is removed counts as finished on the tracking card, marked "left".
-- Lines from teammates show with their names in the card's chat. Cards of team notes stay out of the read-only copy
+- Lines from teammates show with their names in the card's chat. Cards of team notes stay out of the phone page
   (`board.py mirror`), since they hold teammates' words.
 
 ### Sync
@@ -734,8 +760,9 @@ seen.
 | `skills/board/board.py` | The session's command line: reads, writes, the waiter, status, new cards, checks, snapshot, restore, the list of boards and join |
 | `skills/board/board_meters.py` | The meters' feed: the status line passes its input to it, and it writes the numbers for the board's server |
 | `skills/board/snapshot.py` | Writes the md files, and the snapshot of a claude.ai board when one is moved here |
-| `skills/board/mirror.py`, `skills/board/mirror_page.html` | The read-only copy for claude.ai: what goes into the page's database and the plan of writes, and the page that shows it |
-| `skills/board/board_push.py` | The line of the phone push (`board.py push-text`) |
+| `skills/board/mirror.py`, `skills/board/mirror_page.html` | The phone page on claude.ai: what goes into the page's database and the plan of writes, and the page that shows it and takes replies |
+| `skills/board/board_phone.py` | The phone page's read schedule, the import of its replies, and the Send now block |
+| `skills/board/board_push.py` | The lines of the phone push (`board.py push-text`) |
 | `skills/board/board_hooks.py`, `hooks/hooks.json` | The hooks: the Stop hook that sends each turn's full text to the board's server, and the session start; on Codex they also hand replies to the session |
 | `skills/board/board_explain.py` | Explain: the prompt, the `claude -p` call and the kept answers |
 | `skills/board/board_updates.py` | The daily check of the published version, and the changelog's reader for What's new |
@@ -747,7 +774,8 @@ seen.
 | `skills/board/sw.js`, `offline.html`, `icon*` | For the installed app: the service worker, the page shown when the server is not running, the icons |
 | `commands/board.md` | The `/board` command |
 | `tests/test_board.py` | Tests for the server and `board.py`: `python3 -m unittest discover -s tests` |
-| `tests/test_mirror.py` | Tests for the read-only copy and `board.py mirror` |
+| `tests/test_mirror.py` | Tests for the phone page and `board.py mirror` |
+| `tests/test_phone.py` | Tests for the read schedule, the import of replies, presence and the read wake |
 | `tests/test_turns.py`, `tests/test_explain.py` | Tests for the full text of a turn and for Explain |
 | `tests/test_updates.py` | Tests for the update check, What's new's changelog route and the changelog's headings |
 | `tests/test_agent_claude.py`, `tests/fixtures/claude/` | The contract with Claude Code: recorded hook inputs, status line input and transcript |
@@ -759,11 +787,12 @@ seen.
 ## Limits
 
 - The page cannot be previewed by Claude, so layout problems are reported by you.
-- The page opens only on the machine that runs the session. From a phone or another device you can only read the
-  optional read-only copy on claude.ai, and answer by typing to the session.
-- The read-only copy refreshes only at the end of the home session's turns. Cards a joined session writes, and changes
-  made in the cog, reach it at the home session's next turn. The page and the "published" chip's tooltip give the
-  copy's time.
+- The page opens only on the machine that runs the session. From a phone or another device you use the optional
+  phone page on claude.ai, or type to the session.
+- The phone page refreshes only at the end of the home session's turns and at its reads. Cards a joined session
+  writes, and changes made in the cog, reach it at the home session's next turn or read. Replies reach the board only
+  when the home session reads the page (or you paste Send now's block): with the session gone, they wait on the page.
+- Typing to the session at the terminal does not pause the phone reads; only touching the board page does.
 - Desktop notifications from the page depend on the browser allowing them. The chime does not.
 - Joining a board from another folder works only for the same user on the same machine. The list shows every board
   of this user, and nothing is joined without your yes.

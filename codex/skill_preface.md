@@ -18,11 +18,11 @@ added. Where the text below and this section differ, this section wins.
   and handling what the hooks hand you.
 - The session meters are not available on Codex (its status line runs no command). Skip "Session meters", and do not
   run `meters-setup`.
-- "Read-only copy on claude.ai" and "Move a claude.ai board here" need claude.ai's artifact tools, which a Codex
+- "Board on the phone" and "Move a claude.ai board here" need claude.ai's artifact tools, which a Codex
   session does not have. When you are handed `The mirror is requested.` or `The mirror is switched off.`, publish
   nothing: update `meta/mirror` with `state` `off`, `handledWanted` equal to `wanted`, `handledAt` now and `error`
   `the read-only copy needs Claude Code`, so the request closes, and tell the person it needs a Claude Code session.
-  The section "Read-only copy on claude.ai" is left out of this skill.
+  The section "Board on the phone" is left out of this skill.
 - Codex has no tool that pushes to the person's phone: the section "Phone push" is left out of this skill.
 - Explain on the page runs Claude Code's `claude` command when it is installed; on a machine with Codex only it says
   the command is not found.

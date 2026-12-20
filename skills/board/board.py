@@ -16,7 +16,8 @@ Usage: python3 board.py [--project <folder>] <command> ...
   wait --session <name>         ends when a reply waits, a parked card falls due, or a recurring card's run is past
                                 its timeout, on a card that session owns, and prints them; the home session's waiter
                                 also ends for each new team note not pushed yet (an open item askedBy team with
-                                pushedAt null)
+                                pushedAt null), and when a read of the phone page is due (see board_phone.py), for
+                                which it writes meta/mirror.pollHandled
   status [--session <name>]     open and answered items per owned card, parked cards with their due time, stale
                                 cards, cards without a number
   new-card <id> <title> [--owner <name>] [--parent <id>]
@@ -35,16 +36,27 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 the board's digest (see board_digest.py); --since defaults to the last digest, else 24 h ago
   snapshot                      writes open.md, archived.md and snapshot.json into .claude/board/
   mirror [--off] [--slug <slug>] [--record <file> ...]
-                                plans the database writes of the read-only copy on claude.ai (the page --slug names,
-                                else meta/mirror.slug) and prints the plan, {"ops", "cards", "asks", "changed", "slug"}
-                                and "migrate" for an old HTML copy (a JSON list of such plans past 50 ops); --off plans
-                                deleting every card document known, or for an old HTML copy writes its switched-off
-                                page to .claude/board/mirror/index.html; --record stores what db_write returned, or
-                                what db_list found ({"collection", "docs"}, several files taken together), in
-                                .claude/board/mirror/state.json, kept per slug. It never writes to claude.ai and never
-                                writes meta/mirror
-  push-text <item id> ...       the one line to push to the person's phone for these new asks, or nothing; stamps
-                                pushedAt on the team notes among them, so the waiter does not wake for them again
+                                plans the database writes of the phone page on claude.ai (the page --slug names, else
+                                meta/mirror.slug) and prints the plan, {"ops", "cards", "asks", "changed", "slug",
+                                "read", "shellVersion"}, "republish" or "newPage" when the page's shell is older than
+                                the plugin's, and "migrate" for an old HTML copy (a JSON list of such plans past 50
+                                ops); --off plans the switched-off page, or for an old HTML copy writes its
+                                switched-off page to .claude/board/mirror/index.html; --record stores what db_write
+                                returned, or what db_list found ({"collection", "docs"}, several files taken
+                                together), in .claude/board/mirror/state.json, kept per slug. It never writes to
+                                claude.ai and, without --session, never writes the board
+  mirror --session <home> --replies <file | none> [--paste <file>] [--read-mode <mode>] [--off]
+                                a read of the phone page by the home session: imports the replies db_query listed
+                                (and the lines of a pasted Send now block), writes meta/mirror.polledAt, and prints
+                                the plan that marks them received and writes copy/poll, then one line of counts
+  mirror --session <home> --poll-error <reason>
+                                notes a read of the phone page that failed, in meta/mirror.pollError
+  push-text [--session <name>] [--card <id> ...] <item id> ...
+                                the one line to push to the person's phone for these new asks (or, with none, for
+                                these cards done, results or due, as meta/settings.pushKinds allows), with the phone
+                                page's link, or nothing; stamps pushedAt on the team notes among them, so the waiter
+                                does not wake for them again, and meta/mirror.pushAt for an ask push while the page
+                                is published (and polledAt, run by the home session)
   restore <snapshot.json>       loads a snapshot into a board that has no cards and no items
   meters-setup [--undo] [--yes] [--hook]
                                 makes the status line feed the board's meters (see "Session meters" in the skill);
@@ -82,7 +94,8 @@ command but meters-setup, boards, join, doctor and init refuses, and starts no s
 join, doctor, init and meters-setup work on the current folder, or the one --project names. In a folder that joined another folder's board,
 every command but meters-setup works on that board. Every command but meters-setup, boards, join, mirror and
 push-text starts the server when it is not running, and restarts it when it runs an older version of the plugin.
-mirror and push-text read the data files; push-text writes pushedAt through the server, which it starts then.
+mirror without --session reads the data files only. mirror with --session and push-text write through the server,
+and start it like every other command when they write.
 """
 
 import argparse
@@ -101,6 +114,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import agent
+import board_phone
 import board_platform
 import board_push
 import board_updates
@@ -691,10 +705,36 @@ def due_cards(board, session, home, now):
     return sorted(found, key=wake_time)
 
 
-def read_timeout(board, session, home):
-    """How long the next read of the stream may wait: STREAM_TIMEOUT, or less when a parked card falls due sooner."""
+def phone_state(board):
+    """(meta/mirror, meta/settings, whether the copy shows an ask) once the waiter holds the board and the phone page is
+    on, else None."""
+    if not all(collection in board for collection in ("meta", "streams", "items")):
+        return None
+    meta = {m["id"]: m for m in board["meta"]}
+    copy = meta.get("mirror") or {}
+    if not board_phone.box_on(copy):  # the default: no phone work at all on a board without the page
+        return None
+    return copy, meta.get("settings") or {}, mirror.has_copied_ask(board)
+
+
+def next_phone_read(board, session, home, active):
+    """When the home session's next read of the phone page is due (a time in the past for one due now), else None.
+    Never for another session, nor while the board page is in use."""
+    found = phone_state(board) if session == home else None
+    if found is None:
+        return None
+    copy, settings, has_ask = found
+    return board_phone.next_poll(copy, settings, utc_now(), active, has_ask)[0]
+
+
+def read_timeout(board, session, home, active=False):
+    """How long the next read of the stream may wait: STREAM_TIMEOUT, or less when a parked card falls due sooner or a
+    read of the phone page is due sooner."""
     now = utc_now()
     coming = [wake_time(card) for card in board.get("streams", []) if owns(card, session, home) and wake_time(card) is not None and wake_time(card) > now]
+    read_at = next_phone_read(board, session, home, active)
+    if read_at is not None and read_at > now:
+        coming.append(read_at)
     if not coming:
         return STREAM_TIMEOUT
     return min(STREAM_TIMEOUT, (min(coming) - now).total_seconds() + DUE_MARGIN)
@@ -758,16 +798,36 @@ def wake_reasons(board, session, home, versions):
     return (board, replies, due, compact, copy, versions) if replies or due or compact or copy else None
 
 
-def waiter_wake(board, session, home, versions):
-    """What ends the waiter: wake_reasons with the new team notes added, (board, replies, due cards, compact request,
-    mirror request, versions, notes), else None. Only the waiter wakes for team notes, for their phone push; the
-    Codex hooks (board_hooks.py), with no push, use wake_reasons alone."""
+def waiter_wake(board, session, home, versions, read=None):
+    """What ends the waiter: wake_reasons with the new team notes and the phone read added, (board, replies, due
+    cards, compact request, mirror request, versions, notes, read), else None. `read` is the slot of a phone read due
+    now, or None. Only the waiter wakes for team notes, for their phone push, and for phone reads; the Codex hooks
+    (board_hooks.py), with no push and no artifact tools, use wake_reasons alone."""
     if not all(collection in board for collection in ("meta", "streams", "items")):
         return None
     woken, notes = wake_reasons(board, session, home, versions), new_team_notes(board, session, home)
     if woken:
-        return woken + (notes,)
-    return (board, [], [], None, None, versions, notes) if notes else None
+        return woken + (notes, read)
+    return (board, [], [], None, None, versions, notes, read) if notes or read else None
+
+
+def due_read(board, session, home, active, flipped_at):
+    """The slot of the phone read due now: the time the board page came into use inside a read window (one read then,
+    so phone replies sent just before land before a desk answer), else the latest slot that came while the page is not
+    in use."""
+    found = phone_state(board) if session == home else None
+    if found is None:
+        return None
+    if flipped_at is not None:
+        return flipped_at
+    copy, settings, has_ask = found
+    return board_phone.due_slot(copy, settings, utc_now(), active, has_ask)
+
+
+def came_into_use(board, session, home):
+    """True when a flip of presence to active reads the home session's phone page (board_phone.flip_read_due)."""
+    found = phone_state(board) if session == home else None
+    return found is not None and board_phone.flip_read_due(found[0], found[1], utc_now(), found[2])
 
 
 class NameTaken(Exception):
@@ -779,9 +839,10 @@ class TabClosed(Exception):
 
 
 def wait_once(server, session, home, processes):
-    """Follows the event stream. Returns (board, replies, due cards, versions per collection) when replies wait or a
-    parked card falls due, or None when the session is gone. Each read is bounded by the next due time, so a card
-    falls due with no event from the server."""
+    """Follows the event stream. Returns what waiter_wake gives when the waiter ends, or None when the session is
+    gone. Each read is bounded by the next due time, so a card falls due, or a phone read, with no event from the
+    server. `presence` events say whether the board page is in use: unknown until the first one, which the server
+    sends at once, and inactive when none comes."""
     connection = http.client.HTTPConnection("127.0.0.1", server["port"], timeout=STREAM_TIMEOUT)
     # The session's agent id, when its shell has one, tells the server which status line file holds this
     # session's context window.
@@ -796,14 +857,15 @@ def wait_once(server, session, home, processes):
     if response.status != 200:
         raise ConnectionError("the board server refused the stream: " + str(response.status))
     board, versions = {}, {}
+    active, flipped_at = None, None
     events = stream_events(response)
     try:
         while True:
-            sock.settimeout(read_timeout(board, session, home))
+            sock.settimeout(read_timeout(board, session, home, active is True))
             try:
                 name, payload = next(events)
             except (TimeoutError, socket.timeout):  # one class from Python 3.10, two before
-                woken = waiter_wake(board, session, home, versions)
+                woken = waiter_wake(board, session, home, versions, due_read(board, session, home, active is True, flipped_at))
                 if woken:
                     return woken
                 raise  # no line within STREAM_TIMEOUT: the caller reconnects
@@ -814,7 +876,11 @@ def wait_once(server, session, home, processes):
             if name == "docs":
                 board[payload["collection"]] = [dict(doc["data"], id=doc["id"]) for doc in payload["docs"]]
                 versions[payload["collection"]] = {doc["id"]: doc["version"] for doc in payload["docs"]}
-            woken = waiter_wake(board, session, home, versions)
+            if name == "presence":
+                was, active = active, payload.get("active") is True
+                if was is False and active and came_into_use(board, session, home):
+                    flipped_at = utc_now()
+            woken = waiter_wake(board, session, home, versions, due_read(board, session, home, active is True, flipped_at))
             if woken:
                 return woken
     finally:
@@ -856,9 +922,19 @@ def wait(given, session):
         if result is None:
             print("The session that started this waiter is gone. Nothing to read.")
             sys.exit(2)
-        board, replies, due, compact, copy, versions, notes = result
-        print_wake(meta_board(board), replies, due, compact, copy, versions, board_dir(project) / "attachments", notes)
+        board, replies, due, compact, copy, versions, notes, read = result
+        if read is not None:
+            mark_read_handled(server, read)
+        print_wake(meta_board(board), replies, due, compact, copy, versions, board_dir(project) / "attachments", notes,
+                   (phone_state(board)[0].get("slug") if read is not None else None, read))
         return
+
+
+def mark_read_handled(server, slot):
+    """The waiter's only write: meta/mirror.pollHandled, the slot it woke for, so a read that fails does not wake it
+    again at once; the next wake comes at the next slot."""
+    checked(*request(server, "POST", "/api/write", {"writes": [{"op": "update", "collection": "meta", "doc_id": "mirror",
+                                                                 "data": {"pollHandled": board_phone.iso_exact(slot)}}]}))
 
 
 def reply_files(item, attachments):
@@ -869,7 +945,7 @@ def reply_files(item, attachments):
             for f in files if isinstance(f, dict) and isinstance(f.get("id"), str) and ATTACHMENT_NAME.fullmatch(f["id"])]
 
 
-def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=()):
+def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(), read=(None, None)):
     echo = "on" if meta.get("echoReplies") is True else "off"
     counts = []
     if replies:
@@ -887,7 +963,12 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
         counts.append("The mirror is requested." if copy.get("wanted") is True else "The mirror is switched off.")
     if notes:
         counts.append(str(len(notes)) + (" team note waits for its phone push." if len(notes) == 1 else " team notes wait for their phone push."))
+    slug, slot = read
+    if slot is not None:
+        counts.append("A phone read is due.")
     print(" ".join(counts) + " echoReplies: " + echo + ".")
+    if slot is not None:
+        print(json.dumps({"poll": True, "slug": slug, "slot": board_phone.iso_exact(slot)}))
     if compact:
         print(json.dumps({"compact": True, "request": compact.get("request"), "requestedAt": compact.get("requestedAt")}))
     for card, item in replies:
@@ -1312,11 +1393,9 @@ def write_snapshot(server, project):
     print("Wrote open.md (" + str(len(open_cards)) + " cards), archived.md (" + str(len(archived_cards)) + " cards) and snapshot.json (" + counts + ") in " + str(folder) + ".")
 
 
-def write_mirror(project, off, records, slug):
-    """Prints the plan of database writes that brings the read-only copy up to the board's data files (see
-    mirror.py), or with off to the switched-off copy, and keeps it in .claude/board/mirror/state.json, for that page's
-    slug, until the session records what db_write returned. A plan for no slug (no page yet) is printed and not kept.
-    A folder with no board is refused, so no plan empties the copy for it."""
+def mirror_state(project, slug):
+    """(the board's data folder, meta/mirror, the slug, whether it is an old HTML copy, state.json's path, its pages,
+    the state of this slug's page). A folder with no board is refused, so no plan empties the copy for it."""
     data_dir = board_dir(project) / "data"
     if not (project / ".claude" / "board.json").is_file() or not data_dir.is_dir():
         sys.exit("No board in " + str(project) + ": it has no .claude/board.json or no .claude/board/data. Nothing was written.")
@@ -1324,6 +1403,47 @@ def write_mirror(project, off, records, slug):
     slug = str(copy.get("slug") or "") if slug is None else slug
     # A page published by version 0.31 or older: HTML card text, no database.
     old_page = bool(slug) and slug == copy.get("slug") and copy.get("format") != "db"
+    # One entry per page, by slug: a page the file does not know starts with nothing known.
+    path = board_dir(project) / "mirror" / "state.json"
+    pages = json.loads(path.read_text(encoding="utf-8")).get("pages", {}) if path.is_file() else {}
+    return data_dir, copy, slug, old_page, path, pages, pages.get(slug) or {"docs": {}, "pending": []}
+
+
+def save_state(path, pages, slug, state):
+    pages[slug] = state
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"pages": pages}, indent=2), encoding="utf-8")
+
+
+def page_active(project):
+    """Whether the board page is in use at the Mac, as the running server knows it (presence). No server: not."""
+    server = read_server_file(project)
+    answer = ping(server) if server else None
+    return bool(answer and answer.get("active") is True)
+
+
+def poll_doc(copy, settings, has_ask, active):
+    """copy/poll as the page shows it: the session's last read, its next timed read, and why there is none."""
+    shown = dict(copy, state="published")  # computed for a page that is being written, so the box counts as on
+    when, note = board_phone.next_poll(shown, settings, utc_now(), active, has_ask)
+    return {"polledAt": copy.get("polledAt"), "nextPollAt": board_phone.iso_ms(when) if when else None, "note": "" if when else note}
+
+
+def print_plans(ops, cards, asks, extra):
+    plans = mirror.split(ops)
+    shown = [dict({"ops": [mirror.without_hash(op) for op in part], "cards": cards, "asks": asks, "changed": True}, **extra) for part in plans]
+    print(json.dumps(shown if len(shown) > 1 else shown[0] if shown else dict({"ops": [], "cards": cards, "asks": asks, "changed": False}, **extra)))
+    return plans
+
+
+def write_mirror(project, off, records, slug):
+    """Prints the plan of database writes that brings the phone page up to the board's data files (see mirror.py), or
+    with off to the switched-off page, and keeps it in .claude/board/mirror/state.json, for that page's slug, until the
+    session records what db_write returned. A plan for no slug (no page yet) is printed and not kept. It also says
+    whether a turn read of the page is due (`read`, see board_phone.turn_read_due) and whether the page's shell is
+    older than the plugin's: `republish` for a page of 0.35.0 or later, `newPage` for one from before, on and off
+    alike (the person deletes that page: it is never written again, and a new page takes its place)."""
+    data_dir, copy, slug, old_page, path, pages, state = mirror_state(project, slug)
     folder = board_dir(project) / "mirror"
     if off and old_page and not records:
         page = folder / "index.html"
@@ -1332,10 +1452,6 @@ def write_mirror(project, off, records, slug):
         print(json.dumps({"format": "html", "path": str(page), "slug": slug}))
         return
 
-    # One entry per page, by slug: a page the file does not know starts with nothing known.
-    path = folder / "state.json"
-    pages = json.loads(path.read_text(encoding="utf-8")).get("pages", {}) if path.is_file() else {}
-    state = pages.get(slug) or {"docs": {}, "pending": []}
     if records:
         if not slug:
             sys.exit("No page to record for: give --slug <slug>. Nothing was recorded.")
@@ -1351,22 +1467,170 @@ def write_mirror(project, off, records, slug):
                     mirror.record_result(state, result)
         except ValueError as refused:
             sys.exit(str(refused) + " Nothing was recorded.")
-        pages[slug] = state
-        folder.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"pages": pages}, indent=2), encoding="utf-8")
+        save_state(path, pages, slug, state)
         print(json.dumps({"slug": slug, "recorded": len(state["docs"]), "waiting": len(state["pending"])}))
         return
 
-    ops, cards, asks = mirror.plan(data_dir, state["docs"], utc_now(), off)
-    plans = mirror.split(ops)
+    shell = copy.get("shellVersion")
+    shell = shell if isinstance(shell, int) and not isinstance(shell, bool) else None
+    if is_old_page(copy, slug):
+        print(json.dumps(old_page_answer(copy, slug)))
+        return
+    board = mirror.read_data(data_dir)
+    settings = next((m for m in board["meta"] if m["id"] == "settings"), {})
+    now, active, has_ask = utc_now(), page_active(project), mirror.has_copied_ask(board)
+    mirror.age_replies(state["docs"], mirror.copied_refs(data_dir), now)
+    poll = None if off else {"data": poll_doc(copy, settings, has_ask, active), "always": False}
+    ops, cards, asks = mirror.plan(data_dir, state["docs"], now, off, poll)
+    extra = {"slug": slug, "shellVersion": mirror.SHELL_VERSION, **({"migrate": True} if old_page and not off else {})}
+    if not off:
+        extra["read"] = board_phone.turn_read_due(copy, settings, now, active, has_ask)
+    if shell is not None and shell < mirror.SHELL_VERSION and not off:
+        extra["republish"] = True
+    plans = print_plans(ops, cards, asks, extra)
     if slug:
         state["pending"] = plans
-        pages[slug] = state
-        folder.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"pages": pages}, indent=2), encoding="utf-8")
-    extra = {"slug": slug, **({"migrate": True} if old_page and not off else {})}
-    shown = [dict({"ops": [mirror.without_hash(op) for op in part], "cards": cards, "asks": asks, "changed": True}, **extra) for part in plans]
-    print(json.dumps(shown if len(shown) > 1 else shown[0] if shown else dict({"ops": [], "cards": cards, "asks": asks, "changed": False}, **extra)))
+        save_state(path, pages, slug, state)
+
+
+def board_with_versions(server):
+    """Every collection as a list of documents (fields with the id added), and {collection: {id: version}}."""
+    board, versions = {}, {}
+    for name in snapshot.COLLECTIONS:
+        docs = list_docs(server, name)
+        board[name] = [dict(doc["data"], id=doc["id"]) for doc in docs]
+        versions[name] = {doc["id"]: doc["version"] for doc in docs}
+    return board, versions
+
+
+def update_mirror_meta(server, fields):
+    checked(*request(server, "POST", "/api/write", {"writes": [{"op": "update", "collection": "meta", "doc_id": "mirror", "data": fields}]}))
+
+
+def import_reply(server, reply, now):
+    """Applies one reply to the board (board_phone.decide) and returns its outcome: "known:<outcome>" for a reply the
+    board holds already, "ambiguous", or None when its pinned write was refused twice (the item kept changing): the
+    reply then stays waiting on the page, with a log line, for the next read."""
+    for attempt in (1, 2):
+        board, versions = board_with_versions(server)
+        decision = board_phone.decide(reply, board, versions["items"], now)
+        if decision["outcome"] == "known":
+            return "known:" + decision["had"]
+        if not decision["writes"]:
+            return decision["outcome"]
+        status, answer = request(server, "POST", "/api/write", {"writes": decision["writes"]})
+        if status != 409:
+            checked(status, answer)
+            return decision["outcome"]
+    text = "A reply from the phone was not applied: its ask changed twice while it was read. It is read again next time."
+    write(server, [{"op": "add", "collection": "log", "data": {"at": board_phone.iso_ms(now), "text": text}}])
+    return None
+
+
+def read_page(project, slug, session, replies, paste, read_mode, off, poll_error):
+    """A read of the phone page by the home session (see the skill's "Board on the phone"): imports the replies db_query
+    listed (`replies`, a file or "none") and the lines of a pasted block, writes meta/mirror.polledAt, and prints the
+    plan that marks the listed replies received and writes copy/poll; then one line of counts. With off, or while the
+    box is off, it imports every waiting reply and plans only the switched-off page, deleting the listed replies it
+    imported. With poll_error it only notes a failed read."""
+    home = pointer(project).get("session")
+    if session != home:
+        sys.exit("Only the home session (" + str(home) + ") reads the phone page; this is " + session + ". Nothing was written.")
+    data_dir, copy, slug, _, path, pages, state = mirror_state(project, slug)
+    server = connect(project)
+    now = utc_now()
+    if poll_error is not None:
+        update_mirror_meta(server, {"pollError": {"reason": poll_error, "at": board_phone.iso_ms(now)}})
+        print("Noted the failed read of the phone page: " + poll_error + ". The next read comes at the next slot.")
+        return
+    if not slug:
+        sys.exit("No phone page to read: meta/mirror has no slug. Nothing was written.")
+    if is_old_page(copy, slug):
+        print(json.dumps(old_page_answer(copy, slug)))
+        return
+
+    box_off = not board_phone.box_on(copy)
+    off_plan = off or box_off  # the box off: nothing but the switched-off page is written, so no card text goes back
+    listed = [] if replies in (None, "none") else board_phone.read_listing(Path(replies).read_text(encoding="utf-8"))
+    pasted, unread = board_phone.parse_block(Path(paste).read_text(encoding="utf-8")) if paste else ([], [])
+    batch, later = board_phone.order_replies([r for r in listed if r["data"].get("status") == "waiting"], pasted)
+    if off_plan:  # every waiting reply is read before the page is wiped
+        batch, later = batch + later, []
+    if batch and read_mode != "owner":
+        if read_mode is None:
+            sys.exit("Replies wait: give the page's read mode from get_artifact as --read-mode. Nothing was written.")
+        if off:
+            sys.exit("The phone page is shared (read mode " + read_mode + "): its replies are not read. Wipe it with the bare "
+                     "board.py mirror --off, and tell the person the waiting replies were not read. Nothing was written.")
+        update_mirror_meta(server, {"error": board_phone.SHARED_NOTE, "readRefused": board_phone.SHARED_NOTE})
+        copy = dict(copy, readRefused=board_phone.SHARED_NOTE)
+        batch, later, pasted, unread = [], [], [], []
+        refused = "The phone page is shared (read mode " + read_mode + "): no reply was imported, and reads stop until it is private again. Tell the person."
+    else:
+        refused = ""
+
+    counts, marks, said, kept = {}, [], [], set()
+    for reply in batch:
+        outcome = import_reply(server, reply, now)
+        if outcome == "ambiguous":
+            kept.add(reply["id"])
+            said.append("The pasted line " + reply["id"] + " names two asks (ref " + reply["data"]["item"][1:] + "): ask the person which card.")
+            continue
+        if outcome is None:
+            kept.add(reply["id"])
+            said.append("Reply " + reply["id"] + " was left waiting: its ask kept changing.")
+            continue
+        known = outcome.startswith("known:")
+        outcome = outcome.split(":", 1)[-1]
+        counts["already known" if known else outcome] = counts.get("already known" if known else outcome, 0) + 1
+        if reply["version"] is not None and not off_plan:
+            marks.append({"op": "update", "path": "replies/" + reply["id"], "data": board_phone.mark(reply, outcome, now),
+                          "ifVersion": reply["version"], "hash": None, "ref": reply["data"].get("item")})
+        elif reply["version"] is None:
+            said.append("Reply " + reply["id"] + " came from the pasted block only: " + ("already recorded." if known else outcome + "."))
+
+    fields = {"polledAt": board_phone.iso_ms(now), "pollError": None}
+    if read_mode == "owner" and copy.get("readRefused"):
+        fields.update(readRefused=None, error=None)
+    update_mirror_meta(server, fields)
+    board = board_with_versions(server)[0]
+    copy = next((m for m in board["meta"] if m["id"] == "mirror"), {})
+    settings = next((m for m in board["meta"] if m["id"] == "settings"), {})
+    answer = ping(server) or {}
+    if off:
+        mirror.record_listings(state, [{"collection": "replies", "docs": [{"id": r["id"], "version": r["version"]} for r in listed]}])
+    for reply_id in kept:  # a reply not imported stays on the page, for the next tick of the box
+        state["docs"].pop("replies/" + reply_id, None)
+    mirror.age_replies(state["docs"], mirror.copied_refs(data_dir), now)
+    poll = None if off_plan else {"data": poll_doc(copy, settings, mirror.has_copied_ask(board), answer.get("active") is True), "always": True}
+    ops, cards, asks = mirror.plan(data_dir, state["docs"], now, off_plan, poll, marks)
+    state["pending"] = print_plans(ops, cards, asks, {"slug": slug, "shellVersion": mirror.SHELL_VERSION})
+    save_state(path, pages, slug, state)
+    names = ["recorded", "late", "changed", "superseded", "unknown", "invalid", "already known"]
+    print("Replies: " + ", ".join(str(counts.get(name, 0)) + " " + name for name in names) + "."
+          + (" " + str(len(later)) + " more wait for the next read." if later else ""))
+    if box_off and not off:
+        print("The phone box is off: no card text was planned for the page, only its switched-off state.")
+    for line in ([refused] if refused else []) + said + ["A pasted line did not read: " + line for line in unread]:
+        print(line)
+
+
+def is_old_page(copy, slug):
+    """True for meta/mirror's own page when it is a database page from before 0.35.0 (no shellVersion): the person
+    deletes it, and it is never written again."""
+    shell = copy.get("shellVersion")
+    has_shell = isinstance(shell, int) and not isinstance(shell, bool)
+    return bool(slug) and slug == copy.get("slug") and copy.get("format") == "db" and not has_shell
+
+
+def old_page_answer(copy, slug):
+    """What a plan or a read prints for a page from before 0.35.0: no ops, a new page to make, and the old page to
+    keep as orphanSlug and name to the person once, since it still holds card text."""
+    url = str(copy.get("url") or "")
+    return {"ops": [], "cards": 0, "asks": 0, "changed": False, "slug": slug, "newPage": True, "shellVersion": mirror.SHELL_VERSION,
+            "orphanSlug": slug, "orphanUrl": url,
+            "tell": "The phone page from before 0.35.0 is no longer written and still holds card text: delete it on claude.ai"
+                    + (" (" + url + ")" if url else "") + "."}
 
 
 def team_push_text(board, item_ids):
@@ -1391,21 +1655,31 @@ def team_push_text(board, item_ids):
     return head + ": " + str(title)
 
 
-def print_push_text(project, item_ids):
-    """Prints the push line for these items (see board_push.py), or nothing when none of them asks the person. The
-    team notes among them that the waiter woke for (pushedAt null) get pushedAt, so it does not wake for them again."""
+def print_push_text(project, item_ids, card_ids, session):
+    """Prints the push line for these items (see board_push.py), or, when none of them asks the person, for these
+    cards (done, results, due, as meta/settings.pushKinds allows), or nothing. The team notes among them that the
+    waiter woke for (pushedAt null) get pushedAt, so it does not wake for them again. A line for new asks, while the
+    phone page is published, writes meta/mirror.pushAt, the start of the read schedule; run by the home session, which
+    has just refreshed the page, also polledAt, so the waiter does not read again at once."""
     data_dir = board_dir(project) / "data"
     if not data_dir.is_dir():
         sys.exit("No board data in " + str(project) + ".")
     versions = read_versions(data_dir, "items")  # first: a version older than the text read only refuses the stamp
     data = mirror.read_data(data_dir)
-    line = board_push.push_text(data, item_ids) or team_push_text(data, item_ids)
+    copy = next((m for m in data["meta"] if m["id"] == "mirror"), {})
+    published = board_phone.box_on(copy)
+    link = str(copy.get("url") or "") if published and str(copy.get("url") or "").startswith("https://") else ""
+    ask_line = board_push.push_text(data, item_ids, link)
+    line = ask_line or team_push_text(data, item_ids) or board_push.card_push_text(data, card_ids, link)
     if line:
         print(line)
     unpushed = {item["id"]: versions.get(item["id"]) for item in data["items"]
                 if item["id"] in item_ids and item.get("askedBy") == "team" and "pushedAt" in item and item["pushedAt"] is None}
     if unpushed:
         stamp_pushed(connect(project), unpushed)
+    if ask_line and published:
+        at = board_phone.iso_ms(utc_now())
+        update_mirror_meta(connect(project), dict({"pushAt": at}, **({"polledAt": at} if session and session == pointer(project).get("session") else {})))
 
 
 def read_versions(data_dir, collection):
@@ -1831,7 +2105,15 @@ def parse_arguments():
     copy_command.add_argument("--off", action="store_true")
     copy_command.add_argument("--slug")
     copy_command.add_argument("--record", nargs="+")
-    commands.add_parser("push-text").add_argument("item_ids", nargs="+")
+    copy_command.add_argument("--session")
+    copy_command.add_argument("--replies")
+    copy_command.add_argument("--paste")
+    copy_command.add_argument("--read-mode")
+    copy_command.add_argument("--poll-error")
+    push = commands.add_parser("push-text")
+    push.add_argument("item_ids", nargs="*")
+    push.add_argument("--card", action="append", default=[])
+    push.add_argument("--session")
     commands.add_parser("restore").add_argument("file")
     setup = commands.add_parser("meters-setup")
     setup.add_argument("--undo", action="store_true")
@@ -1940,11 +2222,16 @@ def main():
         return
     project = board_project(args.project)
     project, default_session = board_folder(project)
+    if args.command == "mirror" and (args.session or args.replies or args.paste or args.poll_error is not None):
+        if not args.session or (args.poll_error is None and args.replies is None and args.paste is None):
+            sys.exit("A read of the phone page is mirror --session <home> --replies <file | none> [--paste <file>], or --poll-error <reason>.")
+        read_page(project, args.slug, args.session, args.replies, args.paste, args.read_mode, args.off, args.poll_error)
+        return
     if args.command == "mirror":
         write_mirror(project, args.off, args.record, args.slug)
         return
     if args.command == "push-text":
-        print_push_text(project, args.item_ids)
+        print_push_text(project, args.item_ids, args.card, args.session)
         return
     server = connect(project)
     home = pointer(project).get("session")

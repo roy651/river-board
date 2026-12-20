@@ -1,14 +1,33 @@
-"""The one line a session pushes to the person's phone when its turn left new asks (the skill's "Phone push"), built
-from the board's data files by `board.py push-text <item ids>`. It names the cards in the board's order and, unless
-meta/settings.pushNumbersOnly is true, the title of the first ask, in under 200 characters.
+"""The one line a session pushes to the person's phone (the skill's "Phone push"), built from the board's data files
+by `board.py push-text`. For new asks it names the cards in the board's order and, unless
+meta/settings.pushNumbersOnly is true, the title of the first ask. For cards done, result cards and parked cards due,
+it pushes only the kinds meta/settings.pushKinds turns on (new asks always push). The phone page's link ends the line
+while the page is published, and the title is cut first to make room for it: the whole line stays under 200
+characters.
 """
 
 import mirror
 
 LIMIT = 199  # under 200 characters
+# The kinds of push besides new asks, each off unless meta/settings.pushKinds turns it on, and their word.
+CARD_KINDS = {"results": "result", "done": "done", "due": "due"}
 
 
-def push_text(board, item_ids):
+def settings_of(board):
+    return next((m for m in board["meta"] if m["id"] == "settings"), {})
+
+
+def with_title(head, title, link, settings):
+    """head, then ": <title>" cut to fit, then the link, under LIMIT. The title goes first when room runs out, then the
+    link."""
+    tail = " " + link if link and len(head) + 1 + len(link) <= LIMIT else ""
+    room = LIMIT - len(head) - len(": ") - len(tail)
+    if settings.get("pushNumbersOnly") is True or not title or room < 10:
+        return head + tail
+    return head + ": " + (title if len(title) <= room else title[:room - 3].rstrip() + "...") + tail
+
+
+def push_text(board, item_ids, link=""):
     """The push for these items, or "" when none of them is an open ask of the session's on a card in state you."""
     wanted = set(item_ids)
     asks = [item for item in board["items"]
@@ -20,13 +39,40 @@ def push_text(board, item_ids):
 
     labels = [mirror.card_label(card) or "a card" for card in cards]
     head = names(labels)
-    settings = next((m for m in board["meta"] if m["id"] == "settings"), {})
     first_card = [ask for ask in asks if ask.get("stream") == cards[0]["id"]]
     title = " ".join(str(min(first_card, key=lambda ask: ask.get("order") or 0).get("title") or "").split())
-    room = LIMIT - len(head) - len(": ")
-    if settings.get("pushNumbersOnly") is True or not title or room < 10:
-        return head
-    return head + ": " + (title if len(title) <= room else title[:room - 3].rstrip() + "...")
+    return with_title(head, title, link, settings_of(board))
+
+
+def card_kind(card):
+    """results for a result card (numbered under its recurring card), done for a card done, due for a parked card,
+    else None."""
+    if isinstance(card.get("sub"), int) and not isinstance(card.get("sub"), bool) and card.get("parent"):
+        return "results"
+    if card.get("state") == "done":
+        return "done"
+    if card.get("state") == "parked":
+        return "due"
+    return None
+
+
+def card_push_text(board, card_ids, link=""):
+    """The push for these cards, in the order given: "W35 done, W63.1 result: <the first card's title>", only the kinds
+    meta/settings.pushKinds turns on, or "" when none is."""
+    settings = settings_of(board)
+    kinds = settings.get("pushKinds") if isinstance(settings.get("pushKinds"), dict) else {}
+    found = {card["id"]: card for card in board["streams"]}
+    cards = [found[card_id] for card_id in dict.fromkeys(card_ids) if card_id in found]
+    cards = [card for card in cards if not card.get("archived") and "team" not in card and card_kind(card) and kinds.get(card_kind(card)) is True]
+    if not cards:
+        return ""
+    words = [(mirror.card_label(card) or "a card") + " " + CARD_KINDS[card_kind(card)] for card in cards]
+    head = ", ".join(words)
+    while len(head) > LIMIT - 20 and len(words) > 1:
+        words = words[:-1]
+        head = ", ".join(words) + " and more"
+    title = " ".join(str(cards[0].get("title") or "").split())
+    return with_title(head, title, link, settings)
 
 
 def names(labels):

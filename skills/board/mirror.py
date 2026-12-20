@@ -1,16 +1,21 @@
-"""The read-only copy of the board for claude.ai: one private page, published once from mirror_page.html, that reads
-the board's open cards from the page's database. This module decides what goes into that database and plans the
-writes: `board.py mirror` prints the plan, the home session sends it with db_write, and `board.py mirror --record`
-stores the versions db_write returned in .claude/board/mirror/state.json. Nothing here publishes, starts the server
-or writes a document.
+"""The board on the phone: one private claude.ai page, published from mirror_page.html, that shows the board's open
+cards from the page's database and takes replies to their asks. This module decides what goes into that database and
+plans the writes: `board.py mirror` prints the plan, the home session sends it with db_write, and `board.py mirror
+--record` stores the versions db_write returned in .claude/board/mirror/state.json. Nothing here publishes, starts the
+server or writes a document. board_phone.py holds the read schedule and the import of replies.
 
 What leaves the Mac is card text only: open cards (not done, not archived, no team note), their state, news, next,
-what a parked card waits on and its due time, their findings blocks, and their open asks with the recommendation, the
-blocks and the options. No token, no server address, no card id, no transcript, no closed item, and no attached file
-(only their number). A paragraph that is only an absolute path goes as its last two parts.
+what a parked card waits on and its due time, their findings blocks, and their open and answered asks with the
+recommendation, the blocks and the options. No token, no server address, no card id, no item id, no transcript, no
+closed item, and no attached file (only their number). A paragraph that is only an absolute path goes as its last two
+parts.
 
-The database holds one document per open card, `cards/<doc id>`, and `copy/board` with the board's title, the time of
-the copy and the cards' order. Switched off, every card document is deleted and `copy/board` is `{"off": true}`.
+The database holds one document per open card, `cards/<doc id>`; `copy/board` with the board's title, the time of the
+copy, the cards' order and the name of the session to paste a reply into; `copy/poll` with the time of the session's
+last read of the page and of its next; and `replies/<id>`, which the page writes, one per reply. The plan has four
+parts, each writing only its own documents: cards, the head (`copy/board`), the poll (`copy/poll`) and the replies
+(the session's marks, and deletes a day after a reply's ask left the copy). Switched off, every card, the poll and
+every reply known are deleted and `copy/board` is `{"off": true}`, written first.
 
 A copy published by version 0.31 or older is one HTML page of card text, with no database. `old_off_page` is the page
 that switches such a copy off, as those versions did.
@@ -20,8 +25,9 @@ import hashlib
 import html
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
+import board_phone
 from snapshot import COLLECTIONS
 
 # The board's order of states (board.html's STATE_ORDER), done left out. A card without a state, or with another
@@ -33,9 +39,15 @@ PATH_ONLY = re.compile(r"^(/|~/)\S+$")
 OWN_LETTER = re.compile(r"^([A-Z])\s*[:.)]\s+")
 
 BOARD_PATH = "copy/board"
+POLL_PATH = "copy/poll"
 OFF = {"off": True}
 # db_write takes at most 50 ops in one call.
 MAX_OPS = 50
+# The version of mirror_page.html. Raise it with every change of the page: `board.py mirror` then says to republish
+# the page over its slug. A page published before 0.35.0 has none in meta/mirror.
+SHELL_VERSION = 2
+# A reply stays on the page this long after its ask left the copy.
+REPLY_KEPT = timedelta(days=1)
 
 
 def read_data(data_dir):
@@ -81,6 +93,13 @@ def open_asks(card, items):
     return sorted(mine, key=lambda i: i.get("order") or 0)
 
 
+def copied_asks(card, items):
+    """The card's items the copy shows: those that ask the person, open or answered (not closed yet), in the session's
+    order. A received reply keeps its ask on the page until the session closes it."""
+    mine = [i for i in items if i.get("stream") == card["id"] and i.get("status") in ("open", "answered") and i.get("askedBy") != "you"]
+    return sorted(mine, key=lambda i: i.get("order") or 0)
+
+
 def open_cards(board):
     """(card, open asks) for every card that is not done and not archived, in the board's order of states. Within a
     state, parked cards by due time (soonest first, those without a readable due last), other cards with an open ask
@@ -95,6 +114,11 @@ def open_cards(board):
         latest_first = -updated.timestamp() if updated else 0
         return (STATE_ORDER.index(group_of(card)), in_group, latest_first, card.get("order") or 0)
     return [(card, open_asks(card, board["items"])) for card in sorted(cards, key=place)]
+
+
+def has_copied_ask(board):
+    """Whether the copy shows an open or answered ask (the read schedule stops when it shows none)."""
+    return any(copied_asks(card, board["items"]) for card, _ in open_cards(board))
 
 
 def table_parts(block):
@@ -143,8 +167,10 @@ def option_text(option, index):
 
 
 def ask_doc(item):
-    """One open item as the copy shows it. The page numbers the asks and letters the options."""
-    ask = {"title": text(item.get("title", ""))}
+    """One open or answered item as the copy shows it. The page numbers the asks and letters the options. `ref`
+    names the ask without its id, `rev` and `ans` are what a reply was written against (see board_phone.py)."""
+    ask = {"ref": board_phone.ref(item["id"]), "rev": board_phone.rev(item), "ans": board_phone.ans(item),
+           "status": "answered" if item.get("status") == "answered" else "open", "title": text(item.get("title", ""))}
     if item.get("recommend"):
         ask["recommend"] = text(item["recommend"])
     ask["blocks"] = copy_blocks(item.get("blocks"))
@@ -192,37 +218,97 @@ def digest(data):
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+def paste_to(board, data_dir):
+    """The session to paste a Send now block into, as the page names it: meta/mirror.pasteTo when the person set
+    one, else the project folder's name, never its path."""
+    copy = next((m for m in board["meta"] if m["id"] == "mirror"), {})
+    if isinstance(copy.get("pasteTo"), str) and copy["pasteTo"].strip():
+        return copy["pasteTo"].strip()
+    return "your Claude Code session in " + data_dir.resolve().parents[2].name
+
+
 def wanted_docs(data_dir):
     """(path to data of every card document the copy should hold, copy/board without its time, cards, asks)."""
     board = read_data(data_dir)
-    shown = open_cards(board)
+    shown = [(card, copied_asks(card, board["items"])) for card, _ in open_cards(board)]
     docs = {"cards/" + doc_id(card): card_doc(card, asks) for card, asks in shown}
     asks = sum(len(asks) for _, asks in shown)
-    head = {"title": board_title(board), "order": [path.split("/", 1)[1] for path in docs], "cards": len(shown), "asks": asks}
+    head = {"title": board_title(board), "order": [path.split("/", 1)[1] for path in docs], "cards": len(shown), "asks": asks,
+            "pasteTo": paste_to(board, data_dir)}
     return docs, head, len(shown), asks
 
 
-def plan(data_dir, known, now, off=False):
-    """The writes that bring the copy from what `known` says it holds (path to {hash, version}) to the board as it is,
-    or with off to the switched-off copy. Returns (ops, cards, asks). Each op is db_write's {op, path, data, ifVersion}
-    with the hash of its data added. Deletes first, then the card documents, then copy/board last, rewritten whenever
-    anything else changes so its time says when the copy was written. A changed card is written with set pinned to
-    its version, which replaces the whole document, so a field the card dropped does not stay on the copy."""
+def copied_refs(data_dir):
+    """The refs of every ask the copy shows."""
+    docs = wanted_docs(data_dir)[0]
+    return {ask["ref"] for doc in docs.values() for ask in doc["asks"]}
+
+
+def age_replies(known, refs, now):
+    """Notes, on each reply the session has marked (its state entry holds the ask's `ref`), since when its ask is no
+    longer on the copy (`goneSince`), or clears that when the ask is back. Changes `known` in place."""
+    for path, entry in known.items():
+        if not path.startswith("replies/") or not entry.get("ref"):
+            continue
+        if entry["ref"] in refs:
+            entry.pop("goneSince", None)
+        else:
+            entry.setdefault("goneSince", now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+
+
+def gone_long(entry, now):
+    gone = parse_time(entry.get("goneSince") or "")
+    return bool(entry.get("ref")) and gone is not None and now - gone > REPLY_KEPT
+
+
+def plan(data_dir, known, now, off=False, poll=None, marks=()):
+    """The writes that bring the copy from what `known` says it holds (path to {hash, version}, and a marked reply's
+    `ref` and `goneSince`) to the board as it is, or with off to the switched-off copy. Returns (ops, cards, asks).
+    Each op is db_write's {op, path, data, ifVersion} with the hash of its data added.
+
+    Four parts, each deleting or writing only its own documents:
+    - cards: deletes of cards the copy no longer shows, then the new and changed card documents. A changed card is
+      written with set pinned to its version, which replaces the whole document, so a dropped field does not stay.
+    - poll: `poll` is {"data": copy/poll, "always": bool}; copy/poll is written when `always`, or when its
+      nextPollAt or note differ from what the page holds.
+    - replies: `marks`, the session's update ops on the replies it read (pinned), and a delete of each marked reply
+      whose ask left the copy more than a day ago.
+    - head: copy/board, rewritten only when the cards part has ops or the head changed, so a read alone never moves
+      the time of the copy. Last, so its time says when the copy was written.
+    Off: copy/board {"off": true} first, so the page hides its reply buttons, then deletes of every card, the poll and
+    every reply known."""
     if off:
         docs, head, cards, asks = {}, dict(OFF), 0, 0
     else:
         docs, head, cards, asks = wanted_docs(data_dir)
-    ops = []
+    card_ops = []
     for path in sorted(known):
-        if path != BOARD_PATH and path not in docs:
-            ops.append({"op": "delete", "path": path, "ifVersion": known[path]["version"]})
+        if path.startswith("cards/") and path not in docs:
+            card_ops.append({"op": "delete", "path": path, "ifVersion": known[path]["version"]})
     for path, data in docs.items():
-        ops += write_op(path, data, digest(data), known.get(path))
+        card_ops += write_op(path, data, digest(data), known.get(path))
+
+    poll_ops = []
+    if off and POLL_PATH in known:
+        poll_ops.append({"op": "delete", "path": POLL_PATH, "ifVersion": known[POLL_PATH]["version"]})
+    elif not off and poll is not None:
+        shown = {key: poll["data"].get(key) for key in ("nextPollAt", "note")}
+        poll_ops += write_op(POLL_PATH, poll["data"], digest(shown), known.get(POLL_PATH), always=poll["always"])
+
+    reply_ops = [] if off else list(marks)
+    marked = {op["path"] for op in reply_ops}
+    for path in sorted(known):
+        if path.startswith("replies/") and path not in marked and (off or gone_long(known[path], now)):
+            reply_ops.append({"op": "delete", "path": path, "ifVersion": known[path]["version"]})
+
+    head_ops = []
     head_hash = digest(head)
-    if ops or (known.get(BOARD_PATH) or {}).get("hash") != head_hash:
+    if card_ops or (known.get(BOARD_PATH) or {}).get("hash") != head_hash:
         data = head if off else dict(head, copiedAt=now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
-        ops += write_op(BOARD_PATH, data, head_hash, known.get(BOARD_PATH), always=True)
-    return ops, cards, asks
+        head_ops = write_op(BOARD_PATH, data, head_hash, known.get(BOARD_PATH), always=True)
+    if off:
+        return head_ops + card_ops + poll_ops + reply_ops, cards, asks
+    return card_ops + poll_ops + reply_ops + head_ops, cards, asks
 
 
 def write_op(path, data, data_hash, entry, always=False):
@@ -236,12 +322,14 @@ def write_op(path, data, data_hash, entry, always=False):
 
 
 def split(ops):
-    """The ops in plans of at most MAX_OPS each, in order, so copy/board is in the last one."""
+    """The ops in plans of at most MAX_OPS each, in order, so copy/board is in the last one (in the first one when
+    switching off)."""
     return [ops[start:start + MAX_OPS] for start in range(0, len(ops), MAX_OPS)]
 
 
 def without_hash(op):
-    return {key: value for key, value in op.items() if key != "hash"}
+    """The op as db_write takes it: without the hash and the ask's ref, which only the state keeps."""
+    return {key: value for key, value in op.items() if key not in ("hash", "ref")}
 
 
 def record_result(state, result):
@@ -271,8 +359,11 @@ def record_result(state, result):
     for op, answer in zip(ops, results):
         if op["op"] == "delete":
             docs.pop(op["path"], None)
-        else:
-            docs[op["path"]] = {"hash": op["hash"], "version": answer["version"]}
+            continue
+        entry = dict(docs.get(op["path"]) or {}, hash=op.get("hash"), version=answer["version"])
+        if op.get("ref"):
+            entry["ref"] = op["ref"]
+        docs[op["path"]] = entry
     state["pending"] = pending[1:]
 
 

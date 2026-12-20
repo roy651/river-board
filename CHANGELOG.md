@@ -6,6 +6,21 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.35.0 (2026-12-20)
+
+- The read-only copy is now the board on your phone: "Board on my phone (private claude.ai page)" in the cog makes a
+  private claude.ai page with the open cards in tabs by state, each folding open, and every ask with its options.
+- Reply from the phone: tap an option, add words, tap Reply. The home session reads the page after each push for new
+  asks (every minute for 10 minutes, every 10 minutes to the hour, then hourly for 8 hours) and puts the reply on the
+  board as your answer, or as a note when the ask closed or changed in between. The page shows Waiting, then Received.
+- Send now gives your waiting replies as one block to paste into the session, for when a read is late.
+- Reads pause while you use the board page at the Mac, and the cog sets the hours of reads and quiet hours.
+- The page's database is owner-only: when the page is shared with anyone, no reply is read.
+- Phone pushes carry the page's link, and the cog can turn on pushes for done cards, results and due cards.
+- Pages from before this version are not reused: the next tick of the box makes a new page. Delete the old one.
+- The waiter restarts before the session acts on replies, and `board.py doctor` no longer reports a waiter that is
+  between replies, or a session seen only at the end of its turn, as a problem.
+
 ## 0.34.3 (2026-12-20)
 
 - A teammate's reply, or a done with an answer, brings your tracking card back to Needs you with the text and Got it;

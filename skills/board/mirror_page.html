@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <title>Board copy</title>
-<meta name="claude:search" content="A read-only copy of a work board: the open cards with their state, latest news and next step, and the questions that wait for an answer, each with its options as a lettered list. Tapping an option copies a short answer to paste into a chat with the session. One plain column on a white background, with small coloured state labels.">
+<meta name="claude:search" content="A private phone view of a work board: the open cards in tabs by state, each folding open to its news, next step, findings and the questions that wait for an answer. Each question has its options as buttons and a text box, and a reply is saved here for the session to read. One plain column on a white background, with small coloured state labels and a bar at the bottom for replies still waiting.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-/* The board's Slate colours, light and dark. This page is published once; the card text comes from its database. */
+/* Shell version 2: raise mirror.SHELL_VERSION with every change of this page, so the session republishes it.
+   The board's Slate colours, light and dark. The card text comes from the page's database. */
 :root { color-scheme: light dark; --bg: light-dark(#ffffff, #14161c); --ink: light-dark(#171a22, #e8eaf0); --muted: light-dark(#485062, #a9b0bf);
   --line: light-dark(#aab0bd, #4a5160); --soft: light-dark(#f3f4f7, #1f232c); --accent: light-dark(#3836c4, #a5a4ff);
   --you: light-dark(#844d00, #f0b45a); --you-bg: light-dark(#f8e7c6, #3a2a10); --run-bg: light-dark(#e3e2fa, #26254a);
@@ -14,25 +15,37 @@
 :root[data-theme=light] { color-scheme: light; }
 :root[data-theme=dark] { color-scheme: dark; }
 * { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
 body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; overflow-x: clip; }
-main { max-width: 760px; margin: 0 auto; padding-bottom: 72px; }
-h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+main { max-width: 760px; margin: 0 auto; padding-bottom: 88px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; overflow-wrap: anywhere; }
 h2 { font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 24px 0 8px; }
-h3 { font-size: 17px; font-weight: 600; margin: 0 0 6px; }
 h4 { font-size: 15px; font-weight: 600; margin: 12px 0 4px; }
 p, li { overflow-wrap: break-word; }
 p { margin: 6px 0; }
 ul { margin: 6px 0; padding-left: 22px; }
+button { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; min-height: 44px; padding: 8px 14px; cursor: pointer; }
+button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: 0.5; cursor: default; }
+button.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 600; }
 .asof { color: var(--muted); font-size: 14px; margin: 0; }
-.copynote { background: var(--soft); border-left: 3px solid var(--accent); padding: 8px 12px; margin: 12px 0 0; }
-.card { border: 1px solid var(--line); border-radius: 4px; padding: 12px 14px; margin: 12px 0; }
+.asof.late { color: var(--you); background: var(--you-bg); border-radius: 4px; padding: 4px 8px; margin-top: 4px; }
+.tabs { position: sticky; top: 0; z-index: 1; background: var(--bg); display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0; margin-top: 8px; border-bottom: 1px solid var(--line); }
+.tabs button { min-height: 36px; padding: 4px 10px; font-size: 14px; border-radius: 16px; }
+.tabs button[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.card { border: 1px solid var(--line); border-radius: 4px; margin: 12px 0; }
 .card.you { border-color: var(--you); }
-.no { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; font-weight: 500; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; margin-right: 6px; }
-.state { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; padding: 1px 8px; border-radius: 10px; background: var(--pill); color: var(--muted); }
+.cardhead { display: block; width: 100%; text-align: left; border: 0; border-radius: 4px; padding: 12px 14px; background: transparent; }
+.cardtitle { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 17px; font-weight: 600; }
+.cardtitle .fold { margin-left: auto; color: var(--muted); font-weight: 400; }
+.cardbody { padding: 0 14px 12px; }
+.no { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; font-weight: 500; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+.state { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; font-weight: 400; padding: 1px 8px; border-radius: 10px; background: var(--pill); color: var(--muted); }
 .state.running { background: var(--run-bg); color: var(--accent); }
 .state.you { background: var(--you-bg); color: var(--you); }
 .state.blocked { background: var(--bad-bg); color: var(--bad); }
-.news { color: var(--accent); font-weight: 500; }
+.headline { color: var(--accent); font-weight: 500; font-size: 15px; margin: 4px 0 0; }
+.badges { color: var(--muted); font-size: 14px; margin: 2px 0 0; }
 .muted { color: var(--muted); }
 .label { color: var(--muted); font-size: 13px; margin-bottom: 0; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--soft); border-radius: 4px; padding: 8px 10px; margin: 6px 0; font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; }
@@ -40,32 +53,53 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--soft); b
 table { border-collapse: collapse; font-size: 14px; }
 th, td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
 .ask { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 4px; }
+.answered { font-size: 13px; color: var(--accent); background: var(--run-bg); border-radius: 10px; padding: 1px 8px; margin-left: 6px; font-weight: 400; }
 .options { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
-.options button { display: flex; gap: 10px; align-items: baseline; width: 100%; min-height: 44px; padding: 10px 12px; text-align: left;
-  font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
-.options button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.options button:active { background: var(--soft); }
+.options button { display: flex; gap: 10px; align-items: baseline; width: 100%; text-align: left; }
+.options button[aria-pressed=true] { border: 2px solid var(--accent); background: var(--soft); }
 .letter { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 600; color: var(--accent); flex: none; }
-.plain { display: flex; gap: 10px; padding: 4px 0; }
-.toast { position: fixed; left: 12px; right: 12px; bottom: 12px; max-width: 736px; margin: 0 auto; padding: 12px 14px; border-radius: 6px;
-  background: var(--ink); color: var(--bg); font-size: 15px; }
-.answer { user-select: all; -webkit-user-select: all; font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 600; padding: 0 4px; border: 1px dashed var(--bg); border-radius: 4px; }
+textarea { width: 100%; min-height: 72px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.replyrow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.count, .saving { color: var(--muted); font-size: 14px; }
+.error { color: var(--bad); font-size: 14px; }
+.replies { list-style: none; padding: 0; margin: 8px 0; }
+.replies li { border-left: 3px solid var(--line); padding: 2px 10px; margin: 6px 0; }
+.replies .status { color: var(--muted); font-size: 14px; display: block; }
+.bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--soft); border-top: 1px solid var(--line); padding: 10px 16px; }
+.bar > div { max-width: 760px; margin: 0 auto; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+dialog { max-width: min(680px, calc(100vw - 24px)); width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); padding: 16px; }
+dialog pre { user-select: all; -webkit-user-select: all; }
 </style>
 </head>
 <body>
 <main>
 <h1 id="title">Board copy</h1>
 <p class="asof" id="asof">Loading the copy.</p>
-<p class="copynote" id="note" hidden>This is a copy. Tap an option to copy its answer, for example W35 A, and paste it into the Claude app to send it to the session. On a card with several asks the answer names the ask: W36 2 A. An ask without options is answered in words: W36 2 done.</p>
+<p class="asof" id="poll" hidden></p>
+<nav class="tabs" id="tabs" aria-label="Cards by state" hidden></nav>
 <div id="cards"></div>
+<section id="recent" hidden></section>
 </main>
-<p class="toast" id="toast" role="status" hidden></p>
+<div class="bar" id="bar" hidden><div><span id="barText"></span><button type="button" class="primary" id="sendNow">Send now</button></div></div>
+<dialog id="sendDialog" aria-labelledby="sendTitle">
+<h4 id="sendTitle">Replies still waiting</h4>
+<pre id="sendBlock"></pre>
+<p id="sendHint"></p>
+<p class="muted" id="copyNote"></p>
+<div class="replyrow"><button type="button" class="primary" id="copyBlock">Copy</button><button type="button" id="closeSend">Close</button></div>
+</dialog>
 <script>
 {
   const GROUPS = { you: "Needs you", running: "Running", blocked: "Blocked", idle: "Idle", parked: "Parked" };
   const STATE_LABELS = { you: "your move" };
+  const MAX_TEXT = 4000, COUNT_FROM = 3500, SLOW_MS = 10000, LATE_MS = 3 * 60 * 1000;
   const $ = (id) => document.getElementById(id);
-  let board = null, boardRead = false, cards = {}, toastTimer = 0;
+  const now = () => Date.now();
+  let db = null, board = null, boardRead = false, poll = null, cards = {}, replies = {};
+  // drafts: ask ref -> {id, choice, text, saving, slow, error, doc}. The id is made when the draft is first edited and
+  // kept until its write is acknowledged, so a second tap or a retry writes the same document.
+  const drafts = {}, opened = {};
+  let tab = null, renderLater = false;
 
   // Every value from the database is text: it goes in with textContent only.
   function node(tag, className, text) {
@@ -98,14 +132,69 @@ th, td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vert
     }
   }
 
-  // The answer to type to the session: the card, the ask's number when the card shows several, the option's letter.
-  function answerText(label, number, letter) {
-    return [label, number, letter].filter(Boolean).join(" ");
+  function timeText(iso, withDate) {
+    const moment = new Date(iso);
+    if (isNaN(moment)) return "an unknown time";
+    return moment.toLocaleString(undefined, withDate ? { dateStyle: "medium", timeStyle: "short" } : { timeStyle: "short" });
   }
 
-  function askNode(card, ask, number) {
-    const box = node("div", "ask");
-    box.append(node("h4", "", (number ? "Ask " + number + ": " : "") + (ask.title || "")));
+  function newId() {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", bytes = crypto.getRandomValues(new Uint8Array(12));
+    return "r" + Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+  }
+
+  function shownCards() {
+    return (board && Array.isArray(board.order) ? board.order : []).map((id) => ({ id, card: cards[id] })).filter((c) => c.card);
+  }
+  function groupOf(card) { return GROUPS[card.state] ? card.state : "idle"; }
+  function asksOf(card) { return Array.isArray(card.asks) ? card.asks : []; }
+  const byTime = (a, b) => String(a.at || "").localeCompare(String(b.at || "")) || a.id.localeCompare(b.id);
+  function repliesTo(ref) {
+    return Object.entries(replies).filter(([, r]) => r.item === ref).map(([id, r]) => Object.assign({ id }, r)).sort(byTime);
+  }
+  // Every reply the session has not read yet: those on the page with status waiting, and drafts still saving.
+  function waitingReplies() {
+    const saved = Object.entries(replies).filter(([, r]) => r.status === "waiting").map(([id, r]) => Object.assign({ id }, r));
+    const ids = new Set(saved.map((r) => r.id));
+    const saving = Object.values(drafts).filter((d) => d.saving && d.doc && !ids.has(d.id)).map((d) => Object.assign({ id: d.id }, d.doc));
+    return saved.concat(saving).sort(byTime);
+  }
+
+  // The line a reply gives in the Send now block, the same as board_phone.block_line.
+  function blockLine(reply) {
+    let where = "";
+    for (const { card } of shownCards()) {
+      const asks = asksOf(card), index = asks.findIndex((a) => a.ref === reply.item);
+      if (index >= 0) where = (card.label || "") + (asks.length > 1 ? " ask " + (index + 1) : "");
+    }
+    const rid = /^r[A-Za-z0-9]{12}$/.test(reply.id) ? reply.id.slice(1) : reply.id;
+    return "r=" + rid + " ask=" + String(reply.item || "").slice(1, 9) + "." + String(reply.rev || "").slice(0, 6) + "." + String(reply.ans || "").slice(0, 4)
+      + " " + where + " " + (reply.choice || "-") + " " + JSON.stringify(String(reply.text || ""));
+  }
+
+  function statusText(reply) {
+    const draft = Object.values(drafts).find((d) => d.id === reply.id && d.saving);
+    if (draft) return draft.slow ? "Not sent yet, it will send when you are online." : "Saving";
+    if (reply.status === "received") return "Received " + timeText(reply.receivedAt) + "." + (reply.note ? " " + reply.note : "");
+    return "Waiting for the session.";
+  }
+
+  function replyList(list, ask) {
+    const box = node("ul", "replies");
+    for (const reply of list) {
+      const option = ask && reply.choice && Array.isArray(ask.options) ? ask.options[reply.choice.charCodeAt(0) - 65] : "";
+      const item = node("li");
+      item.append(node("span", "", [reply.choice ? reply.choice + (option ? " " + option : "") : "", reply.text || ""].filter(Boolean).join(": ")));
+      item.append(node("span", "status", statusText(reply)));
+      box.append(item);
+    }
+    return box;
+  }
+
+  function askNode(cardId, ask, number) {
+    const box = node("div", "ask"), heading = node("h4", "", (number ? "Ask " + number + ": " : "") + (ask.title || ""));
+    if (ask.status === "answered") heading.append(node("span", "answered", "Answered"));
+    box.append(heading);
     if (ask.recommend) {
       const line = node("p");
       line.append(node("b", "", "Recommended:"), " " + ask.recommend);
@@ -113,88 +202,211 @@ th, td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vert
     }
     addBlocks(box, ask.blocks);
     if (ask.files) box.append(node("p", "muted", "(" + ask.files + (ask.files === 1 ? " file" : " files") + ", on the local board only)"));
+    const draft = drafts[ask.ref] || {};
     const options = Array.isArray(ask.options) ? ask.options : [];
     if (options.length) {
       const list = node("ol", "options");
       options.forEach((option, index) => {
-        const letter = String.fromCharCode(65 + index), item = node("li");
-        // A card without a number cannot be answered by its number: its options are shown, not tappable.
-        const holder = card.label ? node("button") : node("div", "plain");
-        if (card.label) { holder.type = "button"; holder.dataset.answer = answerText(card.label, number, letter); }
-        holder.append(node("span", "letter", letter), node("span", "", option));
-        item.append(holder);
-        list.append(item);
+        const letter = String.fromCharCode(65 + index), entry = node("li"), button = node("button");
+        button.type = "button";
+        button.dataset.ask = ask.ref; button.dataset.choice = letter;
+        button.setAttribute("aria-pressed", String(draft.choice === letter));
+        button.append(node("span", "letter", letter), node("span", "", option));
+        entry.append(button);
+        list.append(entry);
       });
       box.append(list);
     }
+    const text = node("textarea", "replybox");
+    text.dataset.ask = ask.ref; text.maxLength = MAX_TEXT; text.value = draft.text || "";
+    text.setAttribute("aria-label", "Your words (optional)"); text.placeholder = "Add words (optional)";
+    const row = node("div", "replyrow"), send = node("button", "primary", "Reply");
+    send.type = "button"; send.dataset.send = ask.ref; send.dataset.card = cardId;
+    send.disabled = !!draft.saving || !(draft.choice || (draft.text || "").trim());
+    row.append(send);
+    const left = MAX_TEXT - (draft.text || "").length;
+    if (left <= MAX_TEXT - COUNT_FROM) row.append(node("span", "count", left + " characters left"));
+    if (draft.saving) row.append(node("span", "saving", draft.slow ? "Not sent yet, it will send when you are online." : "Saving"));
+    if (draft.error) row.append(node("span", "error", draft.error));
+    box.append(text, row);
+    const list = repliesTo(ask.ref);
+    if (list.length) box.append(replyList(list, ask));
     return box;
   }
 
-  function cardNode(card, group) {
-    const section = node("section", "card " + group), heading = node("h3");
-    if (card.label) heading.append(node("span", "no", card.label));
-    heading.append(card.title || "");
-    const pill = node("p");
-    pill.append(node("span", "state " + group, STATE_LABELS[group] || group));
-    section.append(heading, pill);
-    if (card.news) section.append(node("p", "news", card.news));
-    if (card.next) { const line = node("p"); line.append(node("b", "", "Next:"), " " + card.next); section.append(line); }
-    if (card.waiting) section.append(node("p", "muted", card.waiting));
-    addBlocks(section, card.blocks);
-    const asks = Array.isArray(card.asks) ? card.asks : [];
-    asks.forEach((ask, index) => section.append(askNode(card, ask, asks.length > 1 ? index + 1 : 0)));
+  function cardNode(id, card) {
+    const group = groupOf(card), asks = asksOf(card);
+    const waiting = asks.reduce((sum, ask) => sum + repliesTo(ask.ref).filter((r) => r.status === "waiting").length, 0);
+    const open = id in opened ? opened[id] : group === "you" || waiting > 0;
+    const section = node("section", "card " + group), head = node("button", "cardhead");
+    head.type = "button"; head.dataset.fold = id; head.setAttribute("aria-expanded", String(open));
+    const title = node("span", "cardtitle");
+    if (card.label) title.append(node("span", "no", card.label));
+    title.append(node("span", "", card.title || ""), node("span", "state " + group, STATE_LABELS[group] || group), node("span", "fold", open ? "▴" : "▾"));
+    head.append(title);
+    const line = card.news || card.waiting;
+    if (line) head.append(node("p", "headline", line));
+    const badges = [];
+    if (asks.length) badges.push(asks.length + (asks.length === 1 ? " ask" : " asks"));
+    if (waiting) badges.push(waiting + (waiting === 1 ? " reply waiting" : " replies waiting"));
+    if (badges.length) head.append(node("p", "badges", badges.join(" · ")));
+    section.append(head);
+    if (!open) return section;
+    const body = node("div", "cardbody");
+    if (card.next) { const p = node("p"); p.append(node("b", "", "Next:"), " " + card.next); body.append(p); }
+    if (card.waiting && card.news) body.append(node("p", "muted", card.waiting));
+    addBlocks(body, card.blocks);
+    asks.forEach((ask, index) => body.append(askNode(id, ask, asks.length > 1 ? index + 1 : 0)));
+    section.append(body);
     return section;
   }
 
-  function timeText(iso) {
-    const moment = new Date(iso);
-    return isNaN(moment) ? "an unknown time" : moment.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  }
-
-  // copy/board missing: the session has not written the copy yet. {off: true}: the person switched it off.
-  function draw() {
+  function drawHeader() {
+    const off = !board || board.off === true;
+    $("title").textContent = off ? "Board copy" : board.title || "Board";
     if (!boardRead) return;
-    const empty = !board || board.off === true, list = $("cards");
+    if (off) { $("asof").textContent = board ? "This copy is switched off." : "This copy has not been written yet."; $("poll").hidden = true; return; }
+    const read = poll && poll.polledAt ? " Read by the session " + timeText(poll.polledAt) + "." : "";
+    $("asof").textContent = "Copied " + timeText(board.copiedAt, true) + "." + read;
+    const line = $("poll"), next = poll && poll.nextPollAt ? new Date(poll.nextPollAt).getTime() : NaN;
+    line.className = "asof";
+    if (!isNaN(next) && now() > next + LATE_MS) {
+      line.className = "asof late";
+      line.textContent = "The session has not read the page since " + timeText(poll.polledAt || board.copiedAt) + ". It may be busy, at the Mac, or gone. Send now reaches it if it runs.";
+    } else if (!isNaN(next)) line.textContent = "Next read about " + timeText(poll.nextPollAt) + ".";
+    else line.textContent = poll && poll.note ? poll.note : "";
+    line.hidden = !line.textContent;
+  }
+
+  function drawBar() {
+    const count = board && board.off !== true ? waitingReplies().length : 0;
+    $("bar").hidden = !count;
+    $("barText").textContent = count + (count === 1 ? " reply waiting" : " replies waiting");
+  }
+
+  function drawTabs(list) {
+    const counts = { all: list.length };
+    for (const { card } of list) counts[groupOf(card)] = (counts[groupOf(card)] || 0) + 1;
+    // Opens on Needs you when it has cards, else All, once the cards are in. The choice then stays while the page is open.
+    if (!tab && list.length) tab = counts.you ? "you" : "all";
+    const tabs = $("tabs");
+    tabs.replaceChildren();
+    for (const key of Object.keys(GROUPS).concat("all")) {
+      const button = node("button", "", (key === "all" ? "All" : GROUPS[key]) + " " + (counts[key] || 0));
+      button.type = "button"; button.dataset.tab = key; button.setAttribute("aria-pressed", String((tab || "all") === key));
+      tabs.append(button);
+    }
+  }
+
+  function draw() {
+    drawHeader(); drawBar();
+    if (!boardRead) return;
+    // A box being typed in keeps its node: the list is drawn again when it loses focus.
+    const typing = document.activeElement && document.activeElement.matches && document.activeElement.matches("textarea.replybox");
+    if (typing) { renderLater = true; return; }
+    renderLater = false;
+    const off = !board || board.off === true, list = $("cards");
     list.replaceChildren();
-    $("note").hidden = empty;
-    if (empty) {
-      $("title").textContent = "Board copy";
-      $("asof").textContent = board ? "This copy is switched off." : "This copy has not been written yet.";
-      return;
-    }
-    $("title").textContent = board.title || "Board";
-    $("asof").textContent = "Copied at " + timeText(board.copiedAt);
-    const shown = (Array.isArray(board.order) ? board.order : []).map((id) => cards[id]).filter(Boolean);
+    $("tabs").hidden = off; $("recent").hidden = true;
+    if (off) return;
+    const shown = shownCards();
+    drawTabs(shown);
     let group = null;
-    for (const card of shown) {
-      const own = GROUPS[card.state] ? card.state : "idle";
-      if (own !== group) { group = own; list.append(node("h2", "", GROUPS[own])); }
-      list.append(cardNode(card, own));
+    const showing = tab || "all";
+    for (const { id, card } of shown) {
+      if (showing !== "all" && groupOf(card) !== showing) continue;
+      if (showing === "all" && groupOf(card) !== group) { group = groupOf(card); list.append(node("h2", "", GROUPS[group])); }
+      list.append(cardNode(id, card));
     }
-    if (!shown.length) list.append(node("p", "muted", "No open cards."));
+    if (!list.children.length) list.append(node("p", "muted", shown.length ? "No card in this tab." : "No open cards."));
+    const refs = new Set(shown.flatMap(({ card }) => asksOf(card).map((a) => a.ref)));
+    const recent = Object.entries(replies).filter(([, r]) => !refs.has(r.item)).map(([id, r]) => Object.assign({ id }, r)).sort(byTime);
+    if (recent.length) {
+      $("recent").replaceChildren(node("h2", "", "Your recent replies (asks now closed)"), replyList(recent, null));
+      $("recent").hidden = false;
+    }
   }
 
-  function showToast(message, answer) {
-    const toast = $("toast");
-    toast.replaceChildren(message);
-    if (answer) toast.append(node("span", "answer", answer));
-    toast.hidden = false;
-    clearTimeout(toastTimer);
-    if (!answer) toastTimer = setTimeout(() => { toast.hidden = true; }, 8000);
+  function draftFor(ref) {
+    if (!drafts[ref]) drafts[ref] = { id: newId(), choice: "", text: "" };
+    return drafts[ref];
   }
 
-  // The clipboard takes text only from a click. When it refuses, the answer is shown to select and copy by hand.
-  $("cards").addEventListener("click", async (event) => {
-    const button = event.target.closest("button[data-answer]");
-    if (!button) return;
-    const answer = button.dataset.answer;
-    try {
-      await navigator.clipboard.writeText(answer);
-      showToast("Copied: " + answer + ", paste it into the Claude app");
-    } catch (refused) {
-      showToast("Copy this answer and paste it into the Claude app: ", answer);
+  function findAsk(ref) {
+    for (const { id, card } of shownCards()) for (const ask of asksOf(card)) if (ask.ref === ref) return { id, ask };
+    return null;
+  }
+
+  // One write at a time per draft. An offline write never fails: it stays pending and the host sends it later, so
+  // the page waits on it and says so after 10 seconds. Only a refusal is a failure; "unavailable" is tried once more.
+  async function sendReply(ref) {
+    const draft = drafts[ref], found = findAsk(ref);
+    if (!draft || draft.saving || !found || !(draft.choice || draft.text.trim())) return;
+    const doc = { item: ref, card: found.id, rev: found.ask.rev || "", ans: found.ask.ans || "", choice: draft.choice, text: draft.text.slice(0, MAX_TEXT),
+                  at: new Date(now()).toISOString(), status: "waiting" };
+    Object.assign(draft, { saving: true, slow: false, error: "", doc });
+    const slow = setTimeout(() => { draft.slow = true; draw(); }, SLOW_MS);
+    draw();
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        await db.doc("replies/" + draft.id).set(doc);
+        clearTimeout(slow);
+        delete drafts[ref];
+        draw();
+        return;
+      } catch (refused) {
+        if (refused && refused.code === "unavailable" && attempt === 1) continue;
+        clearTimeout(slow);
+        Object.assign(draft, { saving: false, slow: false, error: "Could not save: " + (refused && refused.message || "refused") + ". Your reply is still here." });
+        draw();
+        return;
+      }
     }
+  }
+
+  $("cards").addEventListener("click", (event) => {
+    const fold = event.target.closest("[data-fold]"), choice = event.target.closest("[data-choice]"), send = event.target.closest("[data-send]");
+    if (fold) { opened[fold.dataset.fold] = fold.getAttribute("aria-expanded") !== "true"; draw(); }
+    else if (choice) {
+      const draft = draftFor(choice.dataset.ask);
+      if (draft.saving) return;
+      draft.choice = draft.choice === choice.dataset.choice ? "" : choice.dataset.choice;
+      draft.error = "";
+      draw();
+    } else if (send) sendReply(send.dataset.send);
   });
+  $("cards").addEventListener("input", (event) => {
+    if (!event.target.matches("textarea.replybox")) return;
+    const draft = draftFor(event.target.dataset.ask);
+    draft.text = event.target.value.slice(0, MAX_TEXT);
+    const row = event.target.nextElementSibling, button = row.querySelector("[data-send]");
+    button.disabled = !!draft.saving || !(draft.choice || draft.text.trim());
+    let count = row.querySelector(".count");
+    const left = MAX_TEXT - draft.text.length;
+    if (left <= MAX_TEXT - COUNT_FROM) { if (!count) { count = node("span", "count"); button.after(count); } count.textContent = left + " characters left"; }
+    else if (count) count.remove();
+  });
+  // Later than the click that may follow, so a tap on Reply reaches its button before the list is drawn again.
+  $("cards").addEventListener("focusout", () => setTimeout(() => { if (renderLater) draw(); }, 300));
+  $("tabs").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-tab]");
+    if (button) { tab = button.dataset.tab; draw(); }
+  });
+
+  $("sendNow").addEventListener("click", () => {
+    const waiting = waitingReplies();
+    $("sendBlock").textContent = ["river-board replies from the phone (Board copy: " + (board && board.title || "Board") + ")"].concat(waiting.map(blockLine)).join("\n");
+    const next = poll && poll.nextPollAt ? ", next about " + timeText(poll.nextPollAt) : "";
+    $("sendHint").textContent = "Paste this into " + (board && board.pasteTo || "your Claude Code session") + " in the Claude app. A new chat on claude.ai cannot reach the board. The session also reads this page by itself" + next + ".";
+    $("copyNote").textContent = "";
+    $("sendDialog").showModal();
+  });
+  $("copyBlock").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText($("sendBlock").textContent); $("copyNote").textContent = "Copied."; }
+    catch (refused) { $("copyNote").textContent = "Select the text above and copy it."; }
+  });
+  $("closeSend").addEventListener("click", () => $("sendDialog").close());
+  setInterval(drawHeader, 30000);
 
   // An error stays on the page until a read answers: the loading timer does not write over it.
   const loading = setTimeout(() => { if (!boardRead) $("asof").textContent = "Could not reach the copy. Reopen the page."; }, 10000);
@@ -202,21 +414,28 @@ th, td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vert
     clearTimeout(loading);
     $("asof").textContent = what;
   }
-  new Promise((done) => done(window.claude && typeof window.claude.use === "function" ? window.claude.use("db") : null)).then((db) => {
+  new Promise((done) => done(window.claude && typeof window.claude.use === "function" ? window.claude.use("db") : null)).then((found) => {
+    db = found;
     if (!db) { failed("Sign in to claude.ai to read this copy."); return; }
     const unread = () => failed("Could not read the copy. Reopen the page.");
     db.collection("copy").onSnapshot((snap) => {
       // An empty answer from the cache does not mean the copy is off: wait for the server's.
       if (!snap.docs.length && snap.metadata && snap.metadata.fromCache) return;
-      const found = snap.docs.find((doc) => doc.id === "board");
+      const head = snap.docs.find((doc) => doc.id === "board"), read = snap.docs.find((doc) => doc.id === "poll");
       clearTimeout(loading);
-      board = found ? found.data() : null;
+      board = head ? head.data() : null;
+      poll = read ? read.data() : null;
       boardRead = true;
       draw();
     }, unread);
     db.collection("cards").onSnapshot((snap) => {
       cards = {};
       for (const doc of snap.docs) cards[doc.id] = doc.data();
+      draw();
+    }, unread);
+    db.collection("replies").onSnapshot((snap) => {
+      replies = {};
+      for (const doc of snap.docs) replies[doc.id] = doc.data();
       draw();
     }, unread);
   }, (refused) => failed("Could not open the copy's data: " + (refused && refused.message || "refused") + ". Reopen the page."));
