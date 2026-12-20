@@ -952,6 +952,13 @@ const textOf = (n) => typeof n === "string" ? n : n.children.map(textOf).join(""
 const shape = (n) => n.children.map(c => typeof c === "string" ? c : [c.tag, c.className, textOf(c), c.title]).filter(c => c !== "");
 let tzChoice = "UTC", zone = "UTC", zoneFormat = null, zoneLabelFormat = null;
 const deviceZone = "UTC";
+// Shared cards on a team board (test_team_share.py tests them): off on these pages. A test that extracts the real
+// functions gets them instead, since a later declaration wins.
+function sharingShown() { return false; }
+function shareMarks() { return []; }
+function shareLine() { return null; }
+function newStreamPrivacy() { return {}; }
+function drawPrivateChoice() {}
 """
 
     def page_helpers(self, html=None):
@@ -3113,7 +3120,7 @@ console.log(JSON.stringify({ alone, two, chosen, keptOnRedraw: [keptOnRedraw.val
         self.assertEqual(result["homeUnknown"], [["", "home session"], ["home", "home"], ["zed", "zed"]])
         self.assertEqual(result["homeKnown"], [["", "home"], ["zed", "zed"]])
         # The new card takes the owner the form gives, and the form holds the labelled select.
-        self.assertIn('updatedAt: at, readAt: at }, recurring ? recurring.card : {}, newStreamOwner());', page)
+        self.assertIn('updatedAt: at, readAt: at }, recurring ? recurring.card : {}, newStreamOwner(), newStreamPrivacy());', page)
         self.assertIn('<label class="sub" for="nsSession">Session</label>', page)
 
 
@@ -5145,6 +5152,7 @@ eval(fs.readFileSync(standInPath, "utf8"));
 """ + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 const leaseHolder = "page-test";
 function newStreamOwner() { return {}; }
+function newStreamPrivacy() { return {}; }
 (async () => {
   const state = { db: await window.claude.use("db"), streams: [] };
   globalThis.state = state;
@@ -5216,7 +5224,7 @@ console.log(JSON.stringify({ drawn, noAttention, made, badHours, zones, hourly: 
                                             "instructions": "Read the suite.\n\nWorth my attention: a new failure", "paused": False})
         self.assertEqual(result["off"], [True, 0, "What you want done, what you already know, and what you want back"])
         # The form's submit writes these fields into the new card and the note as its first item.
-        self.assertIn("recurring ? recurring.card : {}, newStreamOwner());", page)
+        self.assertIn("recurring ? recurring.card : {}, newStreamOwner(), newStreamPrivacy());", page)
         self.assertIn("const note = recurring ? recurring.note : text;", page)
         self.assertIn('<label class="check"><input type="checkbox" id="nsRepeat"> New recurring card: Claude runs it on a schedule</label>', page)
 

@@ -6,6 +6,21 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.34.0 (2026-12-20)
+
+- Team boards, phase 2: teammates see each other's cards, read-only, on the new Team page (the Board and Team switch
+  in the header), with an overview of what moved today, what is stalled and the decisions taken today. Cards are
+  public by default; a Private tick on the new-card form and a lock on each card keep one off the hub, with its
+  children. Nothing is shared until you answer once on the Team page (or `board.py team share --new-only | --all`).
+- A card that looks like it holds a secret (a token, a key, a password) is held back whole before it leaves the Mac,
+  with every finding listed, Make private, and Share anyway for each finding on its own (never for a token that signs
+  in to the hub). Result cards of the morning digest are never shared.
+- "Send to <name> about this..." on a teammate's card: the note lands on their board as "About your W12".
+- Leave waits for the hub when it does not answer, and the hub deletes a member's shared cards when it leaves.
+  An admin changes the team's default with `board.py team visibility public|private`.
+- A team board skips a hub event of a newer kind and says so, instead of quarantining it.
+- The hub needs the new river_hub.py: copy it over the installed one and restart the hub; its data stays.
+
 ## 0.33.0 (2026-12-20)
 
 - river-board works with OpenAI's Codex CLI. `board.py init --agent codex` adds its hooks to Codex and links the

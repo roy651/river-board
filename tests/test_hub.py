@@ -4,8 +4,10 @@ Run from the plugin folder:
   python3 -m unittest tests.test_hub
 """
 
+import hashlib
 import http.client
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -13,6 +15,7 @@ import tempfile
 import threading
 import time
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 from urllib.parse import urlparse
@@ -99,10 +102,11 @@ class HubFixture:
         self.test.assertEqual(status, 200, answer)
         return answer["member"]["id"], answer["token"]
 
-    def stream(self, token, last=None):
+    def stream(self, token, last=None, features=None):
         """The member's event stream read on a thread: (events, socket). Shut the socket down to end it."""
         connection = socket.create_connection(("127.0.0.1", self.port), timeout=30)
-        head = "GET /events HTTP/1.1\r\nHost: 127.0.0.1\r\nX-River-Token: " + token + "\r\n" + ("Last-Event-ID: " + str(last) + "\r\n" if last is not None else "") + "\r\n"
+        head = ("GET /events HTTP/1.1\r\nHost: 127.0.0.1\r\nX-River-Token: " + token + "\r\n" + ("Last-Event-ID: " + str(last) + "\r\n" if last is not None else "")
+                + ("X-River-Features: " + features + "\r\n" if features else "") + "\r\n")
         connection.sendall(head.encode())
         lines = connection.makefile("rb")
         self.test.assertIn(b" 200 ", lines.readline())
@@ -411,6 +415,382 @@ class InProcessHubTest(unittest.TestCase):
         member_file = self.hub.data / "members" / "bobby.json"
         member_file.write_text(json.dumps(dict(json.loads(member_file.read_text()), tokenHash="revoked")))
         self.assertIsNotNone(read_to_end(connection, 5), "the stream of a revoked token stayed open under traffic")
+
+
+
+def iso(moment):
+    return moment.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def shared(card_id, **fields):
+    """A card's shared form with every field, as a board sends it."""
+    form = {"id": card_id, "label": "W1", "title": "A card", "state": "running", "summary": None, "news": None, "next": None,
+            "running": None, "blocked": None, "waitingOn": None, "due": None, "updatedAt": iso(datetime.now(timezone.utc)),
+            "parent": None, "recurring": False, "blocks": [], "asks": 0, "decisions": [], "private": False, "sharedUnder": "public"}
+    form.update(fields)
+    return form
+
+
+class LockGate:
+    """Stands in for the hub's lock and says when a request is waiting on it."""
+
+    def __init__(self, lock):
+        self.lock, self.waiting = lock, threading.Event()
+
+    def __enter__(self):
+        self.waiting.set()
+        self.lock.acquire()
+        return self
+
+    def __exit__(self, *exception):
+        self.lock.release()
+
+
+class CardsTest(unittest.TestCase):
+    """Shared cards on a hub served in this process, so a test can lower the caps and restart the hub's memory."""
+
+    serve = InProcessHubTest.serve
+
+    def put(self, token, *cards, drop=(), reconciled=True, **body):
+        return self.hub.call("POST", "/api/cards", dict({"put": [{"id": c["id"], "card": c} for c in cards], "drop": list(drop), "reconciled": reconciled}, **body), token=token)
+
+    def listed(self, token, member):
+        status, answer = self.hub.call("GET", "/api/cards?member=" + member, token=token)
+        self.assertEqual(status, 200, answer)
+        return [card["id"] for card in answer["cards"]]
+
+    def restart(self, server):
+        """A new hub on the same data folder: what a restart of the process keeps."""
+        server.hub = river_hub.Hub(server.data)
+
+    def test_put_twice_is_idempotent(self):
+        self.serve()
+        _, alice = self.hub.member("Alice")
+        card = shared("W1-card", news="Raised to 4 MB")
+        status, first = self.put(alice, card)
+        self.assertEqual(status, 200, first)
+        self.assertEqual(first, {"hashes": {"W1-card": hashlib.sha256(river_hub.canonical(card)).hexdigest()}, "dropped": [], "refused": {}, "reconciled": True})
+        path = self.hub.data / "cards" / "alice" / "W1-card.json"
+        written, stamp = path.read_text(), os.stat(path).st_mtime_ns
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        time.sleep(0.05)
+        self.assertEqual(self.put(alice, card), (200, first))
+        self.assertEqual((path.read_text(), os.stat(path).st_mtime_ns), (written, stamp))
+
+    def test_drop(self):
+        self.serve()
+        _, alice = self.hub.member("Alice")
+        self.put(alice, shared("one"), shared("two"))
+        status, answer = self.put(alice, drop=["one", "never-held"])
+        self.assertEqual((status, answer["dropped"], answer["refused"]), (200, ["one", "never-held"], {}))
+        self.assertFalse((self.hub.data / "cards" / "alice" / "one.json").exists())
+        self.assertEqual(sorted(self.hub.call("GET", "/api/cards/mine", token=alice)[1]["cards"]), ["two"])
+
+    def test_malformed_cards_are_refused_by_id_and_the_rest_applied(self):
+        self.serve()
+        _, alice = self.hub.member("Alice")
+        decision = {"title": "Kafka size", "choice": "4 MB", "at": None}
+        status, answer = self.put(alice, shared("good"), dict(shared("extra"), pins=[]), shared("block", blocks=[{"t": "note", "v": "draft"}]),
+                                  shared("decided", decisions=[decision] * 21), shared("../x"))
+        self.assertEqual(status, 200)
+        self.assertEqual(list(answer["hashes"]), ["good"])
+        self.assertEqual(answer["refused"], {"extra": "unknown fields: pins", "block": 'unknown block type "note"',
+                                             "decided": "decisions is a list of at most 20", "../x": "not a card id"})
+        self.assertEqual(sorted(self.hub.call("GET", "/api/cards/mine", token=alice)[1]["cards"]), ["good"])
+
+    def test_card_size_counts_bytes(self):
+        self.serve()
+        _, alice = self.hub.member("Alice")
+        card = shared("hebrew", blocks=[{"t": "p", "v": "א" * 11000}] * 3)
+        text = json.dumps(card, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        self.assertLess(len(text), 64 * 1024)
+        self.assertGreater(len(text.encode("utf-8")), 64 * 1024)
+        status, answer = self.put(alice, card, shared("small"))
+        self.assertEqual(status, 200)
+        self.assertEqual(answer["refused"], {"hebrew": "too large (65 KB), at most 64 KB"})
+        self.assertEqual(list(answer["hashes"]), ["small"])
+
+    def test_member_and_post_caps(self):
+        self.serve(MEMBER_CARDS_MAX=3, MEMBER_BYTES_MAX=3000, POST_CARDS_MAX=4000)
+        _, alice = self.hub.member("Alice")
+        answer = self.put(alice, *[shared("c" + str(n)) for n in range(4)])[1]
+        self.assertEqual((sorted(answer["hashes"]), answer["refused"]), (["c0", "c1", "c2"], {"c3": "a member shares at most 3 cards"}))
+        self.assertEqual(self.put(alice, shared("c0", news="changed"))[1]["refused"], {})  # a held card may change
+        self.put(alice, drop=["c0", "c1", "c2"])
+        big = [shared("b" + str(n), summary="x" * 1000) for n in range(3)]
+        self.assertTrue(all(1000 < len(river_hub.canonical(card)) < 1500 for card in big))
+        answer = self.put(alice, *big)[1]
+        self.assertEqual((sorted(answer["hashes"]), answer["refused"]), (["b0", "b1"], {"b2": "a member shares at most 3 KB of cards"}))
+        # Over the POST's cap the whole POST is refused, and nothing in it applied.
+        status, answer = self.put(alice, shared("p1", summary="y" * 2500), shared("p2", summary="z" * 2500), drop=["b0"])
+        self.assertEqual(status, 413, answer)
+        self.assertEqual(sorted(self.hub.call("GET", "/api/cards/mine", token=alice)[1]["cards"]), ["b0", "b1"])
+
+    def test_members_write_only_their_own_cards(self):
+        server = self.serve()
+        _, alice = self.hub.member("Alice")
+        _, bob = self.hub.member("Bob")
+        status, answer = self.put(alice, shared("mine"), member="bob")
+        self.assertEqual((status, answer["error"]), (403, "a member writes only its own cards"))
+        self.assertEqual(self.put(alice, shared("mine"), member="alice")[0], 200)
+        # Another member reads them, but holds none of them.
+        self.assertEqual(self.listed(bob, "alice"), ["mine"])
+        self.assertEqual(self.hub.call("GET", "/api/card?member=alice&id=mine", token=bob)[1]["card"]["id"], "mine")
+        self.assertEqual(self.hub.call("GET", "/api/cards/mine", token=bob)[1], {"cards": {}})
+        self.assertEqual(self.hub.call("GET", "/api/cards?member=nobody", token=bob)[0], 404)
+        self.assertEqual(self.hub.call("GET", "/api/cards?member=alice")[0], 401)
+        # A put that reaches the lock while a removal goes in is refused once the removal is in.
+        real = server.hub.lock
+        real.acquire()
+        server.hub.lock = gate = LockGate(real)
+        answers = []
+        racing = threading.Thread(target=lambda: answers.append(self.put(bob, shared("late"))))
+        racing.start()
+        self.assertTrue(gate.waiting.wait(5))
+        time.sleep(0.1)
+        river_hub.remove_member(self.hub.data, "bob")
+        real.release()
+        racing.join(10)
+        server.hub.lock = real
+        self.assertEqual(answers[0][0], 401)
+        self.assertFalse((self.hub.data / "cards" / "bob").exists())
+        self.assertNotIn("late", server.hub.cards.get("bob", {}))
+
+    def test_private_card_is_never_served(self):
+        self.serve()
+        _, alice = self.hub.member("Alice")
+        _, bob = self.hub.member("Bob")
+        answer = self.put(alice, shared("open"), shared("secret", private=True, updatedAt=None))[1]
+        self.assertEqual(sorted(answer["hashes"]), ["open", "secret"])
+        self.assertEqual(self.listed(bob, "alice"), ["open"])
+        self.assertEqual(self.hub.call("GET", "/api/card?member=alice&id=secret", token=bob)[0], 404)
+        overview = self.hub.call("GET", "/api/overview?since=" + iso(datetime.now(timezone.utc) - timedelta(hours=1)), token=bob)[1]
+        self.assertEqual([found["id"] for found in overview["moved"]], ["open"])
+        self.assertEqual(overview["stalled"], [])  # its missing updatedAt would count as stalled if it were seen
+        self.assertEqual(sorted(self.hub.call("GET", "/api/cards/mine", token=alice)[1]["cards"]), ["open", "secret"])
+
+    def test_visibility_switch_hides_cards_until_put_again(self):
+        self.serve()
+        _, roy = self.hub.member("Roy", "admin")
+        _, alice = self.hub.member("Alice")
+        self.put(alice, shared("one"), shared("two"))
+        self.assertEqual(self.listed(roy, "alice"), ["one", "two"])
+        status, answer = self.hub.call("POST", "/api/team", {"visibility": "private"}, token=roy)
+        self.assertEqual((status, answer["team"]["visibility"]), (200, "private"))
+        switched = json.loads((self.hub.data / "team.json").read_text())["visibilityAt"]
+        self.assertEqual(self.listed(roy, "alice"), [])
+        self.put(alice, shared("one", sharedUnder="private"))
+        self.assertEqual(self.listed(roy, "alice"), ["one"])
+        self.assertEqual(self.hub.call("GET", "/api/members", token=alice)[1]["team"]["visibility"], "private")
+        # Setting the same visibility again changes nothing: a new time would hide cards no board puts again.
+        self.hub.call("POST", "/api/team", {"visibility": "private"}, token=roy)
+        self.assertEqual(json.loads((self.hub.data / "team.json").read_text())["visibilityAt"], switched)
+        self.assertEqual(self.listed(roy, "alice"), ["one"])
+
+    def test_a_switch_there_and_back_is_healed_by_a_reconcile(self):
+        """A board that missed a switch to private and back holds an unchanged hash: GET /api/cards/mine lists the
+        card with no hash, so the board puts it again, and that put makes it visible."""
+        self.serve()
+        _, roy = self.hub.member("Roy", "admin")
+        _, alice = self.hub.member("Alice")
+        self.put(alice, shared("one"))
+        self.hub.call("POST", "/api/team", {"visibility": "private"}, token=roy)
+        self.hub.call("POST", "/api/team", {"visibility": "public"}, token=roy)
+        self.assertEqual(self.listed(roy, "alice"), [])
+        self.assertEqual(self.hub.call("GET", "/api/cards/mine", token=alice)[1]["cards"], {"one": None})
+        self.put(alice, shared("one"))
+        self.assertEqual(self.listed(roy, "alice"), ["one"])
+        self.assertIsNotNone(self.hub.call("GET", "/api/cards/mine", token=alice)[1]["cards"]["one"])
+
+    def test_restart_hides_cards_until_reconciled(self):
+        server = self.serve()
+        _, alice = self.hub.member("Alice")
+        _, bob = self.hub.member("Bob")
+        self.put(alice, shared("one"))
+        self.restart(server)
+        self.assertEqual(self.listed(bob, "alice"), [])
+        self.assertEqual(self.hub.call("GET", "/api/card?member=alice&id=one", token=bob)[0], 404)
+        self.assertEqual(list(self.hub.call("GET", "/api/cards/mine", token=alice)[1]["cards"]), ["one"])
+        status, answer = self.put(alice, reconciled=False)
+        self.assertEqual((status, answer["reconciled"]), (200, False))
+        self.assertEqual(self.put(alice)[1]["reconciled"], True)
+        self.assertEqual(self.listed(bob, "alice"), ["one"])
+
+    def test_effective_at(self):
+        self.serve()
+        _, alice = self.hub.member("Alice")
+        now = datetime.now(timezone.utc)
+
+        def effective(card_id):
+            return self.hub.call("GET", "/api/card?member=alice&id=" + card_id, token=alice)[1]["effectiveAt"]
+        earlier = iso(now - timedelta(hours=2))
+        self.put(alice, shared("past", updatedAt=earlier))
+        self.assertEqual(effective("past"), earlier)
+        self.put(alice, shared("past", updatedAt=earlier, sharedUnder="public", news="re-put, same time"))
+        self.assertEqual(effective("past"), earlier)
+        # A future updatedAt is clamped to the time the hub got it, once.
+        later = iso(now + timedelta(days=1))
+        self.put(alice, shared("future", updatedAt=later))
+        clamped = effective("future")
+        self.assertLessEqual(river_hub.parse_time(clamped), datetime.now(timezone.utc))
+        self.assertGreaterEqual(river_hub.parse_time(clamped), now - timedelta(seconds=1))
+        time.sleep(1.1)
+        self.put(alice, shared("future", updatedAt=later, news="edited, same updatedAt"))
+        self.assertEqual(effective("future"), clamped)
+        self.put(alice, shared("future", updatedAt=None))
+        self.assertGreater(river_hub.parse_time(effective("future")), river_hub.parse_time(clamped))
+
+    def test_team_event_only_to_streams_with_the_feature(self):
+        self.serve()
+        _, roy = self.hub.member("Roy", "admin")
+        _, bob = self.hub.member("Bob")
+        _, cara = self.hub.member("Cara")
+        bob_events, _ = self.hub.stream(bob, features="cards")
+        cara_events, _ = self.hub.stream(cara)
+        self.assertTrue(wait_until(lambda: river_hub.has_features(self.hub.data, "bob"), 5))
+        self.assertFalse(river_hub.has_features(self.hub.data, "cara"))
+        self.assertNotIn("features", json.loads((self.hub.data / "members" / "bob.json").read_text()))
+        self.hub.call("POST", "/api/team", {"visibility": "private"}, token=roy)
+        self.hub.call("POST", "/api/send", {"clientId": "after-switch", "to": ["bob", "cara"], "text": "hi"}, token=roy)
+        self.assertTrue(wait_until(lambda: len(bob_events) == 2 and len(cara_events) == 1, 5))
+        self.assertEqual([(e["type"], e.get("visibility")) for e in bob_events], [("team", "private"), ("note", None)])
+        self.assertEqual([e["type"] for e in cara_events], ["note"])
+        # Bob's log holds the event, but a stream opened without the header is not given it on replay.
+        plain_events, _ = self.hub.stream(bob, last=0)
+        self.assertTrue(wait_until(lambda: plain_events, 5))
+        time.sleep(0.2)
+        self.assertEqual([e["type"] for e in plain_events], ["note"])
+
+    def test_team_route_is_for_admins(self):
+        self.serve()
+        _, alice = self.hub.member("Alice")
+        self.assertEqual(self.hub.call("POST", "/api/team", {"visibility": "private"}, token=alice)[0], 403)
+        _, roy = self.hub.member("Roy", "admin")
+        self.assertEqual(self.hub.call("POST", "/api/team", {"visibility": "secret"}, token=roy)[0], 400)
+        self.assertEqual(json.loads((self.hub.data / "team.json").read_text())["visibility"], "public")
+
+    def test_leave_remove_and_start_delete_cards(self):
+        server = self.serve()
+        _, roy = self.hub.member("Roy", "admin")
+        _, alice = self.hub.member("Alice")
+        _, bob = self.hub.member("Bob")
+        self.put(alice, shared("one"))
+        self.put(bob, shared("two"))
+        folder = self.hub.data / "cards"
+        self.assertEqual(self.hub.call("POST", "/api/leave", {}, token=bob)[0], 200)
+        self.assertFalse((folder / "bob").exists())
+        self.assertEqual(self.hub.call("POST", "/api/remove", {"member": "alice"}, token=roy)[0], 200)
+        self.assertFalse((folder / "alice").exists())
+        self.assertEqual((server.hub.cards, server.hub.reconciled), ({}, set()))
+        # At start, the cards of anyone not on the team go.
+        (folder / "ghost").mkdir()
+        (folder / "ghost" / "x.json").write_text("{}")
+        self.restart(server)
+        self.assertFalse((folder / "ghost").exists())
+
+    def test_overview(self):
+        self.serve(MOVED_MAX=2)
+        _, alice = self.hub.member("Alice")
+        _, bob = self.hub.member("Bob")
+        now = datetime.now(timezone.utc)
+        ago = lambda **delta: iso(now - timedelta(**delta))  # noqa: E731
+        self.put(alice, shared("new1", updatedAt=ago(minutes=30), news="first"), shared("new2", updatedAt=ago(minutes=10)),
+                 shared("new3", updatedAt=ago(minutes=20)),
+                 shared("run2d", updatedAt=ago(days=2)), shared("run1h", state="running", updatedAt=ago(hours=1, minutes=5)),
+                 shared("blk2d", state="blocked", updatedAt=ago(days=2)), shared("blk4d", state="blocked", updatedAt=ago(days=4)),
+                 shared("park4d", state="parked", updatedAt=ago(days=4, hours=1)), shared("rec4d", state="parked", recurring=True, updatedAt=ago(days=4)),
+                 shared("timeless", updatedAt=None, state="running"),
+                 shared("decided", state="done", updatedAt=ago(days=5), decisions=[{"title": "Kafka size", "choice": "4 MB", "at": ago(minutes=5)},
+                                                                                    {"title": "Old", "choice": "x", "at": ago(days=5)}]))
+        status, overview = self.hub.call("GET", "/api/overview?since=" + ago(hours=1), token=bob)
+        self.assertEqual(status, 200, overview)
+        self.assertEqual([found["id"] for found in overview["moved"]], ["timeless", "new2"])  # timeless: put now, no time of its own
+        self.assertEqual(overview["movedMore"], 2)
+        self.assertEqual([(found["id"], found["memberName"]) for found in overview["stalled"]],
+                         [("timeless", "Alice"), ("park4d", "Alice"), ("blk4d", "Alice"), ("run2d", "Alice")])
+        self.assertIsNone(overview["stalled"][0]["quietSeconds"])
+        self.assertEqual([(d["id"], d["title"], d["choice"]) for d in overview["decisions"]], [("decided", "Kafka size", "4 MB")])
+        self.assertEqual(overview["unreadable"], 0)
+        self.assertEqual(self.hub.call("GET", "/api/overview?since=yesterday", token=bob)[0], 400)
+        self.assertEqual(self.hub.call("GET", "/api/overview", token=bob)[0], 400)
+
+    def test_overview_caps_stalled_and_decisions_and_clamps_a_decision_time(self):
+        self.serve(OVERVIEW_LIST_MAX=1)
+        _, alice = self.hub.member("Alice")
+        now = datetime.now(timezone.utc)
+        self.put(alice, shared("s1", state="blocked", updatedAt=iso(now - timedelta(days=4))), shared("s2", state="blocked", updatedAt=iso(now - timedelta(days=5))),
+                 shared("d1", decisions=[{"title": "Ahead", "choice": "x", "at": iso(now + timedelta(days=30))},
+                                         {"title": "Now", "choice": "y", "at": iso(now - timedelta(minutes=1))}]))
+        status, overview = self.hub.call("GET", "/api/overview?since=" + iso(now - timedelta(hours=1)), token=alice)
+        self.assertEqual(status, 200, overview)
+        self.assertEqual((len(overview["stalled"]), overview["stalledMore"]), (1, 1))
+        self.assertEqual((len(overview["decisions"]), overview["decisionsMore"]), (1, 1))
+        received = json.loads((self.hub.data / "cards" / "alice" / "d1.json").read_text())["receivedAt"]
+        self.assertEqual((overview["decisions"][0]["title"], overview["decisions"][0]["at"]), ("Ahead", received))
+
+    def test_a_removal_is_never_undone_by_noting_features(self):
+        server = self.serve()
+        _, alice = self.hub.member("Alice")
+        member_file = self.hub.data / "members" / "alice.json"
+        saved = member_file.read_text()
+        river_hub.remove_member(self.hub.data, "alice")  # as the remove command does, from another process
+        server.hub.note_features("alice")
+        self.assertFalse(member_file.exists())
+        member_file.write_text(saved)  # a member file brought back by any race still does not authenticate
+        self.assertEqual(self.hub.call("GET", "/api/members", token=alice)[0], 401)
+
+    def test_overview_skips_a_card_it_cannot_read(self):
+        server = self.serve()
+        _, alice = self.hub.member("Alice")
+        self.put(alice, shared("good"))
+        bad = shared("bad", decisions=[{"title": "Broken", "choice": "x", "at": 5}])
+        river_hub.write_json(self.hub.data / "cards" / "alice" / "bad.json", {"card": bad, "hash": "x", "receivedAt": iso(datetime.now(timezone.utc)), "effectiveAt": iso(datetime.now(timezone.utc))})
+        self.restart(server)
+        self.put(alice)
+        status, overview = self.hub.call("GET", "/api/overview?since=" + iso(datetime.now(timezone.utc) - timedelta(hours=1)), token=alice)
+        self.assertEqual((status, overview["unreadable"], [found["id"] for found in overview["moved"]]), (200, 1, ["good"]))
+
+    def test_stalled_limits_match_the_digest(self):
+        import board_digest
+        self.assertEqual(timedelta(seconds=river_hub.STALLED_RUNNING_SECONDS), board_digest.STALLED_RUNNING)
+        self.assertEqual(timedelta(seconds=river_hub.STALLED_WAITING_SECONDS), board_digest.STALLED_WAITING)
+
+    def test_canonical_matches_the_board(self):
+        import board_share
+        form = shared("W20.3", title="Team boards: שלום, café, naïve 🚀", blocks=[{"t": "list", "v": ["ñ", "日本", "👩‍💻"]}])
+        self.assertEqual(river_hub.canonical(form), board_share.canonical(form))
+        self.assertEqual(hashlib.sha256(river_hub.canonical(form)).hexdigest(), board_share.form_hash(form))
+        self.serve()
+        _, alice = self.hub.member("Alice")
+        self.assertEqual(self.put(alice, form)[1]["hashes"]["W20.3"], board_share.form_hash(form))
+
+    def test_note_about_a_card(self):
+        self.serve()
+        _, alice = self.hub.member("Alice")
+        _, bob = self.hub.member("Bob")
+        self.put(alice, shared("w12", label="W12", title="Collector batch limit"), shared("hidden", private=True))
+        body = {"clientId": "about-note-1", "to": ["alice"], "text": "Can I help?", "about": {"member": "alice", "card": "w12", "label": "forged"}}
+        self.assertEqual(self.hub.call("POST", "/api/send", body, token=bob)[0], 200)
+        events, _ = self.hub.stream(alice)
+        self.assertTrue(wait_until(lambda: events, 5))
+        about = {"member": "alice", "memberName": "Alice", "card": "w12", "label": "W12", "title": "Collector batch limit"}
+        self.assertEqual(events[0]["note"]["about"], about)
+        self.assertEqual(json.loads((self.hub.data / "notes" / "about-note-1.json").read_text())["about"], about)
+        status, answer = self.hub.call("POST", "/api/send", dict(body, clientId="about-note-2", about={"member": "alice", "card": "hidden"}), token=bob)
+        self.assertEqual((status, answer["error"]), (409, "that card is not shared"))
+
+    def test_roster_counts_visible_cards(self):
+        server = self.serve()
+        _, alice = self.hub.member("Alice")
+        _, bob = self.hub.member("Bob")
+        self.put(alice, shared("one", asks=2), shared("two", asks=1), shared("private", private=True, asks=5))
+        roster = {m["id"]: m for m in self.hub.call("GET", "/api/members", token=bob)[1]["members"]}
+        self.assertEqual((roster["alice"]["cards"], roster["alice"]["asks"]), (2, 3))
+        self.assertIsNotNone(roster["alice"]["changedAt"])
+        self.assertEqual((roster["bob"]["cards"], roster["bob"]["asks"], roster["bob"]["changedAt"]), (0, 0, None))
+        self.restart(server)
+        roster = {m["id"]: m for m in self.hub.call("GET", "/api/members", token=bob)[1]["members"]}
+        self.assertEqual((roster["alice"]["cards"], roster["alice"]["changedAt"]), (0, None))
 
 
 if __name__ == "__main__":

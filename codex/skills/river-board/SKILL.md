@@ -427,13 +427,13 @@ change.
   already must, and writes nothing else for it. Never write a `log` line for something that happens on a card.
 - `state`: `running` (work under way), `you` (the person's move), `blocked`, `done`, `parked` (waits for a run, a
   date or a person, see "Parked cards"), `idle`, and `incoming` (a team note waiting for the person, written by the
-  board's server only, see "Team notes"). A recurring card is `parked` between runs, `running` during one, and
+  board's server only, see "Team"). A recurring card is `parked` between runs, `running` during one, and
   `idle` while paused; it is never `you`. The page shows a parked recurring card as "scheduled"; the state stays
   `parked`.
 - `kind` of an item: `decision` (with `options` and `recommend`), `action` (something the person does, often with a
   command in a code block), `question`.
 - `status` of an item: `open`, `answered` (the person sent a reply), `closed`. `askedBy`: `claude` or `you`, or
-  `team` on a team note (see "Team notes").
+  `team` on a team note (see "Team").
 - `kind` of a transcript line: `ask`, `answer`, `update`, `resume` (Codex; `resume` when a card leaves parking, see
   "Parked cards"); `reply`, `click`, `note` (written by the page); `chat` (an exchange that happened in the chat,
   recorded by Codex).
@@ -757,10 +757,11 @@ Several sessions may work behind one board, each on its own cards.
   the tab and the cards' session chips show: the session keeps its name for `--session`, `owner` and the waiter.
   Leave `meta/sessionLabels` to the person.
 
-## Team notes
+## Team
 
 When the board is on a team (`.claude/board/team.json`, made by `board.py team join <link>`), the board's server
-keeps a link to the team's hub and carries notes between the members' boards. The person handles notes on the page.
+keeps a link to the team's hub, carries notes between the members' boards, and shares the person's cards with
+teammates, read-only. The person handles notes and teammates' cards on the page's Team page.
 
 - A note to the person arrives as a card in state `incoming`, with `team` (`noteId`, `role` "recipient", `from`,
   `to`, `fyi`) and the note as an item with `askedBy` "team". No session owns it: it never wakes a waiter, and
@@ -775,6 +776,23 @@ keeps a link to the team's hub and carries notes between the members' boards. Th
   [--fyi] [--card <id>] [--no-track]`. The tracking card goes under `--card`. The member ids are on the page's Team
   view.
 - Never read or copy `team.json`: it holds the member token.
+
+Shared cards:
+
+- Teammates see a card's label, title, state, summary, news, next, running, blocked, blocks (note blocks replaced by
+  a line), a parked card's due time and waitingOn, how many asks are open, and the decisions taken (title, chosen
+  option, time). Never items, replies, files, talk lines or pins. Team note cards, the digest card, archived cards
+  and anything under a private card, a team note card or the digest card are never shared.
+- A card's `private` is `true`, `false` or absent (the team's default). Never set or clear it unless the person
+  asks. When the person calls a card personal: `board.py update streams <id> --data '{"private": true}'`. A card a
+  session opens follows the team's default.
+- Nothing is shared until the person answers the sharing question on the Team page. When the person answers it in
+  the chat: `board.py team share --new-only` (every card without a tick gets the Private tick) or `--all`.
+- A card that looks like it holds a secret is held back whole, with the reason on the card. Never write secrets on a
+  card in the first place; "Share anyway" and "Make private" are the person's buttons.
+- The team's default belongs to the admin: `board.py team visibility public|private`, only when the admin asks.
+- `board.py team leave` waits for the hub when it does not answer ("pending"); the board forgets the team when the
+  hub confirms.
 
 ## Clerk work
 

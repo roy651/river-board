@@ -1,0 +1,324 @@
+"""What a card on a team board shows teammates: its shared form, the checks before it leaves the Mac, and the one
+serialization its hash and size limits count. Pure functions, no I/O. board_team.py runs them and syncs the result.
+
+A card is shared when the board shares (see board_team.py) and the card is not excluded (`exclusion`), and its shared
+form passes the secret check and the size cap (`verdict`). The shared form keeps the work at a glance and leaves out
+what is personal: questions and actions, replies, files, talk lines, pins, reads and note blocks (drafts of messages).
+Open asks go as a count; decisions taken as their title, chosen option and time.
+"""
+
+import base64
+import hashlib
+import json
+import re
+
+CARD_MAX = 64 * 1024          # bytes of a card's canonical form; the hub refuses more
+DECISIONS_MAX = 20
+DECISION_TEXT_MAX = 300
+BLOCKS_MAX = 200
+TITLE_MAX = 500
+TEXT_MAX = 4000
+NOTE_PLACEHOLDER = "(a draft message, kept on the owner's board)"
+TEXT_FIELDS = ("summary", "news", "next", "running", "blocked")
+
+
+def canonical(form):
+    """The bytes a shared form is hashed and measured by. river_hub.py holds the same lines."""
+    return json.dumps(form, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+def form_hash(form):
+    return hashlib.sha256(canonical(form)).hexdigest()
+
+
+# Which cards are left out.
+
+def digest_card_id(cards, meta):
+    """The digest card, as board_digest.digest_card finds it: the card meta/board.digestCard names, else the first
+    card (by id) the server runs. `cards` maps ids to card data."""
+    named = (meta or {}).get("digestCard")
+    if named in cards:
+        return named
+    return next((card_id for card_id in sorted(cards) if is_server_card(cards[card_id])), None)
+
+
+def is_server_card(card):
+    return isinstance(card.get("repeat"), dict) and card["repeat"].get("by") == "server"
+
+
+def is_run_result(card):
+    """A card a server run wrote (board_digest.run_card): its `run` stays when the card is moved under or out."""
+    return isinstance(card.get("run"), dict)
+
+
+def is_private(card, visibility):
+    """The card's own tick, else the team's default: on a private team a card shares only with private: false."""
+    tick = card.get("private")
+    if isinstance(tick, bool):
+        return tick
+    return visibility == "private"
+
+
+def exclusion(card_id, cards, meta, visibility):
+    """Why the card is not shared, or None. The card itself is left out when archived, a team note card, the digest
+    card or private; any ancestor that is private, a team note card or the digest card leaves it out too. An archived
+    parent does not. The card meta/board.digestCard names counts as the digest card even when it is gone, as
+    board_digest's left_out does, so a deleted digest card's results stay home. A result card the server's run wrote
+    (it carries `run`) stays home wherever it is moved, out of the digest card included."""
+    digests = {digest_card_id(cards, meta), (meta or {}).get("digestCard")} - {None}
+    card = cards.get(card_id)
+    if card is None:
+        return "deleted"
+    if card.get("archived") is True:
+        return "archived"
+    if card.get("team") is not None:
+        return "a team note"
+    if card_id in digests:
+        return "the digest card"
+    if is_run_result(card):
+        return "a digest result"
+    if is_private(card, visibility):
+        return "private"
+    seen, parent_id = {card_id}, card.get("parent")
+    while isinstance(parent_id, str) and parent_id not in seen:
+        if parent_id in digests:
+            return "under the digest card"
+        parent = cards.get(parent_id)
+        if parent is None:
+            break
+        seen.add(parent_id)
+        if parent.get("team") is not None:
+            return "under a team note"
+        if is_run_result(parent):
+            return "under a digest result"
+        if is_private(parent, visibility):
+            return "private through " + (label_of(parent) or parent_id)
+        parent_id = parent.get("parent")
+    return None
+
+
+# The shared form.
+
+def whole(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def label_of(card):
+    no, sub = card.get("no"), card.get("sub")
+    if not whole(no):
+        return ""
+    return "W" + str(no) + ("." + str(sub) if whole(sub) else "")
+
+
+def cut_text(text, limit):
+    text = str(text)
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def shared_blocks(blocks):
+    """The card's blocks as teammates see them: note blocks replaced by a line saying a draft stays on the owner's
+    board, a table written as rows of cells turned into head and rows, unknown kinds left out."""
+    shared = []
+    for block in blocks if isinstance(blocks, list) else []:
+        if not isinstance(block, dict):
+            continue
+        kind = block.get("t")
+        if kind in ("p", "h", "code"):
+            out = {"t": kind, "v": "" if block.get("v") is None else str(block["v"])}
+            if kind == "code" and isinstance(block.get("label"), str):
+                out["label"] = block["label"]
+        elif kind == "note":
+            out = {"t": "p", "v": NOTE_PLACEHOLDER}
+        elif kind == "list":
+            entries = block.get("v") if isinstance(block.get("v"), list) else []
+            out = {"t": "list", "v": [str(entry) for entry in entries if entry is not None]}
+        elif kind == "table":
+            head, rows = block.get("head"), block.get("rows")
+            if head is None and isinstance(block.get("v"), list) and block["v"]:
+                head, rows = block["v"][0], block["v"][1:]
+            out = {"t": "table", "head": [str(cell) for cell in head if cell is not None] if isinstance(head, list) else [],
+                   "rows": [[str(cell) for cell in row] for row in rows if isinstance(row, list)] if isinstance(rows, list) else []}
+        else:
+            continue
+        shared.append(out)
+    return shared[:BLOCKS_MAX]
+
+
+def shared_form(card_id, card, items, visibility, whole=False):
+    """The card as the hub keeps it. `items` are the card's own items (each its data). With whole=True no text is
+    cut: the form the secret check reads, so a secret at a cut is seen whole."""
+    cut = (lambda text, limit: str(text)) if whole else cut_text
+
+    def optional_text(value, limit=TEXT_MAX):
+        return cut(value, limit) if isinstance(value, str) and value != "" else None
+
+    parked = card.get("state") == "parked"
+    decisions = sorted((item for item in items if item.get("kind") == "decision" and isinstance(item.get("choice"), str) and item["choice"].strip()),
+                       key=lambda item: str(item.get("repliedAt") or ""), reverse=True)[:DECISIONS_MAX]
+    form = {
+        "id": card_id,
+        "label": label_of(card),
+        "title": cut(card.get("title") or card_id, TITLE_MAX),
+        "state": cut(card.get("state") or "idle", 20),
+        "due": optional_text(card.get("due"), 40) if parked else None,
+        "waitingOn": optional_text(card.get("waitingOn")) if parked else None,
+        "recurring": isinstance(card.get("repeat"), dict),
+        "updatedAt": optional_text(card.get("updatedAt"), 40),
+        "parent": card.get("parent") if isinstance(card.get("parent"), str) else None,
+        "blocks": shared_blocks(card.get("blocks")),
+        "asks": sum(1 for item in items if item.get("status") == "open"),
+        "decisions": [{"title": cut(item.get("title") or "", DECISION_TEXT_MAX), "choice": cut(item["choice"], DECISION_TEXT_MAX),
+                       "at": optional_text(item.get("repliedAt"), 40)} for item in decisions],
+        "private": False,
+        "sharedUnder": visibility,
+    }
+    for field in TEXT_FIELDS:
+        form[field] = optional_text(card.get(field))
+    return form
+
+
+# The secret check. Token characters are [A-Za-z0-9_-]; each pattern needs the start of the text or a non-token
+# character before it, and a minimum length, so short ids and prose pass. No entropy rule: boards are full of git
+# SHAs and ids. A value after a key, token, secret or password name counts only when it has the shape of a secret
+# (`looks_random`): at least 12 characters, two of lower case, upper case and digits, and not words or numbers
+# joined by - . _ or /. A bare IBM Cloud key (44 token characters, no prefix) is caught only as an assignment.
+
+BEFORE = r"(?<![A-Za-z0-9_-])"
+# (name, pattern, the group whose value must look random or None). Findings of the kinds in NEVER_APPROVED cannot be
+# shared anyway: they would give teammates a way into this board or the hub.
+SECRET_RULES = [
+    ("a private key", re.compile(r"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY(?: BLOCK)?-----"), None),
+    ("a GitHub token", re.compile(BEFORE + r"(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_-]{60,})"), None),
+    ("a GitLab token", re.compile(BEFORE + r"glpat-[A-Za-z0-9_-]{20,}"), None),
+    ("a Slack token", re.compile(BEFORE + r"xox[abprs]-[A-Za-z0-9-]{10,}"), None),
+    ("an npm token", re.compile(BEFORE + r"npm_[A-Za-z0-9]{36}(?![A-Za-z0-9])"), None),
+    ("a Google OAuth token", re.compile(BEFORE + r"ya29\.[A-Za-z0-9_-]{20,}"), None),
+    ("an Anthropic key", re.compile(BEFORE + r"sk-ant-[A-Za-z0-9_-]{32,}"), None),
+    ("an API key", re.compile(BEFORE + r"sk-(?:proj-)?([A-Za-z0-9_-]{32,})(?![A-Za-z0-9_-])"), 1),
+    ("a Stripe key", re.compile(BEFORE + r"[sr]k_live_[A-Za-z0-9]{24,}"), None),
+    ("a Hugging Face token", re.compile(BEFORE + r"hf_[A-Za-z0-9]{34,}"), None),
+    ("a Google API key", re.compile(BEFORE + r"AIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])"), None),
+    ("an AWS key", re.compile(BEFORE + r"(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])"), None),
+    ("a JWT", re.compile(BEFORE + r"eyJ[A-Za-z0-9_-]{7,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"), None),
+    ("a river token", re.compile(r"(?i)X-River-Token[\"']?\s*:\s*[\"']?([A-Za-z0-9_-]{8,})"), None),
+    ("a Bearer token", re.compile(r"(?<![A-Za-z0-9])[Bb]earer\s+([A-Za-z0-9._~+/=-]{20,})"), 1),
+    ("a Basic auth header", re.compile(r"(?<![A-Za-z0-9])Basic\s+([A-Za-z0-9+/]{16,}={0,2})(?![A-Za-z0-9+/=])"), "basic"),
+    ("credentials in an address", re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s/@:]+:(?!\d{1,5}@)[^\s/@]+@|https?://[A-Za-z0-9_-]{20,}@"), None),
+    ("an invite link", re.compile(r"/join/[A-Za-z0-9_-]{24,}"), None),
+    ("a key or password", re.compile(r"(?i)(?<![A-Za-z0-9])[A-Za-z0-9_-]*(?:key|token|secret|password|passwd|pwd)[\"']?\s*[=:]\s*[\"']?([^\s\"',;]+)"), 1),
+]
+NEVER_APPROVED = {"this board's own token", "a river token", "an invite link"}
+PLACEHOLDER = re.compile(r"(?i)^(?:<.*>|\$\{.*\}|x+|\*+|changeme[A-Za-z0-9_.-]*|example[A-Za-z0-9_.-]*)$|^(?-i:\$[A-Z_][A-Z0-9_]*)$|\.\.\.")
+WORD = re.compile(r"(?:[a-z]+|[A-Z][a-z]*|[A-Z]+)\d{0,2}|\d+|\d[A-Za-z][a-z]+")
+OWN_TOKEN_MIN = 8
+
+
+def is_placeholder(value):
+    return bool(PLACEHOLDER.search(value.strip("\"'`,;)")))
+
+
+def looks_random(value):
+    """True when a value has the shape of a secret rather than of words, numbers or a placeholder."""
+    value = value.strip("\"'`,;)")
+    if len(value) < 12 or is_placeholder(value):
+        return False
+    parts = [part for part in re.split(r"[-._/:]", value) if part]
+    if len(parts) >= 2 and all(WORD.fullmatch(part) for part in parts):
+        return False  # words and numbers joined, such as rotated-2026-11-18 or llm-gateway.ai-models
+    classes = sum(1 for pattern in ("[a-z]", "[A-Z]", "[0-9]") if re.search(pattern, value))
+    return classes >= 2
+
+
+def basic_credentials(value):
+    """True when a Basic header's value decodes to user:password."""
+    try:
+        return ":" in base64.b64decode(value + "=" * (-len(value) % 4), validate=True).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return False
+
+
+def finding_id(kind, matched):
+    """A stable name for one finding, so Share anyway approves that finding and no other. Not the text itself."""
+    return hashlib.sha256((kind + "\0" + matched).encode("utf-8")).hexdigest()[:16]
+
+
+def secrets_in(text, own_tokens=()):
+    """Every secret the text seems to hold: [(kind, the matched text)]."""
+    found = []
+    for name, pattern, check in SECRET_RULES:
+        for match in pattern.finditer(text):
+            if check == "basic" and not basic_credentials(match.group(1)):
+                continue
+            if isinstance(check, int) and not looks_random(match.group(check)):
+                continue
+            found.append((name, match.group(0)))
+    for token in own_tokens:
+        if isinstance(token, str) and len(token) >= OWN_TOKEN_MIN and token in text:
+            found.append(("this board's own token", token))
+    return found
+
+
+def secret_in(text, own_tokens=()):
+    """The kind of the first secret the text seems to hold, or None."""
+    found = secrets_in(text, own_tokens)
+    return found[0][0] if found else None
+
+
+def texts(form):
+    """(where, text) for every text of a shared form."""
+    places = {"p": "a paragraph", "h": "a heading", "code": "a code block", "list": "a list", "table": "a table"}
+    yield "the title", form["title"]
+    for field in ("state", "due") + TEXT_FIELDS + ("waitingOn",):
+        if form.get(field):
+            yield "the " + field, form[field]
+    for block in form["blocks"]:
+        where = places[block["t"]]
+        if block["t"] == "list":
+            for entry in block["v"]:
+                yield where, entry
+        elif block["t"] == "table":
+            for cell in block["head"] + [cell for row in block["rows"] for cell in row]:
+                yield where, cell
+        else:
+            yield where, block["v"] + ("\n" + block["label"] if block.get("label") else "")
+    for decision in form["decisions"]:
+        yield "a decision", decision["title"] + "\n" + decision["choice"]
+
+
+def findings(form, own_tokens=()):
+    """Every finding of the secret check, in the order of the card: [{"id", "reason", "approvable"}], one per
+    distinct finding. Run it on the form before its texts are cut (shared_form with whole=True), so a secret that
+    a cut would split is still seen whole."""
+    found = {}
+    for where, text in texts(form):
+        for kind, matched in secrets_in(text, own_tokens):
+            key = finding_id(kind, matched)
+            found.setdefault(key, {"id": key, "reason": "looks like " + kind + " in " + where, "approvable": kind not in NEVER_APPROVED})
+    return list(found.values())
+
+
+def secret_reason(form, own_tokens=()):
+    """"looks like a GitHub token in a code block", or None: the first finding."""
+    found = findings(form, own_tokens)
+    return found[0]["reason"] if found else None
+
+
+def approved_ids(doc):
+    """The findings the person shared anyway (Share anyway writes shareAnyway {at, findings: [ids]})."""
+    anyway = doc["data"].get("shareAnyway")
+    ids = anyway.get("findings") if isinstance(anyway, dict) else None
+    return set(ids) if isinstance(ids, list) else set()
+
+
+def verdict(doc, form, own_tokens=(), whole_form=None):
+    """(status, reason, open findings) for a card's shared form: ("shared", None, []), ("held", "looks like ...",
+    findings) or ("too large", "too large (N KB)", []). Share anyway approves the findings it was shown, each by
+    its id; any other finding holds the card again, and a finding of a kind in NEVER_APPROVED always holds it."""
+    approved = approved_ids(doc)
+    still = [found for found in findings(whole_form or form, own_tokens) if not (found["approvable"] and found["id"] in approved)]
+    if still:
+        return "held", "; ".join(found["reason"] for found in still), still
+    size = len(canonical(form))
+    if size > CARD_MAX:
+        return "too large", "too large (" + str(-(-size // 1024)) + " KB)", []
+    return "shared", None, []

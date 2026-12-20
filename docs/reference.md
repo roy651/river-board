@@ -570,8 +570,8 @@ only river-board's hooks. A hooks file whose events are not lists of matcher gro
 
 ## Team
 
-Phase 1 of team boards: a hub that knows the team, and notes between the members' boards. Shared cards, an overview
-of the team's boards and stats come later.
+Team boards: a hub that knows the team, notes between the members' boards (phase 1), and each member's cards shared
+read-only with the team, with an overview of the team's day (phase 2). Stats come later.
 
 ### The hub
 
@@ -625,6 +625,69 @@ server retries after 1 s, then twice as long each time, up to 60 s. The Team vie
 connected, retrying, removed from the team (the hub refused the token: nothing more is sent, and sends are refused)
 or not joined. An event the board cannot apply is kept in `.claude/board/team_quarantine.jsonl`, the Team view says
 so, and the next event is applied.
+
+### Shared cards
+
+What teammates see of a card: its label, title, state, summary, news, next, running and blocked lines, its blocks
+(a note block, a draft of a message, shows as "(a draft message, kept on the owner's board)"), a parked card's due
+time and what it waits on, how many asks are open ("2 asks wait on Avery"), and the decisions taken (title, chosen
+option, time; the last 20). Never its items, replies, files, chat, pins or reads. Never shared: archived cards
+(archiving removes a card from the hub), team note cards (also once taken), the morning digest card and its results,
+and every card under a private card, a team note card or the digest card. A digest result stays home even when it
+is moved out of the digest card. Done cards are shared until archived.
+
+- Cards are public by default, the team's setting. A Private tick on the new-card form and a lock in each card's
+  title row keep a card off the hub; a private card keeps its children private too ("private through W20"). On a
+  private team only cards ticked public are shared. Turning a card private removes it from the hub at once; the
+  card shows "removal pending" until the hub confirms. What a teammate already saw cannot be unseen.
+- Nothing is shared until you answer once, on the Team page: Share new cards only (your existing cards get the
+  Private tick, without showing as new), Share all my cards, or Choose... The question comes back after a restore
+  from a snapshot and when the admin switches the team from private to public. `board.py team share --new-only |
+  --all` answers it too.
+- Before a card leaves the Mac, a check looks for secrets of known shapes (private keys, GitHub, GitLab, Slack,
+  Anthropic, OpenAI, Stripe, Hugging Face, Google and AWS keys, JWTs, Bearer and Basic headers, credentials in an
+  address, invite links, key and password assignments, environment lines, the board's own tokens). A match holds the
+  whole card back with the reason ("Not shared: looks like a GitHub token in a code block"), with Make private and
+  Share anyway. The line lists every finding; Share anyway approves those findings only, so anything found later
+  holds the card again. The board's own token, a river token and an invite link have no Share anyway. Text is checked
+  before it is cut to the shared length. A value after a key, token, secret or password name counts when it has the
+  shape of a secret (12 characters or more, mixed letters and digits, not words or numbers joined by - . _ /). It
+  does not catch a bare key with no known shape, such as an IBM Cloud key pasted alone.
+- A card over 64 KB is not shared ("too large"); a member shares at most 2,000 cards (the oldest done ones are left
+  out first).
+- The board's server sends cards by state: a card's latest form, 5 s after the last change (30 s at most), and only
+  when it changed. On every (re)connect it asks the hub what it holds and sends the difference, so a lost ledger, a
+  hub restored from an old copy, or cards deleted while the hub was away all settle. Teammates' cards are never
+  copied to your board: the Team page reads them from the hub through your board's server, so with the hub down
+  they cannot be browsed. The files: `.claude/board/team_shared.json` (what the hub holds) and
+  `team_removals.json` (removals not yet confirmed); the server does not exit idle while one is pending.
+- The hub keeps only the latest version of each card, serves only cards that say they are not private and were
+  put under the team's current setting, and after a restart hides each member's cards until that member's board has
+  reconnected.
+
+### The Team page
+
+The Board and Team switch in the header. The Team page shows the link, the sharing question until it is answered,
+and an overview: what moved today (since your local midnight), what is stalled (running with no update for a day,
+blocked or parked for three days), and the decisions taken today. Then the members, with their shared cards and
+open asks; Open shows a member's cards by state, and a card read-only, with "Send to <name> about this...". The
+owner gets the note as "About your W12: <title>", and Take it offers that card first. Your own cards that are not
+shared as they stand are listed under Your sharing. The admin changes the team's default here (or with `board.py
+team visibility public|private`). The page reads the roster every 15 s and reloads a member's cards and the overview
+when that member's cards changed.
+
+### Leaving
+
+`board.py team leave` (or Leave on the Team page) tells the hub. When the hub does not answer, the leave waits
+("Leaving, waiting for the hub"): nothing more is shared, and the board retries until the hub confirms, then forgets
+the team. The hub deletes a member's shared cards when it leaves or is removed.
+
+### Upgrading the hub
+
+Copy the new `river_hub.py` over the installed one and restart the hub; the data folder stays as it is. After the
+restart, each member's cards show again once that
+member's board reconnects. A board still on 0.31.0 shares nothing and never gets the new `team` event; update every
+member.
 
 ### Presence
 

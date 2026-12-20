@@ -47,8 +47,15 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 makes the status line feed the board's meters (see "Session meters" in the skill);
                                 --undo puts the previous status line back; --hook is the plugin's SessionStart hook
   team join <link> [--tz <zone>]
-                                joins the team of a hub (see river_hub.py) with a one-time invite link
-  team leave                    leaves the team
+                                joins the team of a hub (see river_hub.py) with a one-time invite link; on a team
+                                that shares by default, nothing is shared until the person answers on the Team page
+                                (or with team share)
+  team leave                    leaves the team; when the hub does not answer, the leave waits for it ("pending")
+  team share --new-only | --all
+                                answers the sharing question: --new-only ticks Private on every card without a tick
+                                of its own, --all shares every card that is not private (explicit ticks are kept)
+  team visibility public|private
+                                the team's default for cards without a tick (admin only, through the hub)
   team send --to <id,id | all> --text <text> [--fyi] [--card <id>] [--no-track]
                                 a note to teammates; a tracking card follows the answers unless --fyi or --no-track,
                                 under --card when given
@@ -1204,11 +1211,15 @@ def move_out(server, card_id):
 
 
 def team_command(server, args):
-    """team join, leave and send, through the board's server, which holds the member token (see board_team.py)."""
+    """team join, leave, send, share and visibility, through the board's server, which holds the member token (see board_team.py)."""
     if args.team_command == "join":
         body = {"link": args.link, "timeZone": args.tz}
     elif args.team_command == "leave":
         body = {}
+    elif args.team_command == "share":
+        body = {"answer": "all" if args.all else "new-only"}
+    elif args.team_command == "visibility":
+        body = {"visibility": args.visibility}
     else:
         to = "all" if args.to == "all" else [member.strip() for member in args.to.split(",") if member.strip()]
         body = {"to": to, "text": args.text, "fyi": args.fyi, "card": args.card}
@@ -1725,6 +1736,10 @@ def parse_arguments():
     team_join.add_argument("link")
     team_join.add_argument("--tz")
     team.add_parser("leave")
+    team_share = team.add_parser("share").add_mutually_exclusive_group(required=True)
+    team_share.add_argument("--new-only", action="store_true")
+    team_share.add_argument("--all", action="store_true")
+    team.add_parser("visibility").add_argument("visibility", choices=["public", "private"])
     team_send = team.add_parser("send")
     team_send.add_argument("--to", required=True)
     team_send.add_argument("--text", required=True)

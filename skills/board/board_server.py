@@ -188,6 +188,13 @@ STAND_IN = """
       reply: (body) => call("POST", "/api/team/reply", body),
       take: (body) => call("POST", "/api/team/take", body),
       done: (body) => call("POST", "/api/team/done", body),
+      // Team phase 2: the answer to the sharing question, the admin's default, and teammates' shared cards read
+      // from the hub (this board keeps no copy).
+      share: (body) => call("POST", "/api/team/share", body),
+      visibility: (body) => call("POST", "/api/team/visibility", body),
+      overview: (since) => call("GET", "/api/team/overview?since=" + encodeURIComponent(since)),
+      cards: (member) => call("GET", "/api/team/cards?member=" + encodeURIComponent(member)),
+      card: (member, id) => call("GET", "/api/team/card?member=" + encodeURIComponent(member) + "&id=" + encodeURIComponent(id)),
     },
     moveUnder: (card, parent) => call("POST", "/api/move-under", { card, parent }),
     moveOut: (card) => call("POST", "/api/move-out", { card }),
@@ -439,6 +446,12 @@ class Store:
         self.quiet_since = time.monotonic()
         # Called with each card a write moves into done (not a restore): the team link tells the hub (board_team.py).
         self.on_card_done = None
+        # Called after each batch, a restore's too, with the ids of the cards it touched (a card, or an item through
+        # its card) and whether it was a restore: the team link marks them for sharing (board_team.py).
+        self.on_write = None
+        # True while the team link waits on the hub for something that must not be dropped (a removal, a leave): the
+        # server does not exit idle then.
+        self.busy = None
         for name in COLLECTIONS:
             folder = data_dir / name
             folder.mkdir(parents=True, exist_ok=True)
@@ -489,6 +502,18 @@ class Store:
             if self.on_card_done and not restore:
                 for doc in finished:
                     self.on_card_done(doc)
+            if self.on_write:
+                touched = set()
+                for (collection, doc_id, before), (_, _, doc) in zip(done, planned):
+                    if collection == "streams":
+                        touched.add(doc_id)
+                    elif collection == "items":
+                        touched |= {version["data"]["stream"] for version in (before, doc) if version and isinstance(version["data"].get("stream"), str)}
+                if touched:
+                    try:
+                        self.on_write(touched, restore)
+                    except Exception as error:  # the batch is written; sharing catches up at the next reconcile
+                        print("The team link missed a write: " + repr(error), file=sys.stderr, flush=True)
         return [{"id": doc_id, "version": doc["version"] if doc else None} for _, doc_id, doc in planned]
 
     def plan(self, write, restore=False, cards=None):
@@ -813,6 +838,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, answer)
         elif url.path == "/api/team/invites":
             self.send_json(200, self.server.team.ask_hub("GET", "/api/invites"))
+        elif url.path in ("/api/team/overview", "/api/team/cards", "/api/team/card"):
+            # Teammates' shared cards, read from the hub (this board keeps no copy): the overview, a member's cards,
+            # one card. The hub's own route has the same name under /api.
+            query = {key: values[0] for key, values in parse_qs(url.query).items() if key in ("since", "member", "id")}
+            self.send_json(200, self.server.team.teammates("/api/" + url.path[len("/api/team/"):], query))
         elif url.path == "/api/doctor":
             self.send_json(200, self.server.store.doctor(self.server.project, self.server.version))
         elif url.path == "/api/meters":
@@ -906,8 +936,10 @@ class Handler(BaseHTTPRequestHandler):
             return team.leave()
         if action == "invite":
             return team.ask_hub("POST", "/api/invites", {"name": body.get("name"), "role": body.get("role") or "member"})
-        if action in ("send", "reply", "take", "done"):
+        if action in ("send", "reply", "take", "done", "share"):
             return getattr(team, action)(body)
+        if action == "visibility":
+            return team.set_visibility(body)
         raise Refused(404, "no such address")
 
     def content_length(self):
@@ -1105,7 +1137,7 @@ def previous_address(path):
 def stop_when_idle(store, idle_seconds):
     while True:
         time.sleep(min(30, idle_seconds / 4))
-        if store.idle_seconds() > idle_seconds:
+        if store.idle_seconds() > idle_seconds and not (store.busy and store.busy()):
             stop_between_writes(store)  # as a signal does: never in the middle of a write, such as a digest run's
 
 
@@ -1179,6 +1211,7 @@ def main():
     threading.Thread(target=stop_when_idle, args=(server.store, args.idle_seconds), daemon=True).start()
     threading.Thread(target=run_server_cards, args=(server.store,), daemon=True).start()
     server.team = board_team.TeamLink(server.store, board_dir, lambda: server.store.count("page"))
+    server.team.own_tokens = [server.token]
     server.team.start()
     server.serve_forever()
 
