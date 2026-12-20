@@ -350,7 +350,8 @@ chip too, but the joined session leaves `meta/mirror`, the page and its replies 
 - `copy/board`: `title`, `copiedAt`, `order` (the card documents in the board's order), `cards`, `asks` and `pasteTo`
   (`meta/mirror.pasteTo`, else "your Claude Code session in <project folder>": the session the Send now dialog names).
   Switched off it is `{"off": true}`.
-- `copy/poll`: `polledAt`, `nextPollAt` and `note`, the read schedule as the page shows it.
+- `copy/poll`: `polledAt`, `nextPollAt`, `every` (`1 min`, `10 min` or `1 h`, the tier of the next read), `until` (when
+  that tier ends) and `note` (why there is no next read), the read schedule as the page shows it.
 - `replies/<id>`, written by the page: `item` (the ask's `ref`), `card`, `rev`, `ans`, `choice` (a letter or `""`),
   `text`, `at` (the phone's clock, shown only) and `status` `waiting`. The session only marks them, with `update`:
   `status` `received`, `receivedAt`, `outcome` and, unless recorded, `note`.
@@ -434,8 +435,11 @@ The home session reads the page in three cases: the waiter's read wake, a turn r
   10 minutes after the push, every 10 minutes to 60 minutes, then every hour to `meta/settings.pollHours` hours
   (default 8). Hourly reads inside `meta/settings.quietHours` (`{from, to, zone}`) are dropped. No reads while the box
   is off, before the first push, while no ask is on the page, or after the last slot. While the person uses the board
-  page at the Mac (the page tells the server), reads wait; when they stop, the missed slots make one read. The page
-  coming into use inside a read window makes one read at once.
+  page at the Mac (the page tells the server), reads wait; when they stop, the missed slots make one read. Inside a
+  read window, the page coming into use makes one read at once unless the last read is under 5 minutes old, and going
+  out of use makes one while the last `copy/poll` recorded says reads wait (`meta/mirror.pollNote`, written by
+  `--record`) unless the last read is under a minute old, so the phone page stops saying so soon after the person
+  leaves the Mac.
 - Read wake. The waiter ends with `A phone read is due.` and `{"poll": true, "slug", "slot"}`, having written
   `meta/mirror.pollHandled` itself so it does not wake again for that slot. Start the reader (below), then start the
   waiter again.
@@ -475,9 +479,13 @@ kept on the item's `phoneReplies` or a `log` line's `phoneReply`, checked board-
 
 - `recorded`: the ask is open or answered and unchanged. The item gets `choice` (the option's text), `reply`,
   `repliedAt` (the Mac's time) and `status` `answered`, plus a `talk` line from the person with `via` `phone`, in one
-  pinned batch. No `seenAt`: the owner's waiter wakes for it as for any reply.
+  pinned batch. No `seenAt`: the owner's waiter wakes for it as for any reply. The item also keeps `phoneAns` (the
+  `ans` of the copy the reply answered) and `phoneAnsAfter` (its `ans` once the reply was written), so a later reply
+  from the same copy, while the item's answer is still that earlier reply's, is `recorded` too: it replaces the answer,
+  adds its id and a talk line. Replies of one read are applied in order, each against the board as the earlier ones
+  left it.
 - `late` (the ask closed), `changed` (its title or options changed), `superseded` (its answer changed on the board
-  since the phone's copy): a note item on the card, `askedBy` `you`, with the reply's words, and the ask is not
+  since the phone's copy, other than by a phone reply from the same copy): a note item on the card, `askedBy` `you`, with the reply's words, and the ask is not
   touched. On `superseded`, ask the person which answer stands.
 - `unknown` (no ask has that `ref`) and `invalid` (text over 4,000 characters, a letter the ask does not have): a
   `log` line.
@@ -609,7 +617,7 @@ change.
 |---|---|---|
 | `meta` | `board` | `title`, `clocks`: up to four `{label, utcHour}` shown as countdowns in the header (see "Countdowns"), `lastNo`: the last card number given (see "Card numbers"), and `echoReplies`: `true` or `false`, set by the person in the cog (see "Reading replies") |
 | `meta` | `compact` | `request` (a counter, one up per press) and `requestedAt`, written by the page's Compact button; `handled` (the request number answered), `handledAt`, `ctxAtReady`, `state` (`ready` or `hold`) and `note`, written by the home session (see "Compact request") |
-| `meta` | `mirror` | `wanted` (`true` or `false`) and `wantedAt`, written by the page's cog; `state` (`published` or `off`), `format` (`db` for a page whose card text is in its database), `url`, `slug`, `version`, `publishedAt` (the time of the copy), `handledWanted` (the `wanted` value last acted on), `handledAt`, when the copy failed `error`, and `orphanSlug` and `orphanUrl` for an earlier page that could not be wiped, `shellVersion` (the page's shell), `pasteTo` (optional: the session the Send now dialog names), and the read schedule's `pushAt` (the last ask push, written by `push-text`), `polledAt` (the last read), `pollHandled` (the last slot the waiter woke for, written by the waiter) and `pollError` (`{reason, at}` of the last failed read), `readRefused` (set while the page is shared and its replies are not read), written by the home session (see "Board on the phone") |
+| `meta` | `mirror` | `wanted` (`true` or `false`) and `wantedAt`, written by the page's cog; `state` (`published` or `off`), `format` (`db` for a page whose card text is in its database), `url`, `slug`, `version`, `publishedAt` (the time of the copy), `handledWanted` (the `wanted` value last acted on), `handledAt`, when the copy failed `error`, and `orphanSlug` and `orphanUrl` for an earlier page that could not be wiped, `shellVersion` (the page's shell), `pasteTo` (optional: the session the Send now dialog names), and the read schedule's `pushAt` (the last ask push, written by `push-text`), `polledAt` (the last read), `pollHandled` (the last slot the waiter woke for, written by the waiter), `pollNote` (the note of the last `copy/poll` recorded, written by `--record`) and `pollError` (`{reason, at}` of the last failed read), `readRefused` (set while the page is shared and its replies are not read), written by the home session (see "Board on the phone") |
 | `meta` | `settings` | Written by the page's cog: `pushNumbersOnly` (`true` or `false`) and `pushKinds` (`{asks: true, done, results, due}`, see "Phone push"), `pollHours` (1 to 24, default 8) and `quietHours` (`{from, to, zone}` or absent, see "Board on the phone") |
 | `meta` | `order` | `ids`: card ids, top first, the person's manual order of the cards ("Order cards manually" in the cog). Written by the page only; a session never writes it. The server refuses any other field |
 | `meta` | `sessionLabels` | `labels`: session name to the label the person gave that session's tab on the page (1 to 20 characters). Written by the page only; a session never writes it. The server refuses any other shape |

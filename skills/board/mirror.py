@@ -45,7 +45,7 @@ OFF = {"off": True}
 MAX_OPS = 50
 # The version of mirror_page.html. Raise it with every change of the page: `board.py mirror` then says to republish
 # the page over its slug. A page published before 0.35.0 has none in meta/mirror.
-SHELL_VERSION = 3
+SHELL_VERSION = 4
 # A reply stays on the page this long after its ask left the copy.
 REPLY_KEPT = timedelta(days=1)
 
@@ -270,7 +270,7 @@ def plan(data_dir, known, now, off=False, poll=None, marks=()):
     - cards: deletes of cards the copy no longer shows, then the new and changed card documents. A changed card is
       written with set pinned to its version, which replaces the whole document, so a dropped field does not stay.
     - poll: `poll` is {"data": copy/poll, "always": bool}; copy/poll is written when `always`, or when its
-      nextPollAt or note differ from what the page holds.
+      nextPollAt, every, until or note differ from what the page holds.
     - replies: `marks`, the session's update ops on the replies it read (pinned), and a delete of each marked reply
       whose ask left the copy more than a day ago.
     - head: copy/board, rewritten only when the cards part has ops or the head changed, so a read alone never moves
@@ -292,7 +292,7 @@ def plan(data_dir, known, now, off=False, poll=None, marks=()):
     if off and POLL_PATH in known:
         poll_ops.append({"op": "delete", "path": POLL_PATH, "ifVersion": known[POLL_PATH]["version"]})
     elif not off and poll is not None:
-        shown = {key: poll["data"].get(key) for key in ("nextPollAt", "note")}
+        shown = {key: poll["data"].get(key) for key in ("nextPollAt", "every", "until", "note")}
         poll_ops += write_op(POLL_PATH, poll["data"], digest(shown), known.get(POLL_PATH), always=poll["always"])
 
     reply_ops = [] if off else list(marks)

@@ -6,6 +6,15 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.35.2 (2026-12-20)
+
+- Two replies to one ask sent from the phone before the session copied the first back are both taken, and the later
+  one is the answer, instead of the second coming in as a note asking which one stands.
+- The phone page says how often the session reads and until when ("Reads every 10 min until 21:22."), not "Reading
+  soon.". While the board is open at the Mac it says the next read comes soon after you leave it, and leaving it reads
+  within about a minute.
+- The phone page's bar no longer counts a reply as waiting after the session has received it.
+
 ## 0.35.1 (2026-12-20)
 
 - A read of the phone page that cannot make sense of the replies it fetched now fails and says so on the "published"

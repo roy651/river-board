@@ -226,16 +226,20 @@ before each write and sends nothing when it finds one.
 Answering from the phone: tap an option, add words if you like (up to 4,000 characters), and tap Reply. The reply
 shows "Saving", then "Waiting for the session", then "Received HH:MM" once the session took it. Offline, it says "Not
 sent yet, it will send when you are online": the reply waits in the browser and is sent the next time the page is
-open. The session puts the reply on the board as your answer, as if you had answered on the board page. When the ask
-closed or changed in between, or someone answered it on the board since, the reply comes in as a note on the card
-instead, and the page says so under the reply. Replies to asks no longer on the page show under "Your recent replies".
+open. The session puts the reply on the board as your answer, as if you had answered on the board page. A second
+reply to the same ask sent from the same page, before the session copied your first answer back, replaces the first:
+your latest reply is the answer. When the ask closed or changed in between, or someone answered it on the board since,
+the reply comes in as a note on the card instead, and the page says so under the reply. Replies to asks no longer on the page show under "Your recent replies".
 
 When the session reads the page: after each push for new asks, every minute for 10 minutes, every 10 minutes to the
 hour, then hourly up to the hours set in the cog (8 by default). In the cog you can turn on quiet hours, which drop
-the hourly reads inside them. No reads while you use the board page at the Mac (a touch in the last minute; when you
-stop, the reads go on), while no ask is open, or after the last hourly read. The page shows when it was last read
-("just now", "5 min ago", or the time once it is an hour old) and when the next read comes ("in about 4 min", "within a
-minute", or "Reading soon." once its time has passed, as a read lands up to a minute after its time). When a read is more than 3 minutes late, the line turns amber: the session may be busy, at
+the hourly reads inside them. No reads while you use the board page at the Mac (a touch in the last minute): the page
+then says "Reads wait while the board is open at the Mac. The next one comes soon after you leave it.", and once you
+leave it the session reads once within about a minute (unless it read in the last minute) and the reads go on. No
+reads while no ask is open, or after the last hourly read. The page shows when it was last read ("just now", "5 min
+ago", or the time once it is an hour old) and how often it reads and until when ("Reads every 1 min until 20:30.",
+"Reads every 10 min until 21:22.", "Reads hourly until 04:22."), since a read lands up to a minute after its time.
+When a read is more than 3 minutes late, the line turns amber: the session may be busy, at
 the Mac, or gone. Then tap "Send now" on the bar at the bottom: it shows your waiting replies as one block of text to
 copy and paste into the session through Remote Control in the Claude app. A new chat on claude.ai cannot reach the
 board. The session also reads the page at the end of a turn when a read is due, and at most hourly outside the read

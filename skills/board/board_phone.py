@@ -10,10 +10,12 @@ Mac. The next read is the first slot after the later of the last read (polledAt)
 
 The import. A reply is a document the page wrote once, `replies/<id>`, naming its ask by `ref` (a hash of the item
 id) with `rev` (a digest of the ask's title and options) and `ans` (a digest of its answer state) as the phone saw
-them. A reply is applied to the item only when the item is still open or answered and both digests still match.
-Otherwise it becomes a note item on the card, or a log line, for the session to ask about. The reply id is written on
-the board in the same batch as its effect (an item's `phoneReplies`, a log line's `phoneReply`), and every reply id
-is looked for on the whole board first, so a reply is applied at most once whichever path brings it.
+them. A reply is applied to the item only when the item is still open or answered and both digests still match, or
+when its `ans` is that of the copy an earlier phone reply answered and the item's answer is still that reply's: a later
+reply from the same copy replaces the earlier one. Otherwise it becomes a note item on the card, or a log line, for the
+session to ask about. The reply id is written on the board in the same batch as its effect (an item's `phoneReplies`,
+a log line's `phoneReply`), and every reply id is looked for on the whole board first, so a reply is applied at most
+once whichever path brings it.
 
 Pure: no file, no server, no clock of its own. board.py does the reading and writing.
 """
@@ -33,7 +35,9 @@ TURN_READ_AFTER = timedelta(minutes=60)  # outside a read window, a turn reads w
 # A slot missed while no waiter ran is read late, but not once the window closed more than this long ago.
 LATE_READ_GRACE = timedelta(minutes=5)
 FLIP_READ_AFTER = timedelta(minutes=5)  # the board page coming into use reads only when the last read is this old
+FLIP_OUT_READ_AFTER = timedelta(minutes=1)  # and going out of use, while the page says reads wait, when it is this old
 SHARED_NOTE = "The Board copy is shared, replies are not read."
+WAIT_NOTE = "Reads wait while the board is open at the Mac. The next one comes soon after you leave it."
 MAX_TEXT = 4000                        # characters in a reply's words
 MAX_REPLIES = 50                       # replies imported in one call; the rest wait for the next read
 NOTE_CHARS = 200                       # of a reply's words, kept on a log line for an unknown or invalid reply
@@ -150,7 +154,7 @@ def next_poll(mirror, settings, now, active, open_asks):
     if mirror.get("readRefused"):
         return None, str(mirror["readRefused"])
     if active:
-        return None, "Reads wait while the board is in use at the Mac."
+        return None, WAIT_NOTE
     end = window_end(push_at, settings)
     stopped = "Reads stopped at " + end.strftime("%H:%M") + " UTC, " + str(poll_hours(settings)) + " h after the last push."
     if now > end + LATE_READ_GRACE:
@@ -163,6 +167,17 @@ def next_poll(mirror, settings, now, active, open_asks):
         if slot > last:
             return slot, ""
     return None, stopped
+
+
+def cadence(push_at, settings, slot):
+    """(how often the reads come, the time that tier ends) for a slot of the push at `push_at`: "1 min" to 10 minutes
+    after the push, "10 min" to the hour, then "1 h" to the window's end. The page shows this, not the next slot's
+    time, since a read lands up to a minute after its slot and the shown time was always about to pass."""
+    if slot <= push_at + timedelta(minutes=10):
+        return "1 min", push_at + timedelta(minutes=10)
+    if slot <= push_at + timedelta(minutes=60):
+        return "10 min", push_at + timedelta(minutes=60)
+    return "1 h", window_end(push_at, settings)
 
 
 def due_slot(mirror, settings, now, active, open_asks):
@@ -180,6 +195,16 @@ def flip_read_due(mirror, settings, now, open_asks):
     last read is under FLIP_READ_AFTER old, so switching tabs away and back does not read again and again."""
     last = parse_time(mirror.get("polledAt") or "")
     return in_window(mirror, settings, now, open_asks) and (last is None or now - last >= FLIP_READ_AFTER)
+
+
+def flip_out_read_due(mirror, settings, now, open_asks):
+    """True when the board page going out of use reads the phone page once, so the phone page stops saying reads wait:
+    inside a read window, while the copy/poll the session last wrote holds WAIT_NOTE (meta/mirror.pollNote), and not
+    when the last read is under FLIP_OUT_READ_AFTER old. A read made after the flip writes copy/poll without the note,
+    so switching tabs away and back does not read again."""
+    last = parse_time(mirror.get("polledAt") or "")
+    return (in_window(mirror, settings, now, open_asks) and mirror.get("pollNote") == WAIT_NOTE
+            and (last is None or now - last >= FLIP_OUT_READ_AFTER))
 
 
 def in_window(mirror, settings, now, open_asks):
@@ -348,6 +373,20 @@ def note_writes(reply, item, outcome, now):
             {"op": "set", "collection": "talk", "doc_id": "phone-" + reply["id"], "data": talk}]
 
 
+def answered_copy(item, given, prefix):
+    """The `ans` of the copy a reply answered, or None when the item's answer changed on the board since that copy.
+    Either the item's `ans` now, or, while the item's answer is still the one a phone reply wrote (`phoneAnsAfter`),
+    the `ans` of the copy that reply answered (`phoneAns`): two replies sent from one copy are both the person's, and
+    the later one is their latest word."""
+    current = ans(item)
+    if same(given, current, prefix):
+        return current
+    earlier = item.get("phoneAns")
+    if earlier and current == item.get("phoneAnsAfter") and same(given, earlier, prefix):
+        return earlier
+    return None
+
+
 def decide(reply, board, versions, now):
     """What one reply does: {outcome, writes, item}. `board` holds each collection as a list of documents with their
     id, `versions` the items' versions ({id: version}). The writes go to the board's server as one batch; an answer is
@@ -376,14 +415,17 @@ def decide(reply, board, versions, now):
         return {"outcome": "late", "writes": note_writes(reply, item, "late", now), "item": item}
     if not same(data.get("rev"), rev(item), prefix):
         return {"outcome": "changed", "writes": note_writes(reply, item, "changed", now), "item": item}
-    if not same(data.get("ans"), ans(item), prefix):
+    copy_ans = answered_copy(item, data.get("ans"), prefix)
+    if copy_ans is None:
         return {"outcome": "superseded", "writes": note_writes(reply, item, "superseded", now), "item": item}
 
     options = item.get("options") if isinstance(item.get("options"), list) else []
     option = str(options[ord(choice) - ord("A")]) if choice else ""
     at = iso_ms(now)
-    answer = {"choice": option, "reply": text, "repliedAt": at, "status": "answered",
-              "phoneReplies": [str(r) for r in item.get("phoneReplies") or []] + [rid]}
+    answer = {"choice": option, "reply": text, "repliedAt": at, "status": "answered"}
+    # Kept so a later reply from the same copy is recorded too (answered_copy).
+    answer.update(phoneAns=copy_ans, phoneAnsAfter=ans(dict(item, **answer)),
+                  phoneReplies=[str(r) for r in item.get("phoneReplies") or []] + [rid])
     talk = {"stream": item.get("stream"), "item": item["id"], "who": "you", "kind": "reply", "via": "phone", "phoneReply": rid,
             "text": "\n".join(part for part in [option, text] if part), "at": at}
     writes = [{"op": "update", "collection": "items", "doc_id": item["id"], "data": answer, "if_version": versions.get(item["id"])},

@@ -812,9 +812,10 @@ def waiter_wake(board, session, home, versions, read=None):
 
 
 def due_read(board, session, home, active, flipped_at):
-    """The slot of the phone read due now: the time the board page came into use inside a read window (one read then,
-    so phone replies sent just before land before a desk answer), else the latest slot that came while the page is not
-    in use."""
+    """The slot of the phone read due now: the time the board page came into use or went out of use inside a read
+    window (one read then: coming into use, so phone replies sent just before land before a desk answer; going out of
+    use while the phone page says reads wait, so it stops saying so), else the latest slot that came while the page is
+    not in use."""
     found = phone_state(board) if session == home else None
     if found is None:
         return None
@@ -828,6 +829,12 @@ def came_into_use(board, session, home):
     """True when a flip of presence to active reads the home session's phone page (board_phone.flip_read_due)."""
     found = phone_state(board) if session == home else None
     return found is not None and board_phone.flip_read_due(found[0], found[1], utc_now(), found[2])
+
+
+def went_out_of_use(board, session, home):
+    """True when a flip of presence to inactive reads the home session's phone page (board_phone.flip_out_read_due)."""
+    found = phone_state(board) if session == home else None
+    return found is not None and board_phone.flip_out_read_due(found[0], found[1], utc_now(), found[2])
 
 
 class NameTaken(Exception):
@@ -879,6 +886,8 @@ def wait_once(server, session, home, processes):
             if name == "presence":
                 was, active = active, payload.get("active") is True
                 if was is False and active and came_into_use(board, session, home):
+                    flipped_at = utc_now()
+                if was is True and not active and went_out_of_use(board, session, home):
                     flipped_at = utc_now()
             woken = waiter_wake(board, session, home, versions, due_read(board, session, home, active is True, flipped_at))
             if woken:
@@ -1422,11 +1431,29 @@ def page_active(project):
     return bool(answer and answer.get("active") is True)
 
 
+def record_poll_note(project, copy, slug, written):
+    """Keeps the note of the copy/poll a recorded plan wrote in meta/mirror.pollNote, so the waiter knows whether the
+    phone page says reads wait (board_phone.flip_out_read_due). A plan without copy/poll leaves it as it is."""
+    polls = [op for op in written if op["path"] == mirror.POLL_PATH]
+    if not polls or not copy or slug != copy.get("slug"):
+        return
+    last = polls[-1]
+    note = ""  # a delete of copy/poll: the page is off
+    if last["op"] == "set":
+        note = (last.get("data") or {}).get("note") or ""
+    if note != (copy.get("pollNote") or ""):
+        update_mirror_meta(connect(project), {"pollNote": note})
+
+
 def poll_doc(copy, settings, has_ask, active):
-    """copy/poll as the page shows it: the session's last read, its next timed read, and why there is none."""
+    """copy/poll as the page shows it: the session's last read, its next timed read with how often reads come and until
+    when (board_phone.cadence), and why there is none."""
     shown = dict(copy, state="published")  # computed for a page that is being written, so the box counts as on
     when, note = board_phone.next_poll(shown, settings, utc_now(), active, has_ask)
-    return {"polledAt": copy.get("polledAt"), "nextPollAt": board_phone.iso_ms(when) if when else None, "note": "" if when else note}
+    if when is None:
+        return {"polledAt": copy.get("polledAt"), "nextPollAt": None, "every": None, "until": None, "note": note}
+    every, until = board_phone.cadence(board_phone.parse_time(copy["pushAt"]), settings, when)
+    return {"polledAt": copy.get("polledAt"), "nextPollAt": board_phone.iso_ms(when), "every": every, "until": board_phone.iso_ms(until), "note": ""}
 
 
 def print_plans(ops, cards, asks, extra):
@@ -1463,11 +1490,15 @@ def write_mirror(project, off, records, slug):
             if listings:
                 mirror.record_listings(state, listings)
             else:
+                written = []
                 for result in given:
+                    written += (state.get("pending") or [[]])[0]
                     mirror.record_result(state, result)
         except ValueError as refused:
             sys.exit(str(refused) + " Nothing was recorded.")
         save_state(path, pages, slug, state)
+        if not listings:
+            record_poll_note(project, copy, slug, written)
         print(json.dumps({"slug": slug, "recorded": len(state["docs"]), "waiting": len(state["pending"])}))
         return
 

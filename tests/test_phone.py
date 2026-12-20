@@ -19,7 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_board import CLI, BoardTest, utc_in, wait_until, without_session_id
-from test_mirror import write_docs
+from test_mirror import answer, write_docs
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "board"
 sys.path.insert(0, str(SKILL))
@@ -138,7 +138,7 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual(board_phone.next_poll(dict(pushed, state="off"), {}, at("10:07"), False, True)[0], None)
         self.assertEqual(board_phone.next_poll(dict(ON), {}, at("10:07"), False, True), (None, "Reads start after Claude's next push."))
         self.assertEqual(board_phone.next_poll(pushed, {}, at("10:07"), False, False), (None, "No ask is open."))
-        self.assertEqual(board_phone.next_poll(pushed, {}, at("10:07"), True, True), (None, "Reads wait while the board is in use at the Mac."))
+        self.assertEqual(board_phone.next_poll(pushed, {}, at("10:07"), True, True), (None, "Reads wait while the board is open at the Mac. The next one comes soon after you leave it."))
         # Past the cap: pollHours 2 ends at 12:00.
         reads, note, _ = timed_reads(pushed, {"pollHours": 2})
         self.assertEqual(hm(reads[-1]), "12:00")
@@ -146,6 +146,20 @@ class ScheduleTest(unittest.TestCase):
         # Slots missed while no session ran: read late inside the window, not once it closed.
         self.assertEqual(board_phone.next_poll(pushed, {}, at("17:30"), False, True)[0], at("10:01"))
         self.assertIsNone(board_phone.next_poll(pushed, {}, at("18:06"), False, True)[0])
+
+    def test_the_cadence_of_each_tier_and_the_window_end(self):
+        found = [board_phone.cadence(PUSH, {}, slot) for slot in (PUSH, at("10:01"), at("10:10"), at("10:20"), at("11:00"), at("12:00"), at("18:00"))]
+        self.assertEqual([(every, hm(until)) for every, until in found],
+                         [("1 min", "10:10")] * 3 + [("10 min", "11:00")] * 2 + [("1 h", "18:00")] * 2)
+        self.assertEqual(hm(board_phone.cadence(PUSH, {"pollHours": 3}, at("12:00"))[1]), "13:00")
+        # copy/poll carries them beside the next read, and none while reads wait.
+        copy = dict(ON, pushAt=board_phone.iso_ms(PUSH), polledAt=board_phone.iso_ms(at("10:20")))
+        with mock.patch.object(board, "utc_now", return_value=at("10:25")):
+            self.assertEqual(board.poll_doc(copy, {}, True, False),
+                             {"polledAt": copy["polledAt"], "nextPollAt": "2026-12-20T10:30:00.000Z", "every": "10 min", "until": "2026-12-20T11:00:00.000Z", "note": ""})
+            waiting = board.poll_doc(copy, {}, True, True)
+        self.assertEqual((waiting["nextPollAt"], waiting["every"], waiting["until"]), (None, None, None))
+        self.assertEqual(waiting["note"], "Reads wait while the board is open at the Mac. The next one comes soon after you leave it.")
 
     def test_quiet_hours_across_midnight_in_a_named_zone(self):
         # 20:00 UTC push; quiet 23:00 to 06:00 in Jerusalem (UTC+2 in December): 21:00 to 04:00 UTC.
@@ -217,7 +231,8 @@ class ImportDecisionTest(unittest.TestCase):
         update, talk = found["writes"]
         self.assertEqual((update["op"], update["doc_id"], update["if_version"]), ("update", "i1", 3))
         self.assertEqual(update["data"], {"choice": "Tomorrow", "reply": "and tell Dora", "repliedAt": "2026-12-20T10:04:00.000Z",
-                                          "status": "answered", "phoneReplies": ["rAAAAAAAAAAAA"]})
+                                          "status": "answered", "phoneReplies": ["rAAAAAAAAAAAA"], "phoneAns": board_phone.ans(ask),
+                                          "phoneAnsAfter": board_phone.ans(dict(ask, **update["data"]))})
         # repliedAt is the Mac's time, not the phone's an hour behind, so the waiter's unseen wakes; no seenAt.
         self.assertTrue(board.unseen(dict(ask, **update["data"])))
         self.assertNotIn("seenAt", update["data"])
@@ -501,6 +516,46 @@ class ReadCommandTest(BoardTest):
         self.assertIn("1 already known", pasted.stdout)
         self.assertIn("came from the pasted block only: already recorded.", pasted.stdout)
         self.assertEqual(self.item_now()[1], version)
+
+    def phone_replies(self):
+        return sorted((d["id"], d["data"]["text"]) for d in self.call("GET", "/api/docs/talk")[1]["docs"] if d["data"].get("via") == "phone")
+
+    def test_two_replies_from_one_copy_in_one_read_are_both_recorded(self):
+        ask = self.item_now()[0]
+        first = dict(reply("rAAAAAAAAAAA1", ask, "A", "first"), updatedAt="2026-12-20T20:15:00.000000Z")
+        later = dict(reply("rAAAAAAAAAAA2", ask, "B", "second"), updatedAt="2026-12-20T20:18:00.000000Z")
+        self.list_replies(later, first)
+        done = self.read()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("Replies: 2 recorded, 0 late, 0 changed, 0 superseded", done.stdout)
+        answered = self.item_now()[0]
+        self.assertEqual((answered["choice"], answered["reply"], answered["phoneReplies"]), ("Tomorrow", "second", ["rAAAAAAAAAAA1", "rAAAAAAAAAAA2"]))
+        self.assertEqual([text for _, text in self.phone_replies()], ["Tonight\nfirst", "Tomorrow\nsecond"])
+        self.assertFalse(any(d["id"].startswith("phone-") for d in self.call("GET", "/api/docs/items")[1]["docs"]))
+
+    def test_a_later_reply_from_the_same_copy_in_the_next_read_is_recorded(self):
+        ask = self.item_now()[0]
+        self.list_replies(reply("rAAAAAAAAAAA1", ask, "A", "first"))
+        self.assertIn("1 recorded", self.read().stdout)
+        self.list_replies(reply("rAAAAAAAAAAA2", ask, "B", "second"))
+        done = self.read()
+        self.assertIn("1 recorded, 0 late, 0 changed, 0 superseded", done.stdout)
+        answered = self.item_now()[0]
+        self.assertEqual((answered["choice"], answered["reply"], answered["phoneReplies"]), ("Tomorrow", "second", ["rAAAAAAAAAAA1", "rAAAAAAAAAAA2"]))
+        self.assertEqual(len(self.phone_replies()), 2)
+
+    def test_a_reply_after_an_answer_made_on_the_board_is_still_superseded(self):
+        ask = self.item_now()[0]
+        self.list_replies(reply("rAAAAAAAAAAA1", ask, "A", "first"))
+        self.assertIn("1 recorded", self.read().stdout)
+        self.write({"op": "update", "collection": "items", "doc_id": "i1", "data": {"choice": "Tomorrow", "reply": "at the Mac", "repliedAt": utc_in(0)}})
+        self.list_replies(reply("rAAAAAAAAAAA2", ask, "B", "second"))
+        done = self.read()
+        self.assertIn("0 recorded, 0 late, 0 changed, 1 superseded", done.stdout)
+        answered = self.item_now()[0]
+        self.assertEqual((answered["reply"], answered["phoneReplies"]), ("at the Mac", ["rAAAAAAAAAAA1"]))
+        note = self.call("GET", "/api/docs/items/phone-rAAAAAAAAAAA2")[1]["data"]
+        self.assertEqual(note["phoneOutcome"], "superseded")
 
     def test_a_joined_sessions_card_is_left_for_its_owner(self):
         self.write({"op": "update", "collection": "streams", "doc_id": "card1", "data": {"owner": "review"}})
@@ -825,6 +880,53 @@ class WaiterReadTest(BoardTest):
         again = self.start_waiter("home")
         time.sleep(1.5)
         self.assertIsNone(again.poll())
+
+    def leaves_the_page(self, pushed_seconds_ago, **extra):
+        """Whether the home waiter wakes for a read when the board page goes out of use."""
+        self.presence(True)
+        self.schedule(pushed_seconds_ago, **extra)
+        waiter = self.start_waiter("home")
+        time.sleep(1)
+        self.assertIsNone(waiter.poll(), "the waiter read while the board page was in use")
+        self.presence(False)
+        time.sleep(1.5)
+        return waiter.poll() is not None
+
+    def test_one_read_on_leaving_the_page_while_the_phone_page_says_reads_wait(self):
+        # A read 2 minutes ago, while the page was in use, wrote the note; no slot is due (the 7 minute slot is 20 s away).
+        self.assertTrue(self.leaves_the_page(400, polledAt=utc_in(-120), pollHandled=utc_in(-35), pollNote=board_phone.WAIT_NOTE))
+        handled = board.parse_time(self.call("GET", "/api/docs/meta/mirror")[1]["data"]["pollHandled"])
+        self.assertLess(abs((handled - datetime.now(timezone.utc)).total_seconds()), 5)
+        # Out of use: the next waiter does not read again.
+        again = self.start_waiter("home")
+        time.sleep(1.5)
+        self.assertIsNone(again.poll())
+
+    def test_no_read_on_leaving_the_page_30_seconds_after_a_read(self):
+        self.assertFalse(self.leaves_the_page(400, polledAt=utc_in(-30), pollHandled=utc_in(-35), pollNote=board_phone.WAIT_NOTE))
+
+    def test_no_read_on_leaving_the_page_when_the_last_note_was_empty(self):
+        self.assertFalse(self.leaves_the_page(400, polledAt=utc_in(-120), pollHandled=utc_in(-35), pollNote=""))
+
+    def test_no_read_on_leaving_the_page_outside_a_window(self):
+        self.assertFalse(self.leaves_the_page(9 * 3600, polledAt=utc_in(-120), pollNote=board_phone.WAIT_NOTE))
+
+    def test_no_read_on_leaving_the_page_with_the_box_off(self):
+        self.assertFalse(self.leaves_the_page(400, polledAt=utc_in(-120), pollHandled=utc_in(-35), pollNote=board_phone.WAIT_NOTE,
+                                              wanted=False, handledWanted=False, state="off"))
+
+    def test_recording_a_plan_keeps_the_note_of_its_poll(self):
+        self.schedule(400, slug="s1")
+        self.presence(True)
+        for active, note in [(True, board_phone.WAIT_NOTE), (False, "")]:
+            self.presence(active)
+            plan = json.loads(self.cli("mirror", "--slug", "s1").stdout)
+            poll = next(op for op in plan["ops"] if op["path"] == "copy/poll")
+            self.assertEqual(poll["data"]["note"], note)
+            result = self.project / "result.json"
+            result.write_text(json.dumps(answer(plan["ops"])))
+            self.assertEqual(self.cli("mirror", "--slug", "s1", "--record", str(result)).returncode, 0)
+            self.assertEqual(self.call("GET", "/api/docs/meta/mirror")[1]["data"]["pollNote"], note)
 
     def test_no_read_past_the_cap(self):
         self.schedule(9 * 3600)

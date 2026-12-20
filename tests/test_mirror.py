@@ -649,7 +649,8 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
     def run_page(self, width):
         """Runs the page in a frame `width` pixels wide (headless Chrome's window is at least 500), with the database's
         documents planned from the fixture board, and returns what the probe saw."""
-        poll = {"data": {"polledAt": "2026-12-09T10:00:00Z", "nextPollAt": "2099-01-01T10:01:00Z", "note": ""}, "always": True}
+        poll = {"data": {"polledAt": "2026-12-09T10:00:00Z", "nextPollAt": "2099-01-01T10:01:00Z", "every": "10 min", "until": "2099-01-01T10:30:00.000Z",
+                         "note": ""}, "always": True}
         ops, _, _ = mirror.plan(self.data, {}, NOW, poll=poll)
         fixture = {"copy": [{"id": op["path"].split("/")[1], "data": op["data"]} for op in ops if op["path"].startswith("copy/")],
                    "cards": [{"id": op["path"].split("/")[1], "data": op["data"]} for op in ops if op["path"].startswith("cards/")], "replies": [],
@@ -695,7 +696,7 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
         first = result["first"]
         self.assertEqual(first["title"], "Sample board")
         self.assertRegex(first["asof"], r"^Copied .+\d.*\. Read by the session .+\.$")
-        self.assertRegex(first["poll"], r"^Next read in about \d+ min\.$")
+        self.assertRegex(first["poll"], r"^Reads every 10 min until \d+:30\s?[AP]M\.$")
         # Tabs with counts, opened on Needs you.
         self.assertEqual(first["tabs"], ["Needs you 1", "Running 1", "Blocked 0", "Idle 1", "Parked 1", "All 4"])
         self.assertEqual(first["pressed"], ["Needs you 1"])
@@ -739,7 +740,7 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
         self.assertTrue(any(" W35 B " in line for line in lines), lines)
         self.assertIn("Paste this into your Claude Code session in ", result["hint"])
         self.assertIn("A new chat on claude.ai cannot reach the board.", result["hint"])
-        self.assertRegex(result["hint"], r"reads this page by itself, next in about \d+ min\.$")
+        self.assertRegex(result["hint"], r"reads this page by itself, every 10 min until \d+:30\s?[AP]M\.$")
         self.assertEqual(result["copied"], [result["block"]])
         self.assertIn("Not sent yet, it will send when you are online.", result["slow"])
         self.assertTrue(any(line.startswith("B Option twoReceived ") for line in result["received"]), result["received"])
@@ -777,24 +778,55 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
 
 @unittest.skipUnless(NODE, "needs node to run the page's code")
 class ReadTimesTest(unittest.TestCase):
-    """The page's readTimes under node, on a fixed clock, one case per wording."""
+    """The page's readTimes and cadenceText under node, on a fixed clock, one case per wording."""
 
     def test_each_wording(self):
         page = PAGE.read_text()
-        script = "const LATE_MS = 3 * 60 * 1000;\n" + page_function("timeText", page) + "\n" + page_function("readTimes", page) + """
+        script = ("const LATE_MS = 3 * 60 * 1000;\n" + page_function("timeText", page) + "\n" + page_function("readTimes", page) + "\n"
+                  + page_function("cadenceText", page) + """
 const nowMs = Date.parse("2026-12-20T20:38:30Z"), at = (seconds) => new Date(nowMs + seconds * 1000).toISOString();
 const reads = [-20, -59, -60, -59 * 60, -61 * 60].map(s => readTimes(at(s), null, nowMs).read);
-const nexts = [240, 61, 60, 10, -30, -180, -181].map(s => readTimes(null, at(s), nowMs));
-console.log(JSON.stringify({ reads, nexts, missing: readTimes(undefined, undefined, nowMs) }));
-"""
+const nexts = [240, 10, -30, -180, -181].map(s => readTimes(null, at(s), nowMs));
+const cadences = [["1 min", "2026-12-20T20:30:00.000Z"], ["10 min", "2026-12-20T21:22:00.000Z"], ["1 h", "2026-12-21T04:22:00.000Z"], [null, null]]
+  .map(([every, until]) => cadenceText(every, until));
+console.log(JSON.stringify({ reads, nexts, cadences, missing: readTimes(undefined, undefined, nowMs) }));
+""")
         done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30, env=dict(os.environ, LC_ALL="en_US.UTF-8", TZ="UTC"))
         self.assertEqual(done.returncode, 0, done.stderr)
         result = json.loads(done.stdout)
         self.assertEqual(result["reads"], ["just now", "just now", "1 min ago", "59 min ago", "7:37 PM"])
-        self.assertEqual([(n["next"], n["late"]) for n in result["nexts"]],
-                         [("in about 4 min", False), ("in about 1 min", False), ("within a minute", False), ("within a minute", False),
-                          ("soon", False), ("soon", False), ("", True)])
-        self.assertEqual(result["missing"], {"read": "", "next": "", "late": False})
+        self.assertEqual([n["late"] for n in result["nexts"]], [False, False, False, False, True])
+        self.assertEqual(result["cadences"], ["every 1 min until 8:30 PM", "every 10 min until 9:22 PM", "hourly until 4:22 AM", ""])
+        self.assertEqual(result["missing"], {"read": "", "late": False})
+
+
+@unittest.skipUnless(NODE, "needs node to run the page's code")
+class WaitingRepliesTest(unittest.TestCase):
+    """The page's count of waiting replies under node: a draft whose reply the session marked is not waiting."""
+
+    def test_a_draft_saving_whose_reply_is_received_is_not_waiting(self):
+        page = PAGE.read_text()
+        script = ("const byTime = (a, b) => String(a.at || \"\").localeCompare(String(b.at || \"\")) || a.id.localeCompare(b.id);\n"
+                  + page_function("waitingReplies", page) + "\n" + page_function("forgetMarkedDrafts", page) + """
+const doc = (at) => ({ item: "a1", choice: "A", text: "", at, status: "waiting" });
+let replies = { rDONE: Object.assign(doc("2026-12-20T20:15:00Z"), { status: "received" }), rWAIT: doc("2026-12-20T20:16:00Z") };
+let drafts = { a1: { id: "rDONE", saving: true, doc: doc("2026-12-20T20:15:00Z") }, a2: { id: "rWAIT", saving: true, doc: doc("2026-12-20T20:16:00Z") },
+               a3: { id: "rNEW", saving: true, doc: doc("2026-12-20T20:17:00Z") } };
+const before = waitingReplies().map(r => r.id);
+forgetMarkedDrafts();
+const kept = Object.keys(drafts);
+replies = { rDONE: replies.rDONE }; drafts = { a1: { id: "rDONE", saving: true, doc: doc("2026-12-20T20:15:00Z") } };
+const received = waitingReplies().length;
+console.log(JSON.stringify({ before, kept, received }));
+""")
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        result = json.loads(done.stdout)
+        # The received reply is not counted; the waiting one once; the draft the page does not hold yet still counts.
+        self.assertEqual(result["before"], ["rWAIT", "rNEW"])
+        # Only the draft of the received reply is dropped.
+        self.assertEqual(result["kept"], ["a2", "a3"])
+        self.assertEqual(result["received"], 0)
 
 
 if __name__ == "__main__":
