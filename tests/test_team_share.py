@@ -240,7 +240,9 @@ class SharingTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: not (bob.board_dir / "team.json").exists(), 70))
         self.assertFalse((self.hub.data / "cards" / "bob").exists())
         self.assertFalse((bob.board_dir / "team_shared.json").exists())
-        self.assertEqual(alice.call("GET", "/api/team/cards?member=bob")[0], 404)
+        # Alice's board drops Bob once its copy of the roster catches up: the leave reaches it as events or at the
+        # next roster poll, so wait for it rather than expect it at once.
+        self.assertTrue(wait_until(lambda: alice.call("GET", "/api/team/cards?member=bob")[0] == 404, 70))
 
     def test_a_note_about_a_card_and_refused_once_it_turns_private(self):
         alice = self.joined("Alice", "admin", [("w12", {"no": 12, "title": "Collector batch limit", "state": "running"})])
@@ -359,7 +361,7 @@ class ShareLinkTest(unittest.TestCase):
             return 200, {"hashes": {}, "dropped": (body or {}).get("drop", []), "refused": {}}
         with mock.patch.object(board_team, "hub_request", hub):
             self.link.sync_cards(self.link.team())
-        self.assertIn(("/api/cards", {"put": [], "drop": ["w1"]}), posted)
+        self.assertIn(("/api/cards", {"put": [], "drop": ["w1"], "seed": True}), posted)  # a full compare's batch is a seed
 
     def test_a_body_the_hub_finds_too_large_is_split_never_sent_again_as_is(self):
         for n in range(4):

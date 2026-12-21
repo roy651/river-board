@@ -234,7 +234,11 @@ class HubTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: len(events) == 4, 5))
         self.assertEqual([(e["type"], e.get("member", e.get("from"))["id"], e.get("status"), e.get("text")) for e in events],
                          [("status", "bob", "taken", None), ("reply", "cara", None, "Not me"), ("status", "cara", "done", None), ("status", "dan", "done", "Done it")])
-        self.assertEqual(events[-1]["statuses"]["dan"], {"taken": True, "answered": True, "done": True, "answer": "Done it"})
+        dan = dict(events[-1]["statuses"]["dan"])
+        taken_at, done_at = dan.pop("takenAt"), dan.pop("doneAt")
+        self.assertIsNotNone(taken_at)
+        self.assertEqual(taken_at, done_at)  # a done without a take counts as both, at once
+        self.assertEqual(dan, {"taken": True, "answered": True, "done": True, "answer": "Done it"})
         # Reply to all reaches the other recipients too, not Cara herself.
         bob_events, _ = self.hub.stream(tokens["Bob"])
         cara_events, _ = self.hub.stream(tokens["Cara"])
@@ -602,19 +606,22 @@ class CardsTest(unittest.TestCase):
         self.assertEqual(self.listed(roy, "alice"), ["one"])
         self.assertIsNotNone(self.hub.call("GET", "/api/cards/mine", token=alice)[1]["cards"]["one"])
 
-    def test_restart_hides_cards_until_reconciled(self):
+    def test_restart_serves_cards_marked_not_reconciled(self):
         server = self.serve()
         _, alice = self.hub.member("Alice")
         _, bob = self.hub.member("Bob")
         self.put(alice, shared("one"))
         self.restart(server)
-        self.assertEqual(self.listed(bob, "alice"), [])
-        self.assertEqual(self.hub.call("GET", "/api/card?member=alice&id=one", token=bob)[0], 404)
+
+        def reconciled():
+            return [card["reconciled"] for card in self.hub.call("GET", "/api/cards?member=alice", token=bob)[1]["cards"]]
+        self.assertEqual((self.listed(bob, "alice"), reconciled()), (["one"], [False]))
+        self.assertEqual(self.hub.call("GET", "/api/card?member=alice&id=one", token=bob)[0], 200)
         self.assertEqual(list(self.hub.call("GET", "/api/cards/mine", token=alice)[1]["cards"]), ["one"])
         status, answer = self.put(alice, reconciled=False)
         self.assertEqual((status, answer["reconciled"]), (200, False))
         self.assertEqual(self.put(alice)[1]["reconciled"], True)
-        self.assertEqual(self.listed(bob, "alice"), ["one"])
+        self.assertEqual((self.listed(bob, "alice"), reconciled()), (["one"], [True]))
 
     def test_effective_at(self):
         self.serve()
@@ -788,9 +795,11 @@ class CardsTest(unittest.TestCase):
         self.assertEqual((roster["alice"]["cards"], roster["alice"]["asks"]), (2, 3))
         self.assertIsNotNone(roster["alice"]["changedAt"])
         self.assertEqual((roster["bob"]["cards"], roster["bob"]["asks"], roster["bob"]["changedAt"]), (0, 0, None))
+        self.assertEqual(roster["alice"]["reconciled"], True)
         self.restart(server)
         roster = {m["id"]: m for m in self.hub.call("GET", "/api/members", token=bob)[1]["members"]}
-        self.assertEqual((roster["alice"]["cards"], roster["alice"]["changedAt"]), (0, None))
+        # Served as the hub held them, before alice's board reconciles again.
+        self.assertEqual((roster["alice"]["cards"], roster["alice"]["changedAt"], roster["alice"]["reconciled"]), (2, None, False))
 
 
 if __name__ == "__main__":

@@ -68,7 +68,7 @@ writes them by hand. It needs `python3` and a browser on this machine. The page 
 | `new-card <id> <title> [--owner <name>] [--parent <id>]` | Makes a card with the next card number. With `--parent`, a result card numbered under that card (`W<n>.<k>`, see "Card numbers"), owned by the parent's session unless `--owner` says otherwise. Prints `{id, no}`, with `sub` for a result card. |
 | `next-due <id>` | For a recurring card (see "Recurring cards"): `{stream, due, missed, duringRun, running}`: the next run strictly after now (ISO UTC), the runs that fell between the card's `due` and now, the runs that fell due since the run marked running started (by the schedule as it is now), and `null`, `"alive"` or `"dead"` for a run marked running. Refuses a card without `repeat`, and a zone this machine does not know. |
 | `check [--session <name>]` | The checks of "Before a report" that need no judgement. |
-| `digest [--since <ISO>] [--format md\|json]` | The board's digest, no model involved: cards not read since their last update, open asks oldest first, what is due or runs today, stalled cards, the meters. `--since` defaults to the last morning digest, else 24 hours ago. |
+| `digest [--since <ISO>] [--format md\|json]` | The board's digest, no model involved: cards not read since their last update, open asks oldest first, what is due or runs today, stalled cards, on a team a Team part, the meters. `--since` defaults to the last morning digest, else 24 hours ago. |
 | `snapshot` | Writes `open.md`, `archived.md` and `snapshot.json` (see "Snapshot"). |
 | `restore <snapshot.json>` | Loads a snapshot into a board that has no cards and no items. |
 | `mirror [--off] [--slug <slug>] [--record <file> ...]` | Plans the database writes of the phone page and prints the plan: `ops`, `cards`, `asks`, `changed`, `slug`, `shellVersion`, `read`, and `republish`, `newPage` or `migrate` when the page is older (see "Board on the phone"). `--off` plans the switched-off page; `--record` stores what `db_write` returned, or what `db_list` found. Reads the data files, starts no server, writes nothing to claude.ai. |
@@ -473,7 +473,7 @@ change.
 | `meta` | `settings` | Written by the page's cog: `pushNumbersOnly` (`true` or `false`) and `pushKinds` (`{asks: true, done, results, due}`, see "Phone push"), `pollHours` (1 to 24, default 8) and `quietHours` (`{from, to, zone}` or absent, see "Board on the phone") |
 | `meta` | `order` | `ids`: card ids, top first, the person's manual order of the cards ("Order cards manually" in the cog). Written by the page only; a session never writes it. The server refuses any other field |
 | `meta` | `sessionLabels` | `labels`: session name to the label the person gave that session's tab on the page (1 to 20 characters). Written by the page only; a session never writes it. The server refuses any other shape |
-| `streams` | one per work stream, a short stable id | `no` (the card number, see "Card numbers"), `order`, `title`, `state`, `summary`, `news`, `running`, `blocked`, `next`, `blocks`, `updated`, `updatedAt`, `archived`, on a parked card `waitingOn`, `due`, `atDue`, `dueHandled` and `parkedBy` (see "Parked cards"), `unparkedAt` (stamped by the server when the card leaves parking), `titleBy` (`you` after the person renamed the card from the page), and optional `readAt` (marks the card read up to that time) and `owner` (the name of the session that owns the card). A recurring card has `repeat`; a result card has `sub`, `parent` and `run` (see "Recurring cards") |
+| `streams` | one per work stream, a short stable id | `no` (the card number, see "Card numbers"), `order`, `title`, `state`, `summary`, `news`, `running`, `blocked`, `next`, `blocks`, `updated`, `updatedAt`, `archived`, on a parked card `waitingOn`, `due`, `atDue`, `dueHandled` and `parkedBy` (see "Parked cards"), `unparkedAt` (stamped by the server when the card leaves parking), `titleBy` (`you` after the person renamed the card from the page), optional `deadline` and `area` (see below), and optional `readAt` (marks the card read up to that time) and `owner` (the name of the session that owns the card). A recurring card has `repeat`; a result card has `sub`, `parent` and `run` (see "Recurring cards") |
 | `items` | one per thing that needs the person | `order`, `stream`, `kind`, `title`, `blocks`, `options`, `recommend`, `status`, `askedBy`, `answer`, `seenAt`, `updated` (short time text beside the title). The page writes `choice`, `reply`, `repliedAt`, and `files` (`{id, name, type, size}` per file attached to the reply; the file is `.claude/board/attachments/<id>`) |
 | `talk` | one per line of a stream's transcript, which the page shows on the card's Chat tab | `stream`, `item`, `who` (`you`, `claude`, or `team` for a teammate's line, with `by`: `{id, name}`), `kind`, `text`, `at`, and on the person's lines `files` as on the item |
 | `log` | one per event that belongs to no card: the title or the countdowns changed, a snapshot restored, a card number repaired | `at`, `text` |
@@ -495,6 +495,10 @@ change.
   board's server only, see "Team"). A recurring card is `parked` between runs, `running` during one, and
   `idle` while paused; it is never `you`. The page shows a parked recurring card as "scheduled"; the state stays
   `parked`.
+- `deadline` ("YYYY-MM-DD", a date, no time) and `area` (text, at most 40 characters, ideally one of the team's
+  areas) are optional card fields. Clear either with `null`. The page shows and edits them, and on a team they are
+  shared with teammates. `check` (and every write) flags a deadline that is not a date and an area over 40
+  characters, and such a value is not shared.
 - `kind` of an item: `decision` (with `options` and `recommend`), `action` (something the person does, often with a
   command in a code block), `question`.
 - `status` of an item: `open`, `answered` (the person sent a reply), `closed`. `askedBy`: `claude` or `you`, or
@@ -889,6 +893,10 @@ Tracking and blocked by (written by the server; leave their state, `blocked`, `b
 - A card a teammate tracks has `trackedBy` (their names). It is never shared.
 - Teammates' cards come from a local copy, `.claude/board/data/team_cache.json`, kept current by the server from
   the hub's events. The Team page reads it at once and says "as of <time>" while the hub does not answer.
+- The Team page's Insights come from the hub: an admin sees everyone, a member the team totals and their own row.
+  The admin keeps the team's list of areas.
+- On a team, the morning digest gains a Team part: the person's cards with a deadline overdue or within 3 days, then
+  teammates' cards that changed since the last digest ("Avery: W12 Release is now done").
 
 Shared cards:
 

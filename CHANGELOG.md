@@ -6,7 +6,7 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
-## 0.37.0 (2026-12-21)
+## 0.38.0 (2026-12-21)
 
 - The board records which conversation is behind each session name. Hover a session chip or tab for it, or click the
   i beside it for the conversation and the command that resumes it. A "two names" or "changed" mark shows when one
@@ -19,6 +19,40 @@ plugin.json has no heading here.
 - "Move to session..." on any card gives the card to another session and wakes that session for it.
 - `/river-board:board` now loads the board skill itself, from the plugin version that is enabled. Before, a command
   file of the same name took its place, and Claude looked for the skill on disk, where older versions are kept too.
+
+## 0.37.0 (2026-12-21)
+
+- The Team page has five tabs: Cards, Messages, People, Insights and Settings, each with its own address
+  (`#team/cards` and so on). Cards is one table of every teammate's shared card and your own, with filters by person,
+  state, area, text and Tracked by me, a sort on every column and grouping by person, state or area. A row opens the
+  card read-only in a side panel with Send to, Track and "My card waits on this...". It replaces the member view and
+  its Open buttons. Messages lists your notes, answers and tracking cards with their status. People counts each
+  person's cards by state.
+- Insights: the team's numbers per week over the last 8 weeks (cards opened, moved and done, days to done, stale
+  cards, open asks, waits between people, deadlines, areas and the decision log), computed by the hub. An admin sees
+  every person, a member the team totals and their own row. Cards that existed before this version never count as
+  opened. Archived cards keep counting in the weeks they were worked on.
+- Cards can carry a deadline and an area, shared with the team. A deadline shows as "due <date>", red once past. The
+  admin keeps the team's list of areas in Settings. `board.py check` names a deadline that is not a date and an area
+  over 40 characters, and such a value is not shared. A hub before this version gets cards without them.
+- The morning digest has a Team part on a team: your cards with a deadline overdue or within 3 days, then teammates'
+  cards that changed since the last digest. Its card shows 3 entries per part when the Team part is there, 4
+  otherwise.
+- Offline teammates' cards now show, with an "offline, as of <last seen>" marker, also after the hub restarts and
+  before their board reconnects.
+- IBM Bob support: `board.py init --agent bob` installs a Bob plugin folder, and replies reach a Bob session on its
+  next prompt. Bob runs the hooks only in trusted folders, and `board.py doctor` says whether this one is. Two Bob
+  sessions in different folders of one board keep their own session ids. `init --undo --agent <agent>` now undoes
+  only that agent.
+- The search box's placeholder reads "Search the board (press / to jump here)".
+- The Area and Deadline boxes keep what you type while the page redraws. The counts on the Cards tab show the number
+  of cards they list, with "+N not listed" when the overview has more. The hub takes at most 60 tracks per member per
+  hour, and never limits stopping a track. A note or reply the hub asks to send later stays in the outbox for the
+  next try instead of being dropped. A failed read of the insights keeps the last copy and leaves the link's state
+  alone.
+- The hub must be redeployed: copy the new river_hub.py over the installed one and restart the hub. Its data stays.
+  Until then boards share cards without deadline and area, the areas editor says the hub is too old, and Insights
+  stay empty.
 
 ## 0.36.0 (2026-12-21)
 

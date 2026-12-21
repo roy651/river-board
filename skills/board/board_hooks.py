@@ -14,13 +14,18 @@ start, when a session starts, and prompt, when the person sends a prompt: they t
 (see board_doctor). stop sends /api/seen too, after /api/turn when there was text: /api/turn carries neither the
 folder nor the session, since an older server refuses a turn with other fields.
 
-On an agent whose replies come through the hooks (the adapter's REPLIES_THROUGH_HOOKS: Codex, which has no waiter
-wake), the hooks also hand the board to the session, in the shape the adapter's hook_output gives: start the board's
-status and the replies waiting, prompt the replies waiting, and stop the replies waiting when one of them was not
-handed to this session before (by any of its hooks: HANDED_FILE beside the data remembers what each session was
-handed) and the turn was not already continued by it. So a reply the session leaves open blocks its Stop hook once,
-not every turn. On Claude Code they print nothing. --agent names the adapter for a hook whose environment does
-not tell (Codex's hooks.json passes --agent codex).
+On an agent whose replies come through the hooks (the adapter's REPLIES_THROUGH_HOOKS: Codex and IBM Bob, which have
+no waiter wake), the hooks also hand the board to the session, in the shape the adapter's hook_output gives: start the
+board's status and the replies waiting, prompt the replies waiting. Where a Stop hook can continue the session (the
+adapter's STOP_CONTINUES: Codex), stop hands the replies waiting when one of them was not handed to this session
+before (by any of its hooks: HANDED_FILE beside the data remembers what each session was handed) and the turn was not
+already continued by it. So a reply the session leaves open blocks its Stop hook once, not every turn. Elsewhere (Bob)
+stop only keeps the turn's text, and the replies wait for the next prompt. On Claude Code they print nothing. --agent
+names the adapter for a hook whose environment does not tell (Codex's hooks.json passes --agent codex, Bob's plugin
+--agent bob).
+
+An agent whose shell has no session id (the adapter has note_session: Bob) learns it from start and prompt, which note
+the session as the folder's latest (note_session below).
 
 They never start, restart or replace the server: with no server answering, they write nothing. They always exit 0, so
 a session never sees a failure. The work stops after HOOK_SECONDS. With RIVER_BOARD_NO_TURNS set in their environment
@@ -166,9 +171,18 @@ def replies_text(server, folder, session, sid, only_new=False):
             "\"Reading replies\" says, and stamp seenAt on each reply you read.\n" + waiting)
 
 
+def note_session(adapter, folder, hook):
+    """Notes the hook's session for the board.py commands of its shell, on an agent whose shell has no session id."""
+    import board
+    note = getattr(adapter, "note_session", None)
+    if note and folder:
+        note(board.board_dir(folder), hook)
+
+
 def start(hook):
     import board
     adapter, sid, server, folder, session, hook_folder = server_of(hook)
+    note_session(adapter, folder, hook)
     if not server:
         return ""
     try:
@@ -189,6 +203,7 @@ def start(hook):
 
 def prompt(hook):
     adapter, sid, server, folder, session, hook_folder = server_of(hook)
+    note_session(adapter, folder, hook)
     if not server:
         return ""
     seen(server, sid, "prompt", hook_folder, session)
@@ -208,7 +223,7 @@ def stop(hook):
         board.request(server, "POST", "/api/turn", {"sid": sid, "start": second_of(start_time) or second_of(now), "text": cut(text)}, timeout=HOOK_SECONDS)
     # After a turn too: only /api/seen carries the folder and its session (see the module docstring).
     seen(server, sid, "stop", hook_folder, session)
-    if not adapter.REPLIES_THROUGH_HOOKS or hook.get("stop_hook_active") is True:
+    if not adapter.STOP_CONTINUES or hook.get("stop_hook_active") is True:
         return ""
     return adapter.hook_output("stop", replies_text(server, folder, session, sid, only_new=True))
 

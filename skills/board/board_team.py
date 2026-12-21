@@ -9,7 +9,7 @@ Files in .claude/board/, all readable by the owner only, and kept out of git by 
   team_shared.json       the ledger of shared cards: per card {hash, status, reason}, where hash is what the hub holds
                          (or null) and status is shared, held (a secret suspected), too large, refused or over the cap
   team_removals.json     the ids of cards to take off the hub, sent first in every cycle until the hub confirms
-  data/team_cache.json   the team cache: the roster, the overview and teammates' shared cards (see below)
+  data/team_cache.json   the team cache: the roster, the overview, teammates' shared cards and the insights (see below)
 
 team_state.json also keeps the team's visibility as last seen, the person's answer to the sharing question (sharing:
 {answer, at}, or null while the question is open, with ask saying why it is asked), leaving while a leave waits for
@@ -29,7 +29,9 @@ in memory and in data/team_cache.json, so the page never waits on the hub. Its o
 every stream (re)connect and on a resync or team event (the roster, the overview and each member's list; only cards
 whose hash differs are fetched; cards the lists no longer have are dropped), one card on a card event, one member's
 list on a cards event or when the roster says the member changed, and the roster and overview every 15 s while a page
-shows the Team tab, else every 60 s. Every hub call goes over one kept-alive connection and writes a timing line.
+shows the Team tab, else every 60 s. The hub's insights (8 weeks, filtered there by the person's role) are read at
+the first poll, then at a poll at least 5 minutes after the last read while the Team tab shows, else 30 minutes.
+Every hub call goes over one kept-alive connection and writes a timing line.
 
 Cards (ids are fixed by the note or the card they follow, so an event applied twice changes nothing):
   note-<note id>   on a recipient's board: state incoming, no owner session (board.py owns() leaves it out), the
@@ -82,6 +84,11 @@ ID_LETTERS = string.ascii_lowercase + string.digits
 # How often the cache reads the roster and the overview: while a page shows the Team tab, and otherwise.
 POLL_TEAM_SECONDS = float(os.environ.get("RIVER_BOARD_TEAM_POLL_TEAM_SECONDS", 15))
 POLL_SECONDS = float(os.environ.get("RIVER_BOARD_TEAM_POLL_SECONDS", 60))
+# How often the cache reads the hub's insights (at a roster poll that comes after this long): while a page shows the
+# Team tab, and otherwise. The first poll after a start reads them too.
+INSIGHTS_TEAM_SECONDS = float(os.environ.get("RIVER_BOARD_TEAM_INSIGHTS_TEAM_SECONDS", 300))
+INSIGHTS_SECONDS = float(os.environ.get("RIVER_BOARD_TEAM_INSIGHTS_SECONDS", 1800))
+INSIGHTS_WEEKS = 8
 TRACK_PREFIX = "track-card-"   # + <member>-<card>: the tracker's card that follows a teammate's card
 UNBLOCK_PREFIX = "unblock-"    # + <card id>: the item that says what a blocked card waited on is done
 PARK_FIELDS = ("waitingOn", "due", "atDue", "dueHandled", "parkedBy")  # a park's fields, which Blocked by ends
@@ -272,6 +279,7 @@ class TeamLink:
         self.reconcile_due = False           # compare every card with what the hub holds, then say reconciled
         self.over_before = set()             # the cards left out for the 2,000 cap at the last compare
         self.findings = {}                   # card id -> the secret check's open findings at its last judging
+        self.hub_fields = set()              # the optional form keys the hub takes, from its hello at each full compare
         self.own_tokens = []                 # this board's server token, never shared (set by board_server.py)
         # The team cache (see the module's docstring). cache_lock guards `cache` and `cache_tasks` and is never held
         # across a hub call. hub_ok: the last hub read answered; fetchedAt in the cache: when it last did.
@@ -282,6 +290,7 @@ class TeamLink:
         self.full_due = True                 # a full sync waits for the next pass
         self.cache_wake = threading.Event()
         self.poll_soon = False               # set by the page's reads: poll if the last one is older than 15 s
+        self.insights_read_at = float("-inf")  # time.monotonic() of the hub's last answer to the insights read
         self.hub_ok, self.hub_error = False, ""
         self.cache_generation = 0            # bumped by forget: a cache pass begun before a leave keeps nothing
         self.pass_generation = 0
@@ -434,6 +443,7 @@ class TeamLink:
             with self.share_lock:
                 for name in (SHARED_FILE, REMOVALS_FILE):
                     (self.board_dir / name).unlink(missing_ok=True)
+        self.insights_read_at = float("-inf")  # the new team's insights at the cache's next pass
         self.start()
         return dict(public(team), sharing="waits for your choice on the Team page" if visibility == "public" else "only cards you tick public")
 
@@ -467,6 +477,7 @@ class TeamLink:
             self.cache_path().unlink(missing_ok=True)
             self.cache, self.cache_tasks, self.full_due = self.read_cache(), [], True
             self.cache_generation += 1
+        self.insights_read_at = float("-inf")
         if self.store is not None:  # who tracked the person's cards was this team's
             with self.store.lock:
                 tracked = [doc for doc in self.store.docs["streams"].values() if "trackedBy" in doc["data"]]
@@ -475,10 +486,12 @@ class TeamLink:
                                        "data": {key: value for key, value in doc["data"].items() if key != "trackedBy"}} for doc in tracked])
 
     def roster(self):
-        """The hub's roster, for the cache. Its names are kept for the next tracking card."""
-        members = self.hub_read("/api/members")["members"]
+        """The hub's roster and its team.json (name, visibility, areas), for the cache. Its names are kept for the
+        next tracking card."""
+        answer = self.hub_read("/api/members")
+        members = answer["members"]
         self.names = {m["id"]: m["name"] for m in members}
-        return members
+        return members, answer.get("team")
 
     def ask_hub(self, method, path, body=None):
         """A request to the hub for the page (the roster, invites), with this board's token."""
@@ -648,7 +661,7 @@ class TeamLink:
                 if status == 401:
                     self.mark_removed(401)
                     return
-                if status >= 500:
+                if status >= 500 or status == 429:  # 429: too many for now; it stays and goes at the next flush
                     self.error = "the hub refused a change (" + str(status) + "): " + str(answer.get("error"))
                     raise OSError(self.error)
                 if status != 200:
@@ -774,6 +787,7 @@ class TeamLink:
             return "over the cap", "over the team's 2,000 cards: the oldest done cards are left out first", None
         card, items = view["cards"][card_id], view["items"].get(card_id, [])
         form = board_share.shared_form(card_id, card, items, view["visibility"])
+        form = {key: value for key, value in form.items() if key not in board_share.OPTIONAL_KEYS or key in self.hub_fields}
         whole_form = board_share.shared_form(card_id, card, items, view["visibility"], whole=True)
         status, reason, found = board_share.verdict(view["docs"][card_id], form, view["tokens"], whole_form)
         self.findings[card_id] = found
@@ -822,7 +836,10 @@ class TeamLink:
                 ids = self.removals()
             if not ids or self.team() != team:
                 return
-            answer = self.post_cards(team, {"drop": ids})
+            with self.store.lock:
+                docs = self.store.docs["streams"]
+                archived = [card_id for card_id in ids if card_id in docs and docs[card_id]["data"].get("archived") is True]
+            answer = self.post_cards(team, dict({"drop": ids}, **({"archived": archived} if archived else {})))
             if answer is None:
                 return
             with self.share_lock:
@@ -891,6 +908,7 @@ class TeamLink:
         for cards that are no longer shared, then reconciled. The ledger follows the hub's answers."""
         if self.reconcile_due:
             self.check_visibility(team)
+            self.read_hub_fields(team)
         if not self.sharing_on():
             return
         full = self.reconcile_due
@@ -908,6 +926,14 @@ class TeamLink:
                     for card_id, at in marked.items():
                         self.dirty.setdefault(card_id, at)
                 raise
+
+    def read_hub_fields(self, team):
+        """The optional form keys the hub takes, from its hello, read before the full compare of every (re)connect. A
+        hub before 0.37.0 lists none and refuses a card with an unknown key, so the puts leave them out. A hub updated
+        since is read at the next (re)connect, whose full compare then puts again the cards that have them."""
+        status, answer = hub_request(team["hub"], team["token"], "GET", "/api/hello")
+        fields = answer.get("fields") if status == 200 else None
+        self.hub_fields = set(fields) & set(board_share.OPTIONAL_KEYS) if isinstance(fields, list) else set()
 
     def send_cards(self, team, full, marked):
         on_hub = set()  # on a full compare: every card the hub holds, also one it lists with no hash (see river_hub)
@@ -933,7 +959,7 @@ class TeamLink:
             ledger = self.ledger()
         candidates = set(view["cards"]) | set(ledger) if full else set(marked) | set(view["over"]) | self.over_before
         self.over_before = set(view["over"])
-        puts, drops = [], []
+        puts, drops, archived = [], [], set()
         for card_id in sorted(candidates):
             entry = ledger.get(card_id) or {}
             status, reason, form = self.judge(card_id, view) if card_id in view["cards"] else ("excluded", "deleted", None)
@@ -946,6 +972,8 @@ class TeamLink:
                 continue
             if entry.get("hash") or card_id in on_hub:
                 drops.append(card_id)
+                if reason == "archived":
+                    archived.add(card_id)  # the hub keeps counting it in Insights
             if status == "excluded":
                 ledger.pop(card_id, None)
             else:
@@ -966,6 +994,10 @@ class TeamLink:
             body = {"put": [{"id": card_id, "card": form} for card_id, form in batch], "drop": batch_drops}
             if not body["put"] and not body["drop"]:
                 continue
+            if archived & set(batch_drops):
+                body["archived"] = [card_id for card_id in batch_drops if card_id in archived]
+            if full:
+                body["seed"] = True  # a full upload: the hub does not count these lines as cards opened
             try:
                 answer = self.post_cards(team, body)
             except BodyTooLarge as error:
@@ -1043,6 +1075,27 @@ class TeamLink:
         self.visibility_changed(visibility)
         return answer
 
+    def set_areas(self, body):
+        """The admin's list of areas, through the hub's admin route: the hub checks the list and refuses a member
+        (403), and its answer or refusal goes back to the page as it is. The roster is read again at once, so the
+        cache holds the new list; when that read fails, the next poll brings it."""
+        if "area" not in self.hub_fields:  # not read since the start, or a hub before 0.37.0
+            team = self.team()
+            if team is None:
+                raise Refused(409, "this board is not on a team")
+            try:
+                self.read_hub_fields(team)
+            except (OSError, http.client.HTTPException) as error:
+                raise HubDown(error)
+            if "area" not in self.hub_fields:
+                raise Refused(409, "the hub is older than 0.37.0")
+        answer = self.ask_hub("POST", "/api/team", {"areas": body.get("areas")})
+        try:
+            self.poll_roster(reread=False)
+        except (Refused, CacheDropped):
+            pass
+        return answer
+
     # The team cache: the roster, the overview and teammates' shared cards, so the page never waits on the hub.
 
     def cache_path(self):
@@ -1050,11 +1103,14 @@ class TeamLink:
 
     def read_cache(self):
         """The cache as data/team_cache.json last kept it: members (the roster), overview, cards (member id -> card id
-        -> {hash, card, effectiveAt}) and fetchedAt (the last good hub read)."""
+        -> {hash, card, effectiveAt}, every member's list) and fetchedAt (the last good hub read); areas (the team's
+        list, from the roster read) and memberId (this board's member, so the digest can tell teammates' cards from
+        the person's own); insights (the hub's answer for 8 weeks, or null) and insightsAt (when it was read)."""
         cache = read_file(self.cache_path(), {})
         cache = cache if isinstance(cache, dict) else {}
         return {"members": cache.get("members"), "overview": cache.get("overview"), "cards": cache.get("cards") or {},
-                "fetchedAt": cache.get("fetchedAt")}
+                "fetchedAt": cache.get("fetchedAt"), "areas": cache.get("areas") or [], "memberId": cache.get("memberId"),
+                "insights": cache.get("insights"), "insightsAt": cache.get("insightsAt")}
 
     def save_cache(self):
         """Called with cache_lock held."""
@@ -1074,10 +1130,23 @@ class TeamLink:
         self.full_due = True
         self.cache_wake.set()
 
+    def team_tab_open(self):
+        """Whether a page shows the Team tab: it says so with its presence."""
+        return self.store is not None and hasattr(self.store, "team_tab_open") and self.store.team_tab_open()
+
     def poll_seconds(self):
-        """15 s while a page shows the Team tab (it says so with its presence), else 60 s."""
-        team_tab = self.store is not None and hasattr(self.store, "team_tab_open") and self.store.team_tab_open()
-        return POLL_TEAM_SECONDS if team_tab else POLL_SECONDS
+        """15 s while a page shows the Team tab, else 60 s."""
+        return POLL_TEAM_SECONDS if self.team_tab_open() else POLL_SECONDS
+
+    def insights_seconds(self):
+        """5 minutes while a page shows the Team tab, else 30 minutes."""
+        return INSIGHTS_TEAM_SECONDS if self.team_tab_open() else INSIGHTS_SECONDS
+
+    def insights_due(self, poll):
+        """Whether this pass reads the insights: at a poll once their period has passed, or at any pass when they
+        were never read for this membership (a start, a leave, a join, a role change seen at the roster poll)."""
+        never = self.insights_read_at == float("-inf")
+        return (poll or never) and time.monotonic() >= self.insights_read_at + self.insights_seconds()
 
     def cache_loop(self):
         """The cache's thread: each pass runs what is due, and the roster and overview poll when its time came."""
@@ -1094,15 +1163,17 @@ class TeamLink:
             poll = time.monotonic() >= polled_at + (POLL_TEAM_SECONDS if soon else self.poll_seconds())
             if poll:
                 polled_at = time.monotonic()
+            insights = self.insights_due(poll)
             try:
-                self.refresh_cache(poll)
+                self.refresh_cache(poll, insights)
             except Exception as error:  # an answer of an unexpected shape: the thread stays, the next pass syncs in full
                 traceback.print_exc()
                 self.full_due, self.hub_ok, self.hub_error = True, False, "the team cache failed: " + type(error).__name__ + ": " + str(error)
 
-    def refresh_cache(self, poll=False):
-        """One pass: a full sync when one is due, else the tasks the events queued, then the poll when asked. A pass
-        that fails marks a full sync due, so nothing it missed stays missed. A leave during the pass drops it."""
+    def refresh_cache(self, poll=False, insights=False):
+        """One pass: a full sync when one is due, else the tasks the events queued, then the poll when asked; then the
+        insights when asked. A pass that fails marks a full sync due, so nothing it missed stays missed. A leave
+        during the pass drops it."""
         with self.cache_lock:
             self.pass_generation = self.cache_generation
         try:
@@ -1111,15 +1182,17 @@ class TeamLink:
                 with self.cache_lock:
                     self.cache_tasks = []
                 self.full_sync()
-                return
-            while True:
-                with self.cache_lock:
-                    if not self.cache_tasks:
-                        break
-                    task = self.cache_tasks.pop(0)
-                self.run_cache_task(task)
-            if poll:
-                self.poll_roster()
+            else:
+                while True:
+                    with self.cache_lock:
+                        if not self.cache_tasks:
+                            break
+                        task = self.cache_tasks.pop(0)
+                    self.run_cache_task(task)
+                if poll:
+                    self.poll_roster()
+            if insights:
+                self.refresh_insights()
         except Refused as refusal:
             if refusal.status == 401:
                 self.mark_removed(401)
@@ -1151,18 +1224,24 @@ class TeamLink:
         self.hub_ok, self.hub_error = True, ""
 
     def poll_roster(self, reread=True):
-        """The roster and today's overview; a member the roster no longer lists leaves the cache with their cards.
-        With reread, the list of each member whose changedAt moved is read again, so the cache follows a hub that
-        sends no card events."""
+        """The roster, the team's areas and today's overview; a member the roster no longer lists leaves the cache
+        with their cards. With reread, the list of each member whose changedAt moved is read again, so the cache
+        follows a hub that sends no card events."""
         with self.cache_lock:
             before = {m["id"]: m.get("changedAt") for m in self.cache["members"] or []}
-        members = self.roster()
+            role_before = next((m.get("role") for m in self.cache["members"] or [] if m["id"] == self.cache["memberId"]), None)
+        members, hub_team = self.roster()
+        me = (self.team() or {}).get("memberId")
+        role = next((m.get("role") for m in members if m["id"] == me), None)
+        if role_before is not None and role != role_before:
+            self.insights_read_at = float("-inf")  # the hub filters insights by role: read them again
         overview = self.hub_read("/api/overview", {"since": local_midnight()})
+        areas = hub_team.get("areas") if isinstance(hub_team, dict) and isinstance(hub_team.get("areas"), list) else []
         with self.cache_lock:
             self.keep_pass()
             for member_id in set(self.cache["cards"]) - {m["id"] for m in members}:
                 del self.cache["cards"][member_id]
-            self.cache.update(members=members, overview=overview)
+            self.cache.update(members=members, overview=overview, areas=areas, memberId=(self.team() or {}).get("memberId"))
             self.save_cache()
         if reread:
             for member in members:
@@ -1174,6 +1253,23 @@ class TeamLink:
         """The roster, the overview and every member's list, fetching only the cards whose hash changed."""
         for member in self.poll_roster(reread=False):
             self.sync_member(member["id"])
+
+    def refresh_insights(self):
+        """The hub's insights for the last 8 weeks, kept whole with the time they were read. A hub before 0.37.0 has
+        no such route (404): the cache keeps null. Any other failure (a refusal, no answer, a timeout) keeps the old
+        copy with its insightsAt until the next read is due, and leaves the hub's state alone: the roster and the
+        cards may be fine."""
+        self.insights_read_at = time.monotonic()
+        try:
+            answer = self.hub_read("/api/insights", {"weeks": INSIGHTS_WEEKS})
+        except Refused as refusal:
+            if refusal.status != 404:
+                return
+            answer = None
+        with self.cache_lock:
+            self.keep_pass()
+            self.cache.update(insights=answer, insightsAt=now_text() if answer is not None else None)
+            self.save_cache()
 
     def sync_member(self, member_id):
         """One member's list: a card whose hash differs from the cache's is fetched whole, one the list no longer
@@ -1191,10 +1287,13 @@ class TeamLink:
             key = entry.get("hash") or board_share.form_hash(entry)
             if (held.get(entry["id"]) or {}).get("hash") == key:
                 kept[entry["id"]] = held[entry["id"]]
-                continue
-            fetched = self.fetch_card(member_id, entry["id"], key)
-            if fetched is not None:
+            else:
+                fetched = self.fetch_card(member_id, entry["id"], key)
+                if fetched is None:
+                    continue
                 kept[entry["id"]] = fetched
+            if "reconciled" in entry:  # false: the owner's board has not reconnected since the hub started
+                kept[entry["id"]] = dict(kept[entry["id"]], reconciled=entry["reconciled"])
         with self.cache_lock:
             self.keep_pass()
             self.cache["cards"][member_id] = kept
@@ -1224,6 +1323,8 @@ class TeamLink:
         if task[0] == "card" and held and held.get("hash") == task[3]:
             return
         fetched = self.fetch_card(member_id, card_id, task[3]) if task[0] == "card" else None
+        if fetched is not None and held and "reconciled" in held:
+            fetched["reconciled"] = held["reconciled"]  # the member's list says it; a card event does not
         with self.cache_lock:
             self.keep_pass()
             cards = self.cache["cards"].setdefault(member_id, {})
@@ -1240,15 +1341,16 @@ class TeamLink:
         fetchedAt and hubOk. A board removed from the team shows none of it. The call also wakes the cache's thread,
         which reads the hub when its last poll is older than 15 s: the page's own refresh keeps the copy fresh."""
         if self.removed():
-            return {"members": None, "rosterError": roster_error(Refused(401, REMOVED)), "overview": None, "fetchedAt": None, "hubOk": False}
+            return {"members": None, "rosterError": roster_error(Refused(401, REMOVED)), "overview": None, "fetchedAt": None, "hubOk": False, "areas": []}
         self.wake_poll()
         with self.cache_lock:
             return {"members": self.cache["members"], "rosterError": "" if self.hub_ok else self.hub_error,
-                    "overview": self.cache["overview"], "fetchedAt": self.cache["fetchedAt"], "hubOk": self.hub_ok}
+                    "overview": self.cache["overview"], "fetchedAt": self.cache["fetchedAt"], "hubOk": self.hub_ok, "areas": self.cache["areas"]}
 
     def cached(self, what, query):
-        """GET /api/team/overview, /cards?member= or /card?member=&id= from the cache, each with fetchedAt and hubOk.
-        The overview is today's, whatever `since` the page sends."""
+        """GET /api/team/overview, /cards?member=, /cards (every member's list), /card?member=&id= or /insights from
+        the cache. Each but insights comes with fetchedAt and hubOk; insights come with insightsAt. The overview is
+        today's, whatever `since` the page sends."""
         self.require_team()
         if self.removed():
             raise Refused(409, "this board was " + REMOVED)
@@ -1259,10 +1361,14 @@ class TeamLink:
                 if self.cache["overview"] is None:
                     raise Refused(503, "the hub has not been read yet")
                 return dict(self.cache["overview"], **seen)
+            if what == "insights":
+                return {"insights": self.cache["insights"], "insightsAt": self.cache["insightsAt"]}
             member = query.get("member")
             if what == "cards":
                 if members is None:
                     raise Refused(503, "the hub has not been read yet")
+                if member is None:
+                    return dict({"cards": {member_id: [list_entry(entry) for entry in held.values()] for member_id, held in cards.items()}}, **seen)
                 if not any(m["id"] == member for m in members):
                     raise Refused(404, "no member " + str(member))
                 return dict({"member": member, "cards": [list_entry(entry) for entry in (cards.get(member) or {}).values()]}, **seen)
@@ -1832,7 +1938,7 @@ def local_midnight():
 def list_entry(entry):
     """A cached card in the hub's list form: every field but blocks and decisions, with effectiveAt and hash."""
     card = {key: value for key, value in entry["card"].items() if key not in ("blocks", "decisions")}
-    return dict(card, effectiveAt=entry.get("effectiveAt"), hash=entry.get("hash"))
+    return dict(card, effectiveAt=entry.get("effectiveAt"), hash=entry.get("hash"), **({"reconciled": entry["reconciled"]} if "reconciled" in entry else {}))
 
 
 def descendants(cards, card_id):

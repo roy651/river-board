@@ -120,6 +120,9 @@ window.board = {
     card: async (member, id) => { calls.push(["card", [member, id]]); return (fixture.card || {})[member + "/" + id]; },
     track: record("track", { card: "track-card-new" }), untrack: record("untrack", {}), blockedby: record("blockedby", {}), unblock: record("unblock", {}),
     send: record("send", {}), take: record("take", {}), reply: record("reply", {}), done: record("done", {}),
+    allCards: async () => { calls.push(["allCards", null]); return { cards: fixture.cards || {}, fetchedAt: null }; },
+    insights: async () => { calls.push(["insights", null]); return { insights: fixture.insights || null, insightsAt: fixture.insightsAt || null }; },
+    setAreas: async (body) => { calls.push(["setAreas", body]); if (fixture.setAreasError) throw new Error(fixture.setAreasError); return {}; },
   },
 };
 """
@@ -143,8 +146,9 @@ const finish = (result) => { byId("out").textContent = JSON.stringify(Object.ass
 class PageChromeTest(unittest.TestCase):
     """The whole page in headless Chrome, with fixture data and the shim's routes stubbed."""
 
-    def probe(self, fixture, script):
-        """Runs `script` (an async body) after the page has drawn, and gives back what it passed to finish()."""
+    def probe(self, fixture, script, hash="", width=1280):
+        """Runs `script` (an async body) after the page has drawn, and gives back what it passed to finish(). `hash` is
+        put after the page's address, as a link would."""
         page = re.sub(r'<link rel="stylesheet" href="https://fonts[^>]*>\n', "", PAGE.read_text())
         html = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><script>' + STUBS.replace("__FIXTURE__", json.dumps(fixture)) + "</script>\n"
                 + page + '\n<pre id="out"></pre><script>' + PROBE_HELPERS + "(async () => { await wait(300);\n" + script
@@ -153,8 +157,8 @@ class PageChromeTest(unittest.TestCase):
         try:
             (folder / "page.html").write_text(html)
             dumped = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--use-mock-keychain", "--password-store=basic",
-                                     "--window-size=1280,900", "--virtual-time-budget=20000", "--user-data-dir=" + str(folder / "profile"),
-                                     "--dump-dom", (folder / "page.html").as_uri()], capture_output=True, text=True, timeout=90).stdout
+                                     "--window-size=" + str(width) + ",900", "--virtual-time-budget=20000", "--user-data-dir=" + str(folder / "profile"),
+                                     "--dump-dom", (folder / "page.html").as_uri() + hash], capture_output=True, text=True, timeout=90).stdout
         finally:
             shutil.rmtree(folder, ignore_errors=True)
         found = re.search(r'<pre id="out">(.*?)</pre>', dumped, re.S)
@@ -267,8 +271,11 @@ finish(result);
     def test_the_team_view_draws_roster_and_overview_from_one_call(self):
         result = self.probe({"team": self.team()}, """
 byId("teamToggle").click(); await wait(100);
-const result = { today: byId("teamToday").textContent, members: document.querySelector(".teamtable").textContent, searchHidden: byId("searchRow").hidden,
-                 asOf: [...byId("teamBody").querySelectorAll(".wait")].map(w => w.textContent).filter(t => t.startsWith("The hub")) };
+const result = { searchHidden: byId("searchRow").hidden, asOf: [...byId("teamBody").querySelectorAll(".wait")].map(w => w.textContent).filter(t => t.startsWith("The hub")) };
+byId("teamTab-insights").click(); await wait(100);
+result.today = byId("teamToday").textContent;
+byId("teamTab-people").click(); await wait(50);
+result.members = byId("peopleTable").textContent;
 byId("boardTab").click(); await wait(50);
 result.searchShown = !byId("searchRow").hidden;
 finish(result);
@@ -290,8 +297,10 @@ finish(result);
         fetched = utc_in(-600)
         result = self.probe({"team": self.team(hubOk=False, fetchedAt=fetched, rosterError="The hub did not answer")}, """
 byId("teamToggle").click(); await wait(100);
-finish({ waits: [...byId("teamBody").querySelectorAll(".wait")].map(w => w.textContent), errors: [...byId("teamBody").querySelectorAll(".err")].map(e => e.textContent),
-         today: byId("teamToday").textContent });
+const result = { waits: [...byId("teamBody").querySelectorAll(".wait")].map(w => w.textContent), errors: [...byId("teamBody").querySelectorAll(".err")].map(e => e.textContent) };
+byId("teamTab-insights").click(); await wait(100);
+result.today = byId("teamToday").textContent;
+finish(result);
 """)
         as_of = [line for line in result["waits"] if line.startswith("The hub does not answer.")]
         self.assertEqual(len(as_of), 1, result["waits"])
@@ -301,11 +310,10 @@ finish({ waits: [...byId("teamBody").querySelectorAll(".wait")].map(w => w.textC
         self.assertIn("Ship it", result["today"])
 
     def open_teammate_card(self):
-        """Steps that open Alice's W12 read-only in the member view."""
+        """Steps that open Alice's W12 read-only in the Cards tab's side panel."""
         return """
 byId("teamToggle").click(); await wait(100);
-byId("teamOpen-alice").click(); await wait(100);
-document.querySelector(".teamrow.clickable").click(); await wait(100);
+document.querySelector('#cardsTable tr[data-card="alice/a12"]').click(); await wait(100);
 """
 
     def teammate_cards(self):
@@ -367,7 +375,7 @@ finish(result);
         self.assertNotIn("Unblock", result["trackingButtons"])
         self.assertNotIn("Blocked by...", result["trackingButtons"])
         self.assertEqual(result["view"], ["Tracking: state changes"])
-        self.assertEqual(result["viewButtons"], ["Send to Alice about this...", "Change", "Stop tracking", "Close"])
+        self.assertEqual(result["viewButtons"], ["Send to Alice about this...", "Change", "Stop tracking", "My card waits on this...", "Close"])
         self.assertEqual([c for c in result["calls"] if c[0] == "untrack"], [["untrack", {"card": "track-card-alice-a12"}]] * 2)
 
     def test_blocked_by_lists_my_cards_and_teammates_cards(self):
@@ -429,6 +437,7 @@ const look = () => ({ errors: [...byId("teamBody").querySelectorAll(".err")].map
                       waits: [...byId("teamBody").querySelectorAll(".wait")].map(w => w.textContent).filter(t => t.startsWith("The hub") || t.startsWith("Reading")),
                       today: byId("teamToday") ? byId("teamToday").textContent : null });
 byId("teamToggle").click(); await wait(100);
+byId("teamTab-insights").click(); await wait(100);
 const result = { first: look() };
 Object.assign(fixture.team, { hubOk: false, rosterError: "The hub refused (403): forbidden" }); await again();
 result.refused = look();
@@ -451,6 +460,7 @@ finish(result);
         mine = {"id": "b5", "label": "W5", "title": "My own", "state": "running"}
         result = self.probe({"team": team, "cards": {"bob": [mine]}, "card": {"bob/b5": {"card": mine}}}, """
 byId("teamToggle").click(); await wait(100);
+byId("teamTab-insights").click(); await wait(100);
 document.querySelector("#teamToday .teamrow.clickable").click(); await wait(100);
 finish({ offered: buttons(byId("teamCard")) });
 """)

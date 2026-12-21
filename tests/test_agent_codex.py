@@ -35,8 +35,8 @@ import board_platform  # noqa: E402
 
 SID = "019b2a6e-7c1d-7b52-9a40-3f2e8d1c5a77"
 # The functions and names the core asks of an adapter (agent.current().<name> in the skill's .py files, and the
-# hooks, doctor and init). Both adapters have each one.
-CONTRACT = ["NAME", "DISPLAY_NAME", "INSTALL_HINT", "REPLIES_THROUGH_HOOKS", "METERS_UNAVAILABLE", "in_session", "session_id",
+# hooks, doctor and init). Every adapter has each one (tests/test_agent_bob.py checks Bob's).
+CONTRACT = ["NAME", "DISPLAY_NAME", "INSTALL_HINT", "REPLIES_THROUGH_HOOKS", "STOP_CONTINUES", "METERS_UNAVAILABLE", "in_session", "session_id",
             "project_dir", "plugin_option", "river_board_folder", "settings_path", "project_settings_paths", "installs",
             "published_source", "hook_session", "turn_from_hook", "hook_output", "hooks_check", "cli_executable",
             "explain_executable", "explain_command", "explain_environment", "phone_push", "PUSH_TOOL"]
@@ -52,7 +52,7 @@ def fixture(name, project):
 def without_agent_variables():
     """os.environ without the variables that pick an agent, for a test that sets its own."""
     return {key: value for key, value in os.environ.items()
-            if key not in ("RIVER_BOARD_AGENT", "CODEX_SESSION_ID", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
+            if key not in ("RIVER_BOARD_AGENT", "CODEX_SESSION_ID", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "BOB_SESSION")}
 
 
 class ContractTest(unittest.TestCase):
@@ -141,7 +141,7 @@ class AgentChoiceTest(unittest.TestCase):
     def test_an_unknown_name_warns_once_and_uses_claude(self):
         chosen, said = self.current(RIVER_BOARD_AGENT="gemini")
         self.assertEqual(chosen, agent_claude)
-        self.assertEqual(said, "river-board: RIVER_BOARD_AGENT is 'gemini', which river-board does not know (it knows claude, codex). Using claude.\n")
+        self.assertEqual(said, "river-board: RIVER_BOARD_AGENT is 'gemini', which river-board does not know (it knows bob, claude, codex). Using claude.\n")
 
 
 class SessionIdContractTest(unittest.TestCase):

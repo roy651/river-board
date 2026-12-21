@@ -14,16 +14,19 @@ request.
 The data folder holds team.json (with the team's visibility, public or private, and visibilityAt, when an admin last
 changed it), members/<id>.json, invites/<id>.json, notes/<id>.json, an event log per member (events/<id>.jsonl, with
 its last number in events/<id>.seq), the answers already given per member to each client id in the last 30 days
-(clients/<id>.json) and the latest version of each card a member shares (cards/<member id>/<card id>.json). A removed
-member leaves a tombstone, removed/<id>.json, and its event log and client ids move beside it: its id is never given
-again. Its shared cards are deleted. Tokens are never stored: a member and an invite keep only the SHA-256 of their
-token.
+(clients/<id>.json), the latest version of each card a member shares (cards/<member id>/<card id>.json) and a line per
+change of a member's shared cards in the last 190 days (changes/<id>.jsonl). A removed member leaves a tombstone,
+removed/<id>.json, and its event log, change log and client ids move beside it: its id is never given again. Its
+shared cards are deleted. Tokens are never stored: a member and an invite keep only the SHA-256 of their token.
 
 Shared cards: a member's board sends its cards' shared forms with POST /api/cards (puts and drops, keyed by card id,
 so a resend changes nothing) and asks what the hub holds with GET /api/cards/mine. Teammates read them with
 GET /api/cards?member=, GET /api/card and GET /api/overview. The hub serves a card only when its owner is a current
-member whose board has reconciled since the hub started, the card is not private, and it was put under the team's
-current visibility since that last changed. An admin changes the visibility with POST /api/team.
+member, the card is not private, and it was put under the team's current visibility since that last changed. A card
+whose owner's board has not reconciled since the hub started is served as the hub last held it, marked
+"reconciled": false. An admin changes the visibility, and the team's list of areas, with POST /api/team.
+GET /api/insights?weeks=N computes the team's insights from the change log, the visible cards and notes/, filtered by
+the caller's role.
 
 Each member's board server keeps one event stream open (GET /events with the member's token in X-River-Token). The
 events are deltas, numbered per member; a reconnect sends Last-Event-ID and the hub replays what came after it. Every
@@ -53,7 +56,7 @@ import socket
 import sys
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -87,6 +90,20 @@ STALLED_WAITING_SECONDS = 3 * 86400     # board_digest.py's STALLED_WAITING
 CARD_TEXTS = ("summary", "news", "next", "running", "blocked", "waitingOn")
 CARD_KEYS = {"id", "label", "title", "state", "due", "updatedAt", "parent", "recurring", "blocks", "asks", "decisions",
              "private", "sharedUnder"} | set(CARD_TEXTS)
+CARD_OPTIONAL_KEYS = ("deadline", "area", "blockedBy")  # sent only when the card has them; GET /api/hello lists them
+AREA_MAX = 40                           # characters of a card's area, and of each of the team's areas
+AREAS_MAX = 30                          # areas in the team's list
+DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+# The change log (changes/<member>.jsonl) and what GET /api/insights computes from it.
+CHANGE_DAYS = float(os.environ.get("RIVER_HUB_CHANGE_DAYS", 190))  # change-log lines older than this are trimmed; 26 weeks fit
+INSIGHTS_WEEKS_MAX = 26
+INSIGHTS_WEEKS_DEFAULT = 8
+STALE_SECONDS = 7 * 86400               # a card not done and not changed this long is stale
+DEADLINE_SOON_DAYS = 14
+WAITS_MAX = 50
+DECISIONS_LIST_MAX = 200
+TRACK_CALLS_PER_HOUR = int(os.environ.get("RIVER_HUB_TRACK_CALLS_PER_HOUR", 60))  # POST /api/track per member; untrack is never limited
 
 # Tracks: a member follows a teammate's card, with a filter on what counts as news.
 TRACKS_MAX = 50                         # tracks per member
@@ -198,8 +215,9 @@ def public_invite(invite):
 
 
 def remove_member(data, member_id):
-    """Revokes a member: a tombstone keeps its id from being given again, its file goes, and its event log and client
-    ids move beside the tombstone. The running hub finishes the removal at its next request (Hub.settle_removed)."""
+    """Revokes a member: a tombstone keeps its id from being given again, its file goes, and its event log, change log
+    and client ids move beside the tombstone. The running hub finishes the removal at its next request
+    (Hub.settle_removed)."""
     path = data / "members" / (member_id + ".json")
     if not ID_SAFE.fullmatch(member_id or "") or not path.is_file():
         raise Refused(404, "no member " + str(member_id))
@@ -212,6 +230,7 @@ def remove_member(data, member_id):
         features.unlink()
     for old, new in ((data / "events" / (member_id + ".jsonl"), removed / (member_id + ".events.jsonl")),
                      (data / "events" / (member_id + ".seq"), removed / (member_id + ".seq")),
+                     (data / "changes" / (member_id + ".jsonl"), removed / (member_id + ".changes.jsonl")),
                      (data / "clients" / (member_id + ".json"), removed / (member_id + ".clients.json"))):
         if old.exists():
             os.replace(old, new)
@@ -226,11 +245,12 @@ def team_info(data):
     if not isinstance(team, dict):
         team = {"name": "Team", "mode": "hub", "visibility": "public"}
         write_json(data / "team.json", team)
+    team.setdefault("areas", [])  # a team.json from before areas has none
     return team
 
 
-# A shared card's form: exactly the known fields, each of its type and length. The board builds it; the hub checks it
-# again, so a member cannot store anything else here.
+# A shared card's form: exactly the known fields (the optional ones only when the card has them), each of its type and
+# length. The board builds it; the hub checks it again, so a member cannot store anything else here.
 
 def is_text(value, most, null=False):
     return (null and value is None) or (isinstance(value, str) and len(value) <= most)
@@ -238,6 +258,25 @@ def is_text(value, most, null=False):
 
 def is_texts(value):
     return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def is_date(value):
+    """True for a "YYYY-MM-DD" text that is a real date."""
+    return isinstance(value, str) and DATE.fullmatch(value) is not None and as_date(value) is not None
+
+
+def as_date(text):
+    """The date of a "YYYY-MM-DD" text (is_date checks the shape first), or None when it is not a real date."""
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def is_card_link(value):
+    """True for a Blocked-by link, {member, card}, each an id of its kind."""
+    return (isinstance(value, dict) and set(value) == {"member", "card"} and isinstance(value["member"], str)
+            and ID_SAFE.fullmatch(value["member"]) is not None and isinstance(value["card"], str) and CARD_ID.fullmatch(value["card"]) is not None)
 
 
 def block_problem(block):
@@ -259,7 +298,7 @@ def card_problem(card_id, card):
         return "not a card id"
     if not isinstance(card, dict):
         return "a card is a JSON object"
-    unknown, missing = sorted(set(card) - CARD_KEYS), sorted(CARD_KEYS - set(card))
+    unknown, missing = sorted(set(card) - CARD_KEYS - set(CARD_OPTIONAL_KEYS)), sorted(CARD_KEYS - set(card))
     if unknown:
         return "unknown fields: " + ", ".join(unknown)
     if missing:
@@ -273,6 +312,8 @@ def card_problem(card_id, card):
               ("asks", isinstance(card["asks"], int) and not isinstance(card["asks"], bool) and card["asks"] >= 0),
               ("sharedUnder", card["sharedUnder"] in ("public", "private"))]
     checks += [(name, is_text(card[name], 4000, null=True)) for name in CARD_TEXTS]
+    checks += [(name, fits) for name, fits in (("deadline", is_date(card.get("deadline"))), ("area", is_text(card.get("area"), AREA_MAX)),
+                                               ("blockedBy", is_card_link(card.get("blockedBy")))) if name in card]
     wrong = [name for name, fits in checks if not fits]
     if wrong:
         return "wrong type or length: " + ", ".join(wrong)
@@ -327,6 +368,11 @@ def track_view(card):
     news, so it never counts as `any`."""
     return {"state": card["state"], "decisions": card["decisions"], "news": card.get("news"), "next": card.get("next"),
             "digest": hashlib.sha256(canonical(dict(card, sharedUnder=None))).hexdigest()}
+
+
+def content_hash(card):
+    """The hash of a form with sharedUnder left out: a change of it alone is a team switch the board followed."""
+    return hashlib.sha256(canonical(dict(card, sharedUnder=None))).hexdigest()
 
 
 def match(wanted, old, new):
@@ -420,6 +466,8 @@ class Hub:
         self.reconciled = set()  # members whose boards reconciled their cards since the hub started
         self.changed_at = {}     # member id -> when its shared cards last changed
         self.tracks = {}         # tracker id -> [{"member", "card", "target", "filter", "since", "seen"}]
+        self.changes = {}        # member id -> [(epoch seconds, change-log line)], oldest first, loaded on first use
+        self.track_calls = {}    # member id -> time.monotonic() of its track and untrack calls in the last hour
         self.trimmed_at = None   # time.monotonic() of the last trim
         self.load_tracks()
         self.settle_removed()
@@ -477,8 +525,9 @@ class Hub:
             self.streams[member_id] = [stream for stream in streams if not stream.closed]
 
     def trim(self):
-        """Drops the events older than EVENT_DAYS from the start of each member's log. The .seq files stay, so numbers
-        never go back; notes/ is not touched. An event whose time cannot be read stops the trim of that log."""
+        """Drops the events older than EVENT_DAYS from the start of each member's log, and the change-log lines older
+        than CHANGE_DAYS. The .seq files stay, so numbers never go back; notes/ is not touched. An event whose time
+        cannot be read stops the trim of that log."""
         oldest = datetime.now(timezone.utc) - timedelta(days=EVENT_DAYS)
         with self.lock:
             for path in sorted((self.data / "events").glob("*.jsonl")):
@@ -489,7 +538,80 @@ class Hub:
                 if cut:
                     write_lines(path, events[cut:])
                     self.logs[path.stem] = events[cut:]
+            oldest_change = time.time() - CHANGE_DAYS * 86400
+            for path in sorted((self.data / "changes").glob("*.jsonl")):
+                lines = self.change_log(path.stem)
+                cut = 0
+                while cut < len(lines) and lines[cut][0] < oldest_change:
+                    cut += 1
+                if cut:
+                    write_lines(path, [line for _, line in lines[cut:]])
+                    self.changes[path.stem] = lines[cut:]
             self.trimmed_at = time.monotonic()
+
+    def change_log(self, member_id):
+        """The member's change-log lines with their times, oldest first. A line that does not parse, or has no time
+        or card, is skipped and counted on stderr."""
+        if member_id not in self.changes:
+            lines, bad = [], 0
+            try:
+                texts = (self.data / "changes" / (member_id + ".jsonl")).read_text(encoding="utf-8").splitlines()
+            except OSError:
+                texts = []
+            for text in texts:
+                if not text.strip():
+                    continue
+                try:
+                    line = json.loads(text)
+                except ValueError:
+                    line = None
+                moment = parse_time(line["at"]) if isinstance(line, dict) and isinstance(line.get("at"), str) else None
+                if moment is not None and isinstance(line.get("card"), str):
+                    lines.append((moment.timestamp(), line))
+                else:
+                    bad += 1
+            if bad:
+                print("river hub: skipped " + str(bad) + " unreadable line(s) in changes/" + member_id + ".jsonl", file=sys.stderr, flush=True)
+            self.changes[member_id] = lines
+        return self.changes[member_id]
+
+    def record_changes(self, owner_id, written, archived, seed):
+        """Appends a change-log line per put whose form changed, sharedUnder aside (a re-put after a team switch
+        logs nothing), marked `seed` when the put is part of a full upload; and a `removed` line per drop. A drop of a
+        card teammates saw that the board names as archived is marked `archived`, with the card's sharedUnder, so
+        Insights keep counting the card. Under the lock."""
+        if not written:
+            return
+        now = datetime.now(timezone.utc)
+        at = utc_text(now)
+        visibility, switched = self.team_view()
+        lines = []
+        for card_id, old, new in written:
+            if new is None:
+                line = {"at": at, "card": card_id, "removed": True}
+                if card_id in archived and self.serves(old, visibility, switched):
+                    line.update(archived=True, sharedUnder=old["card"]["sharedUnder"])
+                lines.append(line)
+            elif old is None or content_hash(old["card"]) != content_hash(new["card"]):
+                card = new["card"]
+                line = {"at": at, "card": card_id, "state": card["state"], "prevState": old["card"]["state"] if old else None,
+                        "asks": card["asks"], "decisions": len(card["decisions"]), "deadline": card.get("deadline"), "area": card.get("area")}
+                if seed:
+                    line["seed"] = True
+                lines.append(line)
+        if not lines:
+            return
+        held = self.change_log(owner_id)  # loaded before the append, so the new lines are not read twice
+        path = self.data / "changes" / (owner_id + ".jsonl")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a+b") as file:
+            if file.tell() > 0:
+                file.seek(-1, os.SEEK_END)
+                if file.read(1) != b"\n":
+                    file.write(b"\n")  # an earlier append was torn: start on a fresh line
+            file.write("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines).encode("utf-8"))
+        moment = parse_time(at).timestamp()  # the time the line says, to the second, as a reload reads it
+        held += [(moment, line) for line in lines]
 
     def trim_when_due(self):
         """Trims once TRIM_SECONDS have passed since the last trim; called on every request."""
@@ -519,14 +641,20 @@ class Hub:
     def settle_removed(self):
         """Finishes each removal not finished yet, whether `remove`, the admin route or a leave made it: the member's
         caches, streams and shared cards go, and on every note it had not finished it counts as "left", which the
-        sender is told. Its own tracks go (their cards' owners are told), and the tracks on its cards end."""
+        sender is told. Each card of its that teammates saw is dropped from their boards at once (a `card` event with
+        `removed`). Its own tracks go (their cards' owners are told), and the tracks on its cards end."""
         for path in sorted((self.data / "removed").glob("*.json")):
             tombstone = read_json(path)
             if not isinstance(tombstone, dict) or tombstone.get("settled") is not False or path.name.count(".") != 1:
                 continue
             member_id = tombstone["id"]
             with self.lock:
-                for cache in (self.logs, self.seqs, self.clients, self.seen, self.cards, self.changed_at):
+                visibility, switched = self.team_view()
+                seen = sorted(card_id for card_id, entry in self.cards.get(member_id, {}).items() if self.serves(entry, visibility, switched))
+                for viewer in [m["id"] for m in members(self.data)] if seen else []:
+                    for card_id in seen:
+                        self.emit(viewer, {"type": "card", "member": member_id, "card": card_id, "removed": True})
+                for cache in (self.logs, self.seqs, self.clients, self.seen, self.cards, self.changed_at, self.changes, self.track_calls):
                     cache.pop(member_id, None)
                 self.reconciled.discard(member_id)
                 shutil.rmtree(self.data / "cards" / member_id, ignore_errors=True)  # content, not delivery records: deleted
@@ -606,15 +734,19 @@ class Hub:
         return self.once(member["id"], body.get("clientId"), deliver)
 
     def mark(self, member, body, status):
+        """POST /api/take and /api/done. The note's record keeps when this member first took it and first marked it
+        done (takenAt, doneAt); a done also counts as taken."""
         def deliver():
             note = self.note_for(member, body)
             text = body.get("text") if isinstance(body.get("text"), str) and body.get("text").strip() else None
             if text:
                 check_text(text)
-            mine = note["status"][member["id"]]
+            mine, at = note["status"][member["id"]], now_text()
             mine["taken"] = True
+            mine.setdefault("takenAt", at)  # first time only: the response time Insights reads
             if status == "done":
                 mine["done"] = True
+                mine.setdefault("doneAt", at)
                 if text:
                     mine["answered"], mine["answer"] = True, text
             self.save_note(note)
@@ -662,7 +794,8 @@ class Hub:
             return ("online" if recent else "idle"), now_text()
 
     def roster(self):
-        """Each member with its presence, its visible cards, the open asks on them and when its cards last changed."""
+        """Each member with its presence, its visible cards, the open asks on them, when its cards last changed and
+        whether its board has reconciled since the hub started (false: its cards are as the hub last held them)."""
         counts = {}
         for owner, _, entry in self.visible():
             asks = entry["card"].get("asks")
@@ -673,7 +806,7 @@ class Hub:
             state, last_seen = self.presence(m["id"])
             cards, open_asks = counts.get(m["id"], (0, 0))
             entries.append(dict({key: m.get(key) for key in ("id", "name", "timeZone", "role", "joinedAt")}, presence=state, lastSeen=last_seen,
-                                cards=cards, asks=open_asks, changedAt=self.changed_at.get(m["id"])))
+                                cards=cards, asks=open_asks, changedAt=self.changed_at.get(m["id"]), reconciled=m["id"] in self.reconciled))
         return entries
 
     def note_features(self, member_id):
@@ -715,6 +848,9 @@ class Hub:
         puts, drops = body.get("put", []), body.get("drop", [])
         if not isinstance(puts, list) or not all(isinstance(item, dict) for item in puts) or not isinstance(drops, list):
             raise Refused(400, "put is a list of {id, card}, drop a list of card ids")
+        archived = body.get("archived", [])
+        if not isinstance(archived, list) or not all(isinstance(card_id, str) for card_id in archived):
+            raise Refused(400, "archived is a list of card ids, the drops made because the card was archived")
         size = sum(len(canonical(item.get("card"))) for item in puts)
         if size > POST_CARDS_MAX:
             raise Refused(413, "the cards of one POST come to " + kb(size) + ", at most " + kb(POST_CARDS_MAX))
@@ -726,6 +862,9 @@ class Hub:
                 raise Refused(401, "unknown or revoked member token")
             held = self.cards.setdefault(member_id, {})
             folder = self.data / "cards" / member_id
+            # A board's full upload (it connects, joins or turns sharing on) seeds the change log: those lines are
+            # not where a card started.
+            seed = body.get("seed") is True or body.get("reconciled") is True or member_id not in self.reconciled
             for card_id in drops:
                 if not isinstance(card_id, str) or not CARD_ID.fullmatch(card_id):
                     refused[str(card_id)] = "not a card id"
@@ -771,12 +910,14 @@ class Hub:
                 changed = True
             if changed:
                 self.changed_at[member_id] = now_text()
+            self.record_changes(member_id, written, set(archived), seed)
             self.announce(member_id, written, was_reconciled)
             return {"hashes": hashes, "dropped": dropped, "refused": refused, "reconciled": member_id in self.reconciled}
 
     def announce(self, owner_id, written, was_reconciled):
         """The events a share sends, under the lock. To every other member: `cards` when the owner has just
-        reconciled (its whole list is new to them), else `card` for each card whose view changed: its new hash when
+        reconciled (its list may have changed while its board was away: re-read it whole), else `card` for each card
+        whose view changed: its new hash when
         it is served now, `removed` when it was served before and is not now. To each tracker of a written card: the
         match of its filter (`tracked`), or `ended` when the card was dropped or made private. A card put under the
         old visibility, before its board followed a team switch, is hidden only until it is put again: that ends no
@@ -815,14 +956,15 @@ class Hub:
         return switched is not None and (received is None or received < switched)
 
     def visible(self, member_id=None):
-        """(owner, card id, entry) for each card the hub serves, of one member or all: the owner is a current member
-        whose board reconciled since the hub started, the card is not private, and it was put under the team's
-        visibility since that last changed."""
+        """(owner, card id, entry) for each card the hub serves, of one member or all: the owner is a current member,
+        the card is not private, and it was put under the team's visibility since that last changed. An owner whose
+        board has not reconciled since the hub started still has its cards served, as the hub last held them, so an
+        offline teammate's cards stay in view after a hub restart."""
         visibility, switched = self.team_view()
         current = {m["id"]: m for m in members(self.data)}
         with self.lock:
             held = [(owner_id, card_id, entry) for owner_id, cards in sorted(self.cards.items()) for card_id, entry in sorted(cards.items())
-                    if owner_id in current and owner_id in self.reconciled and member_id in (None, owner_id)]
+                    if owner_id in current and member_id in (None, owner_id)]
         return [(current[owner_id], card_id, entry) for owner_id, card_id, entry in held if self.serves(entry, visibility, switched)]
 
     def team_view(self):
@@ -930,6 +1072,19 @@ class Hub:
                 self.send_trackers(owner_id, card_id)
         return {"ok": True}
 
+    def count_track_call(self, member_id):
+        """Counts one POST /api/track, refused with 429 once the member made TRACK_CALLS_PER_HOUR of them in the
+        last hour: each track change writes to the owner's event log (`trackers`), so churn must not grow it without
+        end. An untrack is never limited, so a board can always end a track it no longer has. Kept in memory: a
+        restart starts the count again."""
+        with self.lock:
+            hour_ago = time.monotonic() - 3600
+            calls = [at for at in self.track_calls.get(member_id, []) if at > hour_ago]
+            if len(calls) >= TRACK_CALLS_PER_HOUR:
+                self.track_calls[member_id] = calls
+                raise Refused(429, "too many track changes, try later")
+            self.track_calls[member_id] = calls + [time.monotonic()]
+
     def untrack(self, member, body):
         """POST /api/untrack: ends the caller's track, whether or not it existed."""
         owner_id, card_id, target = body.get("member"), body.get("card"), body.get("target")
@@ -954,12 +1109,27 @@ class Hub:
                         "label": entry["card"].get("label"), "title": entry["card"].get("title")}
         raise Refused(409, "that card is not shared")
 
-    def set_visibility(self, body):
-        """POST /api/team: the team's visibility, and when it changed. Cards put before then stay hidden until their
-        boards put them again under the new setting. Only boards that take the `team` event are sent one."""
-        visibility = body.get("visibility")
-        if visibility not in ("public", "private"):
+    def set_team(self, body):
+        """POST /api/team: the team's visibility and its list of areas, either or both. Both are checked before
+        either is written."""
+        if "visibility" not in body and "areas" not in body:
             raise Refused(400, "visibility is public or private")
+        if "visibility" in body and body["visibility"] not in ("public", "private"):
+            raise Refused(400, "visibility is public or private")
+        areas = body.get("areas")
+        if "areas" in body and not (isinstance(areas, list) and len(areas) <= AREAS_MAX
+                                    and all(isinstance(area, str) and area.strip() and len(area) <= AREA_MAX for area in areas)):
+            raise Refused(400, "areas is a list of at most " + str(AREAS_MAX) + " texts of 1 to " + str(AREA_MAX) + " characters")
+        with self.lock:
+            if "areas" in body:
+                write_json(self.data / "team.json", dict(team_info(self.data), areas=list(dict.fromkeys(areas))))
+            if "visibility" in body:
+                return self.set_visibility(body["visibility"])
+            return {"team": team_info(self.data)}
+
+    def set_visibility(self, visibility):
+        """The team's visibility, and when it changed. Cards put before then stay hidden until their boards put them
+        again under the new setting. Only boards that take the `team` event are sent one."""
         with self.lock:
             team = team_info(self.data)
             if (team.get("visibility") or "public") == visibility:
@@ -1016,6 +1186,248 @@ class Hub:
                 "stalled": stalled[:OVERVIEW_LIST_MAX], "stalledMore": max(0, len(stalled) - OVERVIEW_LIST_MAX),
                 "decisions": [found for _, found in decisions[:OVERVIEW_LIST_MAX]], "decisionsMore": max(0, len(decisions) - OVERVIEW_LIST_MAX),
                 "unreadable": unreadable}
+
+    # Insights: computed per request from the change log, the visible cards and notes/, nothing stored.
+
+    def insights(self, caller, weeks, now=None):
+        """GET /api/insights: the team's totals per week and now, a row per person, who waits on whom and the
+        decision log, over the last `weeks` weeks (Monday to Sunday, UTC, the current week last). Only visible cards
+        count, and archived ones from their change log (opened, moved, done, days to done, hours in, areas done) while
+        the team's visibility is the one they were shared under. An admin gets every person's row and every wait; a member gets only its own row and the waits it is on
+        either side of. The team totals are the same for both."""
+        now = now or datetime.now(timezone.utc)
+        today = now.astimezone(timezone.utc).date()
+        mondays = [today - timedelta(days=today.weekday() + 7 * back) for back in range(weeks - 1, -1, -1)]
+        window = (datetime(mondays[0].year, mondays[0].month, mondays[0].day, tzinfo=timezone.utc).timestamp(), now.timestamp())
+        team_members = members(self.data)
+        names = {m["id"]: m.get("name") or m["id"] for m in team_members}
+        shown = self.visible()
+        with self.lock:
+            logs = {member_id: list(self.change_log(member_id)) for member_id in names}
+            reconciled = set(self.reconciled)
+            note_waits, note_hours = self.note_insights(names, window, shown)
+
+        people = {member_id: new_person(weeks) for member_id in names}
+        cards_of = {}
+        for owner, card_id, entry in shown:
+            cards_of.setdefault(owner["id"], {})[card_id] = entry
+        visibility, _ = self.team_view()
+        team_areas = team_info(self.data).get("areas") or []
+        areas = {area: [0, 0] for area in team_areas}
+        deadline_counts = {"overdue": 0, "next14": 0}
+        waits = list(note_waits)
+        for member_id in names:
+            cards = cards_of.get(member_id, {})
+            histories = {}
+            for moment, line in logs.get(member_id, []):
+                histories.setdefault(line["card"], []).append((moment, line))
+            for card_id, history in histories.items():
+                if card_id not in cards and is_archived_for(history, visibility):
+                    stats = card_insights(history, window)
+                    count_history(people[member_id], stats)
+                    if isinstance(stats["area"], str) and stats["doneAt"] is not None:
+                        areas.setdefault(stats["area"], [0, 0])[1] += 1
+            for card_id, entry in cards.items():
+                history = histories.get(card_id, [])
+                stats = card_insights(history, window)
+                card = entry["card"]
+                kinds = deadline_kinds(card, today)
+                count_card(people[member_id], stats, card, entry, now, today, kinds)
+                if isinstance(card.get("area"), str):
+                    counts = areas.setdefault(card["area"], [0, 0])
+                    counts[0] += card["state"] != "done"
+                    counts[1] += stats["doneAt"] is not None
+                for kind in kinds:
+                    deadline_counts[kind] += 1
+                if card["state"] == "blocked":
+                    waits += card_waits(member_id, card_id, card, history, entry, names)
+
+        for member_id, hours in note_hours.items():
+            people[member_id]["noteMedianHours"] = {kind: median(found, 1) for kind, found in hours.items()}
+        rows = [person_row(member_id, names[member_id], member_id in reconciled, people[member_id]) for member_id in names]
+        team = {"perWeek": [{kind: sum(person["perWeek"][week][kind] for person in people.values()) for kind in ("opened", "moved", "done")}
+                            for week in range(weeks)],
+                "medianDaysToDone": median([days for person in people.values() for days in person["toDone"]], 1),
+                "stale": sum(row["stale"] for row in rows), "openAsks": sum(row["openAsks"] for row in rows),
+                "running": sum(row["running"] for row in rows),
+                "areas": [{"area": area, "open": areas[area][0], "doneInWindow": areas[area][1]}
+                          for area in team_areas + sorted(area for area in areas if area not in team_areas)],  # the team's list first
+                "deadlines": deadline_counts}
+
+        admin = caller.get("role") == "admin"
+        if not admin:
+            rows = [row for row in rows if row["member"] == caller["id"]]
+            waits = [wait for wait in waits if caller["id"] in (wait["from"], wait["on"])]
+        waits.sort(key=lambda wait: parse_time(wait["since"] or "") or now)
+        return {"weeks": [monday.isoformat() for monday in mondays], "asOf": utc_text(now), "role": "admin" if admin else "member",
+                "team": team, "people": rows, "waits": waits[:WAITS_MAX], "decisions": decision_log(shown)}
+
+    def note_insights(self, names, window, visible):
+        """From notes/, under the lock: the waits of notes sent and not done (not FYIs, not on a member who left),
+        and per recipient the hours from a note sent in the window to its first take and its first done. A note's
+        card is named only when it is visible."""
+        waits, hours = [], {}
+        shown = {(owner["id"], card_id): entry for owner, card_id, entry in visible}
+        for note in self.notes.values():
+            sender, sent = note["from"]["id"], parse_time(note.get("at") or "")
+            about = note.get("about") or {}
+            entry = shown.get((about.get("member"), about.get("card")))
+            for member_id, status in note["status"].items():
+                if member_id not in names:
+                    continue
+                if not note.get("fyi") and sender in names and member_id != sender and not status.get("done") and not status.get("left"):
+                    waits.append({"from": sender, "card": about.get("card") if entry else None, "label": entry["card"]["label"] if entry else None,
+                                  "on": member_id, "since": note["at"], "via": "note"})
+                if sent is None or not window[0] <= sent.timestamp() <= window[1]:
+                    continue
+                for kind, key in (("take", "takenAt"), ("done", "doneAt")):
+                    answered = parse_time(status.get(key) or "")
+                    if answered is not None:
+                        hours.setdefault(member_id, {"take": [], "done": []})[kind].append((answered - sent).total_seconds() / 3600)
+        return waits, hours
+
+
+def count_history(person, stats):
+    """Adds what a card's change log gives (per week, days to done, hours in) to its owner's row."""
+    for week, kind in stats["counts"]:
+        person["perWeek"][week][kind] += 1
+    if stats["daysToDone"] is not None:
+        person["toDone"].append(stats["daysToDone"])
+    for state, seconds in stats["seconds"].items():
+        person["seconds"][state] += seconds
+
+
+def count_card(person, stats, card, entry, now, today, deadline_kinds):
+    """Adds one visible card's numbers to its owner's row; deadline_kinds is the card's deadline_kinds()."""
+    count_history(person, stats)
+    last = stats["lastAt"] if stats["lastAt"] is not None else (parse_time(entry.get("effectiveAt") or "") or now).timestamp()
+    person["stale"] += card["state"] != "done" and now.timestamp() - last > STALE_SECONDS
+    person["openAsks"] += card["asks"]
+    person["running"] += card["state"] == "running"
+    if deadline_kinds:
+        person["deadlines"].append({"card": card["id"], "label": card["label"], "title": card["title"], "deadline": card["deadline"],
+                                    "overdue": as_date(card["deadline"]) < today})
+
+
+HOURS_STATES = ("running", "blocked", "parked", "you")
+WEEK_SECONDS = 7 * 86400
+
+
+def new_person(weeks):
+    return {"perWeek": [{"opened": 0, "moved": 0, "done": 0} for _ in range(weeks)], "toDone": [],
+            "seconds": {state: 0.0 for state in HOURS_STATES}, "stale": 0, "openAsks": 0, "running": 0, "deadlines": [],
+            "noteMedianHours": {"take": None, "done": None}}
+
+
+def person_row(member_id, name, reconciled, person):
+    return {"member": member_id, "name": name, "reconciled": reconciled, "perWeek": person["perWeek"],
+            "medianDaysToDone": median(person["toDone"], 1),
+            "hoursIn": {state: round(seconds / 3600, 1) for state, seconds in person["seconds"].items()},
+            "stale": person["stale"], "openAsks": person["openAsks"], "running": person["running"],
+            "noteMedianHours": person["noteMedianHours"], "deadlines": sorted(person["deadlines"], key=lambda d: (d["deadline"], d["label"]))}
+
+
+def median(values, digits):
+    """The median, rounded, or None when there is nothing to take it of."""
+    if not values:
+        return None
+    ordered, middle = sorted(values), len(values) // 2
+    found = ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2
+    return round(found, digits)
+
+
+def card_insights(history, window):
+    """One card's numbers in the window, from its change-log lines, oldest first:
+    counts, (week, kind) for opened (its start: the first line with no prevState that is not a seed), moved (a state
+    other than prevState) and done (entering done); daysToDone, from its start to its last done line in the window,
+    only for a card whose start is in the log (a card shared before 0.37.0 has none); seconds per state, from each
+    line to the next (or a drop, or now when it is the last), cut to the window; lastAt, its last line's time;
+    doneAt; area, its last line's."""
+    start, end = window
+    counts, seconds = [], dict.fromkeys(HOURS_STATES, 0.0)
+    first = done_at = last_at = area = None
+    state = since = None
+
+    def close(until):
+        if state in seconds:
+            seconds[state] += max(0.0, min(until, end) - max(since, start))
+
+    for moment, line in history:
+        last_at = moment
+        close(moment)
+        if line.get("removed"):
+            state = None
+            continue
+        week = int((moment - start) // WEEK_SECONDS) if start <= moment <= end else None
+        area = line.get("area")
+        if first is None and line.get("prevState") is None and not line.get("seed"):
+            first = moment
+            if week is not None:
+                counts.append((week, "opened"))
+        if week is not None and line.get("state") != line.get("prevState"):
+            counts.append((week, "moved"))
+        if week is not None and line.get("state") == "done" and line.get("prevState") != "done":
+            counts.append((week, "done"))
+            done_at = moment
+        state, since = line.get("state"), moment
+    close(end)
+    started = first is not None and done_at is not None and done_at >= first
+    return {"counts": counts, "daysToDone": round((done_at - first) / 86400, 3) if started else None,
+            "seconds": seconds, "lastAt": last_at, "doneAt": done_at, "area": area}
+
+
+def is_archived_for(history, visibility):
+    """True when the card's last line is a drop for an archive, of a card shared under the team's visibility: it
+    counts in Insights from its change log, as when it was dropped."""
+    last = history[-1][1]
+    return last.get("archived") is True and last.get("sharedUnder") == visibility
+
+
+def deadline_kinds(card, today):
+    """["overdue"] or ["next14"] for a card not done whose deadline is past or within DEADLINE_SOON_DAYS, else []."""
+    deadline = as_date(card["deadline"]) if is_date(card.get("deadline")) else None
+    if deadline is None or card["state"] == "done":
+        return []
+    if deadline < today:
+        return ["overdue"]
+    return ["next14"] if (deadline - today).days <= DEADLINE_SOON_DAYS else []
+
+
+def names_in(text, names, owner_id):
+    """The members other than the owner whose name is in the text as a whole word, case ignored."""
+    found = []
+    for member_id, name in names.items():
+        if member_id != owner_id and text and re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text, re.IGNORECASE):
+            found.append(member_id)
+    return found
+
+
+def card_waits(owner_id, card_id, card, history, entry, names):
+    """Who a blocked card waits on: its Blocked-by link's member, else each member its blocked text names. Since it
+    last entered blocked by the change log, else its effectiveAt."""
+    entered = [moment for moment, line in history if line.get("state") == "blocked" and line.get("prevState") != "blocked"]
+    since = utc_text(datetime.fromtimestamp(entered[-1], timezone.utc)) if entered else entry.get("effectiveAt")
+    head = {"from": owner_id, "card": card_id, "label": card["label"]}
+    link = card.get("blockedBy")
+    if isinstance(link, dict) and link.get("member") in names and link["member"] != owner_id:
+        return [dict(head, on=link["member"], since=since, via="blockedBy")]
+    return [dict(head, on=member_id, since=since, via="blocked") for member_id in names_in(card.get("blocked"), names, owner_id)]
+
+
+def decision_log(shown):
+    """Every decision on the visible cards, newest first, at most DECISIONS_LIST_MAX. No decision is newer than the
+    put that brought it (as in the overview); one without a time comes last."""
+    found = []
+    for owner, card_id, entry in shown:
+        card, received = entry["card"], parse_time(entry["receivedAt"])
+        for decision in card["decisions"]:
+            at, shown_at = (parse_time(decision["at"]) if decision["at"] is not None else None), decision["at"]
+            if at is not None and received is not None and at > received:
+                at, shown_at = received, entry["receivedAt"]
+            found.append((at, {"member": owner["id"], "card": card_id, "label": card["label"], "title": decision["title"],
+                               "choice": decision["choice"], "at": shown_at}))
+    found.sort(key=lambda item: item[0].timestamp() if item[0] else float("-inf"), reverse=True)
+    return [item for _, item in found[:DECISIONS_LIST_MAX]]
 
 
 def check_text(text):
@@ -1104,7 +1516,7 @@ class Handler(BaseHTTPRequestHandler):
     def route_get(self, url):
         hub, data = self.server.hub, self.server.data
         if url.path == "/api/hello":
-            self.send_json(200, {"hub": "river-hub", "team": team_info(data).get("name")})
+            self.send_json(200, {"hub": "river-hub", "team": team_info(data).get("name"), "fields": list(CARD_OPTIONAL_KEYS)})
         elif url.path == "/api/me":
             member = self.member()
             self.send_json(200, {key: member.get(key) for key in ("id", "name", "timeZone", "role", "joinedAt")})
@@ -1127,8 +1539,9 @@ class Handler(BaseHTTPRequestHandler):
             owner = query_value(url, "member")
             if not any(m["id"] == owner for m in members(data)):
                 raise Refused(404, "no member " + str(owner))
+            reconciled = owner in hub.reconciled
             cards = [dict({key: value for key, value in entry["card"].items() if key not in ("blocks", "decisions")},
-                          effectiveAt=entry.get("effectiveAt"), hash=entry.get("hash"))
+                          effectiveAt=entry.get("effectiveAt"), hash=entry.get("hash"), reconciled=reconciled)
                      for _, _, entry in hub.visible(owner)]
             self.send_json(200, {"member": owner, "cards": cards})
         elif url.path == "/api/card":
@@ -1144,6 +1557,12 @@ class Handler(BaseHTTPRequestHandler):
             if since is None:
                 raise Refused(400, "since is a UTC ISO time")
             self.send_json(200, hub.overview(since))
+        elif url.path == "/api/insights":
+            member = self.member()
+            text = query_value(url, "weeks")
+            if text is not None and not (re.fullmatch(r"\d{1,2}", text) and 1 <= int(text) <= INSIGHTS_WEEKS_MAX):
+                raise Refused(400, "weeks is 1 to " + str(INSIGHTS_WEEKS_MAX))
+            self.send_json(200, hub.insights(member, INSIGHTS_WEEKS_DEFAULT if text is None else int(text)))
         elif url.path == "/api/tracks":
             member = self.member()
             with hub.lock:
@@ -1190,8 +1609,9 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/cards":
             self.send_json(200, hub.share(member, body))
         elif url.path == "/api/team":
-            self.send_json(200, hub.set_visibility(body))
+            self.send_json(200, hub.set_team(body))
         elif url.path == "/api/track":
+            hub.count_track_call(member["id"])
             self.send_json(200, hub.track(member, body))
         elif url.path == "/api/untrack":
             self.send_json(200, hub.untrack(member, body))

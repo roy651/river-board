@@ -21,7 +21,8 @@
 ## Quick start
 
 The steps below are for Claude Code. On OpenAI's Codex CLI, `board.py init --agent codex` connects the board
-instead: see [Codex](docs/reference.md#codex).
+instead: see [Codex](docs/reference.md#codex). On IBM Bob, `board.py init --agent bob --yes` installs it as a Bob
+plugin: see [Bob](docs/reference.md#bob).
 
 1. Install, in a shell:
 
@@ -75,7 +76,8 @@ that owns the card.
   <img src="docs/media/board-recurring.png" width="800" alt="A result card, W2.1, with a table of weekly metrics, above its recurring card W2, which lists its last three runs and has Pause, Run now and Edit schedule buttons.">
 
 - **A morning digest.** Each morning the board's server, not a session, opens a card with what you have not read,
-  the asks waiting on you, what is due in the next 24 hours and the cards that stalled. See
+  the asks waiting on you, what is due in the next 24 hours and the cards that stalled. On a team it adds a Team
+  part: your deadlines that are near or past, and teammates' cards that moved. See
   [Morning digest](docs/reference.md#morning-digest).
 
 - **Blocked cards.** A blocked card says who or what it waits on. Block a card by another card, yours or a
@@ -93,18 +95,24 @@ that owns the card.
   name. Tabs per session are one click in the settings.
 
 - **Team boards.** A small hub on a machine the team reaches carries notes between the members' boards, and each
-  member's cards show read-only on the Team page, with an overview of the team's day. The page reads a copy your
-  board keeps, so it answers at once. Track a teammate's card to hear when it changes: any change, state changes,
-  new decisions, a phrase or done only. See [Team](docs/reference.md#team) and
+  member's cards show read-only on the Team page. The page reads a copy your board keeps, so it answers at once. Its
+  tabs: Cards, one table of the team's cards to filter, sort and group, Messages, your notes and their answers,
+  People, and Insights, the team's numbers per week (an admin sees every person, a member the team totals and their
+  own row). Track a teammate's card to hear when it changes: any change, state changes, new decisions, a phrase or
+  done only. See [Team](docs/reference.md#team) and
   [Tracking and blocked by](docs/reference.md#tracking-and-blocked-by).
+
+- **Deadlines and areas.** A card can carry a deadline, shown as "due <date>" and red once past, and an area, from
+  the team's list. Both are shared with the team. See [What you get](docs/reference.md#what-you-get).
 
 - **The board on your phone.** Tick one box and the home session keeps a private claude.ai page with the open cards
   and their asks. Reply there, and the session puts your reply on the board as your answer. See
   [Board on the phone](docs/reference.md#board-on-the-phone).
 
-- **Claude Code or Codex.** The board works with Claude Code and with OpenAI's Codex CLI. `board.py init` connects
-  the agents it finds, and `board.py doctor` says whether this session is wired up, one line per check with its fix.
-  See [Agents](docs/reference.md#agents).
+- **Claude Code, Codex and IBM Bob.** The board works with Claude Code, with OpenAI's Codex CLI and with IBM Bob.
+  `board.py init` connects the agents it finds, and `board.py doctor` says whether this session is wired up, one line
+  per check with its fix. See [Agents](docs/reference.md#agents) and, for Bob,
+  [docs/agents/bob.md](docs/agents/bob.md).
 
 Also: a split view with the cards as a list beside the chosen card, an explanation of any block in plain words,
 the full text of each turn, and the page as an installed app. See [What you get](docs/reference.md#what-you-get).
@@ -158,6 +166,8 @@ The full reference is in [docs/reference.md](docs/reference.md):
 
 - Claude Code, or OpenAI's Codex CLI. Codex has no session meters, update dot or board on the phone, and a reply
   sent while a Codex session sits idle waits for its next prompt or turn end. See [Codex](docs/reference.md#codex).
+- Or IBM Bob (Bob Shell 2.0 or later). Bob has no session meters, phone push or board on the phone, and runs
+  river-board's hooks only in folders you trusted. See [Bob](docs/reference.md#bob).
 - `python3` (standard library only) and a browser on the same machine. Recurring cards need Python 3.9 or later.
 - Team boards need a hub (`river_hub.py`) on a machine every member reaches.
 
@@ -166,6 +176,8 @@ The full reference is in [docs/reference.md](docs/reference.md):
 - The page opens only on the machine that runs the session. Away from it, answer on the optional board on your
   phone. Its replies reach the board when the home session reads the page.
 - Claude cannot see the page, so layout problems are reported by you.
+- On IBM Bob, a reply reaches the session only with your next prompt in it: Bob does not wake an idle session. Bob
+  runs the hooks only in a trusted folder, and skips them without a word elsewhere.
 - More in [Limits](docs/reference.md#limits).
 
 ## License

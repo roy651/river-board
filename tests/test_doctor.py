@@ -369,7 +369,7 @@ class InitTest(unittest.TestCase):
     def test_nothing_installed(self):
         done = self.init()
         self.assertEqual(done.returncode, 1)
-        self.assertTrue(done.stdout.startswith("No coding agent found on PATH: neither claude (Claude Code) nor codex (Codex)."))
+        self.assertTrue(done.stdout.startswith("No coding agent found on PATH: neither claude (Claude Code), codex (Codex) nor bob (IBM Bob)."))
         self.assertEqual(self.files(), {})
 
     def test_claude_only_says_the_install_command_and_writes_nothing(self):
@@ -426,7 +426,7 @@ class InitTest(unittest.TestCase):
     def test_both_installed(self):
         asked = self.init(commands=["claude", "codex"])
         self.assertEqual(asked.returncode, 1)
-        self.assertIn("Say which to connect with --agent claude, --agent codex or --agent all.", asked.stdout)
+        self.assertIn("Say which to connect with --agent claude, --agent codex, --agent bob or --agent all.", asked.stdout)
         done = self.init("--agent", "all", "--yes", commands=["claude", "codex"])
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("Claude Code: the plugin system installs river-board", done.stdout)

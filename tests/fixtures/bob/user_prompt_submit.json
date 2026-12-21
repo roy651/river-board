@@ -1,0 +1,6 @@
+{
+  "session_id": "3998610df6362d1943da4daed3376d68",
+  "cwd": "PROJECT",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "Quote any line in your context that starts with RECORDER-MARK. If there is none, say none."
+}

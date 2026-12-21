@@ -317,10 +317,12 @@ class MatchTest(HubTest):
 
     def test_unchanged_put_and_a_followed_team_switch_are_not_news(self):
         roy = self.hub.member("Roy", "admin")[1]
+        at = iso(datetime.now(timezone.utc))  # one time for every put: a new second between them would be news
+        self.put(self.alice, shared("w1", news="started", updatedAt=at))
         self.track(self.bob)
-        self.put(self.alice, shared("w1", news="started"))
+        self.put(self.alice, shared("w1", news="started", updatedAt=at))
         self.hub.call("POST", "/api/team", {"visibility": "private"}, token=roy)
-        self.put(self.alice, shared("w1", news="started", sharedUnder="private"))
+        self.put(self.alice, shared("w1", news="started", updatedAt=at, sharedUnder="private"))
         self.assertEqual(self.tracked(), [])
         self.assertEqual(len(self.hub.call("GET", "/api/tracks", token=self.bob)[1]["tracks"]), 1)
 

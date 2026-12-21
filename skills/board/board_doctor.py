@@ -4,9 +4,10 @@ for each problem. The board's server gives the same as GET /api/doctor for the p
 The checks: the agent's command on PATH and its version; river-board's plugin or hooks installed for the project (the
 adapter's hooks_check); the session-start and end-of-turn hooks seen by the board's server (it notes each in
 hooks_seen.json beside the data, see note_hook); the server answering; the waiter listening for this session (Claude
-Code only: on Codex replies come through the hooks); and, for information, the command Explain runs and Claude Code's
-"Push when Claude decides" setting (the phone push line). A line's state is "ok", "problem", "n/a" or "info"; only a
-problem makes `doctor` exit 1.
+Code only: on Codex and IBM Bob replies come through the hooks); and, for information, the command Explain runs and
+Claude Code's "Push when Claude decides" setting (the phone push line). An adapter with more_checks (Bob: its version,
+the folder's trust, a second board skill) adds its own lines after the hooks line. A line's state is "ok", "problem",
+"n/a" or "info"; only a problem makes `doctor` exit 1.
 
 It also keeps the session record, sessions.json beside the data: one entry per agent conversation, fed by the hooks and
 the waiters (see note_sighting and note_waiter), which the page, `board.py sessions` and the check of board.py read.
@@ -40,7 +41,7 @@ HOOKS_SCRIPT = Path(__file__).resolve().with_name("board_hooks.py")
 BOARD_SCRIPT = Path(__file__).resolve().with_name("board.py")
 LABELS = {"agent": "agent", "hooks": "hooks installed", "start": "session-start hook", "stop": "end-of-turn hook",
           "server": "board server", "waiter": "waiter", "explain": "Explain command", "push": "phone push",
-          "board": "conversation's board"}
+          "board": "conversation's board", "version": "agent version", "trust": "folder trust", "skills": "other skills"}
 
 
 def line(check, state, detail, fix=""):
@@ -225,7 +226,7 @@ def hook_fix(adapter, event, server_answers):
     if not server_answers:
         fix = "Start the board's server (python3 " + str(BOARD_SCRIPT) + " start), then start a new session in this project."
     if adapter.REPLIES_THROUGH_HOOKS:
-        fix += " In Codex, check that river-board's hooks are trusted: type /hooks."
+        fix += " " + adapter.HOOKS_TRUST_HINT
     elif event == "start":
         fix += " A session that was already running when the plugin was installed or updated needs /reload-plugins."
     return fix
@@ -293,7 +294,13 @@ def explain_line(adapter):
     if executable:
         return line("explain", "ok", "Explain runs " + executable)
     return line("explain", "info", "the claude command Explain runs is not on PATH",
-                "Explain needs Claude Code's claude command" + (" (Codex's headless mode is not wired up yet)" if adapter.REPLIES_THROUGH_HOOKS else "") + ". The rest of the board works without it.")
+                "Explain needs Claude Code's claude command" + (" (" + adapter.DISPLAY_NAME + "'s headless mode is not wired up yet)" if adapter.REPLIES_THROUGH_HOOKS else "") + ". The rest of the board works without it.")
+
+
+def more_lines(adapter, project):
+    """The adapter's own lines (more_checks), for an agent that has checks the others do not."""
+    more = getattr(adapter, "more_checks", None)
+    return [line(*found) for found in more(project)] if more else []
 
 
 def push_line(adapter, project):
@@ -309,9 +316,9 @@ def report(adapter, project, has_board, answer, seen, session, sid, version, now
     """The doctor's lines for this project, session name and agent session id. `answer` is the server's ping answer,
     None when it does not answer; `seen` the server's hook sightings."""
     now = now or datetime.now(timezone.utc)
-    lines = [agent_line(adapter), hooks_line(adapter, project)]
+    lines = [agent_line(adapter), hooks_line(adapter, project)] + more_lines(adapter, project)
     if not has_board:
-        fix = "Open a board in this project: /board in Claude Code, $river-board in Codex."
+        fix = "Open a board in this project: /board in Claude Code, $river-board in Codex, /river-board:board in IBM Bob."
         return lines + [line(check, "problem", "no board in this folder or a parent", fix) for check in ("start", "stop", "server")] + [explain_line(adapter), push_line(adapter, project)]
     answers = answer is not None
     return lines + [seen_line(adapter, "start", seen, sid, now, answers), seen_line(adapter, "stop", seen, sid, now, answers),

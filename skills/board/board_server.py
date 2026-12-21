@@ -213,6 +213,8 @@ STAND_IN = """
       visibility: (body) => call("POST", "/api/team/visibility", body),
       overview: (since) => call("GET", "/api/team/overview?since=" + encodeURIComponent(since)),
       cards: (member) => call("GET", "/api/team/cards?member=" + encodeURIComponent(member)),
+      // Every member's list at once: {cards: {member: [list forms]}, fetchedAt, hubOk}.
+      allCards: () => call("GET", "/api/team/cards"),
       card: (member, id) => call("GET", "/api/team/card?member=" + encodeURIComponent(member) + "&id=" + encodeURIComponent(id)),
       // Team phase 3: tracking a teammate's card ({member, card, filter} -> {card}), stopping it ({card}), blocking
       // one of my cards by a card ({card, member?, on}) and unblocking it ({card}).
@@ -220,6 +222,10 @@ STAND_IN = """
       untrack: (body) => call("POST", "/api/team/untrack", body),
       blockedby: (body) => call("POST", "/api/team/blockedby", body),
       unblock: (body) => call("POST", "/api/team/unblock", body),
+      // Team phase 3, wave 2: the hub's insights as the cache last read them ({insights or null, insightsAt}), and
+      // the admin's list of areas (the hub refuses anyone else).
+      insights: () => call("GET", "/api/team/insights"),
+      setAreas: (areas) => call("POST", "/api/team/areas", { areas }),
     },
     moveUnder: (card, parent) => call("POST", "/api/move-under", { card, parent }),
     // "Move to session...": the card's owner becomes the session, and a `moved` item wakes its waiter.
@@ -993,17 +999,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {"entries": changelog(self.server.project, board_updates.published(install[0]) if install else None)})
         elif url.path == "/api/team":
             # The link's state, and from the team cache (never waiting on the hub) the roster, today's overview,
-            # fetchedAt (the last good hub read) and hubOk. rosterError is why the last hub read failed
+            # fetchedAt (the last good hub read), hubOk and the team's areas. rosterError is why the last hub read failed
             # (board_team.roster_error).
             link = self.server.team.info()
-            answer = {"link": link, "members": None, "rosterError": "", "overview": None, "fetchedAt": None, "hubOk": False}
+            answer = {"link": link, "members": None, "rosterError": "", "overview": None, "fetchedAt": None, "hubOk": False, "areas": []}
             if link["state"] != "not joined":
                 answer.update(self.server.team.cached_team())
             self.send_json(200, answer)
         elif url.path == "/api/team/invites":
             self.send_json(200, self.server.team.ask_hub("GET", "/api/invites"))
-        elif url.path in ("/api/team/overview", "/api/team/cards", "/api/team/card"):
-            # Teammates' shared cards from the team cache: the overview, a member's cards, one card.
+        elif url.path in ("/api/team/overview", "/api/team/cards", "/api/team/card", "/api/team/insights"):
+            # Teammates' shared cards from the team cache: the overview, a member's cards (every member's without
+            # member), one card; and the hub's insights as last read.
             query = {key: values[0] for key, values in parse_qs(url.query).items() if key in ("since", "member", "id")}
             self.send_json(200, self.server.team.cached(url.path[len("/api/team/"):], query))
         elif url.path == "/api/doctor":
@@ -1125,6 +1132,8 @@ class Handler(BaseHTTPRequestHandler):
             return getattr(team, action)(body)
         if action == "visibility":
             return team.set_visibility(body)
+        if action == "areas":
+            return team.set_areas(body)
         raise Refused(404, "no such address")
 
     def content_length(self):
@@ -1339,9 +1348,22 @@ def watch_presence(store):
         store.check_presence()
 
 
-def run_server_cards(store):
+def team_cache(link):
+    """A copy of the team cache for the morning digest, taken under its lock, or None when the board is on no team.
+    A cache from before 0.37.0 has no memberId until the first roster poll: team.json's stands in."""
+    team = link.team()
+    if team is None:
+        return None
+    with link.cache_lock:
+        cache = json.loads(json.dumps(link.cache))
+    cache["memberId"] = cache.get("memberId") or team.get("memberId")
+    return cache
+
+
+def run_server_cards(store, link):
     """Makes the board's morning digest card once, then runs the cards the server runs itself (repeat.by "server")
-    at the start and once a minute. See board_digest.py. A run that fails is tried again at the next minute."""
+    at the start and once a minute. See board_digest.py. A run that fails is tried again at the next minute. The
+    digest's Team section reads the link's cache."""
     import board_digest  # here, not at the top: board_digest imports board.py, which imports this file
     meters = lambda: read_meters(store.data_dir.parent, None)  # the newest meters file
     try:
@@ -1350,7 +1372,7 @@ def run_server_cards(store):
         print("The morning digest card was not made: " + repr(error), file=sys.stderr, flush=True)
     while True:
         try:
-            board_digest.run_due(store, meters=meters)
+            board_digest.run_due(store, meters=meters, team=lambda: team_cache(link))
         except Exception as error:
             print("The morning digest did not run: " + repr(error), file=sys.stderr, flush=True)
         time.sleep(60)
@@ -1406,11 +1428,11 @@ def main():
     atexit.register(board_explain.end_child)
     write_server_file(server_file, server.server_port, server.token)
     register(project, board_dir.parent / "board.json")
-    threading.Thread(target=stop_when_idle, args=(server.store, args.idle_seconds), daemon=True).start()
-    threading.Thread(target=run_server_cards, args=(server.store,), daemon=True).start()
-    threading.Thread(target=watch_presence, args=(server.store,), daemon=True).start()
     server.team = board_team.TeamLink(server.store, board_dir, lambda: server.store.count("page"))
     server.team.own_tokens = [server.token]
+    threading.Thread(target=stop_when_idle, args=(server.store, args.idle_seconds), daemon=True).start()
+    threading.Thread(target=run_server_cards, args=(server.store, server.team), daemon=True).start()
+    threading.Thread(target=watch_presence, args=(server.store,), daemon=True).start()
     server.team.start()
     server.serve_forever()
 

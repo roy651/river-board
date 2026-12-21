@@ -4,13 +4,15 @@ serialization its hash and size limits count. Pure functions, no I/O. board_team
 A card is shared when the board shares (see board_team.py) and the card is not excluded (`exclusion`), and its shared
 form passes the secret check and the size cap (`verdict`). The shared form keeps the work at a glance and leaves out
 what is personal: questions and actions, replies, files, talk lines, pins, reads and note blocks (drafts of messages).
-Open asks go as a count; decisions taken as their title, chosen option and time.
+Open asks go as a count; decisions taken as their title, chosen option and time. A deadline, an area and the
+teammate's card a blocked card waits on go only when set (`optional_fields`).
 """
 
 import base64
 import hashlib
 import json
 import re
+from datetime import datetime
 
 CARD_MAX = 64 * 1024          # bytes of a card's canonical form; the hub refuses more
 DECISIONS_MAX = 20
@@ -20,6 +22,11 @@ TITLE_MAX = 500
 TEXT_MAX = 4000
 NOTE_PLACEHOLDER = "(a draft message, kept on the owner's board)"
 TEXT_FIELDS = ("summary", "news", "next", "running", "blocked")
+AREA_MAX = 40
+# Keys the form carries only when the card has a value (0.37.0), so a card without them keeps its hash and a hub
+# before 0.37.0, which refuses unknown keys, can be sent the form without them (board_team.py drops them then).
+OPTIONAL_KEYS = ("deadline", "area", "blockedBy")
+DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def canonical(form):
@@ -174,7 +181,36 @@ def shared_form(card_id, card, items, visibility, whole=False):
     }
     for field in TEXT_FIELDS:
         form[field] = optional_text(card.get(field))
+    form.update(optional_fields(card))
     return form
+
+
+def is_date(value):
+    """A "YYYY-MM-DD" that is a real date."""
+    if not (isinstance(value, str) and DATE.fullmatch(value)):
+        return False
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+    except ValueError:
+        return False
+    return True
+
+
+def optional_fields(card):
+    """The optional keys that have a value: a deadline that is a date, an area of at most 40 characters, and while
+    the card is blocked by a teammate's card, that card as {member, card}. A value the hub would refuse is left out
+    (board.py check flags it on the card), so it never stops the whole card from being shared. A Blocked by one of
+    the person's own cards has no member and is left out: it is no wait on a teammate."""
+    fields = {}
+    if is_date(card.get("deadline")):
+        fields["deadline"] = card["deadline"]
+    area = card.get("area")
+    if isinstance(area, str) and area.strip() and len(area.strip()) <= AREA_MAX:
+        fields["area"] = area.strip()
+    link = card.get("blockedBy")
+    if card.get("state") == "blocked" and isinstance(link, dict) and isinstance(link.get("member"), str) and isinstance(link.get("card"), str):
+        fields["blockedBy"] = {"member": link["member"], "card": link["card"]}
+    return fields
 
 
 # The secret check. Token characters are [A-Za-z0-9_-]; each pattern needs the start of the text or a non-token

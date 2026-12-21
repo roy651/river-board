@@ -8,8 +8,11 @@ A digest has these sections, in this order, each left out when empty:
   Waiting on you        open asks, oldest first, with their age
   Today                 parked cards due in the next 24 hours, overdue ones, recurring cards that run or ran
   Stalled               running cards with no update for a day; blocked or parked cards waiting more than 3 days
+  Team                  on a team only: the person's cards with a deadline overdue or within 3 days, then teammates'
+                        cards that changed since the last digest, newest first, from the board's team cache
   Meters                one line, when a meters file exists
-Every section but Waiting on you lists its cards in board order. The digest card and its result cards are left out.
+Every section but Waiting on you and Team lists its cards in board order. The digest card and its result cards are
+left out. Notes waiting, tracked changes and blocked cards are cards on the board, so they show in the other sections.
 """
 
 import os
@@ -18,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import board
+import board_share
 
 try:
     from zoneinfo import ZoneInfo
@@ -29,6 +33,9 @@ STALLED_RUNNING = DAY
 STALLED_WAITING = timedelta(days=3)
 REASON_CHARS_MAX = 120
 BLOCK_ENTRIES_MAX = 4     # entries per section on the result card: with every section full, 28 of check's 30 lines
+TEAM_BLOCK_ENTRIES_MAX = 3  # the same when the digest has a Team section: with all five full, 28 lines again
+TEAM_DEADLINES_MAX = 2    # deadline lines in the Team section on the card, so teammates' moves still show
+DEADLINE_SOON = timedelta(days=3)
 CLOCK_SLACK = timedelta(hours=1)  # a short time text up to this far ahead of now still counts as today's
 RUN_LINES_MAX = 20
 TITLE = "Morning digest"
@@ -147,9 +154,10 @@ def default_since(board_docs, now):
 
 # The digest.
 
-def build(board_docs, now, since, meters=None):
+def build(board_docs, now, since, meters=None, team=None):
     """The digest of a board. `board_docs` maps each collection to its documents, each its fields with the id added,
-    as board.py's read_board gives them. `meters` is what GET /api/meters answers, or None."""
+    as board.py's read_board gives them. `meters` is what GET /api/meters answers, or None. `team` is the board's
+    team cache (board_team.py, data/team_cache.json), or None when the board is on no team."""
     meta = board.meta_board(board_docs)
     cards = board_docs.get("streams", [])
     ours = digest_card(cards, meta)
@@ -165,6 +173,7 @@ def build(board_docs, now, since, meters=None):
         ("waiting", "Waiting on you", waiting_entries(live, board_docs.get("items", []), board_docs.get("talk", []), now)),
         ("today", "Today", today_entries(live, cards, now, since, zone)),
         ("stalled", "Stalled", stalled_entries(live, now)),
+        ("team", "Team", team_entries(live, team, now, since, zone) if team is not None else []),
     ]
     return {"board": str(meta.get("title") or ""), "at": board.iso(now), "since": board.iso(since), "zone": zone_name,
             "sections": [{"key": key, "title": title, "entries": entries} for key, title, entries in sections if entries],
@@ -255,6 +264,37 @@ def stalled_entries(live, now):
     return found
 
 
+def team_entries(live, team, now, since, zone):
+    """The person's cards with a deadline overdue or within 3 days (by date in the digest's zone), then teammates'
+    cards whose effectiveAt (when the hub took their change) is after `since`, newest first, as "<Name>: <label>
+    <title> is now <state>". The person's own cards in the cache are left out by memberId."""
+    found = []
+    today = now.astimezone(zone).date()
+    for card in live:
+        deadline = card.get("deadline")
+        if card.get("state") == "done" or not board_share.is_date(deadline):
+            continue
+        day = datetime.strptime(deadline, "%Y-%m-%d").date()
+        if day < today:
+            found.append(entry(card, "overdue since " + deadline))
+        elif day <= today + DEADLINE_SOON:
+            found.append(entry(card, "due " + deadline))
+    names = {member.get("id"): member.get("name") for member in team.get("members") or []}
+    moved = []
+    for member_id, held in (team.get("cards") or {}).items():
+        if member_id == team.get("memberId"):
+            continue
+        for cached in held.values():
+            at = board.parse_time(cached.get("effectiveAt")) if isinstance(cached.get("effectiveAt"), str) else None
+            if at is None or at <= since:
+                continue
+            card = cached.get("card") or {}
+            line = str(card.get("label") or "") + " " + short(card.get("title")) + " is now " + str(card.get("state") or "idle")
+            moved.append((at, {"id": card.get("id"), "member": member_id, "card": "", "title": str(names.get(member_id) or member_id), "reason": line}))
+    moved.sort(key=lambda pair: pair[0], reverse=True)
+    return found + [line for _, line in moved]
+
+
 def meters_line(meters, zone):
     """One line of the meters, or None when there are none."""
     if not meters or not meters.get("at"):
@@ -298,12 +338,15 @@ def render_md(digest):
 
 def render_blocks(digest):
     """The digest as a card's blocks: a heading per section, Waiting on you as a table, the others as lists, at most
-    BLOCK_ENTRIES_MAX entries each."""
+    BLOCK_ENTRIES_MAX entries each (TEAM_BLOCK_ENTRIES_MAX when there is a Team section)."""
     zone = zone_of(digest["zone"]) or timezone.utc
     blocks = [{"t": "p", "v": "Since " + shown(board.parse_time(digest["since"]), zone) + " " + digest["zone"] + "."}]
+    on_team = any(section["key"] == "team" for section in digest["sections"])
+    cap = TEAM_BLOCK_ENTRIES_MAX if on_team else BLOCK_ENTRIES_MAX
     for section in digest["sections"]:
         entries = section["entries"]
-        kept, more = entries[:BLOCK_ENTRIES_MAX], len(entries) - BLOCK_ENTRIES_MAX
+        kept = team_kept(entries, cap) if section["key"] == "team" else entries[:cap]
+        more = len(entries) - len(kept)
         blocks.append({"t": "h", "v": section["title"] + " (" + str(len(entries)) + ")"})
         if section["key"] == "waiting":
             rows = [[item["card"], item["title"], item["reason"]] for item in kept]
@@ -317,6 +360,14 @@ def render_blocks(digest):
     if not digest["sections"]:
         blocks.append({"t": "p", "v": "Nothing waits on you."})
     return blocks
+
+
+def team_kept(entries, cap):
+    """The Team entries the card shows: at most TEAM_DEADLINES_MAX deadlines, then teammates' moves (entries with a
+    member) up to the cap."""
+    deadlines = [item for item in entries if "member" not in item][:TEAM_DEADLINES_MAX]
+    moves = [item for item in entries if "member" in item]
+    return deadlines + moves[:max(0, cap - len(deadlines))]
 
 
 def summary(digest):
@@ -335,16 +386,20 @@ def news_line(digest, label, day):
 # The recurring card's summary and "What it does" section say the task and its schedule. A run rewrites them from the
 # schedule as it is (so Edit schedule shows) and never puts the last run there: that goes in news and the Runs list.
 
-def task_summary(repeat):
+def task_summary(repeat, team=False):
+    """`team`: the board is on a team, so the digest has its Team part."""
     words = board.schedule_words(repeat)
     return (words[:1].upper() + words[1:] + ": the board's server writes a digest of this board (since your last read, waiting on you,"
-            " today, stalled) on a card under this one.")
+            " today, stalled" + (", team" if team else "") + ") on a card under this one.")
 
 
-def what_it_does(no):
+def what_it_does(no, team=False):
+    parts = ("The digest has five parts: what changed since you last read the board, what waits on you, what is due or runs today, what has stalled,"
+             " and on the team your deadlines and teammates' cards that changed, then the meters." if team else
+             "The digest has four parts: what changed since you last read the board, what waits on you, what is due or runs today, and what has stalled, then the meters.")
     return [{"t": "h", "v": "What it does"},
             {"t": "list", "v": ["Each run writes a digest of this board on a new card under this one (W" + str(no) + ".n), done on arrival. No session is needed.",
-                                "The digest has four parts: what changed since you last read the board, what waits on you, what is due or runs today, and what has stalled, then the meters.",
+                                parts,
                                 "Read a digest and archive it. Pause or archive this card to stop the digests; Edit schedule changes the time."]}]
 
 
@@ -422,12 +477,13 @@ def make_digest_card(store, now):
         return card_id
 
 
-def run_due(store, now=None, meters=None):
+def run_due(store, now=None, meters=None, team=None):
     """For each card the server runs, not archived and not paused: parked and past its due, write the digest as a
     result card and park the card for its next run; parked for another schedule (after Edit schedule), or idle with no
     due (after Resume), park it for its next run. Any other state is left as the person or a session set it. Several
     missed runs give one digest. `now` is read inside the store's lock unless given (the tests give a fake one).
-    `meters` is a function that returns the meters, or None. Returns the ids of the result cards written."""
+    `meters` is a function that returns the meters, or None; `team` one that returns the team cache, or None when
+    the board is on no team. Returns the ids of the result cards written."""
     written = []
     with store.lock:
         clock = (lambda: now) if now else (lambda: datetime.now(timezone.utc))
@@ -435,34 +491,36 @@ def run_due(store, now=None, meters=None):
             if not is_server_card(doc["data"]) or doc["data"].get("archived") or doc["data"]["repeat"].get("paused"):
                 continue
             try:
-                written += run_one(store, doc, clock(), meters)
+                written += run_one(store, doc, clock(), meters, team)
             except Exception as error:
                 # The store refuses a parked card whose due is not in the future: a scheduled time passed between
                 # reading the clock and the write. Once more with the time as it is now.
                 if getattr(error, "status", None) != 400 or "a parked card needs" not in str(error):
                     raise
-                written += run_one(store, doc, clock(), meters)
+                written += run_one(store, doc, clock(), meters, team)
     return written
 
 
-def run_one(store, doc, now, meters):
+def run_one(store, doc, now, meters, team=None):
     card = doc["data"]
     due = board.parse_time(card.get("due")) if card.get("state") == "parked" and card.get("due") else None
     if due is not None and due <= now:
-        return [run_card(store, doc, due, now, meters() if meters else None)]
+        return [run_card(store, doc, due, now, meters() if meters else None, team() if team else None)]
     resumed = card.get("state") == "idle" and card.get("due") is None
     if resumed or (due is not None and card.get("serverSchedule") != schedule_of(card["repeat"])):
+        on_team = team is not None and team() is not None
         store.write([{"op": "update", "collection": "streams", "doc_id": doc["id"], "if_version": doc["version"],
-                      "data": dict(parking(card["repeat"], now), repeat={"running": False, "runStartedAt": None}, summary=task_summary(card["repeat"]))}])
+                      "data": dict(parking(card["repeat"], now), repeat={"running": False, "runStartedAt": None}, summary=task_summary(card["repeat"], on_team))}])
     return []
 
 
-def run_card(store, doc, due, now, meters):
+def run_card(store, doc, due, now, meters, team_cache=None):
     """One run: the result card and the parked recurring card in one batch, pinned on the recurring card's version."""
     card, repeat = doc["data"], doc["data"]["repeat"]
     board_docs = board_docs_of(store)
     last = board.parse_time(repeat.get("lastRunAt")) if repeat.get("lastRunAt") else None
-    digest = build(board_docs, now, last or now - DAY, meters)
+    digest = build(board_docs, now, last or now - DAY, meters, team_cache)
+    on_team = team_cache is not None
     zone = zone_of(digest["zone"]) or timezone.utc
     streams = board_docs["streams"]
     sub = max([board.whole_number(other.get("sub")) for other in streams if other.get("parent") == doc["id"]] + [board.whole_number(repeat.get("lastSub"))]) + 1
@@ -478,8 +536,8 @@ def run_card(store, doc, due, now, meters):
     line = shown(now, timezone.utc) + " UTC opened " + label + (" (covers " + str(missed) + " missed runs)" if missed else "")
     parent = dict(parking(repeat, now, due),
                   repeat={"lastRunAt": board.iso(now), "lastSub": sub, "missed": 0, "running": False, "runStartedAt": None},
-                  blocks=what_it_does(card["no"]) + [{"t": "h", "v": "Runs"}, {"t": "list", "v": ([line] + runs_of(card))[:RUN_LINES_MAX]}],
-                  summary=task_summary(repeat), news=news_line(digest, label, now.astimezone(zone).strftime("%m-%d")))
+                  blocks=what_it_does(card["no"], on_team) + [{"t": "h", "v": "Runs"}, {"t": "list", "v": ([line] + runs_of(card))[:RUN_LINES_MAX]}],
+                  summary=task_summary(repeat, on_team), news=news_line(digest, label, now.astimezone(zone).strftime("%m-%d")))
     results = store.write([{"op": "update", "collection": "streams", "doc_id": doc["id"], "if_version": doc["version"], "data": parent},
                            {"op": "add", "collection": "streams", "data": result}])
     return results[1]["id"]

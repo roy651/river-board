@@ -1,0 +1,4 @@
+{
+  "name": "river-board",
+  "description": "A live board for work that runs in several parallel streams: river-board's plugin for IBM Bob, written by board.py init --agent bob."
+}

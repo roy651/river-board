@@ -2,20 +2,26 @@
 environment variables, files, hook payloads and command line). The rest of the board asks the adapter and never reads
 those itself.
 
-$RIVER_BOARD_AGENT names the agent, in any case: "claude" (agent_claude.py) or "codex" (agent_codex.py). Left out, the
-shell tells: a Codex session's shell is Codex's, anything else Claude Code's. A shell with both agents' variables (one
-agent started from the other's shell) belongs to the agent whose process is the nearest above this one.
+$RIVER_BOARD_AGENT names the agent, in any case: "claude" (agent_claude.py), "codex" (agent_codex.py) or "bob"
+(agent_bob.py, IBM Bob). Left out, the shell tells: a Bob session's shell (agent_bob.in_session) is Bob's, whatever
+else it has, since Bob runs as `node` and no process walk finds it; a Codex session's shell is Codex's, anything else
+Claude Code's. A shell with both Codex's and Claude Code's variables (one started from the other's shell) belongs to
+the agent whose process is the nearest above this one.
 A name river-board does not know gets one warning on stderr per process, and the Claude Code adapter.
+
+Bob's adapter has two names the others lack, asked for only where present: note_session (the hooks note Bob's session
+id, which its shell does not have) and more_checks (doctor's lines for Bob only).
 """
 
 import os
 import sys
 
+import agent_bob
 import agent_claude
 import agent_codex
 import board_platform
 
-AGENTS = {"claude": agent_claude, "codex": agent_codex}
+AGENTS = {"claude": agent_claude, "codex": agent_codex, "bob": agent_bob}
 VARIABLE = "RIVER_BOARD_AGENT"
 warned = False
 nearest = []   # the nearest agent process's name, once looked up
@@ -28,15 +34,23 @@ def nearest_agent():
     return nearest[0]
 
 
+def by_shell():
+    """The agent whose session's shell this is: Bob's when its variable is set, else Codex's or Claude Code's, the
+    nearest agent process deciding when the shell has both."""
+    if agent_bob.in_session():
+        return agent_bob
+    if not agent_codex.in_session():
+        return agent_claude
+    if not agent_claude.in_session():
+        return agent_codex
+    return agent_codex if nearest_agent() == agent_codex.NAME else agent_claude
+
+
 def current():
     global warned
     name = (os.environ.get(VARIABLE) or "").lower()
     if not name:
-        if not agent_codex.in_session():
-            return agent_claude
-        if not agent_claude.in_session():
-            return agent_codex
-        return agent_codex if nearest_agent() == agent_codex.NAME else agent_claude
+        return by_shell()
     if name in AGENTS:
         return AGENTS[name]
     if not warned:
