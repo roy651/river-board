@@ -17,6 +17,8 @@ plugin.json has no heading here.
 - The waiter's first line says which board and name it listens on. `board.py sessions` and the Sessions table in
   Connection check list each session, the home session first, with its resume command.
 - "Move to session..." on any card gives the card to another session and wakes that session for it.
+- `/river-board:board` now loads the board skill itself, from the plugin version that is enabled. Before, a command
+  file of the same name took its place, and Claude looked for the skill on disk, where older versions are kept too.
 
 ## 0.36.0 (2026-12-21)
 

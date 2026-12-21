@@ -86,6 +86,32 @@ A write pinned with `--if-version` (or `if_version` in a batch) is refused when 
 again and retry. Without `--session`, `status` and `check` use the home session's name, or in a folder that joined
 another folder's board, the session its pointer names.
 
+## The $river-board command
+
+`$river-board` runs this skill. The text the person typed after it arrives as the command's arguments:
+
+- With no argument or `read`: if `board.py status` finds a board (`.claude/board.json` here or in a parent folder),
+  read the replies waiting on that board and act on them as this skill says. In a session that has not used the board
+  yet, run "Resume a board" first: it starts the board's server, opens the page when none is open, and starts the
+  waiter. If the pointer names a board on claude.ai (a `url` and no `mode`), offer "Move a claude.ai board here". If
+  no board exists, offer to open one and list the work streams you would put on it, or, when `board.py boards` lists
+  other boards, to join one of them, as "Open a board" says.
+- With `open`: open a board for this project if none exists, seeded with the session's current work streams.
+- With `title <name>`: change the board's title as "Change the title" says.
+- With `countdowns <line>`, for example `countdowns daily update 20, smoke 22`: set the header's countdowns as
+  "Countdowns" says. With no line it removes them.
+- With `snapshot`: write the snapshot files as "Snapshot" says.
+- With `restore <path to snapshot.json>`: load that snapshot into an empty board as "Restore from a snapshot" says.
+  Never as a routine sync.
+- With `meters` or `meters on`: turn on the header's session meters as "Session meters" says: run
+  `board.py meters-setup --yes` at once (typing the command is the person's yes) and report the result in one or two
+  lines. With `meters off`: the same with `--undo --yes`. Never on your own initiative. If the permission system
+  refuses the command, do not retry: hand the person the line to type with the `!` prefix, as "Session meters" says.
+- With any other text: add a work stream to the board with that text as its first note, then plan it.
+
+A `W<n>` in any argument names the card with that number, and `W<n>.<k>` the result card numbered under it, as
+"Card numbers" says.
+
 ## On Windows
 
 The board needs Python 3.10 or newer. On Windows `python3` is often the Microsoft Store stub: when `python3
