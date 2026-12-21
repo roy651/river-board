@@ -58,7 +58,8 @@ what the hooks hand you."""),
     ("- Run one waiter per session at a time. Only the main session runs it, not a subagent.",
      "- Only the main session handles what the hooks hand over, not a subagent."),
     ("""- It ends with exit code 2 and says so when the session's process is gone. If it ends with any other error, say so
-  once in the chat and start it again.""", "- The waiter's exit codes below do not apply: there is no waiter."),
+  once in the chat and start it again, except for the two refusals in the next bullet.""",
+     "- There is no waiter, so its exit codes do not apply; the refusals in the next bullet apply to every board.py command."),
     ("""  do not start the waiter again under that name, and ask the person for this session's name.""",
      """  and ask the person for this session's name."""),
     ("""Stop waiting on the board: do not start the waiter again, and

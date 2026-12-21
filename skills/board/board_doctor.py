@@ -9,6 +9,9 @@ Claude Code's "Push when Claude decides" setting (the phone push line). An adapt
 the folder's trust, a second board skill) adds its own lines after the hooks line. A line's state is "ok", "problem",
 "n/a" or "info"; only a problem makes `doctor` exit 1.
 
+It also keeps the session record, sessions.json beside the data: one entry per agent conversation, fed by the hooks and
+the waiters (see note_sighting and note_waiter), which the page, `board.py sessions` and the check of board.py read.
+
 This module takes what it needs as arguments (the adapter, the server's ping answer, the sightings) and imports neither
 board.py nor board_server.py, so both can use it.
 """
@@ -19,18 +22,26 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import board_platform
+from board_hooks import SESSION_ID
 
 HOOKS_SEEN = "hooks_seen.json"
 SEEN_KEPT = 50                    # sessions whose hook sightings are kept, newest first
 EVENTS = ("start", "stop", "prompt")
 RECENT = timedelta(days=1)        # with no session id to look for, a hook seen this recently counts
-BETWEEN_REPLIES = timedelta(minutes=5)  # a waiter heard this recently is restarting after a wake, not missing
+# The page's rule for "not listening" (board.html notListening): a waiter heard less than a minute ago, ten while its
+# session is busy (a running card, or an answered item not closed), is restarting after a wake, not missing.
+NOT_LISTENING_AFTER = timedelta(minutes=1)
+BUSY_AWAY = timedelta(minutes=10)
+SESSIONS_FILE = "sessions.json"
+SESSIONS_KEPT = 50                # conversations kept in the record, the ones active last
+NAME_MAX = 200
+FOLDER_MAX = 4096
 VERSION_SECONDS = 10
 HOOKS_SCRIPT = Path(__file__).resolve().with_name("board_hooks.py")
 BOARD_SCRIPT = Path(__file__).resolve().with_name("board.py")
 LABELS = {"agent": "agent", "hooks": "hooks installed", "start": "session-start hook", "stop": "end-of-turn hook",
           "server": "board server", "waiter": "waiter", "explain": "Explain command", "push": "phone push",
-          "version": "agent version", "trust": "folder trust", "skills": "other skills"}
+          "board": "conversation's board", "version": "agent version", "trust": "folder trust", "skills": "other skills"}
 
 
 def line(check, state, detail, fix=""):
@@ -52,7 +63,9 @@ def read_seen(board_dir):
         seen = json.loads((Path(board_dir) / HOOKS_SEEN).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return {sid: times for sid, times in seen.items() if isinstance(times, dict)} if isinstance(seen, dict) else {}
+    if not isinstance(seen, dict):
+        return {}
+    return {sid: times for sid, times in seen.items() if SESSION_ID.match(sid) and isinstance(times, dict)}
 
 
 def newest(times):
@@ -89,6 +102,103 @@ def note_hook(board_dir, seen, sid, event, agent_name, now):
             ignore_in_git(board_dir, HOOKS_SEEN)
     except OSError:
         pass  # kept in memory until the server ends
+
+
+# The session record: {"<conversation id>": {"agent", "folder", "folderSession", "start", "prompt", "stop",
+# "names": {"<name>": {"since", "heard", "folder", "previous", "changedAt"}}}}. The hooks give the agent, the hook's
+# folder and that folder's session name (folderSession); each waiter gives its session name and its folder. A
+# conversation id is stored only when it is letters, digits and dashes, since it is shown in a command to copy.
+
+def read_records(board_dir):
+    try:
+        records = json.loads((Path(board_dir) / SESSIONS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(records, dict):
+        return {}
+    return {sid: entry for sid, entry in records.items() if SESSION_ID.match(sid) and isinstance(entry, dict)}
+
+
+def stamp(now):
+    return now.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def plain_text(value, longest):
+    """The value when it is a string of 1 to `longest` characters, else None."""
+    return value if isinstance(value, str) and 0 < len(value) <= longest else None
+
+
+def note_sighting(records, sid, event, agent_name, folder, session, now):
+    """A hook of conversation `sid` reached the server, from `folder`, whose session name is `session` (both None from
+    a hook older than the record). Changes `records` in place."""
+    entry = records.setdefault(sid, {})
+    entry["agent"], entry[event] = agent_name, stamp(now)
+    folder, session = plain_text(folder, FOLDER_MAX), plain_text(session, NAME_MAX)
+    if folder:
+        entry["folder"] = folder
+    if session:
+        entry["folderSession"] = session
+
+
+def note_waiter(records, sid, name, folder, previous, agent_name, now):
+    """A waiter of conversation `sid` connected under `name`, from `folder` (None from a waiter older than the
+    record). `since` stays across its reconnects. `previous` is the conversation that held the name before it: when
+    it is another one, the change is noted. Changes `records` in place."""
+    if not plain_text(name, NAME_MAX):
+        return
+    entry = records.setdefault(sid, {})
+    entry.setdefault("agent", agent_name)
+    held = entry.setdefault("names", {}).setdefault(name, {})
+    held.setdefault("since", stamp(now))
+    held["heard"] = stamp(now)
+    folder = plain_text(folder, FOLDER_MAX)
+    if folder:
+        held["folder"] = folder
+    if isinstance(previous, str) and previous != sid and SESSION_ID.match(previous):
+        held["previous"], held["changedAt"] = previous, stamp(now)
+
+
+def note_waiter_left(records, sid, name, now):
+    """The waiter of conversation `sid` under `name` left: it was last heard now."""
+    held = ((records.get(sid) or {}).get("names") or {}).get(name)
+    if isinstance(held, dict):
+        held["heard"] = stamp(now)
+
+
+def last_active(entry):
+    """The newest time in a record entry: a hook, or a waiter's connect or leave."""
+    names = [held for held in (entry.get("names") or {}).values() if isinstance(held, dict)]
+    times = [entry.get(event) for event in EVENTS] + [held.get(key) for held in names for key in ("since", "heard")]
+    return max((moment for moment in map(parse_time, filter(None, times)) if moment), default=datetime.min.replace(tzinfo=timezone.utc))
+
+
+def write_records(board_dir, records, connected=()):
+    """Keeps the SESSIONS_KEPT conversations active last (in `records`, in place), and those whose waiter is connected
+    (`connected`, conversation ids), and writes sessions.json whole. The first write also adds the file to the board's
+    .gitignore. The caller holds the store's lock."""
+    for old in sorted(records, key=lambda sid: last_active(records[sid]), reverse=True)[SESSIONS_KEPT:]:
+        if old not in connected:
+            del records[old]
+    path = Path(board_dir) / SESSIONS_FILE
+    temporary = path.with_name(path.name + ".tmp")
+    try:
+        first = not path.exists()
+        temporary.write_text(json.dumps(records, indent=1), encoding="utf-8")
+        board_platform.replace(temporary, path)
+        if first:
+            ignore_in_git(board_dir, SESSIONS_FILE)
+    except OSError:
+        pass  # kept in memory until the server ends
+
+
+def busy_sessions(cards, items, home):
+    """The sessions the page counts as busy (isBusy in board.html): one of its cards not archived runs, or holds an
+    answered item. A card with no owner, or with the home session's name, is the home session's. `cards` and `items`
+    are documents' data with their ids."""
+    session_of = {card["id"]: card.get("owner") or home for card in cards if not card.get("archived")}
+    busy = {session_of[card["id"]] for card in cards if card["id"] in session_of and card.get("state") == "running"}
+    busy |= {session_of[item["stream"]] for item in items if item.get("stream") in session_of and item.get("status") == "answered"}
+    return sorted(name for name in busy if name)
 
 
 # The checks.
@@ -160,8 +270,9 @@ def server_line(answer, version):
 
 
 def waiter_line(adapter, answer, session, now=None):
-    """A waiter that listens is ok. One heard in the last few minutes is restarting after a wake (it ends at each
-    reply and the session starts it again): information, not a problem."""
+    """A waiter that listens is ok. One heard within the page's rule (a minute, ten while the session is busy: the
+    ping's `busy`) is restarting after a wake (it ends at each reply and the session starts it again): information,
+    not a problem."""
     if adapter.REPLIES_THROUGH_HOOKS:
         return line("waiter", "n/a", "not used on " + adapter.DISPLAY_NAME + ": replies reach the session through its hooks")
     if answer is None:
@@ -170,7 +281,8 @@ def waiter_line(adapter, answer, session, now=None):
         return line("waiter", "ok", "listening for session " + session)
     heard = parse_time((answer.get("heard") or {}).get(session) or "") if session else None
     now = now or datetime.now(timezone.utc)
-    if heard is not None and now - heard <= BETWEEN_REPLIES:
+    away = BUSY_AWAY if session in (answer.get("busy") or []) else NOT_LISTENING_AFTER
+    if heard is not None and now - heard < away:
         return line("waiter", "info", "between replies: the waiter of session " + session + " was heard at "
                     + heard.isoformat(timespec="seconds").replace("+00:00", "Z") + " and restarts after each wake")
     return line("waiter", "problem", "no waiter listens for session " + str(session or "(no name)"),
@@ -213,18 +325,57 @@ def report(adapter, project, has_board, answer, seen, session, sid, version, now
                     server_line(answer, version), waiter_line(adapter, answer, session, now), explain_line(adapter), push_line(adapter, project)]
 
 
-def session_report(adapter, seen, listening, names):
-    """Per agent session the server saw a hook of, newest first: its hooks' last sightings and, on Claude Code, whether
-    a waiter listens for its session name (`names` maps agent session ids to session names, from the waiters)."""
-    sessions = []
-    for sid in sorted(seen, key=lambda key: newest(seen[key]) or datetime.min.replace(tzinfo=timezone.utc), reverse=True):
-        times = seen[sid]
-        entry = {"sid": sid, "agent": times.get("agent"), "name": names.get(sid), "start": times.get("start"),
-                 "stop": times.get("stop"), "prompt": times.get("prompt")}
-        if not adapter.REPLIES_THROUGH_HOOKS and names.get(sid):
-            entry["listening"] = names[sid] in listening
-        sessions.append(entry)
-    return sessions
+def session_report(adapter, seen, listening, names, records=None, home="", waiter_ids=None):
+    """One row per session name and conversation behind it, from the record (`records`), the hook sightings (`seen`)
+    and, for a conversation the record does not name, claude_ids.json inverted (`names`: conversation id -> session
+    name). Each row has the conversation's hook times and, from its waiter, since, heard and folder. A conversation
+    with no waiter is listed under its folder's session name, else under no name. The home session first, then by
+    name. Under one name the waiter rows come first: the conversation whose waiter is connected now (`waiter_ids`:
+    session name -> conversation id), then by that name's own since and heard; the rows from hook sightings only come
+    after them, newest first. The first row of a name is its `latest`. On an agent with a waiter, a row named by a
+    waiter says whether its waiter listens now; a name that listens with no known conversation id (a waiter of an
+    older version) counts for the latest waiter row of that name."""
+    records, waiter_ids = records or {}, waiter_ids or {}
+    rows = []
+    for sid in set(records) | set(seen) | set(names):
+        entry, times = records.get(sid) or {}, seen.get(sid) or {}
+        common = {"sid": sid, "agent": entry.get("agent") or times.get("agent")}
+        common.update({event: entry.get(event) or times.get(event) for event in EVENTS})
+        held = [(name, info) for name, info in (entry.get("names") or {}).items() if isinstance(info, dict)]
+        if not held and sid in names:
+            held = [(names[sid], {})]   # named by claude_ids.json alone: a waiter's name, from before the record
+        elif not held:
+            held = [(entry.get("folderSession") or "", {"byWaiter": False})]
+        for name, info in held:
+            row = dict(common, name=name, home=bool(name) and name == home, folder=info.get("folder") or entry.get("folder"))
+            row.update({key: info.get(key) for key in ("since", "heard", "previous", "changedAt")})
+            row["byWaiter"] = info.get("byWaiter", True)
+            rows.append(row)
+    rows.sort(key=lambda row: (not row["home"], row["name"] == "", row["name"], not row["byWaiter"],
+                               waiter_ids.get(row["name"]) != row["sid"], -order_time(row)))
+    named = set()
+    for row in rows:
+        row["latest"] = row["name"] not in named
+        named.add(row["name"])
+        if row.pop("byWaiter") and not adapter.REPLIES_THROUGH_HOOKS:
+            connected = waiter_ids.get(row["name"])
+            row["listening"] = connected == row["sid"] if connected else row["latest"] and row["name"] in listening
+    return rows
+
+
+def order_time(row):
+    """The time that orders the rows under one name: a waiter row by that name's own since and heard, a row from hook
+    sightings only by its newest hook."""
+    if row["byWaiter"] and (row.get("since") or row.get("heard")):
+        times = [parse_time(row.get(key)) for key in ("since", "heard") if row.get(key)]
+        return max((moment.timestamp() for moment in times if moment), default=0)
+    return row_time(row)
+
+
+def row_time(row):
+    """The newest time of a session row, as a timestamp: a hook, or its waiter's connect or leave."""
+    times = [parse_time(row.get(key)) for key in EVENTS + ("since", "heard") if row.get(key)]
+    return max((moment.timestamp() for moment in times if moment), default=0)
 
 
 def print_report(lines):

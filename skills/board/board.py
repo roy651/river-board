@@ -86,6 +86,10 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 writes river-board's plugin folder, each change shown first and made only with --yes;
                                 --undo puts them back (for --agent's agent only, else every agent). Then runs doctor
   boards                        the other boards of this user on this machine, one JSON line each
+  sessions                      one line per session name of this board, the home session first: the conversation
+                                behind it last (the session record, .claude/board/sessions.json), its agent, whether
+                                its waiter listens or when it was last heard, its folder, and the command that
+                                resumes the conversation
   join <folder> --session <name>
                                 makes this folder work on the board of <folder>, as the session <name>
 
@@ -98,6 +102,13 @@ every command but meters-setup works on that board. Every command but meters-set
 push-text starts the server when it is not running, and restarts it when it runs an older version of the plugin.
 mirror without --session reads the data files only. mirror with --session and push-text write through the server,
 and start it like every other command when they write.
+
+The session record checks the folder's board. When no --project is given and the agent gives this conversation's id,
+every command but meters-setup, boards, join, doctor and init first reads, from the disk of each registered board,
+which boards record the id (in sessions.json or claude_ids.json). When the folder's board is not one of them and
+another is, the command ends with exit code 5 and prints the --project command for both. When no folder holds a
+pointer, the command works on the one board that records the id, and says so on stderr; with several it lists them
+and ends with exit code 1.
 """
 
 import argparse
@@ -106,6 +117,7 @@ import http.client
 import io
 import json
 import os
+import shlex
 import shutil
 import socket
 import sys
@@ -116,6 +128,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import agent
+import board_doctor
 import board_phone
 import board_platform
 import board_push
@@ -156,6 +169,7 @@ RUN_TIMEOUT_MIN = timedelta(hours=1)
 RUN_TIMEOUT_MAX = timedelta(hours=6)
 DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]  # repeat.day 0 to 6
 NO_BOARD = "No board here or in a parent folder. Open one with /board, or join one."
+NOT_ITS_BOARD = 5         # the exit code of a command whose folder finds a board this conversation is not recorded on
 
 
 # The server.
@@ -858,16 +872,20 @@ class TabClosed(Exception):
     """The person closed this session's tab on the board: the server sent `tabclosed`."""
 
 
-def wait_once(server, session, home, processes):
+def wait_once(server, session, home, processes, connected=None):
     """Follows the event stream. Returns what waiter_wake gives when the waiter ends, or None when the session is
     gone. Each read is bounded by the next due time, so a card falls due, or a phone read, with no event from the
     server. `presence` events say whether the board page is in use: unknown until the first one, which the server
-    sends at once, and inactive when none comes."""
+    sends at once, and inactive when none comes. `connected` is called once the server accepted the stream."""
     connection = http.client.HTTPConnection("127.0.0.1", server["port"], timeout=STREAM_TIMEOUT)
     # The session's agent id, when its shell has one, tells the server which status line file holds this
-    # session's context window.
+    # session's context window, and with the waiter's folder it goes into the session record.
     claude_id = agent.current().session_id()
     claude_part = "&claude_session=" + quote(claude_id, safe="") if claude_id else ""
+    try:
+        claude_part += "&folder=" + quote(str(Path.cwd()), safe="")
+    except OSError:
+        pass  # the folder was removed: the record goes without it
     connection.request("GET", "/events?role=waiter&session=" + quote(session, safe="") + claude_part + "&token=" + quote(server["token"], safe=""))
     sock = connection.sock  # the response reads through this socket, so its timeout bounds each read
     response = connection.getresponse()
@@ -876,6 +894,8 @@ def wait_once(server, session, home, processes):
         raise NameTaken()
     if response.status != 200:
         raise ConnectionError("the board server refused the stream: " + str(response.status))
+    if connected:
+        connected()
     board, versions = {}, {}
     active, flipped_at = None, None
     events = stream_events(response)
@@ -912,15 +932,28 @@ def wait_once(server, session, home, processes):
 def wait(given, session):
     """Waits from the folder the command was run in, or the one --project names (`given`). The pointer is looked up
     again at every pass, and a join resolved again: a waiter whose pointer is gone exits with NO_BOARD, and one whose
-    home board is gone exits with the reason. Neither starts a server in its folder."""
+    home board is gone exits with the reason. Neither starts a server in its folder. A waiter whose folder has no
+    pointer takes the board the session record gives at its first pass only, and keeps it as if --project named it.
+    After its first connect it prints, once, the board it listens on (listening_line)."""
     processes = watched_processes()
     refused_since = None
+    first_line = []   # the line, once it is printed
+    first_pass = True
     while True:
-        project, _ = board_folder(board_project(given))
+        project, _ = command_board(given, listening=True, use_record=first_pass)
+        if first_pass and given is None and find_project(Path.cwd()) is None:
+            given = str(project)   # found through the session record: later passes keep this board
+        first_pass = False
         home = pointer(project).get("session")
+        line = first_line[0] if first_line else listening_line(project, session)
+
+        def say_where():
+            if not first_line:
+                first_line.append(line)
+                print(line, flush=True)
         server = connect(project)
         try:
-            result = wait_once(server, session, home, processes)
+            result = wait_once(server, session, home, processes, say_where)
         except NameTaken:
             refused_since = refused_since or time.monotonic()
             if not alive(processes):
@@ -950,6 +983,17 @@ def wait(given, session):
         print_wake(meta_board(board), replies, due, compact, copy, versions, board_dir(project) / "attachments", notes,
                    (phone_state(board)[0].get("slug") if read is not None else None, read))
         return
+
+
+def listening_line(project, session):
+    """The waiter's first line: the board, the session name, and since when this conversation listens there under
+    that name, read from the session record before the waiter connects, or that it is the first time."""
+    title = pointer(project).get("title") or project.name
+    conversation = agent.current().session_id()
+    held = ((board_doctor.read_records(board_dir(project)).get(conversation) or {}).get("names") or {}).get(session) if conversation else None
+    since = parse_time(held.get("since")) if isinstance(held, dict) else None
+    where = "since " + since.astimezone(timezone.utc).strftime("%m-%d %H:%M") + " UTC" if since else "first time on this board"
+    return "Listening on " + title + " (" + str(project) + ") as " + session + ", " + where
 
 
 def mark_read_handled(server, slot):
@@ -2108,8 +2152,8 @@ def failure_is_new(folder, reason):
 def meters_hook(project):
     """Prints nothing when there is nothing to do or nothing to say, else one line of hook JSON whose systemMessage
     tells the person what it did, or why it could not. Any failure ends here: the session is never blocked."""
-    if board_platform.windows():
-        return
+    if board_platform.windows() or os.environ.get("RIVER_BOARD_NO_METERS"):
+        return  # RIVER_BOARD_NO_METERS: set by the scenario tests, whose conversations run in the person's own home folder
     folder, settings_path = agent.current().river_board_folder(), agent.current().settings_path()
     try:
         try:
@@ -2221,6 +2265,7 @@ def parse_arguments():
     setup.add_argument("--yes", action="store_true")
     setup.add_argument("--hook", action="store_true")
     commands.add_parser("boards")
+    commands.add_parser("sessions")
     checkup = commands.add_parser("doctor")
     checkup.add_argument("--session")
     checkup.add_argument("--agent", choices=sorted(agent.AGENTS))
@@ -2251,8 +2296,8 @@ def parse_arguments():
 
 def doctor(given, session, adapter):
     """Prints doctor's lines for the board this folder works on, or the one --project names, as `adapter`'s agent
-    sees it. Starts no server. Returns the exit code."""
-    import board_doctor
+    sees it, and, for information, the boards that record this conversation when the folder's board is not one of
+    them. Starts no server. Returns the exit code."""
     start = Path(given or ".").resolve()
     found = (start if (start / ".claude" / "board.json").is_file() else None) if given else find_project(start)
     folder, default_session = board_folder(found) if found else (start, None)
@@ -2262,6 +2307,12 @@ def doctor(given, session, adapter):
     print("river-board doctor: " + adapter.DISPLAY_NAME + ", " + (str(folder) + (" (joined from " + str(found) + ")" if folder != found else "") if found else "no board found from " + str(start)))
     lines = board_doctor.report(adapter, found or start, found is not None, answer, seen, session or default_session,
                                 adapter.session_id(), plugin_version())
+    recorded = recorded_boards(adapter.session_id()) if given is None else []
+    on_this_board = found and (any(same_folder(folder, entry["project"]) for entry in recorded)
+                               or recorded_names(board_dir(folder), adapter.session_id()) is not None)
+    if recorded and not on_this_board:
+        here = "not on the board found from this folder" if found else "and no board is found from this folder"
+        lines.append(board_doctor.line("board", "info", "This conversation is " + "; ".join(board_names(entry) for entry in recorded) + ", " + here + "."))
     return board_doctor.print_report(lines)
 
 
@@ -2294,6 +2345,125 @@ def board_project(given):
     return found
 
 
+# The session record of every registered board, read from disk: which boards record this conversation.
+
+def recorded_boards(conversation_id):
+    """The registered boards whose folder still holds a local pointer and on which this conversation's waiter has
+    listened, read from disk (recorded_names): {"project", "title", "names"} each, by folder. A board registered under
+    two spellings counts once. Starts no server and makes no request."""
+    folder = registry_dir()
+    found = []
+    for path in sorted(folder.glob("*.json")) if conversation_id and folder.is_dir() else []:
+        try:
+            project = Path(json.loads(path.read_text(encoding="utf-8"))["project"]).resolve()
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        local = pointer(project)
+        if local.get("mode") != "local" or any(same_folder(project, entry["project"]) for entry in found):
+            continue
+        names = recorded_names(board_dir(project), conversation_id)
+        if names is not None:
+            found.append({"project": project, "title": local.get("title") or project.name, "names": names})
+    return sorted(found, key=lambda entry: str(entry["project"]))
+
+
+def recorded_names(folder, conversation_id):
+    """The session names under which the conversation's waiter listened on the board whose data folder is `folder`,
+    from its session record and its claude_ids.json (an older server writes only that one), or None when there are
+    none. A conversation the record knows only from its hooks is not recorded there: in a workspace whose sessions all
+    start in one folder, every conversation's hooks reach that folder's board."""
+    entry = board_doctor.read_records(folder).get(conversation_id)
+    try:
+        claude_ids = json.loads((folder / "claude_ids.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        claude_ids = {}
+    names = {name for name, sid in claude_ids.items() if sid == conversation_id} if isinstance(claude_ids, dict) else set()
+    names |= set((entry or {}).get("names") or {})
+    return sorted(names) if names else None
+
+
+def board_names(entry):
+    """"alpha on Test (/folder)" for an entry of recorded_boards."""
+    return " and ".join(entry["names"] or ["a session with no name"]) + " on " + entry["title"] + " (" + str(entry["project"]) + ")"
+
+
+def command_with_project(project):
+    """The command this process runs, with --project <project> in front of it."""
+    return "python3 " + shlex.join([str(HERE / "board.py"), "--project", str(project)] + sys.argv[1:])
+
+
+told_no_pointer = []   # the line of a board found through the record, once it is printed
+
+
+def command_board(given, listening=False, use_record=True):
+    """The board folder and default session a command works on: board_folder of board_project, with the session
+    record's check when no --project is given (`given`) and the agent gives this conversation's id. A folder whose
+    board does not record the conversation, while another board does, ends the command with NOT_ITS_BOARD and the
+    --project command for each ("listen" for a waiter, `listening`). A folder with no pointer works on the one board
+    that records it, said once on stderr (stdout carries the command's JSON), with the conversation's name there as
+    the default session when it has one name; several are listed, and none is NO_BOARD. Without `use_record` (a
+    waiter's later passes) a folder with no pointer is NO_BOARD. Ends before anything is started or written."""
+    conversation = agent.current().session_id() if given is None else ""
+    if not conversation:
+        return board_folder(board_project(given))
+    found = find_project(Path.cwd())
+    if found is None and not use_record:
+        sys.exit(NO_BOARD)
+    recorded = recorded_boards(conversation)
+    if found is None and len(recorded) == 1:
+        if not told_no_pointer:
+            told_no_pointer.append(True)
+            print("No board here or above: using " + recorded[0]["title"] + " (" + str(recorded[0]["project"]) + "), where this conversation is "
+                  + " and ".join(recorded[0]["names"] or ["a session with no name"]), file=sys.stderr, flush=True)
+        project, session = board_folder(recorded[0]["project"])
+        return project, recorded[0]["names"][0] if len(recorded[0]["names"]) == 1 else session
+    if found is None and recorded:
+        lines = ["No board here or in a parent folder, and this conversation is on several boards. Run the command with --project:"]
+        lines += ["  " + " and ".join(entry["names"] or ["a session with no name"]) + " on " + entry["title"] + ": " + command_with_project(entry["project"])
+                  for entry in recorded]
+        print("\n".join(lines), file=sys.stderr)
+        sys.exit(1)
+    if found is None:
+        sys.exit(NO_BOARD)
+    project, session = board_folder(found)
+    if (recorded and not any(same_folder(project, entry["project"]) for entry in recorded)
+            and recorded_names(board_dir(project), conversation) is None):
+        verb = "listen" if listening else "run it"
+        lines = ["This conversation is " + "; ".join(board_names(entry) for entry in recorded) + ", and " + (pointer(project).get("title") or project.name)
+                 + " (" + str(project) + "), the board found from this folder, has no record of it."]
+        lines += ["To " + verb + " on its own board: " + command_with_project(entry["project"]) for entry in recorded]
+        lines += ["To " + verb + " on this one: " + command_with_project(found)]
+        print("\n".join(lines), file=sys.stderr)
+        sys.exit(NOT_ITS_BOARD)
+    return project, session
+
+
+def print_sessions(server, home):
+    """board.py sessions: the latest row of each session name (board_doctor.session_report through the server), the
+    home session first."""
+    rows = [row for row in checked(*request(server, "GET", "/api/sessions"))["rows"] if row["latest"]]
+    if home and not any(row["home"] for row in rows):
+        print(home + " (the home session: it reads the phone page) · no conversation recorded yet")
+    for row in rows:
+        print(session_line(row))
+
+
+def session_line(row):
+    def stamp(text):
+        moment = parse_time(text)
+        return moment.astimezone(timezone.utc).strftime("%m-%d %H:%M") + " UTC" if moment else "never"
+    name = (row["name"] or "(no name)") + (" (the home session: it reads the phone page)" if row["home"] else "")
+    if row.get("listening"):
+        state = "listening"
+    elif row.get("heard"):
+        state = "last heard " + stamp(row["heard"])
+    else:
+        state = "hooks seen " + stamp(max((row[event] for event in board_doctor.EVENTS if row.get(event)), default=None))
+    parts = [name, row["sid"], row["agentName"], state] + (["folder " + row["folder"]] if row.get("folder") else [])
+    parts.append("resume: " + row["resume"] if row["resume"] else "resume it from " + row["agentName"] + "'s list of sessions")
+    return " · ".join(parts)
+
+
 def main():
     board_platform.utf8_console()
     args = parse_arguments()
@@ -2321,8 +2491,7 @@ def main():
     if args.command == "wait":
         wait(args.project, args.session)
         return
-    project = board_project(args.project)
-    project, default_session = board_folder(project)
+    project, default_session = command_board(args.project)
     if args.command == "mirror" and (args.session or args.replies or args.paste or args.poll_error is not None):
         if not args.session or (args.poll_error is None and args.replies is None and args.paste is None):
             sys.exit("A read of the phone page is mirror --session <home> --replies <file | none> [--paste <file>], or --poll-error <reason>.")
@@ -2340,9 +2509,13 @@ def main():
     if args.command == "start":
         url = "http://127.0.0.1:" + str(server["port"]) + "/"
         pages = checked(*request(server, "GET", "/api/ping"))["pages"]
-        if pages == 0:
+        quiet = bool(os.environ.get("RIVER_BOARD_NO_BROWSER"))  # set by the scenario tests, whose boards are not the person's
+        if pages == 0 and not quiet:
             board_platform.open_in_browser(url)
-        print(url + (" (opened)" if pages == 0 else " (already open in " + str(pages) + " page" + ("" if pages == 1 else "s") + ")"))
+        if pages == 0:
+            print(url + (" (not opened: RIVER_BOARD_NO_BROWSER is set)" if quiet else " (opened)"))
+        else:
+            print(url + " (already open in " + str(pages) + " page" + ("" if pages == 1 else "s") + ")")
     elif args.command == "get":
         doc = get_doc(server, args.collection, args.doc_id)
         if doc is None:
@@ -2402,6 +2575,8 @@ def main():
         print(json.dumps(digest, ensure_ascii=False) if args.format == "json" else board_digest.render_md(digest))
     elif args.command == "snapshot":
         write_snapshot(server, project)
+    elif args.command == "sessions":
+        print_sessions(server, home)
     elif args.command == "restore":
         restore(server, Path(args.file))
 

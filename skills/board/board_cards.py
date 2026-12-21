@@ -1,5 +1,6 @@
 """Card numbers, shared by the board's server, board.py and the team link (board_team.py): a card's label, the next
-sub under a number, and the batch that moves a card under another card. Also Refused, the error the server answers
+sub under a number, the batch that moves a card under another card, and the batch that moves a card to another
+session. Also Refused, the error the server answers
 with, kept here so every module that the server loads raises the same class."""
 
 
@@ -173,3 +174,29 @@ def move_out_writes(cards, meta, card_id):
         card_fields.update({"repeat": dict(recurring(card), lastSub=last)} if recurring(card) else {"lastSub": last})
     writes.append({"op": "update", "collection": "streams", "doc_id": parent["id"], "data": {}, "if_version": parent["version"]})
     return writes, moved
+
+
+def move_session_writes(cards, card_id, session, home, now):
+    """The batch of the page's "Move to session...": the card's owner becomes `session`, and an answered item of kind
+    `moved` on the card wakes that session's waiter, which wakes for an answered item not seen on a card it owns. A
+    card with no owner is the home session's. `now` is the move's time, a UTC datetime. Refuses a card that is not on
+    the board, an archived card, an incoming team note (it belongs to no session until the person takes it), a name
+    that is not a session name, and the session the card belongs to already. Only the card itself moves, not its
+    sub-cards or result cards."""
+    card = cards.get(card_id)
+    if card is None:
+        raise Refused(404, "no card " + card_id)
+    if card["data"].get("archived"):
+        raise Refused(400, "an archived card moves to no session")
+    if card["data"].get("state") == "incoming":
+        raise Refused(400, "an incoming team note belongs to no session until it is taken")
+    if not isinstance(session, str) or not session.strip() or len(session) > 200:
+        raise Refused(400, "session must be a session name of 1 to 200 characters")
+    old = card["data"].get("owner") or home
+    if session == old:
+        raise Refused(409, "the card is the session " + session + "'s already")
+    item = {"stream": card_id, "kind": "moved", "askedBy": "you", "title": "Moved to " + session + " from " + (old or "the home session"),
+            "status": "answered", "order": int(now.timestamp() * 1000),
+            "repliedAt": now.isoformat(timespec="milliseconds").replace("+00:00", "Z")}
+    return [{"op": "update", "collection": "streams", "doc_id": card_id, "data": {"owner": session}},
+            {"op": "add", "collection": "items", "data": item}]

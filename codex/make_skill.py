@@ -20,6 +20,7 @@ TARGET = PLUGIN / "codex" / "skills" / "river-board" / "SKILL.md"
 # In order. The lowercase `claude` of the data (`who: "claude"`, claude_ids.json) and claude.ai stay as they are.
 RENAMES = [
     (r"(?m)^name: board$", "name: river-board"),
+    (r"(?m)^argument-hint: .*\n", ""),  # Claude Code's key; docs/agents/codex.md lists name and description
     (r"/river-board:board\b", "$river-board"),
     (r"`/board\b", "`$river-board"),
     (r"\bCLAUDE_CODE_SESSION_ID\b", "CODEX_SESSION_ID"),

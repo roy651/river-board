@@ -170,6 +170,7 @@ class PackagingTest(unittest.TestCase):
         for title in make_skill.LEFT_OUT:
             self.assertIn("\n## " + title + "\n", source)
         source = make_skill.without_sections(source, make_skill.LEFT_OUT)
+        source = source.replace(next(line for line in source.splitlines(True) if line.startswith("argument-hint: ")), "", 1)  # Claude Code's key only
         made = (PLUGIN / "codex" / "skills" / "river-board" / "SKILL.md").read_text(encoding="utf-8")
         preface = (PLUGIN / "codex" / "skill_preface.md").read_text(encoding="utf-8")
         self.assertEqual(made.count("\n"), source.count("\n") + preface.count("\n"))

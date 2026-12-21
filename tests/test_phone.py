@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from test_board import CLI, BoardTest, utc_in, wait_until, without_session_id
+from test_board import CLI, BoardTest, utc_in, wait_until, wake_lines, without_session_id
 from test_mirror import answer, write_docs
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "board"
@@ -891,7 +891,7 @@ class WaiterReadTest(BoardTest):
         self.schedule(31 * 60)
         pushed = board.parse_time(self.call("GET", "/api/docs/meta/mirror")[1]["data"]["pushAt"])
         output, _ = self.start_waiter("home", ends_at_once=True).communicate(timeout=10)
-        said = json.loads(output.splitlines()[1])
+        said = json.loads(wake_lines(output)[1])
         self.assertEqual(board.parse_time(said["slot"]) - pushed, timedelta(minutes=30))
         again = self.start_waiter("home")
         time.sleep(1.5)
@@ -919,7 +919,7 @@ class WaiterReadTest(BoardTest):
         other = self.start_waiter("other")
         home = self.start_waiter("home", ends_at_once=True)
         output, _ = home.communicate(timeout=10)
-        lines = output.splitlines()
+        lines = wake_lines(output)
         self.assertEqual(lines[0], "A phone read is due. echoReplies: off.")
         said = json.loads(lines[1])
         self.assertEqual((said["poll"], said["slug"]), (True, "s1"))

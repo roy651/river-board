@@ -988,7 +988,7 @@ window.board.moveUnder = async (card, under) => { calls.push(["moveUnder", card,
         title, the app badge, the card's Needs you tab and its frame."""
         script = self.order_script() + "".join(test_board.page_function(name) for name in ["renderBar", "cardTabs"]) + """
 const nodes = {};
-document.getElementById = (id) => nodes[id] || (nodes[id] = { id });
+document.getElementById = (id) => nodes[id] || (nodes[id] = { id, replaceChildren() {} });
 const boardTitle = () => "Board";
 let badge = null;
 Object.defineProperty(globalThis, "navigator", { value: { setAppBadge: async (n) => { badge = n; }, clearAppBadge: async () => { badge = 0; } }, configurable: true });

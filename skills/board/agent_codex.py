@@ -37,6 +37,12 @@ def session_id():
     return os.environ.get("CODEX_SESSION_ID") or os.environ.get("CODEX_THREAD_ID") or ""
 
 
+def resume_command(conversation_id, folder=None):
+    """No command: docs/agents/codex.md has only the headless `codex exec resume`, and no checked command that opens a
+    given session again interactively, so the person resumes it from Codex's own list of sessions."""
+    return ""
+
+
 def project_dir():
     """Codex names no project folder for hooks: they run in the session's folder, which the payload gives as cwd."""
     return None
