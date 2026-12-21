@@ -45,6 +45,9 @@ HINT = ("River-board under test: this conversation tests the river-board plugin 
 
 BUSY_MARK = "esc to interrupt"     # Claude Code's status line while a turn runs
 PERMISSION_MARKS = ["Do you want to proceed?", "Do you want to make this edit", "Do you want to create"]
+# Claude Code asks this at /exit while a background shell (the waiter) runs: 1. Exit and stop tasks (the default),
+# 2. Move to background and exit, 3. Stay.
+EXIT_DIALOG_MARK = "Background work is running"
 TRUST_MARK = "Yes, I trust this folder"   # Claude Code's first-visit dialog; its default answer is "No, exit"
 
 
@@ -213,9 +216,14 @@ class Box:
         self.keys(label, "/exit")
         pause(0.7)
         self.keys(label, "\r")
-        deadline = time.time() + 30
+        deadline, answered = time.time() + 30, False
         while time.time() < deadline and self.screen_alive(label):
+            if not answered and EXIT_DIALOG_MARK in self.screen_text(label):
+                self.keys(label, "\r")   # its default, "1. Exit and stop tasks": the waiter ends with the conversation
+                answered = True
             pause(1)
+        if self.screen_alive(label):
+            raise Failed(label + " did not end within 30 s of /exit:\n" + self.screen_text(label)[-1500:])
 
     def screen_alive(self, label):
         listed = subprocess.run(["screen", "-ls"], capture_output=True, text=True).stdout

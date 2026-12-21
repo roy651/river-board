@@ -43,19 +43,20 @@ SKIP, not as passed.
   are not passed on, so a scenario conversation is not taken for a child of that session.
 - Claude Code asks whether to trust each new scratch folder; the runner answers yes. It keeps that answer in
   `~/.claude.json`, which the runner does not edit: those entries name folders that no longer exist.
-- A permission prompt stops the scenario: the conversations may use only the tools in `harness.ALLOWED_TOOLS`.
+- At /exit Claude Code asks what to do with the running waiter; the runner takes the default, "Exit and stop
+  tasks", as a person pressing Enter does. A permission prompt stops the scenario: the conversations may use only the tools in `harness.ALLOWED_TOOLS`.
 - At the end, the runner ends the conversations, stops the scratch boards' servers and waiters (only processes
   running this checkout's scripts from inside the scratch folder), and deletes the scratch folder and the
   conversations' transcripts under `~/.claude/projects`. With `--keep`, the folder and transcripts stay.
 
 ## The scenarios
 
-| Scenario | Objectives | Turns, minutes | What it checks |
+| Scenario | Objectives | Turns, minutes (measured 12-21, sonnet) | What it checks |
 |---|---|---|---|
-| `record-and-fallback` | O1, O2 | 1, 4 | the session record after `/river-board:board open`; the board found from a folder with no board; exit 5 on a board without the conversation's record |
-| `second-session-and-move` | O2, O3, O4 | 3, 8 | a second conversation as `bee`; `board.py sessions` home first with resume commands; a card moved to `bee` wakes it; `bee` kept after its conversation ends |
-| `not-listening` | O2 | 1, 4 | after the conversation ends, `sessions` says last heard, and the page marks the session not listening a minute later |
-| `skill-loads` | O5 | 1, 3 | `/river-board:board open` loads this checkout's skill with its folder and argument, with no hint in the system prompt |
+| `record-and-fallback` | O1, O2 | 1, 1 | the session record after `/river-board:board open`; the board found from a folder with no board; exit 5 on a board without the conversation's record |
+| `second-session-and-move` | O2, O3, O4 | 4, 2 | a second conversation as `bee`; `board.py sessions` home first with resume commands; a card moved to `bee` wakes it; `bee` kept after its conversation ends |
+| `not-listening` | O2 | 1, 2 | after the conversation ends, `sessions` says last heard, and the page marks the session not listening a minute later |
+| `skill-loads` | O5 | 1, 1 | `/river-board:board open` loads this checkout's skill with its folder and argument, with no hint in the system prompt |
 
 The objectives are those of the session-aware board design (O1 find the right board, O2 one visible record per
 session, O3 bring sessions back, O4 cards follow sessions, O5 updates reach running conversations, O6 test beside the

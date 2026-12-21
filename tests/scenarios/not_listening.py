@@ -14,7 +14,7 @@ NAME = "not-listening"
 OBJECTIVES = ["O2"]
 COVERS = ["skills/board/board.html", "skills/board/board_server.py", "skills/board/board_hooks.py", "skills/board/board_doctor.py"]
 TURNS = 1
-MINUTES = 4
+MINUTES = 2
 
 
 def run(box):

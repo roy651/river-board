@@ -16,7 +16,7 @@ OBJECTIVES = ["O2", "O3", "O4"]
 COVERS = ["skills/board/board.py", "skills/board/board_server.py", "skills/board/board_cards.py", "skills/board/board_doctor.py",
           "skills/board/board_hooks.py", "skills/board/board.html", "skills/board/SKILL.md"]
 TURNS = 4
-MINUTES = 8
+MINUTES = 2
 
 
 def run(box):
