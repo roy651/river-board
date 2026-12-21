@@ -1054,7 +1054,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.store.note_hook(body["sid"], "stop")
             self.send_json(200, keep_turn(self.server.store, body))
         elif url.path == "/api/seen":
-            # A hook of the plugin ran (board_hooks.py start, prompt, or stop with no text), from `folder`, whose
+            # A hook of the plugin ran (board_hooks.py start, prompt, or stop), from `folder`, whose
             # session name is `session`.
             self.server.store.note_hook(body.get("sid"), body.get("event"), body.get("agent"), body.get("folder"), body.get("session"))
             self.send_json(200, {"noted": True})

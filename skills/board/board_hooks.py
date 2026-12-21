@@ -11,8 +11,8 @@ board_server.py). The page shows it under those lines when "Full text" is ticked
 
 start, when a session starts, and prompt, when the person sends a prompt: they tell the server the hook ran (POST
 /api/seen), for `board.py doctor`, with the hook's folder and that folder's session name, for the session record
-(see board_doctor). The server notes stop from /api/turn, or from /api/seen when there was no text. /api/turn carries
-neither: an older server refuses a turn with other fields.
+(see board_doctor). stop sends /api/seen too, after /api/turn when there was text: /api/turn carries neither the
+folder nor the session, since an older server refuses a turn with other fields.
 
 On an agent whose replies come through the hooks (the adapter's REPLIES_THROUGH_HOOKS: Codex, which has no waiter
 wake), the hooks also hand the board to the session, in the shape the adapter's hook_output gives: start the board's
@@ -206,8 +206,8 @@ def stop(hook):
     if text.strip():
         now = datetime.now(timezone.utc).isoformat()
         board.request(server, "POST", "/api/turn", {"sid": sid, "start": second_of(start_time) or second_of(now), "text": cut(text)}, timeout=HOOK_SECONDS)
-    else:
-        seen(server, sid, "stop", hook_folder, session)
+    # After a turn too: only /api/seen carries the folder and its session (see the module docstring).
+    seen(server, sid, "stop", hook_folder, session)
     if not adapter.REPLIES_THROUGH_HOOKS or hook.get("stop_hook_active") is True:
         return ""
     return adapter.hook_output("stop", replies_text(server, folder, session, sid, only_new=True))

@@ -182,6 +182,17 @@ class HookTest(BoardTest):
         self.assertEqual([t["id"] for t in self.call("GET", "/api/turns?stream=b")[1]["turns"]], [doc_id])
         self.assertEqual(self.call("GET", "/api/turns?stream=c")[1]["turns"], [])
 
+    def test_a_kept_turn_also_records_the_hook_folder_and_its_session(self):
+        # The conversation that opens a board runs its start hook before the board exists, so only its turn ends can
+        # put its folder in the session record; a turn that wrote to the board must do that too, not only an empty one.
+        self.start_server()
+        start = datetime.now(timezone.utc) - timedelta(minutes=2)
+        self.write(self.line("in1", SID, start + timedelta(seconds=10)))
+        self.assert_silent(self.run_hook(self.stop_input(start)))
+        self.assertEqual(len(self.turn_files()), 1)
+        record = json.loads((self.project / ".claude" / "board" / "sessions.json").read_text())[SID]
+        self.assertEqual((record["folder"], record["folderSession"]), (str(self.project), "home"))
+
     def test_no_turn_when_the_session_wrote_no_line(self):
         self.start_server()
         start = datetime.now(timezone.utc) - timedelta(minutes=2)
