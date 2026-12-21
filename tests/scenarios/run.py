@@ -85,14 +85,16 @@ def run_all(names, model="sonnet", keep=False):
         # output (a closed terminal) does not stop it before it starts.
         for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(number, signal.SIG_IGN)
+        left = []
         for box in boxes:
             try:
                 box.cleanup()
-            except Exception:
-                pass
+            except Exception as error:
+                left.append("  left behind: " + str(box.root) + " (" + type(error).__name__ + ": " + str(error) + ")")
         pool.shutdown(wait=False, cancel_futures=True)
         try:
-            print("\nStopped: every scenario cleaned up", flush=True)
+            print("\nStopped: " + str(len(boxes) - len(left)) + " of " + str(len(boxes)) + " scenarios cleaned up", flush=True)
+            print("\n".join(left), flush=True)
         except OSError:
             pass
         raise
