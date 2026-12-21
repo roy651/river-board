@@ -1,7 +1,7 @@
-"""Guard: only the adapters, agent_claude.py and agent_codex.py, name an agent's variables, files and command. Every
-other .py file of the skill (the board's core and agent.py) asks the adapter through agent.current(). Standard library
-only. (agent_codex.py may name Claude Code's: on a Codex board Explain runs `claude`, and the registry of boards is
-shared.)
+"""Guard: only the adapters, agent_claude.py, agent_codex.py and agent_bob.py, name an agent's variables, files and
+command. Every other .py file of the skill (the board's core and agent.py) asks the adapter through agent.current().
+Standard library only. (agent_codex.py and agent_bob.py may name Claude Code's: on their boards Explain runs `claude`,
+and the registry of boards is shared.)
 
 The patterns are a tripwire, not a proof: they catch the names below, in code, strings and comments alike. They leave
 these out on purpose, since they are not Claude Code's:
@@ -21,7 +21,7 @@ from pathlib import Path
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "board"
 ADAPTER = "agent_claude.py"
-ADAPTERS = {ADAPTER, "agent_codex.py"}
+ADAPTERS = {ADAPTER, "agent_codex.py", "agent_bob.py"}
 
 FORBIDDEN = {
     "a Claude Code environment variable": re.compile(r"CLAUDE_"),
@@ -40,6 +40,9 @@ FORBIDDEN = {
     "a path in ~/.codex": re.compile(r"~/\.codex"),
     "a .codex folder": re.compile(r"""["']\.codex"""),
     "the codex command": re.compile(r"""which\(\s*["']codex["']|\[\s*["']codex["']\s*,|codex exec"""),
+    "a Bob environment variable": re.compile(r"\bBOB_(?:SESSION|SUPERVISED)\b"),
+    "a path in ~/.bob or a .bob folder": re.compile(r"""~/\.bob\b|["']\.bob["'/]|\.bob/"""),
+    "the bob command": re.compile(r"""which\(\s*["']bob["']|\[\s*["']bob["']\s*,"""),
 }
 
 
@@ -88,6 +91,13 @@ class AgentGuardTest(unittest.TestCase):
             'path = "~/.codex/hooks.json"',
             'executable = shutil.which("codex")',
             'argv = ["codex", "exec", "--json"]',
+            'flag = os.environ.get("BOB_SESSION") == "1"',
+            'supervised = os.environ.get("BOB_SUPERVISED")',
+            'folder = Path.home() / ".bob" / "plugins"',
+            'path = "~/.bob/trustedFolders.json"',
+            'skills = project / ".bob/skills"',
+            'executable = shutil.which("bob")',
+            'argv = ["bob", "--version"]',
         ]
         self.assertEqual([line for line in caught if not matches(line.split("\n")[-1])], [])
 
@@ -101,6 +111,7 @@ class AgentGuardTest(unittest.TestCase):
             'fetch(base + ".claude-plugin/plugin.json", MANIFEST_MAX)',
             'who = "Claude" if t.get("who") == "claude" else "The person"',
             'self.claude_ids_file = data_dir.parent / "claude_ids.json"',
+            'noted = board_dir / "agent_sessions" / "bob.json"',
         ]
         self.assertEqual([line for line in passing if matches(line)], [])
 
@@ -109,6 +120,8 @@ class AgentGuardTest(unittest.TestCase):
         self.assertTrue({"board.py", "board_server.py", "board_hooks.py", "board_explain.py", "board_meters.py", "board_updates.py", "agent.py"} <= names)
         self.assertTrue(FORBIDDEN["a Claude Code environment variable"].search((SKILL / ADAPTER).read_text(encoding="utf-8")))
         self.assertTrue(FORBIDDEN["a Codex environment variable"].search((SKILL / "agent_codex.py").read_text(encoding="utf-8")))
+        self.assertTrue(FORBIDDEN["a Bob environment variable"].search((SKILL / "agent_bob.py").read_text(encoding="utf-8")))
+        self.assertTrue(FORBIDDEN["a path in ~/.bob or a .bob folder"].search((SKILL / "agent_bob.py").read_text(encoding="utf-8")))
 
 
 if __name__ == "__main__":

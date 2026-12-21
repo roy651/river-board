@@ -1,0 +1,6 @@
+{
+  "session_id": "3998610df6362d1943da4daed3376d68",
+  "cwd": "PROJECT",
+  "hook_event_name": "Stop",
+  "last_assistant_message": "Two lines in my context start with RECORDER-MARK:\n\n1. `RECORDER-MARK-START: this line came from the SessionStart hook.`\n2. `RECORDER-MARK-PROMPT: this line came from the UserPromptSubmit hook.`"
+}

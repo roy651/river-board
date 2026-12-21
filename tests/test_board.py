@@ -1020,6 +1020,9 @@ const deviceZone = "UTC";
 function sharingShown() { return false; }
 function shareMarks() { return []; }
 function shareLine() { return null; }
+// Deadline and area (test_team_w2_page.py tests them): none on these cards, and no editor.
+function planMarks() { return []; }
+function planShown() { return false; }
 function newStreamPrivacy() { return {}; }
 function drawPrivateChoice() {}
 """

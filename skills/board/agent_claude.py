@@ -21,6 +21,7 @@ INSTALL_HINT = "Install Claude Code (see https://code.claude.com), then run init
 INSTALL_COMMAND = "claude plugin install river-board --marketplace roy651/cc-plugins"
 # The board's waiter wakes a Claude Code session when a reply waits: the hooks hand nothing back.
 REPLIES_THROUGH_HOOKS = False
+STOP_CONTINUES = False   # the Stop hook hands nothing over: the waiter does
 METERS_UNAVAILABLE = None
 
 

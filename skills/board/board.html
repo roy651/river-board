@@ -229,6 +229,35 @@ select.line.teamunder { width: auto; max-width: 40ch; padding: 4px 8px; }
 .teamrow.clickable:hover .ttl { text-decoration: underline; }
 .teamrow.child { padding-left: 1.5em; }
 .teamcard { border: 1px solid var(--line); border-radius: 4px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+/* Team phase 3 wave 2: the Team view's tabs, the Cards table and its side panel, deadlines, areas, the offline marker. */
+.teamtabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--line); }
+.teamtabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 6px 14px; margin-bottom: -1px; color: var(--muted); }
+.teamtabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
+.filters { display: flex; flex-direction: column; gap: 8px; }
+.filters .opts { align-items: center; }
+input.line.cardsearch { flex: 1 1 22ch; width: auto; max-width: 40ch; padding: 4px 8px; }
+.cardsgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16em, 20em); gap: 16px; align-items: start; }
+.cardsgrid.nopanel { grid-template-columns: minmax(0, 1fr); }
+.cardspanel { position: sticky; top: 8px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+@media (max-width: 900px) { .cardsgrid { grid-template-columns: minmax(0, 1fr); } .cardspanel { position: static; order: -1; } }
+.teamtable tr.clickable { cursor: pointer; }
+.teamtable tr.clickable:hover td.ttl { text-decoration: underline; }
+.teamtable tr.chosen td { background: var(--accent-soft); }
+.teamtable tr.grouprow td { font-weight: 600; padding-top: 12px; }
+.teamtable td.who, .teamtable td.wno2 { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.teamtable.cards td, .teamtable.cards th { padding-right: 12px; }
+.teamtable td.ttl { min-width: 16ch; }
+.teamtable td.nextcell { min-width: 14ch; max-width: 22ch; color: var(--muted); }
+.teamtable td.count { text-align: right; font-family: var(--mono); font-size: 12px; }
+button.sorthead { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; text-align: left; }
+.duemark { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.duemark.late { color: var(--bad); font-weight: 600; }
+.areatag { font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.offline { display: block; font-family: var(--sans); font-size: 12px; font-style: italic; color: var(--muted); white-space: normal; }
+.offline .when { white-space: nowrap; }
+.teamtable td.who { min-width: 15ch; }
+input.line.plandate { width: auto; padding: 2px 8px; }
+input.line.planarea { width: 24ch; padding: 2px 8px; }
 .consent { border: 1px solid var(--accent); border-radius: 4px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .consent .choice { display: flex; gap: 12px; align-items: baseline; }
 .consent .choice button { min-width: 13em; }
@@ -678,7 +707,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
     <div class="counts" id="counts"></div>
   </div>
   <div class="searchrow" id="searchRow">
-    <input class="line" id="boardSearch" type="search" placeholder="Search the board ( / )" aria-label="Search the board" autocomplete="off" spellcheck="false">
+    <input class="line" id="boardSearch" type="search" placeholder="Search the board (press / to jump here)" aria-label="Search the board" autocomplete="off" spellcheck="false">
     <span class="wait" id="searchCount"></span>
     <label class="check" id="searchArchivedRow" hidden><input type="checkbox" id="searchArchived"> Include archived</label>
   </div>
@@ -2114,7 +2143,7 @@ function underSelect(s, value, changed) {
 function aboutLink(about) {
   const b = el("button", "small", about.mine ? "Open your " + (about.label || "card") : "Open " + (about.memberName || about.member) + "'s " + (about.label || "card") + " on the Team page");
   b.addEventListener("click", () => {
-    if (about.mine) { teamOn = false; expanded[about.card] = true; chooseCard(about.card); render(); }
+    if (about.mine) { expanded[about.card] = true; chooseCard(about.card); showTeamPage(false); }
     else { openTeamCard(about.member, about.card); showTeamPage(true); }
   });
   const row = el("div", "row"); row.append(b); return row;
@@ -2897,7 +2926,7 @@ function renderStream(s, inPane) {
   const badges = el("span", "badges");
   // The session that owns this card, on every card when several sessions share the board.
   if (sessionNames().length >= 2) badges.append(ownerChip(cardSession(s)));
-  badges.append(...shareMarks(s), ...newsPills(f), el("span", "stream-meta", stamp(s)));
+  badges.append(...shareMarks(s), ...planMarks(s), ...newsPills(f), el("span", "stream-meta", stamp(s)));
   head.append(badges);
   markParked(s, head, title);
   if (s.team && s.team.track) head.append(trackingLine(s.team.track));
@@ -2918,6 +2947,7 @@ function renderStream(s, inPane) {
   const sharing = shareLine(s);
   if (sharing) lead.append(sharing);
   if (chips) lead.append(chips);
+  if (planShown(s)) lead.append(planRow(s));
   if (lead.children.length) card.append(lead);
 
   const shownTabs = cardTabs(s, f);
@@ -4644,48 +4674,81 @@ explainDialog.addEventListener("close", () => {
   if (button) button.focus();
 });
 
-// The Team page, top level beside the board (the Board and Team switch in the header). On a team: the link line,
-// the sharing question until the person answers it, the overview (what moved today, what is stalled, decisions taken
-// today), the members with their shared cards and open asks, this board's own sharing marks, and for an admin the
-// team's default and the invites. Opening a member shows their shared cards by state, and one card read-only, which
-// the person can track. Not on a team: a box for an invite link. Teammates' cards come from the board's server, which
-// keeps a copy of what the hub shares and never waits on the hub for a page. While the page is open it reads the
-// roster and the overview every 15 seconds; otherwise every minute, for Send to.... The presence calls say which
-// view is open, so that the board's server reads the hub every 15 seconds while the Team view shows.
+// The Team page, top level beside the board (the Board and Team switch in the header). On a team it has five tabs:
+// Cards (every teammate's shared card and the person's own in one table, a card opened read-only in a side panel),
+// Messages (the person's notes, answers and tracking cards), People (the members and their cards by state), Insights
+// (the hub's numbers from the link's copy, and today's overview lists) and Settings (the link, sharing, the team's
+// default, invites and areas). The chosen tab is in the URL hash, #team/<tab>, so a link opens it; the Board view
+// clears the hash. The status lines (the sharing question, errors, the as-of line) show above every tab. Not on a
+// team: a box for an invite link. Teammates' cards come from the board's server, which keeps a copy of what the hub
+// shares and never waits on the hub for a page. While the page is open it reads the roster and the overview every 15
+// seconds; otherwise every minute, for Send to.... The presence calls say which view is open, so that the board's
+// server reads the hub every 15 seconds while the Team view shows.
 let teamOn = false;
-const teamForm = { link: "", inviteName: "", inviteRole: "member", made: null, invites: null, choosing: null };
-// What the Team page shows: the overview, the open member, the open card, and what was read for them.
-// `track` is the open Track form: {member, card, kind, phrase}, or null.
-const teamView = { overview: null, member: "", cards: null, card: null, cardId: "", gone: "", changed: {}, track: null };
+const teamForm = { link: "", inviteName: "", inviteRole: "member", made: null, invites: null, choosing: null, area: "", areasError: "" };
+const TEAM_TABS = [["cards", "Cards"], ["messages", "Messages"], ["people", "People"], ["insights", "Insights"], ["settings", "Settings"]];
+// What the Team page shows. `all`: every teammate's list forms by member id (null until read). `panel`: the card open in
+// the side panel, {member, id}, and `card` its whole form as the copy holds it. `track`: the open Track form {member,
+// card, kind, phrase}; `waitOn`: the open "My card waits on this" form {member, card, pick}. `filter`, `sort` and
+// `group` drive the Cards table; `decisions` is the Insights decision log's text filter.
+const teamView = { tab: "cards", overview: null, all: null, panel: null, card: null, gone: "", track: null, waitOn: null,
+  insights: undefined, insightsAt: null, decisions: "",
+  filter: { people: [], states: [], area: "", text: "", tracked: false, count: "" }, sort: { key: "updated", down: true }, group: "none" };
 const STATE_GROUPS = ["you", "running", "blocked", "idle", "parked", "done"];
 function memberName(id) { const m = (team && team.members || []).find(x => x.id === id); return m ? m.name : id; }
-async function loadMember() {
-  const member = teamView.member;
-  if (!member) return;
-  try { const answer = await window.board.team.cards(member); if (teamView.member === member) teamView.cards = answer.cards; }
-  catch (e) { if (teamView.member === member) teamView.cards = []; }
-  if (teamView.cardId) await loadTeamCard();
+function myId() { return team && team.link && team.link.memberId; }
+
+// The tab in the URL hash: "#team/<tab>" (an unknown tab or a bare "#team" is Cards), else "".
+function hashTab() {
+  const found = /^#team(?:\/([a-z]*))?$/.exec(location.hash);
+  if (!found) return "";
+  return TEAM_TABS.some(t => t[0] === found[1]) ? found[1] : "cards";
+}
+// The hash follows the view without a history entry for each tab: #team/<tab> on the Team view, none on the Board.
+function showHash() {
+  try { history.replaceState(null, "", teamOn ? "#team/" + teamView.tab : location.pathname + location.search); } catch (e) {}
+}
+function chooseTeamTab(tab) {
+  teamView.tab = tab; showHash(); render();
+  teamRefresh();
+}
+
+// The reads behind the tabs, all from the board server's copy: every teammate's cards, and the Insights tab's numbers.
+async function loadAllCards() {
+  try { teamView.all = (await window.board.team.allCards()).cards || {}; } catch (e) { if (!teamView.all) teamView.all = {}; }
   render();
 }
-// The open card, read again at each check: when it is gone (404) the view closes and says so.
+async function loadInsights() {
+  try { const answer = await window.board.team.insights(); teamView.insights = answer.insights; teamView.insightsAt = answer.insightsAt || null; }
+  catch (e) { if (teamView.insights === undefined) teamView.insights = null; }
+  render();
+}
+// The card in the side panel, read again at each check: when it is gone (404) the panel closes and says so. The
+// person's own card is drawn from the board itself.
 async function loadTeamCard() {
-  const member = teamView.member, id = teamView.cardId;
-  try { const answer = await window.board.team.card(member, id); if (teamView.cardId === id) teamView.card = answer; }
+  const open = teamView.panel;
+  if (!open || open.member === myId()) return;
+  try { const answer = await window.board.team.card(open.member, open.id); if (teamView.panel === open) teamView.card = answer; }
   catch (e) {
-    if (teamView.cardId !== id) return;
-    teamView.cardId = ""; teamView.card = null;
-    teamView.gone = memberName(member) + " no longer shares this card.";
+    if (teamView.panel !== open) return;
+    teamView.panel = null; teamView.card = null;
+    teamView.gone = memberName(open.member) + " no longer shares this card.";
   }
 }
-// After each roster read on the Team page: the open member whose changedAt moved gets their list read again.
+// After each roster read on the Team page: the cards, the open card, the shown tab's own reads.
 function teamRefresh() {
   if (!teamOn || !teamJoined() || !Array.isArray(team && team.members)) return;
-  let moved = false;
-  for (const m of team.members) {
-    if (m.changedAt !== teamView.changed[m.id]) { moved = moved || m.id in teamView.changed; teamView.changed[m.id] = m.changedAt; if (m.id === teamView.member) loadMember(); }
-  }
-  if (teamView.member && teamView.cardId && !moved) loadMember();  // the open card closes within one check when it goes
+  loadAllCards();
+  if (teamView.panel) loadTeamCard().then(render);
+  if (teamView.tab === "insights") loadInsights();
+  if (teamView.tab === "settings" && team.link.role === "admin" && !teamForm.invites) loadInvites();
 }
+function openTeamCard(member, id) {
+  teamView.tab = "cards"; teamView.panel = { member, id }; teamView.card = null; teamView.gone = ""; teamView.track = null; teamView.waitOn = null;
+  showHash(); render();
+  loadTeamCard().then(render);
+}
+
 function drawTeam() {
   // The board's own parts step aside: the cards here, the archive, session tabs and log at the end of render().
   document.getElementById("teamSec").hidden = !teamOn;
@@ -4698,29 +4761,49 @@ function drawTeam() {
   const body = document.getElementById("teamBody");
   const link = team && team.link;
   if (!link) { body.replaceChildren(el("div", "empty", "Reading the team…")); return; }
-  const parts = [];
-  if (link.state === "not joined") {
-    parts.push(el("p", "hint", "This board is not on a team. Paste the invite link an admin of the team's hub gave you."));
-    const input = el("input", "line"); input.id = "teamJoinLink"; input.placeholder = "http://<hub>:<port>/join/..."; input.value = teamForm.link;
-    input.addEventListener("input", () => { teamForm.link = input.value; });
-    const join = el("button", "primary", "Join");
-    join.addEventListener("click", () => teamCall("join", { link: teamForm.link.trim(), timeZone: deviceZone }, join).then(() => { teamForm.link = ""; loadTeam(); }, () => {}));
-    const row = el("div", "row"); row.append(join);
-    parts.push(input, row);
-    body.replaceChildren(...parts); return;
-  }
-  parts.push(...linkParts(link));
-  if (teamView.member) parts.push(...memberParts(link));
-  else {
-    if (link.sharing === "asking") parts.push(consentParts(link));
-    parts.push(...overviewParts(), ...membersParts(link), ...yourSharingParts(link));
-    if (link.role === "admin") parts.push(...defaultParts(link), ...adminParts());
-  }
+  if (link.state === "not joined") { body.replaceChildren(...joinParts()); return; }
+  const parts = [...statusParts(link)];
+  if (link.sharing === "asking") parts.push(consentParts(link));
+  parts.push(teamTabs());
+  const tab = teamView.tab;
+  if (tab === "cards") parts.push(...cardsParts());
+  else if (tab === "messages") parts.push(...messagesParts());
+  else if (tab === "people") parts.push(...membersParts(link));
+  else if (tab === "insights") parts.push(...insightsParts());
+  else parts.push(...settingsParts(link));
   body.replaceChildren(...parts);
 }
-function linkParts(link) {
+function joinParts() {
+  const input = el("input", "line"); input.id = "teamJoinLink"; input.placeholder = "http://<hub>:<port>/join/..."; input.value = teamForm.link;
+  input.addEventListener("input", () => { teamForm.link = input.value; });
+  const join = el("button", "primary", "Join");
+  join.addEventListener("click", () => teamCall("join", { link: teamForm.link.trim(), timeZone: deviceZone }, join).then(() => { teamForm.link = ""; loadTeam(); }, () => {}));
+  const row = el("div", "row"); row.append(join);
+  return [el("p", "hint", "This board is not on a team. Paste the invite link an admin of the team's hub gave you."), input, row];
+}
+function teamTabs() {
+  const bar = el("div", "teamtabs"); bar.setAttribute("role", "tablist"); bar.setAttribute("aria-label", "Team");
+  for (const [key, label] of TEAM_TABS) {
+    const b = el("button", null, label); b.id = "teamTab-" + key; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(teamView.tab === key));
+    b.addEventListener("click", () => chooseTeamTab(key));
+    bar.append(b);
+  }
+  return bar;
+}
+// The lines every tab shows: a pending leave, the link's errors, and the as-of line while the hub does not answer.
+function statusParts(link) {
   const parts = [];
-  const line = el("div", "row");
+  if (link.leaving) parts.push(el("div", "wait", "Leaving, waiting for the hub. Nothing more is shared; the board forgets the team once the hub confirms."));
+  if (link.error) parts.push(el("div", "wait", link.error));
+  if (link.quarantine) parts.push(el("div", "wait", link.quarantine));
+  if (link.skipped) parts.push(el("div", "wait", link.skipped));
+  if (team.hubOk === false && hubSilent(link)) parts.push(el("div", "wait", asOfLine(team.fetchedAt)));
+  else if (team.rosterError) parts.push(el("div", "err", team.rosterError));
+  return parts;
+}
+// The link line, on Settings: team, hub, the person's name and role, the link's state, the outbox, and Leave.
+function linkParts(link) {
+  const line = el("div", "row"); line.id = "teamLinkLine";
   line.append(el("span", null, (link.team || "Team") + " on " + link.hub + ", as " + link.name + (link.role === "admin" ? " (admin)" : "")),
     el("span", "presence " + (link.state === "connected" ? "online" : "idle"), link.state));
   if (link.outbox) line.append(el("span", "wait", link.outbox + " waiting to go out"));
@@ -4729,20 +4812,14 @@ function linkParts(link) {
     leave.addEventListener("click", () => { if (confirm("Leave the team? Notes stop coming to this board, and your shared cards leave the hub.")) teamCall("leave", undefined, leave).then(loadTeam, () => {}); });
     line.append(leave);
   }
-  parts.push(line);
-  if (link.leaving) parts.push(el("div", "wait", "Leaving, waiting for the hub. Nothing more is shared; the board forgets the team once the hub confirms."));
-  else if (link.sharing === "on") {
+  const parts = [line];
+  if (!link.leaving && link.sharing === "on") {
     const own = Object.values(link.marks || {});
     const held = own.filter(m => m.status !== "removal pending").length;
     const privateCount = state.streams.filter(s => !s.archived && !s.team && sharedBlock(s)).length;
     parts.push(el("div", "hint", "Sharing on. The team shares cards " + (link.visibility === "private" ? "only when ticked public" : "by default") + ". "
       + privateCount + " of your cards " + (privateCount === 1 ? "is" : "are") + " private" + (held ? ", " + held + " not shared: see below" : "") + "."));
   }
-  if (link.error) parts.push(el("div", "wait", link.error));
-  if (link.quarantine) parts.push(el("div", "wait", link.quarantine));
-  if (link.skipped) parts.push(el("div", "wait", link.skipped));
-  if (team.hubOk === false && hubSilent(link)) parts.push(el("div", "wait", asOfLine(team.fetchedAt)));
-  else if (team.rosterError) parts.push(el("div", "err", team.rosterError));
   return parts;
 }
 // Whether the last hub read failed because the hub did not answer, the case the as-of line is for. A board removed
@@ -4754,9 +4831,10 @@ function hubSilent(link) {
 function asOfLine(fetchedAt) {
   const ms = logTime(fetchedAt);
   if (!isFinite(ms)) return "The hub does not answer, and nothing was read from it yet.";
-  const form = showTime(ms, "day") === showTime(Date.now(), "day") ? "time" : "stamp";
-  return "The hub does not answer. As of " + showTime(ms, form) + " " + zoneLabel(ms) + ".";
+  return "The hub does not answer. As of " + shortStamp(ms) + ".";
 }
+// A time as "HH:MM <zone>" today, else "MM-DD HH:MM <zone>".
+function shortStamp(ms) { return showTime(ms, showTime(ms, "day") === showTime(Date.now(), "day") ? "time" : "stamp") + " " + zoneLabel(ms); }
 // The sharing question: on joining, on the first start of a board that joined before shared cards, after a restore,
 // and after the admin switched the team from private to public. Nothing new is shared until it is answered.
 function consentParts(link) {
@@ -4788,21 +4866,21 @@ function consentParts(link) {
   }
   return box;
 }
-// One line of the overview or a member's list: owner, label, title, state, and what follows (news, or how long).
+// One line of an overview list: owner, label, title, state, and what follows (news, or how long).
 function teamRow(owner, card, rest, open) {
   const row = el("div", "teamrow" + (open ? " clickable" : ""));
   row.append(el("span", "who", owner), el("span", "wno2", card.label || ""), el("span", "ttl", card.title || card.id), el("span", "pill " + (card.state || "idle"), card.state === "you" ? "needs " + owner : card.state || "idle"), el("span", "wait", rest || ""));
   if (open) row.addEventListener("click", open);
   return row;
 }
-function openTeamCard(member, id) { teamView.member = member; teamView.cardId = id; teamView.card = null; teamView.gone = ""; teamView.cards = null; loadMember(); render(); }
 function quietFor(seconds) {
   if (seconds == null) return "no update time";
   const days = Math.floor(seconds / 86400), hours = Math.floor(seconds / 3600);
   return days >= 1 ? days + " day" + (days > 1 ? "s" : "") : hours + " h";
 }
+// Today's overview lists, on Insights; each row opens its card in the Cards tab's side panel.
 function overviewParts() {
-  const o = teamView.overview, me = team.link.memberId;
+  const o = teamView.overview, me = myId();
   if (!o) return team.hubOk === false ? [] : [el("div", "wait", "Reading the overview…")];
   const who = (x) => x.member === me ? "You" : x.memberName;
   const today = el("div", "teamsec"); today.id = "teamToday";
@@ -4824,114 +4902,298 @@ function overviewParts() {
   if (o.unreadable) parts.push(el("div", "wait", o.unreadable + " card" + (o.unreadable > 1 ? "s" : "") + " could not be read."));
   return parts;
 }
-function membersParts(link) {
-  if (!Array.isArray(team.members)) return [];
-  const box = el("div", "tablebox"), table = el("table", "teamtable"), headRow = el("tr");
-  for (const h of ["Name", "Time zone", "Presence", "Last seen", "Shared", "Open asks", ""]) headRow.append(el("th", null, h));
-  table.append(headRow);
-  for (const m of team.members) {
-    const tr = el("tr"), presence = el("td"), open = el("td");
-    presence.append(el("span", "presence " + m.presence, m.presence));
-    if (m.id !== link.memberId) {
-      const b = el("button", "small", "Open"); b.id = "teamOpen-" + m.id;
-      b.addEventListener("click", () => { teamView.member = m.id; teamView.cards = null; teamView.cardId = ""; teamView.card = null; teamView.gone = ""; loadMember(); render(); });
-      open.append(b);
-    }
-    tr.append(el("td", null, m.name + (m.id === link.memberId ? " (you)" : "") + (m.role === "admin" ? ", admin" : "")), el("td", null, m.timeZone || ""), presence,
-      el("td", null, m.presence === "away" && m.lastSeen ? showTime(m.lastSeen, "stamp") + " " + zoneLabel(logTime(m.lastSeen)) : ""),
-      el("td", null, String(m.cards == null ? "" : m.cards)), el("td", null, String(m.asks == null ? "" : m.asks)), open);
-    table.append(tr);
-  }
-  box.append(table);
-  return [el("div", "sub", "Members"), box];
+
+// A teammate the hub cannot vouch for as current: their presence is away, or the hub says their board has not
+// reconnected since it started (reconciled false on the roster row or on their cards). Their cards still show, with
+// this marker. "" for anyone else and for the person.
+function offlineNote(memberId) {
+  if (memberId === myId()) return "";
+  const m = (team && team.members || []).find(x => x.id === memberId) || {};
+  const stale = m.reconciled === false || ((teamView.all || {})[memberId] || []).some(c => c.reconciled === false);
+  if (m.presence !== "away" && !stale) return "";
+  const seen = logTime(m.lastSeen);
+  return "offline" + (isFinite(seen) ? ", as of " + showTime(seen, "stamp") + " " + zoneLabel(seen) : "");
 }
-// This board's cards the hub does not hold as they stand: held back, too large, refused, over the cap, or waiting
-// for the hub to confirm a removal.
-function yourSharingParts(link) {
-  const marks = link.marks || {}, ids = Object.keys(marks);
-  if (!ids.length) return [];
-  const box = el("div", "teamsec"); box.id = "teamYours";
-  box.append(el("div", "sub", "Your sharing"));
-  for (const id of ids) {
-    const s = state.streams.find(c => c.id === id) || { id };
-    const row = el("div", "shareline");
-    row.append(el("span", "wno2", hasNumber(s) ? cardLabel(s) : id), el("span", null, shareMarkText(marks[id])));
-    row.append(...shareButtons(s, marks[id]));
-    box.append(row);
-  }
-  return [box];
+// The marker keeps its time on one line.
+function offlineMark(memberId) {
+  const text = offlineNote(memberId);
+  if (!text) return [];
+  const [head, time] = text.split(", as of ");
+  const mark = el("span", "offline", head + (time ? ", as of " : ""));
+  if (time) mark.append(el("span", "when", time));
+  return [mark];
 }
-function defaultParts(link) {
-  const row = el("div", "row"), other = link.visibility === "private" ? "public" : "private";
-  const b = el("button", null, "Make it " + other); b.id = "teamDefault";
-  b.title = other === "public" ? "Every member is asked again before anything of theirs is shared." : "Cards without a tick stop being shared at once.";
-  b.addEventListener("click", () => { if (confirm("Change the team's default to " + other + "?")) teamCall("visibility", { visibility: other }, b).then(() => { teamView.overview = null; loadTeam(); }, () => {}); });
-  row.append(el("span", "sub", "Team default: " + (link.visibility || "public")), b);
-  return [row];
+
+// A card's deadline ("YYYY-MM-DD") and area, on the Board's cards, the side panel and the Cards table. A deadline
+// before today, in the chosen zone, is late on a card that is not done.
+function isDay(text) { return typeof text === "string" && /^\d{4}-\d\d-\d\d$/.test(text); }
+function deadlineLate(c) { return isDay(c.deadline) && c.state !== "done" && c.deadline < showTime(Date.now(), "day"); }
+function planMarks(c) {
+  const marks = [];
+  if (isDay(c.deadline)) marks.push(el("span", "duemark" + (deadlineLate(c) ? " late" : ""), "due " + c.deadline));
+  if (typeof c.area === "string" && c.area.trim()) marks.push(el("span", "areatag", c.area));
+  return marks;
 }
-// A member's tab: their shared cards grouped by state in the board's order, children under their parents, and one
-// card opened read-only with "Send to <name> about this...".
-function memberParts(link) {
-  const member = teamView.member, name = memberName(member), m = (team.members || []).find(x => x.id === member) || {};
-  const back = el("button", null, "< Team"); back.id = "teamBack";
-  back.addEventListener("click", () => { teamView.member = ""; teamView.cardId = ""; teamView.card = null; teamView.gone = ""; render(); });
-  const head = el("div", "row");
-  head.append(back, el("span", "sub", name), el("span", "presence " + (m.presence || "away"), m.presence || "away"), el("span", "wait", (m.timeZone || "") + ", " + (m.cards || 0) + " shared cards"));
-  const parts = [head];
-  if (teamView.gone) parts.push(el("div", "wait", teamView.gone));
-  if (teamView.cardId) parts.push(teamCardView(member, name));
-  if (teamView.cards === null) { parts.push(el("div", "wait", "Reading " + name + "'s cards…")); return parts; }
-  const cards = teamView.cards, ids = new Set(cards.map(c => c.id));
-  const top = cards.filter(c => !c.parent || !ids.has(c.parent));
-  const under = (c) => cards.filter(x => x.parent === c.id);
-  for (const st of STATE_GROUPS.concat(cards.map(c => c.state).filter(x => !STATE_GROUPS.includes(x)))) {
-    const group = top.filter(c => c.state === st);
-    if (!group.length) continue;
-    const box = st === "done" ? el("details", "fold") : el("div", "teamsec");
-    const title = (st === "you" ? "Needs " + name : st.charAt(0).toUpperCase() + st.slice(1)) + " (" + group.length + ")";
-    box.append(el(st === "done" ? "summary" : "div", "sub", title));
-    const add = (c, depth) => {
-      const rest = (c.asks ? c.asks + " ask" + (c.asks > 1 ? "s" : "") + " wait" + (c.asks > 1 ? "" : "s") + " " : "") + (c.news || "") + (c.updatedAt ? "  " + showTime(c.updatedAt, "stamp") : "");
-      const row = teamRow("", c, rest, () => { teamView.cardId = c.id; teamView.card = null; teamView.gone = ""; loadTeamCard().then(render); });
-      if (depth) row.className += " child";
-      box.append(row);
-      if (depth < 5) for (const child of under(c)) add(child, depth + 1);
-    };
-    for (const c of group) add(c, 0);
-    parts.push(box);
+// The areas the admin set for the team: GET /api/team's `areas`, [] when none.
+function teamAreas() { return team && Array.isArray(team.areas) ? team.areas : []; }
+function planShown(s) { return state.canWrite && !s.team && !s.archived; }
+// What the person typed in a card's Deadline or Area ("deadline:<card id>", "area:<card id>"), until its change event
+// writes it: the page draws again on every store event, and the boxes are drawn from the draft while it lasts.
+const planDrafts = {};
+// On the person's own open card: a Deadline date and an Area, the team's list when it has one, else free text. Each
+// writes the card in one batch, as a card update, and an empty value removes the field (null).
+function planRow(s) {
+  const row = el("div", "row planrow");
+  const shown = (field, stored) => (field + ":" + s.id) in planDrafts ? planDrafts[field + ":" + s.id] : stored;
+  const date = el("input", "line plandate"); date.type = "date"; date.id = "deadline-" + s.id; date.value = shown("deadline", isDay(s.deadline) ? s.deadline : "");
+  date.setAttribute("aria-label", "Deadline");
+  date.addEventListener("input", () => { planDrafts["deadline:" + s.id] = date.value; });
+  date.addEventListener("change", () => savePlan(s.id, "deadline", date.value));
+  const areas = teamAreas();
+  let area;
+  if (areas.length) {
+    area = el("select", "line teamunder");
+    area.append(Object.assign(el("option", null, "No area"), { value: "" }));
+    const chosen = shown("area", s.area || "");
+    for (const a of areas.concat(s.area && !areas.includes(s.area) ? [s.area] : [])) { const o = el("option", null, a); o.value = a; o.selected = a === chosen; area.append(o); }
+  } else {
+    area = el("input", "line planarea"); area.type = "text"; area.maxLength = 40; area.placeholder = "Area"; area.value = shown("area", s.area || "");
   }
-  if (!cards.length) parts.push(el("div", "hint", name + " shares no cards yet."));
+  area.id = "area-" + s.id; area.setAttribute("aria-label", "Area");
+  area.addEventListener("input", () => { planDrafts["area:" + s.id] = area.value; });
+  area.addEventListener("change", () => savePlan(s.id, "area", area.value.trim()));
+  row.append(el("span", "sub", "Deadline"), date, el("span", "sub", "Area"), area);
+  return row;
+}
+// Writes the field on the card as it stands now; the draft goes once written, and stays when the write is refused.
+async function savePlan(id, field, value) {
+  const s = state.streams.find(x => x.id === id), key = field + ":" + id;
+  if (!s || (s[field] || "") === value) { delete planDrafts[key]; return; }
+  const data = Object.assign({ [field]: value || null }, cardTouch(s, new Date().toISOString()));
+  try { await state.db.batch([{ op: "update", collection: "streams", doc_id: id, data }]); delete planDrafts[key]; clearSendFailure(); } catch (e) { fail(e); }
+}
+
+// The Cards tab. Its rows: each teammate's shared cards from the copy, and the person's own cards that the hub holds as
+// they stand (shared, not private, not held back), as the same list form.
+function ownShared() {
+  if (!sharingShown() || team.link.sharing !== "on") return [];
+  const marks = team.link.marks || {};
+  return state.streams.filter(s => !s.archived && !neverShared(s) && !sharedBlock(s) && !marks[s.id]);
+}
+function ownForm(s) {
+  return { id: s.id, label: hasNumber(s) ? cardLabel(s) : "", title: s.title || s.id, state: s.state || "idle", updatedAt: s.updatedAt, asks: facts(s).open.length,
+    summary: s.summary, news: s.news, next: s.next, blocked: s.blocked, waitingOn: s.waitingOn, due: s.due, running: s.running, deadline: s.deadline, area: s.area,
+    blocks: s.blocks, decisions: s.decisions };
+}
+function cardRows() {
+  const me = myId(), rows = [];
+  for (const [member, cards] of Object.entries(teamView.all || {})) {
+    if (member === me) continue;
+    for (const card of cards) rows.push({ member, name: memberName(member), card, tracked: !!trackingCardOf(member, card.id) });
+  }
+  for (const s of ownShared()) rows.push({ member: me, name: memberName(me), card: ownForm(s), tracked: false });
+  return rows;
+}
+// What follows a card in the table: what it waits on when parked, what blocks it when blocked, else its next step.
+function nextOrWaiting(c) { return (c.state === "parked" ? c.waitingOn : c.state === "blocked" ? c.blocked : c.next) || ""; }
+const CARD_COLUMNS = [["person", "Person"], ["label", "Label"], ["title", "Title"], ["state", "State"], ["area", "Area"], ["deadline", "Deadline"],
+  ["updated", "Updated"], ["asks", "Asks"], ["next", "Next or Waiting on"], ["tracked", "Tracked"]];
+function sortValue(row, key) {
+  const c = row.card;
+  return { person: row.name, label: c.label || "", title: c.title || c.id, state: String(STATE_GROUPS.indexOf(c.state) + 10), area: c.area || "", deadline: c.deadline || "",
+    updated: c.updatedAt || "", asks: c.asks || 0, next: nextOrWaiting(c), tracked: row.tracked ? 1 : 0 }[key];
+}
+// The overview list a count names: the cards that moved today, the stalled ones, or those with a decision today.
+function countKeys(count) {
+  const o = teamView.overview || {}, list = { today: o.moved, stalled: o.stalled, decisions: o.decisions }[count] || [];
+  return new Set(list.map(x => x.member + "/" + x.id));
+}
+// The filter, the sort and the grouping on the rows. Done cards stay out unless the state filter picks done or a
+// count names the cards. Returns {groups: [[title, rows]], hidden: the done cards left out}.
+function shownRows(rows) {
+  const f = teamView.filter, counted = f.count ? countKeys(f.count) : null;
+  let hidden = 0;
+  const kept = rows.filter(r => {
+    const c = r.card;
+    if (counted && !counted.has(r.member + "/" + c.id)) return false;
+    if (f.people.length && !f.people.includes(r.member)) return false;
+    if (f.states.length && !f.states.includes(c.state)) return false;
+    if (f.area && (c.area || "") !== (f.area === "-" ? "" : f.area)) return false;
+    if (f.tracked && !r.tracked) return false;
+    if (searchWords(f.text).length && !matchCard(f.text, c, [], []).length) return false;
+    if (c.state === "done" && !counted && !f.states.includes("done")) { hidden++; return false; }
+    return true;
+  });
+  const { key, down } = teamView.sort;
+  kept.sort((a, b) => {
+    const x = sortValue(a, key), y = sortValue(b, key);
+    const order = typeof x === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true });
+    return down ? -order : order;
+  });
+  const by = teamView.group;
+  if (by === "none") return { groups: [["", kept]], hidden };
+  const title = (r) => by === "person" ? r.name : by === "state" ? r.card.state : r.card.area || "No area";
+  const order = (t) => by === "state" ? String(STATE_GROUPS.indexOf(t) + 10) : t === "No area" ? "￿" : t;
+  const groups = {};
+  for (const r of kept) (groups[title(r)] = groups[title(r)] || []).push(r);
+  return { groups: Object.keys(groups).sort((a, b) => order(a).localeCompare(order(b))).map(t => [t, groups[t]]), hidden };
+}
+function cardsParts() {
+  if (teamView.all === null) return [el("div", "wait", "Reading the cards…")];
+  const rows = cardRows(), parts = [countParts(), filterParts(rows)];
+  const { groups, hidden } = shownRows(rows);
+  const shown = groups.reduce((n, g) => n + g[1].length, 0);
+  parts.push(el("div", "wait", shown + (shown === 1 ? " card" : " cards") + (hidden ? ", " + hidden + " done hidden: pick Done under State to show them" : "") + "."));
+  const table = el("table", "teamtable cards"); table.id = "cardsTable";
+  const head = el("tr");
+  for (const [key, label] of CARD_COLUMNS) {
+    const th = el("th"), b = el("button", "sorthead", label); b.id = "cardsSort-" + key;
+    const on = teamView.sort.key === key;
+    th.setAttribute("aria-sort", on ? (teamView.sort.down ? "descending" : "ascending") : "none");
+    if (on) b.append(teamView.sort.down ? " ↓" : " ↑");
+    b.addEventListener("click", () => { teamView.sort = { key, down: on ? !teamView.sort.down : key === "updated" }; render(); });
+    th.append(b); head.append(th);
+  }
+  table.append(head);
+  for (const [title, list] of groups) {
+    if (title) { const tr = el("tr", "grouprow"), td = el("td", null, title + " (" + list.length + ")"); td.colSpan = CARD_COLUMNS.length; tr.append(td); table.append(tr); }
+    for (const r of list) table.append(cardTableRow(r));
+  }
+  const box = el("div", "tablebox"); box.append(table);
+  const grid = el("div", "cardsgrid" + (teamView.panel || teamView.gone ? "" : " nopanel"));
+  grid.append(box);
+  if (teamView.panel || teamView.gone) grid.append(sidePanel());
+  parts.push(grid);
   return parts;
+}
+function cardTableRow(r) {
+  const c = r.card, open = teamView.panel && teamView.panel.member === r.member && teamView.panel.id === c.id;
+  const tr = el("tr", "clickable" + (open ? " chosen" : "")); tr.dataset.card = r.member + "/" + c.id;
+  const person = el("td", "who"); person.append(el("span", null, r.member === myId() ? "You" : r.name), ...offlineMark(r.member));
+  const stateCell = el("td"); stateCell.append(el("span", "pill " + (c.state || "idle"), c.state === "you" ? "needs " + (r.member === myId() ? "you" : r.name) : c.state || "idle"));
+  const deadline = el("td"); if (isDay(c.deadline)) deadline.append(el("span", "duemark" + (deadlineLate(c) ? " late" : ""), c.deadline));
+  const area = el("td"); if (c.area) area.append(el("span", "areatag", c.area));
+  tr.append(person, el("td", "wno2", c.label || ""), el("td", "ttl", c.title || c.id), stateCell, area, deadline, el("td", "wno2", c.updatedAt ? showTime(c.updatedAt, "stamp") : ""),
+    el("td", null, c.asks ? String(c.asks) : ""), el("td", "nextcell", nextOrWaiting(c)), el("td", null, r.tracked ? "tracking" : ""));
+  tr.addEventListener("click", () => openTeamCard(r.member, c.id));
+  return tr;
+}
+// Today, Stalled and Decisions from the overview: each sets the table to the cards it lists, and a second click clears
+// it. The overview lists a few of each; the rest are counted as "+N not listed".
+function countParts() {
+  const o = teamView.overview, row = el("div", "opts teamcounts");
+  if (!o) return row;
+  for (const [key, label, list, more] of [["today", "Today", o.moved, o.movedMore], ["stalled", "Stalled", o.stalled, o.stalledMore], ["decisions", "Decisions", o.decisions, o.decisionsMore]]) {
+    const b = el("button", "opt", label + " " + list.length); b.id = "teamCount-" + key; b.setAttribute("aria-pressed", String(teamView.filter.count === key));
+    b.addEventListener("click", () => { teamView.filter.count = teamView.filter.count === key ? "" : key; render(); });
+    row.append(b);
+    if (more) row.append(el("span", "hint", "+" + more + " not listed"));
+  }
+  return row;
+}
+function filterParts(rows) {
+  const f = teamView.filter, box = el("div", "filters");
+  const toggles = (label, idPrefix, values, chosen) => {
+    const group = el("div", "opts"); group.append(el("span", "sub", label));
+    for (const [value, text] of values) {
+      const b = el("button", "opt small", text); b.id = idPrefix + value; b.setAttribute("aria-pressed", String(chosen.includes(value)));
+      b.addEventListener("click", () => { const at = chosen.indexOf(value); if (at >= 0) chosen.splice(at, 1); else chosen.push(value); render(); });
+      group.append(b);
+    }
+    return group;
+  };
+  const people = (team.members || []).map(m => [m.id, m.id === myId() ? "You" : m.name]);
+  box.append(toggles("Person", "cardsPerson-", people, f.people), toggles("State", "cardsState-", STATE_GROUPS.map(s => [s, s === "you" ? "needs owner" : s]), f.states));
+  const area = el("select", "line teamunder"); area.id = "cardsArea"; area.setAttribute("aria-label", "Area");
+  const areas = [...new Set(teamAreas().concat(rows.map(r => r.card.area).filter(Boolean)))].sort();
+  for (const [value, text] of [["", "Any area"], ["-", "No area"]].concat(areas.map(a => [a, a]))) { const o = el("option", null, text); o.value = value; o.selected = f.area === value; area.append(o); }
+  area.addEventListener("change", () => { f.area = area.value; render(); });
+  const text = el("input", "line cardsearch"); text.id = "cardsText"; text.type = "search"; text.placeholder = "Find in the cards"; text.value = f.text; text.setAttribute("aria-label", "Find in the cards");
+  text.addEventListener("input", () => { f.text = text.value; render(); });
+  const tracked = el("label", "check"), tick = el("input"); tick.type = "checkbox"; tick.id = "cardsTracked"; tick.checked = f.tracked;
+  tick.addEventListener("change", () => { f.tracked = tick.checked; render(); });
+  tracked.append(tick, document.createTextNode(" Tracked by me"));
+  const group = el("select", "line teamunder"); group.id = "cardsGroup"; group.setAttribute("aria-label", "Group by");
+  for (const [value, label] of [["none", "No grouping"], ["person", "Group by person"], ["state", "Group by state"], ["area", "Group by area"]]) { const o = el("option", null, label); o.value = value; o.selected = teamView.group === value; group.append(o); }
+  group.addEventListener("change", () => { teamView.group = group.value; render(); });
+  const line = el("div", "row"); line.append(text, area, group, tracked);
+  box.append(line);
+  return box;
+}
+// The side panel: the card read-only, a teammate's with Send to, Track and "My card waits on this...". The person's
+// own card opens on the Board from here.
+function sidePanel() {
+  const box = el("aside", "cardspanel"); box.id = "teamPanel";
+  if (teamView.gone) box.append(el("div", "wait", teamView.gone));
+  if (teamView.panel) box.append(teamCardView(teamView.panel.member, memberName(teamView.panel.member)));
+  return box;
 }
 function teamCardView(member, name) {
   const box = el("div", "teamcard"); box.id = "teamCard";
-  const answer = teamView.card;
-  if (!answer) { box.append(el("div", "wait", "Reading the card…")); return box; }
-  const c = answer.card;
+  const mine = member === myId(), own = mine && state.streams.find(s => s.id === teamView.panel.id);
+  const answer = mine ? (own ? { card: ownForm(own) } : null) : teamView.card;
+  const listed = ((teamView.all || {})[member] || []).find(x => x.id === teamView.panel.id);
+  const c = answer ? answer.card : listed;
+  const close = el("button", null, "Close"); close.id = "teamPanelClose";
+  close.addEventListener("click", () => { teamView.panel = null; teamView.card = null; teamView.gone = ""; teamView.track = null; teamView.waitOn = null; render(); });
+  if (!c) { box.append(el("div", "wait", "Reading the card…"), close); return box; }
   const head = el("div", "row");
-  head.append(el("span", "wno2", name + " " + (c.label || "")), el("span", "stream-title", c.title || c.id), el("span", "pill " + c.state, c.state === "you" ? "needs " + name : c.state),
-    el("span", "stream-meta", c.updatedAt ? showTime(c.updatedAt, "stamp") + " " + zoneLabel(logTime(c.updatedAt)) : ""));
-  box.append(head);
+  head.append(el("span", "wno2", (mine ? "Your" : name) + " " + (c.label || "")), el("span", "stream-title", c.title || c.id), el("span", "pill " + c.state, c.state === "you" ? "needs " + (mine ? "you" : name) : c.state),
+    ...planMarks(c), el("span", "stream-meta", c.updatedAt ? showTime(c.updatedAt, "stamp") + " " + zoneLabel(logTime(c.updatedAt)) : ""));
+  box.append(head, ...offlineMark(member).map(m => { const line = el("div"); line.append(m); return line; }));
   if (c.news) box.append(el("div", "stream-news", c.news));
   if (c.summary) box.append(el("div", "stream-line", c.summary));
   for (const [key, label] of [["running", "Running"], ["blocked", "Blocked"], ["next", "Next"]]) if (c[key]) box.append(el("div", "wait", label + ": " + c[key]));
   if (c.state === "parked" && (c.due || c.waitingOn)) box.append(el("div", "wait", "Parked" + (c.waitingOn ? ", waiting on " + c.waitingOn : "") + (c.due ? ", until " + showTime(c.due, "stamp") : "")));
-  if (c.asks) box.append(el("div", "wait", c.asks + " ask" + (c.asks > 1 ? "s wait" : " waits") + " on " + name));
+  if (c.asks) box.append(el("div", "wait", c.asks + " ask" + (c.asks > 1 ? "s wait" : " waits") + " on " + (mine ? "you" : name)));
   if (c.blocks && c.blocks.length) box.append(renderBlocks(c.blocks, null));
   if (c.decisions && c.decisions.length) {
     box.append(el("div", "sub", "Decisions taken"));
     for (const d of c.decisions) box.append(el("div", "wait", d.title + ": " + d.choice + (d.at ? " (" + showTime(d.at, "stamp") + ")" : "")));
   }
+  if (mine) {
+    const board = el("button", null, "Open on the Board");
+    board.addEventListener("click", () => { expanded[c.id] = true; chooseCard(c.id); showTeamPage(false); });
+    const row = el("div", "row"); row.append(board, close); box.append(row);
+    return box;
+  }
   const key = "about:" + member + ":" + c.id, tracking = teamView.track && teamView.track.member === member && teamView.track.card === c.id;
+  const waiting = teamView.waitOn && teamView.waitOn.member === member && teamView.waitOn.card === c.id;
   if (key in sendingTo) box.append(sendForm({ id: key }));
   else if (tracking) box.append(trackForm(c));
+  else if (waiting) box.append(waitOnForm(c));
   else if (state.canWrite) {
     const send = el("button", null, "Send to " + name + " about this..."); send.id = "teamSendAbout";
     send.addEventListener("click", () => { sendingTo[key] = { to: [member], text: "", fyi: false, track: true, about: { member, card: c.id } }; render(); });
-    const close = el("button", null, "Close"); close.addEventListener("click", () => { teamView.cardId = ""; teamView.card = null; render(); });
-    const row = el("div", "row"); row.append(send, ...trackButtons(member, c), close); box.append(row);
-  }
+    const row = el("div", "row"); row.append(send, ...trackButtons(member, c), ...waitOnButton(member, c), close); box.append(row);
+  } else box.append(close);
   return box;
+}
+// "My card waits on this...": one of the person's cards that Blocked by is offered on (see noteButtons) is marked
+// blocked by the teammate's card, through the same route.
+function waitOnChoices() {
+  return state.streams.filter(s => hasNumber(s) && !s.archived && !s.team && !s.blockedBy && !["done", "incoming", "parked", "blocked"].includes(s.state)
+    && !state.items.some(i => i.stream === s.id && i.status === "open" && i.askedBy !== "you")).sort((a, b) => a.no - b.no || (a.sub || 0) - (b.sub || 0));
+}
+function waitOnButton(member, c) {
+  if (!window.board.team.blockedby || c.state === "done" || !waitOnChoices().length) return [];
+  const b = el("button", null, "My card waits on this..."); b.id = "teamWaitOn";
+  b.addEventListener("click", () => { teamView.waitOn = { member, card: c.id, pick: "" }; render(); focusFirst("teamWaitOnPick"); });
+  return [b];
+}
+function waitOnForm(c) {
+  const f = teamView.waitOn, form = el("div", "teamform"); form.setAttribute("role", "group"); form.setAttribute("aria-label", "My card waits on this");
+  const closed = () => { teamView.waitOn = null; render(); focusFirst("teamWaitOn", "teamSendAbout"); };
+  const pick = el("select", "line teamunder"); pick.id = "teamWaitOnPick"; pick.setAttribute("aria-label", "Your card that waits");
+  pick.append(Object.assign(el("option", null, "Choose your card"), { value: "" }));
+  for (const s of waitOnChoices()) { const o = el("option", null, cardLabel(s) + " " + (s.title || s.id)); o.value = s.id; o.selected = s.id === f.pick; pick.append(o); }
+  const go = el("button", "primary", "Mark blocked"); go.disabled = !f.pick;
+  pick.addEventListener("change", () => { f.pick = pick.value; render(); });
+  go.addEventListener("click", () => teamCall("blockedby", { card: f.pick, member: f.member, on: c.id }, go).then(closed, () => {}));
+  const cancel = el("button", null, "Cancel"); cancel.addEventListener("click", closed);
+  const row = el("div", "row"); row.append(pick, go, cancel);
+  form.append(row, el("div", "hint", "Your card turns blocked until this card is done; then it asks you whether to unblock it."));
+  return form;
 }
 // Track: the person's board keeps a tracking card for a teammate's card and hears of its changes that pass the filter
 // (done always comes through). On a card already tracked: the filter in words, Change and Stop tracking.
@@ -4976,6 +5238,203 @@ function trackForm(c) {
   form.append(actions, el("div", "hint", "Done always comes through, whatever the filter. A tracking card on your board waits for the changes."));
   return form;
 }
+
+// The Messages tab: the person's team notes and what follows them, newest first. A received note (note-*), a sent
+// note with its tracking card (track-<note>), a card of answers (reply-*) and a tracking card of a teammate's card
+// (track-card-*). A row opens that card on the Board.
+function messageOf(s) {
+  const t = s.team || {}, done = s.state === "done";
+  if (s.id.startsWith("track-card-") && t.track) {
+    return { kind: "Tracking", who: memberName(t.track.member), about: (t.track.label || "") + " " + (t.track.title || ""), status: done ? "stopped" : s.state === "you" ? "changed" : "tracking" };
+  }
+  if (s.id.startsWith("note-") && t.role === "recipient") {
+    const about = t.about ? (t.about.mine ? "Your " : (t.about.memberName || memberName(t.about.member)) + "'s ") + (t.about.label || "card") : "";
+    return { kind: "From", who: t.from && t.from.name || "", about, status: done ? "done" : s.state === "incoming" ? "new" : "taken" };
+  }
+  if (s.id.startsWith("track-") && t.role === "sender") {
+    const marks = Object.values(t.status || {});
+    const status = marks.length && marks.every(m => m.done) ? "done" : marks.some(m => m.answered) ? "replied" : marks.some(m => m.taken) ? "taken" : "sent";
+    const parent = state.streams.find(c => c.id === s.parent);
+    return { kind: "To", who: t.all ? "everyone" : (t.to || []).map(m => m.name).join(", "), about: parent ? cardLabel(parent) + " " + (parent.title || "") : "", status };
+  }
+  if (s.id.startsWith("reply-") && t.role === "answers") {
+    const item = state.items.find(i => i.stream === s.id);
+    return { kind: "From", who: item && item.by && item.by.name || "", about: "", status: done ? "done" : "replied" };
+  }
+  return null;
+}
+function ageText(at) {
+  const ms = logTime(at);
+  if (!isFinite(ms)) return "";
+  const minutes = Math.max(0, Math.floor((Date.now() - ms) / 60000));
+  return minutes < 60 ? minutes + " min" : quietFor(minutes * 60);
+}
+function messagesParts() {
+  const rows = state.streams.filter(s => !s.archived).map(s => [s, messageOf(s)]).filter(([, m]) => m)
+    .sort(([a], [b]) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+  if (!rows.length) return [el("div", "hint", "No notes yet. Send one from a card's Send to..., or from a teammate's card on Cards.")];
+  const table = el("table", "teamtable"); table.id = "messagesTable";
+  const head = el("tr"); for (const h of ["Who", "Note", "About", "Status", "Age"]) head.append(el("th", null, h)); table.append(head);
+  for (const [s, m] of rows) {
+    const tr = el("tr", "clickable"); tr.dataset.card = s.id;
+    tr.append(el("td", "who", m.kind + " " + m.who), el("td", "ttl", (hasNumber(s) ? cardLabel(s) + " " : "") + (s.title || s.id)), el("td", null, m.about.trim()),
+      el("td", null, m.status), el("td", "wno2", ageText(s.updatedAt)));
+    tr.addEventListener("click", () => { expanded[s.id] = true; chooseCard(s.id); showTeamPage(false); });
+    table.append(tr);
+  }
+  const box = el("div", "tablebox"); box.append(table);
+  return [box];
+}
+
+// The People tab: the roster, each person's shared cards by state (from the copy, the person's own from the board),
+// and the offline marker of a teammate the hub cannot vouch for.
+function stateCounts(memberId) {
+  const cards = memberId === myId() ? ownShared().map(ownForm) : teamView.all && teamView.all[memberId];
+  if (!cards) return null;
+  const counts = {}; for (const c of cards) counts[c.state] = (counts[c.state] || 0) + 1;
+  return counts;
+}
+function membersParts(link) {
+  if (!Array.isArray(team.members)) return [];
+  const box = el("div", "tablebox"), table = el("table", "teamtable"), headRow = el("tr"); table.id = "peopleTable";
+  for (const h of ["Name", "Time zone", "Presence", "Last seen", "Shared", "Open asks"].concat(STATE_GROUPS.map(s => s === "you" ? "Needs them" : s))) headRow.append(el("th", null, h));
+  table.append(headRow);
+  for (const m of team.members) {
+    const tr = el("tr"), presence = el("td"), name = el("td"), counts = stateCounts(m.id);
+    tr.dataset.member = m.id;
+    presence.append(el("span", "presence " + m.presence, m.presence));
+    name.append(el("span", null, m.name + (m.id === link.memberId ? " (you)" : "") + (m.role === "admin" ? ", admin" : "")), ...offlineMark(m.id));
+    tr.append(name, el("td", null, m.timeZone || ""), presence,
+      el("td", null, m.presence === "away" && m.lastSeen ? showTime(m.lastSeen, "stamp") + " " + zoneLabel(logTime(m.lastSeen)) : ""),
+      el("td", null, String(m.cards == null ? "" : m.cards)), el("td", null, String(m.asks == null ? "" : m.asks)),
+      ...STATE_GROUPS.map(st => el("td", "count", counts ? String(counts[st] || 0) : "")));
+    table.append(tr);
+  }
+  box.append(table);
+  return [box];
+}
+
+// The Insights tab, from the hub's answer the link keeps (contract: GET /api/insights), drawn as the hub sent it: a
+// member's answer has their own row only, an admin's every row; the page never filters by role. Today's overview
+// lists follow.
+function fmt(x) { return x == null ? "" : typeof x === "number" && !Number.isInteger(x) ? x.toFixed(1) : String(x); }
+function plainTable(id, heads, rows) {
+  const table = el("table", "teamtable"); table.id = id;
+  const head = el("tr"); for (const h of heads) head.append(el("th", null, h)); table.append(head);
+  for (const cells of rows) { const tr = el("tr"); for (const c of cells) tr.append(c instanceof Node ? c : el("td", null, fmt(c))); table.append(tr); }
+  const box = el("div", "tablebox"); box.append(table);
+  return box;
+}
+function cell(node) { const td = el("td"); td.append(node); return td; }
+function insightsParts() {
+  const parts = [], x = teamView.insights;
+  if (x === undefined) parts.push(el("div", "wait", "Reading the insights…"));
+  else if (!x) parts.push(el("div", "hint", "No insights yet."));
+  else parts.push(...insightsTables(x));
+  parts.push(...overviewParts());
+  return parts;
+}
+function insightsTables(x) {
+  const at = logTime(teamView.insightsAt || x.asOf), t = x.team || {}, weeks = x.weeks || [];
+  const sum = (perWeek, key) => (perWeek || []).reduce((n, w) => n + (w[key] || 0), 0);
+  const parts = [el("div", "wait", isFinite(at) ? "As of " + shortStamp(at) + ", over " + weeks.length + " weeks." : "")];
+  parts.push(el("div", "sub", "Team"), el("div", "hint", "Median days to done " + (fmt(t.medianDaysToDone) || "none") + ". " + (t.running || 0) + " running, " + (t.stale || 0) + " stale, "
+    + (t.openAsks || 0) + " open asks. Deadlines: " + ((t.deadlines || {}).overdue || 0) + " overdue, " + ((t.deadlines || {}).next14 || 0) + " in the next 14 days."));
+  parts.push(plainTable("insightsWeeks", ["Week of", "Opened", "Moved", "Done"], weeks.map((w, n) => { const p = (t.perWeek || [])[n] || {}; return [w, p.opened || 0, p.moved || 0, p.done || 0]; })));
+  const people = x.people || [];
+  parts.push(el("div", "sub", "People"), plainTable("insightsPeople", ["Name", "Opened", "Moved", "Done", "Median days to done", "Hours running", "blocked", "parked", "needs them", "Stale", "Open asks", "Note: hours to take", "to done"],
+    people.map(p => { const h = p.hoursIn || {}, n = p.noteMedianHours || {}; return [p.name || memberName(p.member), sum(p.perWeek, "opened"), sum(p.perWeek, "moved"), sum(p.perWeek, "done"),
+      p.medianDaysToDone, h.running, h.blocked, h.parked, h.you, p.stale, p.openAsks, n.take, n.done]; })));
+  const waits = x.waits || [];
+  parts.push(el("div", "sub", "Waits"), waits.length ? plainTable("insightsWaits", ["Who waits", "Card", "On", "Since", "Through"],
+    waits.map(w => [memberName(w.from), w.label || w.card, memberName(w.on), w.since ? showTime(w.since, "stamp") : "", { blockedBy: "Blocked by", blocked: "blocked text", note: "a note" }[w.via] || w.via]))
+    : el("div", "hint", "Nobody waits on anyone."));
+  const deadlines = people.flatMap(p => (p.deadlines || []).map(d => [p.name || memberName(p.member), d]));
+  parts.push(el("div", "sub", "Deadlines"), deadlines.length ? plainTable("insightsDeadlines", ["Name", "Card", "Due"],
+    deadlines.map(([name, d]) => [name, (d.label ? d.label + " " : "") + (d.title || d.card), cell(el("span", "duemark" + (d.overdue ? " late" : ""), d.deadline))]))
+    : el("div", "hint", "No deadlines."));
+  const areas = t.areas || [];
+  parts.push(el("div", "sub", "Areas"), areas.length ? plainTable("insightsAreas", ["Area", "Open", "Done in the window"], areas.map(a => [a.area || "No area", a.open || 0, a.doneInWindow || 0]))
+    : el("div", "hint", "No areas on the cards."));
+  parts.push(...decisionParts(x.decisions || []));
+  return parts;
+}
+// The decision log, newest first as the hub sent it: the card's label with the decision's question, and the choice.
+// A text filter on who, the label, the question and the choice.
+function decisionParts(decisions) {
+  const words = searchWords(teamView.decisions);
+  const kept = decisions.filter(d => { const text = searchFold([memberName(d.member), d.label, d.title, d.choice].join(" ")); return words.every(w => text.includes(w)); });
+  const box = el("input", "line cardsearch"); box.id = "insightsDecisionFilter"; box.type = "search"; box.placeholder = "Find a decision"; box.value = teamView.decisions;
+  box.setAttribute("aria-label", "Find a decision");
+  box.addEventListener("input", () => { teamView.decisions = box.value; render(); });
+  const row = el("div", "row"); row.append(box);
+  return [el("div", "sub", "Decisions"), row, kept.length ? plainTable("insightsDecisions", ["When", "Name", "Decision", "Choice"],
+    kept.map(d => [d.at ? showTime(d.at, "stamp") : "", memberName(d.member), (d.label ? d.label + ": " : "") + (d.title || d.card), d.choice]))
+    : el("div", "hint", decisions.length ? "No decision matches." : "No decisions in the window.")];
+}
+
+// The Settings tab: the link line, this board's sharing, and for an admin the team's default, invites and areas.
+function settingsParts(link) {
+  const parts = [...linkParts(link), ...yourSharingParts(link)];
+  if (link.role === "admin") parts.push(...defaultParts(link), ...adminParts(), ...areasParts());
+  return parts;
+}
+// This board's cards the hub does not hold as they stand: held back, too large, refused, over the cap, or waiting
+// for the hub to confirm a removal.
+function yourSharingParts(link) {
+  const marks = link.marks || {}, ids = Object.keys(marks);
+  if (!ids.length) return [];
+  const box = el("div", "teamsec"); box.id = "teamYours";
+  box.append(el("div", "sub", "Your sharing"));
+  for (const id of ids) {
+    const s = state.streams.find(c => c.id === id) || { id };
+    const row = el("div", "shareline");
+    row.append(el("span", "wno2", hasNumber(s) ? cardLabel(s) : id), el("span", null, shareMarkText(marks[id])));
+    row.append(...shareButtons(s, marks[id]));
+    box.append(row);
+  }
+  return [box];
+}
+function defaultParts(link) {
+  const row = el("div", "row"), other = link.visibility === "private" ? "public" : "private";
+  const b = el("button", null, "Make it " + other); b.id = "teamDefault";
+  b.title = other === "public" ? "Every member is asked again before anything of theirs is shared." : "Cards without a tick stop being shared at once.";
+  b.addEventListener("click", () => { if (confirm("Change the team's default to " + other + "?")) teamCall("visibility", { visibility: other }, b).then(() => { teamView.overview = null; loadTeam(); }, () => {}); });
+  row.append(el("span", "sub", "Team default: " + (link.visibility || "public")), b);
+  return [row];
+}
+// The team's areas, the list a card's Area picks from: each with Remove, and a box to add one (at most 30, each at
+// most 40 characters, as the hub keeps them). Every change sends the whole list.
+function areasParts() {
+  const areas = teamAreas(), parts = [el("div", "sub", "Areas")];
+  const list = el("div", "opts"); list.id = "teamAreas";
+  for (const a of areas) {
+    const remove = el("button", "small", "Remove"); remove.setAttribute("aria-label", "Remove " + a);
+    remove.addEventListener("click", () => saveAreas(areas.filter(x => x !== a), remove));
+    const chip = el("span", "areatag", a + " "); chip.append(remove); list.append(chip);
+  }
+  if (!areas.length) list.append(el("span", "hint", "No areas yet: a card's Area is free text."));
+  const box = el("input", "line remindwait"); box.id = "teamAreaNew"; box.type = "text"; box.maxLength = 40; box.placeholder = "A new area"; box.value = teamForm.area;
+  box.addEventListener("input", () => { teamForm.area = box.value; });
+  const add = el("button", null, "Add area"); add.id = "teamAreaAdd"; add.disabled = areas.length >= 30;
+  add.addEventListener("click", () => {
+    const name = teamForm.area.trim();
+    if (!name || areas.includes(name)) return;
+    saveAreas(areas.concat([name]), add).then(saved => { if (saved) teamForm.area = ""; });
+  });
+  const row = el("div", "row"); row.append(box, add);
+  parts.push(list, row);
+  if (teamForm.areasError) { const why = el("div", "err", teamForm.areasError); why.id = "teamAreasError"; parts.push(why); }
+  return parts;
+}
+// Sends the whole list; a refusal (an older hub, a list over the limits) shows its text under the editor and keeps
+// what was typed. Gives whether the list was saved.
+function saveAreas(list, button) {
+  button.disabled = true;
+  return window.board.team.setAreas(list).then(
+    () => { teamForm.areasError = ""; loadTeam(); return true; },
+    (e) => { button.disabled = false; teamForm.areasError = "The areas were not saved: " + (e && e.message || "unknown error") + "."; render(); return false; });
+}
 function adminParts() {
   const parts = [el("div", "sub", "Invites")];
   if (teamForm.invites) {
@@ -5011,13 +5470,17 @@ async function loadInvites() {
   try { teamForm.invites = (await window.board.team.invites()).invites; } catch (e) { teamForm.invites = null; }
   render();
 }
-function showTeamPage(on) {
-  teamOn = on; render();
+function showTeamPage(on, tab) {
+  teamOn = on;
+  if (tab) teamView.tab = tab;
+  showHash(); render();
   presenceSentAt = 0; boardTouched();
   if (teamOn) { loadTeam(); if (team && team.link && team.link.role === "admin") loadInvites(); }
 }
 document.getElementById("teamToggle").addEventListener("click", () => showTeamPage(true));
 document.getElementById("boardTab").addEventListener("click", () => showTeamPage(false));
+// A #team/<tab> address typed or pasted while the page is open opens that tab.
+window.addEventListener("hashchange", () => { const tab = hashTab(); if (tab && window.board && window.board.team) showTeamPage(true, tab); });
 // A board that shares reads the link every 15 seconds too, so its cards' sharing marks stay current.
 setInterval(() => { if (teamOn || !team || sharingShown()) loadTeam(); }, 15000);
 setInterval(() => { if (!teamOn && !sharingShown()) loadTeam(); }, 60000);
@@ -5067,6 +5530,7 @@ installApp.addEventListener("click", async () => {
   // Whether a waiter of the session is connected, so a reply wakes Claude at once.
   if (window.board) window.board.onListening(listeningChanged);
   if (window.board && window.board.onTurn) window.board.onTurn(turnsChanged);
-  loadTeam();
+  if (hashTab() && window.board && window.board.team) showTeamPage(true, hashTab());
+  else loadTeam();
 })();
 </script>

@@ -1,0 +1,87 @@
+# river-board on IBM Bob: what the adapter relies on
+
+Every fact `skills/board/agent_bob.py`, `skills/board/board_hooks.py` (on Bob), `board.py init` and `board.py doctor`
+use about IBM Bob's shell (Bob Shell 2.0 or later, the `bob` command), with its source. Read on 2026-12-21 from Bob
+Shell 2.1.0: its bundled code, `bob.js`, and one recorded Bob session, whose hook inputs are the fixtures in
+`tests/fixtures/bob/` (the environment left out). Only the shell was read, not the IDE and not `bob run`. The hooks
+river-board installs were run by hand with the recorded inputs. A live Bob session loading the plugin folder was not
+checked yet.
+
+Sources: B = Bob Shell 2.1.0's `bob.js` (minified, the names below are its own). R = the recorded session.
+
+## What river-board does on Bob
+
+Install: `python3 <plugin>/skills/board/board.py init --agent bob --yes`. It writes river-board's plugin folder,
+`~/.bob/plugins/river-board/`: `plugin.json`, `hooks/hooks.json` (SessionStart, UserPromptSubmit, Stop, each
+`python3 "<board_hooks.py>" <start|prompt|stop> --agent bob`, timeout 10) and the skill `skills/board/SKILL.md` (a
+copy of `bob/skills/board/SKILL.md`, made by `bob/make_skill.py`). Bob loads the folder by itself, with no enable
+step. A Bob session already open picks it up after a restart. `init --undo --agent bob --yes` removes it. Run init
+again after a plugin update: doctor says when the copy is stale. Bob runs the hooks only in trusted folders
+(`~/.bob/trustedFolders.json`).
+
+What works: the SessionStart hook hands the board's status and waiting replies to the session, the UserPromptSubmit
+hook hands waiting replies with each prompt, and the Stop hook keeps the turn's text (the last assistant message) on
+the board. In Bob the skill is `river-board:board` (`/river-board:board`). Explain uses Claude Code's `claude` when
+it is installed.
+
+Known limits:
+
+- Replies arrive on the next prompt. Bob's Stop hook cannot continue a session and Bob does not wake an idle session,
+  so a reply written while Bob is idle waits until the person types in that session. No waiter on Bob.
+- Bob's shell has no session id: the hooks note it per folder in `.claude/board/agent_sessions/bob/<12 hex>.json`
+  (git-ignored), and `board.py` reads the note of the folder it runs in (`RIVER_BOARD_SESSION_ID` overrides). Two
+  Bob sessions in the same folder share a note: the last prompter wins. A note older than 12 hours is not used.
+- Trust needed: in an untrusted folder Bob skips every hook without a word. Doctor's "folder trust" line says which:
+  a `DONT_TRUST` entry is a problem, a folder with no entry an `info` line. Doctor cannot see `disableGlobalHooks` or
+  `security.folderTrust.enabled` in Bob's settings (river-board never reads those files).
+- No meters, phone push, claude.ai mirror or waiter steps in the skill. `BOB_SESSION=1` makes a shell Bob's even
+  beside another agent's variables (also in an agent started from a Bob shell).
+- A machine with the Codex skill linked at `~/.agents/skills/river-board` shows Bob a second board skill (Bob also
+  reads `~/.agents/skills`). Doctor prints an info line, "other skills": "IBM Bob also reads ~/.agents/skills, where
+  Codex's river-board skill is, so it lists two board skills", with the fix "Use river-board:board, the one from the
+  Bob plugin. On a machine without Codex, init --undo --agent codex --yes takes the Codex skill out."
+
+## Plugin folder
+
+| Fact | Source |
+|---|---|
+| Bob scans `~/.bob/plugins/*` and `<workspace>/.bob/plugins/*` for plugin folders, and sees new and removed folders as they come and go. | B (`G_i`, `pluginRoots`, `scanDirectory`, `watchRoot`) |
+| A plugin folder needs a `plugin.json` that names it: `name` is the only required key, and `disabled` defaults to false. There is no enable step and no marketplace. | B (`h6e`) |
+| A plugin's hooks come from `hooks/hooks.json`. Its top level passes through, its `hooks` object is checked strictly: an unknown key or event voids the whole hooks block. Bob expands `${PLUGIN_ROOT}` and makes `plugins/.data/<dir>`. | B (`X_i.readPluginHooks`, `Y_i`) |
+| The hooks file has the Codex shape: `{"hooks": {"<Event>": [{"hooks": [{"type": "command", "command", "timeout"}]}]}}`, timeout in seconds. | B, R |
+| Plugin skills load only from real `skills/<name>/` folders, named `<plugin>:<name>`, so the skill is a copy and its name is `river-board:board`. | B (`readSkillsContents`) |
+| Plugin hooks run only in trusted folders, and only while `disableGlobalHooks` is off. | B (`getHooks`) |
+| Hooks can also come from the user's `~/.bob/settings/settings.json` or a workspace's `<ws>/.bob/settings.json` (the recorded session used the workspace file). river-board writes neither. | B, R |
+
+## Hook inputs and outputs
+
+| Fact | Source |
+|---|---|
+| Every event's input has `session_id` (32 hex), `cwd` and `hook_event_name`. SessionStart adds `source`, UserPromptSubmit `prompt`, Stop `last_assistant_message`. | R |
+| No transcript path, no turn id, no `stop_hook_active`, no model. So a turn's text is the last assistant message alone, and river-board takes the turn's start from the time the prompt was noted. | R |
+| Plain text that SessionStart and UserPromptSubmit print reaches the model: the recorded session's last message quotes both. | R |
+| JSON `hookSpecificOutput.additionalContext` is parsed for any event. river-board prints plain text. | B |
+| Stop cannot continue a turn: its exit code 2 and `decision: block` are ignored. river-board's Stop hook prints nothing. | B |
+| A Notification event (`idle_prompt` after 60 s) exists, but it cannot add text to the session. | B |
+
+## Session id and detection
+
+| Fact | Source |
+|---|---|
+| The shell commands Bob runs get `BOB_SESSION=1` (and `BOB_SUPERVISED`) and no session id. | R |
+| A running Bob shows as `node` in `ps` (`bob` is a node script), so the process walk that tells Codex from Claude Code does not find it. `BOB_SESSION=1` decides instead. Checked with a stand-in script, not a running Bob. | B |
+| `bob --version` prints the version (2.1.0 on the machine this was written on). | run by hand |
+
+## Skills and trust
+
+| Fact | Source |
+|---|---|
+| User skills are read from `~/.bob/skills/<name>/SKILL.md`, workspace skills from `<ws>/.bob/skills`. Bob also reads `~/.agents/skills` and `~/.claude/skills`. | B |
+| `~/.bob/trustedFolders.json` rates folders `TRUST_FOLDER`, `TRUST_PARENT` (trusts the entry's parent) or `DONT_TRUST`. In an untrusted folder Bob skips every hook and the workspace skills without a word. There is no hook approval prompt. | B |
+
+## Not used (so not relied on)
+
+- Waking an idle Bob session: Bob does not push the end of a background command, so replies wait for the next prompt.
+- A turn's full text beyond the last message: it is in `~/.bob/db/bob.db`, which river-board does not read. Neither
+  does it read `~/.bob/settings.json*`, `~/.bob/settings/*` or `~/.bob/google_accounts.json`.
+- Bob's headless mode for Explain: not wired up, so a Bob board explains with Claude Code's `claude` command.

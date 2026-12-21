@@ -1,7 +1,7 @@
 """`board.py init`: connects the coding agents installed on this machine to river-board, then runs doctor.
 
-It finds the agents whose command is on PATH (claude, codex) and connects the one --agent names (claude, codex or all),
-or, with no --agent, the only one found, or the one the person picks when it can ask.
+It finds the agents whose command is on PATH (claude, codex, bob) and connects the one --agent names (claude, codex,
+bob or all), or, with no --agent, the only one found, or the one the person picks when it can ask.
 
 - Claude Code: the plugin system owns river-board's hooks and skill, so init only says the install command.
 - Codex: init adds river-board's three hooks (SessionStart, UserPromptSubmit, Stop: agent_codex.HOOK_EVENTS) to the
@@ -12,11 +12,21 @@ or, with no --agent, the only one found, or the one the person picks when it can
   first run in undo_folder(), so --undo (also only with --yes) puts the hooks file back byte for byte, puts back or
   removes the link and removes any folder it made. When the hooks file was changed since init last wrote it, --undo
   removes only river-board's hooks.
+- IBM Bob: init writes river-board's plugin folder in Bob's plugins folder (agent_bob.plugin_folder): plugin.json,
+  hooks/hooks.json with the three hooks, and the Bob variant of the skill (bob/skills/board in this plugin), copied.
+  It builds the folder beside Bob's plugins folder and renames it into place, so Bob sees it whole; a Bob session
+  already open picks it up after a restart. It prints each change first and makes it only with --yes; a folder of
+  that name that is not river-board's is left alone. --undo (also only with --yes) removes the files init wrote, the
+  folder, the empty data folder Bob makes for a plugin, and the folders above that init made (kept in UNDO_FILE).
+
+--undo works on the agent --agent names only (nothing for claude), else on every agent init has something to undo
+for.
 """
 
 import difflib
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -24,7 +34,7 @@ import agent
 import board_doctor
 
 AGENTS = agent.AGENTS
-agent_claude, agent_codex = AGENTS["claude"], AGENTS["codex"]
+agent_claude, agent_codex, agent_bob = AGENTS["claude"], AGENTS["codex"], AGENTS["bob"]
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent.parent
 CODEX_SKILL = PLUGIN_ROOT / "codex" / "skills" / agent_codex.SKILL_NAME
 
@@ -73,7 +83,7 @@ def chosen(found, given):
     if len(found) == 1:
         return found
     if not sys.stdin.isatty():
-        print("Found " + " and ".join(found) + ". Say which to connect with --agent claude, --agent codex or --agent all.")
+        print("Found " + " and ".join(found) + ". Say which to connect with " + ", ".join("--agent " + name for name in AGENTS) + " or --agent all.")
         return []
     try:
         answer = input("Connect which agent? [" + "/".join(found) + "/all] ").strip().lower()
@@ -221,16 +231,143 @@ def undo_codex(yes):
     return True
 
 
-def init(project, given, yes, undo, doctor):
+# IBM Bob.
+
+UNDO_FILE = "river-board-init.json"   # in the plugin folder: the folders above it that init made
+
+
+def bob_plan():
+    """(the plugin folder, {path in it: bytes now or None}, {path: bytes init writes}, a problem or "")."""
+    folder, wanted = agent_bob.plugin_folder(), agent_bob.plugin_files(board_doctor.HOOKS_SCRIPT)
+    before = {name: read_bytes(folder / name) for name in wanted}
+    if (folder.exists() or folder.is_symlink()) and not (folder.is_dir() and not folder.is_symlink() and agent_bob.is_river_board_plugin(folder)):
+        return folder, before, wanted, str(folder) + " exists and is not river-board's plugin folder. Move it away, then run init again. Nothing was changed."
+    return folder, before, wanted, ""
+
+
+def show_file_change(path, before, after):
+    """A JSON file's change as a diff; the skill, long and generated, as one line."""
+    if path.suffix == ".json":
+        print(diff(path, before, after), end="")
+    else:
+        print(("+ file " if before is None else "~ file ") + str(path) + " (" + str(after.count(b"\n")) + " lines)")
+
+
+def connect_bob(yes):
+    folder, before, wanted, problem = bob_plan()
+    if problem:
+        print(agent_bob.DISPLAY_NAME + ": " + problem)
+        return False
+    changed = [name for name in wanted if before[name] != wanted[name]]
+    if not changed:
+        print(agent_bob.DISPLAY_NAME + ": river-board's plugin is in place already (" + str(folder) + ").")
+        return True
+    print(agent_bob.DISPLAY_NAME + ": init makes these changes.")
+    for name in changed:
+        show_file_change(folder / name, before[name], wanted[name])
+    if not yes:
+        print("Nothing changed. Run init --agent bob --yes to make these changes.")
+        return False
+    put_plugin_folder(folder, wanted)
+    print("Done. IBM Bob loads the plugin folder by itself and runs its hooks only in folders you trust. A Bob session "
+          "that is already open picks it up after a restart.")
+    print("Undo with: init --undo --agent bob --yes")
+    return True
+
+
+def put_plugin_folder(folder, wanted):
+    """Writes the plugin folder whole in a temporary folder beside Bob's plugins folder, then renames it into place.
+    Bob notices a plugin folder only when it appears (it watches the plugins folder's entries, not the files inside),
+    so the folder must appear with every file in it. An existing folder is copied first (it keeps UNDO_FILE and any
+    file of the person's), then swapped out and removed."""
+    plugins = folder.parent
+    building = plugins.parent / (".river-board-init-" + str(os.getpid()))
+    old = plugins.parent / (".river-board-old-" + str(os.getpid()))
+    if folder.exists():
+        shutil.copytree(folder, building, symlinks=True)
+    else:
+        made = [str(path) for path in missing_parents(folder)]
+        building.mkdir(parents=True)
+        (building / UNDO_FILE).write_text(json.dumps({"folders": made}, indent=2) + "\n", encoding="utf-8")
+    for name, data in wanted.items():
+        (building / name).parent.mkdir(parents=True, exist_ok=True)
+        (building / name).write_bytes(data)
+    plugins.mkdir(exist_ok=True)
+    if folder.exists():
+        folder.rename(old)
+    building.rename(folder)
+    shutil.rmtree(old, ignore_errors=True)
+
+
+def remove_empty(folder):
+    try:
+        folder.rmdir()
+        return True
+    except OSError:
+        return False
+
+
+def undo_bob(yes):
+    folder = agent_bob.plugin_folder()
+    if not (folder.is_dir() and not folder.is_symlink() and agent_bob.is_river_board_plugin(folder)):
+        print(agent_bob.DISPLAY_NAME + ": init has nothing to undo (no river-board plugin in " + str(folder) + ").")
+        return False
+    print(agent_bob.DISPLAY_NAME + ": --undo removes river-board's plugin folder " + str(folder) + ".")
+    if not yes:
+        print("Nothing changed. Run init --undo --agent bob --yes to make these changes.")
+        return False
+    try:
+        made = json.loads((folder / UNDO_FILE).read_text(encoding="utf-8")).get("folders", [])
+    except (OSError, ValueError, AttributeError):
+        made = []
+    names = list(agent_bob.plugin_files(board_doctor.HOOKS_SCRIPT)) + [UNDO_FILE]
+    for name in names:
+        (folder / name).unlink(missing_ok=True)
+    for inner in ("skills/board", "skills", "hooks"):
+        remove_empty(folder / inner)
+    if not remove_empty(folder):
+        print("Left " + str(folder) + " in place: it holds files init did not write.")
+    remove_empty(folder.parent / ".data" / folder.name)   # the plugin's data folder, which Bob makes when it reads the hooks
+    remove_empty(folder.parent / ".data")
+    for path in reversed(made):
+        remove_empty(Path(path))
+    print("Done.")
+    return True
+
+
+# Init and undo.
+
+def has_undo(name):
+    """Whether init has something to undo for the agent."""
+    if name == "codex":
+        return (undo_folder() / "undo.json").is_file()
+    folder = agent_bob.plugin_folder()
+    return folder.is_dir() and agent_bob.is_river_board_plugin(folder)
+
+
+def undo(given, yes):
+    """Undoes init for the agent --agent names only, else (no --agent, or all) for every agent it has something to undo
+    for. Returns the exit code."""
+    undoers = {"codex": undo_codex, "bob": undo_bob}
+    if given == "claude":
+        print("Claude Code: init changes nothing for it, so there is nothing to undo.")
+        return 1
+    names = [given] if given in undoers else [name for name in undoers if has_undo(name)] or list(undoers)
+    done = [undoers[name](yes) for name in names]
+    return 0 if all(done) else 1
+
+
+def init(project, given, yes, undo_asked, doctor):
     """Returns the exit code: 1 when no agent was found or none was chosen, else 0. `doctor(adapter)` runs doctor for
     an agent that was connected."""
-    if undo:
-        return 0 if undo_codex(yes) else 1
+    if undo_asked:
+        return undo(given, yes)
     found = installed()
     if not found:
-        print("No coding agent found on PATH: neither claude (Claude Code) nor codex (Codex).")
+        print("No coding agent found on PATH: neither claude (Claude Code), codex (Codex) nor bob (IBM Bob).")
         print(agent_claude.INSTALL_HINT)
         print(agent_codex.INSTALL_HINT)
+        print(agent_bob.INSTALL_HINT)
         return 1
     print("Found: " + ", ".join(AGENTS[name].DISPLAY_NAME + " (" + AGENTS[name].cli_executable() + ")" for name in found) + ".")
     names = chosen(found, given)
@@ -240,7 +377,7 @@ def init(project, given, yes, undo, doctor):
         return 1
     for name in names:
         print("")
-        connected = connect_claude(project) if name == "claude" else connect_codex(yes)
+        connected = connect_claude(project) if name == "claude" else connect_codex(yes) if name == "codex" else connect_bob(yes)
         if name == "claude" or connected:
             print("")
             print("doctor for " + AGENTS[name].DISPLAY_NAME + ":")

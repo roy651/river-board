@@ -1,0 +1,401 @@
+"""The IBM Bob adapter: everything river-board knows about IBM Bob's shell (`bob`, 2.0 or later), and the only module
+that names it.
+
+agent.py picks this module when $RIVER_BOARD_AGENT is "bob", or when it is unset and the shell is a Bob session's
+(BOB_SESSION is "1"). It has the functions agent_claude.py has. Where Bob has nothing to match, the function says so,
+as on Codex: no plugin options, no list of installed plugins, no meters, no phone push, no waiter wake.
+
+Bob differs from Codex in two ways that shape this module (both from Bob 2.1.0's bundle and one recorded session):
+- Its Stop hook cannot continue a session (STOP_CONTINUES is False), so replies reach the session only at the person's
+  next prompt, through the UserPromptSubmit hook.
+- Its shell has no session id: the id reaches only the hooks, on stdin. So the SessionStart and UserPromptSubmit hooks
+  note it in the board's data, one note per folder (note_session), and session_id() reads the note of the folder its
+  board.py command runs in. Two Bob sessions in the same folder share a note: the last prompter wins.
+
+init installs river-board as a Bob plugin folder, ~/.bob/plugins/river-board/ (plugin.json, hooks/hooks.json and the
+skill), made from the bob/ template of this plugin. Bob reads every folder there by itself, with no enable step, and
+runs its hooks only in folders the person trusted (~/.bob/trustedFolders.json).
+"""
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import agent_claude
+
+NAME = "bob"
+DISPLAY_NAME = "IBM Bob"
+INSTALL_HINT = "Install IBM Bob's shell, 2.0 or later (npm install -g @ibm/bob gives the bob command), then run init again."
+REPLIES_THROUGH_HOOKS = True    # no waiter: Bob does not wake an idle session when a background command ends
+STOP_CONTINUES = False          # Bob ignores what a Stop hook prints and its exit code: a turn's end hands nothing over
+HOOKS_TRUST_HINT = ("In IBM Bob, check that this folder is trusted (the folder trust line) and that no Bob settings file "
+                    "sets disableGlobalHooks.")
+METERS_UNAVAILABLE = ("The board's meters are not available on IBM Bob: river-board has no way to read a Bob session's "
+                      "context use. Everything else works without them.")
+PLUGIN_NAME = "river-board"
+MIN_VERSION = (2, 0)
+SESSION_VARIABLE = "RIVER_BOARD_SESSION_ID"
+SESSIONS_FOLDER = "agent_sessions"
+SESSION_HOURS = 12               # a noted session id older than this is not used
+VERSION_SECONDS = 10
+
+
+def in_session():
+    """True in the shell of a Bob session: Bob sets BOB_SESSION to "1" for the commands it runs (a flag, not an id)."""
+    return os.environ.get("BOB_SESSION") == "1"
+
+
+def project_dir():
+    """Bob names no project folder for hooks: they run in the session's folder, which the payload gives as cwd."""
+    return None
+
+
+def plugin_option(name):
+    """Bob has no plugin options river-board reads: every option counts as not given."""
+    return ""
+
+
+def river_board_folder():
+    """river-board's own folder: the same one as on Claude Code and Codex, so the registry of boards and the update
+    check's files are one per machine whichever agent a session runs."""
+    return Path.home() / ".claude" / "river-board"
+
+
+def bob_home():
+    return Path.home() / ".bob"
+
+
+def plugin_folder():
+    """The plugin folder init writes: Bob loads every folder in ~/.bob/plugins/ that holds a plugin.json."""
+    return bob_home() / "plugins" / PLUGIN_NAME
+
+
+def settings_path():
+    """No settings file for the meters on Bob (see METERS_UNAVAILABLE)."""
+    return None
+
+
+def project_settings_paths(project):
+    return []
+
+
+def installs(project):
+    """Bob keeps no list of installed plugins that river-board reads: no update dot, no What's new marks."""
+    return []
+
+
+def published_source(marketplace):
+    return None
+
+
+# The session id. Bob gives it to hooks only, so the hooks note it beside the board's data, one note per folder:
+# <board data>/agent_sessions/bob/<sha1 of the folder's path, 12 hex digits>.json = {"session", "cwd", "at"}.
+
+def board_data(folder):
+    """The data folder (.claude/board) of the board that `folder` works on, its own or the one it joined, or None."""
+    import board
+    if board.pointer(Path(folder)).get("mode") not in ("local", "joined"):
+        return None
+    try:
+        return board.board_dir(board.board_folder(Path(folder))[0])
+    except SystemExit:
+        return None
+
+
+def session_file(data, folder):
+    """The note of the Bob session in `folder`. One file per folder, so the folders that work on one board (its own
+    and the joined ones) keep their sessions apart."""
+    name = hashlib.sha1(str(Path(folder).resolve()).encode("utf-8")).hexdigest()[:12]
+    return Path(data) / SESSIONS_FOLDER / NAME / (name + ".json")
+
+
+def read_noted(data, folder):
+    """The folder's noted session {session, cwd, at} with `at` as a time, or None when there is none, it does not read
+    or it is another folder's."""
+    try:
+        noted = json.loads(session_file(data, folder).read_text(encoding="utf-8"))
+        at = datetime.fromisoformat(noted["at"].replace("Z", "+00:00"))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    if not isinstance(noted.get("session"), str) or noted.get("cwd") != str(Path(folder).resolve()):
+        return None
+    return dict(noted, at=at if at.tzinfo else at.replace(tzinfo=timezone.utc))
+
+
+def note_session(data, hook):
+    """Notes the hook's session as the latest one in its folder (the SessionStart and UserPromptSubmit hooks call it),
+    so that the board.py commands of that session find their id, and the Stop hook finds when the turn began. The
+    first write also keeps the notes out of git."""
+    import board_doctor
+    import board_platform
+    sid, folder = hook_session(hook)
+    path = session_file(data, folder)
+    first = not (Path(data) / SESSIONS_FOLDER).exists()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    noted = {"session": sid, "cwd": str(folder.resolve()), "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    temporary = path.with_name(path.name + "." + str(os.getpid()) + ".tmp")
+    temporary.write_text(json.dumps(noted) + "\n", encoding="utf-8")
+    board_platform.replace(temporary, path)
+    if first:
+        board_doctor.ignore_in_git(data, SESSIONS_FOLDER + "/")
+
+
+def session_id():
+    """The Bob session id of the session's shell commands, or "": $RIVER_BOARD_SESSION_ID when set, else the id the
+    hooks noted for the folder the command runs in, or the nearest parent up to the folder with the board's pointer,
+    when they noted it less than SESSION_HOURS ago."""
+    given = os.environ.get(SESSION_VARIABLE)
+    if given:
+        return given
+    import board
+    here = Path.cwd().resolve()
+    project = board.find_project(here)
+    data = board_data(project) if project else None
+    noted = None
+    for folder in [here, *here.parents] if data else []:
+        noted = read_noted(data, folder)
+        if noted or board.same_folder(folder, project):
+            break
+    if not noted:
+        return ""
+    if datetime.now(timezone.utc) - noted["at"] >= timedelta(hours=SESSION_HOURS):
+        return ""
+    return noted["session"]
+
+
+# The hooks' input. Every Bob hook gets {session_id, cwd, hook_event_name} on stdin; SessionStart adds source,
+# UserPromptSubmit prompt, Stop last_assistant_message (a string or null). There is no transcript path and no turn id.
+
+def hook_session(hook):
+    """The session id and the folder of a hook's input: Bob runs hooks in the session's folder and gives it as cwd."""
+    return str(hook.get("session_id") or ""), Path(hook.get("cwd") or ".")
+
+
+def turn_from_hook(hook):
+    """The start time of the turn that just ended and the text Bob wrote in it. The text is the payload's last
+    assistant message, the only one Bob gives. The start is the time this session's last prompt (or session start) was
+    noted; None when another session prompted in this folder since."""
+    sid, folder = hook_session(hook)
+    data = board_data(folder)
+    noted = read_noted(data, folder) if data else None
+    start = noted["at"].strftime("%Y-%m-%dT%H:%M:%SZ") if noted and noted["session"] == sid else None
+    last = hook.get("last_assistant_message")
+    return start, (last if isinstance(last, str) else "")
+
+
+def hook_output(event, text):
+    """What a hook prints for Bob to hand `text` to the session: plain text, which Bob adds to the model's context for
+    SessionStart and UserPromptSubmit. Nothing for Stop, which Bob does not read."""
+    return text if text and event in ("start", "prompt") else ""
+
+
+# The plugin folder init writes. Its hooks file has Bob's settings shape, {"hooks": {Event: [group]}}; Bob checks it
+# strictly, and one unknown event or key makes it skip every hook in the file.
+
+HOOK_EVENTS = {"SessionStart": "start", "UserPromptSubmit": "prompt", "Stop": "stop"}
+HOOK_TIMEOUT = 10
+BOB_EVENTS = ("SessionStart", "UserPromptSubmit", "PreCompact", "PostCompact", "PreToolUse", "PostToolUse",
+              "PermissionRequest", "PermissionResolved", "Notification", "Stop", "SessionEnd")
+GROUP_KEYS = {"matcher", "fileSystems", "hooks"}
+HANDLER_KEYS = {"command": {"type", "command", "env", "timeout", "disabled"},
+                "http": {"type", "url", "headers", "allowedEnvVars", "timeout", "disabled"}}
+
+
+def hook_command(hooks_script, event):
+    return "python3 " + json.dumps(str(hooks_script)) + " " + event + " --agent bob"
+
+
+def hooks_config(hooks_script):
+    """river-board's hooks file for the plugin folder: its three hooks, no matcher (Bob has none for these events)."""
+    return {"hooks": {name: [{"hooks": [{"type": "command", "command": hook_command(hooks_script, event), "timeout": HOOK_TIMEOUT}]}]
+                      for name, event in HOOK_EVENTS.items()}}
+
+
+def json_bytes(config):
+    return (json.dumps(config, indent=2) + "\n").encode("utf-8")
+
+
+def template(plugin_root):
+    """This plugin's template of the Bob plugin folder."""
+    return Path(plugin_root) / "bob"
+
+
+def plugin_files(hooks_script):
+    """{path in the plugin folder: bytes} that init writes: plugin.json and the skill from the template, and the hooks
+    file with the commands of this copy of river-board. The skill is a copy, not a link: Bob skips a linked folder."""
+    root = template(Path(hooks_script).resolve().parent.parent.parent)
+    return {"plugin.json": (root / "plugin.json").read_bytes(),
+            "hooks/hooks.json": json_bytes(hooks_config(hooks_script)),
+            "skills/board/SKILL.md": (root / "skills" / "board" / "SKILL.md").read_bytes()}
+
+
+def is_ours(handler):
+    """A handler river-board installed: its command runs board_hooks.py with --agent bob."""
+    command = handler.get("command") if isinstance(handler, dict) else None
+    return isinstance(command, str) and "board_hooks.py" in command and "--agent bob" in command
+
+
+def is_river_board_plugin(folder):
+    """A plugin folder whose plugin.json names river-board."""
+    manifest = agent_claude.read_json(Path(folder) / "plugin.json")
+    return isinstance(manifest, dict) and manifest.get("name") == PLUGIN_NAME
+
+
+def handler_problem(handler):
+    kind = handler.get("type") if isinstance(handler, dict) else None
+    if kind not in HANDLER_KEYS:
+        return "a hook whose type is not command or http"
+    unknown = sorted(set(handler) - HANDLER_KEYS[kind])
+    if unknown:
+        return "a " + kind + " hook with the unknown key " + ", ".join(unknown)
+    if kind == "command" and not (isinstance(handler.get("command"), str) and handler["command"].strip()):
+        return "a command hook with no command"
+    timeout = handler.get("timeout", 1)
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
+        return "a hook whose timeout is not a number of seconds"
+    return ""
+
+
+def hooks_problem(config):
+    """Why Bob would skip the hooks file, as its schema checks it, or "": `hooks` an object of known events, each a list
+    of groups with known keys and at least one hook, each hook of a known type with known keys."""
+    events = config.get("hooks", {}) if isinstance(config, dict) else None
+    if not isinstance(events, dict):
+        return "\"hooks\" is not an object"
+    for name, groups in events.items():
+        if name not in BOB_EVENTS:
+            return "the unknown event " + name
+        if not isinstance(groups, list):
+            return name + " is not a list of groups"
+        for group in groups:
+            if not isinstance(group, dict) or set(group) - GROUP_KEYS:
+                return name + " has a group with an unknown key"
+            if not isinstance(group.get("hooks"), list) or not group["hooks"]:
+                return name + " has a group with no hooks"
+            found = next((handler_problem(handler) for handler in group["hooks"] if handler_problem(handler)), "")
+            if found:
+                return name + " has " + found
+    return ""
+
+
+def hooks_check(project, hooks_script):
+    """(ok, what was found, the fix) for river-board's plugin folder: its plugin.json, a hooks file Bob accepts with
+    this copy's three hooks, and the skill as this copy makes it. Whether Bob runs the hooks in this folder is the
+    folder trust check (more_checks)."""
+    folder, wanted = plugin_folder(), plugin_files(hooks_script)
+    hooks_file, skill = folder / "hooks" / "hooks.json", folder / "skills" / "board" / "SKILL.md"
+    fix = "Run: python3 " + str(Path(hooks_script).with_name("board.py")) + " init --agent bob --yes"
+    if not is_river_board_plugin(folder):
+        return False, "no river-board plugin in " + str(folder) + " (its plugin.json is missing or names another plugin)", fix
+    config = agent_claude.read_json(hooks_file)
+    if not isinstance(config, dict):
+        return False, str(hooks_file) + " is missing or is not a JSON object", fix
+    problem = hooks_problem(config)
+    if problem:
+        return False, str(hooks_file) + " has " + problem + ", so IBM Bob skips every hook in it", fix
+    groups = config.get("hooks", {})
+    handlers = {name: [h for group in groups.get(name, []) for h in group["hooks"]] for name in HOOK_EVENTS}
+    missing = [name for name in HOOK_EVENTS if not any(is_ours(h) for h in handlers[name])]
+    if missing or not skill.is_file():
+        return False, "missing in " + str(folder) + ": " + ", ".join(missing + ([] if skill.is_file() else ["the board skill"])), fix
+    if any(not any(h.get("command") == hook_command(hooks_script, event) for h in handlers[name]) for name, event in HOOK_EVENTS.items()):
+        return False, "the hooks in " + str(hooks_file) + " run another copy of river-board", fix
+    if skill.read_bytes() != wanted["skills/board/SKILL.md"]:
+        return False, "the skill in " + str(skill) + " is not this copy's (river-board changed since init)", fix
+    return True, "the plugin in " + str(folder) + " (IBM Bob runs its hooks in trusted folders only)", ""
+
+
+# Doctor's checks of Bob only: the version, the folder's trust and a second river-board skill.
+
+def version_of(text):
+    found = re.search(r"(\d+)\.(\d+)", text or "")
+    return (int(found.group(1)), int(found.group(2))) if found else None
+
+
+def version_line():
+    executable = cli_executable()
+    if not executable:
+        return None
+    try:
+        done = subprocess.run([executable, "--version"], capture_output=True, text=True, timeout=VERSION_SECONDS)
+        text = done.stdout.strip().splitlines()[0] if done.returncode == 0 and done.stdout.strip() else ""
+    except (OSError, subprocess.SubprocessError):
+        text = ""
+    version = version_of(text)
+    if version is None:
+        return ("version", "info", "the version of " + executable + " is unknown", "river-board needs IBM Bob 2.0 or later.")
+    if version < MIN_VERSION:
+        return ("version", "problem", "IBM Bob " + text + " is older than 2.0", "Update IBM Bob's shell to 2.0 or later.")
+    return ("version", "ok", text + " (2.0 or later)", "")
+
+
+def trust_of(folder):
+    """How ~/.bob/trustedFolders.json ({"folders": {path: TRUST_FOLDER | TRUST_PARENT | DONT_TRUST}}) rates the folder,
+    as Bob reads it: (True, entry) when the folder is a trusted one or inside it (TRUST_PARENT trusts the entry's
+    parent), (False, entry) for a DONT_TRUST entry of the folder itself, (None, "") when no entry decides."""
+    found = agent_claude.read_json(bob_home() / "trustedFolders.json")
+    entries = found.get("folders") if isinstance(found, dict) else None
+    entries = entries if isinstance(entries, dict) else {}
+    folder = Path(folder).resolve()
+    for path, level in entries.items():
+        root = Path(path).resolve() if level == "TRUST_FOLDER" else Path(path).resolve().parent if level == "TRUST_PARENT" else None
+        if root is not None and (folder == root or root in folder.parents):
+            return True, path
+    for path, level in entries.items():
+        if level == "DONT_TRUST" and Path(path).resolve() == folder:
+            return False, path
+    return None, ""
+
+
+def trust_line(project):
+    trusted, entry = trust_of(project)
+    listed = str(bob_home() / "trustedFolders.json")
+    fix = "Start bob in " + str(project) + " and choose to trust the folder, or start it once with bob --trust."
+    if trusted:
+        return ("trust", "ok", str(project) + " is trusted (" + entry + " in " + listed + ")", "")
+    if trusted is False:
+        return ("trust", "problem", str(project) + " is marked DONT_TRUST in " + listed + ", so IBM Bob runs no hooks here", fix)
+    return ("trust", "info", str(project) + " is not in " + listed + ": IBM Bob asks at the first session here, and runs "
+            "river-board's hooks only once it is trusted", fix)
+
+
+def skills_line():
+    """A warning when Codex's river-board skill is in ~/.agents/skills, which Bob also reads."""
+    codex_skill = Path.home() / ".agents" / "skills" / "river-board"
+    if not (codex_skill / "SKILL.md").is_file():
+        return None
+    return ("skills", "info", "IBM Bob also reads " + str(codex_skill.parent) + ", where Codex's river-board skill is, so it "
+            "lists two board skills", "Use river-board:board, the one from the Bob plugin. On a machine without Codex, "
+            "init --undo --agent codex --yes takes the Codex skill out.")
+
+
+def more_checks(project):
+    """Doctor's lines that only Bob has, as (check, state, detail, fix)."""
+    return [found for found in (version_line(), trust_line(project), skills_line()) if found]
+
+
+# Bob has no tool that pushes to the person's phone.
+PUSH_TOOL = None
+
+
+def phone_push(project):
+    return None
+
+
+def cli_executable():
+    """The `bob` command's path, or None. A running Bob shows as `node` in ps (bob is a node script), so agent.py's
+    process walk does not find it."""
+    return shutil.which("bob")
+
+
+# Explain: Bob's headless mode is not wired up, so a Bob board explains with Claude Code's `claude` command when it
+# is installed, and says it is not found otherwise.
+
+explain_executable = agent_claude.explain_executable
+explain_command = agent_claude.explain_command
+explain_environment = agent_claude.explain_environment

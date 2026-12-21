@@ -75,15 +75,16 @@ Usage: python3 board.py [--project <folder>] <command> ...
   team send --to <id,id | all> --text <text> [--fyi] [--card <id>] [--no-track]
                                 a note to teammates; a tracking card follows the answers unless --fyi or --no-track,
                                 under --card when given
-  doctor [--session <name>] [--agent claude|codex]
+  doctor [--session <name>] [--agent claude|codex|bob]
                                 whether this session's agent is wired up to the board: one line per check (agent,
                                 hooks installed, session-start and end-of-turn hooks seen, server, waiter, Explain),
                                 each problem with its fix; exits 1 on a problem. It starts no server. --agent
                                 checks that agent instead of the one running this session
-  init [--agent claude|codex|all] [--yes] [--undo]
+  init [--agent claude|codex|bob|all] [--yes] [--undo]
                                 connects the agents installed here: says Claude Code's plugin install command, and
-                                for Codex adds river-board's hooks to its hooks file and links the skill, each change
-                                shown first and made only with --yes; --undo puts them back. Then runs doctor
+                                for Codex adds river-board's hooks to its hooks file and links the skill, for IBM Bob
+                                writes river-board's plugin folder, each change shown first and made only with --yes;
+                                --undo puts them back (for --agent's agent only, else every agent). Then runs doctor
   boards                        the other boards of this user on this machine, one JSON line each
   join <folder> --session <name>
                                 makes this folder work on the board of <folder>, as the session <name>
@@ -118,6 +119,7 @@ import agent
 import board_phone
 import board_platform
 import board_push
+import board_share
 import board_updates
 import mirror
 import snapshot
@@ -1139,9 +1141,30 @@ def check(board, session, home):
     print("Still yours: cards older than the last decision in the chat, and asks in a card's next or blocks without an open item.")
 
 
+def team_cache_file(project):
+    """The board's team cache (data/team_cache.json, see board_team.py), for the digest's Team section, or None when
+    there is none: the board is on no team (leaving deletes it) or its link has not read the hub yet. A cache from
+    before 0.37.0 has no memberId until the first roster poll: team.json's stands in."""
+    def read(path):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    cache = read(board_dir(project) / "data" / "team_cache.json")
+    if cache is not None and not cache.get("memberId"):
+        cache["memberId"] = (read(board_dir(project) / "team.json") or {}).get("memberId")
+    return cache
+
+
 def card_findings(card, board, now):
     """What `check` reports about one card, whoever owns it. The write commands print the same lines."""
     findings = []
+    if "deadline" in card and card["deadline"] is not None and not board_share.is_date(card["deadline"]):
+        findings.append(card_name(card) + " has deadline " + json.dumps(card["deadline"]) + ", not a date: write it as YYYY-MM-DD, or remove it. Teammates do not see it.")
+    if isinstance(card.get("area"), str) and len(card["area"].strip()) > board_share.AREA_MAX:
+        findings.append(card_name(card) + " has an area of " + str(len(card["area"].strip())) + " characters, over " + str(board_share.AREA_MAX) + ": shorten it. Teammates do not see it.")
     mine = [i for i in board["items"] if i.get("stream") == card["id"]]
     pending = [i for i in mine if i.get("status") in ("open", "answered")]
     if pending and (card.get("archived") or card.get("state") == "done"):
@@ -2375,7 +2398,7 @@ def main():
         since = parse_time(args.since) if args.since else board_digest.default_since(board_docs, now)
         if since is None:
             sys.exit("--since is an ISO time, such as 2026-12-17T07:00:00Z.")
-        digest = board_digest.build(board_docs, now, since, checked(*request(server, "GET", "/api/meters")))
+        digest = board_digest.build(board_docs, now, since, checked(*request(server, "GET", "/api/meters")), team_cache_file(project))
         print(json.dumps(digest, ensure_ascii=False) if args.format == "json" else board_digest.render_md(digest))
     elif args.command == "snapshot":
         write_snapshot(server, project)

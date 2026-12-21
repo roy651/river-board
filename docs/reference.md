@@ -86,6 +86,12 @@ plugin's session start hook passes the option on to the server, so a change take
 - **Back from park**: when a card leaves parking, Claude writes where it stands and the next move, shown first in
   "New since you last read" as "Back from park"; `board.py check` names a card that left parking without one.
 - **Parked cards carry no open ask**: `board.py check` names a parked card that still has an open or answered item.
+- **A deadline and an area**: a card's `deadline` ("YYYY-MM-DD") shows on its head as "due <date>", red once the
+  date is past and the card is not done, and its `area` shows as a tag. Both show in the Team view's table and side
+  panel too. An open card of yours has a Deadline date and an Area (the team's areas as a list, or free text off a
+  team or when the team has none). What you type is kept while the page redraws and written when you leave the box
+  or pick a date. Clearing removes the field. `board.py check`, and every write command, flags a deadline that is not
+  a date and an area over 40 characters. Such a value is not shared with teammates.
 - **Checks on every write**: `board.py set`, `update` and `batch` print the check's findings for the cards they wrote.
 - **Files in replies**: paste or drop any file into a reply box, a note on a card or the New work stream form, up to
   25 MB each. It uploads at once and shows under the box with a cross to take it off. Images (PNG, JPEG, GIF, WebP)
@@ -349,9 +355,9 @@ and side tabs stay under the page header while you scroll a long card.
 
 ## Board search
 
-The search box under the Board view's header ("Search the board") finds cards as you type. `/` puts the focus in it
-when you are not typing somewhere else, Esc clears it, and a second Esc leaves the box. It is not shown on the Team
-page.
+The search box under the Board view's header ("Search the board (press / to jump here)") finds cards as you type. `/`
+puts the focus in it when you are not typing somewhere else, Esc clears it, and a second Esc leaves the box. It is not
+shown on the Team page.
 
 A card matches when every word you type is somewhere on it, case and accents ignored (é finds e), also inside a
 longer word ("W12" finds W12.3). The search reads its label, title, summary, news, next, what it is blocked on or
@@ -422,6 +428,15 @@ with their age), what is due or runs in the next 24 hours, cards that stalled (r
 blocked or parked for more than three days), and the meters. It needs no session open: a morning when the server was
 not running gives one digest at its next start. Pause or archive the card to stop it (an archived or deleted card
 is not made again); Edit schedule changes the time. `board.py digest` prints the same digest in the terminal.
+
+On a team the digest has a fifth part, Team, when it has entries: your cards with a deadline overdue or due within 3
+days (overdue first, then by date in the digest's zone), then teammates' cards whose `effectiveAt` is after the last
+digest, newest first, one line each ("Avery: W12 Release is now done"). The parts come in this order: Since you last
+read, Waiting on you, Today, Stalled, Team, Meters. The result card shows 4 entries per part, 3 when there is a Team
+part (whose lines are at most 2 deadlines, then moves), then "... and N more.". On a team the card's summary and its
+"What it does" name the Team part ("five parts"). The server gives the digest a copy of its team cache, and
+`board.py digest` reads `.claude/board/data/team_cache.json`. The member id comes from `team.json` when the cache has
+none.
 
 ## Full text of a turn
 
@@ -553,36 +568,45 @@ through `/bin/sh`: move inline zsh- or bash-only syntax into a script file first
 
 ## Agents
 
-river-board works with Claude Code and with OpenAI's Codex CLI. Everything it knows about the agent that runs its
-sessions sits in one module per agent: `skills/board/agent_claude.py` for Claude Code, `skills/board/agent_codex.py`
-for Codex. The rest of the board asks the module through `agent.current()` in `skills/board/agent.py`. That picks the
-module `RIVER_BOARD_AGENT` names, in any case (`claude` or `codex`). Left out, the session's shell tells: a Codex
-session's shell (Codex sets `CODEX_SESSION_ID`) uses Codex's module, anything else Claude Code's. A shell with both
-agents' variables (one agent started from the other's shell) uses the module of the agent whose process is the nearest
-above it. Each agent's hooks pass `--agent` so they never depend on the shell. An unknown name gets one warning on
-stderr and Claude Code's module.
+river-board works with Claude Code, with OpenAI's Codex CLI and with IBM Bob. Everything it knows about the agent
+that runs its sessions sits in one module per agent: `skills/board/agent_claude.py` for Claude Code,
+`skills/board/agent_codex.py` for Codex, `skills/board/agent_bob.py` for Bob. The rest of the board asks the module
+through `agent.current()` in `skills/board/agent.py`. That picks the module `RIVER_BOARD_AGENT` names, in any case
+(`claude`, `codex` or `bob`). Left out, the session's shell tells. A Bob session's shell (Bob sets `BOB_SESSION=1`)
+uses Bob's module, whatever else it has, since Bob runs as `node` and no process walk finds it. A Codex session's
+shell (Codex sets `CODEX_SESSION_ID`) uses Codex's module, anything else Claude Code's. A shell with both Codex's and
+Claude Code's variables (one agent started from the other's shell) uses the module of the agent whose process is the
+nearest above it. Each agent's hooks pass `--agent` so they never depend on the shell. An unknown name gets one
+warning on stderr and Claude Code's module.
 Each module covers:
 
 - the session id a session's shell commands carry (stamped on the agent's talk lines as `sid`, and sent by the waiter);
 - the project folder and the plugin options the hooks receive;
-- river-board's own folder, `~/.claude/river-board`, on Codex too, so the registry of boards is one per machine, and
-  the settings files and the status line command and script the meters use. `RIVER_BOARD_HOME` moves only the registry
-  of boards (`boards/`), the update check's `published.json` and `check_updates_off`; `meters-setup` and
+- river-board's own folder, `~/.claude/river-board`, on Codex and Bob too, so the registry of boards is one per
+  machine, and the settings files and the status line command and script the meters use. `RIVER_BOARD_HOME` moves only
+  the registry of boards (`boards/`), the update check's `published.json` and `check_updates_off`; `meters-setup` and
   `statusline.py` always use the module's folder;
 - the installs and marketplaces the update dot and What's new read;
 - the hooks' input, the transcript the turn's full text comes from, and what the hooks print back to the agent;
 - the `claude` command Explain runs: its arguments, its environment and its model;
 - what `doctor` checks for the agent (its command, the plugin or hooks installed) and what `init` installs.
 
+How replies reach the session is two attributes of each module: `REPLIES_THROUGH_HOOKS` (the hooks hand them over,
+no waiter) and `STOP_CONTINUES` (the Stop hook continues the session with them: Claude Code no, since it uses the
+waiter, Codex yes, Bob no). The agents with hooks also have `HOOKS_TRUST_HINT`, the fix doctor gives when the hooks
+are not seen. Bob's module has two names the others lack, asked for only where present: `note_session` (the hooks
+note Bob's session id, which its shell does not have) and `more_checks` (doctor's lines for Bob only).
+
 `board_meters.py`, which the status line runs, still reads Claude Code's status line fields itself: `meters-setup`
 copies it alone beside `statusline.py`, so it cannot import the adapter.
 
-A test (`tests/test_agent_guard.py`) fails when a file other than the two modules has one of these on a line: a
+A test (`tests/test_agent_guard.py`) fails when a file other than the three modules has one of these on a line: a
 `CLAUDE_` variable, `~/.claude`, a `".claude"` string other than the project's `.claude/board` and
 `.claude/board.json`, `installed_plugins` or `known_marketplaces`, `claude -p` or the `claude` command,
 `"--model"` or `"haiku"`, the hook input's `transcript_path` or `last_assistant_message`, the transcript's
 `isMeta` or `isCompactSummary`, Codex's `CODEX_HOME`, `CODEX_SESSION_ID`, `CODEX_THREAD_ID` or `CODEX_API_KEY`,
-`~/.codex`, a `".codex"` string, or the `codex` command. It is a tripwire on these names, not a proof that nothing
+`~/.codex`, a `".codex"` string, the `codex` command, Bob's `BOB_SESSION` or `BOB_SUPERVISED`, a path in `~/.bob`
+or a `.bob` folder, or the `bob` command. It is a tripwire on these names, not a proof that nothing
 else depends on an agent.
 
 ### Codex
@@ -621,29 +645,77 @@ What does not:
 The Codex skill is made from the Claude Code skill by `codex/make_skill.py`, which changes only the agent's name and
 tool names and adds the section in `codex/skill_preface.md`; a test fails when the made file is out of date.
 
+### Bob
+
+What river-board relies on about IBM Bob, each fact with its source, is in [docs/agents/bob.md](agents/bob.md). It
+was read from Bob Shell 2.1.0 (not the IDE, not `bob run`) and one recorded Bob session.
+
+Set it up with `python3 <the board's scripts folder>/board.py init --agent bob --yes` (Bob Shell 2.0 or later, the
+`bob` command). It writes river-board's plugin folder, `~/.bob/plugins/river-board/`: `plugin.json`,
+`hooks/hooks.json` (SessionStart, UserPromptSubmit and Stop, each `python3 "<board_hooks.py>" <start|prompt|stop>
+--agent bob`, timeout 10) and the skill `skills/board/SKILL.md`, a copy of `bob/skills/board/SKILL.md`. Init builds
+the folder beside `~/.bob/plugins/` and renames it into place. Bob loads the folder by itself, with no enable step,
+and a Bob session already open picks it up after a restart. `init --undo --agent bob --yes` removes it. Run init
+again after a plugin update: doctor says when the copy is stale. In Bob the skill is `river-board:board`
+(`/river-board:board`).
+
+What works on Bob:
+
+- The SessionStart hook hands the board's status and the waiting replies to the session, the UserPromptSubmit hook
+  hands the waiting replies with each prompt, and the Stop hook keeps the turn's text (the last assistant message)
+  on the board.
+- Explain, with Claude Code's `claude` command when it is installed on the machine.
+
+What does not, or only in part:
+
+- Replies arrive on the next prompt. Bob's Stop hook cannot continue a session and Bob does not wake an idle session,
+  so a reply written while Bob is idle waits until the person types in that session. There is no waiter on Bob.
+- Bob's shell has no session id. The hooks note it per folder in `.claude/board/agent_sessions/bob/<12 hex>.json`
+  (git-ignored), and `board.py` reads the note of the folder it runs in (`RIVER_BOARD_SESSION_ID` overrides). Two
+  Bob sessions in the same folder share a note: the last prompter wins. A note older than 12 hours is not used.
+- Bob runs the hooks only in trusted folders (`~/.bob/trustedFolders.json`). In an untrusted folder it skips every
+  hook without a word. Doctor's "folder trust" line says which: a `DONT_TRUST` entry is a problem, a folder with no
+  entry an `info` line. Doctor cannot see `disableGlobalHooks` or `security.folderTrust.enabled` in Bob's settings
+  (river-board never reads those files).
+- No session meters, phone push, board on the phone or waiter steps in the skill. `BOB_SESSION=1` makes a shell
+  Bob's even beside another agent's variables, also in an agent started from a Bob shell.
+- Bob also reads `~/.agents/skills`, so on a machine with the Codex skill linked at `~/.agents/skills/river-board`
+  Bob lists two board skills. Doctor's "other skills" line says so: use `river-board:board`, and on a machine without
+  Codex, `init --undo --agent codex --yes` takes the Codex skill out.
+
+The Bob skill is made from the Claude Code skill by `bob/make_skill.py`. It changes the agent's name and tool names,
+leaves out Session meters, Board on the phone and Phone push, rewrites the waiter's steps to "replies arrive on your
+next prompt" (it stops when one of those passages is missing from the Claude Code skill), and adds the section in
+`bob/skill_preface.md`. A test fails when the made file is out of date or names `board.py wait`.
+
 ### doctor
 
-`python3 <the board's scripts folder>/board.py doctor [--session <name>] [--agent claude|codex]` prints one line per
+`python3 <the board's scripts folder>/board.py doctor [--session <name>] [--agent claude|codex|bob]` prints one line per
 check, `ok`, `problem`, `info` or `n/a`, with the fix under each problem, and exits 1 when any check is a problem.
 `--agent` checks that agent instead of the one running this session:
 
 - agent: the agent's command on PATH, and its version;
 - hooks installed: Claude Code's plugin install that reaches this project (or the plugin folder this session loads
   with `--plugin-dir` or `CLAUDE_CODE_PLUGIN_DIRS`), or on Codex river-board's three hooks in
-  the hooks file and the skill link (whether you trusted them in `/hooks` is not something a tool can read);
+  the hooks file and the skill link (whether you trusted them in `/hooks` is not something a tool can read), or on
+  Bob the plugin folder and its hooks file, present, parsing and with valid events (one bad event voids Bob's whole
+  hooks block);
 - session-start hook and end-of-turn hook: whether the board's server saw them for this session (by its agent session
   id), or, run outside a session, for any session in the last day. Every hook tells the server it ran; the server keeps
   the times in `.claude/board/hooks_seen.json` (kept out of git by `.claude/board/.gitignore`) for the last 50
   sessions. A hook that runs while the server is down is not seen. A session whose other hooks were seen counts as
   started; one with no end of turn yet is in its first turn (`info`);
 - board server: answering, and its version. `doctor` starts no server;
-- waiter: listening for this session (Claude Code only; `n/a` on Codex);
+- waiter: listening for this session (Claude Code only, `n/a` on Codex and Bob);
 - Explain command: the `claude` command Explain runs (`info` when it is missing);
 - phone push, for information only (never a problem): Claude Code's "Push when Claude decides" in `/config`
   (`agentPushNotifEnabled`), on or off as the project's `.claude/settings.local.json`, its `.claude/settings.json`,
   `~/.claude/settings.json` or, from older versions, `~/.claude.json` sets it, in that order. Set in none of them,
   Claude Code uses the value saved to your account, which no file holds, and the line says unknown. Managed settings are
-  not read. Phone pushes need it on. `n/a` on Codex.
+  not read. Phone pushes need it on. `n/a` on Codex and Bob.
+
+On Bob, doctor adds three lines: agent version (`bob --version`, 2.0 or later), folder trust and other skills (see
+"Bob").
 
 The settings menu's Connection check shows the same, as the board's server sees it (the home session), and a table of
 the sessions whose hooks reached the server: agent, last start, last turn end, last prompt and, on Claude Code, whether
@@ -651,27 +723,32 @@ its waiter listens.
 
 ### init
 
-`python3 <the board's scripts folder>/board.py init [--agent claude|codex|all] [--yes] [--undo]` finds the agents on
-PATH (`claude`, `codex`) and connects the one `--agent` names, or the only one found, or asks which. For Claude Code it
-changes nothing and says the install command (`claude plugin install river-board --marketplace roy651/cc-plugins`):
-the plugin system owns the hooks. For Codex it does what "Codex" above says, each change shown first and made only with
-`--yes`, then runs `doctor`. A skill link to another copy of river-board (the plugin moved, or a new version in Claude
-Code's cache) is replaced; any other file or link there is refused. It keeps what it found before its first run in
-`~/.codex/river-board-init/`, so `init --undo --yes` puts the hooks file back byte for byte, puts back or removes the
-link and removes any folder init made. When the hooks file was changed since init last wrote it, the undo takes out
-only river-board's hooks. A hooks file whose events are not lists of matcher groups is refused, unchanged.
+`python3 <the board's scripts folder>/board.py init [--agent claude|codex|bob|all] [--yes] [--undo]` finds the agents
+on PATH (`claude`, `codex`, `bob`) and connects the one `--agent` names, or the only one found, or asks which. For
+Claude Code it changes nothing and says the install command
+(`claude plugin install river-board --marketplace roy651/cc-plugins`): the plugin system owns the hooks. For Codex it
+does what "Codex" above says, each change shown first and made only with `--yes`, then runs `doctor`. For Bob it
+writes the plugin folder "Bob" above describes, also only with `--yes`. A skill link to another copy of river-board
+(the plugin moved, or a new version in Claude Code's cache) is replaced; any other file or link there is refused. It
+keeps what it found before its first run in `~/.codex/river-board-init/`, so `init --undo --yes` puts the hooks file
+back byte for byte, puts back or removes the link and removes any folder init made. When the hooks file was changed
+since init last wrote it, the undo takes out only river-board's hooks. A hooks file whose events are not lists of
+matcher groups is refused, unchanged.
+`init --undo --agent <agent>` undoes only that agent's changes. With no `--agent` it undoes every agent that has
+something to undo.
 
 ## Team
 
 Team boards: a hub that knows the team, notes between the members' boards (phase 1), and each member's cards shared
-read-only with the team, with an overview of the team's day (phase 2). Stats come later.
+read-only with the team, with an overview of the team's day (phase 2). Since 0.37.0 a card can carry a deadline and
+an area, and the Team view has Insights, the team's numbers per week, which the hub computes (see "Insights").
 
 ### The hub
 
 `skills/board/river_hub.py` is a small standard-library server, run once for the team on a machine everyone
 reaches (for us, the VM over the VPN). It keeps its data in one folder: `team.json`, the members, the invites, the
-notes and one event log per member. Tokens are never stored, only their SHA-256. The event logs are not trimmed yet:
-each grows by one line per event, which phase 1 leaves for later.
+notes, one event log per member and one change log per member (see below). Tokens are never stored, only their
+SHA-256. The event logs and the change logs are trimmed at start and daily.
 
 ```
 python3 river_hub.py serve --data ~/river-hub --port 8790 --url http://<host>:8790
@@ -683,6 +760,13 @@ python3 river_hub.py members --data ~/river-hub
 `invite` prints a one-time link, valid 7 days, for the name given: the person joins under that name. `remove`
 revokes a member's token at once. Both work on the data folder while the hub runs. A removed member's id is never
 given again (a later Avery becomes `avery-2`), and its event log moves aside, so nobody inherits its notes.
+
+The change log, `changes/<member>.jsonl` in the data folder, is what Insights count from. It gets one line per put
+whose form changed (`sharedUnder` aside), `{at, card, state, prevState, asks, decisions, deadline, area}`:
+`prevState` is null for a new card, `decisions` is a count, and the lines of a full upload carry `seed: true`. A drop
+adds `{at, card, removed: true}`, plus `archived: true` and `sharedUnder` for the archive drop of a card teammates saw.
+Lines are kept 190 days (`RIVER_HUB_CHANGE_DAYS`). A removed member's log moves to `removed/<id>.changes.jsonl`. The
+hub loads every log at start.
 
 ### Joining
 
@@ -717,27 +801,29 @@ Team view. The link may be `http` or `https`.
 - A recipient who leaves the team or is removed counts as finished on the tracking card, marked "left".
 - Lines from teammates show with their names in the card's chat. Cards of team notes stay out of the phone page
   (`board.py mirror`), since they hold teammates' words.
+- The hub stamps each recipient's status in `notes/<id>.json` with `takenAt` and `doneAt` (ISO UTC), the first time
+  only. A done without a take sets both. Notes from before 0.37.0 have none.
 
 ### Sync
 
-The board's server keeps one event stream open to the hub. Events are numbered per member, so after a break the
-server asks for what came after the last one it applied, and the hub sends it: notes wait on the hub while your
-board's server is not running. Your sends, replies and answers wait in `.claude/board/outbox.json` while the hub is
-out of reach and go out in order when it is back; each carries an id, so a resend is not delivered twice. The
-server retries after 1 s, then twice as long each time, up to 60 s. The Team view shows the link's state:
-connected, retrying, removed from the team (the hub refused the token: nothing more is sent, and sends are refused)
-or not joined. An event the board cannot apply is kept in `.claude/board/team_quarantine.jsonl`, the Team view says
-so, and the next event is applied.
+The board's server keeps one event stream open to the hub. Events are numbered per member, so after a break the server
+asks for what came after the last one it applied, and the hub sends it: notes wait on the hub while your board's
+server is not running. Your sends, replies and answers wait in `.claude/board/outbox.json` while the hub is out of
+reach and go out in order when it is back; each carries an id, so a resend is not delivered twice. An outbox call the
+hub answers with 429 stays in the outbox for the next flush. The server retries after 1 s, then twice as long each
+time, up to 60 s. The Team view shows the link's state: connected, retrying, removed from the team (the hub refused
+the token: nothing more is sent, and sends are refused) or not joined. An event the board cannot apply is kept in
+`.claude/board/team_quarantine.jsonl`, the Team view says so, and the next event is applied.
 
 ### Shared cards
 
-What teammates see of a card: its label, title, state, summary, news, next, running and blocked lines, its blocks
-(a note block, a draft of a message, shows as "(a draft message, kept on the owner's board)"), a parked card's due
-time and what it waits on, how many asks are open ("2 asks wait on Avery"), and the decisions taken (title, chosen
-option, time; the last 20). Never its items, replies, files, chat, pins or reads. Never shared: archived cards
-(archiving removes a card from the hub), team note cards (also once taken), the morning digest card and its results,
-and every card under a private card, a team note card or the digest card. A digest result stays home even when it
-is moved out of the digest card. Done cards are shared until archived.
+What teammates see of a card: its label, title, state, summary, news, next, running and blocked lines, its blocks (a
+note block, a draft of a message, shows as "(a draft message, kept on the owner's board)"), a parked card's due time
+and what it waits on, how many asks are open ("2 asks wait on Avery"), the decisions taken (title, chosen option,
+time, the last 20), and its deadline, area and the teammate's card it is blocked by. Never its items, replies, files,
+chat, pins or reads. Never shared: archived cards (archiving removes a card from the hub), team note cards (also once
+taken), the morning digest card and its results, and every card under a private card, a team note card or the digest
+card. A digest result stays home even when it is moved out of the digest card. Done cards are shared until archived.
 
 - Cards are public by default, the team's setting. A Private tick on the new-card form and a lock in each card's
   title row keep a card off the hub; a private card keeps its children private too ("private through W20"). On a
@@ -758,36 +844,124 @@ is moved out of the digest card. Done cards are shared until archived.
   does not catch a bare key with no known shape, such as an IBM Cloud key pasted alone.
 - A card over 64 KB is not shared ("too large"); a member shares at most 2,000 cards (the oldest done ones are left
   out first).
+- The shared form has three optional keys after its 19 required ones, present only when set, so a card without them
+  keeps its hash: `deadline` ("YYYY-MM-DD", a real date), `area` (text, at most 40 characters) and `blockedBy`
+  (`{member, card}`, only while the card is blocked by a teammate's card, since a Blocked by one of your own cards is
+  not shared). A value the hub would refuse is left out of the form, so the card is still shared. The hub refuses a
+  bad one as "wrong type or length: <name>".
+- `GET /api/hello` lists the keys: `"fields": ["deadline", "area", "blockedBy"]` (a 0.36.0 hub has none). At every
+  (re)connect the board's server reads it, and when `fields` does not list the three keys (a hub before 0.37.0),
+  every put leaves them out. After the hub is updated, the next reconnect puts those cards again.
+- Every batch of a full upload (reconnect, join, sharing turned on) carries `"seed": true`, and drops of archived
+  cards are listed again in `"archived"` (not a list of ids gives 400). A 0.36.0 hub ignores both. The hub also takes
+  a put as a seed when its body has `reconciled: true`, or when the member has not reconciled since the hub started.
 - The board's server sends cards by state: a card's latest form, 5 s after the last change (30 s at most), and only
   when it changed. On every (re)connect it asks the hub what it holds and sends the difference, so a lost ledger, a
   hub restored from an old copy, or cards deleted while the hub was away all settle. Teammates' cards are kept on
   your board, in `.claude/board/data/team_cache.json` (see "The Team page"). The files: `.claude/board/team_shared.json` (what the hub holds) and
   `team_removals.json` (removals not yet confirmed); the server does not exit idle while one is pending.
-- The hub keeps only the latest version of each card, serves only cards that say they are not private and were
-  put under the team's current setting, and after a restart hides each member's cards until that member's board has
-  reconnected.
+- The hub keeps only the latest version of each card, and serves only cards that say they are not private and were
+  put under the team's current setting. After a restart it serves each member's held cards at once, also before that
+  member's board reconnects. Entries of `/api/cards`, rows of `/api/members` and Insights' `people` rows carry
+  `"reconciled": bool` (false: the owner's board has not reconnected since the hub started). The `cards` event on a
+  first reconcile stays.
 
 ### The Team page
 
-The Board and Team switch in the header. The Team page shows the link, the sharing question until it is answered,
-and an overview: what moved today (since your local midnight), what is stalled (running with no update for a day,
-blocked or parked for three days), and the decisions taken today. Then the members, with their shared cards and
-open asks; Open shows a member's cards by state, and a card read-only, with "Send to <name> about this...". The
-owner gets the note as "About your W12: <title>", and Take it offers that card first. Your own cards that are not
-shared as they stand are listed under Your sharing. The admin changes the team's default here (or with `board.py
-team visibility public|private`).
+The Board and Team switch in the header. The Team view has five tabs: Cards, Messages, People, Insights and
+Settings. The tab is in the address (`#team/cards`, `#team/messages`, `#team/people`, `#team/insights`,
+`#team/settings`): opening such a link opens the Team view on that tab, and going back to Board clears it. The
+sharing question, the link's errors and the "The hub does not answer. As of ..." line show above every tab.
 
-The page never waits on the hub. Your board's server keeps the roster, today's overview and every teammate's shared
-card, whole with its hash, in `.claude/board/data/team_cache.json`, and the page reads that copy at once. The server
-syncs it in full when its link to the hub (re)connects (fetching only the cards whose hash changed), fetches one card
-when the hub says it changed, and reads the roster and overview every 15 s while a page shows the Team tab, else every
-60 s. With the hub out of reach the page shows the copy "as of <time>". Every hub call goes over one kept-alive
-connection and writes a line to `.claude/board/server.log` (`hub GET /api/members 412 ms 200`).
+- **Cards**: one table of every teammate's shared card and your own shared cards. Columns: Person, Label, Title,
+  State, Area, Deadline, Updated, Asks, Next or Waiting on, Tracked. Filters: person and state (several at once),
+  area, a text box (title, label, summary, news, next, blocked, case and accents ignored) and Tracked by me. Click a
+  header to sort, click again to reverse. Group by person, state or area. Done cards are hidden unless State picks
+  Done.
+- **The three counts** above the table come from today's overview: Today (what moved since your local midnight),
+  Stalled (running with no update for a day, blocked or parked for three days) and Decisions (taken today). Each
+  shows the cards the overview lists, with "+N not listed" beside a count that has more. A click shows just those
+  cards, done ones included, and a second click clears it.
+- **A row** opens the card read-only in a side panel: Send to <name> about this..., Track, "My card waits on
+  this..." (marks one of your open cards blocked by it, as Blocked by... does) and Close. The owner gets the note as
+  "About your W12: <title>", and Take it offers that card first. Your own card's panel has "Open on the Board".
+- **Offline**: a teammate whose presence is away, or whose board has not reconnected to the hub since the hub
+  started, shows their cards with "offline, as of <last seen>" (in the Person cell, the People row and the side
+  panel).
+- **Messages**: your notes received (`note-*`), sent with a tracking card (`track-*`), answers (`reply-*`) and
+  tracking cards (`track-card-*`), newest first: who, the note, the card it is about, status (new, taken, sent,
+  replied, done, tracking, changed, stopped) and age. A row opens that card on the Board.
+- **People**: the members table, plus each person's shared cards counted by state.
+- **Insights**: from your board's copy of the hub's insights (8 weeks), with its "As of" time: team totals per week,
+  people rows (a member sees their own row, an admin every row, as the hub decides), waits, deadlines, areas, and the
+  decision log (When, Name, Decision as "W13: <question>", Choice) with a text filter. Then today's lists (Today,
+  Stalled, Decisions). "No insights yet" until your board has a copy. See "Insights" below.
+- **Settings**: the link line (team, hub, state, outbox, Leave) and Your sharing, your own cards that are not shared
+  as they stand. An admin also gets the team's default (or `board.py team visibility public|private`), invites, and
+  Areas: at most 30, each at most 40 characters. A hub older than 0.37.0 refuses them, and the editor says so.
 
-Routes (the page's, on your board's server): `GET /api/team` (the link's state, `members`, `rosterError`,
-`overview`, `fetchedAt`, the last good hub read, and `hubOk`); `GET /api/team/overview`, `/api/team/cards?member=`
-and `/api/team/card?member=&id=`, each with `fetchedAt` and `hubOk` (a card not in the copy is 404).
-`POST /api/presence` takes `{page, active, tab}`, with `tab` "board" or "team".
+The page never waits on the hub. Your board's server keeps the roster, today's overview and every member's shared
+card (yours included), whole with its hash, in `.claude/board/data/team_cache.json`, and the page reads that copy at
+once. The server syncs it in full when its link to the hub (re)connects (fetching only the cards whose hash changed),
+fetches one card when the hub says it changed, and reads the roster and overview every 15 s while a page shows the
+Team tab, else every 60 s. With the hub out of reach the page shows the copy "as of <time>". Every hub call goes over
+one kept-alive connection and writes a line to `.claude/board/server.log` (`hub GET /api/members 412 ms 200`).
+
+The cache's keys: `members`, `overview`, `cards` (every member's list), `fetchedAt`, `areas` (the team's list, from
+the roster read), `memberId` (this board's member), `insights` (the hub's `/api/insights?weeks=8` answer, or null on a
+hub without it) and `insightsAt`. Each cached card keeps `reconciled` from the hub's list (false: the owner's board has
+not reconnected since the hub started). Insights are read at the first roster poll after a start, then at a poll at
+least 5 minutes after the last read while a page shows the Team tab, else 30 minutes, and at the next pass after a
+leave, a join or a role change. A failed read keeps the old copy with its `insightsAt` and leaves the hub's state
+alone. The tests set the periods with `RIVER_BOARD_TEAM_INSIGHTS_TEAM_SECONDS` (300) and
+`RIVER_BOARD_TEAM_INSIGHTS_SECONDS` (1800).
+
+Routes (the page's, on your board's server, all from the cache, never waiting on the hub):
+
+- `GET /api/team`: the link's state, `members`, `rosterError`, `overview`, `fetchedAt` (the last good hub read),
+  `hubOk` and `areas` (the cached list, `[]` off a team).
+- `GET /api/team/overview`, `/api/team/cards?member=` and `/api/team/card?member=&id=`, each with `fetchedAt` and
+  `hubOk` (a card not in the copy is 404). Without `member`, `/api/team/cards` answers
+  `{cards: {member: [list forms, with reconciled]}, fetchedAt, hubOk}`.
+- `GET /api/team/insights`: `{insights, insightsAt}`.
+- `POST /api/team/areas {areas: [...]}`: sent to the hub's admin route `POST /api/team`, whose answer or refusal
+  (403 for a member) comes back as it is, then the roster is read again. A hub before 0.37.0 gets no call: the answer
+  is 409 "the hub is older than 0.37.0".
+- `POST /api/presence` takes `{page, active, tab}`, with `tab` "board" or "team".
+
+The page's shim has `team.allCards()`, `team.insights()` and `team.setAreas(list)` for these.
+
+### Insights
+
+`GET /api/insights?weeks=N` on the hub (any member, N from 1 to 26, default 8, else 400) answers with the team's
+numbers per week, Monday to Sunday in UTC, the current week last. Only cards the hub serves count. An admin gets every
+person and every wait, a member only their own row and the waits they are on either side of. The team totals are the
+same for both. The answer is computed per request and nothing is stored. Measured: insights for 10 members with 2,000
+cards each answer in 0.32 s on Python 3.14 (Mac), 0.76 s on Python 3.9.
+
+```
+{"weeks": [<Monday dates, oldest first>], "asOf": iso, "role": "admin"|"member",
+ "team": {"perWeek": [{"opened", "moved", "done"}...], "medianDaysToDone", "stale", "openAsks", "running",
+          "areas": [{"area", "open", "doneInWindow"}], "deadlines": {"overdue": n, "next14": n}},
+ "people": [{"member", "name", "reconciled", "perWeek": [...], "medianDaysToDone",
+             "hoursIn": {"running", "blocked", "parked", "you"}, "stale", "openAsks", "running",
+             "noteMedianHours": {"take", "done"}, "deadlines": [{"card", "label", "title", "deadline", "overdue"}]}],
+ "waits": [{"from": member, "card", "label", "on": member, "since", "via": "blockedBy"|"blocked"|"note"}],
+ "decisions": [{"member", "card", "label", "title", "choice", "at"}]}
+```
+
+- Opened is a card's first change-log line with no `prevState` that is not a seed, so cards shared before 0.37.0
+  never count as opened or in days to done (their moves and done do). Moved counts every line whose state differs
+  from `prevState`. Time in a state runs from its line to the next line, a drop, or now. Stale: not done, and no
+  change-log line (or, for a card with none, no `effectiveAt`) in 7 days.
+- Waits come from a blocked card's Blocked-by link, else from each member its blocked text names (whole word, case
+  ignored), else from open notes (not FYIs, not on a member who left), longest first, at most 50. The note medians
+  count notes sent in the window. Decisions come newest first, at most 200.
+- Archived cards keep counting from their log (per week, days to done, hours in, areas done, not decisions) while
+  the team's visibility is the one they were shared under.
+- Areas: `POST /api/team` (admin) takes `visibility`, `areas` or both. `areas` is a list of at most 30 texts of 1 to
+  40 characters (duplicates dropped), else 400 and nothing is written. `GET /api/members` returns `team.areas` (`[]`
+  when never set). Changing the areas sends no event.
 
 ### Tracking and blocked by
 
@@ -798,7 +972,9 @@ and `/api/team/card?member=&id=`, each with `fetchedAt` and `hubOk` (a card not 
   Got it (back to blocked, `POST /api/team/done {card}`) and Stop tracking (`POST /api/team/untrack {card}`: the card
   is done; it works also after a leave). When the card is done or no longer shared, Got it ends the tracking card,
   unless the card was reopened since. Deleting the tracking card ends the track. Your own cards are not tracked
-  (400): block a card by one instead. The hub refuses a 51st track.
+  (400): block a card by one instead. The hub refuses a 51st track, and takes at most 60 `POST /api/track` calls per
+  member per hour (`RIVER_HUB_TRACK_CALLS_PER_HOUR`, counted in memory), then answers 429 "too many track changes,
+  try later". `/api/untrack` is never limited.
 - **Blocked by**: `POST /api/team/blockedby {card, member?, on}` blocks one of your cards by a teammate's card
   (`member`) or one of your own: `blocked` "Waiting on Avery's W12", `blockedBy {member?, card, label, title}`. When
   that card is done (or, for a teammate's, no longer shared) your card comes to Needs you with Unblock
@@ -812,14 +988,18 @@ and `/api/team/card?member=&id=`, each with `fetchedAt` and `hubOk` (a card not 
 
 `board.py team leave` (or Leave on the Team page) tells the hub. When the hub does not answer, the leave waits
 ("Leaving, waiting for the hub"): nothing more is shared, and the board retries until the hub confirms, then forgets
-the team. The hub deletes a member's shared cards when it leaves or is removed.
+the team. The hub deletes a member's shared cards when it leaves or is removed. A removed member's cards leave every
+viewer at once: each viewer gets a `card` event with `removed` per card.
 
 ### Upgrading the hub
 
-Copy the new `river_hub.py` over the installed one and restart the hub; the data folder stays as it is. After the
-restart, each member's cards show again once that
-member's board reconnects. A board still on 0.31.0 shares nothing and never gets the new `team` event; update every
-member.
+Copy the new `river_hub.py` over the installed one and restart the hub. The data folder stays as it is. After the
+restart the hub serves each member's cards at once, marked not reconciled until that member's board reconnects. A
+board still on 0.31.0 shares nothing and never gets the new `team` event: update every member.
+
+0.37.0 needs the hub redeployed. A hub before 0.37.0 gets cards without deadline, area and Blocked by, refuses the
+areas (the board answers 409 without calling it), and has no Insights, so the Insights tab says "No insights yet".
+After the hub is updated, each board puts those cards again at its next reconnect.
 
 ### Presence
 
@@ -855,13 +1035,15 @@ seen.
 | `skills/board/mirror.py`, `skills/board/mirror_page.html` | The phone page on claude.ai: what goes into the page's database and the plan of writes, and the page that shows it and takes replies |
 | `skills/board/board_phone.py` | The phone page's read schedule, the import of its replies, and the Send now block |
 | `skills/board/board_push.py` | The lines of the phone push (`board.py push-text`) |
-| `skills/board/board_hooks.py`, `hooks/hooks.json` | The hooks: the Stop hook that sends each turn's full text to the board's server, and the session start; on Codex they also hand replies to the session |
+| `skills/board/board_hooks.py`, `hooks/hooks.json` | The hooks: the Stop hook that sends each turn's full text to the board's server, and the session start; on Codex and Bob they also hand replies to the session |
 | `skills/board/board_explain.py` | Explain: the prompt, the `claude -p` call and the kept answers |
 | `skills/board/board_updates.py` | The daily check of the published version, and the changelog's reader for What's new |
-| `skills/board/agent.py`, `skills/board/agent_claude.py`, `skills/board/agent_codex.py` | The agent adapters: everything that depends on Claude Code or Codex (see Agents) |
+| `skills/board/agent.py`, `skills/board/agent_claude.py`, `skills/board/agent_codex.py`, `skills/board/agent_bob.py` | The agent adapters: everything that depends on Claude Code, Codex or Bob (see Agents) |
 | `skills/board/board_doctor.py`, `skills/board/board_init.py` | `board.py doctor` and `board.py init` (see Agents) |
 | `codex/` | For Codex: the skill made from the Claude Code skill, its preface and maker, and the hooks example |
 | `docs/agents/codex.md` | What river-board relies on about Codex, with sources |
+| `bob/` | For IBM Bob: the plugin folder's template, the skill made from the Claude Code skill, its preface and maker |
+| `docs/agents/bob.md` | What river-board relies on about IBM Bob, with sources |
 | `CHANGELOG.md` | What changed in each version, shown under What's new |
 | `skills/board/sw.js`, `offline.html`, `icon*` | For the installed app: the service worker, the page shown when the server is not running, the icons |
 | `commands/board.md` | The `/board` command |
@@ -872,9 +1054,10 @@ seen.
 | `tests/test_updates.py` | Tests for the update check, What's new's changelog route and the changelog's headings |
 | `tests/test_agent_claude.py`, `tests/fixtures/claude/` | The contract with Claude Code: recorded hook inputs, status line input and transcript |
 | `tests/test_agent_codex.py`, `tests/fixtures/codex/` | The contract with Codex, from its documented hook inputs and rollout format, and the Codex hooks |
+| `tests/test_agent_bob.py`, `tests/fixtures/bob/` | The contract with Bob, from recorded hook inputs, and Bob's init, doctor and skill |
 | `tests/test_doctor.py` | Tests for `doctor`, the hook sightings and `init` |
 | `tests/test_hub.py`, `tests/test_team.py` | Tests for the hub alone, and for moves and notes between two boards and a hub on loopback |
-| `tests/test_agent_guard.py` | Fails when a file other than the adapters names Claude Code or Codex |
+| `tests/test_agent_guard.py` | Fails when a file other than the adapters names Claude Code, Codex or Bob |
 
 ## Limits
 

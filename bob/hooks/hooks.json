@@ -1,0 +1,38 @@
+{
+  "description": "river-board's hooks for IBM Bob. board.py init --agent bob writes these hooks to ~/.bob/plugins/river-board/hooks/hooks.json with this plugin's real path in place of RIVER_BOARD_PLUGIN.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"RIVER_BOARD_PLUGIN/skills/board/board_hooks.py\" start --agent bob",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"RIVER_BOARD_PLUGIN/skills/board/board_hooks.py\" prompt --agent bob",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"RIVER_BOARD_PLUGIN/skills/board/board_hooks.py\" stop --agent bob",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
