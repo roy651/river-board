@@ -28,7 +28,7 @@ DAY = timedelta(days=1)
 STALLED_RUNNING = DAY
 STALLED_WAITING = timedelta(days=3)
 REASON_CHARS_MAX = 120
-BLOCK_ENTRIES_MAX = 4     # entries per section on the result card: with every section full, 27 of check's 30 lines
+BLOCK_ENTRIES_MAX = 4     # entries per section on the result card: with every section full, 28 of check's 30 lines
 CLOCK_SLACK = timedelta(hours=1)  # a short time text up to this far ahead of now still counts as today's
 RUN_LINES_MAX = 20
 TITLE = "Morning digest"
@@ -320,8 +320,44 @@ def render_blocks(digest):
 
 
 def summary(digest):
-    counts = [str(len(section["entries"])) + " " + section["title"].lower() for section in digest["sections"]]
-    return ("; ".join(counts) + ".") if counts else "Nothing waits on you."
+    """The result card's summary: the task in a few words, then how the run went."""
+    counts = [str(len(section["entries"])) + ((" change" if len(section["entries"]) == 1 else " changes") if section["key"] == "unread" else " " + section["title"].lower())
+              for section in digest["sections"]]
+    return "Morning digest since your last read: " + (", ".join(counts) if counts else "nothing waits on you") + "."
+
+
+def news_line(digest, label, day):
+    """The recurring card's news: the last run, with what in it asks for the person (waiting on them, stalled)."""
+    counts = [str(len(section["entries"])) + " " + section["title"].lower() for section in digest["sections"] if section["key"] in ("waiting", "stalled")]
+    return "Last digest: " + label + " (" + day + "): " + (", ".join(counts) if counts else "nothing waits on you") + "."
+
+
+# The recurring card's summary and "What it does" section say the task and its schedule. A run rewrites them from the
+# schedule as it is (so Edit schedule shows) and never puts the last run there: that goes in news and the Runs list.
+
+def task_summary(repeat):
+    words = board.schedule_words(repeat)
+    return (words[:1].upper() + words[1:] + ": the board's server writes a digest of this board (since your last read, waiting on you,"
+            " today, stalled) on a card under this one.")
+
+
+def what_it_does(no):
+    return [{"t": "h", "v": "What it does"},
+            {"t": "list", "v": ["Each run writes a digest of this board on a new card under this one (W" + str(no) + ".n), done on arrival. No session is needed.",
+                                "The digest has four parts: what changed since you last read the board, what waits on you, what is due or runs today, and what has stalled, then the meters.",
+                                "Read a digest and archive it. Pause or archive this card to stop the digests; Edit schedule changes the time."]}]
+
+
+def runs_of(card):
+    """The run lines: the first list under a heading that starts with "Runs", before the next heading. A person may
+    have renamed the heading ("Runs (newest first)") or put a line of text above the list."""
+    under_runs = False
+    for block in card.get("blocks") or []:
+        if block.get("t") == "h":
+            under_runs = str(block.get("v") or "").startswith("Runs")
+        elif under_runs and block.get("t") == "list":
+            return list(block.get("v") or [])
+    return []
 
 
 # The server's side. The board's server calls make_digest_card once at its start and run_due at its start and once a
@@ -378,7 +414,7 @@ def make_digest_card(store, now):
         card = dict(parking(repeat, now), no=no, title=TITLE, repeat=repeat,
                     order=max((card.get("order") or 0 for card in streams), default=0) + 1,
                     updatedAt=board.iso(now), updated=board.iso(now)[5:16].replace("T", " "),
-                    summary="Each morning the board's server writes a digest of the board on a card under this one. Pause or archive this card to stop it; Edit schedule changes the time.",
+                    summary=task_summary(repeat), blocks=what_it_does(no),
                     news="New: a morning digest of the board, written by the board's server.")
         counter_write = ({"op": "update", "collection": "meta", "doc_id": "board", "data": {"lastNo": no, "digestCard": card_id}, "if_version": meta["version"]}
                          if meta else {"op": "set", "collection": "meta", "doc_id": "board", "data": {"lastNo": no, "digestCard": card_id}})
@@ -417,7 +453,7 @@ def run_one(store, doc, now, meters):
     resumed = card.get("state") == "idle" and card.get("due") is None
     if resumed or (due is not None and card.get("serverSchedule") != schedule_of(card["repeat"])):
         store.write([{"op": "update", "collection": "streams", "doc_id": doc["id"], "if_version": doc["version"],
-                      "data": dict(parking(card["repeat"], now), repeat={"running": False, "runStartedAt": None})}])
+                      "data": dict(parking(card["repeat"], now), repeat={"running": False, "runStartedAt": None}, summary=task_summary(card["repeat"]))}])
     return []
 
 
@@ -432,18 +468,18 @@ def run_card(store, doc, due, now, meters):
     sub = max([board.whole_number(other.get("sub")) for other in streams if other.get("parent") == doc["id"]] + [board.whole_number(repeat.get("lastSub"))]) + 1
     label = "W" + str(card["no"]) + "." + str(sub)
     missed = board.missed_runs(repeat, due, now)
+    covers = [{"t": "p", "v": "Covers " + str(missed) + (" missed run." if missed == 1 else " missed runs.")}] if missed else []
     result = {"no": card["no"], "sub": sub, "parent": doc["id"], "title": TITLE + ", " + now.astimezone(zone).strftime("%Y-%m-%d"),
-              "state": "done", "blocks": render_blocks(digest), "summary": summary(digest), "news": summary(digest),
+              "state": "done", "blocks": covers + render_blocks(digest), "summary": summary(digest), "news": summary(digest),
               "run": {"at": board.iso(now), "missed": missed}, "order": max((other.get("order") or 0 for other in streams), default=0) + 1,
               "updatedAt": board.iso(now), "updated": board.iso(now)[5:16].replace("T", " ")}
     if card.get("owner"):
         result["owner"] = card["owner"]
-    runs = next((block.get("v") for block in card.get("blocks") or [] if block.get("t") == "list"), []) or []
     line = shown(now, timezone.utc) + " UTC opened " + label + (" (covers " + str(missed) + " missed runs)" if missed else "")
     parent = dict(parking(repeat, now, due),
                   repeat={"lastRunAt": board.iso(now), "lastSub": sub, "missed": 0, "running": False, "runStartedAt": None},
-                  blocks=[{"t": "h", "v": "Runs"}, {"t": "list", "v": ([line] + list(runs))[:RUN_LINES_MAX]}],
-                  summary="Repeats " + board.schedule_words(repeat) + ", run by the board's server. Last: " + label + ".")
+                  blocks=what_it_does(card["no"]) + [{"t": "h", "v": "Runs"}, {"t": "list", "v": ([line] + runs_of(card))[:RUN_LINES_MAX]}],
+                  summary=task_summary(repeat), news=news_line(digest, label, now.astimezone(zone).strftime("%m-%d")))
     results = store.write([{"op": "update", "collection": "streams", "doc_id": doc["id"], "if_version": doc["version"], "data": parent},
                            {"op": "add", "collection": "streams", "data": result}])
     return results[1]["id"]

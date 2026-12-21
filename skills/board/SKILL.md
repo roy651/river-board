@@ -808,8 +808,9 @@ way. A parked card says what it waits on and when it is due, so the waiter can w
 ## Recurring cards
 
 A recurring card runs standing instructions on a schedule. Between runs it is parked for its next run and waits on
-no one. A run with nothing worth the person's attention adds one line to the recurring card; a run with findings
-puts them on a result card of its own, `W<n>.<k>`, which the person answers like any card.
+no one. A run with nothing worth the person's attention adds one line to the recurring card's `Runs` list and
+changes nothing else; a run with findings puts them on a result card of its own, `W<n>.<k>`, which the person answers
+like any card. Either way the card's `summary` and its "What it does" section stay as they are.
 
 The recurring card holds `repeat`, written by the page or by the session:
 
@@ -838,12 +839,17 @@ A result card is an ordinary card: `no` (the parent's), `sub`, `parent` (the rec
 missed}` (when the run started, ISO UTC, and the runs it covers besides its own), title `<recurring title>
 (W<n>): run <MM-DD HH:MM in the schedule's zone, with the zone's abbreviation>`, state `you`, its findings as
 blocks, one open ask with the option `Seen` and `runFindings: true` (it marks the run's own ask, which a later run
-may supersede). The page shows a line under its title back to the recurring card.
+may supersede). Its `summary` names the task in a few words, then how the run went ("Nightly PR check: 2 PRs failed
+CI."). The page shows a line under its title back to the recurring card.
 
 **Making one.** From the page, the New work stream form has "New recurring card": it writes the card with `repeat`
 (`paused: false`) and a first note of the person, which wakes the session. From the chat, make the card with
 `board.py new-card` and write the same `repeat` in an update. Either way, then run `board.py next-due <id>` and park
 the card for that `due`, with the fields above and `dueHandled: null`, closing the note as "Reading replies" says.
+Say what the card does in the same write: `summary` is the task and schedule in one line ("Every day at 08:00
+Europe/London: checks the open PRs and opens a card for those that need you."), never the last run; `blocks` start
+with a heading "What it does" and a `list` (the steps of `instructions` in brief, the `Worth my attention` line, and
+how to pause it or change its time), then the heading `Runs` and its `list`.
 
 **A run**, at a due wake-up whose line carries `repeat`, in this order:
 
@@ -879,10 +885,11 @@ the card for that `due`, with the fields above and `dueHandled: null`, closing t
    `state: "parked"`, `waitingOn: "the next run"`, `atDue: "check"`, `parkedBy: null`, `due` from `next-due` and
    `dueHandled: null`; paused, `state: "idle"` and the parking fields cleared. In both, `repeat: {running: false,
    runStartedAt: null, lastRunAt: <the start>, missed: <duringRun from next-due>}` (the runs that fell due during
-   this run: they are skipped, and the next run says so), the run line on top of the blocks, and `summary` (the
-   schedule and the last run's outcome). A run that opened or extended a result card also writes `news`,
-   `updatedAt` and an `update` line. A quiet run writes none of the three, so the card does not show as new. The
-   run line is one item of a `list` block under the heading `Runs`, newest first, at most 20 (drop the oldest):
+   this run: they are skipped, and the next run says so), and the run line on top of the `Runs` list. Keep `summary`
+   and "What it does" as they are; a card with only `Runs` gets "What it does" above it now. A run that opened or
+   extended a result card also writes `news` (the run's outcome, "Last run: opened W12.4, 2 PRs failed CI."),
+   `updatedAt` and an `update` line. A quiet run changes only the `Runs` list. The
+   run line is one item of the `list` block under the heading `Runs`, newest first, at most 20 (drop the oldest):
    `<MM-DD HH:MM UTC> nothing new`, `<MM-DD HH:MM UTC> opened W<n>.<k>` or `<MM-DD HH:MM UTC> added to W<n>.<k>`,
    with the notes of step 5.
 

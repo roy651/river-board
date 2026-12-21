@@ -6,6 +6,18 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.35.5 (2026-12-21)
+
+- The morning digest card says what it does: its summary is the task and schedule in one line, and its blocks start
+  with a "What it does" section above the Runs list. A run no longer rewrites them with the last run; that goes in
+  the card's news ("Last digest: W63.4 (12-21): 2 waiting on you."). Edit schedule updates the summary at once. A
+  digest card made before this version gains the section at its next run and keeps its run lines.
+- A digest result card's summary names the task, then how the run went ("Morning digest since your last read: 17
+  changes, 2 waiting on you, 10 today, 3 stalled."). A digest that covers missed runs says so in its first line.
+- The skill says the same for the recurring cards a session runs: the summary and "What it does" say the task, a
+  quiet run changes only the Runs list (news changes only on a run with findings), and a result card's summary
+  starts with the task.
+
 ## 0.35.4 (2026-12-21)
 
 - Four timings can be set in the environment for the tests (`RIVER_BOARD_TEAM_QUIET_SECONDS`,
