@@ -19,7 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 import test_board  # the module, not its classes: a class imported here would run its tests twice
-from test_board import CLI, NODE, PAGE, SKILL, BoardTest, parked, utc_in, wait_until
+from test_board import CLI, NODE, PAGE, SKILL, BoardTest, parked, utc_in, wait_until, wake_lines
 
 sys.path.insert(0, str(SKILL))
 import board  # noqa: E402
@@ -203,7 +203,7 @@ class DigestCliTest(BoardTest):
         started = time.monotonic()
         waiter = subprocess.Popen([sys.executable, str(CLI), "--project", str(self.project), "wait", "--session", "home"], stdout=subprocess.PIPE, text=True)
         self.processes.append(waiter)
-        lines = waiter.communicate(timeout=20)[0].splitlines()
+        lines = wake_lines(waiter.communicate(timeout=20)[0])
         self.assertGreater(time.monotonic() - started, 2)
         self.assertEqual(lines[0], "1 parked card is due. echoReplies: off.")
         self.assertEqual([json.loads(line)["stream"] for line in lines[1:]], ["plain"])

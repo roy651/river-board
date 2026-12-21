@@ -45,7 +45,7 @@ import board_hooks
 import board_platform
 import board_team
 import board_updates
-from board_cards import Refused, move_out_writes, move_under_writes, whole
+from board_cards import Refused, move_out_writes, move_session_writes, move_under_writes, whole
 from snapshot import COLLECTIONS as SNAPSHOT_COLLECTIONS, DOC_ID
 
 # The server also keeps two collections that stay on this machine and off every generic channel: `turns` (the text of
@@ -190,7 +190,8 @@ STAND_IN = """
     // The changelog's released versions, newest first: [{title, version, date, lines}].
     changelog: async () => (await call("GET", "/api/changelog")).entries,
     // board.py doctor's checks as this server sees them: {agent, lines: [{check, label, state, detail, fix}],
-    // sessions: [{sid, agent, name, start, stop, prompt, listening}]}.
+    // sessions: [{name, home, latest, sid, agent, agentName, folder, since, heard, start, stop, prompt, listening,
+    // resume}]}, one per session name and conversation, the home session first.
     doctor: () => call("GET", "/api/doctor"),
     // Ends the waiter of the session whose tab the person closed, when one is connected.
     endWaiter: (session) => call("POST", "/api/end-waiter", { session }),
@@ -227,6 +228,8 @@ STAND_IN = """
       setAreas: (areas) => call("POST", "/api/team/areas", { areas }),
     },
     moveUnder: (card, parent) => call("POST", "/api/move-under", { card, parent }),
+    // "Move to session...": the card's owner becomes the session, and a `moved` item wakes its waiter.
+    moveToSession: (card, session) => call("POST", "/api/move-session", { card, session }),
     moveOut: (card) => call("POST", "/api/move-out", { card }),
     // Uploads a pasted or dropped file as it is, and gives back {id, name, type, size}. The server checks its size.
     async attach(file) {
@@ -489,6 +492,11 @@ class Store:
             self.claude_ids = {}
         # Agent session id -> when each of the plugin's hooks last reached this server, for board.py doctor.
         self.hooks_seen = board_doctor.read_seen(data_dir.parent)
+        # The session record (sessions.json, see board_doctor): per conversation id, its hooks, the folder and the
+        # names its waiters listened under. Written beside claude_ids.json, which older servers still read.
+        self.records = board_doctor.read_records(data_dir.parent)
+        # Session name -> the conversation id of its waiter connected now, for a waiter that sent a plain id.
+        self.waiter_ids = {}
         self.quiet_since = time.monotonic()
         # Called with each card a write moves into done (not a restore): the team link tells the hub (board_team.py).
         self.on_card_done = None
@@ -668,27 +676,66 @@ class Store:
 
     # Leases: the page holds one on meta/board for a second while it takes a card number.
 
-    def note_hook(self, sid, event, agent_name=None):
+    def note_hook(self, sid, event, agent_name=None, folder=None, session=None):
         """A hook of this agent session reached the server (see board_doctor). The hook names its agent; a turn does
-        not, and keeps the one noted before, else this server's."""
+        not, and keeps the one noted before, else this server's. The hook's folder and that folder's session name go
+        into the session record; a hook older than the record sends neither."""
         if not isinstance(sid, str) or not board_hooks.SESSION_ID.match(sid) or event not in board_doctor.EVENTS:
             raise Refused(400, "a sighting is {sid, event, agent}, with an agent session id and an event of " + ", ".join(board_doctor.EVENTS))
         if agent_name not in agent.AGENTS:
             agent_name = None
         with self.lock:
             agent_name = agent_name or (self.hooks_seen.get(sid) or {}).get("agent") or agent.current().NAME
-            board_doctor.note_hook(self.data_dir.parent, self.hooks_seen, sid, event, agent_name, datetime.now(timezone.utc))
+            now = datetime.now(timezone.utc)
+            board_doctor.note_hook(self.data_dir.parent, self.hooks_seen, sid, event, agent_name, now)
+            board_doctor.note_sighting(self.records, sid, event, agent_name, folder, session, now)
+            board_doctor.write_records(self.data_dir.parent, self.records, set(self.waiter_ids.values()))
 
     def doctor(self, project, version):
         """board_doctor's lines for the home session, as the server sees them, and the sessions whose hooks it saw."""
         adapter = agent.current()
-        answer = {"version": version, "pages": self.count("page"), "sessions": self.waiting_sessions(), "heard": self.heard()}
+        answer = {"version": version, "pages": self.count("page"), "sessions": self.waiting_sessions(), "heard": self.heard(),
+                  "busy": self.busy_sessions()}
         with self.lock:
             seen = json.loads(json.dumps(self.hooks_seen))
-            names = {claude_id: name for name, claude_id in self.claude_ids.items()}
         return {"agent": adapter.DISPLAY_NAME,
                 "lines": board_doctor.report(adapter, project, True, answer, seen, self.home_session(), "", version),
-                "sessions": board_doctor.session_report(adapter, seen, answer["sessions"], names)}
+                "sessions": self.session_rows()}
+
+    def session_rows(self):
+        """board_doctor.session_report's rows (one per session name and conversation, the home session first), each
+        with its agent's name and the command that resumes the conversation."""
+        with self.lock:
+            seen, records = json.loads(json.dumps(self.hooks_seen)), json.loads(json.dumps(self.records))
+            names = {claude_id: name for name, claude_id in self.claude_ids.items()
+                     if isinstance(claude_id, str) and board_hooks.SESSION_ID.match(claude_id)}
+            waiter_ids = dict(self.waiter_ids)
+        rows = board_doctor.session_report(agent.current(), seen, self.waiting_sessions(), names, records, self.home_session(),
+                                           waiter_ids)
+        for row in rows:
+            row.update(resume_fields(row["sid"], row["agent"], (records.get(row["sid"]) or {}).get("folder") or row["folder"]))
+        return rows
+
+    def records_for_page(self):
+        """The session record as the page reads it: each conversation with its agent's name and resume command, and
+        under each name whether that conversation's waiter listens now."""
+        with self.lock:
+            records, connected = json.loads(json.dumps(self.records)), dict(self.waiter_ids)
+        for sid, entry in records.items():
+            names = {name: held for name, held in (entry.get("names") or {}).items() if isinstance(held, dict)}
+            folders = [held["folder"] for held in names.values() if held.get("folder")]
+            entry.update(resume_fields(sid, entry.get("agent"), entry.get("folder") or (folders[0] if folders else None)))
+            for name, held in names.items():
+                held["listening"] = connected.get(name) == sid
+            entry["names"] = names
+        return records
+
+    def busy_sessions(self):
+        """The sessions the page counts as busy, for doctor's "not listening" rule (board_doctor.busy_sessions)."""
+        with self.lock:
+            cards = [dict(doc["data"], id=doc["id"]) for doc in self.docs["streams"].values()]
+            items = [doc["data"] for doc in self.docs["items"].values()]
+        return board_doctor.busy_sessions(cards, items, self.home_session())
 
     def acquire(self, collection, doc_id, holder, ttl_ms):
         key, now = collection + "/" + doc_id, time.monotonic()
@@ -701,14 +748,19 @@ class Store:
 
     # Event streams. A new stream gets every collection first, then each change as it happens.
 
-    def open_stream(self, role, session, claude_id=""):
+    def open_stream(self, role, session, claude_id="", folder=None):
         """Refuses a waiter whose session name already listens. The check and the registration share one lock hold,
         so two waiters that connect at once cannot both get in. A waiter's Claude Code session id is kept for its
-        session name."""
+        session name, and the session record notes the waiter's name and folder under that id."""
         stream = queue.Queue()
         with self.lock:
             if role == "waiter" and session in self.waiting_sessions():
                 raise Refused(409, "a session named " + json.dumps(session) + " already listens on this board")
+            if role == "waiter" and board_hooks.SESSION_ID.match(claude_id) and session:
+                previous = self.claude_ids.get(session)
+                board_doctor.note_waiter(self.records, claude_id, session, folder, previous, agent.current().NAME, datetime.now(timezone.utc))
+                board_doctor.write_records(self.data_dir.parent, self.records, set(self.waiter_ids.values()))
+                self.waiter_ids[session] = claude_id
             if role == "waiter" and claude_id and self.claude_ids.get(session) != claude_id:
                 self.claude_ids[session] = claude_id
                 temporary = self.claude_ids_file.with_name(self.claude_ids_file.name + ".tmp")
@@ -735,6 +787,9 @@ class Store:
             for role, session, open_one in self.streams:
                 if open_one is stream and role == "waiter":
                     self.waiter_heard[session] = now_iso()
+                    if session in self.waiter_ids:
+                        board_doctor.note_waiter_left(self.records, self.waiter_ids.pop(session), session, datetime.now(timezone.utc))
+                        board_doctor.write_records(self.data_dir.parent, self.records, set(self.waiter_ids.values()))
             self.streams = [entry for entry in self.streams if entry[2] is not stream]
             self.announce_listening()
             if not self.streams:
@@ -755,9 +810,14 @@ class Store:
             return bool(found)
 
     def heard(self):
-        """{session: when its waiter was last heard}: now for a waiter connected, else when its stream closed."""
+        """{session: when its waiter was last heard}: now for a waiter connected, else the newest of the session
+        record's time and of when its stream closed on this server (a waiter older than the record sends no id)."""
         with self.lock:
             heard = dict(self.waiter_heard)
+            for entry in self.records.values():
+                for name, held in (entry.get("names") or {}).items():
+                    if isinstance(held, dict) and isinstance(held.get("heard"), str) and held["heard"] > heard.get(name, ""):
+                        heard[name] = held["heard"]
             heard.update({session: now_iso() for session in self.waiting_sessions()})
             return heard
 
@@ -801,7 +861,8 @@ class Store:
                     stream.put(text)
 
     def announce_listening(self):
-        self.broadcast(event_text("listening", {"sessions": self.waiting_sessions(), "home": self.home_session()}))
+        """Tells every stream which sessions listen, the home session, and the session record (records_for_page)."""
+        self.broadcast(event_text("listening", {"sessions": self.waiting_sessions(), "home": self.home_session(), "records": self.records_for_page()}))
 
     def waiting_sessions(self):
         with self.lock:
@@ -918,7 +979,7 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/events":
             query = parse_qs(url.query)
             role = "waiter" if query.get("role") == ["waiter"] else "page"
-            self.send_events(role, query.get("session", [""])[0], query.get("claude_session", [""])[0])
+            self.send_events(role, query.get("session", [""])[0], query.get("claude_session", [""])[0], query.get("folder", [None])[0])
         elif url.path == "/api/ping":
             # `board` is this plugin's board.py, for the page's "Run once: python3 <board.py> meters-setup".
             # `installed` is the newest river-board Claude Code has installed, and `published` the newest its
@@ -926,9 +987,10 @@ class Handler(BaseHTTPRequestHandler):
             # version of this running server.
             install = highest_install(self.server.project)
             published = board_updates.published(install[0]) if install else None
-            # `active`: whether a board page is in use (presence); `heard`: when each session's waiter was last connected.
+            # `active`: whether a board page is in use (presence); `heard`: when each session's waiter was last connected;
+            # `busy`: the sessions with a running card or a reply not closed, for doctor's "not listening" rule.
             self.send_json(200, {"pages": store.count("page"), "waiters": store.count("waiter"), "sessions": store.waiting_sessions(),
-                                 "active": store.page_in_use(), "heard": store.heard(),
+                                 "active": store.page_in_use(), "heard": store.heard(), "busy": store.busy_sessions(),
                                  "version": self.server.version, "board": str(PAGE.resolve().with_name("board.py")),
                                  "installed": install[1]["version"] if install else None,
                                  "published": published["version"] if published else None, "team": self.server.team.info()})
@@ -953,6 +1015,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, self.server.team.cached(url.path[len("/api/team/"):], query))
         elif url.path == "/api/doctor":
             self.send_json(200, self.server.store.doctor(self.server.project, self.server.version))
+        elif url.path == "/api/sessions":
+            # board.py sessions: the session rows, and the record as the page reads it.
+            self.send_json(200, {"home": store.home_session(), "listening": store.waiting_sessions(), "rows": store.session_rows(),
+                                 "records": store.records_for_page()})
         elif url.path == "/api/meters":
             with store.lock:
                 home_claude_id = store.claude_ids.get(store.home_session())
@@ -995,8 +1061,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.store.note_hook(body["sid"], "stop")
             self.send_json(200, keep_turn(self.server.store, body))
         elif url.path == "/api/seen":
-            # A hook of the plugin ran (board_hooks.py start, prompt, or stop with no text).
-            self.server.store.note_hook(body.get("sid"), body.get("event"), body.get("agent"))
+            # A hook of the plugin ran (board_hooks.py start, prompt, or stop), from `folder`, whose
+            # session name is `session`.
+            self.server.store.note_hook(body.get("sid"), body.get("event"), body.get("agent"), body.get("folder"), body.get("session"))
             self.send_json(200, {"noted": True})
         elif url.path == "/api/explain":
             # Runs on this request's own thread for up to board_explain.TIMEOUT_SECONDS; the server answers other
@@ -1012,6 +1079,13 @@ class Handler(BaseHTTPRequestHandler):
                 writes, moved = move_under_writes(store.docs["streams"], str(body.get("card")), str(body.get("parent")))
                 store.write(writes)
             self.send_json(200, {"moved": moved})
+        elif url.path == "/api/move-session":
+            # The page's "Move to session...": the card's new owner and a `moved` item, written under one lock.
+            store = self.server.store
+            with store.lock:
+                store.write(move_session_writes(store.docs["streams"], str(body.get("card")), body.get("session"), store.home_session(),
+                                                datetime.now(timezone.utc)))
+            self.send_json(200, {"moved": str(body.get("card"))})
         elif url.path == "/api/move-out":
             # The page's ← on a card's grip: the same batch as board.py move-out, computed and written under one lock.
             store = self.server.store
@@ -1179,9 +1253,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def send_events(self, role, session, claude_id):
+    def send_events(self, role, session, claude_id, folder):
         store = self.server.store
-        stream = store.open_stream(role, session, claude_id)
+        stream = store.open_stream(role, session, claude_id, folder)
         # The page and the waiter send nothing after their request, so a read returns only when they close the
         # connection. It then ends the stream at once, which keeps the listening state and the idle time exact.
         threading.Thread(target=lambda: (self.rfile.read(1), stream.put(None)), daemon=True).start()
@@ -1203,6 +1277,13 @@ class Handler(BaseHTTPRequestHandler):
             pass  # the page or the waiter went away
         finally:
             store.close_stream(stream)
+
+
+def resume_fields(sid, agent_name, folder):
+    """`agentName`, `resume`, the command that opens the conversation again ("" when the conversation's agent has none
+    to give), and `repliesThroughHooks`, true for an agent without a waiter, from the conversation's agent."""
+    adapter = agent.AGENTS.get(agent_name) or agent.current()
+    return {"agentName": adapter.DISPLAY_NAME, "resume": adapter.resume_command(sid, folder), "repliesThroughHooks": adapter.REPLIES_THROUGH_HOOKS}
 
 
 def write_server_file(path, port, token):

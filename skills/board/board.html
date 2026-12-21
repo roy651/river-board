@@ -592,6 +592,14 @@ dialog.explain[open] { display: flex; flex-direction: column; gap: 12px; }
 .doctorline .fix { grid-column: 3; color: var(--muted); }
 .doctorsessions { border-collapse: collapse; font-size: 13px; }
 .doctorsessions th, .doctorsessions td { text-align: left; padding: 3px 10px 3px 0; border-bottom: 1px solid var(--line); }
+.doctorsessions .codebox pre { padding: 4px 8px; padding-right: 64px; }
+.doctorsessions .copy { top: 2px; }
+/* The marks of the session record (see sessionMarks), after a session's name, the header's session chip included. */
+.chip .deafmark, .sessionmarks .deafmark { font-family: var(--mono); font-size: 11px; margin-left: 6px; color: var(--bad); }
+.sessionmarks { flex: none; white-space: nowrap; }
+/* The i that opens a session's conversation (see openSessionInfo). */
+button.infobtn { flex: none; font-family: var(--mono); font-size: 11px; line-height: 14px; padding: 0 5px; border-radius: 8px; }
+.sessiondetail .row > .sub { min-width: 10ch; }
 dialog.explain details.fold > dl { margin-top: 8px; }
 dialog.explain::backdrop { background: rgba(0, 0, 0, 0.25); }
 dialog.explain h3 { margin: 0; font-size: 15px; }
@@ -634,6 +642,8 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
     <a class="mirrorchip" id="mirrorChip" hidden></a>
     <span class="needchip" id="needChip" hidden></span>
     <span class="sessionchip" id="listening"></span>
+    <span class="sessionmarks" id="homeMarks"></span>
+    <button type="button" class="infobtn" id="homeInfo" hidden aria-label="The home session's conversation" title="The home session's conversation">i</button>
     <div class="headright" id="headRight">
       <div class="clock" id="clock"></div>
       <div class="meters" id="meters"></div>
@@ -758,6 +768,11 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
     <div class="dialogbody stack" id="newsBody"></div>
     <div class="row"><button type="button" id="newsClose">Close</button></div>
   </dialog>
+  <dialog class="explain" id="sessionDialog" aria-labelledby="sessionTitle">
+    <h3 id="sessionTitle">Session</h3>
+    <div class="dialogbody stack sessiondetail" id="sessionBody"></div>
+    <div class="row"><button type="button" id="sessionClose">Close</button></div>
+  </dialog>
   <dialog class="explain" id="doctorDialog" aria-labelledby="doctorTitle">
     <h3 id="doctorTitle">Connection check</h3>
     <div class="dialogbody stack" id="doctorBody"></div>
@@ -822,6 +837,73 @@ function notListening(session) {
   return Date.now() - since >= (isBusy(session) ? BUSY_AWAY_MS : NOT_LISTENING_AFTER_MS);
 }
 function notListeningTip(session) { return "No waiter of " + session + " is connected: replies wait until it listens again."; }
+// The session record (sessions.json, see board_doctor.py), which the server sends with `listening`: per conversation
+// id, its agent (agentName to show), the folder its hooks ran in (where it started), folderSession (that folder's
+// session name), its hooks' last start, prompt and stop, the command that resumes it, repliesThroughHooks (its agent
+// has no waiter), and under `names` each name
+// its waiters listened under: since, heard, folder, listening (its waiter is connected now), and, when another
+// conversation held the name before it, previous and changedAt. Empty from a server older than the record.
+function sessionRecords() { return listening.records && typeof listening.records === "object" ? listening.records : {}; }
+// When a conversation's waiter under a name was last heard, in ms: now while it listens.
+function nameHeard(held) { return held && held.listening ? Date.now() : logTime(held && held.heard); }
+// The newest of a conversation's hook sightings, in ms, or NaN.
+function hooksSeen(record) { const times = ["start", "prompt", "stop"].map(k => logTime(record[k])).filter(isFinite); return times.length ? Math.max(...times) : NaN; }
+// The conversation behind a session name, { id, record, held } or null: of the conversations whose waiter listened
+// under the name, the one heard last (a listening one is heard now); else, for an agent without a waiter (Codex), the
+// conversation without waiters whose hooks gave that name as their folder's session, seen last (`held` null).
+function sessionRecord(name) {
+  if (!name) return null;
+  let best = null;
+  const better = (found) => { if (!best || found.at > best.at) best = found; };
+  for (const [id, record] of Object.entries(sessionRecords())) {
+    const held = record.names && record.names[name];
+    if (held) better({ id, record, held, at: isFinite(nameHeard(held)) ? nameHeard(held) : -Infinity });
+  }
+  if (best) return best;
+  for (const [id, record] of Object.entries(sessionRecords())) {
+    if (record.repliesThroughHooks && record.folderSession === name && !Object.keys(record.names || {}).length) better({ id, record, held: null, at: isFinite(hooksSeen(record)) ? hooksSeen(record) : -Infinity });
+  }
+  return best;
+}
+// The one-line hover of a session's chips and tab: "d159aa24 · Claude Code · listening since 13:32 · started in
+// island-platform", for an agent without a waiter "hooks seen 14:02"; "" when no conversation is recorded for it.
+function recordHover(name) {
+  const found = sessionRecord(name);
+  if (!found) return "";
+  const { id, record, held } = found, parts = [id.slice(0, 8), record.agentName || record.agent || ""];
+  if (held) parts.push(held.listening ? "listening since " + showTime(held.since) : "last heard " + showTime(held.heard));
+  else parts.push("hooks seen " + showTime(hooksSeen(record)));
+  const folder = String(record.folder || "").split(/[\\/]/).filter(Boolean).pop();
+  if (folder) parts.push("started in " + folder);
+  return parts.filter(Boolean).join(" · ");
+}
+// The two marks shown without hovering, like "not listening", each { text, tip }. "two names": the conversation
+// behind this name also listened under another name, the two waiters heard within ten minutes of each other.
+// "changed": the conversation behind this name changed less than ten minutes ago, less than ten minutes after the
+// one before it was heard.
+function sessionMarks(name) {
+  const found = sessionRecord(name), marks = [];
+  if (!found || !found.held) return marks;
+  const { id, record, held } = found, at = nameHeard(held), short = id.slice(0, 8);
+  const others = Object.keys(record.names).filter(n => n !== name && Math.abs(nameHeard(record.names[n]) - at) < BUSY_AWAY_MS);
+  if (others.length) marks.push({ text: "two names", tip: "Conversation " + short + " also listens as " + others.join(", ") + ": one conversation under two names. Each card's replies reach it under either name." });
+  const before = held.previous ? sessionRecords()[held.previous] : null, changed = logTime(held.changedAt);
+  const beforeHeard = before && before.names && before.names[name] ? nameHeard(before.names[name]) : NaN;
+  if (Date.now() - changed < BUSY_AWAY_MS && Math.abs(changed - beforeHeard) < BUSY_AWAY_MS) {
+    marks.push({ text: "changed", tip: "The conversation behind " + name + " changed from " + held.previous.slice(0, 8) + " to " + short + " at " + showTime(changed)
+      + ", while " + held.previous.slice(0, 8) + " was heard at " + showTime(beforeHeard) + "." });
+  }
+  return marks;
+}
+// The mark elements of sessionMarks, each with its reason as the tooltip.
+function markSpans(name) { return sessionMarks(name).map(m => { const mark = el("span", "deafmark", m.text); mark.title = m.tip; return mark; }); }
+// The i beside a session's tab and the header's chip: it opens the session's conversation.
+function infoButton(name) {
+  const b = el("button", "infobtn", "i"); b.type = "button";
+  b.title = "The conversation of session " + (name || "home session"); b.setAttribute("aria-label", b.title);
+  b.addEventListener("click", () => openSessionInfo(name));
+  return b;
+}
 
 function pad(n) { return String(n).padStart(2, "0"); }
 
@@ -2091,6 +2173,7 @@ function noteBox(s) {
     if (!s.archived) row.append(...cardTeamButtons(s));
     if (s.id in sendingTo) bar.append(sendForm(s));
     if (s.id in movingUnder) bar.append(moveForm(s));
+    if (s.id in movingSession) bar.append(moveSessionForm(s));
     if (drafts["blockedby:" + s.id]) bar.append(blockedByForm(s, drafts["blockedby:" + s.id]));
     const taken = takenNote(s);
     if (taken) bar.append(teamControls(s, taken));
@@ -2230,9 +2313,10 @@ function takenNote(s) {
   return state.items.find(i => i.stream === s.id && i.askedBy === "team") || { stream: s.id, fyi: t.fyi };
 }
 
-// Send to... and Move under..., two buttons in a card's note box, each opening a small form above the note. The
-// forms keep what was typed in `sendingTo` and `movingUnder`, per card id, so a re-render keeps it.
-const sendingTo = {}, movingUnder = {};
+// Send to..., Move under... and Move to session..., buttons in a card's note box, each opening a small form above the
+// note. The forms keep what was typed in `sendingTo`, `movingUnder` and `movingSession`, per card id, so a re-render
+// keeps it.
+const sendingTo = {}, movingUnder = {}, movingSession = {};
 function cardTeamButtons(s) {
   const buttons = [];
   if (window.board && window.board.team && teamJoined() && !(s.id in sendingTo)) {
@@ -2241,6 +2325,10 @@ function cardTeamButtons(s) {
   }
   if (window.board && window.board.moveUnder && !(s.id in movingUnder) && s.state !== "incoming") {
     const b = el("button", null, "Move under..."); b.addEventListener("click", () => { movingUnder[s.id] = { parent: "" }; render(); });
+    buttons.push(b);
+  }
+  if (window.board && window.board.moveToSession && !(s.id in movingSession) && s.state !== "incoming") {
+    const b = el("button", null, "Move to session..."); b.addEventListener("click", () => { movingSession[s.id] = { to: "" }; render(); });
     buttons.push(b);
   }
   // Blocked cards, each offered only by a board server with its route: Unblock puts one of the person's blocked cards
@@ -2373,6 +2461,37 @@ function moveForm(s) {
   row.append(el("span", "sub", "Move under"), pick, move, cancel);
   if (m.refused) row.append(el("span", "wait", m.refused));
   form.append(row, el("div", "hint", "The card takes that card's number and keeps its own as \"was " + (hasNumber(s) ? cardLabel(s) : "...") + "\". Its children move with it."));
+  return form;
+}
+
+// Moving a card to another session makes it that session's card. The board's server writes the owner and an answered
+// item of kind `moved`, so that session's waiter wakes for the card. The choices are the sessions the page knows and
+// every name of the session record, the home session first, without the card's own session.
+function moveSessionChoices(s) {
+  const recorded = Object.values(sessionRecords()).flatMap(r => Object.keys(r.names || {}).length ? Object.keys(r.names) : [r.folderSession || ""]);
+  const names = [...new Set(sessionNames().concat(recorded))].filter(n => n && n !== cardSession(s)).sort();
+  return names.filter(n => n === listening.home).concat(names.filter(n => n !== listening.home));
+}
+function moveSessionForm(s) {
+  const m = movingSession[s.id];
+  const form = el("div", "teamform"); form.setAttribute("role", "group"); form.setAttribute("aria-label", "Move to session");
+  const row = el("div", "row");
+  const pick = el("select", "line"); pick.id = "movesession-" + s.id; pick.setAttribute("aria-label", "To which session");
+  pick.append(Object.assign(el("option", null, "Choose a session"), { value: "" }));
+  for (const name of moveSessionChoices(s)) {
+    const o = el("option", null, sessionChoiceLabel(name) + (name === listening.home ? " (home session)" : "")); o.value = name; o.selected = name === m.to; pick.append(o);
+  }
+  pick.addEventListener("change", () => { m.to = pick.value; m.refused = ""; render(); });
+  const move = el("button", "primary", "Move"); move.disabled = !m.to;
+  move.addEventListener("click", async () => {
+    move.disabled = true;
+    try { await window.board.moveToSession(s.id, m.to); delete movingSession[s.id]; clearSendFailure(); render(); }
+    catch (e) { if (e instanceof TypeError) return fail(e); m.refused = "Not moved: " + (e && e.message || "the board's server refused") + "."; render(); }
+  });
+  const cancel = el("button", null, "Cancel"); cancel.addEventListener("click", () => { delete movingSession[s.id]; render(); });
+  row.append(el("span", "sub", "Move to"), pick, move, cancel);
+  if (m.refused) row.append(el("span", "wait", m.refused));
+  form.append(row, el("div", "hint", "The card becomes that session's, and its waiter wakes for it."));
   return form;
 }
 
@@ -2997,7 +3116,9 @@ function renderBar() {
   const title = document.getElementById("boardTitle");
   title.textContent = boardTitle(); title.title = boardTitle();
   const session = sessionStatus(state.streams, state.items), sessionChip = document.getElementById("listening");
-  sessionChip.className = "sessionchip " + session.look; sessionChip.textContent = session.text; sessionChip.title = session.title;
+  sessionChip.className = "sessionchip " + session.look; sessionChip.textContent = session.text; sessionChip.title = session.title || recordHover(listening.home);
+  document.getElementById("homeMarks").replaceChildren(...markSpans(listening.home));
+  document.getElementById("homeInfo").hidden = !sessionRecord(listening.home);
   drawMirror();
   drawLastChange();
   fitHeader();
@@ -3414,8 +3535,41 @@ document.getElementById("updateDot").addEventListener("click", openNews);
 document.getElementById("newsOpen").hidden = !(window.board && window.board.changelog);
 document.getElementById("newsOpen").addEventListener("click", () => { showMenu(false); openNews(); });
 document.getElementById("newsClose").addEventListener("click", () => newsDialog.close());
+// A session's conversation, from the info click: the conversation id, its agent, where it started, its waiter, the
+// marks with their reasons, and the command that resumes it, with a copy button.
+const sessionDialog = document.getElementById("sessionDialog");
+function openSessionInfo(name) {
+  document.getElementById("sessionTitle").textContent = "Session " + (name || "home session");
+  document.getElementById("sessionBody").replaceChildren(...sessionDetail(name));
+  if (!sessionDialog.open) sessionDialog.showModal();
+}
+function sessionDetail(name) {
+  const found = sessionRecord(name);
+  if (!found) return [el("div", "empty", "No conversation is recorded for this session yet.")];
+  const { id, record, held } = found, parts = [];
+  const line = (label, value) => { const r = el("div", "row"); r.append(el("span", "sub", label), el("span", null, value)); return r; };
+  parts.push(line("Conversation", id), line("Agent", record.agentName || record.agent || ""));
+  if (record.folder) parts.push(line("Started in", record.folder));
+  if (held) parts.push(line("Waiter", held.listening ? "listening since " + showTime(held.since, "stamp") : "last heard " + showTime(held.heard, "stamp")));
+  else parts.push(line("Hooks seen", showTime(hooksSeen(record), "stamp")));
+  if (held && held.folder) parts.push(line("Waiter's folder", held.folder));
+  const names = Object.keys(record.names || {});
+  if (names.length > 1) parts.push(line("Names", names.join(", ")));
+  if (held && held.previous) parts.push(line("Before it", held.previous + ", until " + showTime(held.changedAt, "stamp")));
+  for (const m of sessionMarks(name)) parts.push(el("div", "err", m.tip));
+  if (record.resume) {
+    const box = el("div", "codebox"); box.append(el("pre", null, record.resume), copyButton(record.resume));
+    parts.push(el("div", "sub", "To open it again in a terminal:"), box);
+  } else {
+    parts.push(el("div", "hint", "Resume it from " + (record.agentName || "its agent") + "'s list of sessions."));
+  }
+  return parts;
+}
+document.getElementById("sessionClose").addEventListener("click", () => sessionDialog.close());
+document.getElementById("homeInfo").addEventListener("click", () => openSessionInfo(listening.home));
 // Connection check: what `board.py doctor` says, from the board's server (GET /api/doctor), read-only. The checks for
-// the home session, then each agent session whose hooks reached the server, newest first.
+// the home session, then Sessions: one row per session name and conversation, the home session first, a name's
+// latest conversation before its earlier ones, with the command that resumes it.
 const doctorDialog = document.getElementById("doctorDialog");
 async function openDoctor() {
   const body = document.getElementById("doctorBody");
@@ -3438,17 +3592,22 @@ function drawDoctor(report) {
   const when = (at) => at ? showTime(at, "stamp") : "not seen";
   if (report.sessions.length) {
     const table = el("table", "doctorsessions"), head = el("tr");
-    for (const name of ["Session", "Agent", "Started", "Last turn end", "Last prompt", "Waiter"]) head.append(el("th", null, name));
+    for (const name of ["Session", "Conversation", "Agent", "Waiter", "Started", "Last turn end", "Last prompt", "Resume"]) head.append(el("th", null, name));
     table.append(head);
     for (const s of report.sessions) {
       const row = el("tr");
-      const waiter = s.listening === undefined ? "n/a" : s.listening ? "listening" : "not listening";
-      for (const cell of [(s.name ? s.name + " · " : "") + s.sid.slice(0, 8), s.agent || "", when(s.start), when(s.stop), s.agent === "claude" ? "n/a" : when(s.prompt), waiter]) row.append(el("td", null, cell));
+      const name = (s.name || "(no name)") + (s.home ? " (home)" : "") + (s.latest === false ? ", earlier" : "");
+      const waiter = s.listening ? "listening" : s.heard ? "heard " + when(s.heard) : s.listening === undefined ? "n/a" : "not listening";
+      for (const cell of [name, s.sid.slice(0, 8), s.agentName || s.agent || "", waiter, when(s.start), when(s.stop), s.agent === "claude" ? "n/a" : when(s.prompt)]) row.append(el("td", null, cell));
+      const resume = el("td");
+      if (s.resume) { const box = el("div", "codebox"); box.append(el("pre", null, s.resume), copyButton(s.resume)); resume.append(box); }
+      else resume.append(el("span", "sub", "from " + (s.agentName || "its agent") + "'s list"));
+      row.append(resume);
       table.append(row);
     }
-    parts.push(el("h4", null, "Sessions whose hooks reached the board"), table);
+    parts.push(el("h4", null, "Sessions"), el("div", "hint", "The home session comes first: it reads the phone page and pushes team notes."), table);
   } else {
-    parts.push(el("div", "empty", "No session's hooks have reached this board's server yet."));
+    parts.push(el("div", "empty", "No session's hooks or waiter have reached this board's server yet."));
   }
   document.getElementById("doctorBody").replaceChildren(...parts);
 }
@@ -4277,6 +4436,7 @@ function drawSessionTabs() {
     const t = el("button", "tab" + (need ? " hot" : ""), label); t.id = "sessiontab-" + (session === null ? "*" : session);
     t.setAttribute("role", "tab"); t.setAttribute("aria-selected", String(chosen === session));
     if (notListening(session)) { const mark = el("span", "deafmark", "not listening"); mark.title = notListeningTip(session); t.append(mark); }
+    t.append(...markSpans(session));
     if (need) t.append(el("span", "n", need));
     t.addEventListener("click", () => {
       try { if (session === null) localStorage.removeItem("board-session-tab"); else localStorage.setItem("board-session-tab", session === listening.home ? "" : session); } catch (e) {}
@@ -4288,9 +4448,10 @@ function drawSessionTabs() {
     const wrap = el("span", "sessiontab"); wrap.setAttribute("role", "presentation");
     if (name in relabeling) { wrap.append(tabLabelBox(name)); return wrap; }
     if (name === closingTab) { wrap.append(closeTabAsk(name)); return wrap; }
-    const label = sessionLabel(name), t = tab(name, label || name || "home session");
-    if (label) t.title = name;
+    const label = sessionLabel(name), t = tab(name, label || name || "home session"), hover = recordHover(name);
+    if (label || hover) t.title = [label ? name : "", hover].filter(Boolean).join(" · ");
     wrap.append(t);
+    if (sessionRecord(name)) wrap.append(infoButton(name));
     if (name && state.canWrite) wrap.append(tabPencil(name));
     if (name && listening.home && name !== listening.home && state.canWrite) wrap.append(tabCloser(name));
     return wrap;
@@ -4311,10 +4472,13 @@ function sessionChoiceLabel(name) { const label = sessionLabel(name); return lab
 // A card's session chip: the session's label when it has one, with the name as the tooltip, else the name, or
 // "home session" while the server has not named the home session. A session that is not listening gets the chip's
 // "not listening" look, with the reason as the tooltip.
+// The session record adds its one-line hover and its marks (see sessionMarks), which take the same look.
 function ownerChip(name) {
   const label = sessionLabel(name), chip = el("span", "chip owner", label || name || "home session");
-  if (label) chip.title = name;
-  if (notListening(name)) { chip.className += " notlistening"; chip.title = notListeningTip(name); }
+  const hover = recordHover(name), marks = markSpans(name);
+  if (label || hover) chip.title = [label ? name : "", hover].filter(Boolean).join(" · ");
+  if (marks.length) { chip.className += " notlistening"; chip.append(...marks); }
+  if (notListening(name)) { if (!marks.length) chip.className += " notlistening"; chip.title = notListeningTip(name); }
   return chip;
 }
 // Relabeling a tab works as renaming a card: `relabeling` holds the text typed so far per session name, so a
