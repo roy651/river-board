@@ -2486,9 +2486,13 @@ def main():
     if args.command == "start":
         url = "http://127.0.0.1:" + str(server["port"]) + "/"
         pages = checked(*request(server, "GET", "/api/ping"))["pages"]
-        if pages == 0:
+        quiet = bool(os.environ.get("RIVER_BOARD_NO_BROWSER"))  # set by the scenario tests, whose boards are not the person's
+        if pages == 0 and not quiet:
             board_platform.open_in_browser(url)
-        print(url + (" (opened)" if pages == 0 else " (already open in " + str(pages) + " page" + ("" if pages == 1 else "s") + ")"))
+        if pages == 0:
+            print(url + (" (not opened: RIVER_BOARD_NO_BROWSER is set)" if quiet else " (opened)"))
+        else:
+            print(url + " (already open in " + str(pages) + " page" + ("" if pages == 1 else "s") + ")")
     elif args.command == "get":
         doc = get_doc(server, args.collection, args.doc_id)
         if doc is None:

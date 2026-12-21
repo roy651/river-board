@@ -893,7 +893,6 @@ seen.
 | `docs/agents/codex.md` | What river-board relies on about Codex, with sources |
 | `CHANGELOG.md` | What changed in each version, shown under What's new |
 | `skills/board/sw.js`, `offline.html`, `icon*` | For the installed app: the service worker, the page shown when the server is not running, the icons |
-| `commands/board.md` | The `/board` command |
 | `tests/test_board.py` | Tests for the server and `board.py`: `python3 -m unittest discover -s tests` |
 | `tests/test_mirror.py` | Tests for the phone page and `board.py mirror` |
 | `tests/test_phone.py` | Tests for the read schedule, the import of replies, presence and the read wake |
@@ -903,6 +902,8 @@ seen.
 | `tests/test_agent_codex.py`, `tests/fixtures/codex/` | The contract with Codex, from its documented hook inputs and rollout format, and the Codex hooks |
 | `tests/test_doctor.py` | Tests for `doctor`, the hook sightings and `init` |
 | `tests/test_sessions.py` | Tests for the session record, the waiter's first line, the check (exit code 5), the board found through the record, `sessions` and Move to session |
+| `tests/check.py` | The unit suite, then the scenario tests a change touches (`--run` runs named ones) |
+| `tests/scenarios/` | Scenario tests: real Claude Code conversations on this checkout, on scratch boards (see its README) |
 | `tests/test_hub.py`, `tests/test_team.py` | Tests for the hub alone, and for moves and notes between two boards and a hub on loopback |
 | `tests/test_agent_guard.py` | Fails when a file other than the adapters names Claude Code or Codex |
 

@@ -5390,6 +5390,21 @@ console.log(JSON.stringify({ drawn, noAttention, made, badHours, zones, hourly: 
 
 
 class CliTest(BoardTest):
+    def test_start_opens_no_page_when_river_board_no_browser_is_set(self):
+        # The scenario tests set it: their boards must not open tabs in the person's browser. A stand-in `open` (the
+        # macOS opener) and $BROWSER (webbrowser elsewhere) record any attempt.
+        self.start_server()
+        bin_folder = Path(tempfile.mkdtemp(prefix="board-bin-"))
+        opened = bin_folder / "opened"
+        (bin_folder / "open").write_text("#!/bin/sh\necho \"$@\" >> " + str(opened) + "\n")
+        (bin_folder / "open").chmod(0o755)
+        environment = {"RIVER_BOARD_NO_BROWSER": "1", "PATH": str(bin_folder) + os.pathsep + os.environ["PATH"], "BROWSER": str(bin_folder / "open") + " %s"}
+        with mock.patch.dict(os.environ, environment):
+            result = self.cli("start")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.stdout.strip().endswith("(not opened: RIVER_BOARD_NO_BROWSER is set)"), result.stdout)
+        self.assertFalse(opened.exists(), "start opened the page")
+
     def test_waiter_wakes_only_for_its_own_cards(self):
         self.start_server()
         self.write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "Test", "echoReplies": True}},
