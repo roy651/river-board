@@ -13,8 +13,9 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 an update merges nested objects; --if-version refuses the write when the document moved on
   batch <writes.json>           a list of {"op": "set" | "update" | "delete", "collection", "doc_id", "data" or
                                 "file_path", "if_version"}, written all or nothing
-  wait --session <name>         ends when a reply waits, a parked card falls due, or a recurring card's run is past
-                                its timeout, on a card that session owns, and prints them; the home session's waiter
+  wait --session <name>         ends when a reply waits, a parked card falls due, a blocked card's nudge date comes, or
+                                a recurring card's run is past its timeout, on a card that session owns, and prints
+                                them; the home session's waiter
                                 also ends for each new team note not pushed yet (an open item askedBy team with
                                 pushedAt null), and when a read of the phone page is due (see board_phone.py), for
                                 which it writes meta/mirror.pollHandled
@@ -135,6 +136,7 @@ NAME_TAKEN_SECONDS = float(os.environ.get("RIVER_BOARD_NAME_TAKEN_SECONDS", 15))
 RECONNECT_SECONDS = float(os.environ.get("RIVER_BOARD_RECONNECT_SECONDS", 2))  # the waiter's pause before it starts a vanished server again
 STOP_SECONDS = 5
 STALE_AFTER = timedelta(hours=24)
+BLOCKED_STALE_AFTER = timedelta(days=7)  # a blocked card with no change this long: nudge or unblock
 BLOCK_LINES_MAX = 30
 P_BLOCK_CHARS_MAX = 400         # a p block longer than this reads as a wall of text: the write and check name it
 UNBROKEN_TEXT_CHARS_MAX = 600   # an item's answer or a transcript line longer than this with no line break, the same
@@ -469,6 +471,14 @@ def waits_for_due(card):
     return parse_time(card.get("due")) is not None and card.get("dueHandled") != card.get("due")
 
 
+def waits_for_nudge(card):
+    """A blocked card in play with a nudge date (`due`) the session has not handled yet. The wake is a nudge only: the
+    card stays blocked, and the session writes the due text it handled as dueHandled."""
+    if card.get("state") != "blocked" or card.get("archived"):
+        return False
+    return parse_time(card.get("due")) is not None and card.get("dueHandled") != card.get("due")
+
+
 def is_server_card(card):
     """A recurring card the board's server runs itself (repeat.by "server"), never a session."""
     return is_recurring(card) and card["repeat"].get("by") == "server"
@@ -695,7 +705,7 @@ def wake_time(card):
     Never for a card the board's server runs itself (repeat.by "server")."""
     if is_server_card(card):
         return None
-    if waits_for_due(card):
+    if waits_for_due(card) or waits_for_nudge(card):
         return parse_time(card["due"])
     return run_dead_at(card)
 
@@ -962,9 +972,12 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
         counts.append(str(len(replies)) + (" reply waits." if len(replies) == 1 else " replies wait."))
     now = utc_now()
     dead = [card for card in due if run_is_dead(card.get("repeat") or {}, now)]
-    parked = len(due) - len(dead)
+    nudges = [card for card in due if card.get("state") == "blocked" and card not in dead]
+    parked = len(due) - len(dead) - len(nudges)
     if parked:
         counts.append(str(parked) + (" parked card is due." if parked == 1 else " parked cards are due."))
+    if nudges:
+        counts.append(str(len(nudges)) + (" blocked card is due for a nudge." if len(nudges) == 1 else " blocked cards are due for a nudge."))
     if dead:
         counts.append(str(len(dead)) + (" recurring card has a run past its timeout." if len(dead) == 1 else " recurring cards have a run past its timeout."))
     if compact:
@@ -999,6 +1012,9 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
             fields["repeat"] = card["repeat"]
         if card in dead:
             fields["deadRun"] = True
+        if card in nudges:
+            fields["blocked"] = card.get("blocked")
+            fields["nudge"] = (card_label(card) or card["id"]) + " is still blocked (" + str(card.get("blocked")) + "), due " + str(card["due"])[:10] + ". It stays blocked."
         print(json.dumps(fields, ensure_ascii=False))
 
 
@@ -1007,9 +1023,9 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
 def is_stale(card, now):
     """A card still in play whose last update is more than a day old, or has no readable time. A recurring card is
     never stale: between runs it is parked or paused, and waits on no one. Nor is a tracking card of a team note,
-    which waits on teammates."""
+    which waits on teammates, nor a blocked card, which has its own 7-day rule in check."""
     team_role = card.get("team").get("role") if isinstance(card.get("team"), dict) else None
-    if card.get("archived") or card.get("state") in ("done", "parked") or is_recurring(card) or team_role == "sender":
+    if card.get("archived") or card.get("state") in ("done", "parked", "blocked") or is_recurring(card) or team_role == "sender":
         return False
     updated = parse_time(card.get("updatedAt"))
     return updated is None or now - updated > STALE_AFTER
@@ -1146,6 +1162,8 @@ def card_findings(card, board, now):
             findings.append(card_name(card) + " is parked with an open ask. Close it, or take the card out of parking.")
         if any(i.get("status") == "answered" for i in mine):
             findings.append(card_name(card) + " is parked and the person wrote on it. Read it, then take the card out of parking or park it again.")
+    if card.get("state") == "blocked" and not card.get("archived"):
+        findings += blocked_findings(card, mine, now)
     if not card.get("archived") and card.get("state") not in ("done", "parked"):
         behind = lines_behind(card, board["talk"])
         if behind >= LINES_BEHIND_MAX:
@@ -1160,6 +1178,23 @@ def card_findings(card, board, now):
     updated = parse_time(card.get("updatedAt"))
     if updated and updated > now + timedelta(minutes=5):
         findings.append(card_name(card) + " has updatedAt in the future: " + str(card["updatedAt"]) + ".")
+    return findings
+
+
+def blocked_findings(card, items, now):
+    """The blocked rules: blocked names who or what it waits on; an open ask belongs to the person, so the card is
+    you; and a card blocked with no change for 7 days gets a nudge or an unblock. A team card (a note's tracking
+    card, a card that tracks a teammate's card) waits on the hub by design and is left out of the 7-day rule."""
+    findings = []
+    blocked = card.get("blocked") if isinstance(card.get("blocked"), str) and card["blocked"].strip() else None
+    if blocked is None:
+        findings.append(card_name(card) + " is blocked without blocked (who or what it waits on). Write it, or give the card another state.")
+    if any(i.get("status") == "open" and i.get("askedBy") != "you" for i in items):
+        findings.append(card_name(card) + " is blocked with an open ask. The ask is the person's move: set the card to you, or close the ask.")
+    team_card = isinstance(card.get("team"), dict)
+    updated = parse_time(card.get("updatedAt"))
+    if not team_card and updated is not None and now - updated > BLOCKED_STALE_AFTER:
+        findings.append(card_name(card) + " is still blocked" + (" (" + blocked + ")" if blocked else "") + " since " + str(card["updatedAt"])[5:10] + ". Nudge or unblock.")
     return findings
 
 
@@ -1687,7 +1722,8 @@ def team_push_text(board, item_ids):
     head = board_push.names([card_label(card) or "a card" for card in cards])
     first, role = asks[cards[0]["id"]], cards[0]["team"].get("role")
     name = str((first.get("by") or {}).get("name") or "a teammate")
-    title = first.get("title") if role == "sender" else name + " replied" if role == "answers" else "Note from " + name
+    tracking = isinstance(cards[0]["team"].get("track"), dict)  # a tracking card's item names the change
+    title = first.get("title") if role == "sender" or tracking else name + " replied" if role == "answers" else "Note from " + name
     settings = next((m for m in board["meta"] if m["id"] == "settings"), {})
     if settings.get("pushNumbersOnly") is True or len(head) + len(": ") + len(str(title)) > board_push.LIMIT:
         return head
@@ -1696,7 +1732,8 @@ def team_push_text(board, item_ids):
 
 def print_push_text(project, item_ids, card_ids, session):
     """Prints the push line for these items (see board_push.py), or, when none of them asks the person, for these
-    cards (done, results, due, as meta/settings.pushKinds allows), or nothing. The team notes among them that the
+    cards (done, results, due, unblocked, as meta/settings.pushKinds allows), or nothing. An item that woke a blocked
+    card (wake_items) pushes only as its card's kind unblocked. The team notes among them that the
     waiter woke for (pushedAt null) get pushedAt, so it does not wake for them again. A line for new asks, while the
     phone page is published, writes meta/mirror.pushAt, the start of the read schedule; run by the home session, which
     has just refreshed the page, also polledAt, so the waiter does not read again at once."""
@@ -1708,8 +1745,10 @@ def print_push_text(project, item_ids, card_ids, session):
     copy = next((m for m in data["meta"] if m["id"] == "mirror"), {})
     published = board_phone.box_on(copy)
     link = str(copy.get("url") or "") if published and str(copy.get("url") or "").startswith("https://") else ""
-    ask_line = board_push.push_text(data, item_ids, link)
-    line = ask_line or team_push_text(data, item_ids) or board_push.card_push_text(data, card_ids, link)
+    woken = board_push.wake_items(data, item_ids)  # these push only as the kind unblocked
+    asked = [item_id for item_id in item_ids if item_id not in woken]
+    ask_line = board_push.push_text(data, asked, link)
+    line = ask_line or team_push_text(data, asked) or board_push.card_push_text(data, card_ids + list(woken.values()), link)
     if line:
         print(line)
     unpushed = {item["id"]: versions.get(item["id"]) for item in data["items"]

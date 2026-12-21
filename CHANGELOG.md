@@ -6,6 +6,29 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.36.0 (2026-12-21)
+
+- The Team page answers at once. Your board's server keeps a copy of the roster, today's overview and every
+  teammate's shared card in `.claude/board/data/team_cache.json`, fed by the hub's events, and the page reads that
+  copy. It refreshes every 15 s while the Team tab is open, else every 60 s. With the hub out of reach the page shows
+  the copy "as of <time>", and a real error (removed from the team, a refusal) shows over it.
+- Blocked is a defined state. A blocked card says who or what it waits on (the server refuses one without it), may
+  name the card it waits on, and may carry a date on which its session gets a nudge. `board.py check` names a blocked
+  card with an open ask, and one with no change for 7 days. When the card it waits on is done, the card comes back to
+  Needs you with Unblock and Keep waiting.
+- Track on a teammate's card follows it with a filter: any change, state changes, new decisions, a phrase in its news
+  or next, or done only. A tracking card waits on your board, blocked, and comes to Needs you with Got it and Stop
+  tracking when the card changes as the filter says. Stop tracking works also after you leave the team. The owner's
+  card says who tracks it.
+- Blocked by... on a card blocks it by a teammate's card or one of your own, and the card wakes when that card is
+  done. On a parked card it ends the park. Deleting the card, or moving it out of blocked another way, ends the wait.
+- Board search: a search box under the header (`/` focuses it, Esc clears it) shows only the cards whose label,
+  title, summary, blocks, items or talk lines hold every word, case and accents ignored, children under their parent,
+  each with where it matched. Include archived adds the archive's matches.
+- The hub must be redeployed for tracks: copy the new river_hub.py over the installed one and restart the hub. Its
+  data stays. A board on an older hub keeps working and reads the Team page every 60 s. A board older than this
+  version no longer gets the hub's new events, which it cannot read.
+
 ## 0.35.5 (2026-12-21)
 
 - The morning digest card says what it does: its summary is the task and schedule in one line, and its blocks start

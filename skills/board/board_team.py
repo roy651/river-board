@@ -9,6 +9,7 @@ Files in .claude/board/, all readable by the owner only, and kept out of git by 
   team_shared.json       the ledger of shared cards: per card {hash, status, reason}, where hash is what the hub holds
                          (or null) and status is shared, held (a secret suspected), too large, refused or over the cap
   team_removals.json     the ids of cards to take off the hub, sent first in every cycle until the hub confirms
+  data/team_cache.json   the team cache: the roster, the overview and teammates' shared cards (see below)
 
 team_state.json also keeps the team's visibility as last seen, the person's answer to the sharing question (sharing:
 {answer, at}, or null while the question is open, with ask saying why it is asked), leaving while a leave waits for
@@ -23,15 +24,25 @@ backoff from 1 s up to 60 s. The page never sees the member token: it asks the b
 Shared cards (team phase 2) sync by state, not by queue: board_share.py gives each card's shared form, the ledger
 keeps the hash the hub holds, and the sender sends the difference. On every (re)connect it asks the hub what it holds
 for this member, compares every card and ends with reconciled, after which the hub serves this member's cards again.
-Teammates' cards are never copied here: the page reads them from the hub through this board's server.
+The team cache (team phase 3) keeps the roster, the overview and every teammate's shared card whole, with its hash,
+in memory and in data/team_cache.json, so the page never waits on the hub. Its own thread feeds it: a full sync at
+every stream (re)connect and on a resync or team event (the roster, the overview and each member's list; only cards
+whose hash differs are fetched; cards the lists no longer have are dropped), one card on a card event, one member's
+list on a cards event or when the roster says the member changed, and the roster and overview every 15 s while a page
+shows the Team tab, else every 60 s. Every hub call goes over one kept-alive connection and writes a timing line.
 
-Cards (ids are fixed by the note, so an event applied twice changes nothing):
+Cards (ids are fixed by the note or the card they follow, so an event applied twice changes nothing):
   note-<note id>   on a recipient's board: state incoming, no owner session (board.py owns() leaves it out), the
                    note as its first item (askedBy "team"), team {noteId, role "recipient", from, to, fyi}
   track-<note id>  on the sender's board, when the sender kept a tracking card: state blocked while it waits, team
                    {noteId, role "sender", to, fyi, status per recipient}; done when every recipient is done; you
                    while a reply (or an answer, or an FYI note about the card it sits under) waits for Got it
   reply-<note id>  on the sender's board, without a tracking card: a small incoming card for each reply or answer
+  track-card-<member>-<card>
+                   on a tracker's board, following a teammate's shared card: state blocked, team {track: {member, card,
+                   filter, label, title}}; you with one open item when a tracked change comes, done after Stop tracking
+A card of the person's may be blocked by a card (blockedBy {member?, card, label, title}): a teammate's through a hub
+track with the filter done, one of the person's own when it enters done (card_done). Either wakes it to you.
 Teammates' lines are talk lines with who "team" and by {id, name}.
 """
 
@@ -41,6 +52,7 @@ import os
 import re
 import secrets
 import string
+import sys
 import threading
 import time
 import traceback
@@ -49,10 +61,12 @@ from urllib.parse import urlencode, urlparse
 
 import board_share
 from board_cards import Refused, label_of, last_sub_write, move_under_writes, next_number, next_sub, whole
+from snapshot import DOC_ID
 
 TEAM_FILE, STATE_FILE, OUTBOX_FILE, QUARANTINE_FILE = "team.json", "team_state.json", "outbox.json", "team_quarantine.jsonl"
 SHARED_FILE, REMOVALS_FILE = "team_shared.json", "team_removals.json"
-TEAM_FILES = (TEAM_FILE, STATE_FILE, OUTBOX_FILE, QUARANTINE_FILE, SHARED_FILE, REMOVALS_FILE)
+CACHE_FILE = "team_cache.json"  # in data/; its name in .gitignore matches it there
+TEAM_FILES = (TEAM_FILE, STATE_FILE, OUTBOX_FILE, QUARANTINE_FILE, SHARED_FILE, REMOVALS_FILE, CACHE_FILE)
 FEATURES = "cards"         # announced on the event stream, so the hub sends this board the team event
 QUIET_SECONDS = float(os.environ.get("RIVER_BOARD_TEAM_QUIET_SECONDS", 5))  # cards go out after this long without a change ...
 MOST_SECONDS = 30          # ... or this long after the first change, whichever comes first
@@ -65,6 +79,14 @@ PRESENCE_SECONDS = 60      # how often the sender tells the hub a page is open, 
 TEXT_MAX = 20000
 TITLE_MAX = 80
 ID_LETTERS = string.ascii_lowercase + string.digits
+# How often the cache reads the roster and the overview: while a page shows the Team tab, and otherwise.
+POLL_TEAM_SECONDS = float(os.environ.get("RIVER_BOARD_TEAM_POLL_TEAM_SECONDS", 15))
+POLL_SECONDS = float(os.environ.get("RIVER_BOARD_TEAM_POLL_SECONDS", 60))
+TRACK_PREFIX = "track-card-"   # + <member>-<card>: the tracker's card that follows a teammate's card
+UNBLOCK_PREFIX = "unblock-"    # + <card id>: the item that says what a blocked card waited on is done
+PARK_FIELDS = ("waitingOn", "due", "atDue", "dueHandled", "parkedBy")  # a park's fields, which Blocked by ends
+FILTER_WORDS = {"any": "any change", "state": "state changes", "decision": "new decisions", "phrase": None, "done": "done only"}
+PHRASE_MAX = 100
 
 
 def now_text():
@@ -117,20 +139,74 @@ def connection_to(hub, timeout):
     raise Refused(400, "a hub address starts with http:// or https://")
 
 
+class KeptConnection:
+    """The one kept-alive connection to the hub that every call reuses, opened again after a failure. A call that comes
+    while another thread uses it opens a connection of its own, closed after that call."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.idle = None  # (hub, connection) while no call uses it
+
+    def take(self, hub, timeout):
+        """(connection, reused): the kept one when it is free and for this hub, else a new one."""
+        with self.lock:
+            idle, self.idle = self.idle, None
+        if idle and idle[0] == hub:
+            connection = idle[1]
+            connection.timeout = timeout
+            if connection.sock is not None:
+                connection.sock.settimeout(timeout)
+            return connection, True
+        if idle:
+            idle[1].close()
+        return connection_to(hub, timeout), False
+
+    def give_back(self, hub, connection):
+        with self.lock:
+            if self.idle is None:
+                self.idle = (hub, connection)
+                return
+        connection.close()
+
+
+KEPT = KeptConnection()
+# What a kept connection the hub closed while it sat idle raises: the request is sent once more on a new one.
+CLOSED_WHILE_IDLE = (http.client.RemoteDisconnected, BrokenPipeError, ConnectionResetError)
+
+
 def hub_request(hub, token, method, path, body=None, timeout=10):
-    """(status, answer) from the hub. A hub that does not answer raises OSError or HTTPException."""
-    connection = connection_to(hub, timeout)
+    """(status, answer) from the hub, over the kept connection. A hub that does not answer raises OSError or
+    HTTPException. Each call writes one line to the server's log: the route, how long it took and the status."""
     headers = {"Content-Type": "application/json"}
     if token:
         headers["X-River-Token"] = token
+    # UTF-8 as is: escaping non-ASCII text triples a Hebrew card and can push a batch over the hub's 1 MB.
+    data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
+    started, status = time.monotonic(), "no answer"
     try:
-        # UTF-8 as is: escaping non-ASCII text triples a Hebrew card and can push a batch over the hub's 1 MB.
-        data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
-        connection.request(method, path, body=data, headers=headers)
-        response = connection.getresponse()
-        raw = response.read()
+        for attempt in (1, 2):
+            connection, reused = KEPT.take(hub, timeout)
+            try:
+                connection.request(method, path, body=data, headers=headers)
+                response = connection.getresponse()
+                raw = response.read()
+            except CLOSED_WHILE_IDLE:
+                connection.close()
+                if reused and attempt == 1:
+                    continue
+                raise
+            except BaseException:
+                connection.close()
+                raise
+            if response.will_close:
+                connection.close()
+            else:
+                KEPT.give_back(hub, connection)
+            status = response.status
+            break
     finally:
-        connection.close()
+        print("hub " + method + " " + path.split("?")[0] + " " + str(round((time.monotonic() - started) * 1000)) + " ms " + str(status),
+              file=sys.stderr, flush=True)
     try:
         return response.status, json.loads(raw or b"{}")
     except ValueError:
@@ -143,6 +219,10 @@ def public(team):
 
 class BodyTooLarge(Exception):
     """The hub answered 413 to a card POST: the body is split, never sent again as it was."""
+
+
+class CacheDropped(Exception):
+    """The team was left during a cache pass: what the pass read is not kept."""
 
 
 class HubDown(Refused):
@@ -193,8 +273,21 @@ class TeamLink:
         self.over_before = set()             # the cards left out for the 2,000 cap at the last compare
         self.findings = {}                   # card id -> the secret check's open findings at its last judging
         self.own_tokens = []                 # this board's server token, never shared (set by board_server.py)
+        # The team cache (see the module's docstring). cache_lock guards `cache` and `cache_tasks` and is never held
+        # across a hub call. hub_ok: the last hub read answered; fetchedAt in the cache: when it last did.
+        self.cache_lock = threading.Lock()
+        self.cache = self.read_cache()
+        self.names.update({m["id"]: m["name"] for m in self.cache["members"] or []})
+        self.cache_tasks = []                # ("card", member, card, hash), ("drop", member, card), ("cards", member)
+        self.full_due = True                 # a full sync waits for the next pass
+        self.cache_wake = threading.Event()
+        self.poll_soon = False               # set by the page's reads: poll if the last one is older than 15 s
+        self.hub_ok, self.hub_error = False, ""
+        self.cache_generation = 0            # bumped by forget: a cache pass begun before a leave keeps nothing
+        self.pass_generation = 0
         if store is not None:
             store.on_card_done = self.card_done
+            store.on_card_deleted = self.card_deleted
             store.on_write = self.cards_written
             store.busy = self.pending
 
@@ -207,6 +300,7 @@ class TeamLink:
         ignore_team_files(self.board_dir)  # on every start, so a board that joined under an older version is covered
         threading.Thread(target=self.receive, daemon=True).start()
         threading.Thread(target=self.send_loop, daemon=True).start()
+        threading.Thread(target=self.cache_loop, daemon=True).start()
 
     def team(self):
         team = read_file(self.board_dir / TEAM_FILE, None)
@@ -369,10 +463,20 @@ class TeamLink:
             for name in (TEAM_FILE, STATE_FILE, OUTBOX_FILE, SHARED_FILE, REMOVALS_FILE):
                 (self.board_dir / name).unlink(missing_ok=True)
             self.dirty, self.reconcile_due = {}, False
+        with self.cache_lock:
+            self.cache_path().unlink(missing_ok=True)
+            self.cache, self.cache_tasks, self.full_due = self.read_cache(), [], True
+            self.cache_generation += 1
+        if self.store is not None:  # who tracked the person's cards was this team's
+            with self.store.lock:
+                tracked = [doc for doc in self.store.docs["streams"].values() if "trackedBy" in doc["data"]]
+                if tracked:
+                    self.store.write([{"op": "set", "collection": "streams", "doc_id": doc["id"],
+                                       "data": {key: value for key, value in doc["data"].items() if key != "trackedBy"}} for doc in tracked])
 
     def roster(self):
-        """The hub's roster, for the page. Its names are kept for the next tracking card."""
-        members = self.ask_hub("GET", "/api/members")["members"]
+        """The hub's roster, for the cache. Its names are kept for the next tracking card."""
+        members = self.hub_read("/api/members")["members"]
         self.names = {m["id"]: m["name"] for m in members}
         return members
 
@@ -406,6 +510,7 @@ class TeamLink:
                 self.error = "the hub did not answer: " + str(error)
             except Exception as error:  # anything else: the link stays alive and says so
                 self.error = "the link failed: " + type(error).__name__ + ": " + str(error)
+            self.hub_ok = False  # the page says "as of" until the cache reads the hub again
             if self.team() != team:
                 continue  # left or joined again: start over at once
             self.state = "retrying"
@@ -428,6 +533,7 @@ class TeamLink:
             self.state, self.error = "connected", ""
             self.reconcile_due = True  # every (re)connect compares every card with what the hub holds
             self.wake.set()  # the outbox goes out now
+            self.resync_cache()  # and the team cache syncs in full
             data, seq = [], None
             while self.team() == team:
                 line = response.fp.readline()
@@ -468,7 +574,8 @@ class TeamLink:
             self.error = "a hub event could not be applied, nor kept (a full disk?): " + why  # the page shows the quarantine file's line otherwise
 
     def apply(self, event):
-        kind = event.get("type")
+        # Events carry their kind in `type`; the phase 3 contract writes it `kind`, so either is read.
+        kind = event.get("type") or event.get("kind")
         if kind == "note":
             self.on_note(event)
         elif kind == "reply":
@@ -477,6 +584,17 @@ class TeamLink:
             self.on_answer(event, event["member"], event["status"], event.get("text"))
         elif kind == "team":
             self.visibility_changed(event["visibility"])
+            self.resync_cache()
+        elif kind == "card":
+            self.queue_cache(("drop", event["member"], event["card"]) if event.get("removed") else ("card", event["member"], event["card"], event["hash"]))
+        elif kind == "cards":
+            self.queue_cache(("cards", event["member"]))
+        elif kind == "resync":
+            self.resync_cache()
+        elif kind == "tracked":
+            self.on_tracked(event)
+        elif kind == "trackers":
+            self.on_trackers(event)
         else:
             # A newer hub's event: skipped and counted, not quarantined (the quarantine is for events that fail).
             with self.state_lock:
@@ -583,7 +701,10 @@ class TeamLink:
         """The store's hook after each batch, with the cards it touched (a card, or an item through its card). Marks
         them and their descendants dirty, and queues at once the removal of any that is on the hub and may no longer
         be (private, archived, deleted, held back, moved under an excluded card). A restore asks the sharing question
-        again: a restored card may have lost a later Private tick. Called with the store's lock held."""
+        again: a restored card may have lost a later Private tick. First, a blocked-by card these writes took out of
+        blocked is released (release_blocked). Called with the store's lock held."""
+        if not restore:
+            self.release_blocked(card_ids)
         if self.team() is None:
             return
         try:
@@ -922,9 +1043,242 @@ class TeamLink:
         self.visibility_changed(visibility)
         return answer
 
-    def teammates(self, path, query):
-        """A read of teammates' shared cards from the hub, for the page: the overview, a member's cards, one card."""
-        return self.ask_hub("GET", path + ("?" + urlencode(query) if query else ""))
+    # The team cache: the roster, the overview and teammates' shared cards, so the page never waits on the hub.
+
+    def cache_path(self):
+        return self.board_dir / "data" / CACHE_FILE
+
+    def read_cache(self):
+        """The cache as data/team_cache.json last kept it: members (the roster), overview, cards (member id -> card id
+        -> {hash, card, effectiveAt}) and fetchedAt (the last good hub read)."""
+        cache = read_file(self.cache_path(), {})
+        cache = cache if isinstance(cache, dict) else {}
+        return {"members": cache.get("members"), "overview": cache.get("overview"), "cards": cache.get("cards") or {},
+                "fetchedAt": cache.get("fetchedAt")}
+
+    def save_cache(self):
+        """Called with cache_lock held."""
+        self.cache_path().parent.mkdir(parents=True, exist_ok=True)
+        private_write(self.cache_path(), self.cache)
+
+    def queue_cache(self, task):
+        with self.cache_lock:
+            self.cache_tasks.append(task)
+        self.cache_wake.set()
+
+    def wake_poll(self):
+        self.poll_soon = True
+        self.cache_wake.set()
+
+    def resync_cache(self):
+        self.full_due = True
+        self.cache_wake.set()
+
+    def poll_seconds(self):
+        """15 s while a page shows the Team tab (it says so with its presence), else 60 s."""
+        team_tab = self.store is not None and hasattr(self.store, "team_tab_open") and self.store.team_tab_open()
+        return POLL_TEAM_SECONDS if team_tab else POLL_SECONDS
+
+    def cache_loop(self):
+        """The cache's thread: each pass runs what is due, and the roster and overview poll when its time came."""
+        polled_at = float("-inf")  # never: time.monotonic() may start near 0
+        while True:
+            self.cache_wake.wait(timeout=max(0.1, polled_at + self.poll_seconds() - time.monotonic()))
+            self.cache_wake.clear()
+            team = self.team()
+            if team is None or self.removed():
+                time.sleep(1)
+                continue
+            # The page read the cache or turned to the Team tab: the poll comes once 15 s have passed.
+            soon, self.poll_soon = self.poll_soon, False
+            poll = time.monotonic() >= polled_at + (POLL_TEAM_SECONDS if soon else self.poll_seconds())
+            if poll:
+                polled_at = time.monotonic()
+            try:
+                self.refresh_cache(poll)
+            except Exception as error:  # an answer of an unexpected shape: the thread stays, the next pass syncs in full
+                traceback.print_exc()
+                self.full_due, self.hub_ok, self.hub_error = True, False, "the team cache failed: " + type(error).__name__ + ": " + str(error)
+
+    def refresh_cache(self, poll=False):
+        """One pass: a full sync when one is due, else the tasks the events queued, then the poll when asked. A pass
+        that fails marks a full sync due, so nothing it missed stays missed. A leave during the pass drops it."""
+        with self.cache_lock:
+            self.pass_generation = self.cache_generation
+        try:
+            if self.full_due:
+                self.full_due = False
+                with self.cache_lock:
+                    self.cache_tasks = []
+                self.full_sync()
+                return
+            while True:
+                with self.cache_lock:
+                    if not self.cache_tasks:
+                        break
+                    task = self.cache_tasks.pop(0)
+                self.run_cache_task(task)
+            if poll:
+                self.poll_roster()
+        except Refused as refusal:
+            if refusal.status == 401:
+                self.mark_removed(401)
+            self.full_due, self.hub_ok, self.hub_error = True, False, roster_error(refusal)
+        except CacheDropped:
+            pass
+
+    def keep_pass(self):
+        """Called with cache_lock held before a pass changes the cache: refuses when the team was left since the pass
+        began, so a left team's cards are not saved again."""
+        if self.pass_generation != self.cache_generation:
+            raise CacheDropped()
+
+    def hub_read(self, path, query=None):
+        """A GET of the hub's for the cache. An answer (a 404 included) counts as the hub heard."""
+        try:
+            answer = self.ask_hub("GET", path + ("?" + urlencode(query) if query else ""))
+        except Refused as refusal:
+            if refusal.status == 404:
+                self.heard_hub()
+            raise
+        self.heard_hub()
+        return answer
+
+    def heard_hub(self):
+        with self.cache_lock:
+            self.keep_pass()
+            self.cache["fetchedAt"] = now_text()
+        self.hub_ok, self.hub_error = True, ""
+
+    def poll_roster(self, reread=True):
+        """The roster and today's overview; a member the roster no longer lists leaves the cache with their cards.
+        With reread, the list of each member whose changedAt moved is read again, so the cache follows a hub that
+        sends no card events."""
+        with self.cache_lock:
+            before = {m["id"]: m.get("changedAt") for m in self.cache["members"] or []}
+        members = self.roster()
+        overview = self.hub_read("/api/overview", {"since": local_midnight()})
+        with self.cache_lock:
+            self.keep_pass()
+            for member_id in set(self.cache["cards"]) - {m["id"] for m in members}:
+                del self.cache["cards"][member_id]
+            self.cache.update(members=members, overview=overview)
+            self.save_cache()
+        if reread:
+            for member in members:
+                if member["id"] not in before or before[member["id"]] != member.get("changedAt"):
+                    self.sync_member(member["id"])
+        return members
+
+    def full_sync(self):
+        """The roster, the overview and every member's list, fetching only the cards whose hash changed."""
+        for member in self.poll_roster(reread=False):
+            self.sync_member(member["id"])
+
+    def sync_member(self, member_id):
+        """One member's list: a card whose hash differs from the cache's is fetched whole, one the list no longer
+        has is dropped. A list entry without a hash (a hub before 0.36.0) is compared by the entry itself."""
+        try:
+            listing = self.hub_read("/api/cards", {"member": member_id})["cards"]
+        except Refused as refusal:
+            if refusal.status != 404:
+                raise
+            listing = []  # the member is gone
+        with self.cache_lock:
+            held = dict(self.cache["cards"].get(member_id) or {})
+        kept = {}
+        for entry in listing:
+            key = entry.get("hash") or board_share.form_hash(entry)
+            if (held.get(entry["id"]) or {}).get("hash") == key:
+                kept[entry["id"]] = held[entry["id"]]
+                continue
+            fetched = self.fetch_card(member_id, entry["id"], key)
+            if fetched is not None:
+                kept[entry["id"]] = fetched
+        with self.cache_lock:
+            self.keep_pass()
+            self.cache["cards"][member_id] = kept
+            self.save_cache()
+
+    def fetch_card(self, member_id, card_id, key):
+        """{hash, card, effectiveAt} of one card read whole, or None when the hub no longer shows it."""
+        try:
+            answer = self.hub_read("/api/card", {"member": member_id, "id": card_id})
+        except Refused as refusal:
+            if refusal.status == 404:
+                return None
+            raise
+        return {"hash": key, "card": answer["card"], "effectiveAt": answer.get("effectiveAt")}
+
+    def run_cache_task(self, task):
+        with self.cache_lock:
+            known = any(m["id"] == task[1] for m in self.cache["members"] or [])
+        if not known:
+            self.poll_roster(reread=False)  # a member who joined since the last roster read
+        if task[0] == "cards":
+            self.sync_member(task[1])
+            return
+        member_id, card_id = task[1], task[2]
+        with self.cache_lock:
+            held = (self.cache["cards"].get(member_id) or {}).get(card_id)
+        if task[0] == "card" and held and held.get("hash") == task[3]:
+            return
+        fetched = self.fetch_card(member_id, card_id, task[3]) if task[0] == "card" else None
+        with self.cache_lock:
+            self.keep_pass()
+            cards = self.cache["cards"].setdefault(member_id, {})
+            if fetched is None:
+                cards.pop(card_id, None)
+            else:
+                cards[card_id] = fetched
+            self.save_cache()
+
+    # The page's reads, answered from the cache at once.
+
+    def cached_team(self):
+        """GET /api/team's part from the cache: members, rosterError (why the last hub read failed), overview,
+        fetchedAt and hubOk. A board removed from the team shows none of it. The call also wakes the cache's thread,
+        which reads the hub when its last poll is older than 15 s: the page's own refresh keeps the copy fresh."""
+        if self.removed():
+            return {"members": None, "rosterError": roster_error(Refused(401, REMOVED)), "overview": None, "fetchedAt": None, "hubOk": False}
+        self.wake_poll()
+        with self.cache_lock:
+            return {"members": self.cache["members"], "rosterError": "" if self.hub_ok else self.hub_error,
+                    "overview": self.cache["overview"], "fetchedAt": self.cache["fetchedAt"], "hubOk": self.hub_ok}
+
+    def cached(self, what, query):
+        """GET /api/team/overview, /cards?member= or /card?member=&id= from the cache, each with fetchedAt and hubOk.
+        The overview is today's, whatever `since` the page sends."""
+        self.require_team()
+        if self.removed():
+            raise Refused(409, "this board was " + REMOVED)
+        with self.cache_lock:
+            seen = {"fetchedAt": self.cache["fetchedAt"], "hubOk": self.hub_ok}
+            members, cards = self.cache["members"], self.cache["cards"]
+            if what == "overview":
+                if self.cache["overview"] is None:
+                    raise Refused(503, "the hub has not been read yet")
+                return dict(self.cache["overview"], **seen)
+            member = query.get("member")
+            if what == "cards":
+                if members is None:
+                    raise Refused(503, "the hub has not been read yet")
+                if not any(m["id"] == member for m in members):
+                    raise Refused(404, "no member " + str(member))
+                return dict({"member": member, "cards": [list_entry(entry) for entry in (cards.get(member) or {}).values()]}, **seen)
+            entry = (cards.get(member) or {}).get(query.get("id"))
+            if entry is None:
+                raise Refused(404, "no shared card " + str(query.get("id")))
+            return dict({"card": entry["card"], "effectiveAt": entry.get("effectiveAt")}, **seen)
+
+    def require_team(self):
+        if self.team() is None:
+            raise Refused(409, "this board is not on a team")
+
+    def cached_form(self, member_id, card_id):
+        with self.cache_lock:
+            entry = (self.cache["cards"].get(member_id) or {}).get(card_id)
+        return entry["card"] if entry else None
 
     # The person's actions, from the page or board.py, through the board's server.
 
@@ -1032,6 +1386,10 @@ class TeamLink:
             track = self.store.get("streams", card_id)
             if track and isinstance(track["data"].get("team"), dict) and track["data"]["team"].get("role") == "sender":
                 return self.got_it(track)
+            if track and tracked_of(track) is not None:
+                return self.track_got_it(track)
+            if track and isinstance(track["data"].get("blockedBy"), dict) and is_open(self.store.get("items", UNBLOCK_PREFIX + card_id)):
+                return self.keep_waiting(track)
             card, team = self.recipient_card(card_id)
             if card["data"].get("state") == "done":
                 raise Refused(409, "the card is done already")
@@ -1047,7 +1405,8 @@ class TeamLink:
         """Called by the store when a card enters done, through any write: the page, board.py, a session, done above.
         A note card the person received tells the hub once, with the card's last answer line (a talk line of kind
         answer) when it has one, and its note item closes if it is still open; team.doneSent keeps it to once, also
-        when the card is reopened and done again."""
+        when the card is reopened and done again. Any card entering done also wakes the cards blocked by it."""
+        self.wake_blocked_by(doc)
         team = doc["data"].get("team")
         if not isinstance(team, dict) or team.get("role") != "recipient" or team.get("doneSent"):
             return
@@ -1061,6 +1420,261 @@ class TeamLink:
         item = self.store.get("items", doc["id"])
         still_open = close_note(doc["id"], text or "Done", now_text()) if item and item["data"].get("status") == "open" else []
         self.store.write(still_open + [{"op": "update", "collection": "streams", "doc_id": doc["id"], "data": {"team": {"doneSent": True}}}])
+
+    # Tracking a teammate's card, and cards blocked by a card.
+
+    def track(self, body):
+        """Tracks a teammate's shared card (`member`, `card`, `filter`): the hub takes the track first, then the
+        tracking card track-card-<member>-<card> is made, or its filter changed. A card done before (stopped or
+        finished) is blocked again."""
+        member_id, card_id, wanted = body.get("member"), body.get("card"), track_filter(body.get("filter"))
+        if not (isinstance(member_id, str) and member_id and isinstance(card_id, str) and card_id):
+            raise Refused(400, "track is {member, card, filter}")
+        self.require_link()
+        if member_id == self.team()["memberId"]:
+            raise Refused(400, "a card of your own is not tracked: block a card by it instead")
+        form = self.cached_form(member_id, card_id)
+        if form is None:
+            raise Refused(404, "no shared card " + card_id)
+        track_id = TRACK_PREFIX + member_id + "-" + card_id
+        if not DOC_ID.match(track_id):
+            raise Refused(400, "the tracking card's id would be too long: " + track_id)
+        self.post_track({"member": member_id, "card": card_id, "target": track_id, "filter": wanted})
+        name, label, title = self.names.get(member_id, member_id), form.get("label") or card_id, form.get("title") or ""
+        words, at = filter_words(wanted), now_text()
+        track = {"member": member_id, "card": card_id, "filter": wanted, "label": label, "title": title}
+        fields = dict({"blocked": "Tracking " + name + "'s " + label + " (" + words + ")", "team": {"track": track}}, **touched(at))
+        with self.store.lock:
+            doc = self.store.get("streams", track_id)
+            if doc is None:
+                card = dict(fields, title=first_line(name + "'s " + label + ": " + title), state="blocked", order=next_order(self.store.docs["streams"]))
+                writes = self.number(card, None) + [{"op": "set", "collection": "streams", "doc_id": track_id, "data": card},
+                                                    talk(track_id, "you", "click", "Started tracking: " + words, at)]
+            else:
+                data = dict(doc["data"], **fields)  # team replaced whole, so an old filter's phrase does not stay
+                if data.get("state") == "done":
+                    data.update(state="blocked", archived=False)
+                writes = [{"op": "set", "collection": "streams", "doc_id": track_id, "data": data},
+                          talk(track_id, "you", "click", "Tracking now: " + words, at)]
+            self.store.write(writes)
+        return {"card": track_id}
+
+    def post_track(self, body):
+        """POST /api/track, sent direct so its refusal reaches the page, after the outbox is flushed: untracks are
+        queued, and a track sent before an untrack queued earlier would be dropped by it."""
+        try:
+            self.flush(self.team())
+        except (OSError, http.client.HTTPException) as error:
+            raise HubDown(error)
+        self.ask_hub("POST", "/api/track", body)
+
+    def untrack(self, body):
+        """Stop tracking: the tracking card is done and the hub drops the track (through the outbox, when the board is
+        still on a team)."""
+        card_id = body.get("card")
+        with self.store.lock:
+            doc = self.store.get("streams", card_id) if isinstance(card_id, str) else None
+            track = tracked_of(doc) if doc else None
+            if track is None:
+                raise Refused(404, "no tracking card " + str(card_id))
+            at = now_text()
+            writes = close_note(card_id, "Stop tracking", at) if is_open(self.store.get("items", card_id)) else []
+            self.store.write(writes + [{"op": "update", "collection": "streams", "doc_id": card_id, "data": dict({"state": "done"}, **touched(at))},
+                                       talk(card_id, "you", "click", "Stopped tracking.", at)])
+        self.queue_untrack(track["member"], track["card"], card_id)
+        return {"card": card_id, "untracked": True}
+
+    def track_got_it(self, doc):
+        """Got it on a tracking card a change brought back: blocked again, or done when the card it followed is done
+        or no longer shared. After a done, the hub's track is dropped too."""
+        if not is_open(self.store.get("items", doc["id"])):
+            raise Refused(409, "no change waits on " + doc["id"])
+        track, at = tracked_of(doc), now_text()
+        finished = track.get("finished")
+        self.store.write(close_note(doc["id"], "Got it", at) + [
+            {"op": "update", "collection": "streams", "doc_id": doc["id"], "data": dict({"state": "done" if finished else "blocked"}, **touched(at))},
+            talk(doc["id"], "you", "done", "Got it", at)])
+        if finished == "done":
+            self.queue_untrack(track["member"], track["card"], doc["id"])
+        return {"done": doc["id"]}
+
+    def blockedby(self, body):
+        """Blocks one of the person's cards (`card`) by another card (`on`): a teammate's shared card (`member`),
+        followed through a hub track with the filter done, or one of the person's own cards."""
+        card_id, member_id, on = body.get("card"), body.get("member"), body.get("on")
+        if not (isinstance(card_id, str) and isinstance(on, str) and (member_id is None or isinstance(member_id, str))):
+            raise Refused(400, "blockedby is {card, on, member (absent for one of your own cards)}")
+        if member_id == (self.team() or {}).get("memberId"):
+            member_id = None
+        if member_id is not None:
+            self.require_link()
+            form = self.cached_form(member_id, on)
+            if form is None:
+                raise Refused(404, "no shared card " + on)
+            name = self.names.get(member_id, member_id)
+            label, title, state = form.get("label") or on, form.get("title") or "", form.get("state")
+            waiting = name + "'s " + label
+        with self.store.lock:
+            doc = self.store.get("streams", card_id)
+            if doc is None:
+                raise Refused(404, "no card " + card_id)
+            if isinstance(doc["data"].get("team"), dict):
+                raise Refused(409, card_id + " is a team card: it follows the hub")
+            if member_id is None:
+                other = self.store.get("streams", on)
+                if other is None:
+                    raise Refused(404, "no card " + on)
+                if on == card_id:
+                    raise Refused(400, "a card cannot be blocked by itself")
+                label, title, state = label_of(other["data"]), other["data"].get("title") or "", other["data"].get("state")
+                waiting = label
+        if state == "done":
+            raise Refused(409, waiting + " is done already")
+        if member_id is not None:
+            self.post_track({"member": member_id, "card": on, "target": card_id, "filter": {"kind": "done"}})
+        blocked_by = dict({"member": member_id} if member_id else {}, card=on, label=label, title=title)
+        with self.store.lock:
+            doc = self.store.get("streams", card_id)
+            before, at = doc["data"].get("blockedBy"), now_text()
+            kept = {key: value for key, value in doc["data"].items() if key not in PARK_FIELDS}  # a parked card is no longer parked
+            data = dict(kept, state="blocked", blocked="Waiting on " + waiting, blockedBy=blocked_by, **touched(at))
+            woken = close_note(UNBLOCK_PREFIX + card_id, "Blocked by " + waiting, at) if is_open(self.store.get("items", UNBLOCK_PREFIX + card_id)) else []
+            self.store.write(woken + [{"op": "set", "collection": "streams", "doc_id": card_id, "data": data},
+                                      talk(card_id, "you", "click", "Blocked by " + waiting + ".", at)])
+        if isinstance(before, dict) and before.get("member") and (before.get("member"), before.get("card")) != (member_id, on):
+            self.queue_untrack(before["member"], before["card"], card_id)
+        return {"card": card_id, "blocked": data["blocked"]}
+
+    def unblock(self, body):
+        """Unblock: the card goes back to idle without blocked, blockedBy and its nudge due, with a resume line; a
+        teammate's card it waited on is no longer tracked."""
+        card_id = body.get("card")
+        with self.store.lock:
+            doc = self.store.get("streams", card_id) if isinstance(card_id, str) else None
+            if doc is None:
+                raise Refused(404, "no card " + str(card_id))
+            data = doc["data"]
+            if isinstance(data.get("team"), dict):
+                raise Refused(409, card_id + " is a team card: it follows the hub (Stop tracking, or Got it)")
+            if data.get("state") != "blocked" and not isinstance(data.get("blockedBy"), dict):
+                raise Refused(409, card_id + " is not blocked")
+            at = now_text()
+            writes = close_note(UNBLOCK_PREFIX + card_id, "Unblock", at) if is_open(self.store.get("items", UNBLOCK_PREFIX + card_id)) else []
+            kept = {key: value for key, value in data.items() if key not in ("blocked", "blockedBy", "due")}
+            self.store.write(writes + [{"op": "set", "collection": "streams", "doc_id": card_id, "data": dict(kept, state="idle", **touched(at))},
+                                       talk(card_id, "you", "resume", "Unblocked.", at)])
+        before = data.get("blockedBy")
+        if isinstance(before, dict) and before.get("member"):
+            self.queue_untrack(before["member"], before["card"], card_id)
+        return {"card": card_id, "state": "idle"}
+
+    def keep_waiting(self, doc):
+        """Keep waiting on a blocked card that was woken: the item closes and the card is blocked again."""
+        at = now_text()
+        self.store.write(close_note(UNBLOCK_PREFIX + doc["id"], "Keep waiting", at) + [
+            {"op": "update", "collection": "streams", "doc_id": doc["id"], "data": dict({"state": "blocked"}, **touched(at))},
+            talk(doc["id"], "you", "click", "Keep waiting.", at)])
+        return {"done": doc["id"]}
+
+    def card_deleted(self, doc):
+        """Called by the store when a card is deleted: a hub track that followed into it (a tracking card, or a card
+        blocked by a teammate's card) is dropped."""
+        track, blocked_by = tracked_of(doc), doc["data"].get("blockedBy")
+        if track is not None:
+            self.queue_untrack(track["member"], track["card"], doc["id"])
+        elif isinstance(blocked_by, dict) and blocked_by.get("member"):
+            self.queue_untrack(blocked_by["member"], blocked_by["card"], doc["id"])
+
+    def release_blocked(self, card_ids):
+        """A blocked-by card that left blocked through a write other than Unblock (a session set it running, it was
+        parked or done) is no longer blocked by its card: blockedBy goes, an open wake item closes, and the hub track
+        of a teammate's card is dropped. A woken card (you) still waits on Unblock or Keep waiting."""
+        for card_id in card_ids:
+            doc = self.store.get("streams", card_id)
+            blocked_by = doc["data"].get("blockedBy") if doc else None
+            if not isinstance(blocked_by, dict) or doc["data"].get("state") in ("blocked", "you"):
+                continue
+            woken = close_note(UNBLOCK_PREFIX + card_id, "No longer blocked", now_text()) if is_open(self.store.get("items", UNBLOCK_PREFIX + card_id)) else []
+            self.store.write(woken + [{"op": "set", "collection": "streams", "doc_id": card_id,
+                                       "data": {key: value for key, value in doc["data"].items() if key != "blockedBy"}}])
+            if blocked_by.get("member"):
+                self.queue_untrack(blocked_by["member"], blocked_by["card"], card_id)
+
+    def queue_untrack(self, member_id, card_id, target):
+        """Drops a hub track through the outbox, when the board is still on a team."""
+        try:
+            self.queue("/api/untrack", {"member": member_id, "card": card_id, "target": target})
+        except Refused:
+            pass  # not on a team any more: the hub dropped this member's tracks with it
+
+    def wake_blocked(self, doc, what, line):
+        """A blocked card turns to you: a talk line, and one open item that offers Unblock and Keep waiting."""
+        at = now_text()
+        self.store.write([{"op": "update", "collection": "streams", "doc_id": doc["id"], "data": dict({"state": "you", "archived": False, "news": what}, **touched(at))},
+                          line,
+                          {"op": "set", "collection": "items", "doc_id": UNBLOCK_PREFIX + doc["id"], "data": {
+                              "stream": doc["id"], "kind": "team", "askedBy": "team", "title": what, "blocks": [{"t": "p", "v": what + "."}],
+                              "options": ["Unblock", "Keep waiting"], "status": "open", "order": 1, "at": at, "pushedAt": None}}])
+
+    def wake_blocked_by(self, doc):
+        """One of the person's cards entered done: each blocked card whose blockedBy names it (no member) wakes."""
+        what = label_of(doc["data"]) + " is done"
+        for other in list(self.store.docs["streams"].values()):
+            blocked_by = other["data"].get("blockedBy")
+            if isinstance(blocked_by, dict) and blocked_by.get("card") == doc["id"] and not blocked_by.get("member") and other["data"].get("state") == "blocked":
+                self.wake_blocked(other, what, talk(other["id"], "you", "click", what + ".", now_text()))
+
+    def on_tracked(self, event):
+        """A change of a tracked card, sent to the card that follows it (`target`): a tracking card, or a card
+        blocked by it. An event applied before (its line is there) changes nothing. The line's id holds this board's
+        member id, since a new membership's events count from 1 again."""
+        line_doc = "hub-tracked-" + str((self.team() or {}).get("memberId")) + "-" + str(event["seq"])
+        with self.store.lock:
+            doc = self.store.get("streams", event["target"])
+            if doc is None or self.store.get("talk", line_doc):
+                return
+            name = self.names.get(event["member"], event["member"])
+            track, blocked_by = tracked_of(doc), doc["data"].get("blockedBy")
+            if track is not None and (track["member"], track["card"]) == (event["member"], event["card"]):
+                self.tracked_change(doc, track, event, name, line_doc)
+            elif (isinstance(blocked_by, dict) and (blocked_by.get("member"), blocked_by.get("card")) == (event["member"], event["card"])
+                  and event.get("why") in ("done", "ended") and doc["data"].get("state") == "blocked"):
+                label = (event.get("head") or {}).get("label") or blocked_by.get("label")
+                what = name + "'s " + str(label) + (" is done" if event["why"] == "done" else " is no longer shared")
+                self.wake_blocked(doc, what, talk(doc["id"], "team", "note", what + ".", now_text(), by={"id": event["member"], "name": name}, doc_id=line_doc))
+
+    def tracked_change(self, doc, track, event, name, line_doc):
+        """The tracking card hears of a change: a talk line, news, and (unless the change is `any` and the card is
+        already the person's) state you with one open item. Done or ended leaves only Got it, after which it is done."""
+        if doc["data"].get("state") == "done":
+            return
+        why, head, at = event.get("why"), event.get("head") or {}, now_text()
+        label = head.get("label") or track.get("label") or event["card"]
+        title = first_line(name + "'s " + label + ": " + change_words(why, head, track.get("filter") or {}), 90)
+        text = title + ("\n" + head["news"] if head.get("news") else "")
+        latest = {"label": label, "title": head.get("title") or track.get("title")}
+        if why in ("done", "ended"):
+            latest["finished"] = why
+        elif head.get("state") != "done":
+            latest["finished"] = None  # the card was reopened or shared again: Got it blocks the card again
+        fields = dict({"news": title, "team": {"track": latest}}, **touched(at))
+        writes = [talk(doc["id"], "team", "note", text, at, by={"id": event["member"], "name": name}, doc_id=line_doc)]
+        if not (why == "any" and doc["data"].get("state") == "you"):
+            fields.update(state="you", archived=False)
+            writes.append({"op": "set", "collection": "items", "doc_id": doc["id"], "data": {
+                "stream": doc["id"], "kind": "team", "askedBy": "team", "by": {"id": event["member"], "name": name}, "title": title,
+                "blocks": [{"t": "p", "v": text}], "options": ["Got it"] if why in ("done", "ended") else ["Got it", "Stop tracking"],
+                "status": "open", "order": 1, "fyi": True, "at": at, "pushedAt": None}})
+        self.store.write([{"op": "update", "collection": "streams", "doc_id": doc["id"], "data": fields}] + writes)
+
+    def on_trackers(self, event):
+        """Who tracks one of the person's shared cards: trackedBy on the card, never shared (shared_form builds its
+        fields one by one and has no trackedBy)."""
+        with self.store.lock:
+            doc = self.store.get("streams", event["card"])
+            tracked_by = sorted(str(name) for name in event.get("names") or [])
+            if doc is not None and doc["data"].get("trackedBy") != tracked_by:
+                self.store.write([{"op": "update", "collection": "streams", "doc_id": doc["id"], "data": {"trackedBy": tracked_by}}])
 
     # Events from the hub.
 
@@ -1209,6 +1823,18 @@ class TeamLink:
         self.store.write(writes + [line])
 
 
+def local_midnight():
+    """Today's 00:00 on this machine, in UTC: the overview's `since`, as the page asks it."""
+    midnight = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+    return midnight.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def list_entry(entry):
+    """A cached card in the hub's list form: every field but blocks and decisions, with effectiveAt and hash."""
+    card = {key: value for key, value in entry["card"].items() if key not in ("blocks", "decisions")}
+    return dict(card, effectiveAt=entry.get("effectiveAt"), hash=entry.get("hash"))
+
+
 def descendants(cards, card_id):
     """The ids of every card under this one, at any depth."""
     children = {}
@@ -1241,6 +1867,48 @@ def progress(to, status, data):
         answers = [m["name"] + ": " + of(m)["answer"] for m in to if of(m).get("answer")]
         fields["summary"] = ("Everyone is done." if not left else "Everyone is done or has left (" + ", ".join(left) + " left the team).") + (" " + " ".join(answers) if answers else "")
     return fields
+
+
+def tracked_of(doc):
+    """A tracking card's team.track {member, card, filter, label, title}, or None for any other card."""
+    team = doc["data"].get("team")
+    track = team.get("track") if isinstance(team, dict) else None
+    return track if isinstance(track, dict) and isinstance(track.get("member"), str) and isinstance(track.get("card"), str) else None
+
+
+def is_open(item):
+    return item is not None and item["data"].get("status") == "open"
+
+
+def track_filter(value):
+    """A track's filter as the hub takes it, or 400."""
+    if not isinstance(value, dict) or value.get("kind") not in FILTER_WORDS:
+        raise Refused(400, "filter is {kind: any, state, decision, phrase or done, phrase: 1 to " + str(PHRASE_MAX) + " characters for phrase}")
+    if value["kind"] != "phrase":
+        return {"kind": value["kind"]}
+    phrase = value.get("phrase").strip() if isinstance(value.get("phrase"), str) else ""
+    if not 1 <= len(phrase) <= PHRASE_MAX:
+        raise Refused(400, "a phrase filter needs a phrase of 1 to " + str(PHRASE_MAX) + " characters")
+    return {"kind": "phrase", "phrase": phrase}
+
+
+def filter_words(wanted):
+    return FILTER_WORDS[wanted["kind"]] or "\"" + wanted["phrase"] + "\" in news or next"
+
+
+def change_words(why, head, wanted):
+    """What changed, in words, for the tracking card's line and item."""
+    if why == "state":
+        return "moved to " + str(head.get("state"))
+    if why == "decision":
+        return "a new decision"
+    if why == "phrase":
+        return "\"" + str(wanted.get("phrase")) + "\" in news or next"
+    if why == "done":
+        return "is done"
+    if why == "ended":
+        return "is no longer shared"
+    return "changed"
 
 
 def close_note(card_id, reply, at):

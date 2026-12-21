@@ -1,7 +1,8 @@
 """The one line a session pushes to the person's phone (the skill's "Phone push"), built from the board's data files
 by `board.py push-text`. For new asks it names the cards in the board's order and, unless
-meta/settings.pushNumbersOnly is true, the title of the first ask. For cards done, result cards and parked cards due,
-it pushes only the kinds meta/settings.pushKinds turns on (new asks always push). The phone page's link ends the line
+meta/settings.pushNumbersOnly is true, the title of the first ask. For cards done, result cards, parked cards due and
+blocked cards an event woke (unblocked), it pushes only the kinds meta/settings.pushKinds turns on (new asks always
+push). The phone page's link ends the line
 while the page is published, and the title is cut first to make room for it: the whole line stays under 200
 characters.
 """
@@ -10,7 +11,7 @@ import mirror
 
 LIMIT = 199  # under 200 characters
 # The kinds of push besides new asks, each off unless meta/settings.pushKinds turns it on, and their word.
-CARD_KINDS = {"results": "result", "done": "done", "due": "due"}
+CARD_KINDS = {"results": "result", "done": "done", "due": "due", "unblocked": "unblocked"}
 
 
 def settings_of(board):
@@ -44,9 +45,28 @@ def push_text(board, item_ids, link=""):
     return with_title(head, title, link, settings_of(board))
 
 
+def wake_items(board, item_ids):
+    """{item id: card id} of the items among these that woke a card from blocked: the hub's item on a tracking card,
+    and the unblock item of a card blocked by a card. They push as the card's kind unblocked, not as asks."""
+    cards = {card["id"]: card for card in board["streams"]}
+    wanted = set(item_ids)
+    woken = {}
+    for item in board["items"]:
+        card = cards.get(item.get("stream"))
+        if item["id"] in wanted and item.get("askedBy") == "team" and card is not None:
+            tracking = isinstance(card.get("team"), dict) and isinstance(card["team"].get("track"), dict)
+            if tracking or isinstance(card.get("blockedBy"), dict):
+                woken[item["id"]] = card["id"]
+    return woken
+
+
 def card_kind(card):
     """results for a result card (numbered under its recurring card), done for a card done, due for a parked card,
-    else None."""
+    unblocked for a card an event woke from blocked (a tracking card or a card blocked by a card, now you), else
+    None."""
+    tracking = isinstance(card.get("team"), dict) and isinstance(card["team"].get("track"), dict)
+    if card.get("state") == "you" and (tracking or isinstance(card.get("blockedBy"), dict)):
+        return "unblocked"
     if isinstance(card.get("sub"), int) and not isinstance(card.get("sub"), bool) and card.get("parent"):
         return "results"
     if card.get("state") == "done":
@@ -58,12 +78,13 @@ def card_kind(card):
 
 def card_push_text(board, card_ids, link=""):
     """The push for these cards, in the order given: "W35 done, W63.1 result: <the first card's title>", only the kinds
-    meta/settings.pushKinds turns on, or "" when none is."""
+    meta/settings.pushKinds turns on, or "" when none is. Team cards are left out, except a tracking card unblocked."""
     settings = settings_of(board)
     kinds = settings.get("pushKinds") if isinstance(settings.get("pushKinds"), dict) else {}
     found = {card["id"]: card for card in board["streams"]}
     cards = [found[card_id] for card_id in dict.fromkeys(card_ids) if card_id in found]
-    cards = [card for card in cards if not card.get("archived") and "team" not in card and card_kind(card) and kinds.get(card_kind(card)) is True]
+    cards = [card for card in cards if not card.get("archived") and ("team" not in card or card_kind(card) == "unblocked")
+             and card_kind(card) and kinds.get(card_kind(card)) is True]
     if not cards:
         return ""
     words = [(mirror.card_label(card) or "a card") + " " + CARD_KINDS[card_kind(card)] for card in cards]

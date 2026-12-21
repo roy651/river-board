@@ -145,7 +145,8 @@ folder as a background command (the Bash tool with `run_in_background`). `<name>
   one JSON line per due card: `card`, `stream`, `waitingOn`, `due`, `atDue`, and `version`: the card's version, to
   pin the `dueHandled` stamp with. A recurring card's line also holds its `repeat`: handle it as "Recurring cards"
   says. The waiter also ends when a recurring card's run is past its timeout: its line has `"deadRun": true` and no
-  due time to stamp. Replies and due cards may come in one output.
+  due time to stamp. A blocked card's nudge date ends it too: its line has `blocked` and `nudge` (see "Blocked
+  cards"). Replies and due cards may come in one output.
 - The home session's waiter also ends when the person presses Compact on the page (see "Compact request"). A
   request not handled yet ends it at once, so write `handled` first.
 - The home session's waiter also ends for each new team note not pushed yet: one JSON line per note with
@@ -554,11 +555,12 @@ sends the push, the home session or a joined one.
   refreshed the page.
 - Team notes the waiter woke for: run `board.py push-text --session <your name> <their item ids>` and push its line
   as "Team" says. It carries no link and starts no reads.
-- Other pushes, only for the kinds the person ticked in the cog (`meta/settings.pushKinds`: `done`, `results`, `due`;
-  off by default): at the end of a turn in which a card you own went done, a recurring card's result card was written,
-  or a parked card fell due, run `board.py push-text --session <your name> --card <card id> ...` (the cards in the
+- Other pushes, only for the kinds the person ticked in the cog (`meta/settings.pushKinds`: `done`, `results`, `due`,
+  `unblocked`; off by default): at the end of a turn in which a card you own went done, a recurring card's result card
+  was written, a parked card fell due, or an event woke a blocked card (a tracking card or one blocked by a card: its
+  item, given to `push-text` as a team note, pushes only as `unblocked`), run `board.py push-text --session <your name> --card <card id> ...` (the cards in the
   order you name them) and push the line it prints. It reads `W12 done: <title>`, `W30.4 result: <title>` or `W7 due:
-  <title>`, with the link while the page is published, and starts no reads. When it prints nothing, send no push.
+  <title>` (or `W12 unblocked: <title>`), with the link while the page is published, and starts no reads. When it prints nothing, send no push.
 - No push for items the person created (`askedBy` `you`), for an ask that only changed, for progress, or in a turn
   that added no new ask.
 - Claude Code skips the push while the person is at the terminal, and sends it only when "Push when Claude decides"
@@ -602,7 +604,8 @@ A restore writes `reads` and `pins` as they were saved. It is the only time the 
 These checks cover the cards this session owns (see "Several sessions on one board"). Run `board.py check` first:
 it reports the checks that need no judgement (missing or shared numbers, `lastNo` too low, a done or archived card
 with open items, a card waiting on the person with no open item, a parked card without its three fields, an
-overdue parked card, a parked card with an open ask or a reply from the person, a long "Updates and findings" tab, blocks that
+overdue parked card, a parked card with an open ask or a reply from the person, a blocked card without `blocked`, with
+an open ask, or with no change for 7 days, a long "Updates and findings" tab, blocks that
 fell 5 or more of Claude's transcript lines behind, an `updatedAt` in the future, a recurring card's run marked
 running past its timeout). The first two checks below stay with the session.
 
@@ -647,8 +650,8 @@ change.
 - The log at the bottom of the page is a timeline the page builds from every card's transcript (`talk`) and the
   `log` lines, newest first, one short line each. The session keeps it current by writing `talk` lines as it
   already must, and writes nothing else for it. Never write a `log` line for something that happens on a card.
-- `state`: `running` (work under way), `you` (the person's move), `blocked`, `done`, `parked` (waits for a run, a
-  date or a person, see "Parked cards"), `idle`, and `incoming` (a team note waiting for the person, written by the
+- `state`: `running` (work under way), `you` (the person's move), `blocked` (waits on a person or a card, see
+  "Blocked cards"), `done`, `parked` (waits for a run, a date or a person, see "Parked cards"), `idle`, and `incoming` (a team note waiting for the person, written by the
   board's server only, see "Team"). A recurring card is `parked` between runs, `running` during one, and
   `idle` while paused; it is never `you`. The page shows a parked recurring card as "scheduled"; the state stays
   `parked`.
@@ -804,6 +807,22 @@ way. A parked card says what it waits on and when it is due, so the waiter can w
   and `board.py check` names a card whose `unparkedAt` has no `resume` line from 5 minutes before it onwards (a line
   written in the same batch carries the session's clock, a little earlier than the server's stamp). The page shows the line
   labelled "Back from park", with an accent, first in "New since you last read" and in the transcript.
+
+## Blocked cards
+
+Parked waits on time and the clock wakes it; blocked waits on a person or a card and an event wakes it.
+
+- A blocked card has `blocked` (required: who or what, such as `Waiting on Iris` or `Waiting on Avery's W12`), and
+  optionally `blockedBy` (`{member?, card, label, title}`, written by the server, see "Team") and `due`, a nudge
+  date (ISO UTC), not a wake condition. The server refuses a write that sets `state` to `blocked` without `blocked`.
+- The waiter ends at a blocked card's `due` (unless `dueHandled` equals it) with a `nudge` line. Write `dueHandled`
+  as for a parked card, leave the card blocked, and ping the person only when the wait matters.
+- An event wakes it: a reply to its note, a tracked change, or the card it is blocked by done. The server sets it to
+  `you` with a talk line and one open item (`askedBy` "team"). Unblock (the page, or `POST /api/team/unblock`)
+  puts it back to `idle`, clears `blocked`, `blockedBy` and `due`, and adds a `resume` line "Unblocked.".
+- A blocked card carries no open ask: the ask is the person's move, so the card is `you`. `board.py check` names a
+  blocked card without `blocked`, with an open ask, or with no change for 7 days (nudge or unblock). The 24-hour
+  stale rule does not apply to blocked cards.
 
 ## Recurring cards
 
@@ -1015,6 +1034,21 @@ teammates, read-only. The person handles notes and teammates' cards on the page'
   [--fyi] [--card <id>] [--no-track]`. The tracking card goes under `--card`. The member ids are on the page's Team
   view.
 - Never read or copy `team.json`: it holds the member token.
+
+Tracking and blocked by (written by the server; leave their state, `blocked`, `blockedBy`, `team` and items as they are):
+
+- Tracking a teammate's shared card makes `track-card-<member>-<card>`, state `blocked`, `blocked` "Tracking
+  Avery's W12 (state changes)", `team.track` `{member, card, filter, label, title}`. The filter is any change, state
+  changes, new decisions, a phrase in news or next, or done only; done always comes through. A change sets it to
+  `you` with one item (Got it, Stop tracking); Got it returns it to `blocked`; done or no longer shared leaves only
+  Got it, then `done`.
+- A card blocked by a card has `blockedBy`: a teammate's card (the hub follows it for done) or one of the person's
+  own (the server wakes it when that card enters done). It wakes to `you` with an item (Unblock, Keep waiting). A
+  card that leaves `blocked` another way (you set it `running`, or `done`) loses `blockedBy`, and the hub stops
+  following that card.
+- A card a teammate tracks has `trackedBy` (their names). It is never shared.
+- Teammates' cards come from a local copy, `.claude/board/data/team_cache.json`, kept current by the server from
+  the hub's events. The Team page reads it at once and says "as of <time>" while the hub does not answer.
 
 Shared cards:
 

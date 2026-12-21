@@ -509,7 +509,7 @@ class ServerTest(BoardTest):
     def test_the_pages_park_is_accepted_and_one_without_waiting_on_refused(self):
         self.start_server()
         self.write({"op": "set", "collection": "streams", "doc_id": "s1", "data": {"no": 1, "title": "T", "state": "idle"}},
-                   {"op": "set", "collection": "streams", "doc_id": "s2", "data": {"no": 2, "title": "T2", "state": "blocked"}})
+                   {"op": "set", "collection": "streams", "doc_id": "s2", "data": {"no": 2, "title": "T2", "state": "blocked", "blocked": "Dora"}})
         at = utc_in(0)
         park = {"state": "parked", "waitingOn": "Dora's numbers", "due": utc_in(86400)[:19] + "Z", "dueHandled": None, "atDue": "ask", "parkedBy": "you",
                 "updatedAt": at, "updated": at[5:16].replace("T", " "), "readAt": at}
@@ -960,7 +960,7 @@ globalThis.fetch = (path, options) => { if (path === "/api/presence") posts.push
 globalThis.crypto = globalThis.crypto || require("crypto").webcrypto;
 eval(fs.readFileSync(standInPath, "utf8"));
 globalThis.document = { visibilityState: "visible" };
-eval(""" + json.dumps("let presenceSentAt = 0;\n" + page_function("boardTouched") + "\n" + page_function("boardLeft")) + """);
+eval(""" + json.dumps("let presenceSentAt = 0, teamOn = false;\n" + page_function("boardTouched") + "\n" + page_function("boardLeft")) + """);
 (async () => {
   boardTouched(); boardTouched();
   await new Promise(done => setTimeout(done, 100));
@@ -3701,7 +3701,7 @@ applyZone("UTC");
         page = PAGE.read_text()
         read = {"no": 1, "title": "A", "state": "idle", "updatedAt": "2026-12-01T10:00:00Z", "readAt": "2026-12-01T10:00:00Z"}
         self.write({"op": "set", "collection": "streams", "doc_id": "a", "data": read},
-                   {"op": "set", "collection": "streams", "doc_id": "b", "data": {"no": 2, "title": "B", "state": "blocked", "updatedAt": "2026-12-01T10:00:00Z"}})
+                   {"op": "set", "collection": "streams", "doc_id": "b", "data": {"no": 2, "title": "B", "state": "blocked", "blocked": "Dora", "updatedAt": "2026-12-01T10:00:00Z"}})
         script = self.remind_server_script(page) + """
 (async () => {
   state.db = await window.claude.use("db");
