@@ -24,6 +24,9 @@ names the adapter for a hook whose environment does not tell (Codex's hooks.json
 
 An agent whose shell has no session id (the adapter has note_session: Bob) learns it from start and prompt, which note
 the session as the folder's latest (note_session below).
+An agent that names its own sessions (the adapter has SESSION_NAME: Bob) works as the session board.agent_session
+gives, and say so in the first line of start, and of prompt when it hands something over: "You work on this board as
+the session bob."
 
 They never start, restart or replace the server: with no server answering, they write nothing. They always exit 0, so
 a session never sees a failure. The work stops after HOOK_SECONDS. With RIVER_BOARD_NO_TURNS set in their environment
@@ -92,8 +95,15 @@ def server_of(hook):
     folder = board_folder_of(hook_folder)
     if not folder or not SESSION_ID.match(sid):
         return adapter, sid, None, None, None
-    session = board.board_folder(hook_folder.resolve())[1]
+    session = board.agent_session(hook_folder.resolve()) or board.board_folder(hook_folder.resolve())[1]
     return adapter, sid, board.read_server_file(folder), folder, session
+
+
+def session_line(adapter, session):
+    """The line that tells a session of an agent that names its own sessions (Bob) which session it works as, or ""."""
+    if not getattr(adapter, "SESSION_NAME", None):
+        return ""
+    return "You work on this board as the session " + str(session) + "."
 
 
 def seen(server, sid, event):
@@ -195,7 +205,8 @@ def start(hook):
     text = ("river-board: this folder works on a board as session " + str(session) + ". The board's scripts folder is "
             + str(BOARD_SCRIPT.parent) + " (run python3 " + str(BOARD_SCRIPT) + " <command>). Its status:\n" + status)
     waiting = replies_text(server, folder, session, sid)
-    return adapter.hook_output("start", text + ("\n\n" + waiting if waiting else ""))
+    named = session_line(adapter, session)
+    return adapter.hook_output("start", (named + "\n" if named else "") + text + ("\n\n" + waiting if waiting else ""))
 
 
 def prompt(hook):
@@ -204,7 +215,11 @@ def prompt(hook):
     if not server:
         return ""
     seen(server, sid, "prompt")
-    return adapter.hook_output("prompt", replies_text(server, folder, session, sid)) if adapter.REPLIES_THROUGH_HOOKS else ""
+    if not adapter.REPLIES_THROUGH_HOOKS:
+        return ""
+    waiting = replies_text(server, folder, session, sid)
+    named = session_line(adapter, session)
+    return adapter.hook_output("prompt", (named + "\n" if named and waiting else "") + waiting)
 
 
 def stop(hook):

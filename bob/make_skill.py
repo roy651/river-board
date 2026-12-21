@@ -67,6 +67,10 @@ what the hooks hand you."""),
     ("- Start the waiter again right after the `seenAt` stamps, before acting on the replies (see \"Wake-up\").",
      "- Stamp `seenAt` before acting on the replies (see \"Wake-up\")."),
     ("5. Run `board.py start` and start the waiter.", "5. Run `board.py start`."),
+    ("""- Each session runs its own waiter with its own name, and it wakes only for replies on that session's cards. The
+  server refuses a second waiter under a name that already listens.""",
+     """- Bob has no waiter: the replies on a Bob session's cards reach it at its next prompt, through the hooks, and
+  only the replies on its own cards."""),
     ("""It has written `meta/mirror.pollHandled` for that slot itself, so start it again
   at once, and read the page as "Board on the phone" says.""",
      """It has written `meta/mirror.pollHandled` for that slot itself. The phone

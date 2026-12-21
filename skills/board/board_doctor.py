@@ -3,7 +3,7 @@ for each problem. The board's server gives the same as GET /api/doctor for the p
 
 The checks: the agent's command on PATH and its version; river-board's plugin or hooks installed for the project (the
 adapter's hooks_check); the session-start and end-of-turn hooks seen by the board's server (it notes each in
-hooks_seen.json beside the data, see note_hook); the server answering; the waiter listening for this session (Claude
+hooks_seen.json beside the data with its agent, see note_hook; `doctor --agent` counts only that agent's); the server answering; the waiter listening for this session (Claude
 Code only: on Codex and IBM Bob replies come through the hooks); and, for information, the command Explain runs and
 Claude Code's "Push when Claude decides" setting (the phone push line). An adapter with more_checks (Bob: its version,
 the folder's trust, a second board skill) adds its own lines after the hooks line. A line's state is "ok", "problem",
@@ -110,24 +110,35 @@ def hooks_line(adapter, project):
     return line("hooks", "ok" if ok else "problem", detail, fix)
 
 
-def hook_fix(adapter, event, server_answers):
-    """The fix for a hook not seen. Starting the server is advised only when it does not answer."""
+def hook_fix(adapter, event, server_answers, untrusted=""):
+    """The fix for a hook not seen. Starting the server is advised only when it does not answer. `untrusted` is the
+    fix of the adapter's folder trust line when the folder is not trusted (Bob): it comes first, in place of the
+    general trust hint."""
     fix = "Start a new session in this project."
     if not server_answers:
         fix = "Start the board's server (python3 " + str(BOARD_SCRIPT) + " start), then start a new session in this project."
-    if adapter.REPLIES_THROUGH_HOOKS:
+    if untrusted:
+        fix = adapter.DISPLAY_NAME + " runs no hooks in a folder that is not trusted. " + untrusted + " " + fix
+    elif adapter.REPLIES_THROUGH_HOOKS:
         fix += " " + adapter.HOOKS_TRUST_HINT
     elif event == "start":
         fix += " A session that was already running when the plugin was installed or updated needs /reload-plugins."
     return fix
 
 
-def seen_line(adapter, event, seen, sid, now, server_answers=True):
-    """Whether the server saw this session's hook; with no session id, whether it saw one of any session lately. A
-    session that started before the server or the plugin has no start sighting: any other hook of it seen is enough,
-    with a session id or without one (the page's check has none). A session whose other hooks were seen but no end of
-    turn yet is in its first turn."""
+def of_agent(seen, adapter):
+    """The sightings of this adapter's agent sessions. A sighting with no agent is from before river-board named one,
+    when it ran on Claude Code only."""
+    return {sid: times for sid, times in seen.items() if (times.get("agent") or "claude") == adapter.NAME}
+
+
+def seen_line(adapter, event, seen, sid, now, server_answers=True, untrusted="", by_agent=False):
+    """Whether the server saw this session's hook; with no session id, whether it saw one of any session lately. With
+    by_agent (doctor --agent), only the sessions of this adapter's agent count. A session that started before the
+    server or the plugin has no start sighting: any other hook of it seen is enough, with a session id or without one
+    (the page's check has none). A session whose other hooks were seen but no end of turn yet is in its first turn."""
     check = "start" if event == "start" else "stop"
+    seen = of_agent(seen, adapter) if by_agent else seen
     if sid:
         times = seen.get(sid) or {}
         when = times.get(event)
@@ -138,18 +149,19 @@ def seen_line(adapter, event, seen, sid, now, server_answers=True):
             return line(check, "ok", "this session started before the server saw it; its other hooks were seen (" + ", ".join(others) + ")")
         if others:
             return line(check, "info", "not yet (first turn)")
-        return line(check, "problem", "not seen for this session (" + sid + ")", hook_fix(adapter, event, server_answers))
+        return line(check, "problem", "not seen for this session (" + sid + ")", hook_fix(adapter, event, server_answers, untrusted))
     counted = (event,) if event != "start" else EVENTS
     times = [(parse_time(times.get(kind)), key, kind) for key, times in seen.items() for kind in counted if times.get(kind)]
     times = [(when, key, kind) for when, key, kind in times if when]
     if not times:
-        return line(check, "problem", "never seen on this board", hook_fix(adapter, event, server_answers))
+        detail = "no " + adapter.DISPLAY_NAME + " hook seen yet" if by_agent else "never seen on this board"
+        return line(check, "problem", detail, hook_fix(adapter, event, server_answers, untrusted))
     when, key, kind = max(times)
     stamp = when.isoformat(timespec="seconds").replace("+00:00", "Z")
     if now - when <= RECENT:
         how = "" if kind == event else ", a session that started before the server saw it (its " + {"stop": "end of turn", "prompt": "prompt"}[kind] + " was seen)"
         return line(check, "ok", "seen at " + stamp + " (session " + key + how + ")")
-    return line(check, "problem", "last seen at " + stamp + ", more than a day ago", hook_fix(adapter, event, server_answers))
+    return line(check, "problem", "last seen at " + stamp + ", more than a day ago", hook_fix(adapter, event, server_answers, untrusted))
 
 
 def server_line(answer, version):
@@ -200,16 +212,19 @@ def push_line(adapter, project):
     return line("push", "info", state + " (" + where + ")")
 
 
-def report(adapter, project, has_board, answer, seen, session, sid, version, now=None):
+def report(adapter, project, has_board, answer, seen, session, sid, version, now=None, by_agent=False):
     """The doctor's lines for this project, session name and agent session id. `answer` is the server's ping answer,
-    None when it does not answer; `seen` the server's hook sightings."""
+    None when it does not answer; `seen` the server's hook sightings, of this adapter's agent only with by_agent."""
     now = now or datetime.now(timezone.utc)
-    lines = [agent_line(adapter), hooks_line(adapter, project)] + more_lines(adapter, project)
+    more = more_lines(adapter, project)
+    lines = [agent_line(adapter), hooks_line(adapter, project)] + more
+    untrusted = next((found["fix"] for found in more if found["check"] == "trust" and found["state"] != "ok"), "")
     if not has_board:
         fix = "Open a board in this project: /board in Claude Code, $river-board in Codex, /river-board:board in IBM Bob."
         return lines + [line(check, "problem", "no board in this folder or a parent", fix) for check in ("start", "stop", "server")] + [explain_line(adapter), push_line(adapter, project)]
     answers = answer is not None
-    return lines + [seen_line(adapter, "start", seen, sid, now, answers), seen_line(adapter, "stop", seen, sid, now, answers),
+    return lines + [seen_line(adapter, "start", seen, sid, now, answers, untrusted, by_agent),
+                    seen_line(adapter, "stop", seen, sid, now, answers, untrusted, by_agent),
                     server_line(answer, version), waiter_line(adapter, answer, session, now), explain_line(adapter), push_line(adapter, project)]
 
 

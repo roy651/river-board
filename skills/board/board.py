@@ -98,6 +98,8 @@ every command but meters-setup works on that board. Every command but meters-set
 push-text starts the server when it is not running, and restarts it when it runs an older version of the plugin.
 mirror without --session reads the data files only. mirror with --session and push-text write through the server,
 and start it like every other command when they write.
+In an IBM Bob shell, status, check, push-text and new-card (without --parent) with no --session or --owner work as the
+session bob, not as the home session (see agent_session; $RIVER_BOARD_SESSION names another).
 """
 
 import argparse
@@ -156,6 +158,7 @@ RUN_TIMEOUT_MIN = timedelta(hours=1)
 RUN_TIMEOUT_MAX = timedelta(hours=6)
 DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]  # repeat.day 0 to 6
 NO_BOARD = "No board here or in a parent folder. Open one with /board, or join one."
+SESSION_VARIABLE = "RIVER_BOARD_SESSION"  # in a Bob shell, the session name board.py works as (see agent_session)
 
 
 # The server.
@@ -382,6 +385,23 @@ def board_folder(project):
     if joined_mode != "local":
         sys.exit("The board this folder joined (" + str(joined) + ") is gone. Delete .claude/board.json here to open a new board.")
     return Path(joined).resolve(), here.get("session")
+
+
+def agent_session(folder):
+    """The session name of a shell whose agent names its own sessions (an adapter with SESSION_NAME: IBM Bob), or None
+    in any other shell. `folder` holds the pointer. A joined folder keeps the name it joined as. In the board's own
+    folder the name is $RIVER_BOARD_SESSION when set, else the agent's SESSION_NAME. So a Bob session on a board another
+    agent opened works as the session bob, not as the home session; a board Bob opened names its home session bob (the
+    Bob skill says so), and there the two are one."""
+    adapter = agent.current()
+    own = getattr(adapter, "SESSION_NAME", None)
+    if not own:
+        return None
+    here = pointer(folder)
+    if here.get("mode") == "joined":
+        return here.get("session")
+    given = (os.environ.get(SESSION_VARIABLE) or "").strip()
+    return given or own
 
 
 # Other boards of this user, and joining one.
@@ -2249,9 +2269,10 @@ def parse_arguments():
     return parser.parse_args()
 
 
-def doctor(given, session, adapter):
+def doctor(given, session, adapter, by_agent=False):
     """Prints doctor's lines for the board this folder works on, or the one --project names, as `adapter`'s agent
-    sees it. Starts no server. Returns the exit code."""
+    sees it. With by_agent (doctor --agent), the hook lines count only that agent's sessions. Starts no server.
+    Returns the exit code."""
     import board_doctor
     start = Path(given or ".").resolve()
     found = (start if (start / ".claude" / "board.json").is_file() else None) if given else find_project(start)
@@ -2261,7 +2282,7 @@ def doctor(given, session, adapter):
     seen = board_doctor.read_seen(board_dir(folder)) if found else {}
     print("river-board doctor: " + adapter.DISPLAY_NAME + ", " + (str(folder) + (" (joined from " + str(found) + ")" if folder != found else "") if found else "no board found from " + str(start)))
     lines = board_doctor.report(adapter, found or start, found is not None, answer, seen, session or default_session,
-                                adapter.session_id(), plugin_version())
+                                adapter.session_id(), plugin_version(), by_agent=by_agent)
     return board_doctor.print_report(lines)
 
 
@@ -2311,7 +2332,7 @@ def main():
         list_boards(project)
         return
     if args.command == "doctor":
-        sys.exit(doctor(args.project, args.session, agent.AGENTS[args.agent] if args.agent else agent.current()))
+        sys.exit(doctor(args.project, args.session, agent.AGENTS[args.agent] if args.agent else agent.current(), bool(args.agent)))
     if args.command == "init":
         import board_init
         sys.exit(board_init.init(project, args.agent, args.yes, args.undo, lambda adapter: doctor(args.project, None, adapter)))
@@ -2322,7 +2343,9 @@ def main():
         wait(args.project, args.session)
         return
     project = board_project(args.project)
+    named = agent_session(project)  # None outside a Bob shell
     project, default_session = board_folder(project)
+    default_session = named or default_session
     if args.command == "mirror" and (args.session or args.replies or args.paste or args.poll_error is not None):
         if not args.session or (args.poll_error is None and args.replies is None and args.paste is None):
             sys.exit("A read of the phone page is mirror --session <home> --replies <file | none> [--paste <file>], or --poll-error <reason>.")
@@ -2332,7 +2355,7 @@ def main():
         write_mirror(project, args.off, args.record, args.slug)
         return
     if args.command == "push-text":
-        print_push_text(project, args.item_ids, args.card, args.session)
+        print_push_text(project, args.item_ids, args.card, args.session or named)
         return
     server = connect(project)
     home = pointer(project).get("session")
@@ -2375,7 +2398,8 @@ def main():
     elif args.command == "status":
         status(read_board(server), args.session or default_session, home)
     elif args.command == "new-card":
-        new_card(server, args.doc_id, args.title, args.owner, args.parent)
+        # A result card (--parent) keeps its parent's owner; Bob's own name is the owner only of a top card.
+        new_card(server, args.doc_id, args.title, args.owner or (named if named != home and not args.parent else None), args.parent)
     elif args.command == "team":
         team_command(server, args)
     elif args.command == "move-under":

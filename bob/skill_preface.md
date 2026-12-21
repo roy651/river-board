@@ -13,6 +13,12 @@ sections; this section is added. Where the text below and this section differ, t
 - Bob gives its shell no session id. The plugin's SessionStart and UserPromptSubmit hooks note this session's id in the
   board's data, and `board.py` reads it from there, so there is nothing to set. When two Bob sessions work in one
   folder, the one that sent the last prompt owns the id.
+- You work as the session `bob`: with no `--session` or `--owner`, `board.py` takes that name for `status`, `check`,
+  `push-text` and `new-card` (a result card made with `--parent` keeps its parent's owner), and the hooks say so ("You
+  work on this board as the session bob."). On a board another agent opened you are not the home session. When you
+  open a board, or write a missing session name in "Resume a board", write `bob` as the session name, whatever the
+  folder is called: you are then the home session. A joined folder keeps the name it joined as.
+  `RIVER_BOARD_SESSION` in Bob's environment names another session.
 - There is no waiter on Bob. Never run a waiter: Bob does not wake an idle session when a background command
   ends. Replies reach you through the hooks instead, and only when the person types: the UserPromptSubmit hook adds the
   waiting replies to their next prompt, and the SessionStart hook adds them at a session start. The end of a turn

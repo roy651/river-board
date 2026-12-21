@@ -279,8 +279,9 @@ class BobHooksTest(BoardTest):
         return done.stdout
 
     def seed(self):
-        """A card owned by the home session with a reply waiting."""
-        self.write({"op": "set", "collection": "streams", "doc_id": "w1", "data": {"title": "Check", "state": "you", "no": 1, "owner": "home"}},
+        """A card owned by the session bob, which a Bob session works as on a board another agent opened, with a reply
+        waiting."""
+        self.write({"op": "set", "collection": "streams", "doc_id": "w1", "data": {"title": "Check", "state": "you", "no": 1, "owner": "bob"}},
                    {"op": "set", "collection": "items", "doc_id": "i1", "data": {"stream": "w1", "kind": "ask", "title": "Ship it?", "status": "answered",
                                                                               "askedBy": "claude", "reply": "Yes, ship it.", "repliedAt": "2026-12-21T10:06:00Z"}})
 
@@ -291,12 +292,12 @@ class BobHooksTest(BoardTest):
         self.start_server()
         self.seed()
         said = self.run_hook("prompt", fixture("user_prompt_submit.json", self.project))
-        self.assertTrue(said.startswith("river-board: something waits on the board for session home."), said)
+        self.assertTrue(said.startswith("You work on this board as the session bob.\nriver-board: something waits on the board for session bob."), said)
         self.assertIn('"reply": "Yes, ship it."', said)
         self.assertEqual((self.noted()["session"], self.noted()["cwd"]), (SID, str(self.project.resolve())))
         started = self.run_hook("start", fixture("session_start.json", self.project))
         self.assertIn("The board's scripts folder is " + str(SKILL), started)
-        self.assertIn("session home: 1 open cards", started)
+        self.assertIn("session bob: 1 open cards", started)
         self.assertNotIn("hookSpecificOutput", started)
 
     def test_a_stop_prints_nothing_and_keeps_the_turn(self):
@@ -407,6 +408,7 @@ class BobDoctorTest(unittest.TestCase):
         self.assertIn("lists two board skills", line["detail"])
 
     def test_a_hook_not_seen_names_the_trust(self):
+        self.trust({str(self.project): "TRUST_FOLDER"})
         line = board_doctor.report(agent_bob, self.project, True, {"version": "0.37.0"}, {}, "home", SID, "0.37.0")
         stop = [entry for entry in line if entry["check"] == "stop"][0]
         self.assertTrue(stop["fix"].endswith(agent_bob.HOOKS_TRUST_HINT))

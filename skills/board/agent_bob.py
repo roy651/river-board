@@ -40,6 +40,7 @@ METERS_UNAVAILABLE = ("The board's meters are not available on IBM Bob: river-bo
 PLUGIN_NAME = "river-board"
 MIN_VERSION = (2, 0)
 SESSION_VARIABLE = "RIVER_BOARD_SESSION_ID"
+SESSION_NAME = "bob"               # the session name board.py works as in a Bob shell (board.agent_session)
 SESSIONS_FOLDER = "agent_sessions"
 SESSION_HOURS = 12               # a noted session id older than this is not used
 VERSION_SECONDS = 10

@@ -678,7 +678,15 @@ What does not, or only in part:
   entry an `info` line. Doctor cannot see `disableGlobalHooks` or `security.folderTrust.enabled` in Bob's settings
   (river-board never reads those files).
 - No session meters, phone push, board on the phone or waiter steps in the skill. `BOB_SESSION=1` makes a shell
-  Bob's even beside another agent's variables, also in an agent started from a Bob shell.
+  Bob's even beside another agent's variables.
+- Session name: in a Bob shell, `board.py` works as the session `bob`. Cards it opens get `owner: "bob"` (a result card
+  made with `--parent` keeps its parent's owner), and `status`, `check` and `push-text` default to `bob`. On a board
+  another agent opened, Bob is not the home session. A board Bob opens names its home session `bob`, so there Bob is
+  the home session. A joined folder keeps its joined name. `RIVER_BOARD_SESSION=<name>` in Bob's environment names
+  another session. Bob's SessionStart hook, and its UserPromptSubmit hook when it hands something over, say "You work
+  on this board as the session bob."
+- A Claude Code or Codex session started from inside a Bob command inherits `BOB_SESSION=1`, so its `board.py`
+  commands act as `bob`. Set `RIVER_BOARD_SESSION` or pass `--session` to override.
 - Bob also reads `~/.agents/skills`, so on a machine with the Codex skill linked at `~/.agents/skills/river-board`
   Bob lists two board skills. Doctor's "other skills" line says so: use `river-board:board`, and on a machine without
   Codex, `init --undo --agent codex --yes` takes the Codex skill out.
@@ -704,7 +712,11 @@ check, `ok`, `problem`, `info` or `n/a`, with the fix under each problem, and ex
   id), or, run outside a session, for any session in the last day. Every hook tells the server it ran; the server keeps
   the times in `.claude/board/hooks_seen.json` (kept out of git by `.claude/board/.gitignore`) for the last 50
   sessions. A hook that runs while the server is down is not seen. A session whose other hooks were seen counts as
-  started; one with no end of turn yet is in its first turn (`info`);
+  started; one with no end of turn yet is in its first turn (`info`). With `--agent <name>` only that agent's hooks
+  count (an entry with no agent, from before the Codex adapter, counts as Claude Code), so a Claude Code session's
+  hooks do not make `doctor --agent bob` print ok. When none is seen the line reads "no <agent> hook seen yet", and
+  on Bob in a folder that is not trusted the fix names folder trust first. Without `--agent`, any agent's hooks
+  count;
 - board server: answering, and its version. `doctor` starts no server;
 - waiter: listening for this session (Claude Code only, `n/a` on Codex and Bob);
 - Explain command: the `claude` command Explain runs (`info` when it is missing);
@@ -717,7 +729,8 @@ check, `ok`, `problem`, `info` or `n/a`, with the fix under each problem, and ex
 On Bob, doctor adds three lines: agent version (`bob --version`, 2.0 or later), folder trust and other skills (see
 "Bob").
 
-The settings menu's Connection check shows the same, as the board's server sees it (the home session), and a table of
+The settings menu's Connection check shows the same, as the board's server sees it (the home session, with any
+agent's hooks counted), and a table of
 the sessions whose hooks reached the server: agent, last start, last turn end, last prompt and, on Claude Code, whether
 its waiter listens.
 

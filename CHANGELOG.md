@@ -6,6 +6,20 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.37.1 (2026-12-21)
+
+- An IBM Bob session works as the session `bob`. With no `--session` or `--owner`, `new-card` writes `owner: "bob"` (a
+  result card made with `--parent` keeps its parent's owner), and `status`, `check` and `push-text` default to `bob`.
+  A joined folder keeps its joined name, and `RIVER_BOARD_SESSION` names another session. Bob's session-start hook,
+  and its prompt hook when it hands something over, say "You work on this board as the session bob." A board Bob
+  opens names its home session `bob`, so there Bob is the home session. A Claude Code or Codex session started from
+  inside a Bob command still inherits `BOB_SESSION=1` and acts as `bob` until you set `RIVER_BOARD_SESSION` or pass
+  `--session`.
+- `doctor --agent <name>` counts only that agent's hooks in its session-start and end-of-turn lines. With none seen it
+  says "no IBM Bob hook seen yet", and when the folder is not trusted the fix names folder trust first. Doctor with no
+  `--agent`, and the page's check, count any agent's hooks as before.
+- The Bob skill no longer says each session runs its own waiter.
+
 ## 0.37.0 (2026-12-21)
 
 - The Team page has five tabs: Cards, Messages, People, Insights and Settings, each with its own address

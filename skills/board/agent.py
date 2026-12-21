@@ -9,8 +9,9 @@ Claude Code's. A shell with both Codex's and Claude Code's variables (one starte
 the agent whose process is the nearest above this one.
 A name river-board does not know gets one warning on stderr per process, and the Claude Code adapter.
 
-Bob's adapter has two names the others lack, asked for only where present: note_session (the hooks note Bob's session
-id, which its shell does not have) and more_checks (doctor's lines for Bob only).
+Bob's adapter has three names the others lack, asked for only where present: note_session (the hooks note Bob's
+session id, which its shell does not have), more_checks (doctor's lines for Bob only) and SESSION_NAME (the session
+name board.py works as in a Bob shell, see board.agent_session).
 """
 
 import os

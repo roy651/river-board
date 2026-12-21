@@ -27,7 +27,19 @@ it is installed.
 Known limits:
 
 - Replies arrive on the next prompt. Bob's Stop hook cannot continue a session and Bob does not wake an idle session,
-  so a reply written while Bob is idle waits until the person types in that session. No waiter on Bob.
+  so a reply written while Bob is idle waits until the person types in that session. Bob has no waiter, and the
+  skill says so: the replies on a Bob session's cards reach it at its next prompt, through the hooks, and only the
+  replies on its own cards.
+- Session name: in a Bob shell, `board.py` works as the session `bob` (cards it opens get `owner: "bob"`, `status` and
+  `check` show bob's cards). On a board another agent opened, Bob is not the home session. A board Bob opens names its
+  home session `bob`. A joined folder keeps its joined name. `RIVER_BOARD_SESSION=<name>` in Bob's environment names
+  another session. Bob's SessionStart hook, and its UserPromptSubmit hook when it hands something over, say "You work
+  on this board as the session bob."
+- A Claude Code or Codex session started from inside a Bob command inherits `BOB_SESSION=1`, so its `board.py`
+  commands act as `bob`. Set `RIVER_BOARD_SESSION` or pass `--session` to override.
+- Doctor: `doctor --agent bob` counts only `hooks_seen.json` entries of Bob (an entry with no `agent` counts as Claude
+  Code), so a Claude session's hooks do not make it print ok. Nothing seen: "no IBM Bob hook seen yet". Without
+  `--agent` (and on the page) any agent's hooks count.
 - Bob's shell has no session id: the hooks note it per folder in `.claude/board/agent_sessions/bob/<12 hex>.json`
   (git-ignored), and `board.py` reads the note of the folder it runs in (`RIVER_BOARD_SESSION_ID` overrides). Two
   Bob sessions in the same folder share a note: the last prompter wins. A note older than 12 hours is not used.
@@ -35,7 +47,7 @@ Known limits:
   a `DONT_TRUST` entry is a problem, a folder with no entry an `info` line. Doctor cannot see `disableGlobalHooks` or
   `security.folderTrust.enabled` in Bob's settings (river-board never reads those files).
 - No meters, phone push, claude.ai mirror or waiter steps in the skill. `BOB_SESSION=1` makes a shell Bob's even
-  beside another agent's variables (also in an agent started from a Bob shell).
+  beside another agent's variables.
 - A machine with the Codex skill linked at `~/.agents/skills/river-board` shows Bob a second board skill (Bob also
   reads `~/.agents/skills`). Doctor prints an info line, "other skills": "IBM Bob also reads ~/.agents/skills, where
   Codex's river-board skill is, so it lists two board skills", with the fix "Use river-board:board, the one from the
