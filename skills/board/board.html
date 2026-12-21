@@ -516,6 +516,12 @@ button.logtxt:hover { color: var(--accent); }
 .chatfind .linkbtn { align-self: center; }
 .chatfind .findend { margin-left: auto; }
 .said.hit { background: var(--warn-soft); }
+/* The board's search row, under the title row, and a card's line naming where it matched, with the chat's hit look. */
+.searchrow { display: flex; gap: 12px; align-items: center; margin-top: -14px; }
+:root[data-view="split"] .searchrow { margin-top: 0; }
+.searchrow input.line { width: min(100%, 32ch); padding: 4px 8px; }
+.searchline { font-size: 13px; }
+mark.hit { background: var(--warn-soft); color: inherit; }
 .said.hit.current { outline: 2px solid var(--warn); outline-offset: 2px; }
 /* A short or narrow window keeps the card's title row, tab row, the chat's search row and the note box in place. The
    title row and note box stay positioned, so their ::before borders keep to their own box. */
@@ -681,6 +687,11 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
   <div class="bar" id="bar" hidden>
     <div class="counts" id="counts"></div>
   </div>
+  <div class="searchrow" id="searchRow">
+    <input class="line" id="boardSearch" type="search" placeholder="Search the board ( / )" aria-label="Search the board" autocomplete="off" spellcheck="false">
+    <span class="wait" id="searchCount"></span>
+    <label class="check" id="searchArchivedRow" hidden><input type="checkbox" id="searchArchived"> Include archived</label>
+  </div>
   </div>
   <div class="tabs sessiontabs" id="sessionTabs" role="tablist" aria-label="Sessions" hidden></div>
   <div class="err" id="err" hidden></div>
@@ -749,7 +760,10 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
 <script>
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
 const COLLECTIONS = ["streams", "items", "log", "talk", "reads", "meta", "pins"];
-const state = { db: null, canWrite: true, pinsRefused: false, viewerId: null, streams: [], items: [], log: [], talk: [], reads: [], meta: [], pins: [], loaded: 0, error: "" };
+// query, withArchived and hits are the board's search (see searchCards): the text in the box, trimmed, "" while off;
+// whether archived cards are searched too; and the matches of the last drawing, per card id.
+const state = { db: null, canWrite: true, pinsRefused: false, viewerId: null, streams: [], items: [], log: [], talk: [], reads: [], meta: [], pins: [], loaded: 0, error: "",
+  query: "", withArchived: false, hits: {} };
 const drafts = {};          // key -> { reply, choice, files }
 const editing = new Set();  // sent items the operator reopened
 const tabs = {};            // stream id -> "updates" | "needs" | "talk" | "pins"
@@ -1678,14 +1692,14 @@ function streamOrder(a, b) {
 function archiveOrder(a, b) { return rankOf(a) - rankOf(b) || (a.order || 0) - (b.order || 0); }
 
 // A card's frame and its row in the split view's list read alike: the state's colour on the left edge (class st-<state>,
-// a state not in STATE_ORDER goes with idle) and a dimmer look for a parked or done card. The callers add "child" for
-// a card with a parent (a result card, a spin-off), but not in the split view's pane. A card with news or an open ask, or parked past its due
-// time, is not dimmed.
+// a state not in STATE_ORDER goes with idle) and a dimmer look for a parked, blocked or done card. The callers add "child" for
+// a card with a parent (a result card, a spin-off), but not in the split view's pane. A card with news or an open ask, parked past its due
+// time, or blocked past its nudge date, is not dimmed.
 function stateKey(s) { const st = String(s.state || "idle"); return STATE_ORDER.includes(st) ? st : "idle"; }
 function dimmed(s, f) {
   if (f.unread || f.open.length) return false;
   if (s.state === "done") return true;
-  if (s.state !== "parked") return false;
+  if (s.state !== "parked" && s.state !== "blocked") return false;
   const due = logTime(s.due);
   return !(isFinite(due) && due <= Date.now());
 }
@@ -1735,6 +1749,35 @@ function markParked(s, head, title) {
   head.append(line);
 }
 
+// A blocked card waits on a person or a card, which `blocked` names, and an event wakes it; its `due` is only a date to
+// nudge. Its line goes under the title like the parked line, amber once the nudge date is past. Null for a card that is
+// not blocked, is archived, or has no `blocked` text.
+function blockedNote(s) {
+  if (s.state !== "blocked" || s.archived || typeof s.blocked !== "string" || !s.blocked.trim()) return null;
+  const due = logTime(s.due), nudged = isFinite(due) && due <= Date.now();
+  const what = s.blocked.trim(), text = "Blocked. " + what + (/[.!?]$/.test(what) ? "" : ".") + (isFinite(due) ? " Nudge " + dueText(s.due) + "." : "") + (nudged ? " Nudge due." : "");
+  return { text, overdue: nudged };
+}
+function markBlocked(s, head, title) {
+  const note = blockedNote(s);
+  if (!note) return;
+  title.title = note.text;
+  head.append(el("span", "stream-line" + (note.overdue ? " overdue" : ""), note.text));
+}
+// A track's filter in words, as the tracking card names it: "state changes", "\"deploy\" in news or next".
+const TRACK_FILTERS = [["any", "Any change"], ["state", "State changes"], ["decision", "New decisions"], ["phrase", "A phrase in news or next"], ["done", "Done only"]];
+function filterWords(filter) {
+  const kind = filter && filter.kind;
+  if (kind === "phrase") return "\"" + filter.phrase + "\" in news or next";
+  return { state: "state changes", decision: "new decisions", done: "done only" }[kind] || "any change";
+}
+// The tracking card of a teammate's card (team.track: {member, card, filter, label, title}) names that card and its
+// filter in every state, in place of its blocked line. A card of the person's own that teammates track says who.
+function trackingLine(track) {
+  return el("span", "stream-line", "Tracking " + memberName(track.member) + "'s " + (track.label || "card") + " (" + filterWords(track.filter) + ").");
+}
+function trackedByLine(names) { return el("span", "stream-line", "Tracked by " + names.join(", ") + "."); }
+
 // "Remind me" parks a card from the page until a day, at 09:00 in the chosen zone, with what it waits on. At that
 // time the waiter of the card's session ends and the session asks the person, as for any parked card with atDue
 // "ask". Offered where the page can write, on a card in play that is not done, running or parked, with no open ask of
@@ -1750,6 +1793,7 @@ function whyNoReminder(s, edit) {
   if (edit) return s.state === "parked" ? "" : "the card is no longer parked";
   if (s.state === "parked") return "the card is parked already";
   if (s.state === "incoming") return "the card is a team note";
+  if (s.team && s.team.track) return "the card tracks a teammate's card";
   if (["done", "running"].includes(s.state)) return "the card is " + s.state + " now";
   const mine = state.items.filter(i => i.stream === s.id);
   if (mine.some(i => i.status === "open" && i.askedBy !== "you")) return "the card has an open ask";
@@ -2101,6 +2145,7 @@ function noteBox(s) {
     if (s.id in sendingTo) bar.append(sendForm(s));
     if (s.id in movingUnder) bar.append(moveForm(s));
     if (s.id in movingSession) bar.append(moveSessionForm(s));
+    if (drafts["blockedby:" + s.id]) bar.append(blockedByForm(s, drafts["blockedby:" + s.id]));
     const taken = takenNote(s);
     if (taken) bar.append(teamControls(s, taken));
     bar.append(row, pendingFiles(draft, render));
@@ -2116,13 +2161,16 @@ function noteBox(s) {
 
 // Team notes (see board_team.py). A teammate's line in the chat is a talk line with who "team" and by {id, name}.
 function whoName(t) { return t.who === "claude" ? "Claude" : t.who === "team" ? String(t.by && t.by.name || "Teammate") : "You"; }
-// What the page knows of the team: the board server's link ({state, name, memberId, role, hub, ...}) and the roster
-// from the hub, read by loadTeam. Null until the first answer, and on a page without the board's server.
+// What the page knows of the team: the board server's link ({state, name, memberId, role, hub, ...}), the roster and
+// the overview, read by loadTeam in one call. The board's server answers from its copy of the hub's data, with
+// fetchedAt (its last good read of the hub) and hubOk. Null until the first answer, and on a page without the board's
+// server.
 let team = null;
 function teamJoined() { return !!(team && team.link && team.link.state !== "not joined"); }
 async function loadTeam() {
   if (!(window.board && window.board.team)) return;
   try { team = await window.board.team.info(); } catch (e) { team = null; }
+  if (team) teamView.overview = team.overview || null;
   render();
   teamRefresh();
 }
@@ -2178,12 +2226,13 @@ function teamItem(item) {
 }
 // The box and the buttons that answer a team note: on its open item, and in the note box once the person took it.
 // A reply with an empty box sends nothing and says so next to the buttons.
+function isUnblockAsk(item) { return item.status === "open" && String(item.id || "").startsWith("unblock-"); }
 function teamControls(s, item) {
-  const t = s.team || {}, incoming = s.state === "incoming", gotItOnly = !!item.fyi || t.role === "answers" || t.role === "sender";
+  const t = s.team || {}, incoming = s.state === "incoming", gotItOnly = !!item.fyi || t.role === "answers" || t.role === "sender", unblockAsk = isUnblockAsk(item);
   const box = el("div", "teamform");
   const dk = "team:" + s.id, d = drafts[dk] || (drafts[dk] = { reply: "", under: t.about && t.about.mine && state.streams.some(c => c.id === t.about.card) ? t.about.card : "" });
   const sender = t.from && t.from.name || "the sender";
-  if (!gotItOnly) {
+  if (!gotItOnly && !unblockAsk) {
     const ta = el("textarea"); ta.id = "teamtext-" + s.id; ta.value = d.reply; ta.setAttribute("aria-label", "Answer to " + sender);
     ta.placeholder = "A reply to " + sender + ", or the answer that comes with Done";
     ta.addEventListener("input", () => { d.reply = ta.value; d.empty = false; });
@@ -2192,7 +2241,15 @@ function teamControls(s, item) {
   const row = el("div", "row actions");
   const text = () => d.reply.trim();
   const after = () => { delete drafts[dk]; };
-  if (gotItOnly) {
+  if (unblockAsk) {
+    // A blocked card woken because the card it waited on is done: Unblock, or Keep waiting (the done route, which
+    // puts the card back to blocked).
+    const unblock = el("button", "primary", "Unblock");
+    unblock.addEventListener("click", () => teamCall("unblock", { card: s.id }, unblock).catch(() => {}));
+    const keep = el("button", null, "Keep waiting");
+    keep.addEventListener("click", () => teamCall("done", { card: s.id }, keep).catch(() => {}));
+    row.append(unblock, keep);
+  } else if (gotItOnly) {
     const ok = el("button", "primary", "Got it");
     ok.addEventListener("click", () => teamCall("done", { card: s.id }, ok).then(after, () => {}));
     row.append(ok);
@@ -2245,7 +2302,79 @@ function cardTeamButtons(s) {
     const b = el("button", null, "Move to session..."); b.addEventListener("click", () => { movingSession[s.id] = { to: "" }; render(); });
     buttons.push(b);
   }
+  // Blocked cards, each offered only by a board server with its route: Unblock puts one of the person's blocked cards
+  // back to idle with a resume line (and ends the track of a teammate's card it waited on); Stop tracking ends a
+  // tracking card; "Blocked by..." opens a form that makes the card wait on another card.
+  const routes = window.board && window.board.team || {};
+  if (routes.unblock && s.state === "blocked" && !s.team) {
+    const b = el("button", null, "Unblock"); b.addEventListener("click", () => teamCall("unblock", { card: s.id }, b).catch(() => {}));
+    buttons.push(b);
+  }
+  if (routes.untrack && s.team && s.team.track && s.state !== "done") {
+    const b = el("button", null, "Stop tracking"); b.addEventListener("click", () => teamCall("untrack", { card: s.id }, b).catch(() => {}));
+    buttons.push(b);
+  }
+  // Blocked by is not offered on a parked card (the park's date would stay as a nudge) or on one with an open ask.
+  if (routes.blockedby && teamJoined() && !s.team && !s.blockedBy && !["done", "incoming", "parked", "blocked"].includes(s.state) && !state.items.some(i => i.stream === s.id && i.status === "open" && i.askedBy !== "you") && !drafts["blockedby:" + s.id]) {
+    const b = el("button", null, "Blocked by..."); b.id = "blockedby-open-" + s.id; b.addEventListener("click", () => openBlockedBy(s));
+    buttons.push(b);
+  }
   return buttons;
+}
+// Puts the focus on the first of these elements the page drew, so that a form that opens or closes leaves it on a
+// control and not on the page's body.
+function focusFirst(...ids) {
+  for (const id of ids) { const e = document.getElementById(id); if (e) { e.focus(); return; } }
+}
+// The cards a card can wait on: the person's other open numbered cards, then each teammate's shared cards that are
+// not done, read from the board server's copy. The form's draft is drafts["blockedby:<card id>"]: {choices (null
+// while reading, then [{member, card, label, title, owner}], member absent for the person's own), pick (an index as
+// text, "" for none)}.
+async function openBlockedBy(s) {
+  const d = drafts["blockedby:" + s.id] = { choices: null, pick: "" };
+  render();
+  focusFirst("blockedby-cancel-" + s.id);
+  const own = state.streams.filter(c => c.id !== s.id && hasNumber(c) && !c.archived && !c.team && !["done", "incoming"].includes(c.state))
+    .sort((a, b) => a.no - b.no || (a.sub || 0) - (b.sub || 0))
+    .map(c => ({ card: c.id, label: cardLabel(c), title: c.title || c.id, owner: "Your cards" }));
+  const me = team.link.memberId, others = (team.members || []).filter(m => m.id !== me);
+  // A teammate whose cards cannot be read offers none.
+  const lists = await Promise.all(others.map(m => window.board.team.cards(m.id).then(answer => answer.cards || [], () => [])));
+  const theirs = others.flatMap((m, n) => lists[n].filter(c => c.state !== "done")
+    .map(c => ({ member: m.id, card: c.id, label: c.label || "", title: c.title || c.id, owner: m.name + "'s cards" })));
+  d.choices = own.concat(theirs);
+  render();
+  // The focus moves on to the picker unless the person went elsewhere while the cards were read.
+  if (document.activeElement && document.activeElement.id === "blockedby-cancel-" + s.id) focusFirst("blockedby-" + s.id);
+}
+function blockedByForm(s, d) {
+  const form = el("div", "teamform"); form.setAttribute("role", "group"); form.setAttribute("aria-label", "Blocked by");
+  const row = el("div", "row"); row.append(el("span", "sub", "Blocked by"));
+  const closed = () => { delete drafts["blockedby:" + s.id]; render(); focusFirst("blockedby-open-" + s.id, "ask-" + s.id); };
+  const cancel = el("button", null, "Cancel"); cancel.id = "blockedby-cancel-" + s.id; cancel.addEventListener("click", closed);
+  if (!d.choices) row.append(el("span", "wait", "Reading the cards…"));
+  else if (!d.choices.length) row.append(el("span", "wait", "No open card to wait on."));
+  else {
+    const pick = el("select", "line teamunder"); pick.id = "blockedby-" + s.id; pick.setAttribute("aria-label", "The card this one waits on");
+    pick.append(Object.assign(el("option", null, "Choose a card"), { value: "" }));
+    let group = null;
+    d.choices.forEach((c, n) => {
+      if (!group || group.label !== c.owner) { group = el("optgroup"); group.label = c.owner; pick.append(group); }
+      const o = el("option", null, (c.label ? c.label + " " : "") + c.title); o.value = String(n); o.selected = String(n) === d.pick;
+      group.append(o);
+    });
+    const block = el("button", "primary", "Mark blocked"); block.disabled = d.pick === "";
+    pick.addEventListener("change", () => { d.pick = pick.value; render(); });
+    block.addEventListener("click", () => {
+      const c = d.choices[Number(d.pick)];
+      const body = c.member ? { card: s.id, member: c.member, on: c.card } : { card: s.id, on: c.card };
+      teamCall("blockedby", body, block).then(closed, () => {});
+    });
+    row.append(pick, block);
+  }
+  row.append(cancel);
+  form.append(row, el("div", "hint", "The card turns blocked until that card is done; then it asks you whether to unblock it."));
+  return form;
 }
 function sendForm(s) {
   const f = sendingTo[s.id], me = team && team.link && team.link.memberId;
@@ -2890,7 +3019,11 @@ function renderStream(s, inPane) {
   badges.append(...shareMarks(s), ...newsPills(f), el("span", "stream-meta", stamp(s)));
   head.append(badges);
   markParked(s, head, title);
+  if (s.team && s.team.track) head.append(trackingLine(s.team.track));
+  else if (s.state === "blocked" && s.blocked) markBlocked(s, head, title);
+  if (Array.isArray(s.trackedBy) && s.trackedBy.length) head.append(trackedByLine(s.trackedBy));
   markSchedule(s, head, title);
+  if (state.query && state.hits[s.id]) head.append(searchLine(state.hits[s.id]));
   // A parent's child chips: on a closed card at the end of the head, on an open one under the summary.
   const chips = childChips(s);
   if (chips && !isOpen) head.append(chips);
@@ -3036,6 +3169,111 @@ function watchCardParts() {
   cardParts.disconnect();
   for (const part of document.querySelectorAll(".stream-head.stick, .tabs.stick, .chatfind, .notebar")) cardParts.observe(part);
 }
+// The board's search. Every word of the query must be somewhere on the card, case and accents ignored (é finds e):
+// in its label, title, summary, news, next, blocked or waitingOn text, its blocks, its items' titles, replies and
+// answers, or its talk lines. A word matches inside a longer one, so "W12" finds W12.3 and "relea" finds release.
+function searchFold(text) { return String(text).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase(); }
+function searchWords(query) { return searchFold(query || "").split(/\s+/).filter(Boolean); }
+// Where the words are in the text, as [start, end) ranges in order, merged where they overlap. The text is folded a
+// character at a time, so that each folded position leads back to the character it came from.
+function wordRanges(text, words) {
+  let folded = ""; const from = [];
+  for (let n = 0; n < text.length;) {
+    const ch = String.fromCodePoint(text.codePointAt(n)), plain = searchFold(ch);
+    for (let k = 0; k < plain.length; k++) from.push(n);
+    folded += plain; n += ch.length;
+  }
+  from.push(text.length);
+  const ranges = [];
+  for (const w of words) for (let at = folded.indexOf(w); at >= 0; at = folded.indexOf(w, at + 1)) ranges.push([from[at], Math.max(from[at + w.length], from[at] + 1)]);
+  ranges.sort((a, b) => a[0] - b[0]);
+  const merged = [];
+  for (const r of ranges) { const last = merged[merged.length - 1]; if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]); else merged.push(r.slice()); }
+  return merged;
+}
+// A matching text on one line, cut to about 160 characters around its first match.
+const SEARCH_SNIPPET = 160;
+function searchSnippet(text, words) {
+  const line = text.replace(/\s+/g, " ").trim();
+  if (line.length <= SEARCH_SNIPPET) return line;
+  const first = (wordRanges(line, words)[0] || [0])[0], start = Math.max(0, Math.min(first - 40, line.length - SEARCH_SNIPPET)), end = start + SEARCH_SNIPPET;
+  return (start > 0 ? "…" : "") + line.slice(start, end) + (end < line.length ? "…" : "");
+}
+// The search on one card: [{where, text}] for each of its texts that holds a word, in the order above, or [] when a
+// word is missing from the card. `items` and `talk` are the card's own. A plain function: the team's Cards table uses
+// it too, on a teammate's card (its `label` given, no items or talk).
+function matchCard(query, card, items, talk) {
+  const words = searchWords(query);
+  if (!words.length) return [];
+  const label = card.label || (hasNumber(card) ? cardLabel(card) : "");
+  const places = [["in the label", label], ["in the title", card.title], ["in the summary", card.summary], ["in the news", card.news], ["in Next", card.next],
+    ["in Blocked on", card.blocked], ["in Waiting on", card.waitingOn]];
+  for (const b of Array.isArray(card.blocks) ? card.blocks : []) if (b) places.push(["in the card's text", blockText(b)]);
+  for (const i of items) places.push(["in an item", i.title], ["in your reply", [i.choice, i.reply].filter(Boolean).join(": ")], ["in an answer", i.answer]);
+  for (const line of talk) places.push(["in a talk line, " + String(line.at || "").slice(5, 10), line.text]);
+  const texts = places.filter(([, text]) => typeof text === "string" && text.trim()).map(([where, text]) => ({ where, text, folded: searchFold(text) }));
+  if (!words.every(w => texts.some(x => x.folded.includes(w)))) return [];
+  return texts.filter(x => words.some(w => x.folded.includes(w))).map(x => ({ where: x.where, text: searchSnippet(x.text, words) }));
+}
+// The text with the words marked.
+function markWords(text, words) {
+  const parts = []; let last = 0;
+  for (const [start, end] of wordRanges(text, words)) {
+    if (start > last) parts.push(text.slice(last, start));
+    parts.push(el("mark", "hit", text.slice(start, end))); last = end;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
+}
+// A matching card's line under its title: where the first match is, its text with the words marked, and how many more.
+function searchLine(hits) {
+  const line = el("span", "stream-line searchline");
+  line.append(hits[0].where + ": ", ...markWords(hits[0].text, searchWords(state.query)));
+  if (hits.length > 1) line.append(" (" + (hits.length - 1) + " more)");
+  return line;
+}
+// While a search is on, the board shows the matching cards, in its own order, and the parents of matching children so
+// that a child stays under its parent (a parent that does not match has no search line). Done cards show when they
+// match. With "Include archived" the archive's matches follow at the end of the list, or under their parent when it is
+// drawn; the archive itself is not shown.
+function searchCards(live, old) {
+  const itemsOf = {}, talkOf = {};
+  for (const i of state.items) (itemsOf[i.stream] = itemsOf[i.stream] || []).push(i);
+  for (const line of state.talk) (talkOf[line.stream] = talkOf[line.stream] || []).push(line);
+  const searched = live.concat(state.withArchived ? old : []), hits = {};
+  for (const s of searched) { const found = matchCard(state.query, s, itemsOf[s.id] || [], talkOf[s.id] || []); if (found.length) hits[s.id] = found; }
+  const byId = Object.fromEntries(state.streams.map(s => [s.id, s])), parents = new Set();
+  for (const id of Object.keys(hits)) for (let s = byId[id]; s && s.parent && !parents.has(s.parent); s = byId[s.parent]) parents.add(s.parent);
+  state.hits = hits;
+  const count = Object.keys(hits).length;
+  document.getElementById("searchCount").textContent = count ? count + (count === 1 ? " card" : " cards") : "No cards";
+  // familiesTogether puts an archived match under its parent when the parent is drawn, and keeps the rest's order.
+  return { live: familiesTogether(live.filter(s => hits[s.id] || parents.has(s.id)).concat(old.filter(s => hits[s.id]))), old: [] };
+}
+const searchBox = document.getElementById("boardSearch"), searchArchivedBox = document.getElementById("searchArchived");
+function searchChanged() {
+  state.query = searchWords(searchBox.value).length ? searchBox.value.trim() : "";
+  document.getElementById("searchArchivedRow").hidden = !state.query;
+  if (!state.query) document.getElementById("searchCount").textContent = "";
+  render();
+}
+// While an input method composes, the box waits for the word, as the chat's search box does.
+searchBox.addEventListener("input", (ev) => { if (!ev.isComposing) searchChanged(); });
+searchBox.addEventListener("compositionend", searchChanged);
+// Esc clears the search, and a second Esc leaves the box.
+searchBox.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Escape" || ev.isComposing) return;
+  ev.preventDefault();
+  if (searchBox.value) { searchBox.value = ""; searchChanged(); } else searchBox.blur();
+});
+searchArchivedBox.addEventListener("change", () => { state.withArchived = searchArchivedBox.checked; render(); });
+// "/" puts the focus in the box, on the Board view, unless the person is typing somewhere.
+document.addEventListener("keydown", (ev) => {
+  if (ev.key !== "/" || ev.metaKey || ev.ctrlKey || ev.altKey || teamOn) return;
+  if (ev.target && ev.target.closest && ev.target.closest("input, textarea, select, [contenteditable]")) return;
+  ev.preventDefault(); searchBox.focus();
+});
+
 function render() {
   if (dragging) return;  // the drop draws the page again
   drawnAt = Date.now();
@@ -3052,8 +3290,9 @@ function render() {
   if (state.loaded < COLLECTIONS.length && !state.error) sb.replaceChildren(el("div", "empty", "Loading the board…"));
   else {
     const session = chosenSession(); shownSession = session;
-    const live = liveOrder(state.streams.filter(x => !x.archived)).filter(x => inSession(x, session));
-    const old = state.streams.filter(x => x.archived && inSession(x, session)).sort(archiveOrder);
+    let live = liveOrder(state.streams.filter(x => !x.archived)).filter(x => inSession(x, session));
+    let old = state.streams.filter(x => x.archived && inSession(x, session)).sort(archiveOrder);
+    if (state.query) ({ live, old } = searchCards(live, old));
     // In split view the archive's rows are in the list, and #streams, the pane, holds the chosen card alone.
     const split = splitShown();
     if (split) fellBack = drawSplit(live, old); else sb.replaceChildren(...live.map(s => renderStream(s)));
@@ -3061,7 +3300,7 @@ function render() {
     document.getElementById("archiveSum").textContent = "Archive (" + old.length + ")";
     document.getElementById("archive").replaceChildren(...(split ? [] : old.map(s => renderStream(s))));
     const anyLive = state.streams.some(x => !x.archived);
-    if (!live.length && !state.error && !sb.children.length) sb.append(el("div", "empty", anyLive ? "No work streams in this session." : "No work streams yet. Claude adds them after each milestone."));
+    if (!live.length && !state.error && !sb.children.length) sb.append(el("div", "empty", state.query ? "No card matches the search." : anyLive ? "No work streams in this session." : "No work streams yet. Claude adds them after each milestone."));
   }
   watchCardParts();
   drawSessionTabs();
@@ -3517,14 +3756,14 @@ pollHoursBox.addEventListener("change", () => phoneSettingChanged("hours"));
 for (const box of [quietBox, quietFrom, quietTo]) box.addEventListener("change", () => phoneSettingChanged("quiet"));
 
 // Presence: while this page is visible and touched (pointer, key, scroll) it tells the board's server, at most once
-// a minute, that the board is in use; hidden or closed, that it no longer is. Claude's timed reads of the phone page
+// a minute, that the board is in use, and which view it shows (board or team); hidden or closed, that it no longer is. Claude's timed reads of the phone page
 // wait meanwhile. The server keeps it for 3 minutes, and the stand-in says it again after a reconnect.
 let presenceSentAt = 0;
 function boardTouched() {
   if (!window.board || !window.board.presence || document.visibilityState !== "visible") return;
   if (Date.now() - presenceSentAt < 60000) return;
   presenceSentAt = Date.now();
-  window.board.presence(true);
+  window.board.presence(true, teamOn ? "team" : "board");
 }
 function boardLeft() {
   if (!window.board || !window.board.presence || !presenceSentAt) return;
@@ -4572,22 +4811,18 @@ explainDialog.addEventListener("close", () => {
 // The Team page, top level beside the board (the Board and Team switch in the header). On a team: the link line,
 // the sharing question until the person answers it, the overview (what moved today, what is stalled, decisions taken
 // today), the members with their shared cards and open asks, this board's own sharing marks, and for an admin the
-// team's default and the invites. Opening a member shows their shared cards by state, and one card read-only. Not on
-// a team: a box for an invite link. Teammates' cards are read from the hub through the board's server; nothing of
-// them is kept on this board. While the page is open it reads the roster every 15 seconds, the overview every 60 and
-// whenever a member's changedAt moved; otherwise the roster every minute, for Send to....
+// team's default and the invites. Opening a member shows their shared cards by state, and one card read-only, which
+// the person can track. Not on a team: a box for an invite link. Teammates' cards come from the board's server, which
+// keeps a copy of what the hub shares and never waits on the hub for a page. While the page is open it reads the
+// roster and the overview every 15 seconds; otherwise every minute, for Send to.... The presence calls say which
+// view is open, so that the board's server reads the hub every 15 seconds while the Team view shows.
 let teamOn = false;
 const teamForm = { link: "", inviteName: "", inviteRole: "member", made: null, invites: null, choosing: null };
 // What the Team page shows: the overview, the open member, the open card, and what was read for them.
-const teamView = { overview: null, overviewAt: 0, member: "", cards: null, card: null, cardId: "", gone: "", changed: {}, error: "" };
+// `track` is the open Track form: {member, card, kind, phrase}, or null.
+const teamView = { overview: null, member: "", cards: null, card: null, cardId: "", gone: "", changed: {}, track: null };
 const STATE_GROUPS = ["you", "running", "blocked", "idle", "parked", "done"];
-function localMidnight() { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); }
 function memberName(id) { const m = (team && team.members || []).find(x => x.id === id); return m ? m.name : id; }
-async function loadOverview() {
-  try { teamView.overview = await window.board.team.overview(localMidnight()); teamView.error = ""; }
-  catch (e) { teamView.error = "The overview could not be read: " + (e && e.message || e); }
-  teamView.overviewAt = Date.now(); render();
-}
 async function loadMember() {
   const member = teamView.member;
   if (!member) return;
@@ -4606,8 +4841,7 @@ async function loadTeamCard() {
     teamView.gone = memberName(member) + " no longer shares this card.";
   }
 }
-// After each roster read on the Team page: a member whose changedAt moved gets their open list and the overview read
-// again; the overview is read at least every 60 seconds.
+// After each roster read on the Team page: the open member whose changedAt moved gets their list read again.
 function teamRefresh() {
   if (!teamOn || !teamJoined() || !Array.isArray(team && team.members)) return;
   let moved = false;
@@ -4615,12 +4849,12 @@ function teamRefresh() {
     if (m.changedAt !== teamView.changed[m.id]) { moved = moved || m.id in teamView.changed; teamView.changed[m.id] = m.changedAt; if (m.id === teamView.member) loadMember(); }
   }
   if (teamView.member && teamView.cardId && !moved) loadMember();  // the open card closes within one check when it goes
-  if (moved || !teamView.overview || Date.now() - teamView.overviewAt > 60000) loadOverview();
 }
 function drawTeam() {
   // The board's own parts step aside: the cards here, the archive, session tabs and log at the end of render().
   document.getElementById("teamSec").hidden = !teamOn;
   document.getElementById("split").hidden = teamOn;
+  document.getElementById("searchRow").hidden = teamOn;
   document.getElementById("viewSwitch").hidden = !(window.board && window.board.team);
   document.getElementById("teamToggle").setAttribute("aria-pressed", String(teamOn));
   document.getElementById("boardTab").setAttribute("aria-pressed", String(!teamOn));
@@ -4671,9 +4905,21 @@ function linkParts(link) {
   if (link.error) parts.push(el("div", "wait", link.error));
   if (link.quarantine) parts.push(el("div", "wait", link.quarantine));
   if (link.skipped) parts.push(el("div", "wait", link.skipped));
-  if (team.rosterError) parts.push(el("div", "err", team.rosterError));
-  if (teamView.error) parts.push(el("div", "wait", teamView.error));
+  if (team.hubOk === false && hubSilent(link)) parts.push(el("div", "wait", asOfLine(team.fetchedAt)));
+  else if (team.rosterError) parts.push(el("div", "err", team.rosterError));
   return parts;
+}
+// Whether the last hub read failed because the hub did not answer, the case the as-of line is for. A board removed
+// from the team, or a hub that refused (board_team.roster_error words each one), shows its error instead.
+function hubSilent(link) {
+  return link.state !== "removed from the team" && (!team.rosterError || team.rosterError.startsWith("The hub did not answer"));
+}
+// While the hub does not answer, the Team view shows the board server's copy and says how old it is.
+function asOfLine(fetchedAt) {
+  const ms = logTime(fetchedAt);
+  if (!isFinite(ms)) return "The hub does not answer, and nothing was read from it yet.";
+  const form = showTime(ms, "day") === showTime(Date.now(), "day") ? "time" : "stamp";
+  return "The hub does not answer. As of " + showTime(ms, form) + " " + zoneLabel(ms) + ".";
 }
 // The sharing question: on joining, on the first start of a board that joined before shared cards, after a restore,
 // and after the admin switched the team from private to public. Nothing new is shared until it is answered.
@@ -4721,7 +4967,7 @@ function quietFor(seconds) {
 }
 function overviewParts() {
   const o = teamView.overview, me = team.link.memberId;
-  if (!o) return [el("div", "wait", "Reading the overview…")];
+  if (!o) return team.hubOk === false ? [] : [el("div", "wait", "Reading the overview…")];
   const who = (x) => x.member === me ? "You" : x.memberName;
   const today = el("div", "teamsec"); today.id = "teamToday";
   today.append(el("div", "sub", "Today (since 00:00 " + deviceZone + ")"));
@@ -4840,15 +5086,59 @@ function teamCardView(member, name) {
     box.append(el("div", "sub", "Decisions taken"));
     for (const d of c.decisions) box.append(el("div", "wait", d.title + ": " + d.choice + (d.at ? " (" + showTime(d.at, "stamp") + ")" : "")));
   }
-  const key = "about:" + member + ":" + c.id;
+  const key = "about:" + member + ":" + c.id, tracking = teamView.track && teamView.track.member === member && teamView.track.card === c.id;
   if (key in sendingTo) box.append(sendForm({ id: key }));
+  else if (tracking) box.append(trackForm(c));
   else if (state.canWrite) {
     const send = el("button", null, "Send to " + name + " about this..."); send.id = "teamSendAbout";
     send.addEventListener("click", () => { sendingTo[key] = { to: [member], text: "", fyi: false, track: true, about: { member, card: c.id } }; render(); });
     const close = el("button", null, "Close"); close.addEventListener("click", () => { teamView.cardId = ""; teamView.card = null; render(); });
-    const row = el("div", "row"); row.append(send, close); box.append(row);
+    const row = el("div", "row"); row.append(send, ...trackButtons(member, c), close); box.append(row);
   }
   return box;
+}
+// Track: the person's board keeps a tracking card for a teammate's card and hears of its changes that pass the filter
+// (done always comes through). On a card already tracked: the filter in words, Change and Stop tracking.
+function trackingCardOf(member, card) { return state.streams.find(s => s.id === "track-card-" + member + "-" + card && !s.archived && s.state !== "done"); }
+function trackButtons(member, c) {
+  // One's own card is never tracked: the link refuses it.
+  if (!(window.board.team.track && window.board.team.untrack) || member === team.link.memberId) return [];
+  const held = trackingCardOf(member, c.id), filter = held && held.team && held.team.track && held.team.track.filter;
+  const open = (from) => { teamView.track = { member, card: c.id, kind: from ? from.kind : "any", phrase: from && from.phrase || "" }; render(); focusFirst("trackKind-" + teamView.track.kind); };
+  if (!held) { const b = el("button", null, "Track"); b.id = "teamTrack"; b.addEventListener("click", () => open(null)); return [b]; }
+  const change = el("button", null, "Change"); change.id = "teamTrackChange"; change.addEventListener("click", () => open(filter));
+  const stop = el("button", null, "Stop tracking"); stop.addEventListener("click", () => teamCall("untrack", { card: held.id }, stop).then(render, () => {}));
+  return [el("span", "wait", "Tracking: " + filterWords(filter)), change, stop];
+}
+function trackForm(c) {
+  const f = teamView.track;
+  const closed = () => { teamView.track = null; render(); focusFirst("teamTrack", "teamTrackChange", "teamSendAbout"); };
+  const form = el("div", "teamform"); form.id = "trackForm"; form.setAttribute("role", "group"); form.setAttribute("aria-label", "Track this card");
+  const kinds = el("div", "opts"); kinds.append(el("span", "sub", "Tell me on"));
+  for (const [kind, label] of TRACK_FILTERS) {
+    const b = el("button", "opt", label); b.id = "trackKind-" + kind; b.setAttribute("aria-pressed", String(f.kind === kind));
+    b.addEventListener("click", () => { f.kind = kind; render(); });
+    kinds.append(b);
+  }
+  form.append(kinds);
+  const go = el("button", "primary", "Track");
+  const ready = () => f.kind !== "phrase" || f.phrase.trim() !== "";
+  go.disabled = !ready();
+  if (f.kind === "phrase") {
+    // Typing draws nothing, so the box keeps the focus: it sets the button itself.
+    const phrase = el("input", "line remindwait"); phrase.id = "trackPhrase"; phrase.type = "text"; phrase.maxLength = 100; phrase.value = f.phrase;
+    phrase.placeholder = "A word or phrase in news or next"; phrase.setAttribute("aria-label", "Phrase");
+    phrase.addEventListener("input", () => { f.phrase = phrase.value; go.disabled = !ready(); });
+    form.append(phrase);
+  }
+  go.addEventListener("click", () => {
+    const filter = f.kind === "phrase" ? { kind: "phrase", phrase: f.phrase.trim() } : { kind: f.kind };
+    teamCall("track", { member: f.member, card: c.id, filter }, go).then(closed, () => {});
+  });
+  const cancel = el("button", null, "Cancel"); cancel.addEventListener("click", closed);
+  const actions = el("div", "row"); actions.append(go, cancel);
+  form.append(actions, el("div", "hint", "Done always comes through, whatever the filter. A tracking card on your board waits for the changes."));
+  return form;
 }
 function adminParts() {
   const parts = [el("div", "sub", "Invites")];
@@ -4887,6 +5177,7 @@ async function loadInvites() {
 }
 function showTeamPage(on) {
   teamOn = on; render();
+  presenceSentAt = 0; boardTouched();
   if (teamOn) { loadTeam(); if (team && team.link && team.link.role === "admin") loadInvites(); }
 }
 document.getElementById("teamToggle").addEventListener("click", () => showTeamPage(true));

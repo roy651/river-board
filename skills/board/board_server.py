@@ -121,11 +121,16 @@ STAND_IN = """
   });
   // Presence: the page says it is in use (touched in the last minute while visible) or no longer. The server keeps it
   // for 3 minutes. After a reconnect (a restarted server knows no page), the page says it again while still in use.
+  // `tab` ("board" or "team") is the view the page shows: while one shows the Team tab, the team cache reads the hub
+  // every 15 s instead of every 60 s.
   const PAGE_ID = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join("");
-  let presentAt = 0;
-  function presence(active) {
+  let presentAt = 0, presentTab;
+  function presence(active, tab) {
     presentAt = active ? Date.now() : 0;
-    return fetch("/api/presence", { method: "POST", headers: HEADERS, body: JSON.stringify({ page: PAGE_ID, active }), keepalive: true }).catch(() => {});
+    if (tab !== undefined) presentTab = tab;
+    const body = { page: PAGE_ID, active };
+    if (presentTab) body.tab = presentTab;
+    return fetch("/api/presence", { method: "POST", headers: HEADERS, body: JSON.stringify(body), keepalive: true }).catch(() => {});
   }
   events.addEventListener("open", () => { if (presentAt && Date.now() - presentAt < 60000) presence(true); });
   // The stream reconnects by itself. Until it does, no session counts as listening.
@@ -202,13 +207,19 @@ STAND_IN = """
       reply: (body) => call("POST", "/api/team/reply", body),
       take: (body) => call("POST", "/api/team/take", body),
       done: (body) => call("POST", "/api/team/done", body),
-      // Team phase 2: the answer to the sharing question, the admin's default, and teammates' shared cards read
-      // from the hub (this board keeps no copy).
+      // Team phase 2: the answer to the sharing question and the admin's default. Teammates' shared cards come from
+      // the board's team cache (phase 3), each answer with fetchedAt and hubOk.
       share: (body) => call("POST", "/api/team/share", body),
       visibility: (body) => call("POST", "/api/team/visibility", body),
       overview: (since) => call("GET", "/api/team/overview?since=" + encodeURIComponent(since)),
       cards: (member) => call("GET", "/api/team/cards?member=" + encodeURIComponent(member)),
       card: (member, id) => call("GET", "/api/team/card?member=" + encodeURIComponent(member) + "&id=" + encodeURIComponent(id)),
+      // Team phase 3: tracking a teammate's card ({member, card, filter} -> {card}), stopping it ({card}), blocking
+      // one of my cards by a card ({card, member?, on}) and unblocking it ({card}).
+      track: (body) => call("POST", "/api/team/track", body),
+      untrack: (body) => call("POST", "/api/team/untrack", body),
+      blockedby: (body) => call("POST", "/api/team/blockedby", body),
+      unblock: (body) => call("POST", "/api/team/unblock", body),
     },
     moveUnder: (card, parent) => call("POST", "/api/move-under", { card, parent }),
     // "Move to session...": the card's owner becomes the session, and a `moved` item wakes its waiter.
@@ -259,6 +270,11 @@ def iso_utc(text):
     if moment.utcoffset() not in (None, timedelta(0)):
         return None
     return moment.replace(tzinfo=timezone.utc)
+
+
+def blocked_ok(card):
+    """A blocked card says who or what it waits on."""
+    return isinstance(card.get("blocked"), str) and card["blocked"].strip() != ""
 
 
 def parkable(card):
@@ -455,6 +471,7 @@ class Store:
         # Presence: page id -> time.monotonic() until which that board page counts as in use (touched lately while
         # visible). In memory only: a restarted server reads every page as not in use until one says so again.
         self.presence = {}
+        self.presence_tabs = {}     # page id -> the view it last said it shows: "board" or "team"
         self.in_use = False         # the last answer sent to the waiters: is any board page in use
         # Session name -> when its waiter was last connected (ISO UTC), for the doctor's "between replies".
         self.waiter_heard = {}
@@ -477,6 +494,8 @@ class Store:
         self.quiet_since = time.monotonic()
         # Called with each card a write moves into done (not a restore): the team link tells the hub (board_team.py).
         self.on_card_done = None
+        # Called with each card a write deletes, a restore's too: the team link drops a hub track into it.
+        self.on_card_deleted = None
         # Called after each batch, a restore's too, with the ids of the cards it touched (a card, or an item through
         # its card) and whether it was a restore: the team link marks them for sharing (board_team.py).
         self.on_write = None
@@ -533,6 +552,10 @@ class Store:
             if self.on_card_done and not restore:
                 for doc in finished:
                     self.on_card_done(doc)
+            if self.on_card_deleted:
+                for (collection, _, before), (_, _, doc) in zip(done, planned):
+                    if collection == "streams" and before and doc is None:
+                        self.on_card_deleted(before)
             if self.on_write:
                 touched = set()
                 for (collection, doc_id, before), (_, _, doc) in zip(done, planned):
@@ -586,6 +609,9 @@ class Store:
         if collection == "streams" and not restore and write["data"].get("state") == "parked":
             if not parkable(data) or iso_utc(data["due"]) <= datetime.now(timezone.utc):
                 raise Refused(400, collection + "/" + doc_id + ": a parked card needs waitingOn (what it waits on), due (an ISO UTC time in the future, such as 2026-12-09T08:00:00Z) and atDue (check or ask)")
+        # Likewise a write that sets the state to blocked: a blocked card names who or what it waits on.
+        if collection == "streams" and not restore and write["data"].get("state") == "blocked" and not blocked_ok(data):
+            raise Refused(400, collection + "/" + doc_id + ": a blocked card needs blocked, who or what it waits on (such as \"Waiting on Iris\")")
         # A write that touches a card's schedule or its number under a parent is checked, so a bad schedule or a
         # number that names no card is never stored.
         if collection == "streams" and not restore and data.get("repeat") is not None and "repeat" in write["data"]:
@@ -789,14 +815,24 @@ class Store:
             heard.update({session: now_iso() for session in self.waiting_sessions()})
             return heard
 
-    def set_presence(self, page, active):
-        """A board page says it is in use (touched in the last minute while visible) or no longer."""
+    def set_presence(self, page, active, tab=None):
+        """A board page says it is in use (touched in the last minute while visible) or no longer, and which view it
+        shows (`tab`, kept from its last say when absent)."""
         with self.lock:
             if active:
                 self.presence[page] = time.monotonic() + PRESENCE_SECONDS
+                if tab is not None:
+                    self.presence_tabs[page] = tab
             else:
                 self.presence.pop(page, None)
+                self.presence_tabs.pop(page, None)
         self.check_presence()
+
+    def team_tab_open(self):
+        """Whether a page in use shows the Team tab: the team cache reads the hub more often then."""
+        with self.lock:
+            now = time.monotonic()
+            return any(until > now and self.presence_tabs.get(page) == "team" for page, until in self.presence.items())
 
     def page_in_use(self):
         with self.lock:
@@ -956,22 +992,20 @@ class Handler(BaseHTTPRequestHandler):
             install = highest_install(self.server.project)
             self.send_json(200, {"entries": changelog(self.server.project, board_updates.published(install[0]) if install else None)})
         elif url.path == "/api/team":
-            # The link's state, and the roster from the hub when it answers. rosterError is the sentence the page
-            # shows (board_team.roster_error).
-            answer = {"link": self.server.team.info(), "members": None, "rosterError": ""}
-            if answer["link"]["state"] != "not joined":
-                try:
-                    answer["members"] = self.server.team.roster()
-                except Refused as refusal:
-                    answer["rosterError"] = board_team.roster_error(refusal)
+            # The link's state, and from the team cache (never waiting on the hub) the roster, today's overview,
+            # fetchedAt (the last good hub read) and hubOk. rosterError is why the last hub read failed
+            # (board_team.roster_error).
+            link = self.server.team.info()
+            answer = {"link": link, "members": None, "rosterError": "", "overview": None, "fetchedAt": None, "hubOk": False}
+            if link["state"] != "not joined":
+                answer.update(self.server.team.cached_team())
             self.send_json(200, answer)
         elif url.path == "/api/team/invites":
             self.send_json(200, self.server.team.ask_hub("GET", "/api/invites"))
         elif url.path in ("/api/team/overview", "/api/team/cards", "/api/team/card"):
-            # Teammates' shared cards, read from the hub (this board keeps no copy): the overview, a member's cards,
-            # one card. The hub's own route has the same name under /api.
+            # Teammates' shared cards from the team cache: the overview, a member's cards, one card.
             query = {key: values[0] for key, values in parse_qs(url.query).items() if key in ("since", "member", "id")}
-            self.send_json(200, self.server.team.teammates("/api/" + url.path[len("/api/team/"):], query))
+            self.send_json(200, self.server.team.cached(url.path[len("/api/team/"):], query))
         elif url.path == "/api/doctor":
             self.send_json(200, self.server.store.doctor(self.server.project, self.server.version))
         elif url.path == "/api/sessions":
@@ -1055,10 +1089,14 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path.startswith("/api/team/"):
             self.send_json(200, self.team_action(url.path[len("/api/team/"):], body))
         elif url.path == "/api/presence":
-            # The board page: {page, active}. `page` is a random id per page load.
-            if not (isinstance(body.get("page"), str) and PAGE_ID.fullmatch(body["page"]) and isinstance(body.get("active"), bool)):
-                raise Refused(400, "presence is {page: an id of 8 to 64 letters, digits, _ or -, active: true or false}")
-            self.server.store.set_presence(body["page"], body["active"])
+            # The board page: {page, active, tab}. `page` is a random id per page load; `tab` (optional) is the view
+            # it shows, "board" or "team".
+            if not (isinstance(body.get("page"), str) and PAGE_ID.fullmatch(body["page"]) and isinstance(body.get("active"), bool)
+                    and body.get("tab") in (None, "board", "team")):
+                raise Refused(400, "presence is {page: an id of 8 to 64 letters, digits, _ or -, active: true or false, tab: board or team}")
+            self.server.store.set_presence(body["page"], body["active"], body.get("tab"))
+            if body.get("tab") == "team":
+                self.server.team.wake_poll()  # the cache reads the hub at once when its last read is older than 15 s
             self.send_json(200, {"active": self.server.store.page_in_use()})
         elif url.path == "/api/end-waiter":
             # The page asks this after the person closed a session's tab.
@@ -1083,7 +1121,7 @@ class Handler(BaseHTTPRequestHandler):
             return team.leave()
         if action == "invite":
             return team.ask_hub("POST", "/api/invites", {"name": body.get("name"), "role": body.get("role") or "member"})
-        if action in ("send", "reply", "take", "done", "share"):
+        if action in ("send", "reply", "take", "done", "share", "track", "untrack", "blockedby", "unblock"):
             return getattr(team, action)(body)
         if action == "visibility":
             return team.set_visibility(body)

@@ -373,6 +373,23 @@ then "Claude is working on this", and nothing once it is closed.
 window at least 640 px high, the note box stays at the bottom edge while its card is on screen, and the card's head
 and side tabs stay under the page header while you scroll a long card.
 
+## Board search
+
+The search box under the Board view's header ("Search the board") finds cards as you type. `/` puts the focus in it
+when you are not typing somewhere else, Esc clears it, and a second Esc leaves the box. It is not shown on the Team
+page.
+
+A card matches when every word you type is somewhere on it, case and accents ignored (é finds e), also inside a
+longer word ("W12" finds W12.3). The search reads its label, title, summary, news, next, what it is blocked on or
+waits on, its blocks, its items' titles, your replies and the answers, and its talk lines. It runs in the page, on
+the cards the page already has, in the session tab you are on.
+
+While a search is on, the board shows only the matching cards, in the board's order, and the count beside the box
+("7 cards", or "No cards"). A matching child shows under its parent, which is drawn too even when it does not match.
+Done cards that match show. Each match has a line under its title that says where it matched ("in a talk line,
+12-19: ...") with your words marked, and how many more places match. Include archived, beside the box while a search
+is on, adds the archive's matches at the end of the list, or under their parent when the parent is drawn.
+
 ## Reminders
 
 A parked card waits for a date: it carries what it waits on and when it is due, shown under its title. At that time
@@ -386,6 +403,17 @@ ask: proceed, not yet, or drop it. A card the session parked to run a check runs
   an ask), or un-parks the card.
 - **By a note to Claude**: write on the card, for example "park this until Monday, waiting on the review", and the
   session parks it.
+
+## Blocked cards
+
+Parked waits on time; blocked waits on a person or a card, and an event wakes it. A blocked card says who or what it
+waits on (`blocked`, required: the server refuses a blocked card without it), and may carry `blockedBy` (the card it
+waits on) and `due`, a date to nudge on. At that date the owning session wakes with a nudge line and leaves the card
+blocked. When the card it waits on is done (one of yours, or a teammate's, see "Tracking and blocked by"), the card
+comes back to Needs you with Unblock and Keep waiting. Unblock puts it back to idle with a "Unblocked." line. Blocked
+by on a parked card ends the park. A card that leaves blocked another way (a session sets it running, it is done)
+loses `blockedBy`. `board.py check` names a blocked card without `blocked`, one with an open ask, and one with no
+change for 7 days (team cards, which wait on the hub, are left out of that last rule).
 
 ## Recurring cards
 
@@ -761,9 +789,8 @@ is moved out of the digest card. Done cards are shared until archived.
   out first).
 - The board's server sends cards by state: a card's latest form, 5 s after the last change (30 s at most), and only
   when it changed. On every (re)connect it asks the hub what it holds and sends the difference, so a lost ledger, a
-  hub restored from an old copy, or cards deleted while the hub was away all settle. Teammates' cards are never
-  copied to your board: the Team page reads them from the hub through your board's server, so with the hub down
-  they cannot be browsed. The files: `.claude/board/team_shared.json` (what the hub holds) and
+  hub restored from an old copy, or cards deleted while the hub was away all settle. Teammates' cards are kept on
+  your board, in `.claude/board/data/team_cache.json` (see "The Team page"). The files: `.claude/board/team_shared.json` (what the hub holds) and
   `team_removals.json` (removals not yet confirmed); the server does not exit idle while one is pending.
 - The hub keeps only the latest version of each card, serves only cards that say they are not private and were
   put under the team's current setting, and after a restart hides each member's cards until that member's board has
@@ -777,8 +804,38 @@ blocked or parked for three days), and the decisions taken today. Then the membe
 open asks; Open shows a member's cards by state, and a card read-only, with "Send to <name> about this...". The
 owner gets the note as "About your W12: <title>", and Take it offers that card first. Your own cards that are not
 shared as they stand are listed under Your sharing. The admin changes the team's default here (or with `board.py
-team visibility public|private`). The page reads the roster every 15 s and reloads a member's cards and the overview
-when that member's cards changed.
+team visibility public|private`).
+
+The page never waits on the hub. Your board's server keeps the roster, today's overview and every teammate's shared
+card, whole with its hash, in `.claude/board/data/team_cache.json`, and the page reads that copy at once. The server
+syncs it in full when its link to the hub (re)connects (fetching only the cards whose hash changed), fetches one card
+when the hub says it changed, and reads the roster and overview every 15 s while a page shows the Team tab, else every
+60 s. With the hub out of reach the page shows the copy "as of <time>". Every hub call goes over one kept-alive
+connection and writes a line to `.claude/board/server.log` (`hub GET /api/members 412 ms 200`).
+
+Routes (the page's, on your board's server): `GET /api/team` (the link's state, `members`, `rosterError`,
+`overview`, `fetchedAt`, the last good hub read, and `hubOk`); `GET /api/team/overview`, `/api/team/cards?member=`
+and `/api/team/card?member=&id=`, each with `fetchedAt` and `hubOk` (a card not in the copy is 404).
+`POST /api/presence` takes `{page, active, tab}`, with `tab` "board" or "team".
+
+### Tracking and blocked by
+
+- **Track** a teammate's card: `POST /api/team/track {member, card, filter}`, where `filter` is `{kind: "any" |
+  "state" | "decision" | "phrase" | "done", phrase}` (any change, state changes, new decisions, a phrase of 1 to 100
+  characters in news or next, done only; done always comes through). It makes `track-card-<member>-<card>` on your
+  board, blocked, "Tracking Avery's W12 (state changes)", and answers `{card}`. A change brings it to Needs you with
+  Got it (back to blocked, `POST /api/team/done {card}`) and Stop tracking (`POST /api/team/untrack {card}`: the card
+  is done; it works also after a leave). When the card is done or no longer shared, Got it ends the tracking card,
+  unless the card was reopened since. Deleting the tracking card ends the track. Your own cards are not tracked
+  (400): block a card by one instead. The hub refuses a 51st track.
+- **Blocked by**: `POST /api/team/blockedby {card, member?, on}` blocks one of your cards by a teammate's card
+  (`member`) or one of your own: `blocked` "Waiting on Avery's W12", `blockedBy {member?, card, label, title}`. When
+  that card is done (or, for a teammate's, no longer shared) your card comes to Needs you with Unblock
+  (`POST /api/team/unblock {card}`) and Keep waiting (`POST /api/team/done {card}`: blocked again).
+- **Tracked by**: the owner's card gets `trackedBy`, the names of who tracks it. It is never shared, and a leave
+  clears it.
+- Errors: 400 for a bad body, 404 for an unknown card, 409 when the board is not on a team (blocked by one of your
+  own cards and unblock need no team).
 
 ### Leaving
 
@@ -819,7 +876,7 @@ seen.
 | `skills/board/board.html` | The page: a generic renderer, served as it is |
 | `skills/board/board_server.py` | The local server: serves the page, keeps the documents as files, sends live updates |
 | `skills/board/river_hub.py` | The team hub: members, invites, notes and their event logs (see Team) |
-| `skills/board/board_team.py` | The board's side of a team: the link to the hub, the outbox, the cards notes become |
+| `skills/board/board_team.py` | The board's side of a team: the link to the hub, the outbox, the cards notes become, the team cache, tracking and blocked by |
 | `skills/board/board_cards.py` | Card numbers: the next sub under a number, moving a card under another card, and moving a card to another session |
 | `skills/board/board.py` | The session's command line: reads, writes, the waiter, status, new cards, checks, snapshot, restore, the list of boards, join, and the board's sessions |
 | `skills/board/board_meters.py` | The meters' feed: the status line passes its input to it, and it writes the numbers for the board's server |
@@ -859,6 +916,7 @@ seen.
   when the home session reads the page (or you paste Send now's block): with the session gone, they wait on the page.
 - Typing to the session at the terminal does not pause the phone reads; only touching the board page does.
 - Desktop notifications from the page depend on the browser allowing them. The chime does not.
+- Each board keeps one hub connection.
 - Joining a board from another folder works only for the same user on the same machine. The list shows every board
   of this user, and nothing is joined without your yes.
 - The meters stay per session: the header shows the home session's context window, not a joined session's.

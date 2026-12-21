@@ -350,20 +350,81 @@ class DigestServerTest(unittest.TestCase):
         card = self.card(card_id)
         self.assertEqual((card["state"], card["due"], card["repeat"]["lastRunAt"], card["repeat"]["lastSub"]),
                          ("parked", "2031-03-04T09:00:00Z", "2031-03-03T09:00:00Z", 1))
-        self.assertEqual(card["blocks"][1]["v"], ["03-03 09:00 UTC opened W2.1"])
+        self.assertEqual(card["blocks"][3]["v"], ["03-03 09:00 UTC opened W2.1"])
 
         self.assertEqual(board_digest.run_due(self.store, self.at(3, 9, 1)), [])  # once a day
         second = board_digest.run_due(self.store, self.at(4, 9, 0))
         self.assertEqual(board.card_label(self.card(second[0])), "W2.2")
-        self.assertEqual(self.card(card_id)["blocks"][1]["v"], ["03-04 09:00 UTC opened W2.2", "03-03 09:00 UTC opened W2.1"])
+        self.assertEqual(self.card(card_id)["blocks"][3]["v"], ["03-04 09:00 UTC opened W2.2", "03-03 09:00 UTC opened W2.1"])
         # The second digest covers what came since the first one.
         self.assertIn({"t": "p", "v": "Since 03-03 09:00 UTC."}, self.card(second[0])["blocks"])
+
+    def test_the_card_says_what_it_does(self):
+        """The summary and the "What it does" section say the task and schedule, and runs leave them as they are; news
+        and the Runs list say the runs. The result card's summary names the task, then how the run went."""
+        card_id = self.with_digest_card()
+        card = self.card(card_id)
+        task = ("Daily at 09:00 UTC: the board's server writes a digest of this board (since your last read, waiting on you,"
+                " today, stalled) on a card under this one.")
+        self.assertEqual(card["summary"], task)
+        self.assertEqual(card["news"], "New: a morning digest of the board, written by the board's server.")
+        self.assertEqual([block["t"] for block in card["blocks"]], ["h", "list"])
+        self.assertEqual(card["blocks"][0], {"t": "h", "v": "What it does"})
+        self.assertEqual(len(card["blocks"][1]["v"]), 3)
+        what_it_does = card["blocks"][:2]
+
+        first = board_digest.run_due(self.store, self.at(3, 9, 0))
+        second = board_digest.run_due(self.store, self.at(4, 9, 0))
+        card = self.card(card_id)
+        self.assertEqual(card["summary"], task)
+        self.assertEqual(card["blocks"][:2], what_it_does)
+        self.assertEqual(card["blocks"][2:], [{"t": "h", "v": "Runs"}, {"t": "list", "v": ["03-04 09:00 UTC opened W2.2", "03-03 09:00 UTC opened W2.1"]}])
+        self.assertEqual(card["news"], "Last digest: W2.2 (03-04): 1 waiting on you.")
+
+        result = self.card(second[0])
+        self.assertTrue(result["summary"].startswith("Morning digest since your last read: "), result["summary"])
+        self.assertEqual(result["summary"], "Morning digest since your last read: 1 waiting on you.")
+        self.assertEqual(result["news"], result["summary"])
+        self.assertNotEqual(self.card(first[0])["blocks"][0]["v"][:6], "Covers")  # no missed runs, no line for them
+
+    def test_a_card_with_only_runs_gains_what_it_does(self):
+        """A card made before the "What it does" section keeps its run lines and gains the section at its next run."""
+        card_id = self.with_digest_card()
+        old_runs = ["03-02 09:00 UTC opened W2.2", "03-01 09:00 UTC opened W2.1"]
+        self.write({"op": "update", "collection": "streams", "doc_id": card_id,
+                    "data": {"blocks": [{"t": "h", "v": "Runs"}, {"t": "list", "v": old_runs}],
+                             "summary": "Repeats daily at 09:00 UTC, run by the board's server. Last: W2.2.", "repeat": {"lastSub": 2}}})
+        board_digest.run_due(self.store, self.at(3, 9, 0))
+        card = self.card(card_id)
+        self.assertEqual(card["blocks"][0], {"t": "h", "v": "What it does"})
+        self.assertEqual(card["blocks"][2:], [{"t": "h", "v": "Runs"}, {"t": "list", "v": ["03-03 09:00 UTC opened W2.3"] + old_runs}])
+        self.assertTrue(card["summary"].startswith("Daily at 09:00 UTC: the board's server writes a digest"), card["summary"])
+
+    def test_edit_schedule_updates_the_summary_at_once(self):
+        card_id = self.with_digest_card()
+        self.write({"op": "update", "collection": "streams", "doc_id": card_id, "data": {"repeat": {"at": "07:00"}}})
+        self.assertEqual(board_digest.run_due(self.store, self.at(3, 6, 1)), [])  # parked again, no digest
+        self.assertTrue(self.card(card_id)["summary"].startswith("Daily at 07:00 UTC: "), self.card(card_id)["summary"])
+
+    def test_a_renamed_runs_heading_keeps_its_lines(self):
+        card_id = self.with_digest_card()
+        old_runs = ["03-02 09:00 UTC opened W2.1"]
+        self.write({"op": "update", "collection": "streams", "doc_id": card_id,
+                    "data": {"blocks": [{"t": "h", "v": "Runs (newest first)"}, {"t": "p", "v": "One line a run."}, {"t": "list", "v": old_runs}],
+                             "repeat": {"lastSub": 1}}})
+        board_digest.run_due(self.store, self.at(3, 9, 0))
+        self.assertEqual(self.card(card_id)["blocks"][3]["v"], ["03-03 09:00 UTC opened W2.2"] + old_runs)
+
+    def test_one_change_is_singular(self):
+        digest = {"sections": [{"key": "unread", "title": "Since you last read", "entries": [{}]}]}
+        self.assertEqual(board_digest.summary(digest), "Morning digest since your last read: 1 change.")
 
     def test_missed_days_give_one_digest(self):
         card_id = self.with_digest_card()
         written = board_digest.run_due(self.store, self.at(6, 10))
         self.assertEqual(len(written), 1)
         self.assertEqual(self.card(written[0])["run"]["missed"], 3)  # the 4th, 5th and 6th at 09:00
+        self.assertEqual(self.card(written[0])["blocks"][0], {"t": "p", "v": "Covers 3 missed runs."})
         self.assertEqual(self.card(card_id)["due"], "2031-03-07T09:00:00Z")
         self.assertEqual(board_digest.run_due(self.store, self.at(6, 10, 1)), [])
         self.assertEqual(len(self.results(card_id)), 1)

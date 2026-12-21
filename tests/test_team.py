@@ -457,9 +457,13 @@ class TeamTest(unittest.TestCase):
     def test_presence(self):
         """Online: the board's link is connected and a page is open (seen in the last 5 minutes); idle: connected with
         no page; away: not connected, with when it was last seen."""
+        # The roster comes from each board's cache of the hub: here it reads the hub every second.
+        periods = mock.patch.dict("os.environ", {"RIVER_BOARD_TEAM_POLL_TEAM_SECONDS": "1", "RIVER_BOARD_TEAM_POLL_SECONDS": "1"})
+        periods.start()
+        self.addCleanup(periods.stop)
         alice, bob = self.joined("Alice"), self.joined("Bob")
         roster = lambda: {m["id"]: m for m in alice.call("GET", "/api/team")[1]["members"] or []}
-        self.assertTrue(wait_until(lambda: roster()["bob"]["presence"] == "idle", 10), roster())
+        self.assertTrue(wait_until(lambda: roster().get("bob", {}).get("presence") == "idle", 10), roster())
         page = socket.create_connection(("127.0.0.1", bob.info["port"]), timeout=30)
         self.addCleanup(page.close)
         page.sendall(("GET /events?role=page&token=" + bob.info["token"] + " HTTP/1.1\r\nHost: 127.0.0.1:" + str(bob.info["port"]) + "\r\n\r\n").encode())
@@ -707,7 +711,7 @@ class NoteLinkTest(unittest.TestCase):
         """A tracking card of Alice's under `parent`, as send() makes it, with each recipient's status."""
         to = [{"id": member, "name": member.title()} for member in status]
         self.store.write([{"op": "set", "collection": "streams", "doc_id": "track-" + note_id, "data": {
-            "no": 12, "sub": len(self.store.docs["streams"]), "parent": parent, "title": "To Bob: check", "state": "blocked",
+            "no": 12, "sub": len(self.store.docs["streams"]), "parent": parent, "title": "To Bob: check", "state": "blocked", "blocked": "Bob",
             "team": {"noteId": note_id, "role": "sender", "to": to, "fyi": False, "all": False,
                      "status": {member: dict({"name": member.title(), "taken": False, "answered": False, "done": False}, **fields) for member, fields in status.items()}}}}])
 
@@ -816,7 +820,7 @@ class TeamPageTest(unittest.TestCase):
 
     def team_script(self):
         page = test_board.PAGE.read_text()
-        names = ["whoName", "teamJoined", "teamCall", "underChoices", "underSelect", "teamItem", "teamControls", "takenNote",
+        names = ["whoName", "teamJoined", "teamCall", "underChoices", "underSelect", "teamItem", "isUnblockAsk", "teamControls", "takenNote",
                  "cardTeamButtons", "sendForm", "moveForm", "hasNumber", "cardLabel"]
         return self.page_helpers(page) + "\n".join(test_board.page_function(name, page) for name in names) + """
 FakeNode.prototype.addEventListener = function (type, handler) { (this.on = this.on || {})[type] = handler; };

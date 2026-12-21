@@ -6,7 +6,7 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
-## 0.36.0 (2026-12-21)
+## 0.37.0 (2026-12-21)
 
 - The board records which conversation is behind each session name. Hover a session chip or tab for it, or click the
   i beside it for the conversation and the command that resumes it. A "two names" or "changed" mark shows when one
@@ -17,6 +17,41 @@ plugin.json has no heading here.
 - The waiter's first line says which board and name it listens on. `board.py sessions` and the Sessions table in
   Connection check list each session, the home session first, with its resume command.
 - "Move to session..." on any card gives the card to another session and wakes that session for it.
+
+## 0.36.0 (2026-12-21)
+
+- The Team page answers at once. Your board's server keeps a copy of the roster, today's overview and every
+  teammate's shared card in `.claude/board/data/team_cache.json`, fed by the hub's events, and the page reads that
+  copy. It refreshes every 15 s while the Team tab is open, else every 60 s. With the hub out of reach the page shows
+  the copy "as of <time>", and a real error (removed from the team, a refusal) shows over it.
+- Blocked is a defined state. A blocked card says who or what it waits on (the server refuses one without it), may
+  name the card it waits on, and may carry a date on which its session gets a nudge. `board.py check` names a blocked
+  card with an open ask, and one with no change for 7 days. When the card it waits on is done, the card comes back to
+  Needs you with Unblock and Keep waiting.
+- Track on a teammate's card follows it with a filter: any change, state changes, new decisions, a phrase in its news
+  or next, or done only. A tracking card waits on your board, blocked, and comes to Needs you with Got it and Stop
+  tracking when the card changes as the filter says. Stop tracking works also after you leave the team. The owner's
+  card says who tracks it.
+- Blocked by... on a card blocks it by a teammate's card or one of your own, and the card wakes when that card is
+  done. On a parked card it ends the park. Deleting the card, or moving it out of blocked another way, ends the wait.
+- Board search: a search box under the header (`/` focuses it, Esc clears it) shows only the cards whose label,
+  title, summary, blocks, items or talk lines hold every word, case and accents ignored, children under their parent,
+  each with where it matched. Include archived adds the archive's matches.
+- The hub must be redeployed for tracks: copy the new river_hub.py over the installed one and restart the hub. Its
+  data stays. A board on an older hub keeps working and reads the Team page every 60 s. A board older than this
+  version no longer gets the hub's new events, which it cannot read.
+
+## 0.35.5 (2026-12-21)
+
+- The morning digest card says what it does: its summary is the task and schedule in one line, and its blocks start
+  with a "What it does" section above the Runs list. A run no longer rewrites them with the last run; that goes in
+  the card's news ("Last digest: W63.4 (12-21): 2 waiting on you."). Edit schedule updates the summary at once. A
+  digest card made before this version gains the section at its next run and keeps its run lines.
+- A digest result card's summary names the task, then how the run went ("Morning digest since your last read: 17
+  changes, 2 waiting on you, 10 today, 3 stalled."). A digest that covers missed runs says so in its first line.
+- The skill says the same for the recurring cards a session runs: the summary and "What it does" say the task, a
+  quiet run changes only the Runs list (news changes only on a run with findings), and a result card's summary
+  starts with the task.
 
 ## 0.35.4 (2026-12-21)
 

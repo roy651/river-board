@@ -28,7 +28,14 @@ current visibility since that last changed. An admin changes the visibility with
 Each member's board server keeps one event stream open (GET /events with the member's token in X-River-Token). The
 events are deltas, numbered per member; a reconnect sends Last-Event-ID and the hub replays what came after it. Every
 POST that changes something carries a client id, and a POST that repeats one gets the first answer again, so a board
-that resends after a lost answer delivers nothing twice.
+that resends after a lost answer delivers nothing twice. At start and once a day the hub drops events older than 30
+days from each log (notes/ is kept); a reconnect from before the oldest kept event gets a `resync` event first.
+
+Card events: a put that changes what teammates see of a card, or a drop of one they saw, sends `card` to every other
+member; a board that reconciles sends `cards` ("re-read this member's list"). A member tracks a teammate's card with
+POST /api/track (tracks/<tracker>.json): each put of that card is matched against the track's filter and a match sends
+`tracked` to the tracker; a drop, a card made private or the owner's removal sends `tracked` with why "ended" and
+deletes the track. The owner is sent `trackers` whenever the set of members tracking one of its cards changes.
 
 Phase 1 speaks plain HTTP, inside the VPN. It must run behind TLS before anyone outside that network joins.
 """
@@ -52,6 +59,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 PING_SECONDS = float(os.environ.get("RIVER_HUB_PING_SECONDS", 15))  # a stream gets a ping, and its token is checked again, this often
+EVENT_DAYS = float(os.environ.get("RIVER_HUB_EVENT_DAYS", 30))        # events older than this are dropped from the logs
+TRIM_SECONDS = float(os.environ.get("RIVER_HUB_TRIM_SECONDS", 86400))  # the logs are trimmed at start and this often after
 SOCKET_TIMEOUT = 30        # a connection that sends or takes nothing this long is closed (a stream's writes too)
 MAX_CONNECTIONS = 64       # connections served at once; one more is closed at once
 STREAM_QUEUE = 1000        # events waiting for one stream; a stream that falls this far behind is closed
@@ -78,6 +87,11 @@ STALLED_WAITING_SECONDS = 3 * 86400     # board_digest.py's STALLED_WAITING
 CARD_TEXTS = ("summary", "news", "next", "running", "blocked", "waitingOn")
 CARD_KEYS = {"id", "label", "title", "state", "due", "updatedAt", "parent", "recurring", "blocks", "asks", "decisions",
              "private", "sharedUnder"} | set(CARD_TEXTS)
+
+# Tracks: a member follows a teammate's card, with a filter on what counts as news.
+TRACKS_MAX = 50                         # tracks per member
+TRACK_KINDS = ("any", "state", "decision", "phrase", "done")
+PHRASE_MAX = 100
 
 
 def now_text():
@@ -286,10 +300,84 @@ def effective_at(updated_at, stored, now):
     return utc_text(min(moment, now) if moment else now)
 
 
+# Tracks.
+
+def track_filter(wanted):
+    """The filter a track keeps: {kind} or, for "phrase", {kind, phrase}. Refused with 400 when it is not one."""
+    kind = wanted.get("kind") if isinstance(wanted, dict) else None
+    if kind not in TRACK_KINDS:
+        raise Refused(400, "filter is {kind: " + " | ".join(TRACK_KINDS) + "}")
+    if kind != "phrase":
+        return {"kind": kind}
+    phrase = wanted.get("phrase")
+    if not isinstance(phrase, str) or not phrase.strip() or len(phrase) > PHRASE_MAX:
+        raise Refused(400, "a phrase filter needs a phrase of 1 to " + str(PHRASE_MAX) + " characters")
+    return {"kind": kind, "phrase": phrase}
+
+
+def has_phrase(card, phrase):
+    """True when the phrase, case ignored, is in the card's news or next."""
+    wanted = phrase.casefold()
+    return any(wanted in (card.get(name) or "").casefold() for name in ("news", "next"))
+
+
+def track_view(card):
+    """What a track keeps of the form it was last matched against: the fields the filters read, and a digest of the
+    rest for `any`. The digest leaves sharedUnder out: a change of it alone is a team switch the board followed, not
+    news, so it never counts as `any`."""
+    return {"state": card["state"], "decisions": card["decisions"], "news": card.get("news"), "next": card.get("next"),
+            "digest": hashlib.sha256(canonical(dict(card, sharedUnder=None))).hexdigest()}
+
+
+def match(wanted, old, new):
+    """Why a put of a tracked card concerns the track, the track's view of the card (track_view) against the new
+    one, or None. The first that applies, in this order: done (whatever the filter), state, decision, phrase, any."""
+    kind = wanted["kind"]
+    if new["state"] == "done" and old["state"] != "done":
+        return "done"
+    if kind in ("state", "any") and new["state"] != old["state"]:
+        return "state"
+    if kind in ("decision", "any") and any(decision not in old["decisions"] for decision in new["decisions"]):
+        return "decision"
+    if kind == "phrase" and has_phrase(new, wanted["phrase"]) and not has_phrase(old, wanted["phrase"]):
+        return "phrase"
+    if kind == "any" and new["digest"] != old["digest"]:
+        return "any"
+    return None
+
+
+def head(card):
+    """What a `tracked` event says of the card as it is now."""
+    return {key: card.get(key) for key in ("label", "title", "state", "news", "next")}
+
+
+# The event log's trim.
+
+def event_time(event):
+    """When the event was logged: its `at`, or for a note event logged before the hub stamped every event, its note's."""
+    at = event.get("at")
+    if not isinstance(at, str) and isinstance(event.get("note"), dict):
+        at = event["note"].get("at")
+    return parse_time(at) if isinstance(at, str) else None
+
+
+def write_lines(path, events):
+    """Writes an event log whole, one event per line, through a temporary file."""
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.unlink(missing_ok=True)
+    with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
+        file.write("".join(json.dumps(event, ensure_ascii=False) + "\n" for event in events))
+    os.replace(temporary, path)
+
+
+CARDS_FEATURE_KINDS = ("team", "card", "cards", "resync", "tracked", "trackers")  # kinds a board of 0.32.x or older would quarantine
+
+
 class Stream:
     """The events waiting for one open stream. A stream that falls STREAM_QUEUE events behind is closed: the board
     reconnects and the hub replays the rest from the log. A stream opened without the cards feature never gets a
-    `team` event, which a board of 0.31.0 would quarantine."""
+    `team` event or a kind of team phase 3 (`card`, `cards`, `resync`, `tracked`, `trackers`): a board that does not
+    send the feature header quarantines an unknown kind."""
 
     def __init__(self, cards=False):
         self.queue = queue.Queue(maxsize=STREAM_QUEUE)
@@ -297,7 +385,7 @@ class Stream:
         self.cards = cards
 
     def put(self, event):
-        if self.closed or (event.get("type") == "team" and not self.cards):
+        if self.closed or (event.get("type") in CARDS_FEATURE_KINDS and not self.cards):
             return
         try:
             self.queue.put_nowait(event)
@@ -331,8 +419,12 @@ class Hub:
         self.cards = {}      # member id -> {card id: {"card", "hash", "receivedAt", "effectiveAt"}}
         self.reconciled = set()  # members whose boards reconciled their cards since the hub started
         self.changed_at = {}     # member id -> when its shared cards last changed
+        self.tracks = {}         # tracker id -> [{"member", "card", "target", "filter", "since", "seen"}]
+        self.trimmed_at = None   # time.monotonic() of the last trim
+        self.load_tracks()
         self.settle_removed()
         self.load_cards()
+        self.trim()
 
     def log(self, member_id):
         """The member's events. A line that does not parse (a torn write) is skipped and counted on stderr."""
@@ -362,13 +454,13 @@ class Hub:
 
     def emit(self, member_id, event):
         """Adds an event to the member's log with the next number, and hands it to the member's open streams. A
-        removed member gets nothing more."""
+        removed member gets nothing more. An event without its own `at` gets the hub's time, which the trim reads."""
         with self.lock:
             if is_removed(self.data, member_id):
                 return
             events = self.log(member_id)
             seq = self.seqs[member_id] + 1
-            event = dict(event, seq=seq)
+            event = dict({"at": now_text()}, **event, seq=seq)
             folder = self.data / "events"
             write_json(folder / (member_id + ".seq"), seq)  # first, so a torn append never gives its number again
             self.seqs[member_id] = seq
@@ -383,6 +475,26 @@ class Hub:
             for stream in streams:
                 stream.put(event)
             self.streams[member_id] = [stream for stream in streams if not stream.closed]
+
+    def trim(self):
+        """Drops the events older than EVENT_DAYS from the start of each member's log. The .seq files stay, so numbers
+        never go back; notes/ is not touched. An event whose time cannot be read stops the trim of that log."""
+        oldest = datetime.now(timezone.utc) - timedelta(days=EVENT_DAYS)
+        with self.lock:
+            for path in sorted((self.data / "events").glob("*.jsonl")):
+                events = self.log(path.stem)
+                cut = 0
+                while cut < len(events) and (event_time(events[cut]) or oldest) < oldest:
+                    cut += 1
+                if cut:
+                    write_lines(path, events[cut:])
+                    self.logs[path.stem] = events[cut:]
+            self.trimmed_at = time.monotonic()
+
+    def trim_when_due(self):
+        """Trims once TRIM_SECONDS have passed since the last trim; called on every request."""
+        if time.monotonic() - self.trimmed_at >= TRIM_SECONDS:
+            self.trim()
 
     def once(self, member_id, client_id, action):
         """Runs `action` once per client id of this member and keeps its answer for CLIENT_DAYS days, so a resend
@@ -407,7 +519,7 @@ class Hub:
     def settle_removed(self):
         """Finishes each removal not finished yet, whether `remove`, the admin route or a leave made it: the member's
         caches, streams and shared cards go, and on every note it had not finished it counts as "left", which the
-        sender is told."""
+        sender is told. Its own tracks go (their cards' owners are told), and the tracks on its cards end."""
         for path in sorted((self.data / "removed").glob("*.json")):
             tombstone = read_json(path)
             if not isinstance(tombstone, dict) or tombstone.get("settled") is not False or path.name.count(".") != 1:
@@ -420,6 +532,9 @@ class Hub:
                 shutil.rmtree(self.data / "cards" / member_id, ignore_errors=True)  # content, not delivery records: deleted
                 for stream in self.streams.pop(member_id, []):
                     stream.close()
+                self.drop_tracker(member_id)
+                for card_id in sorted({track["card"] for _, track in self.all_tracks() if track["member"] == member_id}):
+                    self.end_tracks(member_id, card_id)
                 for note in list(self.notes.values()):
                     mine = note["status"].get(member_id)
                     if mine is None or mine.get("done") or mine.get("left"):
@@ -514,10 +629,16 @@ class Hub:
 
     def open_stream(self, member_id, after, cards=False):
         """A Stream that first holds the events after `after`, then every new one. When more than STREAM_QUEUE
-        events wait, it holds the first ones and closes: the board reconnects for the rest."""
+        events wait, it holds the first ones and closes: the board reconnects for the rest. When the trim dropped
+        events the board has not had, a `resync` comes first, numbered as the last dropped event, so the board
+        redoes its full sync once and the replay goes on from the oldest kept event."""
         stream = Stream(cards)
         with self.lock:
-            for event in self.log(member_id):
+            events = self.log(member_id)
+            first = events[0]["seq"] if events else self.seqs[member_id] + 1
+            if after < first - 1:
+                stream.put({"type": "resync", "at": now_text(), "seq": first - 1})
+            for event in events:
                 if event["seq"] > after:
                     stream.put(event)
             if not stream.closed:
@@ -586,7 +707,8 @@ class Hub:
 
     def share(self, member, body):
         """POST /api/cards: drops first, then puts, each card checked alone (a bad one is refused by id, the rest
-        applied), then `reconciled`. A put is the card's whole latest state, so sending it twice changes nothing."""
+        applied), then `reconciled`, then the events these changes send (announce). A put is the card's whole latest
+        state, so sending it twice changes nothing and sends nothing."""
         member_id = member["id"]
         if "member" in body and body["member"] != member_id:
             raise Refused(403, "a member writes only its own cards")
@@ -597,6 +719,7 @@ class Hub:
         if size > POST_CARDS_MAX:
             raise Refused(413, "the cards of one POST come to " + kb(size) + ", at most " + kb(POST_CARDS_MAX))
         hashes, dropped, refused, changed = {}, [], {}, False
+        written = []  # (card id, the entry before, the entry after or None for a drop)
         with self.lock:
             # Checked again under the lock: a put racing a removal is refused once the removal is in.
             if not self.is_current(member_id):
@@ -607,8 +730,10 @@ class Hub:
                 if not isinstance(card_id, str) or not CARD_ID.fullmatch(card_id):
                     refused[str(card_id)] = "not a card id"
                     continue
-                if held.pop(card_id, None) is not None:
+                old = held.pop(card_id, None)
+                if old is not None:
                     (folder / (card_id + ".json")).unlink(missing_ok=True)
+                    written.append((card_id, old, None))
                     changed = True
                 dropped.append(card_id)
             total = sum(len(canonical(entry["card"])) for entry in held.values())
@@ -638,13 +763,47 @@ class Hub:
                     held[card_id] = entry
                     total += len(form) - old_size
                     hashes[card_id] = digest
+                    written.append((card_id, stored, entry))
                     changed = True
-            if body.get("reconciled") is True and member_id not in self.reconciled:
+            was_reconciled = member_id in self.reconciled
+            if body.get("reconciled") is True and not was_reconciled:
                 self.reconciled.add(member_id)
                 changed = True
             if changed:
                 self.changed_at[member_id] = now_text()
+            self.announce(member_id, written, was_reconciled)
             return {"hashes": hashes, "dropped": dropped, "refused": refused, "reconciled": member_id in self.reconciled}
+
+    def announce(self, owner_id, written, was_reconciled):
+        """The events a share sends, under the lock. To every other member: `cards` when the owner has just
+        reconciled (its whole list is new to them), else `card` for each card whose view changed: its new hash when
+        it is served now, `removed` when it was served before and is not now. To each tracker of a written card: the
+        match of its filter (`tracked`), or `ended` when the card was dropped or made private. A card put under the
+        old visibility, before its board followed a team switch, is hidden only until it is put again: that ends no
+        track and is not matched. The next served put is matched against the form the track saw last, so a change
+        made in between still counts."""
+        reconciled = owner_id in self.reconciled
+        viewers = [m["id"] for m in members(self.data) if m["id"] != owner_id]
+        if reconciled and not was_reconciled:
+            for viewer in viewers:
+                self.emit(viewer, {"type": "cards", "member": owner_id})
+        visibility, switched = self.team_view()
+        for card_id, old, new in written:
+            if was_reconciled:
+                seen_before = old is not None and self.serves(old, visibility, switched)
+                seen_now = new is not None and self.serves(new, visibility, switched)
+                if seen_now:
+                    event = {"type": "card", "member": owner_id, "card": card_id, "hash": new["hash"]}
+                elif seen_before:
+                    event = {"type": "card", "member": owner_id, "card": card_id, "removed": True}
+                else:
+                    event = None
+                for viewer in viewers if event else []:
+                    self.emit(viewer, event)
+            if new is None or new["card"]["private"] is True:
+                self.end_tracks(owner_id, card_id)
+            elif self.serves(new, visibility, switched):
+                self.match_tracks(owner_id, card_id, new["card"])
 
     def before_switch(self, entry):
         """True for a card put before the team's visibility last changed: it stays hidden until put again. Such a
@@ -659,24 +818,131 @@ class Hub:
         """(owner, card id, entry) for each card the hub serves, of one member or all: the owner is a current member
         whose board reconciled since the hub started, the card is not private, and it was put under the team's
         visibility since that last changed."""
-        team = team_info(self.data)
-        visibility = team.get("visibility") or "public"
-        switched = parse_time(team["visibilityAt"]) if isinstance(team.get("visibilityAt"), str) else None
+        visibility, switched = self.team_view()
         current = {m["id"]: m for m in members(self.data)}
         with self.lock:
             held = [(owner_id, card_id, entry) for owner_id, cards in sorted(self.cards.items()) for card_id, entry in sorted(cards.items())
                     if owner_id in current and owner_id in self.reconciled and member_id in (None, owner_id)]
-        found = []
-        for owner_id, card_id, entry in held:
-            card = entry["card"]
-            if card.get("private") is True or card.get("sharedUnder") != visibility:
+        return [(current[owner_id], card_id, entry) for owner_id, card_id, entry in held if self.serves(entry, visibility, switched)]
+
+    def team_view(self):
+        """The team's visibility and when it last changed (None when never), which decide which cards are served."""
+        team = team_info(self.data)
+        switched = parse_time(team["visibilityAt"]) if isinstance(team.get("visibilityAt"), str) else None
+        return team.get("visibility") or "public", switched
+
+    @staticmethod
+    def serves(entry, visibility, switched):
+        """True when a held card may be served, its owner aside: not private, and put under the team's visibility
+        since that last changed."""
+        card = entry["card"]
+        if card.get("private") is True or card.get("sharedUnder") != visibility:
+            return False
+        if switched is not None:
+            received = parse_time(entry["receivedAt"]) if isinstance(entry.get("receivedAt"), str) else None
+            if received is None or received < switched:
+                return False
+        return True
+
+    # Tracks, under the lock.
+
+    def load_tracks(self):
+        for path in sorted((self.data / "tracks").glob("*.json")):
+            tracks = read_json(path)
+            if isinstance(tracks, list):
+                self.tracks[path.stem] = [track for track in tracks if isinstance(track, dict)]
+
+    def save_tracks(self, tracker_id):
+        path = self.data / "tracks" / (tracker_id + ".json")
+        if self.tracks.get(tracker_id):
+            write_json(path, self.tracks[tracker_id])
+        else:
+            self.tracks.pop(tracker_id, None)
+            path.unlink(missing_ok=True)
+
+    def all_tracks(self):
+        """(tracker id, track) for every track on the hub."""
+        return [(tracker_id, track) for tracker_id, tracks in sorted(self.tracks.items()) for track in tracks]
+
+    def send_trackers(self, owner_id, card_id):
+        """Tells the owner who tracks its card now, by display name."""
+        names = {m["id"]: m.get("name") or m["id"] for m in members(self.data)}
+        trackers = {tracker_id for tracker_id, track in self.all_tracks() if (track["member"], track["card"]) == (owner_id, card_id)}
+        self.emit(owner_id, {"type": "trackers", "card": card_id, "names": sorted(names.get(t, t) for t in trackers)})
+
+    def match_tracks(self, owner_id, card_id, new):
+        """Sends `tracked` to each tracker of the card whose filter the change matches, one event per put. Each track
+        is matched against the form it saw last (its `seen`), not the hub's previous put, which a team switch may
+        have hidden; then it keeps the new form."""
+        view = track_view(new)
+        for tracker_id, track in self.all_tracks():
+            if (track["member"], track["card"]) != (owner_id, card_id):
                 continue
-            if switched is not None:
-                received = parse_time(entry["receivedAt"]) if isinstance(entry.get("receivedAt"), str) else None
-                if received is None or received < switched:
-                    continue
-            found.append((current[owner_id], card_id, entry))
-        return found
+            why = match(track["filter"], track["seen"], view)
+            if why:
+                self.emit(tracker_id, {"type": "tracked", "member": owner_id, "card": card_id, "target": track["target"], "why": why, "head": head(new)})
+            if track["seen"] != view:
+                track["seen"] = view
+                self.save_tracks(tracker_id)
+
+    def end_tracks(self, owner_id, card_id):
+        """The card is gone from its trackers' view: each tracker is sent `ended`, its track is deleted, and the owner
+        is told the card has no trackers left."""
+        ended = [(tracker_id, track) for tracker_id, track in self.all_tracks() if (track["member"], track["card"]) == (owner_id, card_id)]
+        for tracker_id, track in ended:
+            self.tracks[tracker_id].remove(track)
+            self.save_tracks(tracker_id)
+            self.emit(tracker_id, {"type": "tracked", "member": owner_id, "card": card_id, "target": track["target"], "why": "ended"})
+        if ended:
+            self.send_trackers(owner_id, card_id)
+
+    def drop_tracker(self, tracker_id):
+        """Deletes a removed member's tracks and tells each card's owner."""
+        cards = sorted({(track["member"], track["card"]) for track in self.tracks.get(tracker_id, [])})
+        self.tracks[tracker_id] = []
+        self.save_tracks(tracker_id)
+        for owner_id, card_id in cards:
+            self.send_trackers(owner_id, card_id)
+
+    def track(self, member, body):
+        """POST /api/track: follows a teammate's card the caller can see, or replaces the filter of its track on it."""
+        owner_id, card_id, target = body.get("member"), body.get("card"), body.get("target")
+        if not isinstance(owner_id, str) or not isinstance(card_id, str) or not isinstance(target, str) or not CARD_ID.fullmatch(target):
+            raise Refused(400, "member, card and target are ids")
+        wanted = track_filter(body.get("filter"))
+        with self.lock:
+            entry = next((entry for _, shown, entry in self.visible(owner_id) if shown == card_id), None)
+            if entry is None:
+                raise Refused(404, "no shared card " + card_id + " of " + owner_id)
+            mine = self.tracks.setdefault(member["id"], [])
+            same = next((t for t in mine if (t["member"], t["card"], t["target"]) == (owner_id, card_id, target)), None)
+            if same is not None:
+                same["filter"] = wanted
+                self.save_tracks(member["id"])
+                return {"ok": True}
+            if len(mine) >= TRACKS_MAX:
+                raise Refused(409, "a member tracks at most " + str(TRACKS_MAX) + " cards")
+            before = {t["member"] + "/" + t["card"] for t in mine}
+            mine.append({"member": owner_id, "card": card_id, "target": target, "filter": wanted, "since": now_text(),
+                         "seen": track_view(entry["card"])})
+            self.save_tracks(member["id"])
+            if owner_id + "/" + card_id not in before:
+                self.send_trackers(owner_id, card_id)
+        return {"ok": True}
+
+    def untrack(self, member, body):
+        """POST /api/untrack: ends the caller's track, whether or not it existed."""
+        owner_id, card_id, target = body.get("member"), body.get("card"), body.get("target")
+        with self.lock:
+            mine = self.tracks.get(member["id"], [])
+            gone = [t for t in mine if (t["member"], t["card"], t["target"]) == (owner_id, card_id, target)]
+            if not gone:
+                return {"ok": True}
+            mine.remove(gone[0])
+            self.save_tracks(member["id"])
+            if not any((t["member"], t["card"]) == (owner_id, card_id) for t in mine):
+                self.send_trackers(owner_id, card_id)
+        return {"ok": True}
 
     def about(self, about):
         """What a note about a card carries, filled from the hub's own copy; refused unless the card is visible."""
@@ -809,6 +1075,7 @@ class Handler(BaseHTTPRequestHandler):
     def safely(self, route):
         try:
             self.server.hub.settle_removed()
+            self.server.hub.trim_when_due()
             route(urlparse(self.path))
         except Refused as refusal:
             self.close_connection = True  # a body left unread must not be read as the next request
@@ -860,7 +1127,8 @@ class Handler(BaseHTTPRequestHandler):
             owner = query_value(url, "member")
             if not any(m["id"] == owner for m in members(data)):
                 raise Refused(404, "no member " + str(owner))
-            cards = [dict({key: value for key, value in entry["card"].items() if key not in ("blocks", "decisions")}, effectiveAt=entry.get("effectiveAt"))
+            cards = [dict({key: value for key, value in entry["card"].items() if key not in ("blocks", "decisions")},
+                          effectiveAt=entry.get("effectiveAt"), hash=entry.get("hash"))
                      for _, _, entry in hub.visible(owner)]
             self.send_json(200, {"member": owner, "cards": cards})
         elif url.path == "/api/card":
@@ -876,6 +1144,11 @@ class Handler(BaseHTTPRequestHandler):
             if since is None:
                 raise Refused(400, "since is a UTC ISO time")
             self.send_json(200, hub.overview(since))
+        elif url.path == "/api/tracks":
+            member = self.member()
+            with hub.lock:
+                tracks = [{key: value for key, value in track.items() if key != "seen"} for track in hub.tracks.get(member["id"], [])]
+            self.send_json(200, {"tracks": tracks})
         else:
             raise Refused(404, "no such address")
 
@@ -918,6 +1191,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, hub.share(member, body))
         elif url.path == "/api/team":
             self.send_json(200, hub.set_visibility(body))
+        elif url.path == "/api/track":
+            self.send_json(200, hub.track(member, body))
+        elif url.path == "/api/untrack":
+            self.send_json(200, hub.untrack(member, body))
         elif url.path == "/api/leave":
             with hub.lock:
                 remove_member(data, member["id"])

@@ -20,7 +20,8 @@
 
 ## Quick start
 
-River Board works with Claude Code only, for now.
+The steps below are for Claude Code. On OpenAI's Codex CLI, `board.py init --agent codex` connects the board
+instead: see [Codex](docs/reference.md#codex).
 
 1. Install, in a shell:
 
@@ -73,14 +74,37 @@ that owns the card.
 
   <img src="docs/media/board-recurring.png" width="800" alt="A result card, W2.1, with a table of weekly metrics, above its recurring card W2, which lists its last three runs and has Pause, Run now and Edit schedule buttons.">
 
+- **A morning digest.** Each morning the board's server, not a session, opens a card with what you have not read,
+  the asks waiting on you, what is due in the next 24 hours and the cards that stalled. See
+  [Morning digest](docs/reference.md#morning-digest).
+
+- **Blocked cards.** A blocked card says who or what it waits on. Block a card by another card, yours or a
+  teammate's, and it comes back to Needs you with Unblock when that card is done. See
+  [Blocked cards](docs/reference.md#blocked-cards).
+
+- **Board search.** A search box under the header shows only the cards whose title, summary, text, items or talk
+  lines hold your words, and where each matched. Include archived adds the archive. See
+  [Board search](docs/reference.md#board-search).
+
 - **Session meters.** The header shows the session's context window and its 5 hour and 7 day quotas, as your status
   line shows them, beside a Compact button. See [Session meters](docs/reference.md#session-meters).
 
 - **Several sessions, one board.** A second session, or a session in another folder, joins the board under its own
   name. Tabs per session are one click in the settings.
 
-- **A read-only copy for your phone.** Tick one box and the home session publishes a private copy of the open cards
-  to claude.ai. See [Read-only copy on claude.ai](docs/reference.md#read-only-copy-on-claudeai).
+- **Team boards.** A small hub on a machine the team reaches carries notes between the members' boards, and each
+  member's cards show read-only on the Team page, with an overview of the team's day. The page reads a copy your
+  board keeps, so it answers at once. Track a teammate's card to hear when it changes: any change, state changes,
+  new decisions, a phrase or done only. See [Team](docs/reference.md#team) and
+  [Tracking and blocked by](docs/reference.md#tracking-and-blocked-by).
+
+- **The board on your phone.** Tick one box and the home session keeps a private claude.ai page with the open cards
+  and their asks. Reply there, and the session puts your reply on the board as your answer. See
+  [Board on the phone](docs/reference.md#board-on-the-phone).
+
+- **Claude Code or Codex.** The board works with Claude Code and with OpenAI's Codex CLI. `board.py init` connects
+  the agents it finds, and `board.py doctor` says whether this session is wired up, one line per check with its fix.
+  See [Agents](docs/reference.md#agents).
 
 Also: a split view with the cards as a list beside the chosen card, an explanation of any block in plain words,
 the full text of each turn, and the page as an installed app. See [What you get](docs/reference.md#what-you-get).
@@ -119,23 +143,28 @@ The full reference is in [docs/reference.md](docs/reference.md):
 - [Quick start](docs/reference.md#quick-start), every way in, as a table
 - [What you get](docs/reference.md#what-you-get), every feature
 - [How it works](docs/reference.md#how-it-works) and [Use](docs/reference.md#use)
-- [Read-only copy on claude.ai](docs/reference.md#read-only-copy-on-claudeai)
+- [Board on the phone](docs/reference.md#board-on-the-phone)
 - [Layout choices and Chat](docs/reference.md#layout-choices-and-chat)
-- [Reminders](docs/reference.md#reminders) and [Recurring cards](docs/reference.md#recurring-cards)
+- [Reminders](docs/reference.md#reminders), [Blocked cards](docs/reference.md#blocked-cards),
+  [Recurring cards](docs/reference.md#recurring-cards) and the [Morning digest](docs/reference.md#morning-digest)
 - [Full text of a turn](docs/reference.md#full-text-of-a-turn) and [Explain](docs/reference.md#explain)
 - [Install as an app](docs/reference.md#install-as-an-app) and [Session meters](docs/reference.md#session-meters)
+- [Agents](docs/reference.md#agents), with [doctor](docs/reference.md#doctor) and [init](docs/reference.md#init),
+  and [Team](docs/reference.md#team)
 - [Files](docs/reference.md#files), [Requirements](docs/reference.md#requirements) and
   [Limits](docs/reference.md#limits)
 
 ## Requirements
 
-- Claude Code. River Board works with Claude Code only, for now.
+- Claude Code, or OpenAI's Codex CLI. Codex has no session meters, update dot or board on the phone, and a reply
+  sent while a Codex session sits idle waits for its next prompt or turn end. See [Codex](docs/reference.md#codex).
 - `python3` (standard library only) and a browser on the same machine. Recurring cards need Python 3.9 or later.
+- Team boards need a hub (`river_hub.py`) on a machine every member reaches.
 
 ## Limits
 
-- The page opens only on the machine that runs the session. Away from it, read the optional copy on claude.ai and
-  answer by typing to the session.
+- The page opens only on the machine that runs the session. Away from it, answer on the optional board on your
+  phone. Its replies reach the board when the home session reads the page.
 - Claude cannot see the page, so layout problems are reported by you.
 - More in [Limits](docs/reference.md#limits).
 
