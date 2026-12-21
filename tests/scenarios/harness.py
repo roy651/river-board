@@ -127,6 +127,8 @@ class Box:
     # Conversations
 
     def start(self, label, folder):
+        if self.stopped:
+            raise Failed("stopped")
         sid = str(uuid.uuid4())
         screen_name = "rbsc-" + self.root.name.split("-")[-1] + "-" + label
         command = ["claude", "--setting-sources", "project,local", "--plugin-dir", str(PLUGIN), "--model", self.model,
@@ -294,7 +296,7 @@ class Box:
     def cleanup(self):
         """Safe to call twice, and from another thread than the scenario's (run.py calls it on Ctrl-C)."""
         self.stopped = True
-        for conversation in self.conversations.values():
+        for conversation in list(self.conversations.values()):
             subprocess.run(["screen", "-S", conversation.screen, "-X", "quit"], capture_output=True)
         pause(1)
         for pid in self.own_processes():
@@ -305,7 +307,7 @@ class Box:
         if self.keep:
             self.log("  kept " + str(self.root))
             return
-        for conversation in self.conversations.values():
+        for conversation in list(self.conversations.values()):
             path = self.transcript(conversation.label)
             if path:
                 shutil.rmtree(path.with_suffix(""), ignore_errors=True)   # the conversation's subagent and tool files

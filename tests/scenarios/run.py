@@ -73,16 +73,28 @@ def run_all(names, model="sonnet", keep=False):
     scenarios' own threads do not see the signal, then stops the run."""
     chosen = by_name(names)
     boxes = [new_box(scenario, model, keep) for scenario in chosen]
-    previous = {number: signal.signal(number, stop_on_signal) for number in (signal.SIGTERM, signal.SIGHUP)}
+    # A signal ignored at start (nohup) stays ignored.
+    previous = {number: signal.signal(number, stop_on_signal) for number in (signal.SIGTERM, signal.SIGHUP)
+                if signal.getsignal(number) is not signal.SIG_IGN}
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(chosen))
     try:
         futures = [pool.submit(run_one, scenario, box) for scenario, box in zip(chosen, boxes)]
         summary = [(scenario.NAME, future.result()) for scenario, future in zip(chosen, futures)]
     except KeyboardInterrupt:
-        print("\nStopped: cleaning up every scenario", flush=True)
+        # No second signal stops this cleanup half way, one box's failure does not skip the others, and a closed
+        # output (a closed terminal) does not stop it before it starts.
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(number, signal.SIG_IGN)
         for box in boxes:
-            box.cleanup()
+            try:
+                box.cleanup()
+            except Exception:
+                pass
         pool.shutdown(wait=False, cancel_futures=True)
+        try:
+            print("\nStopped: every scenario cleaned up", flush=True)
+        except OSError:
+            pass
         raise
     finally:
         for number, handler in previous.items():
