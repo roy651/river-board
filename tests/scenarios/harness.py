@@ -32,7 +32,7 @@ PLUGIN = Path(__file__).resolve().parents[2]
 SKILL_FOLDER = PLUGIN / "skills" / "board"
 BOARD_PY = SKILL_FOLDER / "board.py"
 PAGE_CHECK = Path(__file__).resolve().parent / "page_check.js"
-TRANSCRIPTS = Path.home() / ".claude" / "projects"
+TRANSCRIPTS = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
 
 # The tools a scenario conversation may use without asking. A permission prompt stops the scenario (see wait_idle).
 ALLOWED_TOOLS = ["Bash(python3:*)", "Bash(cd:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(echo:*)",
@@ -69,6 +69,7 @@ class Box:
         self.home.mkdir()
         self.conversations = {}
         self.results = []   # (check name, "PASS" | "FAIL" | "SKIP", detail)
+        self.stopped = False  # set by cleanup: the scenario's next step ends it
 
     # Folders and board.py
 
@@ -89,7 +90,7 @@ class Box:
 
     @staticmethod
     def session_variable(name):
-        if name in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN") or name.startswith("CLAUDE_CODE_USE_"):
+        if name in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN") or name.startswith(("CLAUDE_CODE_USE_", "CLAUDE_CODE_SKIP_", "CLAUDE_CODE_CLIENT_")):
             return False
         return name == "CLAUDECODE" or name.startswith("CLAUDE_")
 
@@ -151,6 +152,8 @@ class Box:
         raise Failed(label + " did not show its prompt within 60 s:\n" + self.screen_text(label, history=True)[-2000:])
 
     def screen_text(self, label, history=False):
+        if self.stopped:
+            raise Failed("stopped")
         target = self.root / ("screen-" + label + ".txt")
         args = ["screen", "-S", self.conversations[label].screen, "-p", "0", "-X", "hardcopy"] + (["-h"] if history else []) + [str(target)]
         subprocess.run(args, capture_output=True)
@@ -163,6 +166,8 @@ class Box:
         return BUSY_MARK in " ".join(text.split())
 
     def keys(self, label, text):
+        if self.stopped:
+            raise Failed("stopped")
         subprocess.run(["screen", "-S", self.conversations[label].screen, "-p", "0", "-X", "stuff", text], check=True)
 
     def say(self, label, text, wait=420):
@@ -170,6 +175,9 @@ class Box:
         self.log("  " + label + " <- " + text)
         self.keys(label, text)
         pause(0.7)
+        typed = " ".join(text.split())[:25]
+        if typed not in " ".join(self.screen_text(label).split()):
+            raise Failed(label + ": the text did not arrive in the input box as typed: " + typed)
         self.keys(label, "\r")
         self.wait_idle(label, wait)
 
@@ -284,6 +292,8 @@ class Box:
     # Cleanup
 
     def cleanup(self):
+        """Safe to call twice, and from another thread than the scenario's (run.py calls it on Ctrl-C)."""
+        self.stopped = True
         for conversation in self.conversations.values():
             subprocess.run(["screen", "-S", conversation.screen, "-X", "quit"], capture_output=True)
         pause(1)
@@ -308,11 +318,14 @@ class Box:
     def own_processes(self):
         """This scenario's board servers and waiters: processes running this checkout's skill scripts whose working
         folder is inside the scratch folder. No other process is touched."""
-        listing = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
+        listing = subprocess.run(["ps", "-axww", "-o", "pid=,command="], capture_output=True, text=True).stdout
         commands = dict(line.strip().partition(" ")[::2] for line in listing.splitlines())
         pids = []
         for server_file in self.root.glob("*/.claude/board/server.json"):
-            pid = str(json.loads(server_file.read_text()).get("pid", ""))
+            try:
+                pid = str(json.loads(server_file.read_text()).get("pid", ""))
+            except (OSError, ValueError):
+                continue   # removed by a cleanup running at the same time
             if "board_server" in commands.get(pid, "") and str(self.root) in commands.get(pid, ""):
                 pids.append(int(pid))
         for line in listing.splitlines():

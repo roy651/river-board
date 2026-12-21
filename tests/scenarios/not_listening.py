@@ -34,7 +34,7 @@ def run(box):
 
     for line in box.cli(proj_a, "list", "streams").stdout.splitlines():
         card = json.loads(line)
-        if card["data"].get("state") == "running" and card["data"].get("owner", "proj-a") == "proj-a":
+        if card["data"].get("state") == "running" and (card["data"].get("owner") or "proj-a") == "proj-a":
             box.cli(proj_a, "update", "streams", card["id"], "--data", json.dumps({"state": "idle"}))
     seen = box.page_check(proj_a, "proj-a", 65)
     if seen is None:

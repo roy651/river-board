@@ -10,6 +10,7 @@ tests/check.py says which scenarios a change touches. See README.md beside this 
 import argparse
 import concurrent.futures
 import importlib
+import signal
 import sys
 import time
 import traceback
@@ -35,39 +36,58 @@ def by_name(names):
     return [known[name] for name in names]
 
 
-def run_one(scenario, model, keep):
-    """Runs one scenario in its own sandbox and cleans it up. Returns its results: (check, verdict, detail) rows, with
-    a FAIL row when a required step failed or the scenario raised. Each line it prints starts with the scenario's
-    name, since scenarios run at the same time."""
+def new_box(scenario, model, keep):
     def log(line):
         for part in str(line).splitlines() or [""]:
             print("[" + scenario.NAME + "] " + part, flush=True)
+    return harness.Box(scenario.NAME, model=model, hint=getattr(scenario, "HINT", True), keep=keep, log=log)
 
-    log("start (" + ", ".join(scenario.OBJECTIVES) + ")")
+
+def run_one(scenario, box):
+    """Runs one scenario in its sandbox and cleans it up. Returns its results: (check, verdict, detail) rows, with a
+    FAIL row when a required step failed or the scenario raised. Each line it prints starts with the scenario's name,
+    since scenarios run at the same time."""
+    box.log("start (" + ", ".join(scenario.OBJECTIVES) + "), sandbox " + str(box.root))
     started = time.time()
-    box = harness.Box(scenario.NAME, model=model, hint=getattr(scenario, "HINT", True), keep=keep, log=log)
-    log("  sandbox " + str(box.root))
     try:
         scenario.run(box)
     except harness.Failed as failure:
         box.results.append(("stopped", "FAIL", str(failure)))
-        log("  stopped: " + str(failure))
+        box.log("  stopped: " + str(failure))
     except Exception:
         box.results.append(("stopped", "FAIL", traceback.format_exc()))
-        log(traceback.format_exc())
+        box.log(traceback.format_exc())
     finally:
         box.cleanup()
-    log("done in " + str(round((time.time() - started) / 60, 1)) + " min")
+    box.log("done in " + str(round((time.time() - started) / 60, 1)) + " min")
     return box.results
+
+
+def stop_on_signal(signum, frame):
+    raise KeyboardInterrupt
 
 
 def run_all(names, model="sonnet", keep=False):
     """Runs the named scenarios at the same time, each in its own scratch folder (they share nothing). True when no
-    check failed (skipped checks are listed)."""
+    check failed (skipped checks are listed). Ctrl-C, SIGTERM or SIGHUP cleans every scenario up from here, since the
+    scenarios' own threads do not see the signal, then stops the run."""
     chosen = by_name(names)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(chosen)) as pool:
-        futures = [pool.submit(run_one, scenario, model, keep) for scenario in chosen]
+    boxes = [new_box(scenario, model, keep) for scenario in chosen]
+    previous = {number: signal.signal(number, stop_on_signal) for number in (signal.SIGTERM, signal.SIGHUP)}
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(chosen))
+    try:
+        futures = [pool.submit(run_one, scenario, box) for scenario, box in zip(chosen, boxes)]
         summary = [(scenario.NAME, future.result()) for scenario, future in zip(chosen, futures)]
+    except KeyboardInterrupt:
+        print("\nStopped: cleaning up every scenario", flush=True)
+        for box in boxes:
+            box.cleanup()
+        pool.shutdown(wait=False, cancel_futures=True)
+        raise
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+    pool.shutdown()
     print("\nScenario results")
     failed = False
     for name, results in summary:
