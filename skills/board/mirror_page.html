@@ -6,7 +6,7 @@
 <meta name="claude:search" content="A private phone view of a work board: the open cards in tabs by state, each folding open to its news, next step, findings and the questions that wait for an answer. Each question has its options as buttons and a text box, and a reply is saved here for the session to read. One plain column on a white background, with small coloured state labels and a bar at the bottom for replies still waiting.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-/* Shell version 5: raise mirror.SHELL_VERSION with every change of this page, so the session republishes it.
+/* Shell version 6: raise mirror.SHELL_VERSION with every change of this page, so the session republishes it.
    The board's Slate colours, light and dark. The card text comes from the page's database. */
 :root { color-scheme: light dark; --bg: light-dark(#ffffff, #14161c); --ink: light-dark(#171a22, #e8eaf0); --muted: light-dark(#485062, #a9b0bf);
   --line: light-dark(#aab0bd, #4a5160); --soft: light-dark(#f3f4f7, #1f232c); --accent: light-dark(#3836c4, #a5a4ff);
@@ -67,8 +67,12 @@ textarea { width: 100%; min-height: 72px; font: inherit; color: var(--ink); back
 .replies .status { color: var(--muted); font-size: 14px; display: block; }
 .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--soft); border-top: 1px solid var(--line); padding: 10px 16px; }
 .bar > div { max-width: 760px; margin: 0 auto; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
-dialog { max-width: min(680px, calc(100vw - 24px)); width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); padding: 16px; }
-dialog pre { user-select: all; -webkit-user-select: all; }
+/* Send now's panel sits where the bar is, the part of the page the tap was on, and leaves the rest of the page usable. */
+.sendpanel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; max-height: min(70vh, 560px); overflow-y: auto; background: var(--bg); border-top: 1px solid var(--line); padding: 12px 16px; }
+.sendpanel > div { max-width: 760px; margin: 0 auto; }
+.sendpanel pre { user-select: all; -webkit-user-select: all; }
+.cardnote { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 8px; }
+.cardnote > button { min-height: 36px; padding: 4px 10px; font-size: 14px; }
 .switch { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; }
 .switch input { width: 20px; height: 20px; margin: 0; }
 </style>
@@ -84,13 +88,13 @@ dialog pre { user-select: all; -webkit-user-select: all; }
 <p class="asof"><label class="switch"><input type="checkbox" id="sound"> Sound</label></p>
 </main>
 <div class="bar" id="bar" hidden><div><span id="barText"></span><button type="button" class="primary" id="sendNow">Send now</button></div></div>
-<dialog id="sendDialog" aria-labelledby="sendTitle">
+<section class="sendpanel" id="sendPanel" aria-labelledby="sendTitle" hidden><div>
 <h4 id="sendTitle">Replies still waiting</h4>
 <pre id="sendBlock"></pre>
 <p id="sendHint"></p>
 <p class="muted" id="copyNote"></p>
 <div class="replyrow"><button type="button" class="primary" id="copyBlock">Copy</button><button type="button" id="closeSend">Close</button></div>
-</dialog>
+</div></section>
 <script>
 {
   const GROUPS = { you: "Needs you", sent: "Sent", running: "Running", blocked: "Blocked", idle: "Idle", parked: "Parked" };
@@ -99,10 +103,15 @@ dialog pre { user-select: all; -webkit-user-select: all; }
   const $ = (id) => document.getElementById(id);
   const now = () => Date.now();
   let db = null, board = null, boardRead = false, poll = null, cards = {}, replies = {};
-  // drafts: ask ref -> {id, choice, text, saving, slow, error, doc}. The id is made when the draft is first edited and
-  // kept until its write is acknowledged, so a second tap or a retry writes the same document.
-  const drafts = {}, opened = {};
+  // drafts: ask ref, or card id for a note to the card -> {id, choice, text, saving, slow, error, doc}. The id is made
+  // when the draft is first edited and kept until its write is acknowledged, so a second tap or a retry writes the same
+  // document. noting: the cards whose note box is open.
+  const drafts = {}, opened = {}, noting = new Set();
   let tab = null, renderLater = false, sent = new Set();
+  // The replies copied from Send now on this phone: they say so until the session receives them, and leave the bar
+  // while a read is scheduled (offBar). They stay waiting in the database, so that read takes one never pasted.
+  let copied = new Set(), inBlock = [];
+  try { copied = new Set(JSON.parse(localStorage.getItem("board-copy-copied") || "[]")); } catch (e) {}
   // Sounds, per device and off by default: a new ask, a reply picked up by the session, a team note. The tones are the
   // Mac board's chime and two of its kin.
   const TONES = { ask: [[660, 0], [880, 0.18]], picked: [[880, 0], [660, 0.18]], team: [[660, 0], [830, 0.15], [990, 0.3]] };
@@ -196,13 +205,32 @@ dialog pre { user-select: all; -webkit-user-select: all; }
   function repliesTo(ref) {
     return Object.entries(replies).filter(([, r]) => r.item === ref).map(([id, r]) => Object.assign({ id }, r)).sort(byTime);
   }
+  function notesTo(cardId) {
+    return Object.entries(replies).filter(([, r]) => r.kind === "note" && r.card === cardId).map(([id, r]) => Object.assign({ id }, r)).sort(byTime);
+  }
+  // The notes shown under a card's button: those waiting or copied, and those received in the last 24 hours.
+  function shownNotes(list, copied, nowMs) {
+    return list.filter((r) => r.status === "waiting" || copied.has(r.id) || (r.status === "received" && nowMs - new Date(r.receivedAt).getTime() < 24 * 3600000));
+  }
   // Every reply the session has not read yet: those on the page with status waiting, and drafts still saving that the
-  // page does not hold yet. A draft whose reply is on the page with any status is that reply: once the session marked
-  // it received, it is not waiting, even while its write has not answered.
-  function waitingReplies() {
+  // page does not hold yet, less those in `copied` (copied from Send now on this phone). A draft whose reply is on the
+  // page with any status is that reply: once the session marked it received, it is not waiting, even while its write
+  // has not answered.
+  function waitingReplies(copied) {
     const saved = Object.entries(replies).filter(([, r]) => r.status === "waiting").map(([id, r]) => Object.assign({ id }, r));
     const saving = Object.values(drafts).filter((d) => d.saving && d.doc && !(d.id in replies)).map((d) => Object.assign({ id: d.id }, d.doc));
-    return saved.concat(saving).sort(byTime);
+    return saved.concat(saving).filter((r) => !(copied && copied.has(r.id))).sort(byTime);
+  }
+  // The copied set after a snapshot of the replies: an id stays while its reply is on the page and not received, or
+  // while its draft is still saving. A received reply leaves it, and so does one that left the page.
+  function keepCopied(copied, replies, drafts) {
+    const saving = new Set(Object.values(drafts).filter((d) => d.saving).map((d) => d.id));
+    return new Set([...copied].filter((id) => (replies[id] ? replies[id].status !== "received" : saving.has(id))));
+  }
+  // The copied replies that leave the bar: all of them while the copy says a read is scheduled, none while it says
+  // none is, since only a read would then take one that was never pasted.
+  function offBar(copied, poll) {
+    return poll && poll.nextPollAt ? copied : new Set();
   }
 
   // A draft still saving whose reply the session has marked is on the server: its write's answer can come late on a
@@ -217,12 +245,13 @@ dialog pre { user-select: all; -webkit-user-select: all; }
 
   // The line a reply gives in the Send now block, the same as board_phone.block_line.
   function blockLine(reply) {
+    const rid = /^r[A-Za-z0-9]{12}$/.test(reply.id) ? reply.id.slice(1) : reply.id;
+    if (reply.kind === "note") return "r=" + rid + " card=" + String(reply.card || "").slice(1, 9) + " " + ((cards[reply.card] || {}).label || "") + " - " + JSON.stringify(String(reply.text || ""));
     let where = "";
     for (const { card } of shownCards()) {
       const asks = asksOf(card), index = asks.findIndex((a) => a.ref === reply.item);
       if (index >= 0) where = (card.label || "") + (asks.length > 1 ? " ask " + (index + 1) : "");
     }
-    const rid = /^r[A-Za-z0-9]{12}$/.test(reply.id) ? reply.id.slice(1) : reply.id;
     return "r=" + rid + " ask=" + String(reply.item || "").slice(1, 9) + "." + String(reply.rev || "").slice(0, 6) + "." + String(reply.ans || "").slice(0, 4)
       + " " + where + " " + (reply.choice || "-") + " " + JSON.stringify(String(reply.text || ""));
   }
@@ -231,7 +260,8 @@ dialog pre { user-select: all; -webkit-user-select: all; }
     const draft = Object.values(drafts).find((d) => d.id === reply.id && d.saving);
     if (draft) return draft.slow ? "Not sent yet, it will send when you are online." : "Saving";
     if (reply.status === "received") return "Received " + timeText(reply.receivedAt) + "." + (reply.note ? " " + reply.note : "");
-    return "Waiting for the session.";
+    if (!copied.has(reply.id)) return "Waiting for the session.";
+    return offBar(copied, poll).has(reply.id) ? "Copied, waiting for the session." : "Copied. Paste it into the session: no read is scheduled now.";
   }
 
   function replyList(list, ask) {
@@ -290,9 +320,33 @@ dialog pre { user-select: all; -webkit-user-select: all; }
     return box;
   }
 
+  // A note to Claude about the card, any card: its notes sent, then the button that unfolds a text box with Send.
+  function noteNode(cardId) {
+    const box = node("div", "cardnote"), list = shownNotes(notesTo(cardId), copied, now()), draft = drafts[cardId] || {};
+    if (list.length) box.append(replyList(list, null));
+    const toggle = node("button", "", "Note to Claude");
+    toggle.type = "button"; toggle.dataset.noteOpen = cardId; toggle.setAttribute("aria-expanded", String(noting.has(cardId)));
+    box.append(toggle);
+    if (!noting.has(cardId)) return box;
+    const text = node("textarea", "replybox");
+    text.dataset.note = cardId; text.maxLength = MAX_TEXT; text.value = draft.text || "";
+    text.setAttribute("aria-label", "Your note to Claude"); text.placeholder = "A note to Claude about this card";
+    const row = node("div", "replyrow"), send = node("button", "primary", "Send");
+    send.type = "button"; send.dataset.sendNote = cardId;
+    send.disabled = !!draft.saving || !(draft.text || "").trim();
+    row.append(send);
+    const left = MAX_TEXT - (draft.text || "").length;
+    if (left <= MAX_TEXT - COUNT_FROM) row.append(node("span", "count", left + " characters left"));
+    if (draft.saving) row.append(node("span", "saving", draft.slow ? "Not sent yet, it will send when you are online." : "Saving"));
+    if (draft.error) row.append(node("span", "error", draft.error));
+    box.append(text, row);
+    return box;
+  }
+
   function cardNode(id, card) {
     const group = groupOf(id, card), asks = asksOf(card);
-    const waiting = asks.reduce((sum, ask) => sum + repliesTo(ask.ref).filter((r) => r.status === "waiting").length, 0);
+    const waiting = asks.reduce((sum, ask) => sum + repliesTo(ask.ref).filter((r) => r.status === "waiting").length, 0)
+      + notesTo(id).filter((r) => r.status === "waiting").length;
     const open = id in opened ? opened[id] : group === "you" || group === "sent" || waiting > 0;
     const section = node("section", "card " + group), head = node("button", "cardhead");
     head.type = "button"; head.dataset.fold = id; head.setAttribute("aria-expanded", String(open));
@@ -313,6 +367,7 @@ dialog pre { user-select: all; -webkit-user-select: all; }
     if (card.waiting && card.news) body.append(node("p", "muted", card.waiting));
     addBlocks(body, card.blocks);
     asks.forEach((ask, index) => body.append(askNode(id, ask, asks.length > 1 ? index + 1 : 0, group === "sent" && ask.status !== "answered")));
+    body.append(noteNode(id));
     section.append(body);
     return section;
   }
@@ -335,7 +390,7 @@ dialog pre { user-select: all; -webkit-user-select: all; }
   }
 
   function drawBar() {
-    const count = board && board.off !== true ? waitingReplies().length : 0;
+    const count = board && board.off !== true ? waitingReplies(offBar(copied, poll)).length : 0;
     $("bar").hidden = !count;
     $("barText").textContent = count + (count === 1 ? " reply waiting" : " replies waiting");
   }
@@ -378,8 +433,8 @@ dialog pre { user-select: all; -webkit-user-select: all; }
       list.append(cardNode(id, card));
     }
     if (!list.children.length) list.append(node("p", "muted", shown.length ? "No card in this tab." : "No open cards."));
-    const refs = new Set(shown.flatMap(({ card }) => asksOf(card).map((a) => a.ref)));
-    const recent = Object.entries(replies).filter(([, r]) => !refs.has(r.item)).map(([id, r]) => Object.assign({ id }, r)).sort(byTime);
+    const refs = new Set(shown.flatMap(({ card }) => asksOf(card).map((a) => a.ref))), ids = new Set(shown.map(({ id }) => id));
+    const recent = Object.entries(replies).filter(([, r]) => !(r.kind === "note" ? ids.has(r.card) : refs.has(r.item))).map(([id, r]) => Object.assign({ id }, r)).sort(byTime);
     if (recent.length) {
       $("recent").replaceChildren(node("h2", "", "Your recent replies (asks now closed)"), replyList(recent, null));
       $("recent").hidden = false;
@@ -433,13 +488,24 @@ dialog pre { user-select: all; -webkit-user-select: all; }
     return null;
   }
 
-  // One write at a time per draft. An offline write never fails: it stays pending and the host sends it later, so
-  // the page waits on it and says so after 10 seconds. Only a refusal is a failure; "unavailable" is tried once more.
-  async function sendReply(ref) {
+  function sendReply(ref) {
     const draft = drafts[ref], found = findAsk(ref);
     if (!draft || draft.saving || !found || !(draft.choice || draft.text.trim())) return;
-    const doc = { item: ref, card: found.id, rev: found.ask.rev || "", ans: found.ask.ans || "", choice: draft.choice, text: draft.text.slice(0, MAX_TEXT),
-                  at: new Date(now()).toISOString(), status: "waiting" };
+    save(ref, { item: ref, card: found.id, rev: found.ask.rev || "", ans: found.ask.ans || "", choice: draft.choice, text: draft.text.slice(0, MAX_TEXT),
+                at: new Date(now()).toISOString(), status: "waiting" });
+  }
+
+  function sendNote(cardId) {
+    const draft = drafts[cardId];
+    if (!draft || draft.saving || !cards[cardId] || !draft.text.trim()) return;
+    save(cardId, { kind: "note", card: cardId, item: "", rev: "", ans: "", choice: "", text: draft.text.slice(0, MAX_TEXT), at: new Date(now()).toISOString(), status: "waiting" });
+  }
+
+  // One write at a time per draft. An offline write never fails: it stays pending and the host sends it later, so
+  // the page waits on it and says so after 10 seconds. Only a refusal is a failure; "unavailable" is tried once more.
+  // A note's box folds once its note is saved.
+  async function save(key, doc) {
+    const draft = drafts[key];
     Object.assign(draft, { saving: true, slow: false, error: "", doc });
     const slow = setTimeout(() => { draft.slow = true; draw(); }, SLOW_MS);
     draw();
@@ -447,22 +513,36 @@ dialog pre { user-select: all; -webkit-user-select: all; }
       try {
         await db.doc("replies/" + draft.id).set(doc);
         clearTimeout(slow);
-        delete drafts[ref];
+        delete drafts[key];
+        if (doc.kind === "note") noting.delete(key);
         draw();
         return;
       } catch (refused) {
         if (refused && refused.code === "unavailable" && attempt === 1) continue;
         clearTimeout(slow);
-        Object.assign(draft, { saving: false, slow: false, error: "Could not save: " + (refused && refused.message || "refused") + ". Your reply is still here." });
+        Object.assign(draft, { saving: false, slow: false, error: "Could not save: " + (refused && refused.message || "refused") + ". Your " + (doc.kind === "note" ? "note" : "reply") + " is still here." });
         draw();
         return;
       }
     }
   }
 
+  // draw() waits while a reply or note box has the focus, until it loses it. On iOS a tap on a button may leave the box
+  // focused, so every tap would wait: a tap's handler takes the focus from the box first, and its draw happens.
+  function releaseBox() {
+    const box = document.activeElement;
+    if (box && box.matches && box.matches("textarea.replybox")) box.blur();
+  }
   $("cards").addEventListener("click", (event) => {
+    if (event.target.closest("button")) releaseBox();
     const fold = event.target.closest("[data-fold]"), choice = event.target.closest("[data-choice]"), send = event.target.closest("[data-send]");
+    const noteOpen = event.target.closest("[data-note-open]"), sendNoteButton = event.target.closest("[data-send-note]");
     if (fold) { opened[fold.dataset.fold] = fold.getAttribute("aria-expanded") !== "true"; draw(); }
+    else if (noteOpen) {
+      const cardId = noteOpen.dataset.noteOpen;
+      if (noting.has(cardId)) noting.delete(cardId); else noting.add(cardId);
+      draw();
+    } else if (sendNoteButton) sendNote(sendNoteButton.dataset.sendNote);
     else if (choice) {
       const draft = draftFor(choice.dataset.ask);
       if (draft.saving) return;
@@ -473,9 +553,9 @@ dialog pre { user-select: all; -webkit-user-select: all; }
   });
   $("cards").addEventListener("input", (event) => {
     if (!event.target.matches("textarea.replybox")) return;
-    const draft = draftFor(event.target.dataset.ask);
+    const draft = draftFor(event.target.dataset.ask || event.target.dataset.note);
     draft.text = event.target.value.slice(0, MAX_TEXT);
-    const row = event.target.nextElementSibling, button = row.querySelector("[data-send]");
+    const row = event.target.nextElementSibling, button = row.querySelector("[data-send], [data-send-note]");
     button.disabled = !!draft.saving || !(draft.choice || draft.text.trim());
     let count = row.querySelector(".count");
     const left = MAX_TEXT - draft.text.length;
@@ -485,24 +565,36 @@ dialog pre { user-select: all; -webkit-user-select: all; }
   // Later than the click that may follow, so a tap on Reply reaches its button before the list is drawn again.
   $("cards").addEventListener("focusout", () => setTimeout(() => { if (renderLater) draw(); }, 300));
   $("tabs").addEventListener("click", (event) => {
+    releaseBox();
     const button = event.target.closest("[data-tab]");
     if (button) { tab = button.dataset.tab; draw(); }
   });
 
+  function saveCopied() {
+    try { localStorage.setItem("board-copy-copied", JSON.stringify([...copied])); } catch (e) {}
+  }
   $("sendNow").addEventListener("click", () => {
-    const waiting = waitingReplies();
+    releaseBox();
+    const waiting = waitingReplies(offBar(copied, poll));
+    inBlock = waiting.map((reply) => reply.id);
     $("sendBlock").textContent = ["river-board replies from the phone (Board copy: " + (board && board.title || "Board") + ")"].concat(waiting.map(blockLine)).join("\n");
     const cadence = cadenceText(poll && poll.every, poll && poll.until);
     const next = cadence ? ", " + cadence : "";
     $("sendHint").textContent = "Paste this into " + (board && board.pasteTo || "your Claude Code session") + " in the Claude app. A new chat on claude.ai cannot reach the board. The session also reads this page by itself" + next + ".";
     $("copyNote").textContent = "";
-    $("sendDialog").showModal();
+    $("sendPanel").hidden = false;
   });
+  // Once copied, the block's replies leave the bar while a read is scheduled (offBar): the person pastes them next.
   $("copyBlock").addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText($("sendBlock").textContent); $("copyNote").textContent = "Copied."; }
-    catch (refused) { $("copyNote").textContent = "Select the text above and copy it."; }
+    releaseBox();
+    try { await navigator.clipboard.writeText($("sendBlock").textContent); }
+    catch (refused) { $("copyNote").textContent = "Select the text above and copy it."; return; }
+    $("copyNote").textContent = "Copied.";
+    for (const id of inBlock) copied.add(id);
+    saveCopied();
+    draw();
   });
-  $("closeSend").addEventListener("click", () => $("sendDialog").close());
+  $("closeSend").addEventListener("click", () => { releaseBox(); $("sendPanel").hidden = true; });
 
   // A phone lets a page play sound only after a tap: the first one after load makes the audio context. iOS sends no
   // click for a tap on plain text, hence touchend too.
@@ -550,6 +642,8 @@ dialog pre { user-select: all; -webkit-user-select: all; }
       replies = {};
       for (const doc of snap.docs) replies[doc.id] = doc.data();
       forgetMarkedDrafts();
+      // An answer from the cache can be empty before the server's: the copied set waits for that.
+      if (!(snap.metadata && snap.metadata.fromCache)) { copied = keepCopied(copied, replies, drafts); saveCopied(); }
       draw();
       hear("replies");
     }, unread);

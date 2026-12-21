@@ -6,6 +6,21 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.35.4 (2026-12-21)
+
+- Four timings can be set in the environment for the tests (`RIVER_BOARD_TEAM_QUIET_SECONDS`,
+  `RIVER_HUB_PING_SECONDS`, `RIVER_BOARD_NAME_TAKEN_SECONDS`, `RIVER_BOARD_RECONNECT_SECONDS`), so the slowest tests
+  wait less. Left unset, the board behaves as before.
+- The phone page's Send now no longer freezes the page: it opened a dialog that blocked every tap and, in a frame
+  taller than the screen, sat out of sight. Its block now shows in a panel where the bar is, with Copy and Close, and
+  the rest of the page keeps working. A tap after typing in a reply or note box no longer waits for the box to lose
+  focus, which on an iPhone could leave every tap unanswered after Reply.
+- Every card on the phone page has a "Note to Claude" button: a text box and Send for a note to that card's session,
+  which the session puts on the card as your note. It shows on the card and in Send now's block like a reply.
+- While a read is scheduled, replies copied with Send now's Copy leave the bar at once and say "Copied, waiting for the
+  session" until the session receives them. They still wait on the page, so that read takes any that were never
+  pasted. With no read scheduled they stay on the bar and say to paste them.
+
 ## 0.35.3 (2026-12-20)
 
 - The phone page moves a card whose asks you all answered from Needs you to a new Sent group, marked "Sent, with

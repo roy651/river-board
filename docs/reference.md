@@ -172,6 +172,13 @@ minutes with no page open and no waiter. A new server keeps the last one's addre
 itself. After a plugin update, the next `board.py` command of the updated plugin restarts a server older than it, and the page
 reconnects the same way. It refuses requests from any other web page on your machine.
 
+Four timings can be set in the environment, in seconds. They exist for the tests, which shorten them, and each
+process reads them when it starts. `RIVER_BOARD_TEAM_QUIET_SECONDS` (default 5) is how long a shared card waits after
+its last change before it goes to the hub. `RIVER_HUB_PING_SECONDS` (15) is how often the hub pings a stream and
+checks its token again. `RIVER_BOARD_NAME_TAKEN_SECONDS` (15) is how long a waiter refused under a name that already
+listens keeps trying before it exits. `RIVER_BOARD_RECONNECT_SECONDS` (2) is the waiter's pause before it starts a
+server that went away again. Leave them unset in normal use.
+
 Attached files go to `POST /api/attach` (the file's bytes as the body) and are kept as
 `.claude/board/attachments/<id>`; `GET /api/attachments/<id>` serves them back. Both need the board's token, like
 every other route. Only PNG, JPEG, GIF and WebP are served inline; every other file is served as a download, so
@@ -232,6 +239,12 @@ reply to the same ask sent from the same page, before the session copied your fi
 your latest reply is the answer. When the ask closed or changed in between, or someone answered it on the board since,
 the reply comes in as a note on the card instead, and the page says so under the reply. Replies to asks no longer on the page show under "Your recent replies".
 
+A note to any card: each card, once unfolded, has a "Note to Claude" button under its asks. It opens a text box with
+Send (up to 4,000 characters). The note shows on the card as a reply does, "Waiting for the session" then "Received
+HH:MM", and counts on the bar. The session puts it on the card as your note, as if you had written it on the board
+page, and the card's session answers it there. A note for a card that left the board meanwhile goes to the board's log.
+Under the button the card shows your notes waiting or copied, and those received in the last 24 hours.
+
 Once each open ask of a card that needs you has your reply (saving, waiting or received, written against the ask as
 the page shows it now), the card moves from Needs you to Sent, and each of those asks says "Sent, with Claude". The
 Sent tab shows only when it has a card. When the session changes the ask or the card's state, the card follows the
@@ -253,9 +266,13 @@ reads while no ask is open, or after the last hourly read. The page shows when i
 ago", or the time once it is an hour old) and how often it reads and until when ("Reads every 1 min until 20:30.",
 "Reads every 10 min until 21:22.", "Reads hourly until 04:22."), since a read lands up to a minute after its time.
 When a read is more than 3 minutes late, the line turns amber: the session may be busy, at
-the Mac, or gone. Then tap "Send now" on the bar at the bottom: it shows your waiting replies as one block of text to
-copy and paste into the session through Remote Control in the Claude app. A new chat on claude.ai cannot reach the
-board. The session also reads the page at the end of a turn when a read is due, and at most hourly outside the read
+the Mac, or gone. Then tap "Send now" on the bar at the bottom: a panel opens in its place with your waiting replies
+as one block of text to copy and paste into the session through Remote Control in the Claude app, and Copy and Close
+buttons. The rest of the page still takes taps while it is open. Once Copy succeeds, while the page shows a read
+scheduled, those replies leave the bar and say "Copied, waiting for the session" until the session receives them; this
+phone remembers that. They still wait on the page, so that read takes any you never pasted. While no read is scheduled
+(no ask open, or the reads have stopped), they stay on the bar and say "Copied. Paste it into the session: no read is
+scheduled now." A new chat on claude.ai cannot reach the board. The session also reads the page at the end of a turn when a read is due, and at most hourly outside the read
 times while an ask is open.
 
 Each read runs in a small helper agent on Claude Haiku, so the main session's context grows by one line a read. A

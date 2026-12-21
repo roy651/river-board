@@ -51,7 +51,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-PING_SECONDS = 15          # a stream gets a ping, and its token is checked again, this often
+PING_SECONDS = float(os.environ.get("RIVER_HUB_PING_SECONDS", 15))  # a stream gets a ping, and its token is checked again, this often
 SOCKET_TIMEOUT = 30        # a connection that sends or takes nothing this long is closed (a stream's writes too)
 MAX_CONNECTIONS = 64       # connections served at once; one more is closed at once
 STREAM_QUEUE = 1000        # events waiting for one stream; a stream that falls this far behind is closed

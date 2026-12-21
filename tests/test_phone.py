@@ -216,6 +216,12 @@ def reply(rid, ask, choice="A", text="", **fields):
     return {"id": rid, "data": data, "version": 1, "updatedAt": "2026-12-20T10:03:20.000000Z"}
 
 
+def note(rid, card_id, text="look at the logs first", **fields):
+    data = dict({"kind": "note", "card": board_phone.card_ref(card_id), "item": "", "rev": "", "ans": "", "choice": "", "text": text,
+                 "at": "2026-12-20T09:00:00.000Z", "status": "waiting"}, **fields)
+    return {"id": rid, "data": data, "version": 1, "updatedAt": "2026-12-20T10:03:20.000000Z"}
+
+
 class ImportDecisionTest(unittest.TestCase):
     """Step 3, one test per outcome, on board_phone.decide."""
 
@@ -297,6 +303,60 @@ class ImportDecisionTest(unittest.TestCase):
             self.assertLessEqual(len(found["writes"][0]["data"]["text"]), 300)
         self.assertEqual(self.decide(reply("rAAAAAAAAAAAK", ask, "A", "x" * 4000), a_board(ask))["outcome"], "recorded")
 
+    def test_a_note_on_a_live_card_becomes_a_note_item_on_its_stream(self):
+        self.assertEqual(board_phone.card_ref("card1"), mirror.doc_id({"id": "card1"}))
+        board_data = a_board(item("i1"))
+        board_data["streams"].append({"id": "card2", "no": 36, "title": "Other card", "state": "running"})
+        found = self.decide(note("rAAAAAAAAAANA", "card2"), board_data)
+        self.assertEqual(found["outcome"], "note")
+        item_write, talk = found["writes"]
+        self.assertEqual((item_write["op"], item_write["collection"], item_write["doc_id"]), ("set", "items", "phone-rAAAAAAAAAANA"))
+        self.assertEqual({k: item_write["data"][k] for k in ("stream", "kind", "askedBy", "status", "reply", "phoneReplies", "phoneOutcome", "repliedAt")},
+                         {"stream": "card2", "kind": "question", "askedBy": "you", "status": "answered", "reply": "From the phone: look at the logs first",
+                          "phoneReplies": ["rAAAAAAAAAANA"], "phoneOutcome": "note", "repliedAt": "2026-12-20T10:04:00.000Z"})
+        self.assertNotIn("seenAt", item_write["data"])
+        self.assertTrue(board.unseen(item_write["data"]))
+        self.assertEqual({k: talk["data"][k] for k in ("stream", "who", "kind", "via", "phoneReply", "text")},
+                         {"stream": "card2", "who": "you", "kind": "note", "via": "phone", "phoneReply": "rAAAAAAAAAANA", "text": "From the phone: look at the logs first"})
+        # The page shows it received with no extra words.
+        self.assertEqual(board_phone.mark(note("rAAAAAAAAAANA", "card2"), "note", self.NOW),
+                         {"status": "received", "receivedAt": "2026-12-20T10:04:00.000Z", "outcome": "note"})
+
+    def test_a_note_on_an_unknown_or_archived_card_is_logged_unknown(self):
+        board_data = a_board(item("i1"))
+        board_data["streams"].append({"id": "old", "no": 2, "title": "Archived", "state": "idle", "archived": True})
+        for card_id in ["gone", "old"]:
+            with self.subTest(card=card_id):
+                found = self.decide(note("rAAAAAAAAAANB", card_id, "words"), board_data)
+                self.assertEqual(found["outcome"], "unknown")
+                self.assertEqual([w["collection"] for w in found["writes"]], ["log"])
+                self.assertEqual(found["writes"][0]["data"], {"at": "2026-12-20T10:04:00.000Z", "text": "A note from the phone matched no card: words",
+                                                              "phoneReply": "rAAAAAAAAAANB", "outcome": "unknown"})
+        self.assertEqual(board_phone.mark(note("rAAAAAAAAAANB", "gone"), "unknown", self.NOW)["note"], board_phone.UNKNOWN_CARD)
+        for bad in ["", "   ", "x" * 4001, 7]:
+            self.assertEqual(self.decide(note("rAAAAAAAAAANC", "card1", bad), board_data)["outcome"], "invalid", bad)
+        # A note marked invalid says so about a note, not an option.
+        self.assertEqual(board_phone.mark(note("rAAAAAAAAAANC", "card1", ""), "invalid", self.NOW)["note"], board_phone.INVALID_NOTE)
+
+    def test_a_note_whose_card_is_not_a_string_is_invalid_and_ages_by_no_ref(self):
+        for bad in [7, None, "", ["c1"]]:
+            with self.subTest(card=bad):
+                malformed = note("rAAAAAAAAAANE", "card1", card=bad)
+                found = self.decide(malformed, a_board(item("i1")))
+                self.assertEqual((found["outcome"], [w["collection"] for w in found["writes"]]), ("invalid", ["log"]))
+                self.assertIsNone(board_phone.mark_ref(malformed))
+        # The state keeps a string only: the note's card, or the ask's ref.
+        self.assertEqual(board_phone.mark_ref(note("rAAAAAAAAAANE", "card1")), board_phone.card_ref("card1"))
+        self.assertEqual(board_phone.mark_ref(reply("rAAAAAAAAAAAZ", item("i1"))), board_phone.ref("i1"))
+        known = {"replies/rAAAAAAAAAANE": {"hash": None, "version": 1, "ref": board_phone.mark_ref(note("rAAAAAAAAAANE", "card1", card=7))}}
+        mirror.age_replies(known, {board_phone.ref("i1")}, self.NOW)
+        self.assertNotIn("goneSince", known["replies/rAAAAAAAAAANE"])
+
+    def test_a_note_already_imported_is_known(self):
+        board_data = a_board(item("i1"), item("phone-rAAAAAAAAAAND", askedBy="you", status="answered", phoneReplies=["rAAAAAAAAAAND"], phoneOutcome="note"))
+        found = self.decide(note("rAAAAAAAAAAND", "card1"), board_data)
+        self.assertEqual((found["outcome"], found["had"], found["writes"]), ("known", "note", []))
+
     def test_51_replies_import_50_and_leave_one(self):
         ask = item("i1")
         many = [dict(reply("r" + str(n).zfill(12), ask), updatedAt="2026-12-20T10:%02d:00Z" % (59 - n)) for n in range(51)]
@@ -331,6 +391,21 @@ class BlockTest(unittest.TestCase):
         self.assertEqual((found["outcome"], found["writes"][0]["doc_id"], found["writes"][0]["data"]["reply"]), ("recorded", "i2", 'ship it "tonight"\nthen tell Dora'))
         batch, _ = board_phone.order_replies([r1], parsed)
         self.assertEqual([(r["id"], r.get("prefix", False)) for r in batch], [("rK7M2Q9XW4T1B", False), ("rP3Q1XZZ0K2M8", True)])
+
+    def test_a_pasted_note_line_reads_and_imports_as_the_listed_note(self):
+        listed = note("rQ4W8E2R6T9Y1", "card1", 'see "the run"\nfirst')
+        line = board_phone.block_line(listed, "W35", 0)
+        self.assertEqual(line, "r=Q4W8E2R6T9Y1 card=" + board_phone.card_ref("card1")[1:9] + ' W35 - "see \\"the run\\"\\nfirst"')
+        # A card without a label gives an empty label, as an ask line does.
+        parsed, unread = board_phone.parse_block("river-board replies\n" + line + "\n" + board_phone.block_line(note("rQ4W8E2R6T9Y2", "card1"), "", 0))
+        self.assertEqual(unread, [])
+        self.assertEqual([(p["id"], p["prefix"], p["data"]["kind"], p["data"]["card"], p["data"]["text"]) for p in parsed],
+                         [("rQ4W8E2R6T9Y1", True, "note", "c" + board_phone.card_ref("card1")[1:9], 'see "the run"\nfirst'),
+                          ("rQ4W8E2R6T9Y2", True, "note", "c" + board_phone.card_ref("card1")[1:9], "look at the logs first")])
+        from_paste = board_phone.decide(parsed[0], a_board(item("i1")), {}, at("10:04"))
+        from_listing = board_phone.decide(listed, a_board(item("i1")), {}, at("10:04"))
+        self.assertEqual(from_paste, from_listing)
+        self.assertEqual(from_paste["outcome"], "note")
 
     def test_an_8_hex_ref_that_names_two_items_is_not_applied(self):
         first = item("i1")
@@ -493,7 +568,7 @@ class ReadCommandTest(BoardTest):
         done = self.read()
         self.assertEqual(done.returncode, 0, done.stderr)
         plan, counts = json.loads(done.stdout.splitlines()[0]), done.stdout.splitlines()[1]
-        self.assertEqual(counts, "Replies: 1 recorded, 0 late, 0 changed, 0 superseded, 0 unknown, 0 invalid, 0 already known.")
+        self.assertEqual(counts, "Replies: 1 recorded, 0 late, 0 changed, 0 superseded, 0 unknown, 0 invalid, 0 note, 0 already known.")
         answered = self.item_now()[0]
         self.assertEqual((answered["status"], answered["choice"], answered["reply"], answered["phoneReplies"]), ("answered", "Tonight", "go", ["rK7M2Q9XW4T1B"]))
         mark = next(op for op in plan["ops"] if op["path"] == "replies/rK7M2Q9XW4T1B")

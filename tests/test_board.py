@@ -255,18 +255,18 @@ class ServerTest(BoardTest):
         self.assertEqual((stored["version"], stored["data"]["a"], stored["data"]["b"]), (52, 24, 24))
 
     def test_idle_exit(self):
-        process = self.start_server("--idle-seconds", "2")
+        process = self.start_server("--idle-seconds", "1")
         events, connection = self.open_stream("page")
-        time.sleep(4)
+        time.sleep(2)
         self.assertIsNone(process.poll(), "the server ended while a page was open")
         connection.shutdown(socket.SHUT_RDWR)
         self.assertTrue(wait_until(lambda: process.poll() is not None, 8), "the server did not end when idle")
 
     def test_waiter_keeps_server_alive(self):
-        process = self.start_server("--idle-seconds", "2")
+        process = self.start_server("--idle-seconds", "1")
         waiter = subprocess.Popen([sys.executable, str(CLI), "--project", str(self.project), "wait", "--session", "home"], stdout=subprocess.PIPE, text=True)
         self.processes.append(waiter)
-        time.sleep(4)
+        time.sleep(2)
         self.assertIsNone(process.poll(), "the server ended while a waiter was connected")
         waiter.kill()
         waiter.wait()
@@ -5408,6 +5408,9 @@ class CliTest(BoardTest):
         self.assertTrue(wait_until(lambda: self.call("GET", "/api/ping")[1]["waiters"] == 1, 5), "the waiter did not connect")
         os.kill(shell.pid, signal.SIGKILL)
         shell.wait()
+        # A write the waiter does not wake for: the line it streams makes the waiter check its parent now, not at the
+        # server's next ping.
+        self.write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "After the kill"}})
 
         def gone():
             try:
@@ -5416,6 +5419,7 @@ class CliTest(BoardTest):
             except ProcessLookupError:
                 return True
         self.assertTrue(wait_until(gone, 20, step=0.5), "the waiter outlived the shell that started it")
+        self.assertIn("The session that started this waiter is gone.", shell.stdout.read())
 
     def test_older_server_is_restarted(self):
         old = self.start_server(server=self.skill_copy("0.1.0"))
@@ -5494,11 +5498,12 @@ class CliTest(BoardTest):
         self.processes.append(first)
         self.assertTrue(wait_until(lambda: self.call("GET", "/api/ping")[1]["waiters"] == 1, 5), "the first waiter did not connect")
         started = time.monotonic()
-        second = self.cli("wait", "--session", "home", timeout=40)
+        with mock.patch.dict(os.environ, {"RIVER_BOARD_NAME_TAKEN_SECONDS": "3"}):
+            second = self.cli("wait", "--session", "home", timeout=40)
         elapsed = time.monotonic() - started
         self.assertEqual(second.returncode, 3, second.stderr)
         self.assertIn("A session named home already listens on this board. Start this session under its own name: work on the board as <name>.", second.stdout)
-        self.assertTrue(15 <= elapsed < 20, "the second waiter took " + str(elapsed) + " s")
+        self.assertTrue(3 <= elapsed < 8, "the second waiter took " + str(elapsed) + " s")
         self.assertIsNone(first.poll(), "the first waiter ended")
         self.assertEqual(self.call("GET", "/api/ping")[1]["sessions"], ["home"])
 
@@ -6690,7 +6695,7 @@ class JoinTest(BoardTest):
                 server = json.loads((home / ".claude" / "board" / "server.json").read_text())
                 self.addCleanup(lambda pid=server["pid"]: subprocess.run(["kill", str(pid)], capture_output=True))
                 waiter = subprocess.Popen([sys.executable, str(CLI), "--project", str(joining), "wait", "--session", "beta"],
-                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=dict(os.environ, RIVER_BOARD_RECONNECT_SECONDS="0.3"))
                 self.processes.append(waiter)
                 self.assertTrue(wait_until(lambda: (board.ping(server) or {}).get("waiters") == 1, 5), "the waiter did not connect")
 

@@ -13,7 +13,8 @@ id) with `rev` (a digest of the ask's title and options) and `ans` (a digest of 
 them. A reply is applied to the item only when the item is still open or answered and both digests still match, or
 when its `ans` is that of the copy an earlier phone reply answered and the item's answer is still that reply's: a later
 reply from the same copy replaces the earlier one. Otherwise it becomes a note item on the card, or a log line, for the
-session to ask about. The reply id is written on the board in the same batch as its effect (an item's `phoneReplies`,
+session to ask about. A note (`kind` "note") names a card instead of an ask, by its document id on the copy, and
+becomes a note item on that card. The reply id is written on the board in the same batch as its effect (an item's `phoneReplies`,
 a log line's `phoneReply`), and every reply id is looked for on the whole board first, so a reply is applied at most
 once whichever path brings it.
 
@@ -45,6 +46,8 @@ HH_MM = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 BLOCK_HEAD = "river-board replies"
 # r=<12 characters> ask=<ref 8 hex>.<rev 6 hex>.<ans 4 hex> <card label and ask number> <letter or -> <words as JSON>
 BLOCK_LINE = re.compile(r'^r=(r?[A-Za-z0-9]{12}) ask=([0-9a-f]{8})\.([0-9a-f]{6})\.([0-9a-f]{4}) (.*?) ?([A-Z]|-) ("(?:[^"\\]|\\.)*")$')
+# A note to a card: r=<12 characters> card=<card id 8 hex> <card label> - <words as JSON>
+NOTE_LINE = re.compile(r'^r=(r?[A-Za-z0-9]{12}) card=([0-9a-f]{8}) (.*?) ?- ("(?:[^"\\]|\\.)*")$')
 
 # What the page says under a reply that did not land as an answer, by outcome.
 NOTES = {
@@ -54,6 +57,8 @@ NOTES = {
     "unknown": "Claude could not find this ask on the board. It got your words as a note in the log.",
     "invalid": "Claude could not take this reply: it is too long or names an option the ask does not have.",
 }
+UNKNOWN_CARD = "Claude could not find this card on the board. It got your words as a note in the log."
+INVALID_NOTE = "Claude could not take this note: it is empty or too long."
 
 
 def parse_time(value):
@@ -83,6 +88,11 @@ def short_hash(value, length):
 def ref(item_id):
     """The ask's name on the copy: a hash of the item id, so the id never leaves the Mac."""
     return "a" + hashlib.sha256(str(item_id).encode("utf-8")).hexdigest()[:20]
+
+
+def card_ref(stream_id):
+    """A card's document id on the copy, the same hash as mirror.doc_id: a note from the phone names its card by it."""
+    return "c" + hashlib.sha256(str(stream_id).encode("utf-8")).hexdigest()[:20]
 
 
 def rev(item):
@@ -281,6 +291,8 @@ def block_line(reply, label, number):
     """One line of the Send now block for a reply (the page builds the same line)."""
     data = reply["data"]
     rid = reply["id"][1:] if reply["id"].startswith("r") and len(reply["id"]) == 13 else reply["id"]
+    if data.get("kind") == "note":
+        return "r=" + rid + " card=" + str(data.get("card", ""))[1:9] + " " + label + " - " + json.dumps(str(data.get("text") or ""), ensure_ascii=False)
     where = label + (" ask " + str(number) if number else "")
     return ("r=" + rid + " ask=" + str(data.get("item", ""))[1:9] + "." + str(data.get("rev", ""))[:6] + "." + str(data.get("ans", ""))[:4]
             + " " + where + " " + (data.get("choice") or "-") + " " + json.dumps(str(data.get("text") or ""), ensure_ascii=False))
@@ -288,24 +300,29 @@ def block_line(reply, label, number):
 
 def parse_block(text):
     """(replies, unread lines) of a pasted Send now block. A reply here names its ask by the first 8 hex of its ref,
-    and its rev and ans by their first 6 and 4: {id, prefix: True, data: {item, rev, ans, choice, text}}."""
+    and its rev and ans by their first 6 and 4: {id, prefix: True, data: {item, rev, ans, choice, text}}. A note names
+    its card by the first 8 hex of the card's document id: {id, prefix: True, data: {kind: "note", card, text, ...}}."""
     lines = [line.rstrip("\r") for line in text.splitlines()]
     replies, unread = [], []
     for line in lines:
         if not line.strip() or line.startswith(BLOCK_HEAD):
             continue
-        found = BLOCK_LINE.match(line.strip())
-        if not found:
+        found, note = BLOCK_LINE.match(line.strip()), NOTE_LINE.match(line.strip())
+        if not found and not note:
             unread.append(line)
             continue
-        rid, ref8, rev6, ans4, _, letter, words = found.groups()
         try:
-            words = json.loads(words)
+            words = json.loads((found or note).groups()[-1])
         except ValueError:
             unread.append(line)
             continue
-        replies.append({"id": rid if len(rid) == 13 else "r" + rid, "prefix": True, "version": None, "updatedAt": "",
-                        "data": {"item": "a" + ref8, "rev": rev6, "ans": ans4, "choice": "" if letter == "-" else letter, "text": words}})
+        if found:
+            rid, ref8, rev6, ans4, _, letter, _ = found.groups()
+            data = {"item": "a" + ref8, "rev": rev6, "ans": ans4, "choice": "" if letter == "-" else letter, "text": words}
+        else:
+            rid, card8 = note.group(1), note.group(2)
+            data = {"kind": "note", "card": "c" + card8, "item": "", "rev": "", "ans": "", "choice": "", "text": words}
+        replies.append({"id": rid if len(rid) == 13 else "r" + rid, "prefix": True, "version": None, "updatedAt": "", "data": data})
     return replies, unread
 
 
@@ -364,13 +381,39 @@ def note_writes(reply, item, outcome, now):
     else:
         body = ("From the phone, on " + title + ", sent before the answer on the board changed: " + " ".join(p for p in [choice, text] if p)
                 + ". Ask which one stands.")
+    return phone_note(reply, item.get("stream"), body, outcome, now)
+
+
+def phone_note(reply, stream, body, outcome, now):
+    """The note item and talk line of note_writes, on the card `stream`, with the words `body`."""
     at = iso_ms(now)
-    stream = item.get("stream")
     note = {"stream": stream, "kind": "question", "askedBy": "you", "title": body[:90], "reply": body, "status": "answered",
             "order": int(now.timestamp() * 1000), "repliedAt": at, "phoneReplies": [reply["id"]], "phoneOutcome": outcome}
     talk = {"stream": stream, "item": "", "who": "you", "kind": "note", "via": "phone", "phoneReply": reply["id"], "text": body, "at": at}
     return [{"op": "set", "collection": "items", "doc_id": "phone-" + reply["id"], "data": note},
             {"op": "set", "collection": "talk", "doc_id": "phone-" + reply["id"], "data": talk}]
+
+
+def decide_note(reply, board, now):
+    """What a note the person wrote to a card on the phone does: a note item and talk line on that card (note_writes's
+    shape, outcome "note"), so its session wakes for it. A card not on the board (gone or archived) logs it as
+    unknown; a `card` that is not a non-empty string, or words that are empty or too long, log it as invalid; a pasted
+    short id that names two cards is ambiguous."""
+    data = reply["data"]
+    wanted, prefix, text = data.get("card"), bool(reply.get("prefix")), data.get("text")
+    if not isinstance(wanted, str) or not wanted:
+        line = "A note from the phone could not be taken (it names no card): " + str(text)[:NOTE_CHARS]
+        return {"outcome": "invalid", "writes": [log_write(reply, "invalid", line, now)], "item": None}
+    cards = [card for card in board["streams"] if not card.get("archived") and same(wanted, card_ref(card["id"]), prefix)]
+    if len(cards) > 1:
+        return {"outcome": "ambiguous", "writes": [], "item": None}
+    if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:
+        line = "A note from the phone could not be taken (empty or too long): " + str(text)[:NOTE_CHARS]
+        return {"outcome": "invalid", "writes": [log_write(reply, "invalid", line, now)], "item": None}
+    if not cards:
+        line = "A note from the phone matched no card: " + text[:NOTE_CHARS]
+        return {"outcome": "unknown", "writes": [log_write(reply, "unknown", line, now)], "item": None}
+    return {"outcome": "note", "writes": phone_note(reply, cards[0]["id"], "From the phone: " + text, "note", now), "item": None}
 
 
 def answered_copy(item, given, prefix):
@@ -397,6 +440,8 @@ def decide(reply, board, versions, now):
     known = known_replies(board)
     if rid in known:
         return {"outcome": "known", "had": known[rid], "writes": [], "item": None}
+    if data.get("kind") == "note":
+        return decide_note(reply, board, now)
     items = matching_items(board, reply)
     if len(items) > 1:
         return {"outcome": "ambiguous", "writes": [], "item": None}
@@ -442,9 +487,20 @@ def order_replies(listed, pasted):
     return ordered[:MAX_REPLIES], ordered[MAX_REPLIES:]
 
 
+def mark_ref(reply):
+    """What the session's state keeps of a marked reply to age it (mirror.age_replies): its ask's ref, or a note's
+    card id, when that is a non-empty string; else None, and the reply is deleted only at off."""
+    data = reply["data"]
+    found = data.get("card") if data.get("kind") == "note" else data.get("item")
+    return found if isinstance(found, str) and found else None
+
+
 def mark(reply, outcome, now):
     """The fields the session writes on a reply the page holds: only status fields, never the person's words."""
     fields = {"status": "received", "receivedAt": iso_ms(now), "outcome": outcome}
-    if outcome != "recorded":
+    is_note = reply["data"].get("kind") == "note"
+    if is_note and outcome in ("unknown", "invalid"):
+        fields["note"] = UNKNOWN_CARD if outcome == "unknown" else INVALID_NOTE
+    elif outcome not in ("recorded", "note"):
         fields["note"] = NOTES[outcome]
     return fields

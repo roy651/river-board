@@ -335,8 +335,10 @@ id or archived card, and no attached file: an ask with files says "(N files, on 
 On the phone the person taps an option, adds words if they like (at most 4,000 characters), and taps Reply. The page
 writes a new document `replies/r<12 characters>` once per draft and shows it as "Saving", "Not sent yet, it will send
 when you are online" (an offline write waits in the browser and lands when the page is next open), "Waiting for the
-session", then "Received HH:MM" with the outcome. The home session reads the page on a schedule and imports each reply
-onto the local board as the person's answer. The page is private to the person's claude.ai account, and the session
+session", then "Received HH:MM" with the outcome. Every card on the page also has a "Note to Claude" button under its
+asks, which unfolds a text box with Send: a note to that card's session, text only (at most 4,000 characters), shown
+on the card as replies are. The home session reads the page on a schedule and imports each reply onto the local
+board as the person's answer, and each note as the person's note on its card. The page is private to the person's claude.ai account, and the session
 cannot change who sees it. Its database rules let only the artifact's owner read or write.
 
 Only the home session acts on it, and only its waiter wakes for it. A joined session's page shows the box and the
@@ -349,14 +351,15 @@ chip too, but the joined session leaves `meta/mirror`, the page and its replies 
   of the item's id, `rev` (title and options), `ans` (answer state), `status`, `title`, `recommend`, `blocks`, `files`
   as a count, and `options`).
 - `copy/board`: `title`, `copiedAt`, `order` (the card documents in the board's order), `cards`, `asks`, `pasteTo`
-  (`meta/mirror.pasteTo`, else "your Claude Code session in <project folder>": the session the Send now dialog names)
+  (`meta/mirror.pasteTo`, else "your Claude Code session in <project folder>": the session the Send now panel names)
   and `teamNotes` (the number of cards in state incoming, not archived: a count only, for the page's team note sound).
   Switched off it is `{"off": true}`.
 - `copy/poll`: `polledAt`, `nextPollAt`, `every` (`1 min`, `10 min` or `1 h`, the tier of the next read), `until` (when
   that tier ends) and `note` (why there is no next read), the read schedule as the page shows it.
 - `replies/<id>`, written by the page: `item` (the ask's `ref`), `card`, `rev`, `ans`, `choice` (a letter or `""`),
-  `text`, `at` (the phone's clock, shown only) and `status` `waiting`. The session only marks them, with `update`:
-  `status` `received`, `receivedAt`, `outcome` and, unless recorded, `note`.
+  `text`, `at` (the phone's clock, shown only) and `status` `waiting`. A note to a card has `kind` `note`, its
+  `card` (the card's doc id), its `text`, and `item`, `rev`, `ans` and `choice` empty. The session only marks them,
+  with `update`: `status` `received`, `receivedAt`, `outcome` and, unless recorded or a note, `note`.
 
 `board.py mirror` plans the writes from the data files and keeps what the page's database holds, each document's hash
 and version, in `.claude/board/mirror/state.json`, per page by its slug. The plan has four parts that cannot touch each
@@ -448,7 +451,7 @@ The home session reads the page in three cases: the waiter's read wake, a turn r
 - Turn read. When `board.py mirror` at the end of a home turn prints `read` true, read the page then. It is true only
   when a slot is due, or, outside the schedule while an ask is open, when the last read is more than an hour old.
 - Pasted block. A message whose first line starts with `river-board replies` is a block the person copied from the
-  page's Send now dialog. The home session saves it as it is to a file in its scratch space and reads with `--paste
+  page's Send now panel. The home session saves it as it is to a file in its scratch space and reads with `--paste
   <file>`. A joined session does not import it: it says in one line to paste it into the home session, and names it.
 
 A read, run in a subagent on the haiku model (the reader), so the main session's context grows by one line:
@@ -463,7 +466,7 @@ A read, run in a subagent on the haiku model (the reader), so the main session's
 3. Run `board.py mirror --session <home> --replies <file | none> [--paste <file>] [--read-mode <mode>]`. It refuses
    unless `--session` names the home session. It imports each reply onto the board, writes `meta/mirror.polledAt`,
    and prints the plan (the marks, `copy/poll`, and any card change), then one line: `Replies: N recorded, N late, N
-   changed, N superseded, N unknown, N invalid, N already known.`, and a line for each reply it could not place.
+   changed, N superseded, N unknown, N invalid, N note, N already known.`, and a line for each reply it could not place.
 4. Send the plan with `db_write` and `--record` the result, as above.
 5. Report that line, and the lines after it, in one short answer. When the read mode is not `owner`, the command
    imports nothing, sets `meta/mirror.error` and `readRefused` ("The Board copy is shared, replies are not read."),
@@ -489,8 +492,12 @@ kept on the item's `phoneReplies` or a `log` line's `phoneReply`, checked board-
 - `late` (the ask closed), `changed` (its title or options changed), `superseded` (its answer changed on the board
   since the phone's copy, other than by a phone reply from the same copy): a note item on the card, `askedBy` `you`, with the reply's words, and the ask is not
   touched. On `superseded`, ask the person which answer stands.
-- `unknown` (no ask has that `ref`) and `invalid` (text over 4,000 characters, a letter the ask does not have): a
-  `log` line.
+- `note` (a reply with `kind` `note`, its `card` the doc id of a card on the board, not archived): a note item on
+  that card, `phone-<reply id>`, `kind` `question`, `askedBy` `you`, `status` `answered`, its words after "From the
+  phone: ", plus a `talk` line from the person (`kind` `note`, `via` `phone`). No `seenAt`: the card's session wakes
+  for it and handles it as any note of the person's ("Reading replies").
+- `unknown` (no ask has that `ref`, or no card on the board has a note's `card`) and `invalid` (text over 4,000
+  characters, a letter the ask does not have, a note with no words): a `log` line.
 - A pasted line whose short `ref` matches two asks is not applied: ask the person which card.
 
 ### Switching it off
@@ -619,7 +626,7 @@ change.
 |---|---|---|
 | `meta` | `board` | `title`, `clocks`: up to four `{label, utcHour}` shown as countdowns in the header (see "Countdowns"), `lastNo`: the last card number given (see "Card numbers"), and `echoReplies`: `true` or `false`, set by the person in the cog (see "Reading replies") |
 | `meta` | `compact` | `request` (a counter, one up per press) and `requestedAt`, written by the page's Compact button; `handled` (the request number answered), `handledAt`, `ctxAtReady`, `state` (`ready` or `hold`) and `note`, written by the home session (see "Compact request") |
-| `meta` | `mirror` | `wanted` (`true` or `false`) and `wantedAt`, written by the page's cog; `state` (`published` or `off`), `format` (`db` for a page whose card text is in its database), `url`, `slug`, `version`, `publishedAt` (the time of the copy), `handledWanted` (the `wanted` value last acted on), `handledAt`, when the copy failed `error`, and `orphanSlug` and `orphanUrl` for an earlier page that could not be wiped, `shellVersion` (the page's shell), `pasteTo` (optional: the session the Send now dialog names), and the read schedule's `pushAt` (the last ask push, written by `push-text`), `polledAt` (the last read), `pollHandled` (the last slot the waiter woke for, written by the waiter), `pollNote` (the note of the last `copy/poll` recorded, written by `--record`) and `pollError` (`{reason, at}` of the last failed read), `readRefused` (set while the page is shared and its replies are not read), written by the home session (see "Board on the phone") |
+| `meta` | `mirror` | `wanted` (`true` or `false`) and `wantedAt`, written by the page's cog; `state` (`published` or `off`), `format` (`db` for a page whose card text is in its database), `url`, `slug`, `version`, `publishedAt` (the time of the copy), `handledWanted` (the `wanted` value last acted on), `handledAt`, when the copy failed `error`, and `orphanSlug` and `orphanUrl` for an earlier page that could not be wiped, `shellVersion` (the page's shell), `pasteTo` (optional: the session the Send now panel names), and the read schedule's `pushAt` (the last ask push, written by `push-text`), `polledAt` (the last read), `pollHandled` (the last slot the waiter woke for, written by the waiter), `pollNote` (the note of the last `copy/poll` recorded, written by `--record`) and `pollError` (`{reason, at}` of the last failed read), `readRefused` (set while the page is shared and its replies are not read), written by the home session (see "Board on the phone") |
 | `meta` | `settings` | Written by the page's cog: `pushNumbersOnly` (`true` or `false`) and `pushKinds` (`{asks: true, done, results, due}`, see "Phone push"), `pollHours` (1 to 24, default 8) and `quietHours` (`{from, to, zone}` or absent, see "Board on the phone") |
 | `meta` | `order` | `ids`: card ids, top first, the person's manual order of the cards ("Order cards manually" in the cog). Written by the page only; a session never writes it. The server refuses any other field |
 | `meta` | `sessionLabels` | `labels`: session name to the label the person gave that session's tab on the page (1 to 20 characters). Written by the page only; a session never writes it. The server refuses any other shape |

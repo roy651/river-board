@@ -131,7 +131,8 @@ except ImportError:  # Python before 3.9
 HERE = Path(__file__).resolve().parent
 STREAM_TIMEOUT = 30       # seconds without a line from the server, pings included, before the waiter reconnects
 DUE_MARGIN = 0.1          # seconds the waiter reads past a due time, so the card counts as due when the read ends
-NAME_TAKEN_SECONDS = 15   # a dead session's waiter holds its name until the server's next ping, up to 10 s
+NAME_TAKEN_SECONDS = float(os.environ.get("RIVER_BOARD_NAME_TAKEN_SECONDS", 15))  # a dead session's waiter holds its name until the server's next ping, up to 10 s
+RECONNECT_SECONDS = float(os.environ.get("RIVER_BOARD_RECONNECT_SECONDS", 2))  # the waiter's pause before it starts a vanished server again
 STOP_SECONDS = 5
 STALE_AFTER = timedelta(hours=24)
 BLOCK_LINES_MAX = 30
@@ -926,7 +927,7 @@ def wait(given, session):
             if not alive(processes):
                 result = None
             else:
-                time.sleep(2)  # the server went away: start it again and follow the new stream
+                time.sleep(RECONNECT_SECONDS)  # the server went away: start it again and follow the new stream
                 continue
         if result is None:
             print("The session that started this waiter is gone. Nothing to read.")
@@ -1609,7 +1610,10 @@ def read_page(project, slug, session, replies, paste, read_mode, off, poll_error
         outcome = import_reply(server, reply, now)
         if outcome == "ambiguous":
             kept.add(reply["id"])
-            said.append("The pasted line " + reply["id"] + " names two asks (ref " + reply["data"]["item"][1:] + "): ask the person which card.")
+            if reply["data"].get("kind") == "note":
+                said.append("The pasted note " + reply["id"] + " names two cards (card " + reply["data"]["card"][1:] + "): ask the person which card.")
+            else:
+                said.append("The pasted line " + reply["id"] + " names two asks (ref " + reply["data"]["item"][1:] + "): ask the person which card.")
             continue
         if outcome is None:
             kept.add(reply["id"])
@@ -1620,7 +1624,7 @@ def read_page(project, slug, session, replies, paste, read_mode, off, poll_error
         counts["already known" if known else outcome] = counts.get("already known" if known else outcome, 0) + 1
         if reply["version"] is not None and not off_plan:
             marks.append({"op": "update", "path": "replies/" + reply["id"], "data": board_phone.mark(reply, outcome, now),
-                          "ifVersion": reply["version"], "hash": None, "ref": reply["data"].get("item")})
+                          "ifVersion": reply["version"], "hash": None, "ref": board_phone.mark_ref(reply)})
         elif reply["version"] is None:
             said.append("Reply " + reply["id"] + " came from the pasted block only: " + ("already recorded." if known else outcome + "."))
 
@@ -1641,7 +1645,7 @@ def read_page(project, slug, session, replies, paste, read_mode, off, poll_error
     ops, cards, asks = mirror.plan(data_dir, state["docs"], now, off_plan, poll, marks)
     state["pending"] = print_plans(ops, cards, asks, {"slug": slug, "shellVersion": mirror.SHELL_VERSION})
     save_state(path, pages, slug, state)
-    names = ["recorded", "late", "changed", "superseded", "unknown", "invalid", "already known"]
+    names = ["recorded", "late", "changed", "superseded", "unknown", "invalid", "note", "already known"]
     print("Replies: " + ", ".join(str(counts.get(name, 0)) + " " + name for name in names) + "."
           + (" " + str(len(later)) + " more wait for the next read." if later else ""))
     if box_off and not off:

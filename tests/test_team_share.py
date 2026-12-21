@@ -94,7 +94,7 @@ class SharingTest(unittest.TestCase):
         started = time.monotonic()
         write(alice, "w1", private=True)
         self.assertTrue(wait_until(lambda: seen(bob, "alice") == ["w2", "w3"], 5), seen(bob, "alice"))
-        self.assertLess(time.monotonic() - started, 5)
+        self.assertLess(time.monotonic() - started, 0.5)  # under the 0.5 s of quiet board_environment sets
         # A new child of the private parent stays private with it.
         write(alice, "w1b", no=1, sub=2, parent="w1", title="New child", state="running")
         # Archive and delete remove.
@@ -170,7 +170,7 @@ class SharingTest(unittest.TestCase):
                                                                                    "data": {"no": 9, "title": "Restored", "state": "idle"}}]})
         self.assertEqual(status, 200)
         self.assertEqual((link(alice)["sharing"], link(alice)["ask"]), ("asking", "restore"))
-        time.sleep(SYNC / 2)
+        time.sleep(3)  # a put goes out 0.5 s after the last change in these tests (board_environment)
         self.assertEqual(seen(bob, "alice"), ["w1"])
         self.answered(alice, "--all")
         self.assertTrue(wait_until(lambda: seen(bob, "alice") == ["w1", "w9"], 10))
@@ -187,7 +187,7 @@ class SharingTest(unittest.TestCase):
         status, _ = alice.call("POST", "/api/write", {"restore": True, "writes": [{"op": "update", "collection": "streams", "doc_id": "w1", "data": {"private": False}}]})
         self.assertEqual(status, 200)
         self.assertEqual((link(alice)["sharing"], link(alice)["ask"]), ("asking", "restore"))
-        time.sleep(SYNC / 2)
+        time.sleep(3)  # a put goes out 0.5 s after the last change in these tests (board_environment)
         self.assertEqual(seen(bob, "alice"), [])
         self.answered(alice, "--all")
         self.assertTrue(wait_until(lambda: seen(bob, "alice") == ["w1"], SYNC), seen(bob, "alice"))

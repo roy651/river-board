@@ -678,14 +678,14 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
                    "refs": [board_phone.ref("open1"), board_phone.ref("q1")]}
         return self.run_framed(self.STAND_IN, self.PROBE.replace("FIXTURE", json.dumps(fixture).replace("<", "\\u003c")), width)
 
-    def run_framed(self, stand_in, probe, width):
+    def run_framed(self, stand_in, probe, width, height=800):
         page = PAGE.read_text()
         html = page.replace("<body>", "<body>" + stand_in, 1).replace("</body>", probe + "</body>", 1)
         folder = Path(tempfile.mkdtemp(prefix="board-chrome-"))
         try:
             (folder / "page.html").write_text(html)
             (folder / "probe.html").write_text('<!DOCTYPE html><html><body style="margin:0"><pre id="out"></pre><iframe src="page.html" style="width:' + str(width)
-                                               + 'px;height:800px;border:0"></iframe><script>addEventListener("message", (event) => { document.getElementById("out").textContent = event.data; });</script></body></html>')
+                                               + 'px;height:' + str(height) + 'px;border:0"></iframe><script>addEventListener("message", (event) => { document.getElementById("out").textContent = event.data; });</script></body></html>')
             dumped = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--use-mock-keychain", "--password-store=basic",
                                      "--window-size=1280,1000", "--virtual-time-budget=40000", "--user-data-dir=" + str(folder / "profile"), "--dump-dom", (folder / "probe.html").as_uri()],
                                     capture_output=True, text=True, timeout=90).stdout
@@ -781,6 +781,150 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
             self.assertEqual((result[state]["title"], result[state]["asof"], result[state]["heads"], result[state]["choices"], result[state]["bar"]),
                              ("Board copy", said, [], 0, ""), state)
 
+    def fixture(self, replies):
+        ops, _, _ = mirror.plan(self.data, {}, NOW, poll={"data": {"polledAt": "2026-12-09T10:00:00Z", "nextPollAt": "2099-01-01T10:01:00Z", "every": "10 min",
+                                                                   "until": "2099-01-01T10:30:00.000Z", "note": ""}, "always": True})
+        return json.dumps({"copy": [{"id": op["path"].split("/")[1], "data": op["data"]} for op in ops if op["path"].startswith("copy/")],
+                           "cards": [{"id": op["path"].split("/")[1], "data": op["data"]} for op in ops if op["path"].startswith("cards/")],
+                           "replies": replies}).replace("<", "\\u003c")
+
+    # Taps go where a finger lands: elementFromPoint skips what a modal makes inert, as a touch does.
+    TAPS = """
+  const tick = (ms) => new Promise(done => setTimeout(done, ms || 30));
+  const tap = async (el) => { const b = el.getBoundingClientRect(); const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+    if (hit) hit.click(); await tick(); return !!hit && el.contains(hit); };
+  const rect = (el) => { const b = el.getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom)]; };
+  const texts = (selector) => [...document.querySelectorAll(selector)].map(node => node.textContent);
+  const bar = () => document.getElementById("bar").hidden ? "" : document.getElementById("barText").textContent;"""
+
+    @unittest.skipUnless(CHROME, "needs Chrome to run the page")
+    def test_send_now_is_a_panel_by_the_bar_that_blocks_nothing_and_copy_takes_its_replies_off_the_bar(self):
+        # The frame is far taller than a phone's screen, as a host frame can be: a centred modal landed off screen there.
+        waiting = {"id": "rAAAAAAAAAAAA", "data": {"item": board_phone.ref("open1"), "card": mirror.doc_id({"id": "ask"}), "rev": "", "ans": "", "choice": "A",
+                                                    "text": "first", "at": "2026-12-09T10:01:00Z", "status": "waiting"}}
+        probe = """<script>
+(async () => {""" + self.TAPS + """
+  window.fixture = FIXTURE; await tick(); feed("copy"); feed("cards"); feed("replies"); await tick();
+  const out = { height: innerHeight, bar: rect(document.getElementById("bar")), barText: bar() };
+  document.getElementById("sendNow").click(); await tick();
+  const panel = document.getElementById("sendPanel");
+  out.panel = rect(panel); out.modals = document.querySelectorAll("dialog").length;
+  out.cardTap = await tap(document.querySelector(".cardhead")); out.folded = document.querySelector(".cardhead").getAttribute("aria-expanded");
+  out.tabTap = await tap(document.querySelector("#tabs [data-tab=running]")); out.tab = texts("#tabs button[aria-pressed=true]");
+  out.copyTap = await tap(document.getElementById("copyBlock")); await tick();
+  out.copied = window.copied; out.note = document.getElementById("copyNote").textContent; out.barAfterCopy = bar();
+  out.closeTap = await tap(document.getElementById("closeSend")); out.panelHidden = panel.hidden;
+  out.tabAfterClose = await tap(document.querySelector("#tabs [data-tab=you]")); out.tabAfter = texts("#tabs button[aria-pressed=true]");
+  await tap(document.querySelector(".cardhead"));
+  out.row = texts(".replies .status"); out.writes = window.writes.length; out.stored = JSON.parse(localStorage.getItem("board-copy-copied"));
+  // The session receives it: it leaves the copied set.
+  window.fixture.replies = [{ id: "rAAAAAAAAAAAA", data: Object.assign({}, window.fixture.replies[0].data, { status: "received", receivedAt: "2026-12-09T10:04:00Z" }) }];
+  feed("replies"); await tick();
+  out.storedAfterReceived = JSON.parse(localStorage.getItem("board-copy-copied")); out.rowAfterReceived = texts(".replies .status");
+  parent.postMessage(JSON.stringify(out), "*");
+})();
+</script>"""
+        result = self.run_framed(self.STAND_IN, probe.replace("FIXTURE", self.fixture([waiting])), 390, 3000)
+        height = result["height"]
+        self.assertEqual((height, result["barText"]), (3000, "1 reply waiting"))
+        # The panel sits at the foot of the frame, over the bar, within one phone screen (844 px) of it: on screen
+        # whenever the bar is.
+        self.assertEqual(result["panel"][1], height)
+        self.assertGreaterEqual(result["panel"][0], height - 844)
+        self.assertEqual(result["modals"], 0)
+        # While it is open, a card and a tab take taps; after Close too.
+        self.assertEqual((result["cardTap"], result["folded"]), (True, "false"))
+        self.assertEqual((result["tabTap"], result["tab"]), (True, ["Running 1"]))
+        self.assertTrue(result["copyTap"])
+        self.assertEqual((result["closeTap"], result["panelHidden"]), (True, True))
+        self.assertEqual((result["tabAfterClose"], result["tabAfter"]), (True, ["Needs you 1"]))
+        # Copied: the reply leaves the bar and says so, with no write: it stays waiting in the database.
+        self.assertEqual(len(result["copied"]), 1)
+        self.assertEqual(result["note"], "Copied.")
+        self.assertEqual(result["barAfterCopy"], "")
+        self.assertEqual(result["row"], ["Copied, waiting for the session."])
+        self.assertEqual((result["writes"], result["stored"]), (0, ["rAAAAAAAAAAAA"]))
+        self.assertEqual(result["storedAfterReceived"], [])
+        self.assertTrue(result["rowAfterReceived"][0].startswith("Received "), result["rowAfterReceived"])
+
+    @unittest.skipUnless(CHROME, "needs Chrome to run the page")
+    def test_a_note_to_any_card_is_written_once_and_shows_waiting(self):
+        probe = """<script>
+(async () => {""" + self.TAPS + """
+  // Plain clicks: the cards run below the frame's fold, where no finger lands.
+  const click = async (el) => { el.click(); await tick(); };
+  window.fixture = FIXTURE; await tick(); feed("copy"); feed("cards"); feed("replies"); await tick();
+  await click(document.querySelector("#tabs [data-tab=all]"));
+  const out = { buttons: texts("[data-note-open]"), boxes: document.querySelectorAll("textarea[data-note]").length };
+  // The running card: unfold it, open its note box, type, Send.
+  await click(document.querySelectorAll(".cardhead")[1]);
+  const cardId = document.querySelectorAll(".cardhead")[1].dataset.fold;
+  out.buttonsOpen = texts("[data-note-open]");
+  await click(document.querySelector("[data-note-open='" + cardId + "']"));
+  const box = document.querySelector("textarea[data-note='" + cardId + "']");
+  const send = () => document.querySelector("[data-send-note='" + cardId + "']");
+  out.emptyDisabled = send().disabled;
+  box.focus(); box.value = "check the logs"; box.dispatchEvent(new Event("input", { bubbles: true })); await tick();
+  out.typedDisabled = send().disabled;
+  // Send by script with the box still focused, as an iPhone tap can leave it; a second tap finds it disabled.
+  send().click(); send().click(); await tick(400);
+  out.saving = { writes: window.writes.length, bar: bar() };
+  out.path = window.writes[0].path; out.doc = window.writes[0].data;
+  window.writes[0].resolve(); await tick();
+  window.fixture.replies = [{ id: out.path.split("/")[1], data: Object.assign({}, out.doc) }]; feed("replies"); await tick(400);
+  out.boxAfter = document.querySelectorAll("textarea[data-note]").length;
+  out.rows = texts(".cardnote .replies li"); out.bar = bar(); out.recent = texts("#recent li");
+  document.getElementById("sendNow").click(); await tick();
+  out.block = document.getElementById("sendBlock").textContent; out.cardId = cardId;
+  parent.postMessage(JSON.stringify(out), "*");
+})();
+</script>"""
+        result = self.run_framed(self.STAND_IN, probe.replace("FIXTURE", self.fixture([])), 760)
+        # Every open card has the button, its box folded until tapped; a folded card shows only its head.
+        self.assertEqual((result["buttons"], result["boxes"]), (["Note to Claude"], 0))
+        self.assertEqual(result["buttonsOpen"], ["Note to Claude", "Note to Claude"])
+        self.assertEqual((result["emptyDisabled"], result["typedDisabled"]), (True, False))
+        # One write for a double tap, counted on the bar while it saves.
+        self.assertEqual(result["saving"], {"writes": 1, "bar": "1 reply waiting"})
+        self.assertRegex(result["path"], r"^replies/r[A-HJ-NP-Z2-9]{12}$")
+        doc = result["doc"]
+        self.assertEqual(result["cardId"], mirror.doc_id({"id": "two"}))
+        self.assertEqual({k: v for k, v in doc.items() if k != "at"},
+                         {"kind": "note", "card": mirror.doc_id({"id": "two"}), "item": "", "rev": "", "ans": "", "choice": "", "text": "check the logs", "status": "waiting"})
+        # Saved: the box folds and the note shows on its card, not under recent replies.
+        self.assertEqual(result["boxAfter"], 0)
+        self.assertEqual(result["rows"], ["check the logsWaiting for the session."])
+        self.assertEqual((result["bar"], result["recent"]), ("1 reply waiting", []))
+        # Its Send now line reads back as the same note.
+        parsed, unread = board_phone.parse_block(result["block"])
+        self.assertEqual(unread, [])
+        self.assertEqual([(p["id"], p["data"]["kind"], p["data"]["card"], p["data"]["text"]) for p in parsed],
+                         [(result["path"][8:], "note", mirror.doc_id({"id": "two"})[:9], "check the logs")])
+        self.assertIn(" W36 - ", result["block"])
+
+    @unittest.skipUnless(CHROME, "needs Chrome to run the page")
+    def test_a_tap_after_typing_acts_and_redraws_while_the_box_keeps_the_focus(self):
+        probe = """<script>
+(async () => {""" + self.TAPS + """
+  window.fixture = FIXTURE; await tick(); feed("copy"); feed("cards"); feed("replies"); await tick();
+  const ref = REF, box = document.querySelector("textarea[data-ask='" + ref + "']");
+  box.focus(); box.value = "go ahead"; box.dispatchEvent(new Event("input", { bubbles: true })); await tick();
+  // A snapshot while typing leaves the box under the finger as it is.
+  feed("cards"); await tick();
+  const out = { sameBox: document.querySelector("textarea[data-ask='" + ref + "']") === box && document.activeElement === box };
+  // Reply and a tab by script, the box never blurred by the probe.
+  document.querySelector("[data-send='" + ref + "']").click(); await tick();
+  // Drawn again: its one ask has a reply, so the card moved from Needs you to Sent.
+  out.writes = window.writes.length; out.tabs = texts("#tabs button").slice(0, 2); out.boxGone = !document.body.contains(box);
+  out.focus = document.activeElement.tagName;
+  document.querySelector("#tabs [data-tab=running]").click(); await tick();
+  out.tab = texts("#tabs button[aria-pressed=true]");
+  parent.postMessage(JSON.stringify(out), "*");
+})();
+</script>"""
+        result = self.run_framed(self.STAND_IN, probe.replace("FIXTURE", self.fixture([])).replace("REF", json.dumps(board_phone.ref("open1"))), 760)
+        self.assertEqual(result, {"sameBox": True, "writes": 1, "tabs": ["Needs you 0", "Sent 1"], "boxGone": True, "focus": "BODY", "tab": ["Running 1"]})
+
     @unittest.skipUnless(CHROME, "needs Chrome to run the page")
     def test_page_says_at_once_when_the_database_is_refused_and_keeps_a_read_error(self):
         report = """<script>(async () => { await new Promise(done => setTimeout(done, WAIT));
@@ -825,7 +969,8 @@ console.log(JSON.stringify({ reads, nexts, cadences, missing: readTimes(undefine
 
 @unittest.skipUnless(NODE, "needs node to run the page's code")
 class WaitingRepliesTest(unittest.TestCase):
-    """The page's count of waiting replies under node: a draft whose reply the session marked is not waiting."""
+    """The page's count of waiting replies under node: a draft whose reply the session marked is not waiting, nor a
+    reply copied from Send now; and a note's Send now line."""
 
     def test_a_draft_saving_whose_reply_is_received_is_not_waiting(self):
         page = PAGE.read_text()
@@ -850,6 +995,71 @@ console.log(JSON.stringify({ before, kept, received }));
         # Only the draft of the received reply is dropped.
         self.assertEqual(result["kept"], ["a2", "a3"])
         self.assertEqual(result["received"], 0)
+
+    def run_page_code(self, names, script, prelude=""):
+        page = PAGE.read_text()
+        done = subprocess.run([NODE, "-e", prelude + "\n".join(page_function(name, page) for name in names) + "\n" + script],
+                              capture_output=True, text=True, timeout=30, env=dict(os.environ, LC_ALL="en_US.UTF-8", TZ="UTC"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
+    def test_copied_replies_leave_the_bar_only_while_a_read_is_scheduled(self):
+        prelude = "const byTime = (a, b) => String(a.at || \"\").localeCompare(String(b.at || \"\")) || a.id.localeCompare(b.id);\n"
+        result = self.run_page_code(["waitingReplies", "offBar", "statusText", "timeText"], """
+const doc = (at, status) => ({ item: "a1", choice: "A", text: "", at, status: status || "waiting" });
+const replies = { rCOPIED: doc("2026-12-20T20:15:00Z"), rKEPT: doc("2026-12-20T20:16:00Z") };
+const drafts = { a2: { id: "rSAVING", saving: true, doc: doc("2026-12-20T20:17:00Z") } };
+const copied = new Set(["rCOPIED", "rSAVING"]);
+let poll = { nextPollAt: "2026-12-20T20:30:00.000Z" };
+const scheduled = { bar: waitingReplies(offBar(copied, poll)).map(r => r.id), row: statusText(Object.assign({ id: "rCOPIED" }, replies.rCOPIED)) };
+poll = { nextPollAt: null, note: "No ask is open." };
+const none = { bar: waitingReplies(offBar(copied, poll)).map(r => r.id), row: statusText(Object.assign({ id: "rCOPIED" }, replies.rCOPIED)) };
+poll = null;
+const noPoll = waitingReplies(offBar(copied, poll)).map(r => r.id);
+console.log(JSON.stringify({ scheduled, none, noPoll, notCopied: statusText(Object.assign({ id: "rKEPT" }, replies.rKEPT)) }));
+""", prelude)
+        # A read scheduled: copied ones leave the bar, a saving draft too; the one not copied stays.
+        self.assertEqual(result["scheduled"], {"bar": ["rKEPT"], "row": "Copied, waiting for the session."})
+        # None scheduled: they stay on the bar and the row says to paste them.
+        self.assertEqual(result["none"], {"bar": ["rCOPIED", "rKEPT", "rSAVING"], "row": "Copied. Paste it into the session: no read is scheduled now."})
+        self.assertEqual(result["noPoll"], ["rCOPIED", "rKEPT", "rSAVING"])
+        self.assertEqual(result["notCopied"], "Waiting for the session.")
+
+    def test_the_copied_set_keeps_only_replies_still_waiting(self):
+        result = self.run_page_code(["keepCopied"], """
+const replies = { rWAIT: { status: "waiting" }, rDONE: { status: "received" } };
+const drafts = { a1: { id: "rSAVING", saving: true }, a2: { id: "rREFUSED", saving: false } };
+console.log(JSON.stringify([...keepCopied(new Set(["rWAIT", "rDONE", "rSAVING", "rREFUSED", "rGONE"]), replies, drafts)]));
+""")
+        # Received, gone from the page, or a draft no longer saving: dropped. Waiting, or still saving: kept.
+        self.assertEqual(result, ["rWAIT", "rSAVING"])
+
+    def test_a_card_shows_its_notes_waiting_copied_or_received_in_the_last_day(self):
+        result = self.run_page_code(["shownNotes"], """
+const nowMs = Date.parse("2026-12-21T12:00:00Z");
+const list = [{ id: "rWAIT", status: "waiting" }, { id: "rFRESH", status: "received", receivedAt: "2026-12-20T12:30:00Z" },
+              { id: "rOLD", status: "received", receivedAt: "2026-12-20T11:30:00Z" }, { id: "rCOPIEDOLD", status: "received", receivedAt: "2026-12-01T00:00:00Z" }];
+console.log(JSON.stringify(shownNotes(list, new Set(["rCOPIEDOLD"]), nowMs).map(r => r.id)));
+""")
+        self.assertEqual(result, ["rWAIT", "rFRESH", "rCOPIEDOLD"])
+
+    def test_a_note_line_reads_back_as_the_note(self):
+        page = PAGE.read_text()
+        script = (page_function("blockLine", page) + """
+const cards = { cAAAAAAAAAAAAAAAAAAAA: { label: "W12" } };
+const lines = [blockLine({ id: "rQ4W8E2R6T9Y1", kind: "note", card: "c0123456789abcdef0123", text: 'see "it"\\nnow' }),
+               blockLine({ id: "rQ4W8E2R6T9Y2", kind: "note", card: "cAAAAAAAAAAAAAAAAAAAA", text: "x" })];
+console.log(JSON.stringify(lines));
+""")
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        lines = json.loads(done.stdout)
+        self.assertEqual(lines[0], 'r=Q4W8E2R6T9Y1 card=01234567  - "see \\"it\\"\\nnow"')
+        note = {"id": "rQ4W8E2R6T9Y1", "data": {"kind": "note", "card": "c0123456789abcdef0123", "text": 'see "it"\nnow'}}
+        self.assertEqual(lines[0], board_phone.block_line(note, "", 0))
+        parsed, unread = board_phone.parse_block("\n".join(lines[:1]))
+        self.assertEqual((unread, parsed[0]["data"]["card"], parsed[0]["data"]["text"]), ([], "c01234567", 'see "it"\nnow'))
+        self.assertEqual(lines[1], 'r=Q4W8E2R6T9Y2 card=AAAAAAAA W12 - "x"')
 
 
 

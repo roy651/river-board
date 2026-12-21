@@ -46,7 +46,7 @@ OFF = {"off": True}
 MAX_OPS = 50
 # The version of mirror_page.html. Raise it with every change of the page: `board.py mirror` then says to republish
 # the page over its slug. A page published before 0.35.0 has none in meta/mirror.
-SHELL_VERSION = 5
+SHELL_VERSION = 6
 # A reply stays on the page this long after its ask left the copy.
 REPLY_KEPT = timedelta(days=1)
 
@@ -241,14 +241,15 @@ def wanted_docs(data_dir):
 
 
 def copied_refs(data_dir):
-    """The refs of every ask the copy shows."""
+    """The refs of every ask the copy shows, and the document ids of its cards (a note from the phone names its card)."""
     docs = wanted_docs(data_dir)[0]
-    return {ask["ref"] for doc in docs.values() for ask in doc["asks"]}
+    return {ask["ref"] for doc in docs.values() for ask in doc["asks"]} | {path.split("/", 1)[1] for path in docs}
 
 
 def age_replies(known, refs, now):
-    """Notes, on each reply the session has marked (its state entry holds the ask's `ref`), since when its ask is no
-    longer on the copy (`goneSince`), or clears that when the ask is back. Changes `known` in place."""
+    """Notes, on each reply the session has marked (its state entry holds the ask's `ref`, or a note's card id), since
+    when its ask or card is no longer on the copy (`goneSince`), or clears that when it is back. Changes `known` in
+    place."""
     for path, entry in known.items():
         if not path.startswith("replies/") or not entry.get("ref"):
             continue

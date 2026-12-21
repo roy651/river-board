@@ -86,7 +86,8 @@ class Board:
 
 def board_environment(test):
     home = Path(tempfile.mkdtemp(prefix="team-registry-"))
-    environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(home), "CLAUDE_PLUGIN_OPTION_CHECK_UPDATES": "false", "RIVER_BOARD_DIGEST_CARD": "off"})
+    environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(home), "CLAUDE_PLUGIN_OPTION_CHECK_UPDATES": "false", "RIVER_BOARD_DIGEST_CARD": "off",
+                                               "RIVER_BOARD_TEAM_QUIET_SECONDS": "0.5", "RIVER_HUB_PING_SECONDS": "1"})
     environment.start()
     test.addCleanup(environment.stop)
 
@@ -462,6 +463,9 @@ class TeamTest(unittest.TestCase):
         page = socket.create_connection(("127.0.0.1", bob.info["port"]), timeout=30)
         self.addCleanup(page.close)
         page.sendall(("GET /events?role=page&token=" + bob.info["token"] + " HTTP/1.1\r\nHost: 127.0.0.1:" + str(bob.info["port"]) + "\r\n\r\n").encode())
+        # A card write wakes Bob's sender, which tells the hub at once instead of at its next 5 s cycle.
+        self.assertTrue(wait_until(lambda: bob.call("GET", "/api/ping")[1]["pages"] == 1, 5))
+        bob.call("POST", "/api/write", {"writes": [{"op": "set", "collection": "streams", "doc_id": "w1", "data": {"title": "Wake", "private": True}}]})
         self.assertTrue(wait_until(lambda: roster()["bob"]["presence"] == "online", 15), roster())
         # Alice's own page reads the roster through her board's server, which cached the names for her next note.
         self.assertEqual(alice.call("POST", "/api/team/send", {"to": ["bob"], "text": "Hi"})[0], 200)
