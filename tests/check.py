@@ -40,7 +40,8 @@ def changed_files(base):
     prefix = subprocess.run(["git", "rev-parse", "--show-prefix"], cwd=PLUGIN, capture_output=True, text=True, check=True).stdout.strip()
     committed = subprocess.run(["git", "diff", "--name-only", base + "...HEAD", "--", "."], cwd=PLUGIN, capture_output=True, text=True, check=True).stdout
     working = subprocess.run(["git", "diff", "--name-only", "HEAD", "--", "."], cwd=PLUGIN, capture_output=True, text=True, check=True).stdout
-    paths = {line[len(prefix):] for line in (committed + working).splitlines() if line.startswith(prefix)}
+    untracked = subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "--full-name", "--", "."], cwd=PLUGIN, capture_output=True, text=True, check=True).stdout
+    paths = {line[len(prefix):] for line in (committed + working + untracked).splitlines() if line.startswith(prefix)}
     return sorted(paths)
 
 

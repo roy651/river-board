@@ -12,7 +12,8 @@ from harness import SKILL_FOLDER
 
 NAME = "skill-loads"
 OBJECTIVES = ["O5"]
-COVERS = ["skills/board/SKILL.md", "commands/*", ".claude-plugin/plugin.json", "hooks/hooks.json"]
+COVERS = ["skills/board/SKILL.md", "commands/*",  # a command file named board would hide the skill again
+           ".claude-plugin/plugin.json", "hooks/hooks.json"]
 TURNS = 1
 MINUTES = 3
 HINT = False

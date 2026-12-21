@@ -88,7 +88,8 @@ another folder's board, the session its pointer names.
 
 ## The $river-board command
 
-`$river-board` runs this skill. The text the person typed after it arrives as the command's arguments:
+`$river-board` runs this skill. This section applies only when the person typed the command; the text they
+typed after it arrives as the command's arguments:
 
 - With no argument or `read`: if `board.py status` finds a board (`.claude/board.json` here or in a parent folder),
   read the replies waiting on that board and act on them as this skill says. In a session that has not used the board

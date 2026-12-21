@@ -36,7 +36,7 @@ TRANSCRIPTS = Path.home() / ".claude" / "projects"
 
 # The tools a scenario conversation may use without asking. A permission prompt stops the scenario (see wait_idle).
 ALLOWED_TOOLS = ["Bash(python3:*)", "Bash(cd:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(echo:*)",
-                 "Bash(date:*)", "Bash(grep:*)", "Read", "Glob", "Grep", "Write", "Edit"]
+                 "Bash(date:*)", "Bash(grep:*)", "Bash(mkdir:*)", "Read", "Glob", "Grep", "Write", "Edit", "Skill"]
 
 HINT = ("River-board under test: this conversation tests the river-board plugin in {plugin}. Its board skill is "
         "{skill}/SKILL.md, with topics.md beside it, and its script is {skill}/board.py. When the board skill applies, "
@@ -45,7 +45,7 @@ HINT = ("River-board under test: this conversation tests the river-board plugin 
 
 BUSY_MARK = "esc to interrupt"     # Claude Code's status line while a turn runs
 PERMISSION_MARKS = ["Do you want to proceed?", "Do you want to make this edit", "Do you want to create"]
-TRUST_MARKS = ["trust the files in this folder", "Yes, proceed", "Yes, I trust"]
+TRUST_MARK = "Yes, I trust this folder"   # Claude Code's first-visit dialog; its default answer is "No, exit"
 
 
 class Failed(Exception):
@@ -78,11 +78,20 @@ class Box:
         return path
 
     def environment(self, sid=None):
-        env = {k: v for k, v in os.environ.items() if not k.startswith("RIVER_BOARD_") and k != "CLAUDE_CODE_SESSION_ID"}
-        env.update(RIVER_BOARD_HOME=str(self.home), RIVER_BOARD_NO_BROWSER="1")
+        """The runner's environment without the variables of a Claude Code session it may run in (CLAUDECODE,
+        CLAUDE_CODE_SESSION_ID, the IDE and messaging ports, ...): a scenario conversation is no child of that session.
+        The sign-in variables stay. RIVER_BOARD_NO_METERS keeps the SessionStart hook off the person's status line."""
+        env = {k: v for k, v in os.environ.items() if not k.startswith("RIVER_BOARD_") and not self.session_variable(k)}
+        env.update(RIVER_BOARD_HOME=str(self.home), RIVER_BOARD_NO_BROWSER="1", RIVER_BOARD_NO_METERS="1")
         if sid:
             env["CLAUDE_CODE_SESSION_ID"] = sid
         return env
+
+    @staticmethod
+    def session_variable(name):
+        if name in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN") or name.startswith("CLAUDE_CODE_USE_"):
+            return False
+        return name == "CLAUDECODE" or name.startswith("CLAUDE_")
 
     def cli(self, folder, *args, as_label=None, timeout=60):
         """board.py run in `folder`, as the conversation `as_label` when given (its id in CLAUDE_CODE_SESSION_ID, as
@@ -123,7 +132,7 @@ class Box:
                    "--session-id", sid, "--allowedTools", *ALLOWED_TOOLS]
         if self.hint:
             command += ["--append-system-prompt", HINT.format(plugin=PLUGIN, skill=SKILL_FOLDER)]
-        subprocess.run(["screen", "-dmS", screen_name, *command], cwd=folder, env=self.environment(), check=True)
+        subprocess.run(["screen", "-U", "-dmS", screen_name, *command], cwd=folder, env=self.environment(), check=True)
         conversation = Conversation(label, folder, sid, screen_name)
         self.conversations[label] = conversation
         self.log("  started " + label + " in " + folder.name + ": screen -r " + screen_name + " (conversation " + sid + ")")
@@ -131,10 +140,12 @@ class Box:
         while time.time() < deadline:
             pause(2)
             text = self.screen_text(label)
-            if any(mark in text for mark in TRUST_MARKS):
+            if TRUST_MARK in text:
+                self.keys(label, "\x1b[B")   # down to "Yes, I trust this folder"
+                pause(0.5)
                 self.keys(label, "\r")
                 continue
-            if ">" in text and BUSY_MARK not in text and len(text.strip()) > 0:
+            if "Claude Code" in text and not self.busy(text):
                 pause(2)
                 return conversation
         raise Failed(label + " did not show its prompt within 60 s:\n" + self.screen_text(label, history=True)[-2000:])
@@ -145,6 +156,11 @@ class Box:
         subprocess.run(args, capture_output=True)
         pause(0.3)
         return target.read_text(errors="replace") if target.exists() else ""
+
+    @staticmethod
+    def busy(text):
+        """Claude Code's busy mark, also when the 80-column screen wrapped it."""
+        return BUSY_MARK in " ".join(text.split())
 
     def keys(self, label, text):
         subprocess.run(["screen", "-S", self.conversations[label].screen, "-p", "0", "-X", "stuff", text], check=True)
@@ -166,7 +182,7 @@ class Box:
             text = self.screen_text(label)
             if any(mark in text for mark in PERMISSION_MARKS):
                 raise Failed(label + " asks for a permission the scenario does not give:\n" + text[-1500:])
-            quiet = 0 if BUSY_MARK in text else quiet + 1
+            quiet = 0 if self.busy(text) else quiet + 1
             if quiet >= 2:
                 return
             pause(3)
@@ -176,7 +192,7 @@ class Box:
         """Waits until the conversation starts a turn by itself (its waiter woke it). False when it did not."""
         deadline = time.time() + wait
         while time.time() < deadline:
-            if BUSY_MARK in self.screen_text(label):
+            if self.busy(self.screen_text(label)):
                 return True
             pause(2)
         return False
@@ -219,12 +235,19 @@ class Box:
         return commands
 
     def check_own_copy(self, label):
-        """Every board.py the conversation ran is this checkout's."""
+        """Every board.py command the conversation ran is this checkout's: the command names this checkout's skill
+        folder and no other skills/board folder. A command that reaches board.py through a variable or a cd names the
+        folder where the variable is set or the cd is, in the same command, as the skill tells Claude to run it."""
         commands = self.board_commands(label)
-        others = [c for c in commands if not all(str(SKILL_FOLDER) in path or not path.startswith("/") and "/" not in path
-                                                  for path in re.findall(r"[^\s\"'=]*board\.py", c))]
+        own = str(SKILL_FOLDER)
+        others = [c for c in commands if own not in c or any(folder != own for folder in re.findall(r"[^\s\"'=]*/skills/board(?=/|\b)", c))]
         self.check(label + " ran only this checkout's board.py", bool(commands) and not others,
                    (str(len(commands)) + " board.py commands" if not others else "other copies: " + " | ".join(others[:3])))
+
+    def check_server_code(self, folder):
+        """The board's server runs this checkout's code: its ping names the board.py beside its page."""
+        board = self.api(folder, "GET", "/api/ping").get("board")
+        self.check("the server of " + folder.name + " runs this checkout's code", board == str(BOARD_PY), str(board))
 
     # Results
 
@@ -290,7 +313,7 @@ class Box:
         pids = []
         for server_file in self.root.glob("*/.claude/board/server.json"):
             pid = str(json.loads(server_file.read_text()).get("pid", ""))
-            if "board_server" in commands.get(pid, ""):
+            if "board_server" in commands.get(pid, "") and str(self.root) in commands.get(pid, ""):
                 pids.append(int(pid))
         for line in listing.splitlines():
             pid, _, command = line.strip().partition(" ")

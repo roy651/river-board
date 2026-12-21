@@ -22,6 +22,7 @@ def run(box):
     t1 = box.start("t1", proj_a)
     box.say("t1", "/river-board:board open")
     box.require("board opened in proj-a", (proj_a / ".claude" / "board.json").exists())
+    box.check_server_code(proj_a)
     record = box.session_record(proj_a).get(t1.sid, {})
     box.check("the record holds t1's conversation and folder", record.get("folder") == str(proj_a), str(record))
     sessions = box.cli(proj_a, "sessions").stdout
@@ -33,11 +34,9 @@ def run(box):
               and str(proj_a) in status.stderr, "exit " + str(status.returncode) + ": " + status.stderr.strip())
 
     opened = box.open_board(proj_b)   # with no conversation behind it
-    if opened.returncode != 0:
-        box.skip("exit 5 on another conversation's board", "could not open proj-b's board: " + opened.stderr.strip())
-    else:
-        wrong = box.cli(proj_b, "status", as_label="t1")
-        box.check("on a board without t1's record: exit 5 with both --project commands",
-                  wrong.returncode == 5 and wrong.stderr.count("--project") >= 2, "exit " + str(wrong.returncode) + ": " + wrong.stderr.strip())
+    box.require("proj-b's board opened", opened.returncode == 0, opened.stderr.strip())
+    wrong = box.cli(proj_b, "status", as_label="t1")
+    box.check("on a board without t1's record: exit 5 with both --project commands",
+              wrong.returncode == 5 and wrong.stderr.count("--project") >= 2, "exit " + str(wrong.returncode) + ": " + wrong.stderr.strip())
 
     box.check_own_copy("t1")

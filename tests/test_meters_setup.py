@@ -167,6 +167,14 @@ class MetersHookTest(unittest.TestCase):
         self.assertEqual(output.getvalue(), "")
         self.assertFalse(self.folder.exists())
 
+    def test_river_board_no_meters_leaves_the_status_line_and_scripts_alone(self):
+        # The scenario tests set it: their conversations run the SessionStart hook with the person's real home.
+        self.given_settings({"statusLine": {"type": "command", "command": agent_claude.STATUS_LINE_COMMAND}})
+        environment = dict(self.environment("true"), RIVER_BOARD_NO_METERS="1")
+        result = subprocess.run([sys.executable, str(CLI), "meters-setup", "--hook"], input="{}", capture_output=True, text=True, timeout=30, env=environment)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+        self.assertFalse(self.folder.exists(), "the hook installed the meters scripts")
+
     def test_undo_when_not_set_up_writes_declined(self):
         original = {"statusLine": {"type": "command", "command": "echo mine"}}
         self.given_settings(original)

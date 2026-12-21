@@ -1,7 +1,7 @@
 """A second conversation joins a board under its own name; a card moved to it wakes it; its record outlives it.
 
 1. t1 in proj-a: /river-board:board open (home session proj-a).
-2. t2 in proj-a: /river-board:board, work on the board as bee. board.py sessions lists proj-a first, then bee
+2. t2 in proj-a: "Work on the board as bee.", then /river-board:board. board.py sessions lists proj-a first, then bee
    listening, each with its own conversation's resume command.
 3. A card of the home session is moved to bee, as the page's "Move to session..." does. t2 wakes by itself, reads the
    `moved` item (its seenAt is stamped) and the card's owner is bee.
@@ -15,7 +15,7 @@ NAME = "second-session-and-move"
 OBJECTIVES = ["O2", "O3", "O4"]
 COVERS = ["skills/board/board.py", "skills/board/board_server.py", "skills/board/board_cards.py", "skills/board/board_doctor.py",
           "skills/board/board_hooks.py", "skills/board/board.html", "skills/board/SKILL.md"]
-TURNS = 3
+TURNS = 4
 MINUTES = 8
 
 
@@ -25,9 +25,11 @@ def run(box):
     t1 = box.start("t1", proj_a)
     box.say("t1", "/river-board:board open")
     box.require("board opened in proj-a", (proj_a / ".claude" / "board.json").exists())
+    box.check_server_code(proj_a)
 
     t2 = box.start("t2", proj_a)
-    box.say("t2", "/river-board:board, work on the board as bee")
+    box.say("t2", "Work on the board as bee.")
+    box.say("t2", "/river-board:board")
     rows = box.cli(proj_a, "sessions").stdout.strip().splitlines()
     bee = next((row for row in rows if row.startswith("bee ")), "")
     box.check("sessions: the home session first", bool(rows) and rows[0].startswith("proj-a ") and t1.sid in rows[0], "\n".join(rows))

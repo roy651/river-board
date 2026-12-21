@@ -8,8 +8,10 @@ tests/check.py says which scenarios a change touches. See README.md beside this 
 """
 
 import argparse
+import concurrent.futures
 import importlib
 import sys
+import time
 import traceback
 from pathlib import Path
 
@@ -35,30 +37,37 @@ def by_name(names):
 
 def run_one(scenario, model, keep):
     """Runs one scenario in its own sandbox and cleans it up. Returns its results: (check, verdict, detail) rows, with
-    a FAIL row when a required step failed or the scenario raised."""
-    print(scenario.NAME + " (" + ", ".join(scenario.OBJECTIVES) + ")", flush=True)
-    box = harness.Box(scenario.NAME, model=model, hint=getattr(scenario, "HINT", True), keep=keep,
-                      log=lambda line: print(line, flush=True))
-    print("  sandbox " + str(box.root), flush=True)
+    a FAIL row when a required step failed or the scenario raised. Each line it prints starts with the scenario's
+    name, since scenarios run at the same time."""
+    def log(line):
+        for part in str(line).splitlines() or [""]:
+            print("[" + scenario.NAME + "] " + part, flush=True)
+
+    log("start (" + ", ".join(scenario.OBJECTIVES) + ")")
+    started = time.time()
+    box = harness.Box(scenario.NAME, model=model, hint=getattr(scenario, "HINT", True), keep=keep, log=log)
+    log("  sandbox " + str(box.root))
     try:
         scenario.run(box)
     except harness.Failed as failure:
         box.results.append(("stopped", "FAIL", str(failure)))
-        print("  stopped: " + str(failure), flush=True)
+        log("  stopped: " + str(failure))
     except Exception:
         box.results.append(("stopped", "FAIL", traceback.format_exc()))
-        print(traceback.format_exc(), flush=True)
+        log(traceback.format_exc())
     finally:
         box.cleanup()
+    log("done in " + str(round((time.time() - started) / 60, 1)) + " min")
     return box.results
 
 
 def run_all(names, model="sonnet", keep=False):
-    """Runs the named scenarios one after another. True when no check failed (skipped checks are listed)."""
-    summary = []
-    for scenario in by_name(names):
-        results = run_one(scenario, model, keep)
-        summary.append((scenario.NAME, results))
+    """Runs the named scenarios at the same time, each in its own scratch folder (they share nothing). True when no
+    check failed (skipped checks are listed)."""
+    chosen = by_name(names)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(chosen)) as pool:
+        futures = [pool.submit(run_one, scenario, model, keep) for scenario in chosen]
+        summary = [(scenario.NAME, future.result()) for scenario, future in zip(chosen, futures)]
     print("\nScenario results")
     failed = False
     for name, results in summary:

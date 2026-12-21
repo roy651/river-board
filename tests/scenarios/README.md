@@ -20,6 +20,9 @@ python3 tests/scenarios/run.py list
 python3 tests/scenarios/run.py run not-listening --keep  # keep the scratch folder and transcripts for a look
 ```
 
+The named scenarios run at the same time, each in its own scratch folder; every line of the output starts with its
+scenario's name, and each scenario ends with the minutes it took.
+
 Needs: `claude` signed in, `screen` (ships with macOS), `lsof`. For the page checks, Node with Playwright for Node:
 set `NODE_PATH` to the `node_modules` folder holding `@playwright/test`. Without it those checks are reported as
 SKIP, not as passed.
@@ -34,7 +37,12 @@ SKIP, not as passed.
 - The system prompt names this checkout's `SKILL.md`, `topics.md` and `board.py` by their full path, except in
   `skill-loads`, which checks that Claude Code finds the skill by itself. Every scenario checks that each `board.py`
   command its conversations ran was this checkout's.
-- `RIVER_BOARD_NO_BROWSER=1`: `board.py start` opens no tab in the person's browser.
+- `RIVER_BOARD_NO_BROWSER=1`: `board.py start` opens no tab in the person's browser. `RIVER_BOARD_NO_METERS=1`: the
+  SessionStart hook leaves the person's status line and `~/.claude/river-board/` scripts alone.
+- The variables of a Claude Code session the runner may run in (`CLAUDECODE`, `CLAUDE_CODE_*` but the sign-in ones)
+  are not passed on, so a scenario conversation is not taken for a child of that session.
+- Claude Code asks whether to trust each new scratch folder; the runner answers yes. It keeps that answer in
+  `~/.claude.json`, which the runner does not edit: those entries name folders that no longer exist.
 - A permission prompt stops the scenario: the conversations may use only the tools in `harness.ALLOWED_TOOLS`.
 - At the end, the runner ends the conversations, stops the scratch boards' servers and waiters (only processes
   running this checkout's scripts from inside the scratch folder), and deletes the scratch folder and the

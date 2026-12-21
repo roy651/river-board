@@ -2129,8 +2129,8 @@ def failure_is_new(folder, reason):
 def meters_hook(project):
     """Prints nothing when there is nothing to do or nothing to say, else one line of hook JSON whose systemMessage
     tells the person what it did, or why it could not. Any failure ends here: the session is never blocked."""
-    if board_platform.windows():
-        return
+    if board_platform.windows() or os.environ.get("RIVER_BOARD_NO_METERS"):
+        return  # RIVER_BOARD_NO_METERS: set by the scenario tests, whose conversations run in the person's own home folder
     folder, settings_path = agent.current().river_board_folder(), agent.current().settings_path()
     try:
         try:
