@@ -12,8 +12,11 @@ text of the Stop hook's input, and for the `claude` command Explain runs, and fo
 import json
 import os
 import re
+import shlex
 import shutil
 from pathlib import Path
+
+import board_platform
 
 NAME = "claude"
 DISPLAY_NAME = "Claude Code"
@@ -33,6 +36,18 @@ def session_id():
     """The Claude Code session id, which Claude Code puts in CLAUDE_CODE_SESSION_ID for the session's shell commands,
     or "" outside a session."""
     return os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+
+
+def resume_command(conversation_id, folder=None):
+    """The command that opens a Claude Code conversation again in a terminal. Claude Code finds a conversation by the
+    folder it ran in, so the command starts in that folder when it is known: quoted for a POSIX shell, or for cmd on
+    Windows."""
+    command = "claude --resume " + conversation_id
+    if not folder:
+        return command
+    if board_platform.windows():
+        return 'cd /d "' + folder + '" && ' + command
+    return "cd " + shlex.quote(folder) + " && " + command
 
 
 def project_dir():

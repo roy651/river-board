@@ -6,6 +6,18 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.36.0 (2026-12-21)
+
+- The board records which conversation is behind each session name. Hover a session chip or tab for it, or click the
+  i beside it for the conversation and the command that resumes it. A "two names" or "changed" mark shows when one
+  conversation listens under two names, or the conversation behind a name changed while the previous one was active.
+- A command run from a folder whose board is not the conversation's own now stops with exit code 5 and prints the
+  command for each board, in place of listening or writing on the wrong board. From a folder with no board, it uses
+  the one board on which the conversation's waiter listened, and says so.
+- The waiter's first line says which board and name it listens on. `board.py sessions` and the Sessions table in
+  Connection check list each session, the home session first, with its resume command.
+- "Move to session..." on any card gives the card to another session and wakes that session for it.
+
 ## 0.35.4 (2026-12-21)
 
 - Four timings can be set in the environment for the tests (`RIVER_BOARD_TEAM_QUIET_SECONDS`,

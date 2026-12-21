@@ -167,6 +167,32 @@ board here or in a parent folder. Open one with /board, or join one." and starts
 meters and the Stop hook do not search upward: a session in a subfolder, such as a sub-repo, does not feed the
 board.
 
+Each board keeps a session record, `.claude/board/sessions.json` (kept out of git by `.claude/board/.gitignore`): one
+entry per conversation id, for the last 50 conversations and any whose waiter is connected. The hooks add the agent,
+the folder they ran in, that folder's session name and the time of each start, prompt and end of turn; each waiter
+adds the name it listens under, its folder, since when and when it was last heard, and, when another conversation held
+that name before, which one and when it changed. `claude_ids.json` beside it is still written as before, for older
+versions. The page shows the record on the header's session chip, each card's session chip and each session tab: a
+one-line hover, an i that opens the conversation with the command that resumes it, and two marks styled like "not
+listening": "two names" (one conversation listens under two names within ten minutes) and "changed" (the conversation
+behind a name changed in the last ten minutes, less than ten minutes after the one before it was heard). `board.py
+sessions` prints one line per name, the home session first, with the conversation behind it and its resume command.
+"Move to session..." in a card's note box makes the card another session's: it writes the card's `owner` and an
+answered item of kind `moved`, so that session's waiter wakes for it. Only the card itself moves, not its sub-cards or
+result cards; an archived card or an incoming team note cannot be moved.
+
+The record also checks the folder's board. When no `--project` is given and the agent gives the conversation's id,
+`board.py` first reads, from the disk of each registered board, which boards record that id: the boards on which
+the conversation's waiter listened (its names in `sessions.json` or `claude_ids.json`; it starts no server). Hook
+sightings alone do not count, as every conversation's hooks reach the board of the folder it started in. When the
+folder finds a board that does not record it while another board does, the command ends with exit code 5, names
+both boards and prints the `--project` command for each, before anything is started or written. When no folder
+holds a pointer and exactly one board records it, the command works on that board, with the conversation's name
+there as the default session when it has one, and says so on stderr ("No board here or above: using ..."); with
+several it lists them and ends with exit code 1. A waiter takes that board at its first pass only; at a later pass, a folder whose pointer
+is gone ends it with "No board here or in a parent folder", as before. A first command
+of a conversation on a wrong board, before any waiter of it listened on a board, is not caught. `doctor` adds an `info` line naming the conversation's board when the folder's board is not one of them.
+
 You never start or stop the server. `/board` starts it and opens the page once. It ends by itself after 30
 minutes with no page open and no waiter. A new server keeps the last one's address, so an open page reconnects by
 itself. After a plugin update, the next `board.py` command of the updated plugin restarts a server older than it, and the page
@@ -609,7 +635,9 @@ check, `ok`, `problem`, `info` or `n/a`, with the fix under each problem, and ex
   sessions. A hook that runs while the server is down is not seen. A session whose other hooks were seen counts as
   started; one with no end of turn yet is in its first turn (`info`);
 - board server: answering, and its version. `doctor` starts no server;
-- waiter: listening for this session (Claude Code only; `n/a` on Codex);
+- waiter: listening for this session (Claude Code only; `n/a` on Codex). A waiter heard less than a minute ago, ten
+  while its session has a running card or a reply not closed, is restarting after a wake (`info`): the page's rule for
+  "not listening";
 - Explain command: the `claude` command Explain runs (`info` when it is missing);
 - phone push, for information only (never a problem): Claude Code's "Push when Claude decides" in `/config`
   (`agentPushNotifEnabled`), on or off as the project's `.claude/settings.local.json`, its `.claude/settings.json`,
@@ -617,9 +645,10 @@ check, `ok`, `problem`, `info` or `n/a`, with the fix under each problem, and ex
   Claude Code uses the value saved to your account, which no file holds, and the line says unknown. Managed settings are
   not read. Phone pushes need it on. `n/a` on Codex.
 
-The settings menu's Connection check shows the same, as the board's server sees it (the home session), and a table of
-the sessions whose hooks reached the server: agent, last start, last turn end, last prompt and, on Claude Code, whether
-its waiter listens.
+The settings menu's Connection check shows the same, as the board's server sees it (the home session), and the
+Sessions table from the session record: one row per session name and conversation, the home session first, with the
+conversation id, agent, waiter, last start, last turn end, last prompt and the command that resumes it, with a copy
+button (Claude Code: `claude --resume <id>` in the folder it started in; Codex: from its own list of sessions).
 
 ### init
 
@@ -791,8 +820,8 @@ seen.
 | `skills/board/board_server.py` | The local server: serves the page, keeps the documents as files, sends live updates |
 | `skills/board/river_hub.py` | The team hub: members, invites, notes and their event logs (see Team) |
 | `skills/board/board_team.py` | The board's side of a team: the link to the hub, the outbox, the cards notes become |
-| `skills/board/board_cards.py` | Card numbers: the next sub under a number, and moving a card under another card |
-| `skills/board/board.py` | The session's command line: reads, writes, the waiter, status, new cards, checks, snapshot, restore, the list of boards and join |
+| `skills/board/board_cards.py` | Card numbers: the next sub under a number, moving a card under another card, and moving a card to another session |
+| `skills/board/board.py` | The session's command line: reads, writes, the waiter, status, new cards, checks, snapshot, restore, the list of boards, join, and the board's sessions |
 | `skills/board/board_meters.py` | The meters' feed: the status line passes its input to it, and it writes the numbers for the board's server |
 | `skills/board/snapshot.py` | Writes the md files, and the snapshot of a claude.ai board when one is moved here |
 | `skills/board/mirror.py`, `skills/board/mirror_page.html` | The phone page on claude.ai: what goes into the page's database and the plan of writes, and the page that shows it and takes replies |
@@ -802,7 +831,7 @@ seen.
 | `skills/board/board_explain.py` | Explain: the prompt, the `claude -p` call and the kept answers |
 | `skills/board/board_updates.py` | The daily check of the published version, and the changelog's reader for What's new |
 | `skills/board/agent.py`, `skills/board/agent_claude.py`, `skills/board/agent_codex.py` | The agent adapters: everything that depends on Claude Code or Codex (see Agents) |
-| `skills/board/board_doctor.py`, `skills/board/board_init.py` | `board.py doctor` and `board.py init` (see Agents) |
+| `skills/board/board_doctor.py`, `skills/board/board_init.py` | `board.py doctor` and the session record, and `board.py init` (see Agents) |
 | `codex/` | For Codex: the skill made from the Claude Code skill, its preface and maker, and the hooks example |
 | `docs/agents/codex.md` | What river-board relies on about Codex, with sources |
 | `CHANGELOG.md` | What changed in each version, shown under What's new |
@@ -816,6 +845,7 @@ seen.
 | `tests/test_agent_claude.py`, `tests/fixtures/claude/` | The contract with Claude Code: recorded hook inputs, status line input and transcript |
 | `tests/test_agent_codex.py`, `tests/fixtures/codex/` | The contract with Codex, from its documented hook inputs and rollout format, and the Codex hooks |
 | `tests/test_doctor.py` | Tests for `doctor`, the hook sightings and `init` |
+| `tests/test_sessions.py` | Tests for the session record, the waiter's first line, the check (exit code 5), the board found through the record, `sessions` and Move to session |
 | `tests/test_hub.py`, `tests/test_team.py` | Tests for the hub alone, and for moves and notes between two boards and a hub on loopback |
 | `tests/test_agent_guard.py` | Fails when a file other than the adapters names Claude Code or Codex |
 

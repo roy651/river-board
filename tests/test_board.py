@@ -59,7 +59,9 @@ def page_function(name, html=None):
 
 
 # The page's helpers that decide a card's session and draw its session chip.
-SESSION_FUNCTIONS = ["cardSession", "sessionNames", "sessionLabels", "sessionLabel", "ownerChip", "waits", "isBusy", "notListening", "notListeningTip"]
+# The session record's helpers, which the chips, the tabs and the header read (see test_sessions.py).
+RECORD_FUNCTIONS = ["sessionRecords", "nameHeard", "hooksSeen", "sessionRecord", "recordHover", "sessionMarks", "markSpans", "infoButton"]
+SESSION_FUNCTIONS = ["cardSession", "sessionNames", "sessionLabels", "sessionLabel", "ownerChip", "waits", "isBusy", "notListening", "notListeningTip"] + RECORD_FUNCTIONS
 # The state the page's notListening reads: the minute, the time the page opened, and when each session's waiter left.
 LISTENING_CONSTS = ("const NOT_LISTENING_AFTER_MS", "const BUSY_AWAY_MS", "const pageOpenedAt", "const leftAt")
 
@@ -71,6 +73,13 @@ def utc_in(seconds):
 
 def parked(title, due, **extra):
     return dict({"title": title, "state": "parked", "waitingOn": "a run", "due": due, "atDue": "check"}, **extra)
+
+
+def wake_lines(output):
+    """A waiter's output after its first line, which says where it listens (board.py listening_line)."""
+    lines = output.splitlines()
+    assert lines and lines[0].startswith("Listening on "), lines[:1]
+    return lines[1:]
 
 
 def wait_until(condition, seconds, step=0.1):
@@ -90,8 +99,11 @@ class BoardTest(unittest.TestCase):
         self.processes = []
         # Every server a test starts, and every board.py it runs, lists boards here, never under ~/.claude/river-board.
         # No server asks GitHub for a newer version: the tests of that check turn it on themselves (test_updates.py).
+        # No conversation id: a suite run from a Claude Code session would otherwise send that session's id, and
+        # board.py's check of the session record could refuse a command (the tests of the record set their own).
         self.board_home = Path(tempfile.mkdtemp(prefix="board-registry-"))
-        environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.board_home), "CLAUDE_PLUGIN_OPTION_CHECK_UPDATES": "false", "RIVER_BOARD_DIGEST_CARD": "off"})
+        environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.board_home), "CLAUDE_PLUGIN_OPTION_CHECK_UPDATES": "false", "RIVER_BOARD_DIGEST_CARD": "off",
+                                                   "CLAUDE_CODE_SESSION_ID": ""})
         environment.start()
         self.addCleanup(environment.stop)
 
@@ -1344,7 +1356,7 @@ const rendered = (frag) => frag.children.map(tree).filter(c => c !== "");
     # The team parts of the card's note box and of render(), stood in for in the tests of the board's own parts;
     # test_team.py tests the real ones. `var` and function declarations, so a script may include them twice.
     TEAM_STUBS = """
-var sendingTo = {}, movingUnder = {}, teamOn = false;
+var sendingTo = {}, movingUnder = {}, movingSession = {}, teamOn = false;
 function cardTeamButtons() { return []; }
 function takenNote() { return null; }
 function drawTeam() {}
@@ -2111,7 +2123,7 @@ console.log(JSON.stringify({ defaults, kept, bad, refused, storedAfterRefused: s
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith(("const FIT_STEPS", "const NOBODY_LISTENS", "let mirrorRefused", "let drawnAt") + LISTENING_CONSTS)]
         names = ["pad", "nextUtc", "untilUtc", "boardMeta", "boardTitle", "lastChange", "drawLastChange", "tick", "cameDue", "placeTools", "fitHeader", "facts",
-                 "unseen", "sessionStatus", "cardSession", "renderBar", "waits", "isBusy", "notListening", "notListeningTip", "setAlerts", "mirrorDoc", "mirrorView", "drawMirror"]
+                 "unseen", "sessionStatus", "cardSession", "renderBar", "waits", "isBusy", "notListening", "notListeningTip", "setAlerts", "mirrorDoc", "mirrorView", "drawMirror"] + RECORD_FUNCTIONS
         return self.page_helpers(page) + """
 globalThis.window = globalThis;
 const nodes = {};
@@ -3138,8 +3150,10 @@ console.log(JSON.stringify({
         # A card stored with the home session's name is a home card.
         self.assertEqual(result["homeNamedReply"], running)
         page = PAGE.read_text()
-        # The chip sits right after the need-you chip, outside the part of the row that fitHeader() trims.
-        self.assertIn('<span class="needchip" id="needChip" hidden></span>\n    <span class="sessionchip" id="listening"></span>\n    <div class="headright" id="headRight">', page)
+        # The chip sits right after the need-you chip, outside the part of the row that fitHeader() trims, with the
+        # home session's record marks and its i after it.
+        self.assertIn('<span class="needchip" id="needChip" hidden></span>\n    <span class="sessionchip" id="listening"></span>\n    <span class="sessionmarks" id="homeMarks"></span>\n'
+                      '    <button type="button" class="infobtn" id="homeInfo" hidden aria-label="The home session\'s conversation" title="The home session\'s conversation">i</button>\n    <div class="headright" id="headRight">', page)
         self.assertIn(".sessionchip.running { background: var(--accent-soft); color: var(--accent); }", page)
         self.assertIn(".pill.running { background: var(--accent-soft); color: var(--accent); }", page)
         self.assertIn('const FIT_STEPS = ["noml", "noclock", "wrapall"];', page)
@@ -3275,7 +3289,7 @@ console.log(JSON.stringify({ alone, two, chosen, keptOnRedraw: [keptOnRedraw.val
         consts = [line for line in page.splitlines() if line.startswith(("const SESSION_LABEL_MAX", "const relabeling", "const SERVER_DOWN", "let closingTab") + LISTENING_CONSTS)]
         names = ["facts", "unseen", "logTime", "sessionNames", "cardSession", "tabSessions", "chosenSession", "inSession", "drawSessionTabs", "sessionLabels", "waits", "isBusy", "notListening", "notListeningTip",
                  "sessionLabel", "tabPencil", "tabLabelBox", "saveTabLabel", "fail", "clearSendFailure", "tabCloser", "openCardsOf", "closeTabQuestion",
-                 "closeTabAsk", "closeSessionTab"]
+                 "closeTabAsk", "closeSessionTab"] + RECORD_FUNCTIONS
         return self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 document.createTextNode = (text) => String(text);
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
@@ -5518,7 +5532,7 @@ class CliTest(BoardTest):
         self.assertEqual(self.call("POST", "/api/end-waiter", {"session": "zed"}), (200, {"ended": True}))
         output, _ = waiters["zed"].communicate(timeout=10)
         self.assertEqual(waiters["zed"].returncode, 4)
-        self.assertEqual(output.strip(), "The person closed this session's tab on the board: stop listening.")
+        self.assertEqual(wake_lines(output), ["The person closed this session's tab on the board: stop listening."])
         self.assertTrue(wait_until(lambda: self.call("GET", "/api/ping")[1]["sessions"] == ["yan"], 5), "the closed session still counts")
         time.sleep(0.5)
         self.assertIsNone(waiters["yan"].poll(), "the other session's waiter ended")
@@ -5526,7 +5540,7 @@ class CliTest(BoardTest):
         # No waiter under that name: no error, and its next waiter ends as it connects, with the same line and code.
         self.assertEqual(self.call("POST", "/api/end-waiter", {"session": "zed"}), (200, {"ended": False}))
         again = self.cli("wait", "--session", "zed", timeout=20)
-        self.assertEqual((again.returncode, again.stdout.strip()), (4, "The person closed this session's tab on the board: stop listening."))
+        self.assertEqual((again.returncode, wake_lines(again.stdout)), (4, ["The person closed this session's tab on the board: stop listening."]))
         # The mark is used once: the waiter after it listens.
         third = subprocess.Popen([sys.executable, str(CLI), "--project", str(self.project), "wait", "--session", "zed"], stdout=subprocess.PIPE, text=True)
         self.processes.append(third)
@@ -5613,7 +5627,7 @@ class CliTest(BoardTest):
         elapsed = time.monotonic() - written
         self.assertEqual(waiter.returncode, 0)
         self.assertTrue(1.5 <= elapsed < 4, "the waiter ended after " + str(elapsed) + " s")
-        lines = output.splitlines()
+        lines = wake_lines(output)
         self.assertEqual(lines[0], "1 parked card is due. echoReplies: off.")
         self.assertEqual(len(lines), 2, output)
         due = json.loads(lines[1])
@@ -5662,7 +5676,7 @@ class CliTest(BoardTest):
         output, _ = waiter.communicate(timeout=15)
         elapsed = time.monotonic() - parked_at
         self.assertTrue(1.5 <= elapsed < 4, "the waiter ended after " + str(elapsed) + " s")
-        lines = output.splitlines()
+        lines = wake_lines(output)
         self.assertEqual(lines[0], "1 parked card is due. echoReplies: off.")
         due = json.loads(lines[1])
         self.assertEqual((due["stream"], due["waitingOn"], due["atDue"], due["due"], due["version"]), ("mine", "Dora's numbers", "ask", park["due"], 2))
@@ -5673,7 +5687,7 @@ class CliTest(BoardTest):
                            {"op": "set", "collection": "streams", "doc_id": "late", "data": parked("Late", utc_in(-60), no=1)},
                            {"op": "set", "collection": "streams", "doc_id": "talk", "data": {"no": 2, "title": "Talk", "state": "you"}},
                            {"op": "set", "collection": "items", "doc_id": "i1", "data": {"stream": "talk", "status": "answered", "reply": "go", "repliedAt": "2026-12-07T10:00:00Z"}})
-        lines = self.start_waiter().communicate(timeout=15)[0].splitlines()
+        lines = wake_lines(self.start_waiter().communicate(timeout=15)[0])
         self.assertEqual(lines[0], "1 reply waits. 1 parked card is due. echoReplies: on.")
         self.assertEqual([json.loads(line).get("item", json.loads(line)["stream"]) for line in lines[1:]], ["i1", "late"])
 
@@ -5685,7 +5699,7 @@ class CliTest(BoardTest):
         self.restore_write({"op": "set", "collection": "streams", "doc_id": "talk", "data": {"no": 2, "title": "Talk", "state": "you"}},
                            {"op": "set", "collection": "items", "doc_id": "i1", "data": {"stream": "talk", "status": "answered", "reply": "see", "repliedAt": "2026-12-07T10:00:00Z", "files": files}},
                            {"op": "set", "collection": "items", "doc_id": "i2", "data": {"stream": "talk", "status": "answered", "reply": "plain", "repliedAt": "2026-12-07T10:00:01Z"}})
-        lines = [json.loads(line) for line in self.start_waiter().communicate(timeout=15)[0].splitlines()[1:]]
+        lines = [json.loads(line) for line in wake_lines(self.start_waiter().communicate(timeout=15)[0])[1:]]
         by_item = {line["item"]: line for line in lines}
         folder = (self.project / ".claude" / "board" / "attachments").resolve()
         self.assertEqual(by_item["i1"]["files"], [{"path": str(folder / "abcdefghij0123456789.png"), "name": "shot.png", "type": "image/png"},
@@ -6516,7 +6530,7 @@ eval(fs.readFileSync(standInPath, "utf8"));
         self.assertEqual((compact["request"], compact["handled"]), (5, 4))
         output, _ = home.communicate(timeout=10)
         self.assertEqual(home.returncode, 0)
-        self.assertEqual(output.splitlines(), ["A compact is requested. echoReplies: off.", json.dumps({"compact": True, "request": 5, "requestedAt": compact["requestedAt"]})])
+        self.assertEqual(wake_lines(output), ["A compact is requested. echoReplies: off.", json.dumps({"compact": True, "request": 5, "requestedAt": compact["requestedAt"]})])
         time.sleep(1)
         self.assertIsNone(other.poll(), "another session's waiter woke for the compact request")
 
@@ -6551,7 +6565,7 @@ class MirrorWakeTest(BoardTest):
         self.write({"op": "set", "collection": "meta", "doc_id": "mirror", "data": {"wanted": True, "wantedAt": utc_in(0)}})
         output, _ = home.communicate(timeout=10)
         self.assertEqual(home.returncode, 0)
-        self.assertEqual(output.splitlines(), ["The mirror is requested. echoReplies: off."])
+        self.assertEqual(wake_lines(output), ["The mirror is requested. echoReplies: off."])
         time.sleep(1)
         self.assertIsNone(other.poll(), "another session's waiter woke for the mirror request")
         self.assertIn("other", self.call("GET", "/api/ping")[1]["sessions"], "the other waiter no longer listens")
@@ -6565,7 +6579,7 @@ class MirrorWakeTest(BoardTest):
         self.assertIn("home", self.call("GET", "/api/ping")[1]["sessions"], "the waiter no longer listens")
         self.write({"op": "update", "collection": "meta", "doc_id": "mirror", "data": {"wanted": False, "wantedAt": utc_in(0)}})
         output, _ = waiter.communicate(timeout=10)
-        self.assertEqual(output.splitlines(), ["The mirror is switched off. echoReplies: off."])
+        self.assertEqual(wake_lines(output), ["The mirror is switched off. echoReplies: off."])
         # The session handled the switch-off: the next waiter keeps waiting.
         self.write({"op": "update", "collection": "meta", "doc_id": "mirror", "data": {"state": "off", "handledWanted": False}})
         again = self.start_waiter("home")
@@ -7099,7 +7113,7 @@ class RecurringCliTest(BoardTest):
         self.restore_write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "Test", "lastNo": 58}},
                            {"op": "set", "collection": "streams", "doc_id": "hourly", "data": hourly},
                            {"op": "set", "collection": "streams", "doc_id": "plain", "data": parked("Plain", utc_in(-60), no=58)})
-        lines = self.start_waiter().communicate(timeout=15)[0].splitlines()
+        lines = wake_lines(self.start_waiter().communicate(timeout=15)[0])
         self.assertEqual(lines[0], "2 parked cards are due. echoReplies: off.")
         woken = {json.loads(line)["stream"]: json.loads(line) for line in lines[1:]}
         self.assertEqual(woken["hourly"]["repeat"], hourly["repeat"])
@@ -7248,7 +7262,7 @@ class RecurringCliTest(BoardTest):
                    {"op": "set", "collection": "streams", "doc_id": "stuck", "data": dict(recurring("Stuck", 1, every="hours", hours=1, running=True, runStartedAt=utc_in(-7198)), state="running")},
                    {"op": "set", "collection": "streams", "doc_id": "alive", "data": dict(recurring("Alive", 2, every="hours", hours=1, running=True, runStartedAt=utc_in(-600)), state="running")})
         written = time.monotonic()
-        lines = self.start_waiter().communicate(timeout=15)[0].splitlines()
+        lines = wake_lines(self.start_waiter().communicate(timeout=15)[0])
         self.assertGreaterEqual(time.monotonic() - written, 1, "the waiter woke before the timeout")
         self.assertEqual(lines[0], "1 recurring card has a run past its timeout. echoReplies: off.")
         self.assertEqual(len(lines), 2, lines)

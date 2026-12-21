@@ -192,12 +192,15 @@ class DoctorLinesTest(unittest.TestCase):
         self.assertNotIn(" start)", self.report(agent_claude, answer={"version": "0.31.0"}, sid=SID)["stop"]["fix"])
 
     def test_a_waiter_heard_lately_is_between_replies(self):
-        answer = {"version": "0.31.0", "sessions": [], "heard": {"home": "2026-12-17T11:57:00Z"}}
+        """The page's rule: heard less than a minute ago, ten while the session is busy (the ping's `busy`)."""
+        answer = {"version": "0.31.0", "sessions": [], "heard": {"home": "2026-12-17T11:59:10Z"}}
         line = self.report(agent_claude, answer=answer)["waiter"]
         self.assertEqual((line["state"], line["detail"]),
-                         ("info", "between replies: the waiter of session home was heard at 2026-12-17T11:57:00Z and restarts after each wake"))
-        stale = self.report(agent_claude, answer=dict(answer, heard={"home": "2026-12-17T11:54:59Z"}))["waiter"]
+                         ("info", "between replies: the waiter of session home was heard at 2026-12-17T11:59:10Z and restarts after each wake"))
+        stale = self.report(agent_claude, answer=dict(answer, heard={"home": "2026-12-17T11:58:59Z"}))["waiter"]
         self.assertEqual(stale["state"], "problem")
+        busy = self.report(agent_claude, answer=dict(answer, heard={"home": "2026-12-17T11:51:00Z"}, busy=["home"]))["waiter"]
+        self.assertEqual(busy["state"], "info")
         other = self.report(agent_claude, answer=dict(answer, heard={"review": "2026-12-17T11:59:00Z"}))["waiter"]
         self.assertEqual(other["state"], "problem")
 
@@ -313,7 +316,7 @@ class DoctorCommandTest(BoardTest):
         ignore.write_text("team.json\n")
         for event in ("start", "prompt"):
             self.assertEqual(self.call("POST", "/api/seen", {"sid": SID, "event": event, "agent": "claude"})[0], 200)
-        self.assertEqual(ignore.read_text(), "team.json\nhooks_seen.json\n")
+        self.assertEqual(ignore.read_text(), "team.json\nhooks_seen.json\nsessions.json\n")
 
     def test_sightings_survive_a_restart_and_the_page_reads_them(self):
         process = self.start_server()

@@ -75,6 +75,7 @@ writes them by hand. It needs `python3` and a browser on this machine. The page 
 | `mirror --session <name> --replies <file \| none> [--paste <file>] [--read-mode <mode>] [--off]` | A read of the phone page by the home session: imports the replies the listing holds and the pasted block's lines onto the board, writes `meta/mirror.polledAt`, prints the plan that marks them, then a line of counts (see "Board on the phone"). `--poll-error "<reason>"` instead notes a failed read. Starts the server. |
 | `push-text [--session <name>] [<item id> ...] [--card <card id> ...]` | The one line to push to the person's phone for these new asks, team notes or cards, or nothing (see "Phone push"). A line for new asks while the phone page is published writes `meta/mirror.pushAt` through the server; on team notes it stamps `pushedAt` (see "Team"). |
 | `boards` | The person's other boards on this machine, one JSON line each: `project`, `title`, `session` (its home session), `running`. Starts no server. |
+| `sessions` | One line per session name of this board, the home session first (it reads the phone page): the conversation behind it last, its agent, `listening` or when its waiter was last heard, its folder, and the command that resumes the conversation. For bringing the sessions back after a restart. |
 | `join <folder> --session <name>` | Makes this folder work on the board of `<folder>`, as the session `<name>` (see "Open a board"). Starts no server. |
 
 After a `set`, `update` or `batch`, `board.py` prints on stderr, under "Check on what you just wrote:", what `check`
@@ -100,8 +101,16 @@ quotes: the shell drops backslashes that are not quoted. The session meters are 
    `session` names the home session (see "Several sessions on one board"). When `status` finds one, here or in a
    parent folder, that is this session's board: follow "Resume a board", and never offer a new board or a join. A
    pointer with a `url` and no `mode` is a board on claude.ai: follow "Move a claude.ai board here". Never open a
-   second board for the same project unless the person asks.
-2. When `status` says "No board here or in a parent folder", run `board.py boards` first. When it prints nothing,
+   second board for the same project unless the person asks. When `status` works but says on stderr `No board here
+   or above: using <title> (<folder>), ...`, this folder has no board of its own: the board it names is one this
+   conversation listened on before. Ask the person one question: use that board, open a new board here (step 3), or
+   join another board (step 2). After a new board here or a join, the commands run here end with exit code 5 until
+   this conversation's waiter has listened on this folder's board: run each of them as `board.py --project <this
+   folder> <command>` (`--project` goes before the command), the waiter included. The command printed for the other
+   board is not the one to run then.
+2. When `status` says "No board here or in a parent folder, and this conversation is on several boards", ask the
+   person which of the listed boards to use (then run the command printed for it), or whether to open a new board
+   here (step 3); offer no join. When `status` says "No board here or in a parent folder", run `board.py boards` first. When it prints nothing,
    go on with step 3. When it prints boards, ask the person one question that lists them (title, folder, running or
    not): open a new board here, or join one of them. To join one:
    - Take a session name: the folder's name, unless the person gives another. It must differ from that board's home
@@ -142,9 +151,10 @@ On `$river-board` in a session that has not used the board yet, or when the pers
    on that board, the waiter runs as `wait --session <that name>`, and step 4 is left to the home session. When
    `board.py` says the joined board is gone, tell the person what it says.
    `board.py` finds the pointer as git finds a repository: in the current folder or the nearest parent folder that
-   has one, so a session that moved into a subfolder keeps its board. With none, every command but `boards`, `join`
-   and `meters-setup` refuses with "No board here or in a parent folder." and starts nothing: tell the person, and
-   never open a board in a subfolder to make it pass.
+   has one, so a session that moved into a subfolder keeps its board. With none, a command works on the one board
+   this conversation's waiter listened on and says so on stderr (see "Wake-up"); when there is no such board, or
+   several, every command but `boards`, `join` and `meters-setup` refuses with "No board here or in a parent folder"
+   and starts nothing: tell the person, and never open a board in a subfolder to make it pass.
 2. Run `board.py start`. It opens the page only when no page is open.
 3. Run `board.py status`, and read the items and transcript lines of the cards it names (`board.py query items
    stream=<id>`, `board.py query talk stream=<id>`). Keep the cards, the open and answered items, and the newest
@@ -195,7 +205,26 @@ folder as a background command (the shell tool, in the background). `<name>` is 
   not know due times.
 - Run one waiter per session at a time. Only the main session runs it, not a subagent.
 - It ends with exit code 2 and says so when the session's process is gone. If it ends with any other error, say so
-  once in the chat and start it again.
+  once in the chat and start it again, except for the two refusals in the next bullet.
+- It ends with exit code 1 and "No board here or in a parent folder" when no folder from the shell's folder up holds
+  a board and no board records this conversation's waiter, or when several boards do (it then lists a `--project`
+  command for each). It ends with exit code 5 when the shell's folder finds a board that has no record of this
+  conversation's waiter while another board has one; it prints both boards and a `--project` command for each.
+  Every `board.py` command refuses the same way. Do not start it again from the same folder: run the command for
+  the board the person asked you to work on; when unsure, ask. With no printed command, start it from the board's
+  folder, or as `board.py --project <board's folder> wait --session <name>` (`--project` goes before the command).
+  Say so in the chat.
+- Its first line, printed once it connects, says where it listens: `Listening on <title> (<folder>) as <name>,
+  since <MM-DD HH:MM> UTC`, or `..., first time on this board`. A board or name you did not expect means the shell is
+  in another folder: end the waiter and start it from the board's folder.
+- When the shell's folder has no board and exactly one board records this conversation's waiter, every `board.py`
+  command works on that board and says so on stderr: `No board here or above: using <title> (<folder>), where this
+  conversation is <name>`. That is expected: carry on.
+- A reply with `kind` `moved` and the title "Moved to <name> from <old name>" means the person moved that card to
+  this session on the page: the card is now yours. Stamp `seenAt` on it and close it (`status` `closed`), then work
+  on the card as its owner.
+- `board.py sessions` lists this board's sessions, the home session first, each with the conversation behind it and
+  the command that resumes it.
 - It ends with exit code 3 when another session's waiter already listens under the same name. Say so in the chat,
   do not start the waiter again under that name, and ask the person for this session's name.
 - It ends with exit code 4 and the line "The person closed this session's tab on the board: stop listening." when

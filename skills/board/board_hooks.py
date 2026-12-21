@@ -10,7 +10,9 @@ only when the session wrote at least one transcript line through board.py in tha
 board_server.py). The page shows it under those lines when "Full text" is ticked.
 
 start, when a session starts, and prompt, when the person sends a prompt: they tell the server the hook ran (POST
-/api/seen), for `board.py doctor`. The server notes stop from /api/turn, or from /api/seen when there was no text.
+/api/seen), for `board.py doctor`, with the hook's folder and that folder's session name, for the session record
+(see board_doctor). The server notes stop from /api/turn, or from /api/seen when there was no text. /api/turn carries
+neither: an older server refuses a turn with other fields.
 
 On an agent whose replies come through the hooks (the adapter's REPLIES_THROUGH_HOOKS: Codex, which has no waiter
 wake), the hooks also hand the board to the session, in the shape the adapter's hook_output gives: start the board's
@@ -39,7 +41,7 @@ HOOK_SECONDS = 5
 TURN_TEXT_MAX = 20000
 CUT_NOTE_MAX = 100        # characters the note on a cut text may add
 NO_TURNS_VARIABLE = "RIVER_BOARD_NO_TURNS"
-SESSION_ID = re.compile(r"^[A-Za-z0-9-]{1,100}$")
+SESSION_ID = re.compile(r"^[A-Za-z0-9-]{1,100}\Z")
 BOARD_SCRIPT = Path(__file__).resolve().with_name("board.py")
 HANDED_FILE = "hooks_handed.json"
 HANDED_SESSIONS = 50      # sessions whose handed things are kept
@@ -79,22 +81,23 @@ def board_folder_of(folder):
 
 def server_of(hook):
     """The adapter, the session id, the board's server (None when the folder has no board or its server file), the
-    board's folder and the session's name on it."""
+    board's folder, the session's name on it and the hook's folder."""
     import agent
     import board
     adapter = agent.current()
     sid, hook_folder = adapter.hook_session(hook)
     folder = board_folder_of(hook_folder)
     if not folder or not SESSION_ID.match(sid):
-        return adapter, sid, None, None, None
+        return adapter, sid, None, None, None, hook_folder
     session = board.board_folder(hook_folder.resolve())[1]
-    return adapter, sid, board.read_server_file(folder), folder, session
+    return adapter, sid, board.read_server_file(folder), folder, session, hook_folder
 
 
-def seen(server, sid, event):
+def seen(server, sid, event, hook_folder, session):
     import agent
     import board
-    board.request(server, "POST", "/api/seen", {"sid": sid, "event": event, "agent": agent.current().NAME}, timeout=HOOK_SECONDS)
+    body = {"sid": sid, "event": event, "agent": agent.current().NAME, "folder": str(hook_folder), "session": session}
+    board.request(server, "POST", "/api/seen", body, timeout=HOOK_SECONDS)
 
 
 def captured(function, *args):
@@ -165,11 +168,11 @@ def replies_text(server, folder, session, sid, only_new=False):
 
 def start(hook):
     import board
-    adapter, sid, server, folder, session = server_of(hook)
+    adapter, sid, server, folder, session, hook_folder = server_of(hook)
     if not server:
         return ""
     try:
-        seen(server, sid, "start")
+        seen(server, sid, "start", hook_folder, session)
     except OSError:
         if adapter.REPLIES_THROUGH_HOOKS:
             return adapter.hook_output("start", "river-board: this folder has a board, but its server is not running. "
@@ -185,10 +188,10 @@ def start(hook):
 
 
 def prompt(hook):
-    adapter, sid, server, folder, session = server_of(hook)
+    adapter, sid, server, folder, session, hook_folder = server_of(hook)
     if not server:
         return ""
-    seen(server, sid, "prompt")
+    seen(server, sid, "prompt", hook_folder, session)
     return adapter.hook_output("prompt", replies_text(server, folder, session, sid)) if adapter.REPLIES_THROUGH_HOOKS else ""
 
 
@@ -196,7 +199,7 @@ def stop(hook):
     import board
     if os.environ.get(NO_TURNS_VARIABLE):
         return ""
-    adapter, sid, server, folder, session = server_of(hook)
+    adapter, sid, server, folder, session, hook_folder = server_of(hook)
     if not server:
         return ""
     start_time, text = adapter.turn_from_hook(hook)
@@ -204,7 +207,7 @@ def stop(hook):
         now = datetime.now(timezone.utc).isoformat()
         board.request(server, "POST", "/api/turn", {"sid": sid, "start": second_of(start_time) or second_of(now), "text": cut(text)}, timeout=HOOK_SECONDS)
     else:
-        seen(server, sid, "stop")
+        seen(server, sid, "stop", hook_folder, session)
     if not adapter.REPLIES_THROUGH_HOOKS or hook.get("stop_hook_active") is True:
         return ""
     return adapter.hook_output("stop", replies_text(server, folder, session, sid, only_new=True))
