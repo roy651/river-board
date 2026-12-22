@@ -841,7 +841,9 @@ class Store:
     def note_hook(self, sid, event, agent_name=None, folder=None, session=None):
         """A hook of this agent session reached the server (see board_doctor). The hook names its agent; a turn does
         not, and keeps the one noted before, else this server's. The hook's folder and that folder's session name go
-        into the session record; a hook older than the record sends neither."""
+        into the session record; a hook older than the record sends neither. A sighting that gives the record a hook
+        time it did not have (the conversation's first start, prompt or stop here) is announced to the streams, so an
+        open page drops its "no hooks" mark; later sightings of the same hook are not, to spare an event per turn."""
         if not isinstance(sid, str) or not board_hooks.SESSION_ID.match(sid) or event not in board_doctor.EVENTS:
             raise Refused(400, "a sighting is {sid, event, agent}, with an agent session id and an event of " + ", ".join(board_doctor.EVENTS))
         if agent_name not in agent.AGENTS:
@@ -849,9 +851,12 @@ class Store:
         with self.lock:
             agent_name = agent_name or (self.hooks_seen.get(sid) or {}).get("agent") or agent.current().NAME
             now = datetime.now(timezone.utc)
+            first = not (self.records.get(sid) or {}).get(event)
             board_doctor.note_hook(self.data_dir.parent, self.hooks_seen, sid, event, agent_name, now)
             board_doctor.note_sighting(self.records, sid, event, agent_name, folder, session, now)
             board_doctor.write_records(self.data_dir.parent, self.records, set(self.waiter_ids.values()))
+        if first:
+            self.announce_listening()  # it takes the lock itself
 
     def doctor(self, project, version):
         """board_doctor's lines for the home session, as the server sees them, and the sessions whose hooks it saw."""

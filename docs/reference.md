@@ -177,7 +177,9 @@ board here or in a parent folder. Open one with /board, or join one." and starts
 meters and the Stop hook do not search upward: a session in a subfolder, such as a sub-repo, does not feed the
 board. The one exception is a conversation on the board: when the hooks' folder has no board and exactly one board
 records the conversation's waiter (as below), the hooks report to that board, so the turns of a conversation started
-in a sibling worktree still reach it. A folder with a board of its own keeps it.
+in a sibling worktree still reach it. A folder with a board of its own keeps it; then, and from a folder with no board
+when several boards record the conversation, each board that records it gets only a sighting of the hook (no turn, no
+session name), so it does not mark the conversation "no hooks".
 
 Each board keeps a session record, `.claude/board/sessions.json` (kept out of git by `.claude/board/.gitignore`): one
 entry per conversation id, for the last 50 conversations and any whose waiter is connected. The hooks add the agent,

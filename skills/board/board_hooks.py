@@ -106,10 +106,11 @@ def recorded_board(sid):
 
 def server_of(hook):
     """The adapter, the session id, the board's server (None when there is no board or its server file), the board's
-    folder, the session's name on it and the hook's folder. The board is the hook folder's (board_folder_of); a folder with none, such as a sibling worktree a conversation
-    started in, reports to the one board on which the conversation's waiter listened (recorded_board). The session
-    sent then is None: the record must not learn a folder session the folder does not have. A folder with a board
-    keeps it, even when the conversation is recorded on another one."""
+    folder, the session's name on it and the hook's folder. The board is the hook folder's (board_folder_of); a folder
+    with none, such as a sibling worktree a conversation started in, reports to the one board on which the
+    conversation's waiter listened (recorded_board). The session sent then is None: the record must not learn a folder
+    session the folder does not have. A folder with a board keeps it, even when the conversation is recorded on another
+    one: that board gets a sighting only (sight_recorded_boards)."""
     import agent
     import board
     adapter = agent.current()
@@ -124,6 +125,31 @@ def server_of(hook):
     if not folder:
         return adapter, sid, None, None, None, hook_folder
     return adapter, sid, board.read_server_file(folder), folder, None, hook_folder
+
+
+def sight_recorded_boards(event, hook):
+    """Sends a sighting only (/api/seen, with no session; never a turn) to each board on which this conversation's
+    waiter listened (board.recorded_boards) that server_of did not report to: every one but the folder's own board,
+    and, from a folder with no board, every one when there are several. So such a board knows the conversation's hooks
+    run and does not mark it "no hooks". A board whose server does not answer is skipped."""
+    import agent
+    import board
+    sid, hook_folder = agent.current().hook_session(hook)
+    if not SESSION_ID.match(sid):
+        return
+    own = board_folder_of(hook_folder)
+    recorded = board.recorded_boards(sid)
+    if not own and len(recorded) == 1:
+        return  # server_of reported to it
+    for entry in recorded:
+        if own and board.same_folder(own, entry["project"]):
+            continue
+        server = board.read_server_file(entry["project"])
+        try:
+            if server:
+                seen(server, sid, event, hook_folder, None)
+        except Exception:
+            continue  # one board that fails leaves the others their sighting
 
 
 def session_line(adapter, session):
@@ -378,13 +404,19 @@ def waiter_check(adapter, hook, sid, server, folder):
 
 
 def run(event, hook, said):
-    """Runs the event's hook and keeps what it prints for the agent in said[0]."""
+    """Runs the event's hook and keeps what it prints for the agent in said[0], then sends the sightings of the other
+    boards that record the conversation (sight_recorded_boards). They come after said[0] is set, so a slow server
+    there cannot cost the session what the hook prints: main prints it at HOOK_SECONDS whatever is still running."""
+    if os.environ.get(NO_TURNS_VARIABLE):
+        return
     try:
-        if os.environ.get(NO_TURNS_VARIABLE):
-            return
         said[0] = {"stop": stop, "start": start, "prompt": prompt}[event](hook) or ""
     except BaseException:
         pass  # a hook never disturbs the session: any failure, a server that does not answer included, writes nothing
+    try:
+        sight_recorded_boards(event, hook)
+    except BaseException:
+        pass  # the same
 
 
 def main():

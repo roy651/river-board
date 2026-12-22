@@ -40,11 +40,17 @@ class Board:
         (self.project / ".claude").mkdir()
         (self.project / ".claude" / "board.json").write_text(json.dumps({"mode": "local", "title": title, "session": "home"}))
         self.board_dir = self.project / ".claude" / "board"
+        # An empty home for its server and board.py, as BoardTest gives: neither reads the person's installed
+        # river-board.
+        self.home = Path(tempfile.mkdtemp(prefix="team-home-"))
         self.process = None
         test.addCleanup(self.stop)
 
+    def environment(self):
+        return dict(os.environ, HOME=str(self.home))
+
     def start(self):
-        self.process = subprocess.Popen([sys.executable, str(SERVER), "--project", str(self.project)])
+        self.process = subprocess.Popen([sys.executable, str(SERVER), "--project", str(self.project)], env=self.environment())
         server_file = self.board_dir / "server.json"
 
         def written():
@@ -70,7 +76,8 @@ class Board:
         return response.status, answer
 
     def cli(self, *args):
-        result = subprocess.run([sys.executable, str(CLI), "--project", str(self.project), *args], capture_output=True, text=True, timeout=30)
+        result = subprocess.run([sys.executable, str(CLI), "--project", str(self.project), *args], capture_output=True, text=True, timeout=30,
+                                env=self.environment())
         return result
 
     def docs(self, collection):
@@ -96,6 +103,12 @@ class MoveUnderTest(unittest.TestCase):
     def setUp(self):
         board_environment(self)
         self.board = Board(self, "Moves").start()
+
+    def test_the_board_runs_with_an_empty_home(self):
+        # Its server and board.py never read the person's installed river-board.
+        home = Path(self.board.environment()["HOME"])
+        self.assertNotEqual(home, Path(os.environ["HOME"]))
+        self.assertEqual(list(home.iterdir()), [])
 
     def make(self, card_id, **data):
         status, answer = self.board.call("POST", "/api/write", {"writes": [{"op": "set", "collection": "streams", "doc_id": card_id, "data": data}]})

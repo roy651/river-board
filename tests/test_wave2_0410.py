@@ -11,15 +11,17 @@ Every conversation id here is made up. No test reads the real registry of boards
 
 import json
 import os
+import socket
 import subprocess
 import sys
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
 import test_board
-from test_board import REAL_HOME, BoardTest, CLI, NODE, PLUGIN_VERSION, SKILL, wait_until
+from test_board import REAL_HOME, SERVER, BoardTest, CLI, NODE, PLUGIN_VERSION, SKILL, wait_until
 from test_sessions import ALPHA_ID, CODEX_ID, OTHER_ID, RecordTestBase, page_session_script, pointer
 from test_turns import iso as turn_iso, lines_of, transcript
 
@@ -178,26 +180,67 @@ class RecordedBoardHookTest(HookTestBase):
         self.assertEqual(self.turn_ids(self.project), [])
         self.assertNotIn(OTHER_ID, self.records())
 
-    def test_a_conversation_recorded_on_two_boards_posts_nothing(self):
+    def server_in(self, folder):
+        """Starts a board server for another folder, stopped at the end of the test. Its server.json."""
+        process = subprocess.Popen([sys.executable, str(SERVER), "--project", str(folder)])
+        self.processes.append(process)
+        server_file = folder / ".claude" / "board" / "server.json"
+        self.assertTrue(wait_until(lambda: server_file.exists() and json.loads(server_file.read_text()).get("pid") == process.pid, 5))
+        return json.loads(server_file.read_text())
+
+    def not_marked(self, project, name):
+        """Whether doctor's row for `name` on that board, an hour on with its waiter connected, is free of "no hooks"."""
+        rows = board_doctor.session_report(agent_claude, {}, [name], {}, self.records(project), "home", {name: ALPHA_ID},
+                                           now=datetime.now(timezone.utc) + timedelta(hours=1))
+        return [row["noHooks"] for row in rows if row["name"] == name] == [False]
+
+    def test_a_conversation_recorded_on_two_boards_sends_each_a_sighting_only(self):
+        # Round 2, finding 1: from a folder with no board, each board that records the conversation gets a sighting
+        # (no session, no turn).
         self.start_server()
         self.listened("alpha", ALPHA_ID)
-        self.registered_board("Other", "board-other-")
+        other = self.registered_board("Other", "board-other-")
+        self.server_in(other)
         start = datetime.now(timezone.utc) - timedelta(minutes=2)
         self.write(self.talk_line("in1", ALPHA_ID, start + timedelta(seconds=10)))
         sibling = self.folder("board-sibling-")
-        self.run_hook("stop", self.stop_input(ALPHA_ID, sibling, start), sibling)
-        self.assertEqual(self.turn_ids(self.project), [])
-        self.assertNotIn("stop", self.records()[ALPHA_ID])
+        done = self.run_hook("stop", self.stop_input(ALPHA_ID, sibling, start), sibling)
+        self.assertEqual((done.returncode, done.stdout), (0, ""))
+        for project in (self.project, other):
+            record = self.records(project)[ALPHA_ID]
+            self.assertEqual((bool(record.get("stop")), record.get("folderSession"), self.turn_ids(project)), (True, None, []), str(project))
+        self.assertTrue(self.not_marked(self.project, "alpha"))
 
-    def test_a_folder_with_its_own_board_keeps_it(self):
-        # Q4 A: the conversation is recorded on this board, and its hook runs in a folder with a board of its own
-        # (whose server is not running): the hook does not report here.
+    def test_a_folder_with_its_own_board_keeps_its_turns_and_the_recorded_board_gets_a_sighting(self):
+        # Q4 A keeps the turn on the folder's board; round 2, finding 1: the board that records the conversation's
+        # waiter gets a sighting only, so it does not mark the conversation "no hooks".
         self.start_server()
         self.listened("alpha", ALPHA_ID)
         own = self.folder("board-own-")
         pointer(own, "Own")
-        self.run_hook("stop", self.stop_input(ALPHA_ID, own), own)
-        self.assertNotIn("stop", self.records()[ALPHA_ID])
+        own_server = self.server_in(own)
+        start = datetime.now(timezone.utc) - timedelta(minutes=2)
+        board.request(own_server, "POST", "/api/write", {"writes": [self.talk_line("in1", ALPHA_ID, start + timedelta(seconds=10))]})
+        done = self.run_hook("stop", self.stop_input(ALPHA_ID, own, start), own)
+        self.assertEqual((done.returncode, done.stdout), (0, ""))
+        self.assertEqual(len(self.turn_ids(own)), 1)
+        self.assertEqual(self.records(own)[ALPHA_ID]["folderSession"], "home")
+        record = self.records()[ALPHA_ID]
+        self.assertEqual((bool(record.get("stop")), record.get("folderSession"), self.turn_ids(self.project)), (True, None, []))
+        self.assertTrue(self.not_marked(self.project, "alpha"))
+
+    def test_a_dead_recorded_board_does_not_hold_the_hook(self):
+        # The board that records the conversation has a server.json but no server: the hook ends at once.
+        process = self.start_server()
+        self.listened("alpha", ALPHA_ID)
+        process.terminate()
+        process.wait(timeout=10)
+        own = self.folder("board-own-")
+        pointer(own, "Own")
+        started = datetime.now(timezone.utc)
+        done = self.run_hook("stop", self.stop_input(ALPHA_ID, own), own)
+        self.assertEqual(done.returncode, 0)
+        self.assertLess((datetime.now(timezone.utc) - started).total_seconds(), 3)
 
 
 class WaiterCheckTest(HookTestBase):
@@ -444,6 +487,24 @@ console.log(JSON.stringify(%s.map(n => sessionMarks(n).map(m => [m.text, m.tip])
 
 
 class PageRecordHooksTest(RecordTestBase):
+    def test_a_first_hook_time_reaches_an_open_page(self):
+        # Round 2, finding 2: a waiter connected before its conversation's first hook. The sighting's hook time goes
+        # out to the page in a listening event, so the page does not mark it "no hooks".
+        self.start_server()
+        _, connection = self.waiter_stream("alpha", ALPHA_ID)
+        events, page = self.open_stream("page")
+        self.assertTrue(wait_until(lambda: any(name == "listening" for name, _ in events), 5))
+        self.assertEqual(self.call("POST", "/api/seen", {"sid": ALPHA_ID, "event": "stop", "agent": "claude"})[0], 200)
+        self.assertTrue(wait_until(lambda: any(name == "listening" and (payload.get("records", {}).get(ALPHA_ID) or {}).get("stop")
+                                               for name, payload in events), 5), "no listening event carried the hook time")
+        count = sum(1 for name, _ in events if name == "listening")
+        # A second stop sighting changes no hook the record lacked: no new event.
+        self.call("POST", "/api/seen", {"sid": ALPHA_ID, "event": "stop", "agent": "claude"})
+        time.sleep(0.5)
+        self.assertEqual(sum(1 for name, _ in events if name == "listening"), count)
+        page.shutdown(socket.SHUT_RDWR)
+        self.close(connection, "alpha")
+
     def test_the_page_record_carries_hook_times_seen_before_the_record(self):
         # Finding 4a: a sighting in hooks_seen.json that the record does not hold reaches the page, as it reaches the
         # doctor row.
