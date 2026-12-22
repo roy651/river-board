@@ -1,0 +1,1007 @@
+"""The board runs an agent that cannot wake by itself (IBM Bob): when the person answers on a card of such a session, the
+board's server starts one turn of it, and its permission requests and questions come to the card as asks.
+
+It is on while the adapter's switch in meta/settings (DRIVE_SETTING, "Let the board run Bob" in the cog) is true. One
+Session per session name, each with its own thread, talks to the agent over acp_client.py:
+
+- It starts when a reply or a note of the person waits on a card of the session, or a card they moved to it, waits
+  SETTLE_SECONDS for more, then runs one turn for all of them. A teammate's note, a due time or a digest starts none.
+- The prompt is one line. The replies reach the agent through the plugin's prompt hook, as at a prompt of the person
+  (board_hooks.py, told by RIVER_BOARD_DRIVEN which board runs the turn). What the hook handed over is read from its
+  own file, and marked seen once the agent works.
+- The conversation is the newest one the session record has for the name. With none, the agent opens a new one, and its
+  start hook notes it in the record.
+- A permission request or a form is an open item with a `drive` field, and its answer goes back to the agent. The agent
+  may run something only when the person chose that option on that very item, and said nothing else: with words the item
+  opens again. Only the page's answer (`answer`) and the import from the phone page may write such an item
+  (check_writes), and the waiter, the hooks and the wake rules leave it out (board.waiting_replies).
+- At the turn's end the replies close, and the agent's last message goes on each card it wrote no line on itself.
+- What stops the board (signed out, too old, busy for long, too many turns, a failure) is an open item too, a hold:
+  nothing runs for the session until the person chooses its first option. A turn that ends early is run again once by
+  itself, but not after the agent had started a tool: that is a hold.
+
+drive.json beside the data keeps what a restart needs: when the last hour's turns started, the turns under way, and the
+replies of a turn cut off, so that a second one asks. This module takes the store and the adapters; Bob's own words are in
+agent_bob.py.
+"""
+
+import base64
+import json
+import os
+import re
+import sys
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import agent
+import board_doctor
+import board_hooks
+import board_platform
+from acp_client import AcpClient, AgentError, AgentGone, STOP_SECONDS
+from board_cards import Refused, whole
+
+STATE_FILE = "drive.json"
+SETTLE_SECONDS = 3
+IDLE_SECONDS = 600            # the agent's process closes after this long without work
+BUSY_RETRY_SECONDS = 15
+BUSY_GIVE_UP_SECONDS = 1800
+TURNS_AN_HOUR = 20            # meta/settings turnsPerHour gives another number
+START_SECONDS = 60            # for the agent to start, and to open a conversation
+SILENT_SECONDS = 1800         # a turn with no word from the agent and no ask open for this long has hung
+TICK_SECONDS = 0.25           # how often a turn looks at what the agent sent and what the person answered
+IMAGES_MAX = 10 * 1024 * 1024  # bytes of images sent with a prompt; the rest go as paths, which the hook always gives
+PROTOCOL = 1
+SIGNED_OUT = -32000           # the protocol's error codes
+NO_SESSION = -32002
+IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp")
+WORK = ("agent_message_chunk", "agent_thought_chunk", "tool_call", "plan")   # the updates that mean the turn runs
+PROMPT = "The person wrote to you on the board. What they wrote is in your context, from river-board."
+PROMPT_AGAIN = "Your last turn was cut off. What the person wrote on the board is in your context again, from river-board: go on where you stopped."
+STOPPED_WAITING = " stopped waiting"
+LEAVE = "Leave it"
+RETRY = "Try again"
+
+
+def now_iso():
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def one_line(text, longest):
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= longest else text[:longest - 1] + "…"
+
+
+def version_tuple(text):
+    found = re.match(r"(\d+)\.(\d+)", str(text or ""))
+    return (int(found.group(1)), int(found.group(2))) if found else None
+
+
+# What the agent asks, as an item's fields and the way back.
+
+class Ask:
+    """A request of the agent as the item on the card, and the way back. `answer(choice, words)` gives the agent's answer, or
+    None when it is none the agent takes. `runs` are the options that let it run something."""
+
+    def __init__(self, item, answer, cancelled, runs=()):
+        self.item, self.answer, self.cancelled, self.runs = item, answer, cancelled, runs
+        self.request, self.call = None, {}
+
+
+def request_blocks(call):
+    """All that a permission request would run or change, whole: the command or the paths, and below it every other
+    argument."""
+    wanted = call.get("rawInput") if isinstance(call.get("rawInput"), dict) else {}
+    paths = [str(place["path"]) for place in call.get("locations") or [] if isinstance(place, dict) and place.get("path")]
+    others = {key: value for key, value in wanted.items() if key != "command"}
+    if not wanted:
+        others = [part for part in call.get("content") or [] if isinstance(part, dict) and part.get("type") == "diff"]
+    first = str(wanted["command"]) if wanted.get("command") else "\n".join(paths)
+    blocks = [{"t": "code", "v": first}] if first else []
+    if others:
+        blocks.append({"t": "code", "v": json.dumps(others, indent=2, ensure_ascii=False), "label": "Its other arguments"})
+    return blocks or [{"t": "p", "v": "It does not say what it would run."}]
+
+
+def permission_ask(params, call, name):
+    """The ask for a permission request about the tool call `call`."""
+    options, runs = {}, set()
+    for option in params.get("options") or []:
+        shown = str(option.get("name"))
+        while shown in options:
+            shown += " (another)"  # a button names one option
+        options[shown] = option.get("optionId")
+        if not str(option.get("kind")).startswith("reject"):
+            runs.add(shown)
+    blocks = request_blocks(call) + [{"t": "p", "v": "To say more to " + name + ", write a note on the card."}]
+    item = {"kind": "decision", "title": name + " asks: " + one_line(call.get("title") or "may it go on?", 120), "blocks": blocks, "options": list(options)}
+
+    def answer(choice, words):
+        return {"outcome": {"outcome": "selected", "optionId": options[choice]}} if choice in options and not words else None
+    return Ask(item, answer, {"outcome": {"outcome": "cancelled"}}, runs)
+
+
+def choices_of(field):
+    """{shown: value} of a form field that offers a choice, or {} for one that does not."""
+    listed = field.get("items") if field.get("type") == "array" and isinstance(field.get("items"), dict) else field
+    entries = listed.get("oneOf") or listed.get("anyOf")
+    if isinstance(entries, list):
+        return {str(entry.get("title") or entry.get("const")): entry.get("const") for entry in entries if isinstance(entry, dict)}
+    return {str(value): value for value in listed.get("enum") or []}
+
+
+def form_ask(params, name):
+    """The ask for a form: at most one field with a choice, shown as options, and one of text, the reply box. None for any
+    other form."""
+    schema = params.get("requestedSchema") if isinstance(params.get("requestedSchema"), dict) else {}
+    fields = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+    pick, text, many, options = None, None, False, {}
+    for key, field in fields.items():
+        offered = choices_of(field) if isinstance(field, dict) else {}
+        if offered and pick is None:
+            pick, options, many = key, offered, field.get("type") == "array"
+        elif isinstance(field, dict) and field.get("type") == "string" and not offered and text is None:
+            text = key
+        else:
+            return None
+    if params.get("mode", "form") != "form" or not (pick or text):
+        return None
+    message = str(params.get("message") or "a question")
+    blocks = [{"t": "p", "v": message}] if len(message) > 120 else []
+    if many and text:
+        blocks.append({"t": "p", "v": "More than one can fit: choose one and write the others in the box."})
+    item = {"kind": "question", "title": name + " asks: " + one_line(message, 120), "blocks": blocks, "options": list(options)}
+
+    def answer(choice, words):
+        content = {}
+        if choice in options:
+            content[pick] = [options[choice]] if many else options[choice]
+        if text and words:
+            content[text] = choice + ": " + words if pick in content and not many else words  # an agent may read the text alone
+        elif words:
+            return None  # the form has no place for them
+        needed = [key for key in schema.get("required") or [] if key not in content]
+        return {"action": "accept", "content": content} if content and not needed else None
+    return Ask(item, answer, {"action": "cancel"})
+
+
+class Turn:
+    """One turn: the cards and items of the replies it was given, and what the agent said so far."""
+
+    def __init__(self, sid, waiting):
+        self.sid = sid
+        self.waiting = waiting       # the (card, item) pairs that started it, oldest first
+        self.card = waiting[0][0]["id"]   # the asks of the turn go on the card whose reply started it
+        self.start = now_iso()
+        self.begun = False           # the agent works: the replies are marked seen
+        self.replies = []            # (card id, item id) the prompt hook handed over
+        self.asks = {}               # item id -> Ask
+        self.tools = {}              # tool call id -> what the agent said of it so far
+        self.started = ""            # the title of a tool that ran or may have run
+        self.words = []              # the agent's message since its last tool call
+        self.cost = None             # what the conversation cost so far
+
+    def tool_open(self):
+        return any(call.get("status") not in ("completed", "failed") for call in self.tools.values())
+
+
+class Session:
+    """The turns of one session name, on a thread of its own that ends after IDLE_SECONDS without work."""
+
+    def __init__(self, driver, name, adapter):
+        self.driver, self.store = driver, driver.store
+        self.name, self.adapter = name, adapter
+        self.changed = threading.Event()
+        self.client = None
+        self.sid = None
+        self.spent = None            # what the conversation had cost at the end of its last turn here
+        self.ended = ""              # when this process's last turn ended
+        self.busy_since = None
+        self.retry_at = 0            # not before this moment, while the agent is busy elsewhere
+        self.view = {"state": "waiting", "line": "", "cards": []}
+
+    # The thread.
+
+    def run(self):
+        while True:
+            self.changed.clear()
+            try:
+                pause = self.step()
+            except Exception as error:
+                print("The board's turn of " + self.name + " failed: " + repr(error), file=sys.stderr, flush=True)
+                self.disconnect()
+                pause = BUSY_RETRY_SECONDS
+            if not self.changed.wait(pause or IDLE_SECONDS) and pause is None:
+                self.disconnect()
+                if self.driver.retire(self):
+                    return
+
+    def step(self):
+        """Runs a turn when one is wanted. Gives the seconds until it wants to look again by itself, or None when only a
+        change on the board gives it work."""
+        self.close_leftovers()
+        waiting, held = self.waiting(), self.held()
+        if held and not self.hold_ends(held, waiting):
+            return self.seconds_to_room() if held["data"]["drive"]["hold"] == "limit" else None
+        if not self.waiting() or not self.may_run():
+            self.busy_since, self.retry_at = None, 0
+            self.show("waiting")
+            if not self.may_run():
+                self.disconnect()
+            return None
+        if time.monotonic() < self.retry_at:
+            return self.retry_at - time.monotonic()
+        time.sleep(SETTLE_SECONDS)
+        waiting = self.waiting()
+        if not waiting or not self.may_run():
+            return TICK_SECONDS
+        slot = self.driver.take_slot()
+        if slot is None:
+            self.hold(waiting, "limit")
+            return self.seconds_to_room()
+        return self.turn(waiting, slot)
+
+    def waiting(self):
+        """The person's replies and notes on this session's cards that no one has read, as (card, item), oldest first."""
+        import board  # board.py imports the server, which imports this file
+        with self.store.lock:
+            docs = {name: [dict(doc["data"], id=doc["id"]) for doc in self.store.docs[name].values()] for name in ("streams", "items")}
+            home = self.store.home_session()
+        return [(card, item) for card, item in board.waiting_replies(docs, self.name, home) if starts_a_turn(item)]
+
+    def may_run(self):
+        """The switch is on, and the session is still this agent's."""
+        return self.driver.is_on(self.adapter) and self.driver.adapter_of(self.name) is self.adapter
+
+    def show(self, state, line="", cards=()):
+        """What the page shows of this session: its state and a line for these cards."""
+        view = {"state": state, "line": line, "cards": sorted(set(cards))}
+        if view != self.view:
+            self.view = view
+            self.store.announce_listening()
+
+    def close_leftovers(self):
+        """Asks of a turn that is no longer there: a restored snapshot can hold one."""
+        for doc in self.store.listing("items"):
+            if is_drive_item(doc, self.name) and not doc["data"]["drive"].get("hold") and doc["data"].get("status") in ("open", "answered"):
+                self.close_unanswered(doc["id"])
+
+    def close_unanswered(self, item_id):
+        """The agent no longer waits for this ask. An answer it did not get any more says so."""
+        doc = self.store.get("items", item_id)
+        answered = doc is not None and doc["data"].get("status") == "answered"
+        self.close_ask(item_id, self.adapter.SHORT_NAME + STOPPED_WAITING + "." + (" Your answer did not reach it." if answered else ""))
+
+    # Holds: the asks that stop the session until the person answers.
+
+    def held(self):
+        with self.store.lock:
+            return next((doc for doc in self.store.listing("items") if is_drive_item(doc, self.name) and doc["data"]["drive"].get("hold")
+                         and doc["data"].get("status") in ("open", "answered")), None)
+
+    def hold(self, waiting, why, reason=""):
+        name, adapter = self.adapter.SHORT_NAME, self.adapter
+        command = lambda text: {"t": "code", "v": text}
+        said = lambda text: {"t": "p", "v": text}
+        if why == "signin":
+            item = {"kind": "action", "title": "Sign in to " + name, "blocks": [
+                said(name + " is signed out, so the board cannot run it. Run this in a terminal and sign in, then choose " + RETRY + "."), command(adapter.DRIVE_SIGN_IN)]}
+        elif why == "update":
+            item = {"kind": "action", "title": "Update " + name, "blocks": [
+                said("The board runs " + name + " " + ".".join(map(str, adapter.DRIVE_MIN_VERSION)) + " or later, and this one is " + reason + ". Update it, then choose " + RETRY + "."), command(adapter.DRIVE_UPDATE)]}
+        elif why == "missing":
+            item = {"kind": "action", "title": "Install " + name, "blocks": [
+                said("The board's server does not find " + name + ". " + adapter.INSTALL_HINT + " Then choose " + RETRY + ".")]}
+        elif why == "hooks":
+            item = {"kind": "action", "title": "Install river-board's hooks for " + name, "blocks": [
+                said(name + " ran without river-board's hooks, so it did not get what you wrote. Run this, then choose " + RETRY + "."),
+                command("python3 " + json.dumps(str(Path(__file__).with_name("board.py"))) + " init --agent " + adapter.NAME + " --yes"), said(adapter.HOOKS_TRUST_HINT)]}
+        elif why == "limit":
+            limit = self.driver.turns_an_hour()
+            room = datetime.now(timezone.utc) + timedelta(seconds=self.seconds_to_room())
+            item = {"kind": "decision", "title": name + " ran " + str(limit) + " turns in the last hour", "options": ["Run " + str(limit) + " more"], "blocks": [
+                said("Each turn costs coins, so the board stops here. Left alone, it goes on at " + room.strftime("%H:%M") + " UTC.")]}
+        elif why == "busy":
+            item = {"kind": "decision", "title": name + " is busy in another window", "options": [RETRY, LEAVE], "blocks": [
+                said("Its conversation has been at work elsewhere for " + str(BUSY_GIVE_UP_SECONDS // 60) + " minutes, so what you wrote still waits.")]}
+        else:
+            item = {"kind": "decision", "title": name + " could not finish", "options": [RETRY, LEAVE], "blocks": [said(one_line(reason, 600))]}
+        item.setdefault("options", [RETRY])
+        self.busy_since = None
+        self.show("held")
+        self.put_ask(waiting[0][0]["id"], item, {"hold": why, "about": [board_hooks.reply_key(reply) for _, reply in waiting]})
+
+    def hold_ends(self, held, waiting):
+        """Closes the hold when the person chose one of its options, or when nothing needs it any more. False while it stands.
+        It goes on for its first option only, and words beside that go to the agent as a note. "Leave it" closes the
+        replies the hold was about, not those written since. Anything else opens it again."""
+        data, why = held["data"], held["data"]["drive"]["hold"]
+        if data.get("status") == "answered":
+            choice, words = data.get("choice"), (data.get("reply") or "").strip()
+            if choice == data["options"][0]:
+                if why == "limit":
+                    self.driver.forget_turns()
+                if words:
+                    self.store.write([{"op": "add", "collection": "items", "data": {
+                        "stream": data["stream"], "kind": "question", "askedBy": "you", "title": words[:90], "reply": words, "status": "answered",
+                        "order": int(time.time() * 1000), "repliedAt": now_iso()}}])
+            elif choice == LEAVE and not words:
+                about = data["drive"].get("about") or []
+                self.store.write([{"op": "update", "collection": "items", "doc_id": item["id"], "data": {"status": "closed", "seenAt": now_iso()}}
+                                  for _, item in waiting if board_hooks.reply_key(item) in about])
+            else:
+                self.open_again(held["id"], data)
+                return False
+            self.close_ask(held["id"])
+        elif not self.may_run():
+            self.close_ask(held["id"], "The board no longer runs " + self.adapter.SHORT_NAME + ".")
+        elif not waiting:
+            self.close_ask(held["id"], "Nothing waits for " + self.adapter.SHORT_NAME + " any more.")
+        elif why == "limit" and len(self.driver.recent_turns()) < self.driver.turns_an_hour():
+            self.close_ask(held["id"], "It went on by itself.")
+        else:
+            return False
+        return True
+
+    def seconds_to_room(self):
+        """Until the oldest turn that counts is an hour old."""
+        turns = self.driver.recent_turns()
+        first = turns[-self.driver.turns_an_hour()] if len(turns) >= self.driver.turns_an_hour() else None
+        return max(1, 3600 - (datetime.now(timezone.utc) - board_doctor.parse_time(first)).total_seconds()) if first else 1
+
+    # Items the board writes for the agent.
+
+    def put_ask(self, card_id, item, drive):
+        """Opens the item on the card, with its line in the chat, and sets the card to the person's move. The item keeps
+        the state the card had, for close_ask."""
+        now = now_iso()
+        with self.store.lock:
+            card = self.store.get("streams", card_id)
+            if card is None:
+                return None
+            others = self.open_asks(card_id)
+            state = others[0]["data"]["drive"].get("state") if others else card["data"].get("state")
+            item_id = self.store.new_id("items")
+            data = dict(item, stream=card_id, askedBy="claude", status="open", at=now, order=int(time.time() * 1000),
+                        drive=dict(drive, session=self.name, state=state))
+            writes = [{"op": "set", "collection": "items", "doc_id": item_id, "data": data},
+                      {"op": "add", "collection": "talk", "data": {"stream": card_id, "item": item_id, "who": "claude", "kind": "ask", "text": item["title"], "at": now}},
+                      {"op": "update", "collection": "streams", "doc_id": card_id, "data": dict(touched(now), **({} if recurs(card) else {"state": "you"}))}]
+            self.store.write(writes)
+        return item_id
+
+    def close_ask(self, item_id, answer=""):
+        """Closes the item, and gives its card back the state it had once no other ask of the agent is open on it."""
+        with self.store.lock:
+            doc = self.store.get("items", item_id)
+            if doc is None:
+                return
+            fields = {"status": "closed", "seenAt": now_iso()}
+            self.store.write([{"op": "update", "collection": "items", "doc_id": item_id, "data": dict(fields, answer=answer) if answer else fields}])
+            card_id = doc["data"]["stream"]
+            card = self.store.get("streams", card_id)
+            if card and card["data"].get("state") == "you" and not self.open_asks(card_id):
+                self.set_state(card_id, doc["data"]["drive"].get("state") or "idle")
+
+    def open_again(self, item_id, data):
+        """The person's answer is none of the options alone, so nothing happens on it. Their words stay to be read."""
+        words, name = (data.get("reply") or "").strip(), self.adapter.SHORT_NAME
+        why = ("You wrote:\n\n" + words + "\n\n" if words else "") + "Nothing was run on that. "
+        why += "Answer in the box, or choose one." if data.get("kind") == "question" else "Choose one of the buttons and nothing else. Words for " + name + " go in a note on the card."
+        self.store.write([{"op": "update", "collection": "items", "doc_id": item_id, "data": {"status": "open", "choice": "", "reply": "", "answer": why}}])
+
+    def open_asks(self, card_id):
+        return [doc for doc in self.store.listing("items") if is_drive_item(doc, self.name) and doc["data"].get("stream") == card_id and doc["data"].get("status") == "open"]
+
+    def set_state(self, card_id, state):
+        """A recurring card keeps its own state. A card whose parking time came meanwhile cannot go back to it."""
+        card = self.store.get("streams", card_id)
+        if card is None or recurs(card) or card["data"].get("state") == state:
+            return
+        change = {"op": "update", "collection": "streams", "doc_id": card_id}
+        try:
+            self.store.write([dict(change, data={"state": state})])
+        except Refused:
+            self.store.write([dict(change, data={"state": "idle"})])
+
+    # The agent's process and conversation.
+
+    def connect(self):
+        """Has the agent running with the session's conversation open: the one that is open already, unless the person
+        used it elsewhere since, or the newest of the record, or a new one."""
+        sid, folder, prompted = self.driver.conversation(self.name)
+        if self.client and not self.client.gone and sid == self.sid and prompted <= self.ended:
+            return
+        self.disconnect()
+        executable = self.adapter.cli_executable()
+        if not executable:
+            raise Hold("missing")
+        environment = {name: value for name, value in os.environ.items() if name not in (self.adapter.SESSION_VARIABLE, board_hooks.NO_TURNS_VARIABLE)}
+        environment.update({agent.VARIABLE: self.adapter.NAME, "RIVER_BOARD_SESSION": self.name, board_hooks.DRIVEN_VARIABLE: str(self.driver.project)})
+        self.client = AcpClient([executable] + self.adapter.DRIVE_COMMAND, folder, environment)
+        started = self.client.call("initialize", {"protocolVersion": PROTOCOL, "clientInfo": {"name": "river-board", "version": "1"},
+                                                  "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False, "elicitation": {"form": {}}}}, START_SECONDS)
+        version = (started.get("agentInfo") or {}).get("version")
+        if (version_tuple(version) or (0, 0)) < self.adapter.DRIVE_MIN_VERSION:
+            raise Hold("update", str(version or "older"))
+        self.spent, place = None, {"cwd": folder, "mcpServers": []}
+        if sid:
+            try:
+                # Not session/resume, which says nothing of what the conversation cost so far.
+                self.client.call("session/load", dict(place, sessionId=sid), START_SECONDS)
+                self.spent = next((cost for cost in map(cost_in, reversed(self.client.take())) if cost is not None), None)
+            except AgentError as error:
+                if error.code != NO_SESSION:
+                    raise
+                sid = None
+        if not sid:
+            sid = self.client.call("session/new", place, START_SECONDS).get("sessionId")
+            self.spent = 0
+        self.sid = sid
+
+    def disconnect(self):
+        client, self.client, self.sid = self.client, None, None
+        if client:
+            client.stop()
+
+    # A turn.
+
+    def turn(self, waiting, slot):
+        """Runs one turn for the waiting replies. Gives the seconds to wait after it, as step does. The slot of the hourly
+        limit goes back when the agent did not begin."""
+        turn = None
+        try:
+            self.connect()
+            turn = Turn(self.sid, waiting)
+            self.follow(turn)
+            return 1
+        except Hold as hold:
+            self.disconnect()
+            self.hold(waiting, hold.why, hold.reason)
+        except AgentError as error:
+            self.disconnect()
+            if self.adapter.DRIVE_BUSY.search(error.text):
+                return self.busy(waiting)
+            if turn and turn.begun:
+                self.driver.cut_off(self)
+            self.hold(waiting, "signin" if error.code == SIGNED_OUT else "failed", error.text)
+        except Exception as error:  # the agent is gone, or the board itself failed in the turn, such as on a card deleted meanwhile
+            if not isinstance(error, AgentGone):
+                print("The board's turn of " + self.name + " failed: " + repr(error), file=sys.stderr, flush=True)
+            self.disconnect()
+            if turn is None:
+                self.hold(waiting, "failed", self.adapter.SHORT_NAME + " did not start: " + str(error) + ".")
+            elif self.driver.cut_off(self, waiting) and not turn.started:
+                return 1
+            elif turn.started:
+                self.hold(waiting, "failed", stopped_after(self.adapter.SHORT_NAME, turn.started))
+            else:
+                self.hold(waiting, "failed", self.adapter.SHORT_NAME + " stopped twice before it finished: " + str(error) + ".")
+        finally:
+            if not (turn and turn.begun):
+                self.driver.release_slot(slot)
+        return None
+
+    def busy(self, waiting):
+        self.busy_since = self.busy_since or time.monotonic()
+        if time.monotonic() - self.busy_since >= BUSY_GIVE_UP_SECONDS:
+            self.hold(waiting, "busy")
+            return None
+        self.show("busy", self.adapter.SHORT_NAME + " is busy in another window", [card["id"] for card, _ in waiting])
+        self.retry_at = time.monotonic() + BUSY_RETRY_SECONDS
+        return BUSY_RETRY_SECONDS
+
+    def follow(self, turn):
+        """Sends the prompt and serves the agent until its turn ends."""
+        again = self.driver.is_again(turn.waiting)
+        prompt = [{"type": "text", "text": PROMPT_AGAIN if again else PROMPT}] + self.images(turn.waiting)
+        call = self.client.begin("session/prompt", {"sessionId": turn.sid, "prompt": prompt})
+        heard = time.monotonic()
+        while True:
+            over = call.wait(TICK_SECONDS)
+            for message in self.client.take():
+                heard = time.monotonic()
+                self.hear(turn, message)
+            self.pass_answers(turn)
+            if over:
+                break
+            if turn.asks or turn.tool_open():
+                heard = time.monotonic()  # it waits for the person, or for something it runs, for as long as that takes
+            if time.monotonic() - heard > SILENT_SECONDS:
+                raise AgentGone("no word for " + str(SILENT_SECONDS // 60) + " minutes")
+        reason = call.value().get("stopReason")
+        self.begin(turn)
+        self.end(turn, reason)
+
+    def images(self, waiting):
+        import board
+        blocks, room = [], IMAGES_MAX
+        for _, item in waiting:
+            for file in board.reply_files(item, self.driver.board_dir / "attachments"):
+                path = Path(file["path"])
+                if file["type"] in IMAGE_TYPES and path.is_file() and path.stat().st_size <= room:
+                    room -= path.stat().st_size
+                    blocks.append({"type": "image", "mimeType": file["type"], "data": base64.b64encode(path.read_bytes()).decode("ascii")})
+        return blocks
+
+    def hear(self, turn, message):
+        params = message.get("params") if isinstance(message.get("params"), dict) else {}
+        if "id" in message:
+            self.begin(turn)
+            self.ask(turn, message, params)
+            return
+        update = params.get("update") if message["method"] == "session/update" and isinstance(params.get("update"), dict) else {}
+        kind = update.get("sessionUpdate")
+        if kind in WORK:
+            self.begin(turn)
+        if kind in ("tool_call", "tool_call_update"):
+            self.hear_tool(turn, update)
+        if kind == "tool_call":
+            turn.words = []
+        elif kind == "agent_message_chunk" and isinstance(update.get("content"), dict):
+            turn.words.append(str(update["content"].get("text") or ""))
+        cost = cost_in(message)
+        turn.cost = turn.cost if cost is None else cost
+
+    def hear_tool(self, turn, update):
+        call = turn.tools.setdefault(str(update.get("toolCallId")), {})
+        call.update({key: value for key, value in update.items() if value is not None})
+        if call.get("status") in ("in_progress", "completed", "failed"):
+            self.tool_started(turn, call)
+
+    def tool_started(self, turn, call):
+        """Something ran or may have run, which a restarted server must know too."""
+        if not turn.started:
+            turn.started = one_line(call.get("title") or "a tool", 120)
+            self.driver.note_tool(self.name, turn.started)
+
+    def begin(self, turn):
+        """The agent works: what its prompt hook handed over is marked seen, and its cards run."""
+        if turn.begun:
+            return
+        import board
+        turn.begun = True
+        self.busy_since = None
+        handed = set(board_hooks.read_handed(self.driver.board_dir).get(turn.sid) or [])
+        wanted = {item["id"]: board_hooks.reply_key(item) for _, item in turn.waiting}
+        with self.store.lock:
+            given = [doc for doc in self.store.listing("items") if board_hooks.reply_key(dict(doc["data"], id=doc["id"])) in handed
+                     and doc["data"].get("status") == "answered" and (doc["id"] in wanted or board.unseen(doc["data"]))]
+            turn.replies = [(doc["data"]["stream"], doc["id"]) for doc in given]
+            if not given and not handed & set(wanted.values()):
+                self.client.notify("session/cancel", {"sessionId": turn.sid})
+                raise Hold("hooks")
+            before = {card_id: (self.store.get("streams", card_id) or {"data": {}})["data"].get("state") or "idle" for card_id, _ in turn.replies}
+            self.driver.note_turn(self.name, {"sid": turn.sid, "start": turn.start, "replies": turn.replies, "before": before})
+            self.store.write([{"op": "update", "collection": "items", "doc_id": doc["id"], "data": {"seenAt": now_iso()}} for doc in given])
+            for card_id, state in before.items():
+                if state in ("you", "idle"):
+                    self.set_state(card_id, "running")
+        self.show("running", self.adapter.SHORT_NAME + " is working on this", before)
+
+    def ask(self, turn, request, params):
+        """Puts a request of the agent on the card, or answers it at once when the board cannot show it."""
+        name = self.adapter.SHORT_NAME
+        turn.words = []
+        call = {}
+        if request["method"] == "session/request_permission":
+            given = params.get("toolCall") if isinstance(params.get("toolCall"), dict) else {}
+            call = dict(turn.tools.get(str(given.get("toolCallId")), {}), **given)  # a request may name a call told of before
+            made = permission_ask(params, call, name)
+        elif request["method"] == "elicitation/create":
+            made = form_ask(params, name)
+            if made is None:
+                self.client.answer(request, {"action": "decline"})
+                self.say(turn.card, name + " asked with a form the board cannot show, and the board declined it: "
+                         + one_line(params.get("message"), 300) + "\n\nTo answer such a form, run this conversation in a terminal.")
+                return
+        else:
+            self.client.refuse(request)
+            return
+        made.request, made.call = request, call
+        item_id = self.put_ask(turn.card, made.item, {})
+        if item_id is None:
+            self.client.answer(request, made.cancelled)  # the card is gone
+        else:
+            turn.asks[item_id] = made
+
+    def pass_answers(self, turn):
+        """Gives the agent what the person answered on its asks."""
+        for item_id, ask in list(turn.asks.items()):
+            doc = self.store.get("items", item_id)
+            status = doc["data"].get("status") if doc else "closed"
+            if status == "open":
+                continue
+            result = ask.answer(doc["data"].get("choice"), (doc["data"].get("reply") or "").strip()) if status == "answered" else ask.cancelled
+            if result is None:
+                self.open_again(item_id, doc["data"])
+                continue
+            del turn.asks[item_id]
+            if status == "answered" and doc["data"].get("choice") in ask.runs:
+                self.tool_started(turn, ask.call)
+            self.client.answer(ask.request, result)
+            if status == "answered":
+                self.close_ask(item_id)
+
+    def end(self, turn, reason):
+        """The turn is over: its asks and replies close, and each card gets the agent's last message, or its own last
+        line there the cost. A reply the person changed meanwhile stays, for the next turn."""
+        import board
+        name, now = self.adapter.SHORT_NAME, now_iso()
+        for item_id in turn.asks:
+            self.close_unanswered(item_id)
+        text = "".join(turn.words).strip()
+        if reason != "end_turn":
+            text = (text + "\n\n" + name + " stopped early: " + str(reason) + ".").strip()
+        cost = turn.cost - self.spent if turn.cost is not None and self.spent is not None else None
+        with self.store.lock:
+            written = {}
+            for doc in sorted(self.store.listing("talk"), key=lambda doc: str(doc["data"].get("sidAt") or "")):
+                if doc["data"].get("sid") == turn.sid and str(doc["data"].get("sidAt") or "") >= turn.start:
+                    written[doc["data"].get("stream")] = doc["id"]  # the last one of each card
+            given = [(item_id, (self.store.get("items", item_id) or {"data": {}})["data"]) for _, item_id in turn.replies]
+            writes = [{"op": "update", "collection": "items", "doc_id": item_id, "data": {"status": "closed"}} for item_id, item in given
+                      if item.get("status") == "answered" and not board.unseen(item)]
+            for card_id in dict.fromkeys([turn.card] + [card_id for card_id, _ in turn.replies]):
+                if self.store.get("streams", card_id) is None:
+                    continue
+                price = {"cost": round(cost, 4)} if cost is not None and card_id == turn.card else {}
+                if card_id in written:
+                    writes += [{"op": "update", "collection": "talk", "doc_id": written[card_id], "data": price}] if price else []
+                    continue
+                item_id = next((item for card, item in reversed(turn.replies) if card == card_id), "")
+                line = {"stream": card_id, "item": item_id, "who": "claude", "kind": "answer", "text": board_hooks.cut(text or name + " ended its turn without a message."), "at": now, "sid": turn.sid}
+                writes += [{"op": "add", "collection": "talk", "data": dict(line, **price)}, {"op": "update", "collection": "streams", "doc_id": card_id, "data": touched(now)}]
+            self.store.write(writes)
+        self.driver.end_turn(self.name)
+        self.driver.allow_again(turn.waiting)
+        self.spent, self.ended = turn.cost if turn.cost is not None else self.spent, board_doctor.stamp(datetime.now(timezone.utc))
+        self.show("waiting")
+
+    def say(self, card_id, text):
+        now = now_iso()
+        self.store.write([{"op": "add", "collection": "talk", "data": {"stream": card_id, "item": "", "who": "claude", "kind": "update", "text": text, "at": now}},
+                          {"op": "update", "collection": "streams", "doc_id": card_id, "data": touched(now)}])
+
+
+class Hold(Exception):
+    """The session cannot go on until the person does something."""
+
+    def __init__(self, why, reason=""):
+        super().__init__(why)
+        self.why, self.reason = why, reason
+
+
+def touched(at):
+    return {"updatedAt": at, "updated": at[5:16].replace("T", " ")}
+
+
+def recurs(card):
+    return isinstance(card["data"].get("repeat"), dict)
+
+
+def is_drive_item(doc, session=None):
+    drive = doc["data"].get("drive")
+    return isinstance(drive, dict) and (session is None or drive.get("session") == session)
+
+
+def starts_a_turn(item):
+    """The person's own replies, notes and moves of a card to the session: not what a teammate wrote (`by`). The team link
+    also asks the person things itself, such as whether a blocked card goes on, and their answer to that is their own."""
+    return not (item.get("askedBy") == "team" and item.get("by"))
+
+
+def stopped_after(name, tool):
+    return name + " stopped before it answered, after it had started: " + tool + ". That may have run, so the board does not start the turn again by itself."
+
+
+# What the person says on an ask of an agent. Everything else that writes an item is kept away from these.
+
+PHONE_FIELDS = {"choice", "reply", "repliedAt", "status", "phoneAns", "phoneAnsAfter", "phoneReplies"}
+
+
+def check_writes(store, writes, phone=False, restore=False):
+    """Refuses a write of the board's general address (/api/write) on an ask of an agent the board runs: a session, or the
+    agent itself, could answer it. `phone` is the import from the phone page, which may answer one. The caller holds the
+    store's lock until the writes are done."""
+    for write in writes:
+        if write.get("collection") != "items":
+            continue
+        held = store.get("items", str(write.get("doc_id", "")))
+        data = write.get("data") if isinstance(write.get("data"), dict) else {}
+        driven = held is not None and is_drive_item(held)
+        if not driven and ("drive" not in data or restore):
+            continue
+        answers = driven and phone and write.get("op") == "update" and set(data) <= PHONE_FIELDS and data.get("status") == "answered"
+        if not answers:
+            raise Refused(403, "items/" + str(write.get("doc_id")) + " is an ask of an agent the board runs: only the person answers it, on the page or the phone page")
+
+
+def cost_in(message):
+    """What the conversation cost so far, from the agent's usage update, or None."""
+    update = (message.get("params") or {}).get("update")
+    cost = update.get("cost") if isinstance(update, dict) and update.get("sessionUpdate") == "usage_update" else None
+    amount = cost.get("amount") if isinstance(cost, dict) else None
+    return amount if isinstance(amount, (int, float)) and not isinstance(amount, bool) else None
+
+
+class Driver:
+    """Watches the board for sessions that want a turn, and keeps drive.json."""
+
+    def __init__(self, store, board_dir, project):
+        self.store, self.board_dir, self.project = store, Path(board_dir), project
+        self.sessions = {}            # session name -> Session with a live thread
+        self.changed = threading.Event()
+        self.path = self.board_dir / STATE_FILE
+        try:
+            kept = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            kept = {}
+        self.kept = {"started": [], "turns": {}, "again": []}
+        self.kept.update({key: kept[key] for key, empty in self.kept.items() if isinstance(kept, dict) and isinstance(kept.get(key), type(empty))})
+
+    def start(self):
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def run(self):
+        try:
+            self.recover()
+        except Exception as error:
+            print("The turns cut off by the last stop were not taken up: " + repr(error), file=sys.stderr, flush=True)
+        while True:
+            try:
+                self.look()
+            except Exception as error:
+                print("The board did not look for turns to run: " + repr(error), file=sys.stderr, flush=True)
+            self.changed.wait()
+            self.changed.clear()
+
+    def look(self):
+        """Wakes the thread of each session with something to do: a reply that waits while the switch is on, or an ask of
+        the agent."""
+        for name, asked in self.names_with_work().items():
+            adapter = self.adapter_of(name)
+            if adapter is None or not (asked or self.is_on(adapter)):
+                continue
+            with self.store.lock:  # found or made, and woken, in one hold: a thread that retires looks at `changed` under it
+                session = self.sessions.get(name)
+                if session is None:
+                    session = self.sessions[name] = Session(self, name, adapter)
+                    threading.Thread(target=session.run, daemon=True).start()
+                session.changed.set()
+        with self.store.lock:
+            for session in self.sessions.values():
+                if session.client and not session.may_run():
+                    session.changed.set()  # switched off: its process ends
+
+    def names_with_work(self):
+        """{session name: whether an ask of its agent is there}, of the sessions with one or with a reply no one has read."""
+        import board
+        names = {}
+        with self.store.lock:
+            home = self.store.home_session()
+            for doc in self.store.docs["items"].values():
+                if is_drive_item(doc) and doc["data"].get("status") in ("open", "answered"):
+                    names[doc["data"]["drive"].get("session")] = True
+                elif board.unseen(doc["data"]) and starts_a_turn(doc["data"]):
+                    card = self.store.docs["streams"].get(doc["data"].get("stream"))
+                    if card:
+                        names.setdefault(card["data"].get("owner") or home, False)
+        return names
+
+    def retire(self, session):
+        """The session's thread ends, unless something changed since it looked."""
+        with self.store.lock:
+            if session.changed.is_set():
+                return False
+            self.sessions.pop(session.name, None)
+            return True
+
+    def settings(self):
+        doc = self.store.get("meta", "settings")
+        return doc["data"] if doc else {}
+
+    def is_on(self, adapter):
+        return self.settings().get(adapter.DRIVE_SETTING) is True
+
+    def view(self):
+        return {name: session.view for name, session in list(self.sessions.items())}
+
+    def busy(self):
+        """Whether the server must stay up although no page is open: a turn runs, or one waits for a busy agent."""
+        with self.store.lock:
+            return any(session.view["state"] in ("running", "busy") for session in self.sessions.values())
+
+    # The session record.
+
+    def newest_record(self, name):
+        """The conversation behind a session name, as the page finds it: (id, record) of the one whose waiter listened
+        under the name, or whose hooks named it for an agent with no waiter, seen last. (None, {}) without one."""
+        found = []
+        for sid, entry in self.store.records.items():
+            held = (entry.get("names") or {}).get(name)
+            hooked = getattr(agent.AGENTS.get(entry.get("agent")), "REPLIES_THROUGH_HOOKS", False) and entry.get("folderSession") == name
+            times = [entry.get(event) for event in board_doctor.EVENTS] if hooked else []
+            times += [held.get("heard")] if isinstance(held, dict) else []
+            times = [moment for moment in map(board_doctor.parse_time, filter(None, times)) if moment]
+            if times:
+                found.append((max(times), sid, entry))
+        newest = max(found, key=lambda entry: entry[:2], default=None)
+        return newest[1:] if newest else (None, {})
+
+    def adapter_of(self, name):
+        """The adapter of the agent behind the session when the board can run it, else None. A session no conversation
+        is known of is the agent's whose own name it has, and one whose waiter listens needs no turn of ours."""
+        with self.store.lock:
+            if name in self.store.waiting_sessions():
+                return None
+            sid, entry = self.newest_record(name)
+        if sid:
+            return next((adapter for adapter in driven_adapters() if adapter.NAME == entry.get("agent")), None)
+        return next((adapter for adapter in driven_adapters() if adapter.SESSION_NAME == name), None)
+
+    def driven_names(self):
+        """The sessions of this board whose turns it runs now: those with a card not archived, or an area."""
+        if not any(self.is_on(adapter) for adapter in driven_adapters()):
+            return []
+        with self.store.lock:
+            home = self.store.home_session()
+            names = {doc["data"].get("owner") or home for doc in self.store.docs["streams"].values() if not doc["data"].get("archived")}
+            names |= {home} | {entry["session"] for entry in self.store.areas()}
+            adapters = {name: self.adapter_of(name) for name in names if name}
+        return sorted(name for name, adapter in adapters.items() if adapter and self.is_on(adapter))
+
+    def conversation(self, name):
+        """(id or None, folder, when it was last prompted) of the conversation to continue. A folder that is gone gives a
+        new conversation in the board's folder."""
+        with self.store.lock:
+            sid, entry = self.newest_record(name)
+            folder, prompted = entry.get("folder"), entry.get("prompt") or ""
+        if sid and folder and Path(folder).is_dir():
+            return sid, folder, prompted
+        return None, str(self.project), ""
+
+    # drive.json, always under the store's lock.
+
+    def save(self):
+        first = not self.path.exists()
+        temporary = self.path.with_name(self.path.name + ".tmp")
+        temporary.write_text(json.dumps(self.kept, indent=1), encoding="utf-8")
+        board_platform.replace(temporary, self.path)
+        if first:
+            board_doctor.ignore_in_git(self.board_dir, STATE_FILE)
+
+    def turns_an_hour(self):
+        limit = self.settings().get("turnsPerHour")
+        return limit if whole(limit) and limit > 0 else TURNS_AN_HOUR
+
+    def recent_turns(self):
+        """The start times of the last hour's turns, oldest first."""
+        hour_ago = datetime.now(timezone.utc) - timedelta(hours=1)
+        return [at for at in self.kept["started"] if (board_doctor.parse_time(at) or hour_ago) > hour_ago]
+
+    def take_slot(self):
+        """Counts a turn about to start, or gives None when the hour is full. Counted before it starts, so two sessions
+        cannot take the same place."""
+        with self.store.lock:
+            turns = self.recent_turns()
+            if len(turns) >= self.turns_an_hour():
+                return None
+            slot = now_iso()
+            self.kept["started"] = turns + [slot]
+            self.save()
+            return slot
+
+    def release_slot(self, slot):
+        with self.store.lock:
+            if slot in self.kept["started"]:
+                self.kept["started"].remove(slot)
+                self.save()
+        self.changed.set()  # another session may wait for the place
+
+    def forget_turns(self):
+        with self.store.lock:
+            self.kept["started"] = []
+            self.save()
+
+    def note_turn(self, name, turn):
+        with self.store.lock:
+            self.kept["turns"][name] = turn
+            self.save()
+
+    def note_tool(self, name, title):
+        with self.store.lock:
+            if name in self.kept["turns"]:
+                self.kept["turns"][name]["tool"] = title
+                self.save()
+
+    def end_turn(self, name):
+        """Drops the turn and gives its cards a state, unless the agent set one itself: the person's move with an ask
+        open on it, else idle, or the state from before when that was another than the two a turn changes."""
+        with self.store.lock:
+            turn = self.kept["turns"].pop(name, None)
+            self.save()
+            for card_id, before in (turn or {}).get("before", {}).items():
+                card = self.store.get("streams", card_id)
+                if card is None or card["data"].get("state") != "running" or before not in ("you", "idle") or recurs(card):
+                    continue
+                asked = any(doc["data"].get("stream") == card_id and doc["data"].get("status") == "open" and doc["data"].get("askedBy") != "you" for doc in self.store.docs["items"].values())
+                self.store.write([{"op": "update", "collection": "streams", "doc_id": card_id, "data": {"state": "you" if asked else "idle"}}])
+
+    def is_again(self, waiting):
+        return any(board_hooks.reply_key(item) in self.kept["again"] for _, item in waiting)
+
+    def allow_again(self, waiting):
+        """These replies count as never cut off."""
+        keys = {board_hooks.reply_key(item) for _, item in waiting}
+        with self.store.lock:
+            if keys & set(self.kept["again"]):
+                self.kept["again"] = [key for key in self.kept["again"] if key not in keys]
+                self.save()
+
+    def cut_off(self, session, waiting=()):
+        """A turn ended before its time: the agent or the server stopped. Its asks close, and its replies that are not
+        closed wait again. True when they may be handed over once more, false when this was the second time."""
+        with self.store.lock:
+            turn = self.kept["turns"].get(session.name) or {}
+            session.close_leftovers()
+            given = [self.store.get("items", item_id) for _, item_id in turn.get("replies", [])]
+            given = [doc for doc in given if doc and doc["data"].get("status") == "answered"]
+            if given:
+                self.store.write([{"op": "update", "collection": "items", "doc_id": doc["id"], "data": {"seenAt": None}} for doc in given])
+            self.end_turn(session.name)
+            keys = {board_hooks.reply_key(dict(doc["data"], id=doc["id"])) for doc in given} | {board_hooks.reply_key(item) for _, item in waiting}
+            second = bool(keys & set(self.kept["again"]))
+            self.kept["again"] = (self.kept["again"] + sorted(keys - set(self.kept["again"])))[-100:]
+            self.save()
+        session.show("waiting")
+        return not second
+
+    def recover(self):
+        """At the server's start: the turns under way when the last server stopped."""
+        for name in list(self.kept["turns"]):
+            adapter = self.adapter_of(name) or driven_adapters()[0]
+            session = Session(self, name, adapter)
+            tool = self.kept["turns"][name].get("tool")
+            again = self.cut_off(session)
+            waiting = session.waiting()
+            if waiting and tool:
+                session.hold(waiting, "failed", stopped_after(adapter.SHORT_NAME, str(tool)))
+            elif waiting and not again:
+                session.hold(waiting, "failed", "The board's server stopped twice before " + adapter.SHORT_NAME + " finished.")
+
+    def stop(self):
+        """Ends the agents' processes, for the server's own end: all are told first, then waited for together."""
+        clients = [client for client in [session.client for session in list(self.sessions.values())] if client]
+        for client in clients:
+            client.close()
+        deadline = time.monotonic() + STOP_SECONDS
+        for client in clients:
+            client.stop(max(0, deadline - time.monotonic()))
+
+    # The person's answer on the page (POST /api/answer).
+
+    def answer(self, body):
+        """Puts the person's choice and words on an ask of an agent, with their line in the chat. When the agent no longer
+        waits for it, only the line is written."""
+        item_id, choice, words = body.get("item"), body.get("choice") or "", body.get("reply") or ""
+        with self.store.lock:
+            doc = self.store.get("items", item_id) if isinstance(item_id, str) else None
+            if doc is None or not is_drive_item(doc):
+                raise Refused(400, "no ask of an agent the board runs has the id " + json.dumps(item_id))
+            item = doc["data"]
+            if not isinstance(choice, str) or not isinstance(words, str) or (choice and choice not in (item.get("options") or [])):
+                raise Refused(400, "the answer is one of the ask's options, words, or both")
+            if not choice and not words.strip():
+                raise Refused(400, "the answer is empty")
+            now, waits = now_iso(), item.get("status") in ("open", "answered")
+            said = "\n".join(part for part in [choice, words] if part)
+            line = {"stream": item["stream"], "item": item_id, "who": "you", "kind": "reply", "at": now, "text": said if waits else said + "\n(Sent after the ask closed: it was not passed on.)"}
+            writes = [{"op": "update", "collection": "items", "doc_id": item_id, "data": {"status": "answered", "choice": choice, "reply": words, "repliedAt": now}}] if waits else []
+            self.store.write(writes + [{"op": "add", "collection": "talk", "data": line}])
+        return {"passedOn": waits}
+
+
+def driven_adapters():
+    return [adapter for adapter in agent.AGENTS.values() if adapter.DRIVE_COMMAND]

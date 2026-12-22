@@ -49,7 +49,7 @@ OFF = {"off": True}
 MAX_OPS = 50
 # The version of mirror_page.html. Raise it with every change of the page: `board.py mirror` then says to republish
 # the page over its slug. A page published before 0.35.0 has none in meta/mirror.
-SHELL_VERSION = 7
+SHELL_VERSION = 8
 # A reply stays on the page this long after its ask left the copy.
 REPLY_KEPT = timedelta(days=1)
 
@@ -201,6 +201,8 @@ def ask_doc(item, card):
     options = item.get("options")
     if isinstance(options, list) and options:
         ask["options"] = [option_text(o, n) for n, o in enumerate(options)]
+    if board_items.takes_a_button_only(item):
+        ask["buttonsOnly"] = True
     return ask
 
 

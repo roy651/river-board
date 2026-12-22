@@ -461,6 +461,8 @@ select.line.schedkind, input.line.schednum { width: auto; padding: 4px 8px; }
 .sessiontab .titlepen { margin: 0 4px 0 -8px; }
 /* The x that closes another session's tab, after its pencil, shown the same way. */
 .sessiontab .tabclose { margin-left: -4px; font-size: 16px; line-height: 14px; }
+/* The same place, quiet, for a session whose turns the board runs (see boardRuns). */
+.runmark { margin-left: 6px; font-size: 11px; font-weight: 400; color: var(--muted); }
 /* The mark after the name of a session that is not listening (see notListening). */
 .tab .deafmark { font-family: var(--mono); font-size: 11px; margin-left: 6px; color: var(--bad); }
 .tabask { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 10px; font-size: 13px; }
@@ -790,6 +792,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
           <label class="check"><input type="checkbox" id="alertsShow"> Alerts</label>
           <label class="check"><input type="checkbox" id="echoReplies"> Echo my replies in the chat</label>
           <label class="check" title="On: each morning digest asks the session to write an overview, a model turn a day, and shows the latest one of the last 24 hours. Off: the digest calls no model."><input type="checkbox" id="overviewInDigest"> Overview in the morning digest</label>
+          <label class="check" id="runBobRow" hidden title="On: what you write on a card of an IBM Bob session starts a turn of Bob at once, and what Bob asks comes to the card. Each turn costs coins; the board stops at 20 an hour and asks. Off: Bob reads it at its next prompt."><input type="checkbox" id="runBob"> Let the board run Bob</label>
           <label class="check"><input type="checkbox" id="mirrorWanted"> Board on my phone (private claude.ai page)</label>
           <div class="hint">Claude keeps a private page on claude.ai with the open cards, where you can answer asks. It reads the page after a push, every minute at first, then less often. Clearing the box deletes the page's card text and replies. A reply sent from the phone after that stays on the page until you tick the box again: Claude then takes it as a late note and deletes it.</div>
           <div class="hint" id="mirrorHint" hidden></div>
@@ -931,7 +934,7 @@ function isBusy(session) {
   return cards.some(s => s.state === "running") || state.items.some(i => ids.has(i.stream) && i.status === "answered");
 }
 function notListening(session) {
-  if (!session || waits(session)) return false;
+  if (!session || waits(session) || boardRuns(session)) return false;
   if (!state.streams.some(s => !s.archived && cardSession(s) === session)) return false;
   const since = session in leftAt ? leftAt[session] : pageOpenedAt;
   return Date.now() - since >= (isBusy(session) ? BUSY_AWAY_MS : NOT_LISTENING_AFTER_MS);
@@ -964,6 +967,54 @@ function sessionRecord(name) {
     if (record.repliesThroughHooks && record.folderSession === name && !Object.keys(record.names || {}).length) better({ id, record, held: null, at: isFinite(hooksSeen(record)) ? hooksSeen(record) : -Infinity });
   }
   return best;
+}
+// An agent that cannot wake by itself (IBM Bob), whose turns the board's server runs while its switch in meta/settings is
+// on (board_driver.py): {setting, name} of the agent behind a session name, or null.
+// The record of that conversation is the newest of all under the name, as board_driver.newest_record takes it: hooks of an
+// agent without a waiter count beside waiters, so an old waiter does not hide the Bob that works under its name now.
+function recordBehind(name) {
+  let best = null;
+  for (const record of Object.values(sessionRecords())) {
+    const times = [nameHeard((record.names || {})[name]), record.repliesThroughHooks && record.folderSession === name ? hooksSeen(record) : NaN].filter(isFinite);
+    if (times.length && (!best || Math.max(...times) > best.at)) best = { record, at: Math.max(...times) };
+  }
+  return best && best.record;
+}
+function driveOf(name) {
+  const record = recordBehind(name);
+  return record ? record.drive || null : (listening.drivable || {})[name] || null;
+}
+function boardRuns(name) { const drive = driveOf(name); return !!drive && !waits(name) && settingsDoc()[drive.setting] === true; }
+const RUNS_IT = "the board runs it";
+// What a session does with a card it is given, after its name: it wakes, but for an agent that has no waiter while the
+// board does not run it.
+function takesCard(session) {
+  const record = recordBehind(session), noWaiter = record ? record.repliesThroughHooks : !!driveOf(session);
+  return waits(session) || boardRuns(session) || !noWaiter ? "wakes" : "reads it at its next prompt";
+}
+function runMark() { const mark = el("span", "runmark", RUNS_IT); mark.title = "What you write on its cards starts a turn at once."; return mark; }
+// What a session the board runs is doing: {state, line, cards}, the line for those cards.
+function driveView(name) { return (listening.drive || {})[name] || { state: "", line: "", cards: [] }; }
+// The status of a reply on a card of such an agent, as a row, or null for any other session and for a settled reply.
+function driveStatus(s, item) {
+  const session = cardSession(s), drive = driveOf(session);
+  if (!drive || waits(session) || !item || item.status !== "answered") return null;
+  const row = el("div", "row"), say = (text) => row.append(el("span", "wait", text));
+  if (item.drive) { say("Sent to " + drive.name + "."); return row; }
+  if (!unseen(item)) { say(drive.name + (driveView(session).state === "running" ? " is working on this." : " has read this.")); return row; }
+  if (!boardRuns(session)) {
+    say(drive.name + " reads this at its next prompt.");
+    if (state.canWrite) {
+      const on = el("button", "small", "Let the board run " + drive.name); on.title = "Each turn costs coins. The switch is in the settings menu.";
+      on.addEventListener("click", async () => { on.disabled = true; try { await saveSettings({ [drive.setting]: true }); clearSendFailure(); } catch (e) { fail(e); } });
+      row.append(on);
+    }
+    return row;
+  }
+  const held = state.items.find(i => i.status === "open" && i.drive && i.drive.hold && i.drive.session === session), view = driveView(session);
+  const heldOn = held && state.streams.find(x => x.id === held.stream);
+  say(held ? "Waits for your answer: " + [askId(held, heldOn), held.title].filter(Boolean).join(" ") + "." : view.state === "busy" ? view.line + ". The board tries again." : view.state === "running" ? "Next, after what " + drive.name + " does now." : "The board starts " + drive.name + ".");
+  return row;
 }
 // The one-line hover of a session's chips and tab: "d159aa24 · Claude Code · listening since 13:32 · started in
 // island-platform", for an agent without a waiter "hooks seen 14:02"; "" when no conversation is recorded for it.
@@ -1001,8 +1052,9 @@ function sessionMarks(name) {
   }
   return marks;
 }
-// The mark elements of sessionMarks, each with its reason as the tooltip.
-function markSpans(name) { return sessionMarks(name).map(m => { const mark = el("span", "deafmark", m.text); mark.title = m.tip; return mark; }); }
+// The mark elements of sessionMarks, each with its reason as the tooltip. None on a session the board runs: they are a
+// waiter's, and an older conversation's may still be recorded under the name.
+function markSpans(name) { return (boardRuns(name) ? [] : sessionMarks(name)).map(m => { const mark = el("span", "deafmark", m.text); mark.title = m.tip; return mark; }); }
 // The i beside a session's tab and the header's chip: it opens the session's conversation.
 function infoButton(name) {
   const b = el("button", "infobtn", "i"); b.type = "button";
@@ -1742,6 +1794,11 @@ function clearSendFailure() {
 async function sendItem(item, patch, button) {
   if (button) button.disabled = true;
   try {
+    if (item.drive) {  // the board's server takes this answer, and writes its line in the chat itself
+      await window.board.answer({ item: item.id, choice: patch.choice, reply: patch.reply });
+      delete drafts[item.id]; editing.delete(item.id); clearSendFailure();
+      return;
+    }
     await state.db.doc("items/" + item.id).update(Object.assign({ status: "answered", repliedAt: new Date().toISOString() }, patch));
     delete drafts[item.id]; editing.delete(item.id); clearSendFailure();
     logTalk(item.stream, item.id, patch.choice === "done" ? "click" : "reply", [patch.choice, patch.reply].filter(Boolean).join("\n"), patch.files);
@@ -1802,7 +1859,7 @@ function isReadAsk(item) { return item.kind === "action" && item.runFindings ===
 // text stays readable after the item left "Needs you". Null for an item with no text.
 function askedFold(item, key) {
   if (!item || !Array.isArray(item.blocks) || !item.blocks.length) return null;
-  return fold("asked-" + key, "What Claude wrote", [renderBlocks(item.blocks, { stream: item.stream, item: item.id })]);
+  return fold("asked-" + key, "What " + cardAgent(item.stream) + " wrote", [renderBlocks(item.blocks, { stream: item.stream, item: item.id })]);
 }
 
 // Settled: closed, or "done", which sessions wrote before 0.20.
@@ -1821,15 +1878,17 @@ function renderItem(item) {
   if (closed && askedFold(item, item.id)) card.append(askedFold(item, item.id));
   if (sent || closed) {
     if (item.choice || item.reply || (item.files && item.files.length)) card.append(said("You", item.reply, null, item.choice, item.files));
-    if (item.answer) card.append(said("Claude", item.answer, "claude"));
+    if (item.answer) card.append(said(cardAgent(item.stream), item.answer, "claude"));
     if (sent) {
-      const row = el("div", "row"); row.append(el("span", "wait", unseen(item) ? "Sent, waiting for Claude." : "Claude has read this and is working on it."));
+      const ownCard = state.streams.find(s => s.id === item.stream);
+      let row = ownCard && driveStatus(ownCard, item);
+      if (!row) { row = el("div", "row"); row.append(el("span", "wait", unseen(item) ? "Sent, waiting for " + cardAgent(item.stream) + "." : cardAgent(item.stream) + " has read this and is working on it.")); }
       const edit = el("button", "small", "Change"); edit.addEventListener("click", () => { editing.add(item.id); drafts[item.id] = { reply: item.reply || "", choice: item.choice || "", files: (item.files || []).slice() }; render(); });
       row.append(edit); card.append(row);
     }
     return card;
   }
-  if (item.answer) card.append(said("Claude", item.answer, "claude"));
+  if (item.answer) card.append(said(cardAgent(item.stream), item.answer, "claude"));
   if (isReadAsk(item)) {
     const read = el("button", "primary", "Read"), row = el("div", "row actions"); read.id = "read-" + item.id; read.disabled = !state.canWrite;
     read.addEventListener("click", () => sendItem(item, { choice: "Read", reply: "" }, read));
@@ -1846,18 +1905,19 @@ function renderItem(item) {
     }
     card.append(opts);
   }
-  if (item.recommend) card.append(timed("div", "rec", "Claude recommends: " + item.recommend));
+  if (item.recommend) card.append(timed("div", "rec", cardAgent(item.stream) + " recommends: " + item.recommend));
   const ta = el("textarea"); ta.id = "reply-" + item.id; ta.placeholder = "Anything you want to say on this, also something the card does not ask"; ta.value = d.reply;
   ta.setAttribute("aria-label", "Reply to: " + (item.title || ""));
   ta.addEventListener("input", () => { d.reply = ta.value; });
-  acceptFiles(ta, d, render);
-  card.append(ta, pendingFiles(d, render));
+  // An ask of an agent the board runs takes no files, and no words but on a question (board_items.takes_a_button_only).
+  if (!item.drive) { acceptFiles(ta, d, render); card.append(ta, pendingFiles(d, render)); }
+  else if (item.kind === "question") card.append(ta);
   const row = el("div", "row actions");
   const s = el("button", "primary", "Send"); s.disabled = d.uploading > 0;
   s.addEventListener("click", () => { if (!d.uploading && (d.choice || d.reply.trim() || d.files.length)) return sendItem(item, replyPatch(d, item), s); });
   row.append(s);
   enterSends(ta, () => s.click());
-  if (item.kind === "action") { const done = el("button", null, "Mark done"); done.disabled = d.uploading > 0; done.addEventListener("click", () => { if (!d.uploading) return sendItem(item, Object.assign(replyPatch(d, item), { choice: "done" }), done); }); row.append(done); }
+  if (item.kind === "action" && !item.drive) { const done = el("button", null, "Mark done"); done.disabled = d.uploading > 0; done.addEventListener("click", () => { if (!d.uploading) return sendItem(item, Object.assign(replyPatch(d, item), { choice: "done" }), done); }); row.append(done); }
   card.append(row);
   return card;
 }
@@ -2118,7 +2178,7 @@ function whyNoReminder(s, edit) {
   if (["done", "running"].includes(s.state)) return "the card is " + s.state + " now";
   const mine = state.items.filter(i => i.stream === s.id);
   if (mine.some(i => i.status === "open" && i.askedBy !== "you")) return "the card has an open ask";
-  if (mine.some(i => i.status === "answered")) return "a reply on the card waits for Claude";
+  if (mine.some(i => i.status === "answered")) return "a reply on the card waits for " + cardAgent(s.id);
   return "";
 }
 // A form that no longer applies is closed with one line on why, shown for a few seconds as a refused order is.
@@ -2257,12 +2317,12 @@ function recurringNote(s) {
   if (runStopped(s)) {
     const started = logTime(s.repeat.runStartedAt);
     const which = isFinite(started) ? "The run of " + showTime(started, "day") + " " + showTime(started, "time") + " " + zoneLabel(started) : "A run";
-    return which + " did not finish: Claude clears it at its next turn. " + words;
+    return which + " did not finish: " + cardAgent(s.id) + " clears it at its next turn. " + words;
   }
   if (runUnderWay(s)) return "Running now. " + words;
   const due = s.state === "parked" ? logTime(s.due) : NaN;
   const server = s.repeat.by === "server";  // run by the board's server, not a session (the morning digest)
-  if (!isFinite(due)) return "Next run not set yet: " + (server ? "the board's server sets it within a minute. " : "Claude sets it at its next turn. ") + words;
+  if (!isFinite(due)) return "Next run not set yet: " + (server ? "the board's server sets it within a minute. " : cardAgent(s.id) + " sets it at its next turn. ") + words;
   const when = "Next run " + showTime(due, "day") + " " + showTime(due, "time") + " " + zoneLabel(due) + ".";
   return when + (due <= Date.now() ? (server ? " The board's server runs it within a minute of its start." : " Waiting for a session to run it.") : "") + " " + words;
 }
@@ -2428,7 +2488,7 @@ function updatesFace(s, f) {
   if (kv.children.length) face.append(kv);
   if (Array.isArray(s.blocks) && s.blocks.length) face.append(renderBlocks(s.blocks, { stream: s.id }));
   const owner = cardSession(s);
-  if (owner !== listening.home) face.append(el("div", "wait", "Session " + owner + (waits(owner) ? " is listening." : " reads replies at its next turn.")));
+  if (owner !== listening.home) face.append(el("div", "wait", "Session " + owner + (waits(owner) ? " is listening." : boardRuns(owner) ? ": " + RUNS_IT + "." : " reads replies at its next turn.")));
   return face;
 }
 
@@ -2442,7 +2502,7 @@ function noteBox(s, inTop) {
   if (state.canWrite && s.state === "incoming") bar.append(el("div", "wait", "A note from the team: answer it on the Needs you tab."));
   else if (state.canWrite) {
     const dk = "ask:" + s.id;
-    const ask = el("textarea"); ask.id = "ask-" + s.id; ask.placeholder = "Write to Claude about this stream: a question, a decision, a correction"; ask.setAttribute("aria-label", "Note on " + (s.title || s.id));
+    const ask = el("textarea"); ask.id = "ask-" + s.id; ask.placeholder = "Write to " + cardAgent(s.id) + " about this stream: a question, a decision, a correction"; ask.setAttribute("aria-label", "Note on " + (s.title || s.id));
     const draft = drafts[dk] || (drafts[dk] = { reply: "", files: [] });
     ask.value = draft.reply; ask.addEventListener("input", () => { draft.reply = ask.value; });
     acceptFiles(ask, draft, render);
@@ -2567,7 +2627,16 @@ function keepBoxSizes() {
 }
 
 // Team notes (see board_team.py). A teammate's line in the chat is a talk line with who "team" and by {id, name}.
-function whoName(t) { return t.who === "claude" ? "Claude" : t.who === "team" ? String(t.by && t.by.name || "Teammate") : "You"; }
+// How the page names the agent of a session: Claude, Codex or Bob, from the conversation behind it. A session no
+// conversation is recorded for is Claude's, unless its name is another agent's own.
+function agentName(session) {
+  const record = recordBehind(session);
+  return record ? record.shortName || "Claude" : ((listening.drivable || {})[session] || {}).name || "Claude";
+}
+function cardAgent(id) { const s = state.streams.find(x => x.id === id); return s ? agentName(cardSession(s)) : "Claude"; }
+// Who wrote an agent's line: the agent of the conversation it carries, since a card can change sessions, else the card's.
+function lineAgent(t) { return (sessionRecords()[t.sid] || {}).shortName || cardAgent(t.stream); }
+function whoName(t) { return t.who === "claude" ? lineAgent(t) : t.who === "team" ? String(t.by && t.by.name || "Teammate") : "You"; }
 // What the page knows of the team: the board server's link ({state, name, memberId, role, hub, ...}), the roster and
 // the overview, read by loadTeam in one call. The board's server answers from its copy of the hub's data, with
 // fetchedAt (its last good read of the hub) and hubOk. Null until the first answer, and on a page without the board's
@@ -2902,7 +2971,7 @@ function moveAreaForm(s) {
     label.append(box, " Take its " + plural(subs.length, "open sub-card") + " along"); form.append(label);
   }
   const other = to && to.session !== cardSession(s) ? sessionLabel(to.session) || to.session : "";
-  form.append(el("div", "hint", other ? "Session " + other + " runs this area: the card becomes " + other + "'s, and " + other + " wakes for it." : "The card's session decides who works on it: an area of another session makes it that session's."));
+  form.append(el("div", "hint", other ? "Session " + other + " runs this area: the card becomes " + other + "'s, and " + other + (takesCard(to.session) === "wakes" ? " wakes for it." : " reads it at its next prompt.") : "The card's session decides who works on it: an area of another session makes it that session's."));
   return form;
 }
 // What the server takes for a place: an area by its id, a session's own area by the session's name.
@@ -2918,7 +2987,7 @@ async function dropOnTab(id, key) {
   try {
     const answer = await window.board.moveToArea(Object.assign({ card: id }, target(place)));
     const who = sessionLabel(place.session) || place.session;
-    sayMoved((hasNumber(s) ? cardLabel(s) : s.title || s.id) + " moved to " + place.name + "." + (wakes ? " It is " + who + "'s now, and " + who + " wakes for it." : ""), async () => {
+    sayMoved((hasNumber(s) ? cardLabel(s) : s.title || s.id) + " moved to " + place.name + "." + (wakes ? " It is " + who + "'s now, and " + who + (takesCard(place.session) === "wakes" ? " wakes for it." : " reads it at its next prompt.") : ""), async () => {
       const writes = [{ op: "update", collection: "streams", doc_id: id, data: before }];
       if (answer.item) writes.push({ op: "update", collection: "items", doc_id: answer.item, data: { status: "closed", answer: "Taken back from the page." } });
       try { await state.db.batch(writes); clearSendFailure(); } catch (e) { fail(e); }
@@ -3162,7 +3231,7 @@ function talkFace(s) {
     const item = t.item ? state.items.find(i => i.id === t.item) : null;
     const d = el("div", "said" + (t.who === "claude" ? " claude" : t.who === "team" ? " team" : "") + (t.kind === "resume" ? " resume" : ""));
     const who = el("div", "who"); who.append(el("b", null, whoName(t)));
-    who.append(document.createTextNode(" · " + showTime(t.at, "stamp") + " " + zoneLabel(logTime(t.at)) + " · " + (kinds[t.kind] || t.kind || "")), ...askChip(t.who === "you" ? lineItem(t) : item).flatMap(chip => [" ", chip]));
+    who.append(document.createTextNode(" · " + showTime(t.at, "stamp") + " " + zoneLabel(logTime(t.at)) + " · " + (kinds[t.kind] || t.kind || "") + (typeof t.cost === "number" ? " · cost " + (t.cost < 0.01 ? "under 0.01" : t.cost.toFixed(2)) : "")), ...askChip(t.who === "you" ? lineItem(t) : item).flatMap(chip => [" ", chip]));
     if (item && t.who !== "claude") who.append(" on: ");
     if (item && t.who !== "claude") who.append(zoneTimes(item.title || ""));
     const parts = t.who !== "claude" ? splitChoice(t.text || "", item) : { choice: "", reply: t.text || "" };
@@ -3186,7 +3255,7 @@ function talkFace(s) {
     const part = cardPart(String(turn.text || ""), hasNumber(s) ? cardLabel(s) : "", several, labels);
     const d = el("div", "said claude turn"); d.id = "turn-" + s.id + "-" + turn.id; d.dataset.part = part.how;
     const at = turn.end || t.at;
-    const who = el("div", "who"); who.append(el("b", null, "Claude"), document.createTextNode(" · " + showTime(at, "stamp") + " " + zoneLabel(logTime(at)) + " · in the terminal"));
+    const who = el("div", "who"); who.append(el("b", null, lineAgent(t)), document.createTextNode(" · " + showTime(at, "stamp") + " " + zoneLabel(logTime(at)) + " · in the terminal"));
     d.append(who);
     const folded = short.map((x, k) => pinnable(x.d, s.id, { from: "talk", talk: own[k].id }, own[k].text || "")), foldText = short.map(x => searchText(x.txt)).join("\n");
     const restFold = part.rest ? fold("turnrest-" + s.id + "-" + turn.id, "Rest of this message", [structuredBox(part.rest)]) : null;
@@ -3220,8 +3289,9 @@ function talkFace(s) {
     if (chat.matches.includes(n)) d.className += n === current ? " hit current" : " hit";
     // A turn's entry has no pin control of its own: its lines in the fold keep theirs.
     box.append(turn ? d : pinnable(d, s.id, { from: "talk", talk: t.id }, t.text || ""));
-    const status = t === newestYours ? chatStatus(lineItem(t), waits(cardSession(s))) : "";
-    if (status) box.append(el("div", "wait", status));
+    if (t !== newestYours) continue;
+    const driven = driveStatus(s, lineItem(t)), status = driven ? "" : chatStatus(lineItem(t), waits(cardSession(s)));
+    if (driven || status) box.append(driven || el("div", "wait", status));
   }
   face.append(box);
   const links = chatLinks(entries, end);
@@ -3245,8 +3315,9 @@ function lineItem(t) {
 // person's side (open again), or a line with no item.
 function chatStatus(item, listeningNow) {
   if (!item || item.status !== "answered") return "";
-  if (!unseen(item)) return "Claude is working on this";
-  return listeningNow ? "Claude's session is listening" : "Waiting for Claude's next turn";
+  const name = cardAgent(item.stream);
+  if (!unseen(item)) return name + " is working on this";
+  return listeningNow ? name + "'s session is listening" : "Waiting for " + name + "'s next turn";
 }
 // Chat opens at its newest line, the first under the note box: when it is under the card's stuck rows, or below the window
 // (in split view, the pane), the cards scroll just far enough to show it, its top first.
@@ -3572,13 +3643,15 @@ function cardTabs(s, f) {
 // decides the card's place. The same pill shows on the card's head and its row in the split view's list.
 function statePill(s, f) {
   const st = String(s.state || "idle");
-  const sending = f.mine.some(unseen);
-  const waiting = !sending && f.mine.some(i => i.status === "answered" && !unseen(i));
+  // An agent the board runs that asks something waits for the person, whatever else is sent or under way.
+  const asks = st === "you" && f.open.some(i => i.drive);
+  const sending = !asks && f.mine.some(unseen);
+  const waiting = !asks && !sending && f.mine.some(i => i.status === "answered" && !unseen(i));
   const scheduled = !sending && !waiting && st === "parked" && isRecurring(s) && !s.archived;
   const pillClass = sending ? "sending" : waiting ? "running" : scheduled ? "scheduled" : st;
-  const pillText = sending ? "sent to Claude" : waiting ? "running" : scheduled ? "scheduled" : st === "you" ? "your move" : st;
+  const pillText = sending ? "sent to " + cardAgent(s.id) : waiting ? "running" : scheduled ? "scheduled" : st === "you" ? "your move" : st;
   const pill = el("span", "pill " + pillClass, pillText);
-  if (waiting) pill.title = "Claude has read your reply and is working on it.";
+  if (waiting) pill.title = cardAgent(s.id) + " has read your reply and is working on it.";
   return pill;
 }
 // The "needs you" and "new" pills on the card's head. A row in the split view's list shows neither: its "your move"
@@ -3624,6 +3697,8 @@ function renderStream(s, inPane) {
   if (s.team && s.team.track) head.append(trackingLine(s.team.track));
   else if (s.state === "blocked" && s.blocked) markBlocked(s, head, title);
   if (Array.isArray(s.trackedBy) && s.trackedBy.length) head.append(trackedByLine(s.trackedBy));
+  const running = driveView(cardSession(s));
+  if (running.state === "busy" && running.cards.includes(s.id)) head.append(el("span", "stream-line", running.line));
   const work = workLine(s);
   if (work) head.append(work);
   markSchedule(s, head, title);
@@ -3671,13 +3746,14 @@ function renderStream(s, inPane) {
 // The session chip, first match wins: "not listening" while the home session is marked so (see notListening), as its
 // cards' chips and its tab are; "running" while a card on the board runs, or while the home session works on a reply
 // it has read (an answered item on one of its cards, stamped seen and not closed yet); "listening" while the home
-// session's waiter is connected; else "away". `look` is the chip's class.
+// session's waiter is connected; "the board runs it" for one whose turns the board runs; else "away". `look` is the chip's class.
 function sessionStatus(streams, items) {
   if (notListening(listening.home)) return { text: "not listening", look: "notlistening", title: notListeningTip(listening.home) };
   const home = new Set(streams.filter(s => cardSession(s) === listening.home).map(s => s.id));
   const working = items.some(i => home.has(i.stream) && i.status === "answered" && !unseen(i));
   if (working || streams.some(s => !s.archived && s.state === "running")) return { text: "running", look: "running", title: "" };
   if (waits(listening.home)) return { text: "listening", look: "listening", title: "" };
+  if (boardRuns(listening.home)) return { text: RUNS_IT, look: "listening", title: runMark().title };
   return { text: "away", look: "away", title: "No session is listening. Replies are read at Claude's next turn." };
 }
 // The title row: the title, with its full text as the tooltip since a short row cuts it, the chip with the number
@@ -4083,7 +4159,7 @@ function showMenu(open) {
   // under the sticky header. The room is measured in window pixels and the height is set in the page's own, which
   // the Size zoom scales.
   if (open) menu.style.maxHeight = Math.max(160, (window.innerHeight - menu.getBoundingClientRect().top - 12) / pageZoom()) + "px";
-  if (open) showVersion();
+  if (open) { showVersion(); showRunBob(); }
   if (!open) { titleForm.hidden = true; clocksForm.hidden = true; }
   // A closed menu forgets a time zone name that was typed but not applied.
   if (!open) { menuHint.textContent = ""; showTzChoice(); }
@@ -4393,6 +4469,19 @@ overviewBox.addEventListener("change", async () => {
   try { await saveSettings({ overviewInDigest: overviewBox.checked }); menuHint.textContent = "Saved."; }
   catch (e) { menuHint.textContent = "Could not save: " + (e && e.message || "unknown error") + "."; showOverviewSetting(); }
   overviewBox.disabled = false;
+});
+// "Let the board run Bob" writes meta/settings.runBob, off when absent. The row shows once the board has a session of an
+// agent with this switch.
+const runBobBox = document.getElementById("runBob");
+function showRunBob() {
+  runBobBox.checked = settingsDoc().runBob === true;
+  document.getElementById("runBobRow").hidden = !(runBobBox.checked || state.streams.some(s => (driveOf(cardSession(s)) || {}).setting === "runBob"));
+}
+runBobBox.addEventListener("change", async () => {
+  runBobBox.disabled = true;
+  try { await saveSettings({ runBob: runBobBox.checked }); menuHint.textContent = "Saved."; }
+  catch (e) { menuHint.textContent = "Could not save: " + (e && e.message || "unknown error") + "."; showRunBob(); }
+  runBobBox.disabled = false;
 });
 pushBox.addEventListener("change", async () => {
   pushBox.disabled = true;
@@ -5124,6 +5213,7 @@ function drawTabs() {
     if (session === closingTab) return wrapped(closeTabAsk(session));
     const { t, count } = tab(key, name, [sessionLabel(session) ? session : "", recordHover(session)].filter(Boolean).join(" · "));
     if (notListening(session)) { const mark = el("span", "deafmark", "not listening"); mark.title = notListeningTip(session); t.append(mark); }
+    if (boardRuns(session)) t.append(runMark());
     t.append(...markSpans(session));
     const wrap = wrapped(count());
     if (sessionRecord(session)) wrap.append(infoButton(session));
@@ -5133,9 +5223,9 @@ function drawTabs() {
   };
   const areaTab = ({ key, session, entry, name }) => {
     if (areaChange && areaChange.id === entry.id) return wrapped(areaChangeForm(entry));
-    const who = sessionLabel(session) || session, how = waits(session) ? "listening" : notListening(session) ? "not listening" : "away";
+    const who = sessionLabel(session) || session, how = waits(session) ? "listening" : boardRuns(session) ? RUNS_IT : notListening(session) ? "not listening" : "away";
     const { t, count } = tab(key, name, "Run by session " + who + ", " + how);
-    if (sessionNames().length > 1) t.append(el("span", "runby" + (waits(session) ? " listens" : ""), who));
+    if (sessionNames().length > 1) t.append(el("span", "runby" + (waits(session) || boardRuns(session) ? " listens" : ""), who));
     const wrap = wrapped(count());
     if (state.canWrite && window.board && window.board.changeAreas) wrap.append(...areaMenu(entry));
     return wrap;
@@ -5180,7 +5270,7 @@ function areaChangeForm(entry) {
     pick.append(Object.assign(el("option", null, "Give to"), { value: "" }));
     for (const name of sessionNames().filter(n => n !== entry.session)) { const o = el("option", null, sessionChoiceLabel(name)); o.value = name; o.selected = name === c.value; pick.append(o); }
     pick.addEventListener("change", () => { c.value = pick.value; render(); });
-    form.append(pick); button = "Give"; say = c.value ? who(c.value) + " runs " + entry.name + " then." + (goes ? goes + " along, and " + who(c.value) + " wakes once." : "") : "";
+    form.append(pick); button = "Give"; say = c.value ? who(c.value) + " runs " + entry.name + " then." + (goes ? goes + " along, and " + who(c.value) + (takesCard(c.value) === "wakes" ? " wakes once." : " reads them at its next prompt.") : "") : "";
   } else { button = "Close"; say = "Close " + entry.name + "?" + (goes ? goes + " back to " + who(entry.session) + "'s own area." : " It has no open cards."); }
   if (say) form.append(el("span", null, say));
   const go = el("button", "small", button), cancel = el("button", "small", "Cancel"); go.id = "areachange-go"; cancel.id = "areachange-cancel"; cancel.type = "button";
@@ -5243,6 +5333,7 @@ function ownerChip(name) {
   if (label || hover) chip.title = [label ? name : "", hover].filter(Boolean).join(" · ");
   if (marks.length) { chip.className += " notlistening"; chip.append(...marks); }
   if (notListening(name)) { if (!marks.length) chip.className += " notlistening"; chip.title = notListeningTip(name); }
+  if (boardRuns(name)) chip.append(runMark());
   return chip;
 }
 // Relabeling a tab works as renaming a card: `relabeling` holds the text typed so far per session name, so a
@@ -5373,7 +5464,7 @@ function drawAreaHint() {
   const open = (s) => !s.archived && s.state !== "done", cards = name ? state.streams.filter(s => cardArea(s) === name) : [], others = cards.filter(s => cardSession(s) !== session), shut = cards.filter(s => !open(s)).length;
   hint.hidden = !cards.length;
   hint.textContent = plural(cards.length, "card") + " with this name " + (cards.length === 1 ? "goes" : "go") + " in it" + (shut ? ", " + shut + " of them done or archived" : "") + "."
-    + (others.length ? " " + others.length + " of another session " + (others.length === 1 ? "becomes " : "become ") + (sessionLabel(session) || session) + "'s" + (others.some(open) ? ", which wakes once." : ".") : "");
+    + (others.length ? " " + others.length + " of another session " + (others.length === 1 ? "becomes " : "become ") + (sessionLabel(session) || session) + "'s" + (others.some(open) ? (takesCard(session) === "wakes" ? ", which wakes once." : ", which reads them at its next prompt.") : ".") : "");
 }
 areaNameBox.addEventListener("input", drawAreaHint);
 areaSessionBox.addEventListener("change", drawAreaHint);
@@ -6604,7 +6695,7 @@ function start() {
   const watch = (name) => state.db.collection(name).onSnapshot(snap => {
     state[name] = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
     if (name === "items" || name === "streams") noticeNew(name);
-    if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showPhoneSettings(); }
+    if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showRunBob(); showPhoneSettings(); }
     const last = !seen.has(name) && state.loaded === COLLECTIONS.length - 1;
     if (!seen.has(name)) { seen.add(name); state.loaded++; }
     if (state.loaded >= COLLECTIONS.length) { clearTimeout(timer); if (state.error.startsWith("The board")) state.error = ""; }

@@ -115,8 +115,8 @@ that owns the card.
 
 - **Claude Code, Codex and IBM Bob.** The board works with Claude Code, with OpenAI's Codex CLI and with IBM Bob.
   `board.py init` connects the agents it finds, and `board.py doctor` says whether this session is wired up, one line
-  per check with its fix. See [Agents](docs/reference.md#agents) and, for Bob,
-  [docs/agents/bob.md](docs/agents/bob.md).
+  per check with its fix. The board can run Bob's turns itself, so a reply on a card gets an answer with no terminal.
+  See [Agents](docs/reference.md#agents) and, for Bob, [docs/agents/bob.md](docs/agents/bob.md).
 
 Also: a split view with the cards as a list beside the chosen card, an explanation of any block in plain words,
 the full text of each turn, and the page as an installed app. See [What you get](docs/reference.md#what-you-get).
@@ -180,8 +180,9 @@ The full reference is in [docs/reference.md](docs/reference.md):
 - The page opens only on the machine that runs the session. Away from it, answer on the optional board on your
   phone. Its replies reach the board when the home session reads the page.
 - Claude cannot see the page, so layout problems are reported by you.
-- On IBM Bob, a reply reaches the session only with your next prompt in it: Bob does not wake an idle session. Bob
-  runs the hooks only in a trusted folder, and skips them without a word elsewhere.
+- On IBM Bob, a reply reaches the session only with your next prompt in it, unless the board runs Bob ("Let the board
+  run Bob" in the cog, off by default since each turn costs coins; Bob Shell 2.2.0 or later). In a terminal, Bob runs the
+  hooks only in a trusted folder, and skips them without a word elsewhere.
 - More in [Limits](docs/reference.md#limits).
 
 ## License

@@ -38,6 +38,12 @@ def is_read_ask(item):
     return item.get("kind") == "action" and item.get("runFindings") is True and item.get("options") == [READ]
 
 
+def takes_a_button_only(item):
+    """An ask of an agent the board runs (`drive`, see board_driver.py) that is no question: one of its options is the whole
+    answer, so the page and the phone show no box for words."""
+    return bool(item.get("drive")) and item.get("kind") != "question"
+
+
 def looks_like_ask_id(text):
     return isinstance(text, str) and ASK_ID.fullmatch(text) is not None
 

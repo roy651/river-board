@@ -6,8 +6,8 @@ agent.py picks this module when $RIVER_BOARD_AGENT is "bob", or when it is unset
 as on Codex: no plugin options, no list of installed plugins, no meters, no phone push, no waiter wake.
 
 Bob differs from Codex in two ways that shape this module (both from Bob 2.1.0's bundle and one recorded session):
-- Its Stop hook cannot continue a session (STOP_CONTINUES is False), so replies reach the session only at the person's
-  next prompt, through the UserPromptSubmit hook.
+- Its Stop hook cannot continue a session (STOP_CONTINUES is False), so replies reach the session only at its next
+  prompt, through the UserPromptSubmit hook: the person's, or the board's own (see DRIVE_COMMAND).
 - Its shell has no session id: the id reaches only the hooks, on stdin. So the SessionStart and UserPromptSubmit hooks
   note it in the board's data, one note per folder (note_session), and session_id() reads the note of the folder its
   board.py command runs in. Two Bob sessions in the same folder share a note: the last prompter wins.
@@ -30,6 +30,7 @@ import agent_claude
 
 NAME = "bob"
 DISPLAY_NAME = "IBM Bob"
+SHORT_NAME = "Bob"
 INSTALL_HINT = "Install IBM Bob's shell, 2.0 or later (npm install -g @ibm/bob gives the bob command), then run init again."
 REPLIES_THROUGH_HOOKS = True    # no waiter: Bob does not wake an idle session when a background command ends
 STOP_CONTINUES = False          # Bob ignores what a Stop hook prints and its exit code: a turn's end hands nothing over
@@ -154,8 +155,9 @@ def session_id():
     if given:
         return given
     import board
-    here = Path.cwd().resolve()
-    project = board.find_project(here)
+    import board_hooks
+    here, driven = Path.cwd().resolve(), os.environ.get(board_hooks.DRIVEN_VARIABLE)
+    project = Path(driven) if driven else board.find_project(here)
     data = board_data(project) if project else None
     noted = None
     for folder in [here, *here.parents] if data else []:
@@ -408,6 +410,17 @@ PUSH_TOOL = None
 
 def phone_push(project):
     return None
+
+
+# The board can run Bob's turns itself (board_driver.py): `bob acp` speaks the Agent Client Protocol on its standard
+# input and output. The plugin's hooks run there too. The shell of such a Bob has no BOB_SESSION, so the board names
+# the agent in RIVER_BOARD_AGENT.
+DRIVE_COMMAND = ["acp", "--log-level", "error"]
+DRIVE_SETTING = "runBob"            # the switch in meta/settings
+DRIVE_MIN_VERSION = (2, 2)          # 2.1 and older send no follow-up forms and were not tried
+DRIVE_UPDATE = "npm install -g @ibm/bob@latest"
+DRIVE_SIGN_IN = "bob"               # Bob asks to sign in when it starts signed out
+DRIVE_BUSY = re.compile(r"is currently running|is running in another window")   # Bob 2.2.0's two errors for it
 
 
 def cli_executable():

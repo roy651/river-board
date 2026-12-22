@@ -568,7 +568,7 @@ class ReadCommandTest(BoardTest):
         done = self.read()
         self.assertEqual(done.returncode, 0, done.stderr)
         plan, counts = json.loads(done.stdout.splitlines()[0]), done.stdout.splitlines()[1]
-        self.assertEqual(counts, "Replies: 1 recorded, 0 late, 0 changed, 0 superseded, 0 unknown, 0 invalid, 0 note, 0 already known.")
+        self.assertEqual(counts, "Replies: 1 recorded, 0 late, 0 changed, 0 superseded, 0 unpassed, 0 unknown, 0 invalid, 0 note, 0 already known.")
         answered = self.item_now()[0]
         self.assertEqual((answered["status"], answered["choice"], answered["reply"], answered["phoneReplies"]), ("answered", "Tonight", "go", ["rK7M2Q9XW4T1B"]))
         mark = next(op for op in plan["ops"] if op["path"] == "replies/rK7M2Q9XW4T1B")

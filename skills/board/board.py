@@ -150,6 +150,7 @@ from urllib.parse import quote
 import agent
 import board_areas
 import board_doctor
+import board_hooks
 import board_items
 import board_overview
 import board_phone
@@ -774,6 +775,20 @@ def resolve_written_items(server, writes):
             entry["doc_id"] = found.get(entry.get("doc_id"), entry.get("doc_id"))
         elif entry.get("collection") == "talk" and isinstance(entry.get("data"), dict) and entry["data"].get("item") in found:
             entry["data"]["item"] = found[entry["data"]["item"]]
+    refuse_driven_asks(server, writes)
+
+
+def refuse_driven_asks(server, writes):
+    """Ends the command, before anything is written, when a write is on an ask of an agent the board runs (`drive`, see
+    board_driver.py): only the person answers it, or the agent could allow its own request. The server refuses it too."""
+    for entry in writes:
+        if entry.get("collection") != "items":
+            continue
+        held = get_doc(server, "items", entry["doc_id"]) if isinstance(entry.get("doc_id"), str) and entry["doc_id"] else None
+        data = entry.get("data") if isinstance(entry.get("data"), dict) else {}
+        if "drive" in data or (held and held["data"].get("drive")):
+            sys.exit("items/" + str(entry.get("doc_id")) + " is an ask of an agent the board runs. Only the person answers it, on the page or"
+                     " the phone page, and the board closes it. Nothing was written.")
 
 
 def item_name(item, card):
@@ -829,8 +844,10 @@ def stream_events(response):
 
 
 def waiting_replies(board, session, home):
+    """The replies on the session's cards it has not read. An answer to an ask the board put up for an agent it runs
+    (`drive`, see board_driver.py) goes to that agent, not to a session."""
     cards = {card["id"]: card for card in board["streams"] if owns(card, session, home)}
-    found = [(cards[item["stream"]], item) for item in board["items"] if item.get("stream") in cards and unseen(item)]
+    found = [(cards[item["stream"]], item) for item in board["items"] if item.get("stream") in cards and unseen(item) and not item.get("drive")]
     return sorted(found, key=lambda pair: str(pair[1].get("repliedAt") or ""))
 
 
@@ -1874,7 +1891,7 @@ def import_reply(server, reply, now):
             return "known:" + decision["had"]
         if not decision["writes"]:
             return decision["outcome"]
-        status, answer = request(server, "POST", "/api/write", {"writes": decision["writes"]})
+        status, answer = request(server, "POST", "/api/write", {"writes": decision["writes"], "phone": True})
         if status != 409:
             checked(status, answer)
             return decision["outcome"]
@@ -1969,7 +1986,7 @@ def read_page(project, slug, session, replies, paste, read_mode, off, poll_error
     ops, cards, asks = mirror.plan(data_dir, state["docs"], now, off_plan, poll, marks)
     state["pending"] = print_plans(ops, cards, asks, {"slug": slug, "shellVersion": mirror.SHELL_VERSION})
     save_state(path, pages, slug, state)
-    names = ["recorded", "late", "changed", "superseded", "unknown", "invalid", "note", "already known"]
+    names = ["recorded", "late", "changed", "superseded", "unpassed", "unknown", "invalid", "note", "already known"]
     print("Replies: " + ", ".join(str(counts.get(name, 0)) + " " + name for name in names) + "."
           + (" " + str(len(later)) + " more wait for the next read." if later else ""))
     if box_off and not off:
@@ -2733,6 +2750,8 @@ def main():
     if args.command == "wait":
         wait(args.project, args.session)
         return
+    if args.project is None:
+        args.project = os.environ.get(board_hooks.DRIVEN_VARIABLE) or None  # an agent whose turns a board runs works on that board
     project, default_session = command_board(args.project)
     pointer_folder = Path(args.project).resolve() if args.project is not None else (find_project(Path.cwd()) or project)
     named = agent_session(pointer_folder)  # None outside a Bob shell
@@ -2740,6 +2759,9 @@ def main():
     if args.command == "mirror" and (args.session or args.replies or args.paste or args.poll_error is not None):
         if not args.session or (args.poll_error is None and args.replies is None and args.paste is None):
             sys.exit("A read of the phone page is mirror --session <home> --replies <file | none> [--paste <file>], or --poll-error <reason>.")
+        if agent.current().DRIVE_COMMAND:
+            sys.exit("Only a Claude Code session reads the phone page: " + agent.current().DISPLAY_NAME + " cannot open it, and an answer to its own"
+                     " asks must come from the person.")
         read_page(project, args.slug, args.session, args.replies, args.paste, args.read_mode, args.off, args.poll_error)
         return
     if args.command == "mirror":

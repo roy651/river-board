@@ -52,8 +52,9 @@ def probe_in_frame(test, width, fixture, script, flags, extra=""):
     folder = Path(tempfile.mkdtemp(prefix="board-0380-"))
     try:
         (folder / "outer.html").write_text(outer)
+        # No scroll bars: with macOS set to always show them, they take 15 px of the frame's width.
         dumped = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--use-mock-keychain", "--password-store=basic",
-                                 "--window-size=1280,900", *flags, "--user-data-dir=" + str(folder / "profile"),
+                                 "--hide-scrollbars", "--window-size=1280,900", *flags, "--user-data-dir=" + str(folder / "profile"),
                                  "--dump-dom", (folder / "outer.html").as_uri()], capture_output=True, text=True, timeout=90, env=dict(os.environ, HOME=test_board.REAL_HOME)).stdout
     finally:
         shutil.rmtree(folder, ignore_errors=True)

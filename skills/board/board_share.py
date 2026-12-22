@@ -167,6 +167,7 @@ def shared_form(card_id, card, items, visibility, whole=False, work=None):
     """The card as the hub keeps it. `items` are the card's own items (each its data), `work` the counts of the work on
     it (board_work.counts) or None. With whole=True no text is cut: the form the secret check reads, so a secret at a
     cut is seen whole."""
+    items = [item for item in items if not item.get("drive")]  # what an agent the board runs asks, its commands included
     cut = (lambda text, limit: str(text)) if whole else cut_text
 
     def optional_text(value, limit=TEXT_MAX):

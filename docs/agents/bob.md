@@ -4,10 +4,11 @@ Every fact `skills/board/agent_bob.py`, `skills/board/board_hooks.py` (on Bob), 
 use about IBM Bob's shell (Bob Shell 2.0 or later, the `bob` command), with its source. Read on 2026-12-21 from Bob
 Shell 2.1.0: its bundled code, `bob.js`, and one recorded Bob session, whose hook inputs are the fixtures in
 `tests/fixtures/bob/` (the environment left out). Only the shell was read, not the IDE and not `bob run`. The hooks
-river-board installs were run by hand with the recorded inputs. A live Bob session loading the plugin folder was not
-checked yet.
+river-board installs were run by hand with the recorded inputs. "The board runs Bob" was read from Bob Shell 2.2.0 on 2026-12-22,
+from its own guide (`ACP.md` in the npm package), its bundle and live turns.
 
-Sources: B = Bob Shell 2.1.0's `bob.js` (minified, the names below are its own). R = the recorded session.
+Sources: B = Bob Shell 2.1.0's `bob.js` (minified, the names below are its own). R = the recorded session. L = live
+turns of Bob Shell 2.2.0's `bob acp`. G = its guide.
 
 ## What river-board does on Bob
 
@@ -27,7 +28,8 @@ it is installed.
 Known limits:
 
 - Replies arrive on the next prompt. Bob's Stop hook cannot continue a session and Bob does not wake an idle session,
-  so a reply written while Bob is idle waits until the person types in that session. Bob has no waiter, and the
+  so a reply written while Bob is idle waits until the person types in that session, or the board runs Bob (see "The board
+  runs Bob" in the reference). Bob has no waiter, and the
   skill says so: the replies on a Bob session's cards reach it at its next prompt, through the hooks, and only the
   replies on its own cards.
 - Session name: in a Bob shell, `board.py` works as the session `bob` (cards it opens get `owner: "bob"`, `status` and
@@ -91,9 +93,28 @@ Known limits:
 | User skills are read from `~/.bob/skills/<name>/SKILL.md`, workspace skills from `<ws>/.bob/skills`. Bob also reads `~/.agents/skills` and `~/.claude/skills`. | B |
 | `~/.bob/trustedFolders.json` rates folders `TRUST_FOLDER`, `TRUST_PARENT` (trusts the entry's parent) or `DONT_TRUST`. In an untrusted folder Bob skips every hook and the workspace skills without a word. There is no hook approval prompt. | B |
 
+## The board runs Bob (`bob acp`, Bob Shell 2.2.0)
+
+| Fact | Source |
+|---|---|
+| `bob acp` speaks the Agent Client Protocol: JSON-RPC messages, one per line, on stdin and stdout. It ends by itself, with exit code 0, when its input closes. | G, L |
+| The plugin's SessionStart, UserPromptSubmit and Stop hooks run there. What UserPromptSubmit prints reaches the model, and Stop runs before the prompt's answer comes. | L |
+| Its shell and its hooks have no `BOB_SESSION`. The board sets `RIVER_BOARD_AGENT=bob`, `RIVER_BOARD_SESSION` and `RIVER_BOARD_DRIVEN` (the board's folder) for them. | L, B |
+| `initialize` gives the version in `agentInfo.version`, on 2.0.7 and 2.1.0 too. Those say `bob/extensions` version 1 and send no follow-up forms. | L, run by hand |
+| `session/load` replays the conversation and ends with a `usage_update`; `session/resume` replays nothing and gives no cost. A conversation that is gone answers -32002. | L, B |
+| `usage_update.cost.amount` is what the conversation cost so far, over every process, with the currency `XXX`. A turn's cost is the difference. | L |
+| A prompt while the conversation runs elsewhere answers -32603 "Internal error" with `data.details` "Task <id> is currently running", at once and with no model call. A lost race for the lock says "is running in another window". | L, B |
+| The lock is a lease of 30 seconds that the running Bob renews, so it outlives a killed Bob by up to that long. | B |
+| Signed out, `session/new` answers -32000 "Authentication required". | L |
+| A tool call is told of as `tool_call` with the status `pending`, before its permission request, then as `tool_call_update` with `in_progress` and `completed`. The board counts a tool as started from `in_progress` on, or once you allowed it. | L |
+| When a follow-up form comes back with a choice and other text, Bob's tool gives the model the text only. So the board puts the choice in the text too. | B |
+| `session/request_permission` has `toolCall` (`title`, `rawInput.command` for a shell command) and `options` with `optionId`, `name` and `kind`. Some commands, such as `echo`, need no permission. | L |
+| A follow-up question is `elicitation/create` with `_meta["bob/form"]` `followup`, a field `answer` with the choices and a text field `other`. The client has to say it takes forms. | G, L |
+| A folder with no trust decision is trusted for the session, and nothing is saved. One marked untrusted is refused. | G |
+
 ## Not used (so not relied on)
 
-- Waking an idle Bob session: Bob does not push the end of a background command, so replies wait for the next prompt.
+- Waking an idle Bob session: Bob does not push the end of a background command. The board starts a turn instead.
 - A turn's full text beyond the last message: it is in `~/.bob/db/bob.db`, which river-board does not read. Neither
   does it read `~/.bob/settings.json*`, `~/.bob/settings/*` or `~/.bob/google_accounts.json`.
 - Bob's headless mode for Explain: not wired up, so a Bob board explains with Claude Code's `claude` command.

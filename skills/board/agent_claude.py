@@ -21,11 +21,13 @@ import board_platform
 
 NAME = "claude"
 DISPLAY_NAME = "Claude Code"
+SHORT_NAME = "Claude"     # how the page names it on a card
 INSTALL_HINT = "Install Claude Code (see https://code.claude.com), then run init again."
 INSTALL_COMMAND = "claude plugin install river-board --marketplace roy651/cc-plugins"
 # The board's waiter wakes a Claude Code session when a reply waits: the hooks hand nothing back.
 REPLIES_THROUGH_HOOKS = False
 STOP_CONTINUES = False   # the Stop hook hands nothing over: the waiter does
+DRIVE_COMMAND = None     # the board does not run this agent's turns (board_driver.py)
 METERS_UNAVAILABLE = None
 
 

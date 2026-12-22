@@ -6,7 +6,7 @@
 <meta name="claude:search" content="A private phone view of a work board: the open cards in tabs by state, each folding open to its news, next step, findings and the questions that wait for an answer. Each question has its options as buttons and a text box, and a reply is saved here for the session to read. One plain column on a white background, with small coloured state labels and a bar at the bottom for replies still waiting.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-/* Shell version 7: raise mirror.SHELL_VERSION with every change of this page, so the session republishes it.
+/* Shell version 8: raise mirror.SHELL_VERSION with every change of this page, so the session republishes it.
    The board's Slate colours, light and dark. The card text comes from the page's database. */
 :root { color-scheme: light dark; --bg: light-dark(#ffffff, #14161c); --ink: light-dark(#171a22, #e8eaf0); --muted: light-dark(#485062, #a9b0bf);
   --line: light-dark(#aab0bd, #4a5160); --soft: light-dark(#f3f4f7, #1f232c); --accent: light-dark(#3836c4, #a5a4ff);
@@ -320,7 +320,8 @@ textarea { width: 100%; min-height: 72px; font: inherit; color: var(--ink); back
     if (draft.saving) row.append(node("span", "saving", draft.slow ? "Not sent yet, it will send when you are online." : "Saving"));
     if (draft.error) row.append(node("span", "error", draft.error));
     if (sentAsk && !draft.saving && !draft.error && !draft.choice && !(draft.text || "").trim()) row.append(node("span", "sent", "Sent, with Claude"));
-    box.append(text, row);
+    // An ask that takes one of its buttons and no words has no box for them.
+    box.append(...(ask.buttonsOnly ? [] : [text]), row);
     const list = repliesTo(ask.ref);
     if (list.length) box.append(replyList(list, ask));
     return box;

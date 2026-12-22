@@ -695,6 +695,20 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
         self.assertTrue(found, dumped[-500:])
         return json.loads(found.group(1).replace("&quot;", '"').replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">"))
 
+    @unittest.skipUnless(CHROME, "needs Chrome to run the page")
+    def test_an_ask_that_takes_a_button_only_has_no_box_for_words(self):
+        for item_id, kind in (("bob1", "decision"), ("bob2", "question")):
+            write_docs(self.data, [("items", item_id, {"stream": "two", "status": "open", "askedBy": "claude", "kind": kind, "title": "Bob asks", "order": 3, "options": ["Allow once", "Reject"], "drive": {"session": "bob"}})])
+        ops, _, _ = mirror.plan(self.data, {}, NOW)
+        fixture = {name: [{"id": op["path"].split("/")[1], "data": op["data"]} for op in ops if op["path"].startswith(name + "/")] for name in ("copy", "cards")}
+        refs = [board_phone.ref(item) for item in ("bob1", "bob2", "q1")]
+        probe = """<script>(async () => { const tick = () => new Promise(done => setTimeout(done, 30));
+  window.fixture = Object.assign(FIXTURE, { replies: [] }); await tick(); feed("copy"); feed("cards"); await tick();
+  document.querySelector("#tabs [data-tab=all]").click(); await tick(); document.querySelectorAll(".cardhead").forEach((b, n) => document.querySelectorAll(".cardhead")[n].click()); await tick();
+  parent.postMessage(JSON.stringify(REFS.map(ref => [!!document.querySelector("textarea[data-ask='" + ref + "']"), document.querySelectorAll("[data-choice][data-ask='" + ref + "']").length])), "*"); })();</script>"""
+        shown = self.run_framed(self.STAND_IN, probe.replace("FIXTURE", json.dumps(fixture).replace("<", "\\u003c")).replace("REFS", json.dumps(refs)), 390)
+        self.assertEqual(shown, [[False, 2], [True, 2], [True, 2]])
+
     def test_page_shape_for_claude_ai(self):
         page = PAGE.read_text()
         self.assertTrue(page.startswith("<!DOCTYPE html>"))

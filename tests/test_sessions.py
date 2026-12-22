@@ -399,7 +399,7 @@ console.log(JSON.stringify({
                                           "d159aa24 · Claude Code · last heard 14:00 · started in island-platform"])
 
     def run_page_code(self, script):
-        result = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30, env=dict(os.environ, LC_ALL="en_US.UTF-8"))
+        result = subprocess.run([NODE, "-e", test_board.NO_DRIVE + script], capture_output=True, text=True, timeout=30, env=dict(os.environ, LC_ALL="en_US.UTF-8"))
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout.strip().splitlines()[-1])
 

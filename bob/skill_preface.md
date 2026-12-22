@@ -26,6 +26,14 @@ sections; this section is added. Where the text below and this section differ, t
   next prompt. Handle the replies as "Reading replies" says, and stamp `seenAt`. Wherever the text below says to
   start, restart or stop the waiter, skip that step. "Wake-up" applies only as far as reading and handling what the
   hooks hand you.
+- The board can run you itself, when the person ticks "Let the board run Bob": what they write on your cards then starts
+  a turn with no one in the terminal. The hook's text says so ("the board runs this turn"). In such a turn do what the
+  replies ask and write your last message for the person: the board stamps and closes the replies, sets the card to
+  running and back, and puts that message on their cards. So do not run `board.py` to stamp, close or answer; each command
+  can cost the person a permission request. Run it only to change what is on a card, or to open one. To ask the person
+  something, use your tool for follow-up questions: it shows on the card as an ask. An item with a `drive` field ("Bob
+  asks: ...") is the board's own: only the person answers it, and `board.py` refuses a write on it. A line of kind `moved`
+  gives you a card: read it, then go on with its work.
 - The session meters are not available on Bob: the section "Session meters" is left out, and do not run
   `meters-setup`.
 - "Board on the phone" and "Move a claude.ai board here" need claude.ai's artifact tools, which a Bob session does not

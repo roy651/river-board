@@ -42,6 +42,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import agent
 import board_areas
 import board_doctor
+import board_driver
 import board_explain
 import board_hooks
 import board_items
@@ -207,6 +208,8 @@ STAND_IN = """
     // sessions: [{name, home, latest, sid, agent, agentName, folder, since, heard, start, stop, prompt, listening,
     // resume}]}, one per session name and conversation, the home session first.
     doctor: () => call("GET", "/api/doctor"),
+    // The answer to an ask of an agent the board runs, {item, choice, reply} -> {passedOn}, with its line in the chat.
+    answer: (body) => call("POST", "/api/answer", body),
     // Ends the waiter of the session whose tab the person closed, when one is connected.
     endWaiter: (session) => call("POST", "/api/end-waiter", { session }),
     // The team (see board_team.py): the link's state and the roster, and the person's team actions. The member token
@@ -525,6 +528,8 @@ class Store:
         # Called after each batch, a restore's too, with the ids of the cards it touched (a card, its work record, or an
         # item through its card) and whether it was a restore: the team link marks them for sharing (board_team.py).
         self.on_write = None
+        # What runs the turns of an agent that cannot wake by itself (board_driver.py). It looks after each batch.
+        self.driver = None
         # True while the team link waits on the hub for something that must not be dropped (a removal, a leave): the
         # server does not exit idle then.
         self.busy = None
@@ -727,6 +732,8 @@ class Store:
                         self.on_write(touched, restore)
                     except Exception as error:  # the batch is written; sharing catches up at the next reconcile
                         print("The team link missed a write: " + repr(error), file=sys.stderr, flush=True)
+            if self.driver:
+                self.driver.changed.set()
 
     def plan(self, write, restore=False, cards=None):
         """The document one write leads to, or None for a delete. Refuses a bad write or a stale if_version. A restore
@@ -862,7 +869,7 @@ class Store:
         """board_doctor's lines for the home session, as the server sees them, and the sessions whose hooks it saw."""
         adapter = agent.current()
         answer = {"version": version, "pages": self.count("page"), "sessions": self.waiting_sessions(), "heard": self.heard(),
-                  "busy": self.busy_sessions()}
+                  "busy": self.busy_sessions(), "driven": self.driver.driven_names() if self.driver else []}
         with self.lock:
             seen = json.loads(json.dumps(self.hooks_seen))
         return {"agent": adapter.DISPLAY_NAME,
@@ -1040,8 +1047,13 @@ class Store:
         return event_text("work", {"work": board_work.for_page(self)})
 
     def announce_listening(self):
-        """Tells every stream which sessions listen, the home session, and the session record (records_for_page)."""
-        self.broadcast(event_text("listening", {"sessions": self.waiting_sessions(), "home": self.home_session(), "records": self.records_for_page()}))
+        """Tells every stream which sessions listen, the home session, the session record (records_for_page), what the
+        sessions the board runs are doing (`drive`, board_driver.Driver.view), and how it can run a session no conversation
+        is recorded for, by its name (`drivable`)."""
+        with self.lock:
+            self.broadcast(event_text("listening", {"sessions": self.waiting_sessions(), "home": self.home_session(), "records": self.records_for_page(),
+                                                    "drive": self.driver.view() if self.driver else {},
+                                                    "drivable": {adapter.SESSION_NAME: drive_fields(adapter) for adapter in board_driver.driven_adapters()}}))
 
     def waiting_sessions(self):
         with self.lock:
@@ -1167,9 +1179,11 @@ class Handler(BaseHTTPRequestHandler):
             install = highest_install(self.server.project)
             published = board_updates.published(install[0]) if install else None
             # `active`: whether a board page is in use (presence); `heard`: when each session's waiter was last connected;
-            # `busy`: the sessions with a running card or a reply not closed, for doctor's "not listening" rule.
+            # `busy`: the sessions with a running card or a reply not closed, for doctor's "not listening" rule; `driven`:
+            # those whose turns the board runs, which have no waiter to restart (board_hooks.lost_waiter).
             self.send_json(200, {"pages": store.count("page"), "waiters": store.count("waiter"), "sessions": store.waiting_sessions(),
                                  "active": store.page_in_use(), "heard": store.heard(), "busy": store.busy_sessions(),
+                                 "driven": store.driver.driven_names() if store.driver else [],
                                  "version": self.server.version, "board": str(PAGE.resolve().with_name("board.py")),
                                  "installed": install[1]["version"] if install else None,
                                  "published": published["version"] if published else None, "team": self.server.team.info()})
@@ -1230,7 +1244,15 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused(400, "writes must be a list of objects")
             if any(w.get("collection") in PRIVATE_COLLECTIONS for w in writes):
                 raise Refused(400, "turns, explains and work are written by the board's server only")
-            self.send_json(200, {"results": self.server.store.write(writes, restore=body.get("restore") is True)})
+            store, restore = self.server.store, body.get("restore") is True
+            with store.lock:
+                board_driver.check_writes(store, writes, phone=body.get("phone") is True, restore=restore)
+                results = store.write(writes, restore=restore)
+            self.send_json(200, {"results": results})
+        elif url.path == "/api/answer":
+            # The page's answer to an ask of an agent the board runs: {item, choice, reply}. No other address of the page or
+            # of board.py writes such an ask, but for the import from the phone page (`phone` on /api/write).
+            self.send_json(200, self.server.store.driver.answer(body))
         elif url.path == "/api/acquire":
             ttl = body.get("ttl_ms")
             if not isinstance(ttl, (int, float)):
@@ -1501,10 +1523,16 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def resume_fields(sid, agent_name, folder):
-    """`agentName`, `resume`, the command that opens the conversation again ("" when the conversation's agent has none
-    to give), and `repliesThroughHooks`, true for an agent without a waiter, from the conversation's agent."""
+    """`agentName`, `shortName` (how a card names it), `resume`, the command that opens the conversation again ("" when the conversation's agent has none
+    to give), `repliesThroughHooks`, true for an agent without a waiter, and `drive`, {setting, name} for an agent whose
+    turns the board can run (its switch in meta/settings and its short name), else null."""
     adapter = agent.AGENTS.get(agent_name) or agent.current()
-    return {"agentName": adapter.DISPLAY_NAME, "resume": adapter.resume_command(sid, folder), "repliesThroughHooks": adapter.REPLIES_THROUGH_HOOKS}
+    return {"agentName": adapter.DISPLAY_NAME, "shortName": adapter.SHORT_NAME, "resume": adapter.resume_command(sid, folder), "repliesThroughHooks": adapter.REPLIES_THROUGH_HOOKS,
+            "drive": drive_fields(adapter)}
+
+
+def drive_fields(adapter):
+    return {"setting": adapter.DRIVE_SETTING, "name": adapter.SHORT_NAME} if adapter.DRIVE_COMMAND else None
 
 
 def write_server_file(path, port, token):
@@ -1559,7 +1587,7 @@ def previous_address(path):
 def stop_when_idle(store, idle_seconds):
     while True:
         time.sleep(min(30, idle_seconds / 4))
-        if store.idle_seconds() > idle_seconds and not (store.busy and store.busy()):
+        if store.idle_seconds() > idle_seconds and not (store.busy and store.busy()) and not (store.driver and store.driver.busy()):
             stop_between_writes(store)  # as a signal does: never in the middle of a write, such as a digest run's
 
 
@@ -1615,10 +1643,12 @@ def run_server_cards(store, link):
 
 def stop_between_writes(store):
     """The handler of SIGTERM, SIGINT and SIGHUP, and the end of a stop request. It takes the store's lock and never
-    gives it back, so a stop never lands in the middle of a write, ends Explain's `claude` call if one runs, and
-    os._exit ends the process at once, before another thread could take the lock."""
+    gives it back, so a stop never lands in the middle of a write, ends Explain's `claude` call and the agents the board
+    runs, and os._exit ends the process at once, before another thread could take the lock."""
     store.lock.acquire()
     board_explain.end_child()
+    if store.driver:
+        store.driver.stop()
     os._exit(0)
 
 
@@ -1657,6 +1687,7 @@ def main():
     server.version = plugin_version()
     server.project = project
     server.explaining = threading.Lock()  # one Explain call at a time on this board
+    server.store.driver = board_driver.Driver(server.store, board_dir, project)
     for name in ["SIGTERM", "SIGINT", "SIGHUP"]:  # Windows has no SIGHUP
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), lambda signum, frame: stop_between_writes(server.store))
@@ -1670,6 +1701,7 @@ def main():
     threading.Thread(target=sync_work, args=(server.store,), daemon=True).start()
     threading.Thread(target=watch_presence, args=(server.store,), daemon=True).start()
     server.team.start()
+    server.store.driver.start()
     server.serve_forever()
 
 

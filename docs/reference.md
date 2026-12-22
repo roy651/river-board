@@ -708,7 +708,8 @@ Each module covers:
 
 How replies reach the session is two attributes of each module: `REPLIES_THROUGH_HOOKS` (the hooks hand them over,
 no waiter) and `STOP_CONTINUES` (the Stop hook continues the session with them: Claude Code no, since it uses the
-waiter, Codex yes, Bob no). The agents with hooks also have `HOOKS_TRUST_HINT`, the fix doctor gives when the hooks
+waiter, Codex yes, Bob no). `DRIVE_COMMAND` is how the board starts an agent to run its turns itself, None but for Bob,
+whose module then has the other `DRIVE_` names (the switch, the oldest version, the texts). The agents with hooks also have `HOOKS_TRUST_HINT`, the fix doctor gives when the hooks
 are not seen. Bob's module has two names the others lack, asked for only where present: `note_session` (the hooks
 note Bob's session id, which its shell does not have) and `more_checks` (doctor's lines for Bob only).
 
@@ -763,7 +764,8 @@ tool names and adds the section in `codex/skill_preface.md`; a test fails when t
 ### Bob
 
 What river-board relies on about IBM Bob, each fact with its source, is in [docs/agents/bob.md](agents/bob.md). It
-was read from Bob Shell 2.1.0 (not the IDE, not `bob run`) and one recorded Bob session.
+was read from Bob Shell 2.1.0 (not the IDE, not `bob run`) and one recorded Bob session, and for the board running Bob
+from Bob Shell 2.2.0 and live turns.
 
 Set it up with `python3 <the board's scripts folder>/board.py init --agent bob --yes` (Bob Shell 2.0 or later, the
 `bob` command). It writes river-board's plugin folder, `~/.bob/plugins/river-board/`: `plugin.json`,
@@ -784,7 +786,8 @@ What works on Bob:
 What does not, or only in part:
 
 - Replies arrive on the next prompt. Bob's Stop hook cannot continue a session and Bob does not wake an idle session,
-  so a reply written while Bob is idle waits until the person types in that session. There is no waiter on Bob.
+  so a reply written while Bob is idle waits until the person types in that session, or the board runs Bob (below).
+  There is no waiter on Bob.
 - Bob's shell has no session id. The hooks note it per folder in `.claude/board/agent_sessions/bob/<12 hex>.json`
   (git-ignored), and `board.py` reads the note of the folder it runs in (`RIVER_BOARD_SESSION_ID` overrides). Two
   Bob sessions in the same folder share a note: the last prompter wins. A note older than 12 hours is not used.
@@ -805,6 +808,58 @@ What does not, or only in part:
 - Bob also reads `~/.agents/skills`, so on a machine with the Codex skill linked at `~/.agents/skills/river-board`
   Bob lists two board skills. Doctor's "other skills" line says so: use `river-board:board`, and on a machine without
   Codex, `init --undo --agent codex --yes` takes the Codex skill out.
+
+#### The board runs Bob
+
+With "Let the board run Bob" ticked in the cog (`meta/settings.runBob`, off by default since each turn costs coins), the
+board's server runs Bob's turns itself (`board_driver.py`, over `bob acp`). It needs Bob Shell 2.2.0 or later. The same
+switch is a button under a reply on a Bob card while it is off.
+
+- **What starts a turn**: a reply or a note of yours on a card of a Bob session, or a card you move to it. The server waits
+  3 seconds for more, then runs one turn for all that wait. A teammate's note, a due time and the digest start none.
+- **The conversation** is the last one the session record has under the session's name, in its folder, else a new one in
+  the board's folder. So Bob goes on where you left it in the terminal. A terminal that has the conversation open does not
+  show the board's turns until you resume it (`bob --resume`). Bob's process closes after 10 minutes without work.
+- **The answer**: the replies are marked read once Bob works, and close when the turn ends. Bob's last message goes on the
+  card's Chat, unless Bob wrote a line there itself, with what the turn cost, as Bob counts it. With replies on several
+  cards the message goes on each, and the cost on the first.
+- **What Bob asks** is an ask on the card whose reply started the turn, "Bob asks: ...": a permission request with the
+  command or the path, its other arguments and Bob's own options, or a follow-up question. The answer goes back to Bob and
+  starts no turn. A permission is given only when you press that button on that ask and say nothing else: with words beside
+  it (the phone page of an older version has a box for them) nothing runs, and the ask opens again with your words. A
+  form that asks for more than one choice and one text is declined, with a line on the card. Bob never gets `--auto-approve`
+  or `--trust`: what Bob asks in the terminal, it asks here.
+- **Files** of a reply: images go to Bob as images (at most 10 MB in one turn), and every file as its path.
+- **Who can answer**: the page, and the import of the phone page's replies. `board.py` refuses every write on such an ask,
+  and so does the server's general write address, so a session cannot answer it, nor Bob its own. This keeps commands
+  apart, not programs: one that runs as you can read the server's token in `.claude/board/server.json` and post as the
+  page does, or forge a phone reply. Think of that before you choose "Always allow" on a command that runs any program.
+- **A late answer**: when Bob no longer waits for it, your answer is kept as a line in the card's Chat (from the phone, in
+  the log) and is not passed on.
+- **When it stops**: the ask closes with "Bob stopped waiting", and the replies are handed over once more, also after a
+  restart of the server. A second stop is an ask, as is a failure of Bob's. When Bob had started a tool, the board does not
+  run the turn again by itself, since the tool may have run: it asks.
+- **An ask of the board's own** ("Sign in to Bob", "Bob could not finish") goes on only with its first button. "Leave it"
+  closes the replies it was about, and those you wrote since still go to Bob.
+- **Silence**: a turn with no word from Bob for 30 minutes is ended, but not while an ask is open or a tool runs.
+- **On a team**, Bob's asks and your answers to them are left out of what teammates see of the card.
+- **Busy**: Bob works on a conversation in one place at a time. The card says "Bob is busy in another window", the server
+  tries every 15 seconds, and asks after 30 minutes. After a crash Bob can count as busy for half a minute.
+- **Signed out, too old, not installed, or without river-board's hooks**: one ask with the command. Nothing runs until you
+  answer it.
+- **The limit**: 20 turns an hour for the board (`meta/settings.turnsPerHour` gives another number), then an ask. Left
+  alone it goes on when the hour has room.
+- **Trust**: `bob acp` takes a folder with no trust decision as trusted for the session, and refuses one marked untrusted.
+  So the hooks run there too.
+
+The board tells the Bob it starts which board it works for (`RIVER_BOARD_DRIVEN`), so its hooks and its `board.py`
+commands reach that board whatever board its folder has. No conversation is told to restart a waiter for a session the board
+runs, also when one listened under that name before.
+
+A session the board runs shows "the board runs it" in place of "not listening". The server stays up while a turn runs or
+waits for Bob. `.claude/board/drive.json` (git-ignored) keeps the start times of the last hour's turns and the turn under
+way. The asks have a `drive` field, and no session is handed their answers. On a card of a Bob or Codex session the page names
+that agent where it says Claude on others.
 
 The Bob skill is made from the Claude Code skill by `bob/make_skill.py`. It changes the agent's name and tool names,
 leaves out Session meters, Board on the phone and Phone push, rewrites the waiter's steps to "replies arrive on your
@@ -1268,6 +1323,7 @@ seen.
 | `skills/board/board_phone.py` | The phone page's read schedule, the import of its replies, and the Send now block |
 | `skills/board/board_push.py` | The lines of the phone push (`board.py push-text`) |
 | `skills/board/board_hooks.py`, `hooks/hooks.json` | The hooks: the Stop hook that sends each turn's full text to the board's server, and the session start; on Codex and Bob they also hand replies to the session |
+| `skills/board/board_driver.py`, `skills/board/acp_client.py` | The board running Bob's turns, and the client of the Agent Client Protocol it uses |
 | `skills/board/board_explain.py` | Explain: the prompt, the `claude -p` call and the kept answers |
 | `skills/board/board_updates.py` | The daily check of the published version, and the changelog's reader for What's new |
 | `skills/board/agent.py`, `skills/board/agent_claude.py`, `skills/board/agent_codex.py`, `skills/board/agent_bob.py` | The agent adapters: everything that depends on Claude Code, Codex or Bob (see Agents) |
@@ -1286,6 +1342,7 @@ seen.
 | `tests/test_agent_claude.py`, `tests/fixtures/claude/` | The contract with Claude Code: recorded hook inputs, status line input and transcript |
 | `tests/test_agent_codex.py`, `tests/fixtures/codex/` | The contract with Codex, from its documented hook inputs and rollout format, and the Codex hooks |
 | `tests/test_agent_bob.py`, `tests/fixtures/bob/` | The contract with Bob, from recorded hook inputs, and Bob's init, doctor and skill |
+| `tests/test_driver_0420.py`, `tests/test_driver_page_0420.py`, `tests/test_acp_client.py`, `tests/fake_bob.py` | Tests for the board running Bob: the turns, what the page shows and the protocol client, with a stand-in for `bob acp` |
 | `tests/test_doctor.py` | Tests for `doctor`, the hook sightings and `init` |
 | `tests/test_sessions.py` | Tests for the session record, the waiter's first line, the check (exit code 5), the board found through the record, `sessions` and the move of a card to another session |
 | `tests/test_wave2_0410.py` | Tests for the server a command starts (the newer of this code and the installed copy), the hooks finding the board through the session record, the Stop hook's waiter check, the board line at a resume or a compaction, and the "no hooks" mark |

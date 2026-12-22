@@ -294,6 +294,8 @@ def waiter_line(adapter, answer, session, now=None):
         return line("waiter", "problem", "the server is not answering, so no waiter listens", "Start the server first.")
     if session and session in (answer.get("sessions") or []):
         return line("waiter", "ok", "listening for session " + session)
+    if session and session in (answer.get("driven") or []):
+        return line("waiter", "n/a", "the board runs the turns of session " + session + " itself")
     heard = parse_time((answer.get("heard") or {}).get(session) or "") if session else None
     now = now or datetime.now(timezone.utc)
     away = BUSY_AWAY if session in (answer.get("busy") or []) else NOT_LISTENING_AFTER

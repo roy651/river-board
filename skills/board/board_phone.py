@@ -56,6 +56,7 @@ NOTES = {
     "late": "The ask had closed. Claude got it as a note.",
     "changed": "The ask changed. Claude got it as a note. Answer again if needed.",
     "superseded": "The answer on the board changed after you sent this. Claude got it as a note and will ask which one stands.",
+    "unpassed": "The ask had closed or changed, so this was not passed on. It is in the board's log.",
     "unknown": "Claude could not find this ask on the board. It got your words as a note in the log.",
     "invalid": "Claude could not take this reply: it is too long or names an option the ask does not have.",
 }
@@ -386,6 +387,21 @@ def note_writes(reply, item, outcome, now):
     return phone_note(reply, item.get("stream"), body, outcome, now)
 
 
+def set_aside(reply, item, outcome, now):
+    """What a reply does that came late, or against another state of its ask than the board's: a note for the session
+    (note_writes). One to an ask of an agent the board runs (`drive`) starts no turn: the agent does not wait for it, so
+    it goes in the log in full, as outcome "unpassed"."""
+    if not item.get("drive"):
+        return {"outcome": outcome, "writes": note_writes(reply, item, outcome, now), "item": item}
+    ask, given = str(item.get("title") or ""), str(reply["data"].get("choice") or "")
+    options = item.get("options") if isinstance(item.get("options"), list) else []
+    if given in letters(item):
+        given = str(options[ord(given) - ord("A")])
+    words = " ".join(part for part in [given, str(reply["data"].get("text") or "")] if part)
+    line = "From the phone, " + {"late": "after this ask closed", "changed": "answering an earlier version", "superseded": "after another answer"}[outcome]
+    return {"outcome": "unpassed", "writes": [log_write(reply, "unpassed", line + ": " + ask + ": " + words + ". It was not passed on.", now)], "item": item}
+
+
 def phone_note(reply, stream, body, outcome, now):
     """The note item and talk line of note_writes, on the card `stream`, with the words `body`."""
     at = iso_ms(now)
@@ -464,12 +480,12 @@ def decide(reply, board, versions, now):
         write = {"op": "update", "collection": "items", "doc_id": item["id"], "data": noted, "if_version": versions.get(item["id"])}
         return {"outcome": "recorded", "writes": [write], "item": item}
     if item.get("status") not in ("open", "answered"):
-        return {"outcome": "late", "writes": note_writes(reply, item, "late", now), "item": item}
+        return set_aside(reply, item, "late", now)
     if not same(data.get("rev"), rev(item), prefix):
-        return {"outcome": "changed", "writes": note_writes(reply, item, "changed", now), "item": item}
+        return set_aside(reply, item, "changed", now)
     copy_ans = answered_copy(item, data.get("ans"), prefix)
     if copy_ans is None:
-        return {"outcome": "superseded", "writes": note_writes(reply, item, "superseded", now), "item": item}
+        return set_aside(reply, item, "superseded", now)
 
     options = item.get("options") if isinstance(item.get("options"), list) else []
     option = str(options[ord(choice) - ord("A")]) if choice else ""

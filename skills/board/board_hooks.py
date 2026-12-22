@@ -35,6 +35,9 @@ An agent that names its own sessions (the adapter has SESSION_NAME: Bob) works a
 gives, and say so in the first line of start, and of prompt when it hands something over: "You work on this board as
 the session bob."
 
+Where the board runs the agent's turns itself (board_driver.py sets RIVER_BOARD_DRIVEN in its environment), start hands
+over no replies, since prompt does so right after it, and prompt says what the board does with them.
+
 They never start, restart or replace the server: with no server answering, they write nothing. They always exit 0, so
 a session never sees a failure. The work stops after HOOK_SECONDS. With RIVER_BOARD_NO_TURNS set in their environment
 they do nothing: the board sets it for the `claude` process of Explain, and a person can set it to turn the hooks off.
@@ -48,6 +51,7 @@ import re
 import shlex
 import sys
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -55,6 +59,9 @@ HOOK_SECONDS = 5
 TURN_TEXT_MAX = 20000
 CUT_NOTE_MAX = 100        # characters the note on a cut text may add
 NO_TURNS_VARIABLE = "RIVER_BOARD_NO_TURNS"
+# Set for an agent whose turns a board runs (board_driver.py), to that board's folder: its hooks and its board.py commands
+# work on that board, whatever board its own folder has.
+DRIVEN_VARIABLE = "RIVER_BOARD_DRIVEN"
 SESSION_ID = re.compile(r"^[A-Za-z0-9-]{1,100}\Z")
 BOARD_SCRIPT = Path(__file__).resolve().with_name("board.py")
 HANDED_FILE = "hooks_handed.json"
@@ -63,6 +70,8 @@ HANDED_KEYS = 200         # things kept per session, the newest
 # A background command that runs a waiter: board.py, then `wait` as a word anywhere after it, so a wrapper (cd ... &&),
 # a --project form and a command broken over lines count.
 WAITER_COMMAND = re.compile(r"board\.py[\"']?\s(?:.*\s)?wait\b", re.DOTALL)
+HANDED_LOCK = "hooks_handed.lock"
+LOCK_SECONDS = 2          # how long a hook waits for another one to write HANDED_FILE
 
 
 def cut(text):
@@ -110,13 +119,17 @@ def server_of(hook):
     with none, such as a sibling worktree a conversation started in, reports to the one board on which the
     conversation's waiter listened (recorded_board). The session sent then is None: the record must not learn a folder
     session the folder does not have. A folder with a board keeps it, even when the conversation is recorded on another
-    one: that board gets a sighting only (sight_recorded_boards)."""
+    one: that board gets a sighting only (sight_recorded_boards). An agent whose turns a board runs reports to that board
+    and no other (DRIVEN_VARIABLE)."""
     import agent
     import board
     adapter = agent.current()
     sid, hook_folder = adapter.hook_session(hook)
     if not SESSION_ID.match(sid):
         return adapter, sid, None, None, None, hook_folder
+    if os.environ.get(DRIVEN_VARIABLE):
+        folder = Path(os.environ[DRIVEN_VARIABLE])
+        return adapter, sid, board.read_server_file(folder), folder, os.environ.get(board.SESSION_VARIABLE), hook_folder
     folder = board_folder_of(hook_folder)
     if folder:
         session = board.agent_session(hook_folder.resolve()) or board.board_folder(hook_folder.resolve())[1]
@@ -138,7 +151,7 @@ def sight_recorded_boards(event, hook):
     import agent
     import board
     sid, hook_folder = agent.current().hook_session(hook)
-    if not SESSION_ID.match(sid):
+    if not SESSION_ID.match(sid) or os.environ.get(DRIVEN_VARIABLE):
         return
     own = board_folder_of(hook_folder)
     recorded = board.recorded_boards(sid)
@@ -177,12 +190,16 @@ def captured(function, *args):
     return printed.getvalue().strip()
 
 
+def reply_key(item):
+    return "reply " + str(item.get("id")) + " " + str(item.get("repliedAt"))
+
+
 def wake_keys(woken):
     """One key per thing that wakes the session, changing when the thing changes: a reply by its item and reply time,
     a due card by its card and wake time, a compact request by its counter, a mirror request by its wish and time."""
     import board
     _, replies, due, compact, copy, _ = woken
-    keys = ["reply " + str(item.get("id")) + " " + str(item.get("repliedAt")) for _, item in replies]
+    keys = [reply_key(item) for _, item in replies]
     keys += ["due " + str(card.get("id")) + " " + str(board.wake_time(card)) for card in due]
     keys += ["compact " + str(compact.get("request"))] if compact else []
     keys += ["mirror " + str(copy.get("wanted")) + " " + str(copy.get("wantedAt"))] if copy else []
@@ -197,9 +214,26 @@ def read_handed(board_dir):
     return handed if isinstance(handed, dict) else {}
 
 
-def note_handed(board_dir, handed, sid, keys):
+@contextlib.contextmanager
+def handed_lock(board_dir):
+    """One hook at a time reads and writes HANDED_FILE: the hooks of two sessions can run at once. A lock not free in time
+    is passed over, since a hook has HOOK_SECONDS in all."""
+    import board_platform
+    deadline = time.monotonic() + LOCK_SECONDS
+    with open(board_dir / HANDED_LOCK, "a") as lock:  # closing the file gives the lock back
+        while not board_platform.lock_exclusive(lock) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        yield
+
+
+def note_handed(board_dir, sid, keys):
     """Adds the keys to what this session was handed and writes the file, keeping the sessions handed something last.
-    The first write also adds the file to the board's .gitignore."""
+    The first write also adds the file and its lock to the board's .gitignore."""
+    with handed_lock(board_dir):
+        write_handed(board_dir, read_handed(board_dir), sid, keys)
+
+
+def write_handed(board_dir, handed, sid, keys):
     import board_doctor
     import board_platform
     earlier = handed.pop(sid, None)  # taken out and put back, so the session counts as the newest
@@ -213,6 +247,7 @@ def note_handed(board_dir, handed, sid, keys):
     board_platform.replace(temporary, path)
     if first:
         board_doctor.ignore_in_git(board_dir, HANDED_FILE)
+        board_doctor.ignore_in_git(board_dir, HANDED_LOCK)
 
 
 def replies_text(server, folder, session, sid, only_new=False):
@@ -229,8 +264,13 @@ def replies_text(server, folder, session, sid, only_new=False):
     keys, handed = wake_keys(woken), read_handed(board.board_dir(folder))
     if only_new and set(keys) <= set(handed.get(sid) or []):
         return ""
-    note_handed(board.board_dir(folder), handed, sid, keys)
+    note_handed(board.board_dir(folder), sid, keys)
     waiting = captured(board.print_wake, board.meta_board(woken[0]), *woken[1:], board.board_dir(folder) / "attachments")
+    if os.environ.get(DRIVEN_VARIABLE):
+        return ("river-board: the person wrote on the board for session " + str(session) + ", and the board runs this turn. Do what "
+                "each reply below asks. The board marks the replies read, closes them when your turn ends, and puts your last "
+                "message of the turn on their cards: write it for the person, and do not run board.py for any of that. A line "
+                "of kind moved gives you that card: read it with board.py get streams <stream>, then go on with its work.\n" + waiting)
     return ("river-board: something waits on the board for session " + str(session) + ". Handle it as the board skill's "
             "\"Reading replies\" says, and stamp seenAt on each reply you read.\n" + waiting)
 
@@ -292,10 +332,16 @@ def docs_on_disk(folder, collection):
     return [doc for doc in found if isinstance(doc, dict) and isinstance(doc.get("data"), dict)]
 
 
-def board_line(adapter, hook, sid, folder):
+def run_by_the_board(answer):
+    """The session names whose turns the board runs itself, from the server's ping answer (None when it does not answer):
+    such a session has no waiter, and one started under its name would take it from the board."""
+    return set((answer or {}).get("driven") or [])
+
+
+def board_line(adapter, hook, sid, folder, server=None):
     """At a resume or a compaction (the adapter's resume_context), the line that tells a conversation recorded as a
     waiter on this board, under a name that needs a waiter (needing_a_waiter), how to listen again; "" otherwise. Read
-    from disk: it is given with the server down too."""
+    from disk: it is given with the server down too. A name whose turns the board runs now is left out."""
     import board
     import board_areas
     if not folder:
@@ -305,6 +351,8 @@ def board_line(adapter, hook, sid, folder):
     areas = board_areas.entries_of(next((doc for doc in docs_on_disk(folder, "meta") if doc.get("id") == board_areas.DOCUMENT), None))
     wanted = needing_a_waiter(home, cards, areas)
     names = [name for name in held_names(folder, sid) if name in wanted]
+    driven = run_by_the_board(board.ping(server)) if names and server else set()
+    names = [name for name in names if name not in driven]
     if not names:
         return ""
     title = board.pointer(folder).get("title") or folder.name
@@ -319,7 +367,7 @@ def start(hook):
     import board
     adapter, sid, server, folder, session, hook_folder = server_of(hook)
     note_session(adapter, folder, hook)
-    line = board_line(adapter, hook, sid, folder)
+    line = board_line(adapter, hook, sid, folder, server)
     if not server:
         return line
     try:
@@ -334,7 +382,7 @@ def start(hook):
     status = captured(board.status, board.read_board(server), session, board.pointer(folder).get("session"))
     text = ("river-board: this folder works on a board as session " + str(session) + ". The board's scripts folder is "
             + str(BOARD_SCRIPT.parent) + " (run python3 " + str(BOARD_SCRIPT) + " <command>). Its status:\n" + status)
-    waiting = replies_text(server, folder, session, sid)
+    waiting = "" if os.environ.get(DRIVEN_VARIABLE) else replies_text(server, folder, session, sid)
     named = session_line(adapter, session)
     return adapter.hook_output("start", (named + "\n" if named else "") + text + ("\n\n" + waiting if waiting else ""))
 
@@ -374,7 +422,8 @@ def stop(hook):
 
 def lost_waiter(server, folder, sid):
     """The session name whose waiter this conversation should run and does not, or None: a name it holds
-    (held_names) that no waiter listens under now, and that needs a waiter (needing_a_waiter), read from the server."""
+    (held_names) that no waiter listens under now, that needs a waiter (needing_a_waiter) and whose turns the board does
+    not run itself, read from the server."""
     import board
     import board_areas
     answer = board.ping(server)
@@ -383,7 +432,7 @@ def lost_waiter(server, folder, sid):
     home = board.pointer(folder).get("session")
     cards = [doc["data"] for doc in board.list_docs(server, "streams")]
     wanted = needing_a_waiter(home, cards, board_areas.entries_of(board.get_doc(server, "meta", board_areas.DOCUMENT)))
-    listening = set(answer.get("sessions") or [])
+    listening = set(answer.get("sessions") or []) | run_by_the_board(answer)
     return next((name for name in held_names(folder, sid) if name not in listening and name in wanted), None)
 
 

@@ -16,11 +16,13 @@ import agent_claude
 
 NAME = "codex"
 DISPLAY_NAME = "Codex"
+SHORT_NAME = "Codex"
 INSTALL_HINT = "Install the Codex CLI (see https://developers.openai.com/codex), then run init again."
 # Codex documents no way to wake an idle session when a background command ends, so the board's waiter is not used.
 # The Stop hook hands waiting replies back as the next prompt, and the UserPromptSubmit hook adds them as context.
 REPLIES_THROUGH_HOOKS = True
 STOP_CONTINUES = True    # a Stop hook's {"decision": "block"} continues the session with the replies
+DRIVE_COMMAND = None     # the board does not run this agent's turns (board_driver.py)
 HOOKS_TRUST_HINT = "In Codex, check that river-board's hooks are trusted: type /hooks."
 METERS_UNAVAILABLE = ("The board's meters are not available on Codex: its status line is a list of built-in items and "
                       "runs no command, so nothing can feed the board. Everything else works without them.")

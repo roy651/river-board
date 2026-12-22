@@ -70,6 +70,11 @@ SESSION_FUNCTIONS = ["cardSession", "sessionNames", "sessionLabels", "sessionLab
 AREA_FUNCTIONS = ["areaEntries", "cardArea", "areaOf", "ownKey", "tabOf", "inTab", "places", "boardTabs", "chosenTab", "chooseTab", "sessionChoiceLabel", "canMoveArea"]
 ASK_FUNCTIONS = ["hasNumber", "cardLabel", "askId", "askChip", "isReadAsk", "isSettled"]
 PAGE_CONSTS = ("const AREA_MAX", "const ASK_LETTERS", "let shownTab")
+# What the drawings ask of the sessions the board runs, for page code that runs by function: none here. The whole page in
+# Chrome shows them (test_driver_page_0420.py).
+NO_DRIVE = """Object.assign(globalThis, { driveOf: () => null, boardRuns: () => false, driveStatus: () => null, driveView: () => ({ state: "", line: "", cards: [] }), showRunBob() {},
+  agentName: () => "Claude", cardAgent: () => "Claude", lineAgent: () => "Claude", takesCard: () => "wakes" });
+"""
 LISTENING_CONSTS = ("const NOT_LISTENING_AFTER_MS", "const BUSY_AWAY_MS", "const pageOpenedAt", "const leftAt")
 
 
@@ -179,7 +184,7 @@ class BoardTest(unittest.TestCase):
         stand_in = page[page.index("<script>") + len("<script>"):page.index("</script>")]
         folder = Path(tempfile.mkdtemp(prefix="board-node-"))
         (folder / "stand_in.js").write_text(stand_in)
-        (folder / "test.js").write_text(script)
+        (folder / "test.js").write_text(NO_DRIVE + script)
         result = subprocess.run([NODE, str(folder / "test.js"), "http://127.0.0.1:" + str(self.info["port"]), str(folder / "stand_in.js"), *args], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout.strip().splitlines()[-1])
@@ -935,7 +940,7 @@ const read = async () => (await (await realFetch(base + "/api/docs/meta/settings
         self.assertEqual(json.loads(self.cli("get", "meta", "settings").stdout)["data"], {"pushNumbersOnly": False, "other": 1})
         page = PAGE.read_text()
         self.assertIn('<label class="check"><input type="checkbox" id="pushNumbersOnly"> Phone push shows card numbers only</label>', page)
-        self.assertIn('if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showPhoneSettings(); }', page)
+        self.assertIn('if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showRunBob(); showPhoneSettings(); }', page)
 
     def test_page_phone_settings_round_trip(self):
         """The cog's push kinds, hours of reads and quiet hours write meta/settings and show the stored values."""
@@ -1061,7 +1066,7 @@ function drawPrivateChoice() {}
 
     def run_page_code(self, script):
         """Runs page code under node with no server. The locale is fixed so zone names read the same everywhere."""
-        result = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30, env=dict(os.environ, LC_ALL="en_US.UTF-8"))
+        result = subprocess.run([NODE, "-e", NO_DRIVE + script], capture_output=True, text=True, timeout=30, env=dict(os.environ, LC_ALL="en_US.UTF-8"))
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout.strip().splitlines()[-1])
 

@@ -6,6 +6,19 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.42.0 (2026-12-22)
+
+- The board runs IBM Bob. What you write on a card of a Bob session starts a turn of Bob at once, and Bob's answer
+  comes to the card, with what the turn cost. Bob's permission requests and questions show on the card as asks, and
+  your answer goes back to Bob. Switch it on in the cog, "Let the board run Bob", or with the button under a reply. It
+  is off by default, since each turn costs coins, and it stops at 20 turns an hour and asks. It needs Bob Shell 2.2.0
+  or later.
+- Bob is allowed something only when you press that button on that ask and say nothing else. No session can answer it, Bob
+  included, and teammates do not see it.
+- On a card of a Bob or Codex session the page says Bob or Codex where it said Claude.
+- When Bob is signed out, busy in another window, too old, or stops, the card says so, with what to do.
+- After you update river-board, run `board.py init --agent bob --yes` once more, so that Bob has the new skill.
+
 ## 0.41.1 (2026-12-22)
 
 - A session whose waiter ended while it kept working, after a server restart or `/reload-plugins`, is told at the end
