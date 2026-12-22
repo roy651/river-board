@@ -21,6 +21,7 @@ import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import agent
 import board_platform
 from board_hooks import SESSION_ID
 
@@ -32,6 +33,8 @@ RECENT = timedelta(days=1)        # with no session id to look for, a hook seen 
 # session is busy (a running card, or an answered item not closed), is restarting after a wake, not missing.
 NOT_LISTENING_AFTER = timedelta(minutes=1)
 BUSY_AWAY = timedelta(minutes=10)
+# The page's "no hooks" mark (board.html sessionMarks): a waiter listening this long with no hook of its conversation seen.
+NO_HOOKS_AFTER = timedelta(minutes=10)
 SESSIONS_FILE = "sessions.json"
 SESSIONS_KEPT = 50                # conversations kept in the record, the ones active last
 NAME_MAX = 200
@@ -340,7 +343,7 @@ def report(adapter, project, has_board, answer, seen, session, sid, version, now
                     server_line(answer, version), waiter_line(adapter, answer, session, now), explain_line(adapter), push_line(adapter, project)]
 
 
-def session_report(adapter, seen, listening, names, records=None, home="", waiter_ids=None):
+def session_report(adapter, seen, listening, names, records=None, home="", waiter_ids=None, now=None):
     """One row per session name and conversation behind it, from the record (`records`), the hook sightings (`seen`)
     and, for a conversation the record does not name, claude_ids.json inverted (`names`: conversation id -> session
     name). Each row has the conversation's hook times and, from its waiter, since, heard and folder. A conversation
@@ -349,8 +352,9 @@ def session_report(adapter, seen, listening, names, records=None, home="", waite
     session name -> conversation id), then by that name's own since and heard; the rows from hook sightings only come
     after them, newest first. The first row of a name is its `latest`. On an agent with a waiter, a row named by a
     waiter says whether its waiter listens now; a name that listens with no known conversation id (a waiter of an
-    older version) counts for the latest waiter row of that name."""
-    records, waiter_ids = records or {}, waiter_ids or {}
+    older version) counts for the latest waiter row of that name. Every row's `noHooks` (no_hooks) says whether the page
+    marks it "no hooks"."""
+    records, waiter_ids, now = records or {}, waiter_ids or {}, now or datetime.now(timezone.utc)
     rows = []
     for sid in set(records) | set(seen) | set(names):
         entry, times = records.get(sid) or {}, seen.get(sid) or {}
@@ -375,7 +379,18 @@ def session_report(adapter, seen, listening, names, records=None, home="", waite
         if row.pop("byWaiter") and not adapter.REPLIES_THROUGH_HOOKS:
             connected = waiter_ids.get(row["name"])
             row["listening"] = connected == row["sid"] if connected else row["latest"] and row["name"] in listening
+        row["noHooks"] = no_hooks(row, waiter_ids.get(row["name"]) == row["sid"], agent.AGENTS.get(row["agent"]) or adapter, now)
     return rows
+
+
+def no_hooks(row, connected, row_adapter, now):
+    """True for a row whose conversation's waiter is connected now (`connected`), on an agent with a waiter
+    (`row_adapter`, the row's own agent), that has listened for more than NO_HOOKS_AFTER, and whose conversation's
+    hooks were never seen: its agent runs no river-board hooks for it. The page's mark (board.html sessionMarks)
+    decides the same way."""
+    since = parse_time(row.get("since") or "")
+    return bool(connected and not row_adapter.REPLIES_THROUGH_HOOKS and since and now - since > NO_HOOKS_AFTER
+                and not any(row.get(event) for event in EVENTS))
 
 
 def order_time(row):

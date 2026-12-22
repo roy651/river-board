@@ -841,7 +841,9 @@ class Store:
     def note_hook(self, sid, event, agent_name=None, folder=None, session=None):
         """A hook of this agent session reached the server (see board_doctor). The hook names its agent; a turn does
         not, and keeps the one noted before, else this server's. The hook's folder and that folder's session name go
-        into the session record; a hook older than the record sends neither."""
+        into the session record; a hook older than the record sends neither. A sighting that gives the record a hook
+        time it did not have (the conversation's first start, prompt or stop here) is announced to the streams, so an
+        open page drops its "no hooks" mark; later sightings of the same hook are not, to spare an event per turn."""
         if not isinstance(sid, str) or not board_hooks.SESSION_ID.match(sid) or event not in board_doctor.EVENTS:
             raise Refused(400, "a sighting is {sid, event, agent}, with an agent session id and an event of " + ", ".join(board_doctor.EVENTS))
         if agent_name not in agent.AGENTS:
@@ -849,9 +851,12 @@ class Store:
         with self.lock:
             agent_name = agent_name or (self.hooks_seen.get(sid) or {}).get("agent") or agent.current().NAME
             now = datetime.now(timezone.utc)
+            first = not (self.records.get(sid) or {}).get(event)
             board_doctor.note_hook(self.data_dir.parent, self.hooks_seen, sid, event, agent_name, now)
             board_doctor.note_sighting(self.records, sid, event, agent_name, folder, session, now)
             board_doctor.write_records(self.data_dir.parent, self.records, set(self.waiter_ids.values()))
+            if first:
+                self.announce_listening()  # under the lock, as open_stream and close_stream do, so no older list follows a newer one
 
     def doctor(self, project, version):
         """board_doctor's lines for the home session, as the server sees them, and the sessions whose hooks it saw."""
@@ -879,11 +884,15 @@ class Store:
         return rows
 
     def records_for_page(self):
-        """The session record as the page reads it: each conversation with its agent's name and resume command, and
-        under each name whether that conversation's waiter listens now."""
+        """The session record as the page reads it: each conversation with its agent's name and resume command, its
+        hook times, filled from the sightings (hooks_seen.json) where the record has none, as board_doctor's session
+        rows are, and under each name whether that conversation's waiter listens now."""
         with self.lock:
             records, connected = json.loads(json.dumps(self.records)), dict(self.waiter_ids)
+            seen = json.loads(json.dumps(self.hooks_seen))
         for sid, entry in records.items():
+            entry.update({event: entry.get(event) or (seen.get(sid) or {}).get(event) for event in board_doctor.EVENTS
+                          if entry.get(event) or (seen.get(sid) or {}).get(event)})
             names = {name: held for name, held in (entry.get("names") or {}).items() if isinstance(held, dict)}
             folders = [held["folder"] for held in names.values() if held.get("folder")]
             entry.update(resume_fields(sid, entry.get("agent"), entry.get("folder") or (folders[0] if folders else None)))

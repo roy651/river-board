@@ -1,0 +1,27 @@
+{
+  "session_id": "d7141425-45a8-43a5-a8ac-ca21cb4db7d7",
+  "transcript_path": "transcript.jsonl",
+  "cwd": "PROJECT",
+  "prompt_id": "00000000-0000-4000-8000-000000000000",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "Stop",
+  "stop_hook_active": true,
+  "last_assistant_message": "I started `sleep 120` in the background, as the stop hook asked. I'm ending the turn now. The sleep will finish in about two minutes and I'll be notified then.",
+  "background_tasks": [
+    {
+      "id": "b1daqpvoo",
+      "type": "shell",
+      "status": "running",
+      "description": "Start a 120-second sleep in the background",
+      "command": "sleep 120"
+    }
+  ],
+  "session_crons": []
+}

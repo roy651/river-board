@@ -175,7 +175,11 @@ at the home folder; outside it, it goes up to /. A symlinked folder is searched 
 a subfolder works on that board. With none, every command but `boards`, `join` and `meters-setup` refuses with "No
 board here or in a parent folder. Open one with /board, or join one." and starts no server. The status line's
 meters and the Stop hook do not search upward: a session in a subfolder, such as a sub-repo, does not feed the
-board.
+board. The one exception is a conversation on the board: when the hooks' folder has no board and exactly one board
+records the conversation's waiter (as below), the hooks report to that board, so the turns of a conversation started
+in a sibling worktree still reach it. A folder with a board of its own keeps it; then, and from a folder with no board
+when several boards record the conversation, each board that records it gets only a sighting of the hook (no turn, no
+session name), so it does not mark the conversation "no hooks".
 
 Each board keeps a session record, `.claude/board/sessions.json` (kept out of git by `.claude/board/.gitignore`): one
 entry per conversation id, for the last 50 conversations and any whose waiter is connected. The hooks add the agent,
@@ -183,10 +187,12 @@ the folder they ran in, that folder's session name and the time of each start, p
 adds the name it listens under, its folder, since when and when it was last heard, and, when another conversation held
 that name before, which one and when it changed. `claude_ids.json` beside it is still written as before, for older
 versions. The page shows the record on the header's session chip, each card's session chip and each session tab: a
-one-line hover, an i that opens the conversation with the command that resumes it, and two marks styled like "not
-listening": "two names" (one conversation listens under two names within ten minutes) and "changed" (the conversation
-behind a name changed in the last ten minutes, less than ten minutes after the one before it was heard). `board.py
-sessions` prints one line per name, the home session first, with the conversation behind it and its resume command.
+one-line hover, an i that opens the conversation with the command that resumes it, and three marks styled like
+"not listening": "two names" (one conversation listens under two names within ten minutes), "changed" (the
+conversation behind a name changed in the last ten minutes, less than ten minutes after the one before it was heard)
+and "no hooks" (its waiter has listened for more than ten minutes and none of the conversation's hooks reached the
+board: type `/reload-plugins` in it). `board.py sessions` prints one line per name, the home session first, with the
+conversation behind it, its resume command and "no hooks" when it is marked so.
 "Move to area..." makes a card another session's when that session runs the area (see [Tabs and areas](#tabs-and-areas)):
 it writes the card's `area` and `owner` and an answered item of kind `moved`, so that session's waiter wakes for it. An
 archived card or an incoming team note cannot be moved.
@@ -206,7 +212,9 @@ of a conversation on a wrong board, before any waiter of it listened on a board,
 You never start or stop the server. `/board` starts it and opens the page once. It ends by itself after 30
 minutes with no page open and no waiter. A new server keeps the last one's address, so an open page reconnects by
 itself. After a plugin update, the next `board.py` command of the updated plugin restarts a server older than it, and the page
-reconnects the same way. It refuses requests from any other web page on your machine.
+reconnects the same way. Whoever starts the server, a waiter included, starts the newer of its own copy and the
+installed one (the highest river-board install that reaches the project), so a waiter that outlived an update brings
+the server back on the new version, and a development copy newer than the install keeps its own. It refuses requests from any other web page on your machine.
 
 Four timings can be set in the environment, in seconds. They exist for the tests, which shorten them, and each
 process reads them when it starts. `RIVER_BOARD_TEAM_QUIET_SECONDS` (default 5) is how long a shared card waits after
@@ -547,8 +555,24 @@ server. The server keeps it only if the session wrote at least one chat line on 
 that never touched the board is not stored. It keeps, in the collection `turns`: the session id, the turn's start and
 end, the text, cut at 20 000 characters, and the ids of the lines the session wrote in it, which link the turn to its
 cards, so several sessions on one board never mix. A board keeps its newest 300 turns. The hook only talks to a board
-server that is already running: with no server, or in a folder without a board, it does nothing. It prints nothing,
-never stops a turn and gives up after 5 seconds.
+server that is already running: with no server, or in a folder without a board that records the conversation (see
+"How it works"), it does nothing. It prints nothing but the waiter check below, and gives up after 5 seconds.
+
+The same Stop hook checks that the conversation's waiter runs. At a turn end on Claude Code it keeps the conversation
+working, once, with `river-board: your waiter for session <name> on <title> is not running, so replies on its cards
+wait unread. Start it in the background: <command>` when all of these hold: the turn was not already continued by a
+Stop hook; the hook's input lists the background tasks and none of its running shell or monitor commands runs
+`board.py` with `wait` after it; the conversation's waiter listened on the board under that name and no other
+conversation's waiter took the name after it; no waiter listens under the name now; and the name is the home session,
+owns a card neither done nor archived, or runs an area (a closed tab archives its cards, and a session that runs an
+area cannot be closed, so a closed session is left alone). The command is `board.py --project <board's folder> wait
+--session <name>`, so it works from any folder.
+
+The SessionStart hook, after a resume or a compaction (the `source` of its input), gives a conversation whose waiter
+listened on the board its board line, for a name the Stop hook's check counts (the home session, an open card or an
+area): the board's title and folder, the session name and the same command, and that exit 1 and exit 5 are not
+retried. A fresh start (`startup`, `clear`, `fork`) gets nothing. The line
+is read from disk, so it comes with the server down too. On Codex and Bob these two do nothing: they have no waiter.
 
 Turns stay on your machine, in `.claude/board/data/turns/`, in files only your user can read. They never go out on
 the page's live updates, the generic write and read routes, the phone page on claude.ai or snapshots; the page
@@ -1264,6 +1288,7 @@ seen.
 | `tests/test_agent_bob.py`, `tests/fixtures/bob/` | The contract with Bob, from recorded hook inputs, and Bob's init, doctor and skill |
 | `tests/test_doctor.py` | Tests for `doctor`, the hook sightings and `init` |
 | `tests/test_sessions.py` | Tests for the session record, the waiter's first line, the check (exit code 5), the board found through the record, `sessions` and the move of a card to another session |
+| `tests/test_wave2_0410.py` | Tests for the server a command starts (the newer of this code and the installed copy), the hooks finding the board through the session record, the Stop hook's waiter check, the board line at a resume or a compaction, and the "no hooks" mark |
 | `tests/test_areas_0410.py`, `tests/test_ask_ids_0410.py`, `tests/test_chat_0410.py` | Tests for areas, for the ids of asks and the digest's Read, and for the order of the lists, a card's part of a message and the overview's box |
 | `tests/check.py` | The unit suite, then the scenario tests a change touches (`--run` runs named ones) |
 | `tests/scenarios/` | Scenario tests: real Claude Code conversations on this checkout, on scratch boards (see its README) |
