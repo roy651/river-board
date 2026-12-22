@@ -925,7 +925,7 @@ const read = async () => (await (await realFetch(base + "/api/docs/meta/settings
         self.assertEqual(json.loads(self.cli("get", "meta", "settings").stdout)["data"], {"pushNumbersOnly": False, "other": 1})
         page = PAGE.read_text()
         self.assertIn('<label class="check"><input type="checkbox" id="pushNumbersOnly"> Phone push shows card numbers only</label>', page)
-        self.assertIn('if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showPhoneSettings(); }', page)
+        self.assertIn('if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showPhoneSettings(); }', page)
 
     def test_page_phone_settings_round_trip(self):
         """The cog's push kinds, hours of reads and quiet hours write meta/settings and show the stored values."""
@@ -1180,7 +1180,7 @@ console.log(JSON.stringify({
         """The page's card order with the stand-in document and an empty board state the test fills in."""
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith(("const STATE_ORDER", "let shownSession", "const CHILD_LINE_MOST") + LISTENING_CONSTS)]
-        names = ["isRecurring", "parkedNote", "markParked", "facts", "rankOf", "streamOrder", "archiveOrder", "scrollShift", "chooseAnchor", "stateKey", "dimmed", "frameClasses", "childLine", "parentLine", "familyLink", "inSession", "inArea", "cardArea"] + SESSION_FUNCTIONS
+        names = ["isRecurring", "parkedNote", "markParked", "facts", "rankOf", "streamOrder", "archiveOrder", "scrollShift", "chooseAnchor", "stateKey", "dimmed", "frameClasses", "childLine", "parentLine", "familyLink", "inSession", "inArea", "cardArea", "workLine", "workList"] + SESSION_FUNCTIONS
         return self.page_helpers() + "let heldRead = null, manualOn = false, tabsMode = \"none\";\nlet listening = { sessions: [], home: \"home\" };\nconst state = { items: [], reads: [], streams: [] };\nconst editing = new Set();\n" + "\n".join(consts) + "\n" + "\n".join(page_function(name) for name in names) + "\n"
 
     def test_page_orders_cards_by_state(self):
@@ -3681,7 +3681,7 @@ setTimeout(() => console.log(JSON.stringify({ offered, readOnly, withButton, row
         self.assertEqual(result["droppedForm"], [False, False, "", "Not saved: the card is running now."])
         # An archived parked card has no line at all, so no button.
         self.assertEqual(result["archivedLine"], 0)
-        self.assertIn('if (ev.target.closest(".wno, .titlepen, .grip, .parkline, .backlink, .famlink, .searchjump, .searchmore")) return;', page)
+        self.assertIn('if (ev.target.closest(".wno, .titlepen, .grip, .parkline, .backlink, .famlink, .workline, .searchjump, .searchmore")) return;', page)
 
     def test_page_remind_days_are_nine_in_the_chosen_zone(self):
         page = PAGE.read_text()
@@ -4363,7 +4363,7 @@ const state = { canWrite: true, error: "", loaded: 0, items: [], talk: [], db: {
   doc: () => ({ update: write }),
   collection: () => ({ add: write, onSnapshot: (callback, onError) => { snapshots.push(callback); streamErrors.push(onError); } }) } };
 const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
-const noticeNew = () => {}, tick = () => {}, showEcho = () => {}, showMirror = () => {}, showPushSetting = () => {}, showPhoneSettings = () => {};
+const noticeNew = () => {}, tick = () => {}, showEcho = () => {}, showMirror = () => {}, showPushSetting = () => {}, showOverviewSetting = () => {}, showPhoneSettings = () => {};
 function render() {}
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
 const button = (node, label) => all(node).find(n => n.tag === "button" && textOf(n) === label);
@@ -4721,8 +4721,8 @@ console.log(JSON.stringify({ closedLine: textOf(closedLine), closedLinks: linksO
         self.assertFalse(result["openHeadLine"])
         # A link opens the card (as a log line does) and shows its row. The tab and group it opens: test_layout_0380.
         self.assertEqual((result["opened"], result["rowsShown"]), (["c2", "p"], ["c2", "p"]))
-        # The child's line above its title, the first part of its head: "under", the parent's number and title.
-        self.assertEqual(result["under"], ["under W20 Parent", [["famlink st-idle", "W20 Parent", "Parent"]], 0])
+        # The child's line above its title, the first part of its head: "Parent:", the parent's number and title.
+        self.assertEqual(result["under"], ["Parent: W20 Parent", [["famlink st-idle", "W20 Parent", "Parent"]], 0])
         self.assertFalse(result["childLineOnChild"])
         self.assertFalse(result["parentUnder"])
         self.assertEqual(result["homeTab"], [["famlink st-you", "W20.1 needs you", "Child 1"], ["famlink st-parked", "W20.5 parked", "Child 5"]])

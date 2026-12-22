@@ -45,14 +45,17 @@ import board_hooks
 import board_platform
 import board_team
 import board_updates
+import board_work
 from board_cards import Refused, move_out_writes, move_session_writes, move_under_writes, whole
 from snapshot import COLLECTIONS as SNAPSHOT_COLLECTIONS, DOC_ID
 
-# The server also keeps two collections that stay on this machine and off every generic channel: `turns` (the text of
-# each turn, sent by the plugin's Stop hook to POST /api/turn) and `explains` (the answers of Explain). Only the server
-# writes them; /api/write refuses them, /api/docs does not serve them and the event stream does not carry them. Their
-# files are readable by the owner only. Snapshots and the read-only copy use snapshot.COLLECTIONS, which leaves them out.
-PRIVATE_COLLECTIONS = ["turns", "explains"]
+# The server also keeps three collections that stay on this machine and off every generic channel: `turns` (the text of
+# each turn, sent by the plugin's Stop hook to POST /api/turn), `explains` (the answers of Explain) and `work` (the
+# commits, reviews and test runs of each card, see board_work.py). Only the server writes them; /api/write refuses
+# them, /api/docs does not serve them and the `docs` events do not carry them (pages get `work` in an event of its
+# own). Their files are readable by the owner only. Snapshots and the read-only copy use snapshot.COLLECTIONS, which
+# leaves them out.
+PRIVATE_COLLECTIONS = ["turns", "explains", board_work.COLLECTION]
 COLLECTIONS = SNAPSHOT_COLLECTIONS + PRIVATE_COLLECTIONS
 TURNS_KEPT = 300
 
@@ -101,7 +104,8 @@ STAND_IN = """
 
   // One event stream carries every collection. The latest documents are kept for a late onSnapshot.
   // `listening` names the sessions whose waiter is connected, and the home session.
-  const latest = {}, listeners = {}, errorListeners = [], listeningListeners = [], turnListeners = [];
+  const latest = {}, listeners = {}, errorListeners = [], listeningListeners = [], turnListeners = [], workListeners = [];
+  let latestWork = {};
   let listening = { sessions: [], home: "" };
   const snapshotOf = (docs) => ({ docs: docs.map(d => ({ id: d.id, data: () => d.data })) });
   const events = new EventSource("/events?role=page&token=" + encodeURIComponent(TOKEN));
@@ -114,6 +118,11 @@ STAND_IN = """
   events.addEventListener("turn", (event) => {
     const { streams } = JSON.parse(event.data);
     for (const callback of turnListeners) callback(streams);
+  });
+  // `work`: every card's commits, reviews and test runs, as board_work.for_page gives them.
+  events.addEventListener("work", (event) => {
+    latestWork = JSON.parse(event.data).work;
+    for (const callback of workListeners) callback(latestWork);
   });
   events.addEventListener("listening", (event) => {
     listening = JSON.parse(event.data);
@@ -178,6 +187,7 @@ STAND_IN = """
   window.board = {
     onListening(callback) { listeningListeners.push(callback); callback(listening); },
     onTurn(callback) { turnListeners.push(callback); },
+    onWork(callback) { workListeners.push(callback); callback(latestWork); },
     presence,
     meters: () => call("GET", "/api/meters"),
     // {stream, text, again} -> {terms, summary, at, cached}. A failure throws with the message for the dialog.
@@ -226,6 +236,8 @@ STAND_IN = """
       // the admin's list of areas (the hub refuses anyone else).
       insights: () => call("GET", "/api/team/insights"),
       setAreas: (areas) => call("POST", "/api/team/areas", { areas }),
+      // A person's permissions, {member, admin, manager} with either or both (admins only, and the hub keeps one admin).
+      setRole: (body) => call("POST", "/api/team/role", body),
     },
     moveUnder: (card, parent) => call("POST", "/api/move-under", { card, parent }),
     // "Move to session...": the card's owner becomes the session, and a `moved` item wakes its waiter.
@@ -502,8 +514,8 @@ class Store:
         self.on_card_done = None
         # Called with each card a write deletes, a restore's too: the team link drops a hub track into it.
         self.on_card_deleted = None
-        # Called after each batch, a restore's too, with the ids of the cards it touched (a card, or an item through
-        # its card) and whether it was a restore: the team link marks them for sharing (board_team.py).
+        # Called after each batch, a restore's too, with the ids of the cards it touched (a card, its work record, or an
+        # item through its card) and whether it was a restore: the team link marks them for sharing (board_team.py).
         self.on_write = None
         # True while the team link waits on the hub for something that must not be dropped (a removal, a leave): the
         # server does not exit idle then.
@@ -553,6 +565,11 @@ class Store:
                 raise Refused(500, "the batch was not applied: " + str(error))
             for collection in dict.fromkeys(collection for collection, _, _ in planned if collection in SNAPSHOT_COLLECTIONS):
                 self.broadcast(event_text("docs", {"collection": collection, "docs": self.listing(collection)}))
+            if any(collection == board_work.COLLECTION for collection, _, _ in planned):
+                text = self.work_event()
+                for role, _, stream in self.streams:
+                    if role == "page":
+                        stream.put(text)
             finished = [doc for (collection, _, before), (_, _, doc) in zip(done, planned)
                         if collection == "streams" and doc and doc["data"].get("state") == "done" and (before or {"data": {}})["data"].get("state") != "done"]
             if self.on_card_done and not restore:
@@ -565,7 +582,7 @@ class Store:
             if self.on_write:
                 touched = set()
                 for (collection, doc_id, before), (_, _, doc) in zip(done, planned):
-                    if collection == "streams":
+                    if collection in ("streams", board_work.COLLECTION):
                         touched.add(doc_id)
                     elif collection == "items":
                         touched |= {version["data"]["stream"] for version in (before, doc) if version and isinstance(version["data"].get("stream"), str)}
@@ -778,6 +795,8 @@ class Store:
                 stream.put(event_text("presence", {"active": self.in_use}))
             for name in SNAPSHOT_COLLECTIONS:
                 stream.put(event_text("docs", {"collection": name, "docs": self.listing(name)}))
+            if role == "page":
+                stream.put(self.work_event())
             self.streams.append((role, session, stream))
             self.announce_listening()
         return stream
@@ -859,6 +878,9 @@ class Store:
             for role, _, stream in self.streams:
                 if role == "waiter":
                     stream.put(text)
+
+    def work_event(self):
+        return event_text("work", {"work": board_work.for_page(self)})
 
     def announce_listening(self):
         """Tells every stream which sessions listen, the home session, and the session record (records_for_page)."""
@@ -1013,6 +1035,8 @@ class Handler(BaseHTTPRequestHandler):
             # member), one card; and the hub's insights as last read.
             query = {key: values[0] for key, values in parse_qs(url.query).items() if key in ("since", "member", "id")}
             self.send_json(200, self.server.team.cached(url.path[len("/api/team/"):], query))
+        elif url.path == "/api/work":
+            self.send_json(200, {"work": board_work.for_page(store)})
         elif url.path == "/api/doctor":
             self.send_json(200, self.server.store.doctor(self.server.project, self.server.version))
         elif url.path == "/api/sessions":
@@ -1048,7 +1072,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(writes, list) or not all(isinstance(w, dict) for w in writes):
                 raise Refused(400, "writes must be a list of objects")
             if any(w.get("collection") in PRIVATE_COLLECTIONS for w in writes):
-                raise Refused(400, "turns and explains are written by the board's server only")
+                raise Refused(400, "turns, explains and work are written by the board's server only")
             self.send_json(200, {"results": self.server.store.write(writes, restore=body.get("restore") is True)})
         elif url.path == "/api/acquire":
             ttl = body.get("ttl_ms")
@@ -1093,6 +1117,8 @@ class Handler(BaseHTTPRequestHandler):
                 writes, moved = move_out_writes(store.docs["streams"], store.get("meta", "board"), str(body.get("card")))
                 store.write(writes)
             self.send_json(200, {"moved": moved})
+        elif url.path.startswith("/api/work/"):
+            self.send_json(200, self.work_action(url.path[len("/api/work/"):], body))
         elif url.path.startswith("/api/team/"):
             self.send_json(200, self.team_action(url.path[len("/api/team/"):], body))
         elif url.path == "/api/presence":
@@ -1120,6 +1146,19 @@ class Handler(BaseHTTPRequestHandler):
         else:
             raise Refused(404, "no such address")
 
+    def work_action(self, action, body):
+        """board.py work: add, note, sync and backfill (see board_work.py)."""
+        store = self.server.store
+        if action == "add":
+            return board_work.add(store, body)
+        if action == "note":
+            return board_work.note(store, body)
+        if action == "sync":
+            return board_work.sync(store)
+        if action == "backfill":
+            return board_work.backfill(store, str(self.server.project))
+        raise Refused(404, "no such address")
+
     def team_action(self, action, body):
         team = self.server.team
         if action == "join":
@@ -1134,6 +1173,8 @@ class Handler(BaseHTTPRequestHandler):
             return team.set_visibility(body)
         if action == "areas":
             return team.set_areas(body)
+        if action == "role":
+            return team.set_role(body)
         raise Refused(404, "no such address")
 
     def content_length(self):
@@ -1348,6 +1389,16 @@ def watch_presence(store):
         store.check_presence()
 
 
+def sync_work(store):
+    """Looks for the commits handed over, at the start and every 10 minutes (board_work.sync)."""
+    while True:
+        try:
+            board_work.sync(store)
+        except Exception as error:
+            print("The work sync did not run: " + repr(error), file=sys.stderr, flush=True)
+        time.sleep(board_work.SYNC_SECONDS)
+
+
 def team_cache(link):
     """A copy of the team cache for the morning digest, taken under its lock, or None when the board is on no team.
     A cache from before 0.37.0 has no memberId until the first roster poll: team.json's stands in."""
@@ -1432,6 +1483,7 @@ def main():
     server.team.own_tokens = [server.token]
     threading.Thread(target=stop_when_idle, args=(server.store, args.idle_seconds), daemon=True).start()
     threading.Thread(target=run_server_cards, args=(server.store, server.team), daemon=True).start()
+    threading.Thread(target=sync_work, args=(server.store,), daemon=True).start()
     threading.Thread(target=watch_presence, args=(server.store,), daemon=True).start()
     server.team.start()
     server.serve_forever()

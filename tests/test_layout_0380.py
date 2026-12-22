@@ -14,7 +14,10 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import test_board
@@ -37,6 +40,30 @@ BOARD = [card("w1", 1, "you"), card("w2", 2, "running"), card("w3", 3, "running"
          card("w9", 9, "done"), card("w10", 10, "you"), card("note-n1", 11, "incoming", team={"noteId": "n1", "role": "recipient", "from": {"id": "alice", "name": "Alice"}})]
 
 
+def probe_in_frame(test, width, fixture, script, flags, extra=""):
+    page = re.sub(r'<link rel="stylesheet" href="https://fonts[^>]*>\n', "", PAGE.read_text())
+    inner = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><script>' + test_team3_page.STUBS.replace("__FIXTURE__", json.dumps(fixture)) + "</script>\n"
+             + page + '\n<pre id="out"></pre><script>' + test_team3_page.PROBE_HELPERS + "(async () => { await wait(300);\n" + script
+             + "\n})().catch(e => { byId('out').textContent = JSON.stringify({ probeError: String(e && e.stack || e), calls }); })"
+             + ".then(() => { parent.document.getElementById('out').textContent = byId('out').textContent; });</script></html>")
+    outer = ('<!doctype html><body style="margin:0"><pre id="out"></pre>' + extra + '<iframe id="frame" width="%d" height="800" style="border:0;display:block"></iframe><script>'
+             'document.getElementById("frame").srcdoc = %s;</script>' % (width, json.dumps(inner).replace("</", "<\\/")))
+    folder = Path(tempfile.mkdtemp(prefix="board-0380-"))
+    try:
+        (folder / "outer.html").write_text(outer)
+        dumped = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--use-mock-keychain", "--password-store=basic",
+                                 "--window-size=1280,900", *flags, "--user-data-dir=" + str(folder / "profile"),
+                                 "--dump-dom", (folder / "outer.html").as_uri()], capture_output=True, text=True, timeout=90).stdout
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    found = re.search(r'<pre id="out">(.*?)</pre>', dumped, re.S)
+    test.assertTrue(found and found.group(1), dumped[-800:])
+    result = json.loads(found.group(1).replace("&quot;", '"').replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">"))
+    test.assertNotIn("probeError", result, result.get("probeError"))
+    test.assertEqual([c for c in result["calls"] if c[0] == "error"], [])
+    return result
+
+
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
 class LayoutChromeTest(unittest.TestCase):
     """The whole page in headless Chrome, as test_team3_page's probe runs it."""
@@ -46,27 +73,26 @@ class LayoutChromeTest(unittest.TestCase):
     def probe_at(self, width, fixture, script):
         """The probe in a frame `width` px wide (headless Chrome keeps its window at least 500 px wide): the page runs in
         a srcdoc frame, which shares the file's origin, and copies its result into the outer page."""
-        page = re.sub(r'<link rel="stylesheet" href="https://fonts[^>]*>\n', "", PAGE.read_text())
-        inner = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><script>' + test_team3_page.STUBS.replace("__FIXTURE__", json.dumps(fixture)) + "</script>\n"
-                 + page + '\n<pre id="out"></pre><script>' + test_team3_page.PROBE_HELPERS + "(async () => { await wait(300);\n" + script
-                 + "\n})().catch(e => { byId('out').textContent = JSON.stringify({ probeError: String(e && e.stack || e), calls }); })"
-                 + ".then(() => { parent.document.getElementById('out').textContent = byId('out').textContent; });</script></html>")
-        outer = ('<!doctype html><body style="margin:0"><pre id="out"></pre><iframe id="frame" width="%d" height="800" style="border:0;display:block"></iframe><script>'
-                 'document.getElementById("frame").srcdoc = %s;</script>' % (width, json.dumps(inner).replace("</", "<\\/")))
-        folder = Path(tempfile.mkdtemp(prefix="board-0380-"))
+        return probe_in_frame(self, width, fixture, script, ["--virtual-time-budget=20000"])
+
+    def probe_in_real_time(self, width, fixture, script):
+        """probe_at on the real clock, so CSS transitions run (under virtual time they do not). Chrome dumps the page at
+        its load event, which waits for an image that a small server holds back until the script has had its 4 s."""
+        class HeldImage(BaseHTTPRequestHandler):
+            def do_GET(self):
+                time.sleep(4)
+                self.send_error(404)
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), HeldImage)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            (folder / "outer.html").write_text(outer)
-            dumped = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--use-mock-keychain", "--password-store=basic",
-                                     "--window-size=1280,900", "--virtual-time-budget=20000", "--user-data-dir=" + str(folder / "profile"),
-                                     "--dump-dom", (folder / "outer.html").as_uri()], capture_output=True, text=True, timeout=90).stdout
+            return probe_in_frame(self, width, fixture, script, [], '<img src="http://127.0.0.1:%d/held.png" alt="">' % server.server_port)
         finally:
-            shutil.rmtree(folder, ignore_errors=True)
-        found = re.search(r'<pre id="out">(.*?)</pre>', dumped, re.S)
-        self.assertTrue(found and found.group(1), dumped[-800:])
-        result = json.loads(found.group(1).replace("&quot;", '"').replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">"))
-        self.assertNotIn("probeError", result, result.get("probeError"))
-        self.assertEqual([c for c in result["calls"] if c[0] == "error"], [])
-        return result
+            server.shutdown()
+            server.server_close()
 
     # 1. Groups by state.
 
@@ -151,7 +177,7 @@ finish(result);
 """)
         self.assertEqual(result["parent"], "W2.1")
         self.assertFalse(result["childShown"])
-        self.assertEqual(result["child"], {"shown": True, "open": "true", "idleOpen": True, "under": "under W2 Card w2", "underFirst": "familyline underline"})
+        self.assertEqual(result["child"], {"shown": True, "open": "true", "idleOpen": True, "under": "Parent: W2 Card w2", "underFirst": "familyline underline"})
         self.assertEqual(result["parentOpen"], "true")
         self.assertEqual(result["parentLead"], "W2.1")
 
@@ -160,10 +186,10 @@ finish(result);
         streams = [card("p", 1, "running", repeat=repeat), card("kid", 1, "running", sub=1, parent="p"),
                    card("run", 1, "running", sub=2, parent="p", run={"at": "2026-12-01T09:00:00Z"}), card("lost", 1, "running", sub=3, parent="gone")]
         result = self.probe({"docs": {"streams": streams}}, """
-const lines = (id) => [...byId("head-" + id).querySelectorAll(".underline, .stream-line")].map(l => l.textContent).filter(t => /^(under|From) /.test(t));
+const lines = (id) => [...byId("head-" + id).querySelectorAll(".underline, .stream-line")].map(l => l.textContent).filter(t => /^(Parent:|From) /.test(t));
 finish({ kid: lines("kid"), run: lines("run"), lost: lines("lost") });
 """)
-        self.assertEqual(result["kid"], ["under W1 Card p"])
+        self.assertEqual(result["kid"], ["Parent: W1 Card p"])
         # A result card keeps the line that also names its run, and only that one.
         self.assertEqual(len(result["run"]), 1)
         self.assertRegex(result["run"][0], r"^From W1 Card p, run .*12-01")
@@ -287,9 +313,7 @@ for (const n of document.querySelectorAll("#pageHead *")) {
 const box = byId("boardSearch"), shownBox = box.getClientRects().length > 0, magnifier = byId("searchOpen").getClientRects().length > 0;
 const result = { width: innerWidth, clipped: out, pageWide: document.documentElement.scrollWidth <= innerWidth, classes: header.className, shownBox, magnifier,
                  placeholder: box.placeholder, inTitleRow: !!box.closest("header.top"), searchRow: !!document.getElementById("searchRow") };
-// The box widens on focus. Its transition does not run under the probe's virtual time, so it is turned off to read the
-// width it goes to.
-box.style.transition = "none";
+// The box widens on focus.
 const narrow = box.getBoundingClientRect().width;
 // The placeholder's room to spare in the box, negative when it is cut.
 const spare = () => { const s = getComputedStyle(box), pen = document.createElement("canvas").getContext("2d"); pen.font = s.font; return box.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - pen.measureText(box.placeholder).width; };
@@ -336,6 +360,26 @@ finish(result);
         self.assertTrue(result["widens"])
         self.assertEqual(result["closed"], [False, False])
         self.assertEqual(result["opened"], [True, True, True])
+
+    def test_focusing_the_search_box_does_not_fit_the_header_again_and_again(self):
+        """The box widens on focus and shrinks a long title, whose observer calls fitHeader. With an animated width each
+        call started the animation again, and the header flickered without end."""
+        fixture = self.header_fixture()
+        fixture["docs"]["meta"][0]["title"] = "River Board for the team, with a title long enough to give way to the search box beside it in the row"
+        result = self.probe_in_real_time(1280, fixture, """
+const fits = [], add = DOMTokenList.prototype.add, box = byId("boardSearch"), title = byId("boardTitle");
+DOMTokenList.prototype.add = function (...names) { if (names.includes("fitting")) fits.push(performance.now()); return add.apply(this, names); };
+const animated = document.createElement("div"); animated.style.cssText = "width:0;height:1px;transition:width 0.1s"; document.body.append(animated); animated.getBoundingClientRect(); animated.style.width = "50px";
+await wait(300);
+const before = [box.getBoundingClientRect().width, title.getBoundingClientRect().width], from = performance.now(); fits.length = 0;
+openSearch(); await wait(1500);
+finish({ clockRuns: animated.getBoundingClientRect().width === 50, fits: fits.length, late: fits.filter(t => t - from > 500).length, focused: document.activeElement === box,
+         widened: box.getBoundingClientRect().width > before[0], titleGaveWay: title.getBoundingClientRect().width < before[1] });
+""")
+        # The harness runs transitions, and the title does give way: without both, the loop could not show here.
+        self.assertEqual((result["clockRuns"], result["titleGaveWay"], result["widened"], result["focused"]), (True, True, True, True))
+        self.assertEqual(result["late"], 0)
+        self.assertLessEqual(result["fits"], 5)
 
     def test_a_match_link_jumps_to_a_talk_line_and_a_block_and_next_and_previous_move(self):
         streams = [card("m", 1, "running", blocks=[{"t": "p", "v": "Nothing here"}, {"t": "p", "v": "The canary flaked in the gate."}])]

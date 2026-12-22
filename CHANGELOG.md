@@ -6,6 +6,22 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.40.0 (2026-12-22)
+
+- Insights has Write overview: your session reads the cards that changed today or in the last 7 days, yours and your
+  teammates', and writes 5 to 10 lines on what the team works on, what moved, what is stuck and who waits. The card
+  names in it are links. A setting in the cog adds it to the morning digest (off by default).
+- A card shows the work on it: commits, lines, reviews and the last test run, in one line that opens the list.
+- Two permissions on the team hub in place of one role. An admin keeps the settings, a manager sees the numbers per
+  person. The admins you have today get both. Admins change them on Team > Settings, or with `river_hub.py role`.
+  Everyone still sees the team's totals and their own row in Insights. Other people's rows and the work on teammates'
+  cards are for managers.
+- `--role admin` on an invite no longer includes the per-person numbers. Use `--role manager,admin` for both.
+- The search box in the header no longer flickers while it has the focus.
+- The line above a sub-card's title says "Parent: W57 <title>".
+- Update your board before the hub and run `board.py work backfill` once. The reference has the order and how to roll
+  the hub back.
+
 ## 0.39.0 (2026-12-21)
 
 - The board groups its cards by state: Incoming, Needs you, Running, Blocked, Idle, Parked and Done. Each group has a

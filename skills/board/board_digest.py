@@ -11,6 +11,9 @@ A digest has these sections, in this order, each left out when empty:
   Team                  on a team only: the person's cards with a deadline overdue or within 3 days, then teammates'
                         cards that changed since the last digest, newest first, from the board's team cache
   Meters                one line, when a meters file exists
+With "Overview in the morning digest" on (meta/settings.overviewInDigest), each run also asks the home session for a
+written overview, and the card starts with the latest one of the last 24 hours (board_overview.py). The digest itself
+never calls a model.
 Every section but Waiting on you and Team lists its cards in board order. The digest card and its result cards are
 left out. Notes waiting, tracked changes and blocked cards are cards on the board, so they show in the other sections.
 """
@@ -21,6 +24,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import board
+import board_overview
 import board_share
 
 try:
@@ -267,7 +271,7 @@ def stalled_entries(live, now):
 def team_entries(live, team, now, since, zone):
     """The person's cards with a deadline overdue or within 3 days (by date in the digest's zone), then teammates'
     cards whose effectiveAt (when the hub took their change) is after `since`, newest first, as "<Name>: <label>
-    <title> is now <state>". The person's own cards in the cache are left out by memberId."""
+    <title> is now <state>", or "now needs <Name>" for a card in state you. The person's own cards in the cache are left out by memberId."""
     found = []
     today = now.astimezone(zone).date()
     for card in live:
@@ -289,8 +293,11 @@ def team_entries(live, team, now, since, zone):
             if at is None or at <= since:
                 continue
             card = cached.get("card") or {}
-            line = str(card.get("label") or "") + " " + short(card.get("title")) + " is now " + str(card.get("state") or "idle")
-            moved.append((at, {"id": card.get("id"), "member": member_id, "card": "", "title": str(names.get(member_id) or member_id), "reason": line}))
+            name = str(names.get(member_id) or member_id)
+            state = str(card.get("state") or "idle")
+            now_text = " now needs " + name if state == "you" else " is now " + state
+            line = str(card.get("label") or "") + " " + short(card.get("title")) + now_text
+            moved.append((at, {"id": card.get("id"), "member": member_id, "card": "", "title": name, "reason": line}))
     moved.sort(key=lambda pair: pair[0], reverse=True)
     return found + [line for _, line in moved]
 
@@ -483,10 +490,14 @@ def run_due(store, now=None, meters=None, team=None):
     due (after Resume), park it for its next run. Any other state is left as the person or a session set it. Several
     missed runs give one digest. `now` is read inside the store's lock unless given (the tests give a fake one).
     `meters` is a function that returns the meters, or None; `team` one that returns the team cache, or None when
-    the board is on no team. Returns the ids of the result cards written."""
+    the board is on no team. First, an overview a digest still waits for is asked for (board_overview.py). Returns the
+    ids of the result cards written."""
     written = []
     with store.lock:
         clock = (lambda: now) if now else (lambda: datetime.now(timezone.utc))
+        ask = board_overview.waiting_digest_request([dict(doc["data"], id=doc["id"]) for doc in store.listing("meta")], clock())
+        if ask:
+            store.write([ask])
         for doc in store.listing("streams"):
             if not is_server_card(doc["data"]) or doc["data"].get("archived") or doc["data"]["repeat"].get("paused"):
                 continue
@@ -527,8 +538,10 @@ def run_card(store, doc, due, now, meters, team_cache=None):
     label = "W" + str(card["no"]) + "." + str(sub)
     missed = board.missed_runs(repeat, due, now)
     covers = [{"t": "p", "v": "Covers " + str(missed) + (" missed run." if missed == 1 else " missed runs.")}] if missed else []
+    ask_overview, overview = board_overview.in_digest(board_docs["meta"]), board_overview.overview_doc(board_docs["meta"])
+    written = board_overview.digest_blocks(overview, now) if ask_overview else []
     result = {"no": card["no"], "sub": sub, "parent": doc["id"], "title": TITLE + ", " + now.astimezone(zone).strftime("%Y-%m-%d"),
-              "state": "done", "blocks": covers + render_blocks(digest), "summary": summary(digest), "news": summary(digest),
+              "state": "done", "blocks": written + covers + render_blocks(digest), "summary": summary(digest), "news": summary(digest),
               "run": {"at": board.iso(now), "missed": missed}, "order": max((other.get("order") or 0 for other in streams), default=0) + 1,
               "updatedAt": board.iso(now), "updated": board.iso(now)[5:16].replace("T", " ")}
     if card.get("owner"):
@@ -539,5 +552,6 @@ def run_card(store, doc, due, now, meters, team_cache=None):
                   blocks=what_it_does(card["no"], on_team) + [{"t": "h", "v": "Runs"}, {"t": "list", "v": ([line] + runs_of(card))[:RUN_LINES_MAX]}],
                   summary=task_summary(repeat, on_team), news=news_line(digest, label, now.astimezone(zone).strftime("%m-%d")))
     results = store.write([{"op": "update", "collection": "streams", "doc_id": doc["id"], "if_version": doc["version"], "data": parent},
-                           {"op": "add", "collection": "streams", "data": result}])
+                           {"op": "add", "collection": "streams", "data": result}]
+                          + ([board_overview.digest_request(overview, now)] if ask_overview else []))
     return results[1]["id"]

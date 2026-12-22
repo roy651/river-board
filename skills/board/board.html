@@ -225,6 +225,8 @@ select.line.teamunder { width: auto; max-width: 40ch; padding: 4px 8px; }
 .teamsec { display: flex; flex-direction: column; gap: 6px; }
 .teamrow { display: grid; grid-template-columns: 7em 5em minmax(8em, 18em) 6em 1fr; gap: 10px; align-items: baseline; font-size: 14px; }
 .teamrow .who, .teamrow .wno2 { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.teamrow > * { min-width: 0; }
+@media (max-width: 700px) { .teamrow { display: flex; flex-wrap: wrap; gap: 2px 10px; } }
 .teamrow.clickable { cursor: pointer; }
 .teamrow.clickable:hover .ttl { text-decoration: underline; }
 .teamrow.child { padding-left: 1.5em; }
@@ -252,6 +254,19 @@ input.line.cardsearch { flex: 1 1 22ch; width: auto; max-width: 40ch; padding: 4
 button.sorthead { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; text-align: left; }
 .duemark { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
 .duemark.late { color: var(--bad); font-weight: 600; }
+/* The work on a card (0.40.0): the counts on its head, a button that opens the list of commits, reviews and test runs. */
+button.workline { justify-self: start; border: 0; background: none; padding: 0; font-family: var(--mono); font-size: 12px; color: var(--muted); text-align: left; cursor: pointer; }
+button.workline:hover { text-decoration: underline; }
+.worklist { display: flex; flex-direction: column; gap: 6px; overflow-x: auto; }
+.worklist .teamtable td { font-size: 13px; }
+.worklist td { white-space: nowrap; }
+.worklist td.subject { min-width: 24ch; white-space: normal; }
+/* The written overview, on top of Insights. */
+.written { border: 1px solid var(--line); border-radius: 4px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.written .opts { align-items: center; }
+.written ul { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 6px; }
+.written .linkbtn { font-size: inherit; }
+.written .labelled { white-space: nowrap; }
 .areatag { font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
 .offline { display: block; font-family: var(--sans); font-size: 12px; font-style: italic; color: var(--muted); white-space: normal; }
 .offline .when { white-space: nowrap; }
@@ -579,13 +594,14 @@ button.actionsbtn::after { content: " \25BE"; color: var(--muted); }
 .chatfind .findend { margin-left: auto; }
 .said.hit { background: var(--warn-soft); }
 /* The board's search box, in the title row after the need-you chip: narrow, wider while it has the focus or a search,
-   as far as the row has room (fitHeader measures the row with the box narrow, the .fitting class). When the row is
-   short, fitHeader shows the magnifier button in its place (.nosearch), which opens the box over the title row
-   (.searching) until the focus leaves it. */
+   as far as the row has room (fitHeader measures the row with the box narrow, the .fitting class). Its width must
+   not animate: each frame would resize the title, whose observer calls fitHeader, which starts the animation again.
+   When the row is short, fitHeader shows the magnifier button in its place (.nosearch), which opens the box over the
+   title row (.searching) until the focus leaves it. */
 .headsearch { flex: 0 1 auto; min-width: 0; display: flex; gap: 8px; align-items: center; }
-.headsearch input.line { flex: 0 1 auto; min-width: 0; width: 18ch; padding: 3px 8px; transition: width 0.15s; }
+.headsearch input.line { flex: 0 1 auto; min-width: 0; width: 18ch; padding: 3px 8px; }
 .headsearch input.line:focus, .headsearch input.line:not(:placeholder-shown) { width: 34ch; }
-header.top.fitting .headsearch input.line { width: 18ch; transition: none; }
+header.top.fitting .headsearch input.line { width: 18ch; }
 .headsearch .searchopen, header.top.nosearch .headsearch > * { display: none; }
 header.top.nosearch .headsearch > .searchopen { display: inline-flex; }
 header.top.searching .headsearch > .searchopen { display: none; }
@@ -755,6 +771,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
           <label class="check"><input type="checkbox" id="pinsShow"> Show pins</label>
           <label class="check"><input type="checkbox" id="alertsShow"> Alerts</label>
           <label class="check"><input type="checkbox" id="echoReplies"> Echo my replies in the chat</label>
+          <label class="check" title="On: each morning digest asks the session to write an overview, a model turn a day, and shows the latest one of the last 24 hours. Off: the digest calls no model."><input type="checkbox" id="overviewInDigest"> Overview in the morning digest</label>
           <label class="check"><input type="checkbox" id="mirrorWanted"> Board on my phone (private claude.ai page)</label>
           <div class="hint">Claude keeps a private page on claude.ai with the open cards, where you can answer asks. It reads the page after a push, every minute at first, then less often. Clearing the box deletes the page's card text and replies. A reply sent from the phone after that stays on the page until you tick the box again: Claude then takes it as a late note and deletes it.</div>
           <div class="hint" id="mirrorHint" hidden></div>
@@ -853,7 +870,7 @@ const COLLECTIONS = ["streams", "items", "log", "talk", "reads", "meta", "pins"]
 // query, withArchived and hits are the board's search (see searchCards): the text in the box, trimmed, "" while off;
 // whether archived cards are searched too; and the matches of the last drawing, per card id.
 const state = { db: null, canWrite: true, pinsRefused: false, viewerId: null, streams: [], items: [], log: [], talk: [], reads: [], meta: [], pins: [], loaded: 0, error: "",
-  query: "", withArchived: false, hits: {} };
+  query: "", withArchived: false, hits: {}, work: {} };
 const drafts = {};          // key -> { reply, choice, files }
 const editing = new Set();  // sent items the operator reopened
 const tabs = {};            // stream id -> "updates" | "needs" | "talk" | "pins"
@@ -1821,7 +1838,7 @@ function childLine(s) {
   if (children.length > CHILD_LINE_MOST) line.append(", +" + (children.length - CHILD_LINE_MOST));
   return line;
 }
-// A child card's line above its title: "under", then its parent's number and title, a link to the parent. Null for a
+// A child card's line above its title: "Parent:", then its parent's number and title, a link to the parent. Null for a
 // card without a parent, or whose parent is gone.
 function parentLine(s) {
   const parent = s.parent && !s.run ? state.streams.find(p => p.id === s.parent) : null;
@@ -1829,7 +1846,7 @@ function parentLine(s) {
   const line = el("div", "familyline underline"), link = familyLink(parent, stateKey(parent));
   if (hasNumber(parent)) link.append(el("span", "famno", cardLabel(parent)), " ");
   link.append(parent.title || parent.id);
-  line.append("under ", link);
+  line.append("Parent: ", link);
   return line;
 }
 // A link from one card to another, its title the card's title, which opens that card (see openCard).
@@ -1940,6 +1957,50 @@ function filterWords(filter) {
 function trackingLine(track) {
   return el("span", "stream-line", "Tracking " + memberName(track.member) + "'s " + (track.label || "card") + " (" + filterWords(track.filter) + ").");
 }
+// The work on a card, from the board's server (board_work.for_page): {commits, notes, counts}. The counts show as one
+// line on the card's head, and a click opens the card with the list. A teammate's card has the counts only, and only
+// when the hub sent them, which it does for a manager.
+const workOpen = {};
+function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+function workText(w) {
+  const parts = [];
+  if (w.commits) parts.push(plural(w.commits, "commit"), "+" + w.added + " -" + w.removed);
+  if (w.reviews) parts.push(plural(w.reviews, "review"));
+  if (w.tests) parts.push("tests " + w.tests);
+  return parts.join(", ");
+}
+function workLine(s) {
+  const work = (state.work || {})[s.id];
+  if (!work) return null;
+  const waiting = (work.commits || []).filter(c => !c.sha && !c.notFound && !c.on).length;
+  const text = work.counts ? workText(work.counts) : waiting ? plural(waiting, "commit") + " handed over" : "";
+  if (!text) return null;
+  const line = el("button", "stream-line workline", text); line.id = "work-" + s.id;
+  line.title = "The commits, reviews and test runs of this card"; line.setAttribute("aria-expanded", String(!!workOpen[s.id]));
+  line.addEventListener("click", () => { workOpen[s.id] = !workOpen[s.id]; if (workOpen[s.id]) expanded[s.id] = true; render(); });
+  return line;
+}
+// An entry whose commit counts on another one: the card that has it.
+function workElsewhere(s, id) {
+  const other = state.streams.find(x => x.id === id);
+  return id === s.id ? "the same commit, counted once" : "counted on " + (other && hasNumber(other) ? cardLabel(other) : id);
+}
+function workList(s) {
+  const work = (state.work || {})[s.id];
+  if (!work || !workOpen[s.id]) return null;
+  const box = el("div", "worklist"); box.id = "worklist-" + s.id;
+  const commits = (work.commits || []).slice().sort((a, b) => String(b.committedAt || b.handedAt).localeCompare(String(a.committedAt || a.handedAt)));
+  if (commits.length) box.append(plainTable("workCommits-" + s.id, ["When", "Repository", "Commit", "Lines", "Branch"], commits.map(c => {
+    const subject = el("td", "subject", c.subject);
+    if (c.sha) subject.title = c.sha;
+    return [showTime(c.committedAt || c.handedAt, "stamp"), c.repo.split("/").pop(), subject,
+      c.sha ? (c.files ? "+" + c.added + " -" + c.removed + " in " + plural(c.files, "file") : "no files") : c.on ? workElsewhere(s, c.on) : c.notFound ? "not found" : "not committed yet", c.branch || ""];
+  })));
+  const notes = (work.notes || []).slice().reverse();
+  if (notes.length) box.append(plainTable("workNotes-" + s.id, ["When", "What", "Result"], notes.map(n => [showTime(n.at, "stamp"), n.kind === "tests" ? "Tests" : "Review", n.text])));
+  return box;
+}
+function workChanged(work) { state.work = work || {}; if (state.loaded >= COLLECTIONS.length) render(); }
 function trackedByLine(names) { return el("span", "stream-line", "Tracked by " + names.join(", ") + "."); }
 
 // "Remind me" parks a card from the page until a day, at 09:00 in the chosen zone, with what it waits on. At that
@@ -3294,12 +3355,14 @@ function renderStream(s, inPane) {
   if (s.team && s.team.track) head.append(trackingLine(s.team.track));
   else if (s.state === "blocked" && s.blocked) markBlocked(s, head, title);
   if (Array.isArray(s.trackedBy) && s.trackedBy.length) head.append(trackedByLine(s.trackedBy));
+  const work = workLine(s);
+  if (work) head.append(work);
   markSchedule(s, head, title);
   if (state.query && state.hits[s.id]) head.append(searchLine(s, state.hits[s.id]));
   // A parent's line of its children: on a closed card at the end of the head, on an open one under the summary.
   const chips = childLine(s);
   if (chips && !isOpen) head.append(chips);
-  if (!editingTitle && !inPane) head.addEventListener("click", (ev) => { if (ev.target.closest(".wno, .titlepen, .grip, .parkline, .backlink, .famlink, .searchjump, .searchmore")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
+  if (!editingTitle && !inPane) head.addEventListener("click", (ev) => { if (ev.target.closest(".wno, .titlepen, .grip, .parkline, .backlink, .famlink, .workline, .searchjump, .searchmore")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
   card.append(head);
   if (!isOpen) return card;
   head.className += " stick";
@@ -3309,6 +3372,8 @@ function renderStream(s, inPane) {
   const sharing = shareLine(s);
   if (sharing) lead.append(sharing);
   if (chips) lead.append(chips);
+  const worked = workList(s);
+  if (worked) lead.append(worked);
   if (lead.children.length) card.append(lead);
 
   const shownTabs = cardTabs(s, f);
@@ -4019,6 +4084,16 @@ async function setPushNumbersOnly(on) {
   const ref = state.db.doc("meta/settings");
   if ((await ref.get()).exists) await ref.update({ pushNumbersOnly: on }); else await ref.set({ pushNumbersOnly: on });
 }
+// "Overview in the morning digest" writes meta/settings.overviewInDigest. Off when absent: with it on, each digest asks
+// the home session for an overview (board_digest.py), one model turn a day.
+const overviewBox = document.getElementById("overviewInDigest");
+function showOverviewSetting() { overviewBox.checked = settingsDoc().overviewInDigest === true; }
+overviewBox.addEventListener("change", async () => {
+  overviewBox.disabled = true;
+  try { await saveSettings({ overviewInDigest: overviewBox.checked }); menuHint.textContent = "Saved."; }
+  catch (e) { menuHint.textContent = "Could not save: " + (e && e.message || "unknown error") + "."; showOverviewSetting(); }
+  overviewBox.disabled = false;
+});
 pushBox.addEventListener("change", async () => {
   pushBox.disabled = true;
   try { await setPushNumbersOnly(pushBox.checked); menuHint.textContent = "Saved."; }
@@ -5231,7 +5306,7 @@ explainDialog.addEventListener("close", () => {
 // seconds; otherwise every minute, for Send to.... The presence calls say which view is open, so that the board's
 // server reads the hub every 15 seconds while the Team view shows.
 let teamOn = false;
-const teamForm = { link: "", inviteName: "", inviteRole: "member", made: null, invites: null, choosing: null, area: "", areasError: "" };
+const teamForm = { link: "", inviteName: "", inviteRole: "member", made: null, invites: null, choosing: null, area: "", areasError: "", rolesError: "" };
 const TEAM_TABS = [["cards", "Cards"], ["messages", "Messages"], ["people", "People"], ["insights", "Insights"], ["settings", "Settings"]];
 // What the Team page shows. `all`: every teammate's list forms by member id (null until read). `panel`: the card open in
 // the side panel, {member, id}, and `card` its whole form as the copy holds it. `track`: the open Track form {member,
@@ -5243,6 +5318,10 @@ const teamView = { tab: "cards", overview: null, all: null, panel: null, card: n
 const STATE_GROUPS = ["you", "running", "blocked", "idle", "parked", "done"];
 function memberName(id) { const m = (team && team.members || []).find(x => x.id === id); return m ? m.name : id; }
 function myId() { return team && team.link && team.link.memberId; }
+// The two permissions (0.40.0). The link's `admin` and `manager` follow the roster; a board's server without them has
+// only the join's role.
+function isAdmin(link) { return link.admin === undefined ? link.role === "admin" : link.admin === true; }
+function roleWords(m) { return [isAdmin(m) ? "admin" : "", m.manager ? "manager" : ""].filter(Boolean).join(", "); }
 
 // The tab in the URL hash: "#team/<tab>" (an unknown tab or a bare "#team" is Cards), else "".
 function hashTab() {
@@ -5287,7 +5366,7 @@ function teamRefresh() {
   loadAllCards();
   if (teamView.panel) loadTeamCard().then(render);
   if (teamView.tab === "insights") loadInsights();
-  if (teamView.tab === "settings" && team.link.role === "admin" && !teamForm.invites) loadInvites();
+  if (teamView.tab === "settings" && isAdmin(team.link) && !teamForm.invites) loadInvites();
 }
 function openTeamCard(member, id) {
   teamView.tab = "cards"; teamView.panel = { member, id }; teamView.card = null; teamView.gone = ""; teamView.track = null; teamView.waitOn = null;
@@ -5347,15 +5426,22 @@ function statusParts(link) {
   else if (team.rosterError) parts.push(el("div", "err", team.rosterError));
   return parts;
 }
+// The question before Leave. The last admin is told what goes with them: the hub lets them leave.
+function leaveQuestion(link) {
+  const others = (team.members || []).filter(m => m.id !== link.memberId && isAdmin(m));
+  const last = isAdmin(link) && Array.isArray(team.members) && !others.length;
+  return "Leave the team? Notes stop coming to this board, and your shared cards leave the hub."
+    + (last ? "\n\nYou are the team's last admin. After you leave, nobody can invite or remove people, change the team's default, its areas or people's permissions, until someone makes an admin with the hub's command line. To avoid that, make someone else an admin first." : "");
+}
 // The link line, on Settings: team, hub, the person's name and role, the link's state, the outbox, and Leave.
 function linkParts(link) {
   const line = el("div", "row"); line.id = "teamLinkLine";
-  line.append(el("span", null, (link.team || "Team") + " on " + link.hub + ", as " + link.name + (link.role === "admin" ? " (admin)" : "")),
+  line.append(el("span", null, (link.team || "Team") + " on " + link.hub + ", as " + link.name + (roleWords(link) ? " (" + roleWords(link) + ")" : "")),
     el("span", "presence " + (link.state === "connected" ? "online" : "idle"), link.state));
   if (link.outbox) line.append(el("span", "wait", link.outbox + " waiting to go out"));
   if (!link.leaving) {
     const leave = el("button", null, "Leave");
-    leave.addEventListener("click", () => { if (confirm("Leave the team? Notes stop coming to this board, and your shared cards leave the hub.")) teamCall("leave", undefined, leave).then(loadTeam, () => {}); });
+    leave.addEventListener("click", () => { if (confirm(leaveQuestion(link))) teamCall("leave", undefined, leave).then(loadTeam, () => {}); });
     line.append(leave);
   }
   const parts = [line];
@@ -5706,6 +5792,8 @@ function teamCardView(member, name) {
   if (c.summary) box.append(el("div", "stream-line", c.summary));
   for (const [key, label] of [["running", "Running"], ["blocked", "Blocked"], ["next", "Next"]]) if (c[key]) box.append(el("div", "wait", label + ": " + c[key]));
   if (c.state === "parked" && (c.due || c.waitingOn)) box.append(el("div", "wait", "Parked" + (c.waitingOn ? ", waiting on " + c.waitingOn : "") + (c.due ? ", until " + showTime(c.due, "stamp") : "")));
+  const work = own ? (state.work[own.id] || {}).counts : c.work;
+  if (work) box.append(el("div", "wait", "Work: " + workText(work)));
   if (c.asks) box.append(el("div", "wait", c.asks + " ask" + (c.asks > 1 ? "s wait" : " waits") + " on " + (mine ? "you" : name)));
   if (c.blocks && c.blocks.length) box.append(renderBlocks(c.blocks, null));
   if (c.decisions && c.decisions.length) {
@@ -5864,7 +5952,7 @@ function membersParts(link) {
     const tr = el("tr"), presence = el("td"), name = el("td"), counts = stateCounts(m.id);
     tr.dataset.member = m.id;
     presence.append(el("span", "presence " + m.presence, m.presence));
-    name.append(el("span", null, m.name + (m.id === link.memberId ? " (you)" : "") + (m.role === "admin" ? ", admin" : "")), ...offlineMark(m.id));
+    name.append(el("span", null, m.name + (m.id === link.memberId ? " (you)" : "") + (roleWords(m) ? ", " + roleWords(m) : "")), ...offlineMark(m.id));
     tr.append(name, el("td", null, m.timeZone || ""), presence,
       el("td", null, m.presence === "away" && m.lastSeen ? showTime(m.lastSeen, "stamp") + " " + zoneLabel(logTime(m.lastSeen)) : ""),
       el("td", null, String(m.cards == null ? "" : m.cards)), el("td", null, String(m.asks == null ? "" : m.asks)),
@@ -5875,9 +5963,10 @@ function membersParts(link) {
   return [box];
 }
 
-// The Insights tab, from the hub's answer the link keeps (contract: GET /api/insights), drawn as the hub sent it: a
-// member's answer has their own row only, an admin's every row; the page never filters by role. Today's overview
-// lists follow.
+// The Insights tab: the written overview, then the hub's answer the link keeps (contract: GET /api/insights), drawn as
+// the hub sent it: a manager's answer has a row per person, anyone else's their own; the page never filters by
+// permission.
+// Today's overview lists follow.
 function fmt(x) { return x == null ? "" : typeof x === "number" && !Number.isInteger(x) ? x.toFixed(1) : String(x); }
 function plainTable(id, heads, rows) {
   const table = el("table", "teamtable"); table.id = id;
@@ -5888,30 +5977,106 @@ function plainTable(id, heads, rows) {
 }
 function cell(node) { const td = el("td"); td.append(node); return td; }
 function insightsParts() {
-  const parts = [], x = teamView.insights;
+  const parts = [writtenOverview()], x = teamView.insights;
   if (x === undefined) parts.push(el("div", "wait", "Reading the insights…"));
   else if (!x) parts.push(el("div", "hint", "No insights yet."));
   else parts.push(...insightsTables(x));
   parts.push(...overviewParts());
   return parts;
 }
+// The written overview. "Write overview" asks the home session for one, as Compact does: the page raises the counter
+// meta/overview.request by one, with the window ("today", the last 24 hours, or "7d"); the session's waiter wakes, the
+// session writes the lines and board.py overview-save stores them there (text, window, at, by, cards, leftOut) with
+// handled, the request's number. A request with no answer after 30 minutes may be asked again. The overview stays on
+// this board. Its card labels are links: "Avery's W12" a teammate's card, a bare W12 the person's own when they have it.
+const OVERVIEW_WINDOWS = [["today", "Today", "the last 24 hours"], ["7d", "7 days", "the last 7 days"]];
+const written = { window: "today", refused: false };
+function overviewDoc() { return (state.meta || []).find(m => m.id === "overview") || {}; }
+function overviewPending(o, now) { return counter(o.request) > counter(o.handled) && !isStale(o.requestedAt, now); }
+async function requestOverview(button) {
+  button.disabled = true;
+  try {
+    const ref = state.db.doc("meta/overview"), snap = await ref.get();
+    const fields = { request: counter(snap.exists ? snap.data().request : 0) + 1, requestedAt: new Date().toISOString(), requestWindow: written.window, requestedBy: "page" };
+    // A digest's request still open keeps waiting: this overview serves it too (board_overview.py).
+    const before = snap.exists ? snap.data() : {};
+    if (before.requestedBy === "digest" && counter(before.request) > counter(before.handled)) fields.digestWaits = before.requestedAt;
+    if (snap.exists) await ref.update(fields, { ifVersion: snap.version }); else await ref.set(fields);
+    clearSendFailure();
+  } catch (e) { button.disabled = false; fail(e); }
+}
+function writtenOverview() {
+  const o = overviewDoc(), pending = overviewPending(o, Date.now()), box = el("div", "written"); box.id = "writtenOverview";
+  if (waits(listening.home)) written.refused = false;
+  const row = el("div", "opts"); row.append(el("span", "sub", "Overview"));
+  for (const [value, label, title] of OVERVIEW_WINDOWS) {
+    const b = el("button", "opt", label); b.id = "overviewWindow-" + value; b.title = "Over " + title; b.setAttribute("aria-pressed", String(written.window === value));
+    b.addEventListener("click", () => { written.window = value; render(); });
+    row.append(b);
+  }
+  const ask = el("button", "primary", pending ? "Writing…" : "Write overview"); ask.id = "overviewWrite"; ask.disabled = pending || !state.canWrite;
+  ask.title = "Ask Claude to write what the team works on, what moved, what is stuck and who waits. It takes one model turn.";
+  // Only the home session writes it, so a click while its waiter is not connected is refused.
+  ask.addEventListener("click", () => { if (!waits(listening.home)) { written.refused = true; render(); return; } requestOverview(ask); });
+  row.append(ask);
+  box.append(row);
+  if (written.refused) box.append(el("div", "err", NOBODY_LISTENS));
+  // The digest asks also while no session listens: the first one to listen writes it.
+  const taken = waits(listening.home) || counter((o.input || {}).request) >= counter(o.request);
+  if (pending) box.append(el("div", "wait", "Asked at " + shortStamp(logTime(o.requestedAt)) + ". " + (taken ? "Claude is writing it." : "Claude writes it once the session listens.")));
+  if (!o.text) { if (!pending) box.append(el("div", "hint", "No overview yet.")); return box; }
+  const over = (OVERVIEW_WINDOWS.find(w => w[0] === o.window) || ["", "", o.window])[2];
+  const from = Number.isInteger(o.cards) ? ", from " + plural(o.cards, "card") + (o.leftOut ? " (" + o.leftOut + " left out)" : "") : "";
+  box.append(el("div", "wait", "Written " + shortStamp(logTime(o.at)) + (o.by ? " by " + o.by : "") + ", over " + over + from + "."));
+  const list = el("ul"); list.id = "overviewText";
+  for (const line of o.text.split("\n").map(l => l.trim()).filter(Boolean)) { const li = el("li"); li.append(linkLabels(line.replace(/^[-*•]\s+/, ""))); list.append(li); }
+  box.append(list);
+  return box;
+}
+// A text with the card labels in it as links to those cards. A label that names no card, or several teammates' cards,
+// stays text.
+function linkLabels(text) {
+  const out = document.createDocumentFragment(); let last = 0;
+  // A bracket before the label and the punctuation after it stay on the link's line.
+  for (const m of text.matchAll(/(\(?)\b(W\d+(?:\.\d+)?)\b([).,;:]*)/g)) {
+    const open = labelTarget(text.slice(0, m.index), m[2]);
+    if (!open) continue;
+    const link = el("button", "linkbtn", m[2]), piece = el("span", "labelled"); link.addEventListener("click", open);
+    piece.append(m[1], link, m[3]);
+    out.append(text.slice(last, m.index), piece); last = m.index + m[0].length;
+  }
+  out.append(text.slice(last));
+  return out;
+}
+function labelTarget(before, label) {
+  const others = (team && team.members || []).filter(m => m.id !== myId());
+  const cardsOf = (m) => ((teamView.all || {})[m.id] || []).filter(c => c.label === label).map(c => () => openTeamCard(m.id, c.id));
+  const owner = others.find(m => before.endsWith(m.name + "'s ") || before.endsWith(m.name + "’s "));
+  if (owner) return cardsOf(owner)[0] || null;
+  const mine = state.streams.find(s => hasNumber(s) && cardLabel(s) === label);
+  if (mine) return () => { showTeamPage(false); openCard(mine); };
+  const theirs = others.flatMap(cardsOf);
+  return theirs.length === 1 ? theirs[0] : null;
+}
 function insightsTables(x) {
   const at = logTime(teamView.insightsAt || x.asOf), t = x.team || {}, weeks = x.weeks || [];
   const sum = (perWeek, key) => (perWeek || []).reduce((n, w) => n + (w[key] || 0), 0);
   const parts = [el("div", "wait", isFinite(at) ? "As of " + shortStamp(at) + ", over " + weeks.length + " weeks." : "")];
   parts.push(el("div", "sub", "Team"), el("div", "hint", "Median days to done " + (fmt(t.medianDaysToDone) || "none") + ". " + (t.running || 0) + " running, " + (t.stale || 0) + " stale, "
-    + (t.openAsks || 0) + " open asks. Deadlines: " + ((t.deadlines || {}).overdue || 0) + " overdue, " + ((t.deadlines || {}).next14 || 0) + " in the next 14 days."));
+    + (t.openAsks || 0) + " open asks. Deadlines: " + ((t.deadlines || {}).overdue || 0) + " overdue, " + ((t.deadlines || {}).next14 || 0) + " in the next 14 days."
+    + (t.work ? " Work: " + (workText(t.work) || "no commits or reviews") + "." : "")));
   parts.push(plainTable("insightsWeeks", ["Week of", "Opened", "Moved", "Done"], weeks.map((w, n) => { const p = (t.perWeek || [])[n] || {}; return [w, p.opened || 0, p.moved || 0, p.done || 0]; })));
-  const people = x.people || [];
-  parts.push(el("div", "sub", "People"), plainTable("insightsPeople", ["Name", "Opened", "Moved", "Done", "Median days to done", "Hours running", "blocked", "parked", "needs them", "Stale", "Open asks", "Note: hours to take", "to done"],
-    people.map(p => { const h = p.hoursIn || {}, n = p.noteMedianHours || {}; return [p.name || memberName(p.member), sum(p.perWeek, "opened"), sum(p.perWeek, "moved"), sum(p.perWeek, "done"),
-      p.medianDaysToDone, h.running, h.blocked, h.parked, h.you, p.stale, p.openAsks, n.take, n.done]; })));
+  const people = x.people || [], worked = people.some(p => p.work), perPerson = people.length > 0 || x.manager !== false;
+  if (x.manager === false) parts.push(el("div", "hint", "Only the team's managers see other people's numbers."));
+  if (perPerson) parts.push(el("div", "sub", "People"), plainTable("insightsPeople", ["Name", "Opened", "Moved", "Done", "Median days to done", "Hours running", "blocked", "parked", "needs them", "Stale", "Open asks", "Note: hours to take", "to done"].concat(worked ? ["Commits", "Lines", "Reviews"] : []),
+    people.map(p => { const h = p.hoursIn || {}, n = p.noteMedianHours || {}, w = p.work || {}; return [p.name || memberName(p.member), sum(p.perWeek, "opened"), sum(p.perWeek, "moved"), sum(p.perWeek, "done"),
+      p.medianDaysToDone, h.running, h.blocked, h.parked, h.you, p.stale, p.openAsks, n.take, n.done].concat(worked ? [w.commits, "+" + (w.added || 0) + " -" + (w.removed || 0), w.reviews] : []); })));
   const waits = x.waits || [];
   parts.push(el("div", "sub", "Waits"), waits.length ? plainTable("insightsWaits", ["Who waits", "Card", "On", "Since", "Through"],
     waits.map(w => [memberName(w.from), w.label || w.card, memberName(w.on), w.since ? showTime(w.since, "stamp") : "", { blockedBy: "Blocked by", blocked: "blocked text", note: "a note" }[w.via] || w.via]))
     : el("div", "hint", "Nobody waits on anyone."));
   const deadlines = people.flatMap(p => (p.deadlines || []).map(d => [p.name || memberName(p.member), d]));
-  parts.push(el("div", "sub", "Deadlines"), deadlines.length ? plainTable("insightsDeadlines", ["Name", "Card", "Due"],
+  if (perPerson) parts.push(el("div", "sub", "Deadlines"), deadlines.length ? plainTable("insightsDeadlines", ["Name", "Card", "Due"],
     deadlines.map(([name, d]) => [name, (d.label ? d.label + " " : "") + (d.title || d.card), cell(el("span", "duemark" + (d.overdue ? " late" : ""), d.deadline))]))
     : el("div", "hint", "No deadlines."));
   const areas = t.areas || [];
@@ -5937,7 +6102,7 @@ function decisionParts(decisions) {
 // The Settings tab: the link line, this board's sharing, and for an admin the team's default, invites and areas.
 function settingsParts(link) {
   const parts = [...linkParts(link), ...yourSharingParts(link)];
-  if (link.role === "admin") parts.push(...defaultParts(link), ...adminParts(), ...areasParts());
+  if (isAdmin(link)) parts.push(...defaultParts(link), ...rolesParts(), ...adminParts(), ...areasParts());
   return parts;
 }
 // This board's cards the hub does not hold as they stand: held back, too large, refused, over the cap, or waiting
@@ -5996,6 +6161,30 @@ function saveAreas(list, button) {
     () => { teamForm.areasError = ""; loadTeam(); return true; },
     (e) => { button.disabled = false; teamForm.areasError = "The areas were not saved: " + (e && e.message || "unknown error") + "."; render(); return false; });
 }
+// People's permissions: two boxes per person. Each change goes to the hub at once; a refusal (the last admin) shows its
+// text under the table, and the boxes show what the hub holds.
+function rolesParts() {
+  const parts = [el("div", "sub", "People")], members = team.members || [];
+  if (!members.length || !members.every(m => typeof m.admin === "boolean")) {
+    parts.push(el("div", "hint", "Setting who is admin or manager needs a hub of river-board 0.40.0 or newer."));
+    return parts;
+  }
+  parts.push(plainTable("teamRoles", ["Name", "Admin", "Manager"], members.map(m => [m.name + (m.id === myId() ? " (you)" : ""), ...["admin", "manager"].map(key => {
+    const tick = el("input"); tick.type = "checkbox"; tick.checked = m[key]; tick.dataset.role = key; tick.id = "role-" + key + "-" + m.id;
+    tick.setAttribute("aria-label", m.name + " is " + key);
+    tick.addEventListener("change", () => saveRole(m.id, key, tick));
+    return cell(tick);
+  })])));
+  [...parts[1].querySelectorAll("tr")].slice(1).forEach((row, n) => { row.dataset.member = members[n].id; });
+  if (teamForm.rolesError) { const why = el("div", "err", teamForm.rolesError); why.id = "teamRolesError"; parts.push(why); }
+  parts.push(el("div", "hint", "An admin keeps these settings. A manager sees the numbers per person: Insights, the waits of others and the work on teammates' cards. Everyone sees the team's totals."));
+  return parts;
+}
+async function saveRole(member, key, tick) {
+  tick.disabled = true;
+  try { await window.board.team.setRole({ member, [key]: tick.checked }); teamForm.rolesError = ""; await loadTeam(); }
+  catch (e) { teamForm.rolesError = "Not changed: " + (e && e.message || "unknown error") + "."; render(); }
+}
 function adminParts() {
   const parts = [el("div", "sub", "Invites")];
   if (teamForm.invites) {
@@ -6004,7 +6193,7 @@ function adminParts() {
     table.append(headRow);
     for (const i of teamForm.invites) {
       const tr = el("tr");
-      tr.append(el("td", null, i.name), el("td", null, i.role), el("td", null, showTime(i.expiresAt, "day")), el("td", null, i.usedAt ? showTime(i.usedAt, "day") : ""));
+      tr.append(el("td", null, i.name), el("td", null, roleWords(i) || "member"), el("td", null, showTime(i.expiresAt, "day")), el("td", null, i.usedAt ? showTime(i.usedAt, "day") : ""));
       table.append(tr);
     }
     const box = el("div", "tablebox"); box.append(table); parts.push(box);
@@ -6012,7 +6201,7 @@ function adminParts() {
   const name = el("input", "line remindwait"); name.id = "teamInviteName"; name.placeholder = "Their name"; name.value = teamForm.inviteName;
   name.addEventListener("input", () => { teamForm.inviteName = name.value; });
   const role = el("select", "line teamunder"); role.id = "teamInviteRole";
-  for (const r of ["member", "admin"]) { const o = el("option", null, r); o.value = r; o.selected = teamForm.inviteRole === r; role.append(o); }
+  for (const r of ["member", "manager", "admin", "manager,admin"]) { const o = el("option", null, r.replace(",", " and ")); o.value = r; o.selected = teamForm.inviteRole === r; role.append(o); }
   role.addEventListener("change", () => { teamForm.inviteRole = role.value; });
   const make = el("button", "primary", "New link");
   make.addEventListener("click", async () => {
@@ -6036,7 +6225,7 @@ function showTeamPage(on, tab) {
   if (tab) teamView.tab = tab;
   showHash(); render();
   presenceSentAt = 0; boardTouched();
-  if (teamOn) { loadTeam(); if (team && team.link && team.link.role === "admin") loadInvites(); }
+  if (teamOn) { loadTeam(); if (team && team.link && isAdmin(team.link)) loadInvites(); }
 }
 document.getElementById("teamToggle").addEventListener("click", () => showTeamPage(true));
 document.getElementById("boardTab").addEventListener("click", () => showTeamPage(false));
@@ -6052,7 +6241,7 @@ function start() {
   const watch = (name) => state.db.collection(name).onSnapshot(snap => {
     state[name] = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
     if (name === "items" || name === "streams") noticeNew(name);
-    if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showPhoneSettings(); }
+    if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showPhoneSettings(); }
     if (!seen.has(name)) { seen.add(name); state.loaded++; }
     if (state.loaded >= COLLECTIONS.length) { clearTimeout(timer); if (state.error.startsWith("The board")) state.error = ""; }
     render();
@@ -6091,6 +6280,7 @@ installApp.addEventListener("click", async () => {
   // Whether a waiter of the session is connected, so a reply wakes Claude at once.
   if (window.board) window.board.onListening(listeningChanged);
   if (window.board && window.board.onTurn) window.board.onTurn(turnsChanged);
+  if (window.board && window.board.onWork) window.board.onWork(workChanged);
   if (hashTab() && window.board && window.board.team) showTeamPage(true, hashTab());
   else loadTeam();
 })();

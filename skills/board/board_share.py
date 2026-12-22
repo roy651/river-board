@@ -5,7 +5,9 @@ A card is shared when the board shares (see board_team.py) and the card is not e
 form passes the secret check and the size cap (`verdict`). The shared form keeps the work at a glance and leaves out
 what is personal: questions and actions, replies, files, talk lines, pins, reads and note blocks (drafts of messages).
 Open asks go as a count; decisions taken as their title, chosen option and time. A deadline, an area and the
-teammate's card a blocked card waits on go only when set (`optional_fields`).
+teammate's card a blocked card waits on go only when set (`optional_fields`), and so do the counts of the work on the
+card (board_work.counts: commits, lines, reviews and the last test line, never a subject or a path), which the hub
+shows to managers only.
 """
 
 import base64
@@ -23,9 +25,11 @@ TEXT_MAX = 4000
 NOTE_PLACEHOLDER = "(a draft message, kept on the owner's board)"
 TEXT_FIELDS = ("summary", "news", "next", "running", "blocked")
 AREA_MAX = 40
-# Keys the form carries only when the card has a value (0.37.0), so a card without them keeps its hash and a hub
-# before 0.37.0, which refuses unknown keys, can be sent the form without them (board_team.py drops them then).
-OPTIONAL_KEYS = ("deadline", "area", "blockedBy")
+WORK_TESTS_MAX = 100  # characters of the last test line in the work counts; the hub refuses more
+# Keys the form carries only when the card has a value (0.37.0; work since 0.40.0), so a card without them keeps its
+# hash. A hub lists the ones it takes and refuses a card with any other key: board_team.py drops the ones it does not
+# list.
+OPTIONAL_KEYS = ("deadline", "area", "blockedBy", "work")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -151,9 +155,10 @@ def shared_blocks(blocks):
     return shared[:BLOCKS_MAX]
 
 
-def shared_form(card_id, card, items, visibility, whole=False):
-    """The card as the hub keeps it. `items` are the card's own items (each its data). With whole=True no text is
-    cut: the form the secret check reads, so a secret at a cut is seen whole."""
+def shared_form(card_id, card, items, visibility, whole=False, work=None):
+    """The card as the hub keeps it. `items` are the card's own items (each its data), `work` the counts of the work on
+    it (board_work.counts) or None. With whole=True no text is cut: the form the secret check reads, so a secret at a
+    cut is seen whole."""
     cut = (lambda text, limit: str(text)) if whole else cut_text
 
     def optional_text(value, limit=TEXT_MAX):
@@ -182,6 +187,8 @@ def shared_form(card_id, card, items, visibility, whole=False):
     for field in TEXT_FIELDS:
         form[field] = optional_text(card.get(field))
     form.update(optional_fields(card))
+    if work:
+        form["work"] = dict(work, tests=cut(work["tests"], WORK_TESTS_MAX) if work.get("tests") else None)
     return form
 
 
@@ -319,6 +326,8 @@ def texts(form):
             yield where, block["v"] + ("\n" + block["label"] if block.get("label") else "")
     for decision in form["decisions"]:
         yield "a decision", decision["title"] + "\n" + decision["choice"]
+    if (form.get("work") or {}).get("tests"):
+        yield "the last test line", form["work"]["tests"]
 
 
 def findings(form, own_tokens=()):

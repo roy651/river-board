@@ -16,8 +16,8 @@ Usage: python3 board.py [--project <folder>] <command> ...
   wait --session <name>         ends when a reply waits, a parked card falls due, a blocked card's nudge date comes, or
                                 a recurring card's run is past its timeout, on a card that session owns, and prints
                                 them; the home session's waiter
-                                also ends for each new team note not pushed yet (an open item askedBy team with
-                                pushedAt null), and when a read of the phone page is due (see board_phone.py), for
+                                also ends for a requested overview, for each new team note not pushed yet (an open
+                                item askedBy team with pushedAt null), and when a read of the phone page is due (see board_phone.py), for
                                 which it writes meta/mirror.pollHandled
   status [--session <name>]     open and answered items per owned card, parked cards with their due time, stale
                                 cards, cards without a number
@@ -85,6 +85,19 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 for Codex adds river-board's hooks to its hooks file and links the skill, for IBM Bob
                                 writes river-board's plugin folder, each change shown first and made only with --yes;
                                 --undo puts them back (for --agent's agent only, else every agent). Then runs doctor
+  work add <card> --repo <path> --subject <text>
+                                records a commit command handed to the person: its subject, exactly as in the command
+  work note <card> [--review <text>] [--tests <text>]
+                                records a review's result, a test run's, or both
+  work sync                     looks for the handed commits in their repositories now (the server does it every 10
+                                minutes) and prints {"matched", "notFound", "open", "failed"}
+  work backfill                 once: records the commit commands already in the board's items and talk lines, then
+                                syncs; run again it adds nothing
+  overview-input --since today|7d
+                                the cards that changed, as one JSON of at most 40 KB, to write the overview from
+  overview-save <file> [--session <name>]
+                                stores the written overview, which answers the request (see "Written overview" in the
+                                skill)
   boards                        the other boards of this user on this machine, one JSON line each
   sessions                      one line per session name of this board, the home session first: the conversation
                                 behind it last (the session record, .claude/board/sessions.json), its agent, whether
@@ -131,6 +144,7 @@ from urllib.parse import quote
 
 import agent
 import board_doctor
+import board_overview
 import board_phone
 import board_platform
 import board_push
@@ -846,16 +860,18 @@ def wake_reasons(board, session, home, versions):
 
 
 def waiter_wake(board, session, home, versions, read=None):
-    """What ends the waiter: wake_reasons with the new team notes and the phone read added, (board, replies, due
-    cards, compact request, mirror request, versions, notes, read), else None. `read` is the slot of a phone read due
-    now, or None. Only the waiter wakes for team notes, for their phone push, and for phone reads; the Codex hooks
-    (board_hooks.py), with no push and no artifact tools, use wake_reasons alone."""
+    """What ends the waiter: wake_reasons with the new team notes, the phone read and the overview request added, (board,
+    replies, due cards, compact request, mirror request, versions, notes, read, overview), else None. `read` is the
+    slot of a phone read due now, or None. Only the waiter wakes for these: team notes for their phone push, phone
+    reads, and an overview, which the page asks for only while the home session's waiter is connected. The Codex hooks
+    (board_hooks.py) use wake_reasons alone."""
     if not all(collection in board for collection in ("meta", "streams", "items")):
         return None
     woken, notes = wake_reasons(board, session, home, versions), new_team_notes(board, session, home)
+    overview = board_overview.open_request(board["meta"], utc_now()) if session == home else None
     if woken:
-        return woken + (notes, read)
-    return (board, [], [], None, None, versions, notes, read) if notes or read else None
+        return woken + (notes, read, overview)
+    return (board, [], [], None, None, versions, notes, read, overview) if notes or read or overview else None
 
 
 def due_read(board, session, home, active, flipped_at):
@@ -997,11 +1013,11 @@ def wait(given, session):
         if result is None:
             print("The session that started this waiter is gone. Nothing to read.")
             sys.exit(2)
-        board, replies, due, compact, copy, versions, notes, read = result
+        board, replies, due, compact, copy, versions, notes, read, overview = result
         if read is not None:
             mark_read_handled(server, read)
         print_wake(meta_board(board), replies, due, compact, copy, versions, board_dir(project) / "attachments", notes,
-                   (phone_state(board)[0].get("slug") if read is not None else None, read))
+                   (phone_state(board)[0].get("slug") if read is not None else None, read), overview)
         return
 
 
@@ -1031,7 +1047,7 @@ def reply_files(item, attachments):
             for f in files if isinstance(f, dict) and isinstance(f.get("id"), str) and ATTACHMENT_NAME.fullmatch(f["id"])]
 
 
-def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(), read=(None, None)):
+def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(), read=(None, None), overview=None):
     echo = "on" if meta.get("echoReplies") is True else "off"
     counts = []
     if replies:
@@ -1050,6 +1066,8 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
         counts.append("A compact is requested.")
     if copy:
         counts.append("The mirror is requested." if copy.get("wanted") is True else "The mirror is switched off.")
+    if overview:
+        counts.append("An overview is requested.")
     if notes:
         counts.append(str(len(notes)) + (" team note waits for its phone push." if len(notes) == 1 else " team notes wait for their phone push."))
     slug, slot = read
@@ -1060,6 +1078,9 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
         print(json.dumps({"poll": True, "slug": slug, "slot": board_phone.iso_exact(slot)}))
     if compact:
         print(json.dumps({"compact": True, "request": compact.get("request"), "requestedAt": compact.get("requestedAt")}))
+    if overview:
+        window = board_overview.request_window(overview)
+        print(json.dumps({"overview": True, "request": overview.get("request"), "window": window, "todo": board_overview.todo(window)}))
     for card, item in replies:
         fields = {"card": card_name(card), "stream": card["id"], "item": item["id"], "kind": item.get("kind"),
                   "askedBy": item.get("askedBy"), "title": item.get("title"), "choice": item.get("choice"),
@@ -1131,6 +1152,9 @@ def status(board, session, home):
         head.append("An old compact request was dropped (request " + str(compact.get("request")) + ", " + str(compact.get("requestedAt")) + "). Do not act on it.")
     elif compact:
         head.append("A compact is requested (request " + str(compact.get("request")) + ", since " + str(compact.get("requestedAt")) + "). Handle it as the skill's \"Compact request\" says.")
+    overview = board_overview.open_request(board["meta"], now) if session == home else None
+    if overview:
+        head.append("An overview is requested (request " + str(overview.get("request")) + ", " + board_overview.request_window(overview) + "). Write it as the skill's \"Written overview\" says.")
     tail =[str(quiet) + (" other open card has" if quiet == 1 else " other open cards have") + " nothing waiting."] if quiet else []
     if unnumbered:
         tail.append("Cards without a number: " + ", ".join(unnumbered))
@@ -1141,9 +1165,11 @@ def status(board, session, home):
 
 
 def block_lines(blocks):
-    """About how many lines a card's blocks take on the page."""
+    """About how many lines a card's blocks take on the page, a digest card's written overview left out."""
     count = 0
     for block in blocks if isinstance(blocks, list) else []:
+        if board_overview.is_overview_block(block):
+            continue
         kind = block.get("t") if isinstance(block, dict) else None
         if kind == "list":
             count += len(block.get("v") or [])
@@ -1220,6 +1246,14 @@ def team_cache_file(project):
     if cache is not None and not cache.get("memberId"):
         cache["memberId"] = (read(board_dir(project) / "team.json") or {}).get("memberId")
     return cache
+
+
+def removed_from_team(project):
+    """True when the hub refused this board's token: its copy of the team stays on disk until the person leaves."""
+    try:
+        return json.loads((board_dir(project) / "team_state.json").read_text(encoding="utf-8")).get("removed") is True
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def card_findings(card, board, now):
@@ -1506,6 +1540,40 @@ def team_command(server, args):
         if args.no_track:
             body["track"] = False
     print(json.dumps(checked(*request(server, "POST", "/api/team/" + args.team_command, body)), ensure_ascii=False))
+
+
+def work_command(server, args):
+    """work add, note, sync and backfill, through the board's server, which keeps the records (see board_work.py)."""
+    if args.work_command == "add":
+        body = {"card": args.card, "repo": str(Path(args.repo).expanduser().resolve()), "subject": args.subject}
+    elif args.work_command == "note":
+        body = {"card": args.card, "review": args.review, "tests": args.tests}
+    else:
+        body = {}
+    # A sync reads each repository's log, and a backfill may read all of them.
+    print(json.dumps(checked(*request(server, "POST", "/api/work/" + args.work_command, body, timeout=600)), ensure_ascii=False))
+
+
+def print_overview_input(server, project, window, home):
+    """Prints the overview's input, and marks the request as being written, so the waiter does not wake for it again."""
+    board, now = read_board(server), utc_now()
+    work = checked(*request(server, "GET", "/api/work"))["work"]
+    team = None if removed_from_team(project) else team_cache_file(project)
+    answer = board_overview.build_input(board, window, now, home, team, work)
+    write(server, [board_overview.input_write(board_overview.overview_doc(board["meta"]), answer, now)])
+    print(board_overview.text_of(answer))
+
+
+def save_overview(server, path, session):
+    text = path.read_text(encoding="utf-8")
+    problem = board_overview.text_problem(text)
+    if problem:
+        sys.exit(problem)
+    writes = board_overview.save_writes(read_board(server), text, session, utc_now())
+    if writes is None:
+        sys.exit("Run board.py overview-input first: the overview is written from it.")
+    write(server, writes)
+    print("Saved: the overview is on the Team page's Insights tab" + (" and on the morning digest's card." if len(writes) > 1 else "."))
 
 
 def write_snapshot(server, project):
@@ -2284,6 +2352,21 @@ def parse_arguments():
     setup.add_argument("--undo", action="store_true")
     setup.add_argument("--yes", action="store_true")
     setup.add_argument("--hook", action="store_true")
+    work = commands.add_parser("work").add_subparsers(dest="work_command", required=True)
+    work_add = work.add_parser("add")
+    work_add.add_argument("card")
+    work_add.add_argument("--repo", required=True)
+    work_add.add_argument("--subject", required=True)
+    work_note = work.add_parser("note")
+    work_note.add_argument("card")
+    work_note.add_argument("--review")
+    work_note.add_argument("--tests")
+    work.add_parser("sync")
+    work.add_parser("backfill")
+    commands.add_parser("overview-input").add_argument("--since", choices=list(board_overview.WINDOWS), required=True)
+    save = commands.add_parser("overview-save")
+    save.add_argument("file")
+    save.add_argument("--session")
     commands.add_parser("boards")
     commands.add_parser("sessions")
     checkup = commands.add_parser("doctor")
@@ -2598,6 +2681,12 @@ def main():
             sys.exit("--since is an ISO time, such as 2026-12-17T07:00:00Z.")
         digest = board_digest.build(board_docs, now, since, checked(*request(server, "GET", "/api/meters")), team_cache_file(project))
         print(json.dumps(digest, ensure_ascii=False) if args.format == "json" else board_digest.render_md(digest))
+    elif args.command == "work":
+        work_command(server, args)
+    elif args.command == "overview-input":
+        print_overview_input(server, project, args.since, home)
+    elif args.command == "overview-save":
+        save_overview(server, Path(args.file), args.session or default_session)
     elif args.command == "snapshot":
         write_snapshot(server, project)
     elif args.command == "sessions":

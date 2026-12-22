@@ -106,7 +106,7 @@ plugin's session start hook passes the option on to the server, so a change take
   folded, and what you fold is kept per viewer. A state with no card has no group. Within a group, news first, but
   parked cards by due time only, soonest first. The split view's list uses the same groups. When the order changes
   while you read, the card you look at stays in place. A card's left edge carries its state's colour. A sub-card
-  (W57.1) sits in its own state's group, not beside its parent, with a line above its title, "under W57 <title>". Its
+  (W57.1) sits in its own state's group, not beside its parent, with a line above its title, "Parent: W57 <title>". Its
   parent shows a line of the children still in play (number and state, or "needs you"), at most six and "+N". Each
   name is a link that opens that card, also when another tab or a folded group hides it (the tab changes, and the
   opened group is not kept). A recurring card's result keeps its "From W57 <title>, run ..." line.
@@ -810,12 +810,14 @@ SHA-256. The event logs and the change logs are trimmed at start and daily.
 
 ```
 python3 river_hub.py serve --data ~/river-hub --port 8790 --url http://<host>:8790
-python3 river_hub.py invite --data ~/river-hub --name Avery [--role admin] [--days 7]
+python3 river_hub.py invite --data ~/river-hub --name Avery [--role member|manager|admin|manager,admin] [--days 7]
+python3 river_hub.py role --data ~/river-hub --name Avery [--manager on|off] [--admin on|off]
 python3 river_hub.py remove --data ~/river-hub avery
 python3 river_hub.py members --data ~/river-hub
 ```
 
-`invite` prints a one-time link, valid 7 days, for the name given: the person joins under that name. `remove`
+`invite` prints a one-time link, valid 7 days, for the name given: the person joins under that name. `--role admin`
+means admin only, without the numbers per person. `role` gives or takes a member's permissions (see "Permissions"). `remove`
 revokes a member's token at once. Both work on the data folder while the hub runs. A removed member's id is never
 given again (a later Avery becomes `avery-2`), and its event log moves aside, so nobody inherits its notes.
 
@@ -825,6 +827,33 @@ whose form changed (`sharedUnder` aside), `{at, card, state, prevState, asks, de
 adds `{at, card, removed: true}`, plus `archived: true` and `sharedUnder` for the archive drop of a card teammates saw.
 Lines are kept 190 days (`RIVER_HUB_CHANGE_DAYS`). A removed member's log moves to `removed/<id>.changes.jsonl`. The
 hub loads every log at start.
+
+### Permissions
+
+A member has two permissions, admin and manager, in place of the single role of 0.39.0 and older.
+
+| | member | manager | admin |
+|---|---|---|---|
+| Teammates' shared cards, the team's totals, your own row, waits you are part of | yes | yes | yes |
+| Other people's rows in Insights, waits of others, work counts on teammates' cards | no | yes | no |
+| Invites, removals, the team's default, areas, people's permissions | no | no | yes |
+
+A person may hold both. On Team > Settings an admin has two boxes per person, and the invite form offers the four combinations. On the hub's machine, `river_hub.py role --data ~/river-hub --name Avery --manager on [--admin off]` does the same.
+
+A change counts from the next request; a board shows it at its next roster read (within a minute). The hub refuses to
+take the last admin's permission or to remove the last admin. The last admin may still leave, and the page says first
+what the team loses; `river_hub.py role` on the hub's machine then makes another. A board that loses the manager
+permission clears its copy of the numbers at once. A board of 0.39.0 or older notices only a change of admin: after a
+manager-only removal it keeps its copy of other people's rows until its next read, up to 30 minutes.
+
+Upgrade: an admin from before holds both, and boards older than 0.40.0 keep working
+(they read `role`, which stays "admin" or "member", and show no counts).
+
+API: `POST /api/role {member, admin?, manager?}` (admin only; 409 for the last admin). `GET /api/me`, `/api/members` and
+`/api/invites` carry `admin` and `manager`. `GET /api/hello` lists `work` in `fields`. A card's `work` is `{commits, added,
+removed, reviews, tests}`. Insights: `manager` (bool), `team.work`, and `work` on each `people` row; `people` holds only the
+caller's own row for anyone who is not a manager. `changedAt` in `/api/members` moves for a change of counts alone only
+for a manager. `hash` in `/api/cards` and in `card` events is of the card as that member reads it.
 
 ### Joining
 
@@ -902,14 +931,13 @@ card. A digest result stays home even when it is moved out of the digest card. D
   does not catch a bare key with no known shape, such as an IBM Cloud key pasted alone.
 - A card over 64 KB is not shared ("too large"); a member shares at most 2,000 cards (the oldest done ones are left
   out first).
-- The shared form has three optional keys after its 19 required ones, present only when set, so a card without them
+- The shared form has four optional keys after its 19 required ones, present only when set, so a card without them
   keeps its hash: `deadline` ("YYYY-MM-DD", a real date), `area` (text, at most 40 characters) and `blockedBy`
   (`{member, card}`, only while the card is blocked by a teammate's card, since a Blocked by one of your own cards is
-  not shared). A value the hub would refuse is left out of the form, so the card is still shared. The hub refuses a
+  not shared) and `work` (counts only, see "Work on a card"). A value the hub would refuse is left out of the form, so the card is still shared. The hub refuses a
   bad one as "wrong type or length: <name>".
-- `GET /api/hello` lists the keys: `"fields": ["deadline", "area", "blockedBy"]` (a 0.36.0 hub has none). At every
-  (re)connect the board's server reads it, and when `fields` does not list the three keys (a hub before 0.37.0),
-  every put leaves them out. After the hub is updated, the next reconnect puts those cards again.
+- `GET /api/hello` lists the keys: `"fields": ["deadline", "area", "blockedBy", "work"]` (a 0.36.0 hub has none). At every
+  (re)connect the board's server reads it, and every put leaves out the keys `fields` does not list (a hub before 0.37.0 lists none, one before 0.40.0 lacks `work`). After the hub is updated, the next reconnect puts those cards again.
 - Every batch of a full upload (reconnect, join, sharing turned on) carries `"seed": true`, and drops of archived
   cards are listed again in `"archived"` (not a list of ids gives 400). A 0.36.0 hub ignores both. The hub also takes
   a put as a seed when its body has `reconciled: true`, or when the member has not reconciled since the hub started.
@@ -951,12 +979,12 @@ sharing question, the link's errors and the "The hub does not answer. As of ..."
   replied, done, tracking, changed, stopped) and age. A row opens that card on the Board.
 - **People**: the members table, plus each person's shared cards counted by state.
 - **Insights**: from your board's copy of the hub's insights (8 weeks), with its "As of" time: team totals per week,
-  people rows (a member sees their own row, an admin every row, as the hub decides), waits, deadlines, areas, and the
+  people rows (a manager sees every row, anyone else their own, as the hub decides), the work counts (see "Work on a card"), waits, deadlines, areas, and the
   decision log (When, Name, Decision as "W13: <question>", Choice) with a text filter. Then today's lists (Today,
   Stalled, Decisions). "No insights yet" until your board has a copy. See "Insights" below.
 - **Settings**: the link line (team, hub, state, outbox, Leave) and Your sharing, your own cards that are not shared
-  as they stand. An admin also gets the team's default (or `board.py team visibility public|private`), invites, and
-  Areas: at most 30, each at most 40 characters. A hub older than 0.37.0 refuses them, and the editor says so.
+  as they stand. An admin also gets the team's default (or `board.py team visibility public|private`), invites, a Permissions table with an Admin and a Manager box per person, and
+  Areas: at most 30, each at most 40 characters. A hub older than 0.37.0 refuses them, and the editor says so. Setting who is admin or manager needs a 0.40.0 hub.
 
 The page never waits on the hub. Your board's server keeps the roster, today's overview and every member's shared
 card (yours included), whole with its hash, in `.claude/board/data/team_cache.json`, and the page reads that copy at
@@ -992,13 +1020,13 @@ The page's shim has `team.allCards()`, `team.insights()` and `team.setAreas(list
 ### Insights
 
 `GET /api/insights?weeks=N` on the hub (any member, N from 1 to 26, default 8, else 400) answers with the team's
-numbers per week, Monday to Sunday in UTC, the current week last. Only cards the hub serves count. An admin gets every
-person and every wait, a member only their own row and the waits they are on either side of. The team totals are the
+numbers per week, Monday to Sunday in UTC, the current week last. Only cards the hub serves count. A manager gets every
+person and every wait, anyone else only their own row and the waits they are on either side of (an admin who is no manager counts as anyone else). The team totals are the
 same for both. The answer is computed per request and nothing is stored. Measured: insights for 10 members with 2,000
 cards each answer in 0.32 s on Python 3.14 (Mac), 0.76 s on Python 3.9.
 
 ```
-{"weeks": [<Monday dates, oldest first>], "asOf": iso, "role": "admin"|"member",
+{"weeks": [<Monday dates, oldest first>], "asOf": iso, "role": "admin"|"member", "manager": bool,
  "team": {"perWeek": [{"opened", "moved", "done"}...], "medianDaysToDone", "stale", "openAsks", "running",
           "areas": [{"area", "open", "doneInWindow"}], "deadlines": {"overdue": n, "next14": n}},
  "people": [{"member", "name", "reconciled", "perWeek": [...], "medianDaysToDone",
@@ -1020,6 +1048,42 @@ cards each answer in 0.32 s on Python 3.14 (Mac), 0.76 s on Python 3.9.
 - Areas: `POST /api/team` (admin) takes `visibility`, `areas` or both. `areas` is a list of at most 30 texts of 1 to
   40 characters (duplicates dropped), else 400 and nothing is written. `GET /api/members` returns `team.areas` (`[]`
   when never set). Changing the areas sends no event.
+
+### Written overview
+
+**Write overview**, on top of the Team page's Insights tab, takes a window: Today (the last 24 hours) or 7 days. A press
+asks your board's home session, which spends one turn on it, so the button refuses while no session listens. The
+latest overview stays there with its time, its window and "from N cards". A label in it (W12, or Avery's W12) opens the card.
+It stays on your board: teammates do not see it. When no answer came within 30 minutes you can press again.
+
+Claude writes from the cards that changed in the window: at most 60 cards, 600 characters a field and 40 000 bytes in
+all. Cards with open asks stay first, then the most recent; the line says how many were left out. Of teammates' cards
+it reads only what they share.
+
+**Overview in the morning digest** (cog, off by default): each digest asks for an overview, one model turn a day, and its
+card starts with the latest one of the last 24 hours. The new text takes its place on that card when it is saved. When no
+session listens at that hour, the first one to listen within 12 hours writes it. When you asked for an overview yourself
+and it is still open, the digest waits for that one and shows it, and asks for its own only if yours never comes.
+
+### Work on a card
+
+A card's head shows, for example, "4 commits, +612 -140, 2 reviews, tests 919 OK". Click it for the list. When Claude hands
+you a commit command, it records the subject; the board's server then finds your commit in that repository by that
+exact subject, every 10 minutes, on any branch, and fills in the lines, files and branch. A changed subject does not
+match: after 14 days the entry reads "not found". A commit you amend or rebase within 14 days replaces the old
+numbers and counts once; the old numbers stay until the new commit is found. A subject handed over on two cards counts
+on the one that got it last, and the other says "counted on W12". Reviews and test runs are recorded by Claude.
+
+    board.py work add <card> --repo <path> --subject "<subject>"
+    board.py work note <card> --review "6 findings, 5 fixed" --tests "919 OK"
+    board.py work sync        # look for the commits now
+    board.py work backfill    # once: record the commit commands already on the board
+
+The records stay in `.claude/board/data/work/` on your machine, and a snapshot leaves them out.
+On a team, a shared card carries the counts and the last test line, never a subject, a path or a review's text, and
+the hub gives them to managers only. The totals in Insights count work in the week it reached the hub. Counts that arrive
+with a full upload (a board connects, or the hub was updated) are a start and are not counted; later ones are, so a
+backfill on a board already connected to a 0.40.0 hub counts as this week's. A hub older than 0.40.0 is sent the cards without the counts.
 
 ### Tracking and blocked by
 
@@ -1059,6 +1123,34 @@ board still on 0.31.0 shares nothing and never gets the new `team` event: update
 areas (the board answers 409 without calling it), and has no Insights, so the Insights tab says "No insights yet".
 After the hub is updated, each board puts those cards again at its next reconnect.
 
+0.40.0 needs the hub updated too (permissions, work counts). Update in this order:
+
+1. Update your board to 0.40.0 while the hub is still 0.39.0. Run `board.py work backfill` once.
+2. Then update the hub in place. Each board reconnects with a full upload, so the old commits arrive as a start
+   and are not counted in the current week.
+3. A teammate who backfills after the hub's update has those commits counted in that week. Ask them to update and backfill
+   before step 2, or expect one high week.
+
+**Rolling the hub back to 0.39.x.** The old hub does not know who may see the counts, so it serves the stored `work` of every card to every member until the
+card's owner puts it again; an owner who is offline keeps it there. It also reads the work lines of the change log as cards
+opened. Before the old version starts, with the hub stopped and its data folder copied, take both out:
+
+    python3 - ~/river-hub <<'PY'
+    import json, pathlib, sys
+    data = pathlib.Path(sys.argv[1])
+    for path in data.glob("cards/*/*.json"):
+        entry = json.loads(path.read_text(encoding="utf-8"))
+        if entry["card"].pop("work", None) is not None:
+            entry["hash"] = None  # the owner's board puts the card again
+            path.write_text(json.dumps(entry, indent=2, ensure_ascii=False), encoding="utf-8")
+    for path in data.glob("changes/*.jsonl"):
+        lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip() and "work" not in json.loads(line)]
+        path.write_text("".join(line + "\n" for line in lines), encoding="utf-8")
+    PY
+
+Permissions: 0.39.x reads only `role`, so a manager who is no admin loses other people's rows, and an admin who is no
+manager gets them. Updating again restores both, since the booleans stay in the member files.
+
 ### Presence
 
 The Team view lists each member's name, time zone and presence: online (their board is connected and has a page
@@ -1074,7 +1166,7 @@ seen.
 - The hub checks the token before it reads a request's body, closes a connection idle for 30 seconds, serves at most
   64 connections at once, and closes a stream that falls 1000 events behind (the board reconnects for the rest). It
   keeps the answer to each client id for 30 days.
-- Only admins list invites, make links and remove members.
+- Only admins list invites, make links, change permissions and remove members. Only managers get other people's Insights rows, waits and work counts.
 
 ## Files
 

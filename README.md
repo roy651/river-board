@@ -97,8 +97,8 @@ that owns the card.
 - **Team boards.** A small hub on a machine the team reaches carries notes between the members' boards, and each
   member's cards show read-only on the Team page. The page reads a copy your board keeps, so it answers at once. Its
   tabs: Cards, one table of the team's cards to filter, sort and group, Messages, your notes and their answers,
-  People, and Insights, the team's numbers per week (an admin sees every person, a member the team totals and their
-  own row). Track a teammate's card to hear when it changes: any change, state changes, new decisions, a phrase or
+  People, and Insights, the team's numbers per week (a manager sees every person, everyone else the team totals and their
+  own row), with an overview Claude writes on request, and the commits, lines, reviews and test runs on a card. Track a teammate's card to hear when it changes: any change, state changes, new decisions, a phrase or
   done only. See [Team](docs/reference.md#team) and
   [Tracking and blocked by](docs/reference.md#tracking-and-blocked-by).
 

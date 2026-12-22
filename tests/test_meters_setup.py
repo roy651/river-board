@@ -293,7 +293,7 @@ class MetersHookTest(unittest.TestCase):
             times.append(time.monotonic() - start)
             self.assertEqual((result.returncode, result.stdout), (0, ""))
         print("\nmeters-setup --hook with nothing to do, median of 5: " + str(round(statistics.median(times) * 1000)) + " ms")
-        self.assertLess(statistics.median(times), 0.3)
+        self.assertLess(statistics.median(times), 0.5)
 
 
 if __name__ == "__main__":

@@ -29,7 +29,7 @@ in memory and in data/team_cache.json, so the page never waits on the hub. Its o
 every stream (re)connect and on a resync or team event (the roster, the overview and each member's list; only cards
 whose hash differs are fetched; cards the lists no longer have are dropped), one card on a card event, one member's
 list on a cards event or when the roster says the member changed, and the roster and overview every 15 s while a page
-shows the Team tab, else every 60 s. The hub's insights (8 weeks, filtered there by the person's role) are read at
+shows the Team tab, else every 60 s. The hub's insights (8 weeks, filtered there by the person's permissions) are read at
 the first poll, then at a poll at least 5 minutes after the last read while the Team tab shows, else 30 minutes.
 Every hub call goes over one kept-alive connection and writes a timing line.
 
@@ -62,6 +62,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlencode, urlparse
 
 import board_share
+import board_work
 from board_cards import Refused, label_of, last_sub_write, move_under_writes, next_number, next_sub, whole
 from snapshot import DOC_ID
 
@@ -365,7 +366,13 @@ class TeamLink:
             waiting = len(read_file(self.board_dir / OUTBOX_FILE, []))
         state = "not joined" if team is None else REMOVED if self.removed() else "retrying" if self.state == "not joined" else self.state
         return dict(public(team) if team else {}, state=state, outbox=waiting, error=self.error, quarantine=self.quarantine_line(),
-                    **(self.sharing_info() if team else {}))
+                    **(dict(self.sharing_info(), **self.permissions()) if team else {}))
+
+    def permissions(self):
+        """This member's {admin, manager} from the last roster read, else from the role the join gave."""
+        with self.cache_lock:
+            mine = member_row(self.cache["members"], self.cache["memberId"])
+        return permissions_of(mine or self.team() or {})
 
     def sharing_info(self):
         """The sharing part of the link's state, for the page: whether cards go out, the open question and why it is
@@ -711,8 +718,8 @@ class TeamLink:
         return removals if isinstance(removals, list) else []
 
     def cards_written(self, card_ids, restore=False):
-        """The store's hook after each batch, with the cards it touched (a card, or an item through its card). Marks
-        them and their descendants dirty, and queues at once the removal of any that is on the hub and may no longer
+        """The store's hook after each batch, with the cards it touched (a card, its work, or an item through its card).
+        Marks them and their descendants dirty, and queues at once the removal of any that is on the hub and may no longer
         be (private, archived, deleted, held back, moved under an excluded card). A restore asks the sharing question
         again: a restored card may have lost a later Private tick. First, a blocked-by card these writes took out of
         blocked is released (release_blocked). Called with the store's lock held."""
@@ -759,13 +766,14 @@ class TeamLink:
             private_write(self.board_dir / REMOVALS_FILE, list(dict.fromkeys(self.removals() + going)))
 
     def view(self):
-        """What judging a card needs, read under the store's lock: the cards, their items, meta/board, the team's
-        visibility, the tokens never to share, and the cards over the 2,000 cap (the oldest done ones first)."""
+        """What judging a card needs, read under the store's lock: the cards, their items and work counts, meta/board,
+        the team's visibility, the tokens never to share, and the cards over the 2,000 cap (the oldest done ones first)."""
         with self.store.lock:
             docs = dict(self.store.docs["streams"])
             items = {}
             for item in self.store.docs["items"].values():
                 items.setdefault(item["data"].get("stream"), []).append(item["data"])
+            work = {doc["id"]: board_work.counts(doc["data"]) for doc in self.store.docs[board_work.COLLECTION].values()}
             meta = (self.store.get("meta", "board") or {"data": {}})["data"]
         cards = {card_id: doc["data"] for card_id, doc in docs.items()}
         visibility = self.visibility()
@@ -775,7 +783,7 @@ class TeamLink:
         if len(shareable) > MEMBER_CARDS_MAX:
             done = sorted((card_id for card_id in shareable if cards[card_id].get("state") == "done"), key=lambda card_id: str(cards[card_id].get("updatedAt") or ""))
             over = set(done[:len(shareable) - MEMBER_CARDS_MAX])
-        return {"docs": docs, "cards": cards, "items": items, "meta": meta, "visibility": visibility, "over": over,
+        return {"docs": docs, "cards": cards, "items": items, "work": work, "meta": meta, "visibility": visibility, "over": over,
                 "tokens": [token for token in self.own_tokens + [team.get("token")] if token]}
 
     def judge(self, card_id, view):
@@ -785,10 +793,10 @@ class TeamLink:
             return "excluded", reason, None
         if card_id in view["over"]:
             return "over the cap", "over the team's 2,000 cards: the oldest done cards are left out first", None
-        card, items = view["cards"][card_id], view["items"].get(card_id, [])
-        form = board_share.shared_form(card_id, card, items, view["visibility"])
+        card, items, work = view["cards"][card_id], view["items"].get(card_id, []), view["work"].get(card_id)
+        form = board_share.shared_form(card_id, card, items, view["visibility"], work=work)
         form = {key: value for key, value in form.items() if key not in board_share.OPTIONAL_KEYS or key in self.hub_fields}
-        whole_form = board_share.shared_form(card_id, card, items, view["visibility"], whole=True)
+        whole_form = board_share.shared_form(card_id, card, items, view["visibility"], whole=True, work=work)
         status, reason, found = board_share.verdict(view["docs"][card_id], form, view["tokens"], whole_form)
         self.findings[card_id] = found
         return status, reason, form
@@ -1090,11 +1098,27 @@ class TeamLink:
             if "area" not in self.hub_fields:
                 raise Refused(409, "the hub is older than 0.37.0")
         answer = self.ask_hub("POST", "/api/team", {"areas": body.get("areas")})
+        self.read_roster_now()
+        return answer
+
+    def set_role(self, body):
+        """A person's permissions ({member, admin, manager}), through the hub's admin route: the hub refuses a caller who
+        is no admin (403), and taking the last admin's permission (409)."""
+        try:
+            answer = self.ask_hub("POST", "/api/role", {key: body[key] for key in ("member", "admin", "manager") if key in body})
+        except Refused as refusal:
+            if refusal.status == 404 and str(refusal) == "no such address":
+                raise Refused(409, "the hub is older than 0.40.0")
+            raise
+        self.read_roster_now()
+        return answer
+
+    def read_roster_now(self):
+        """Reads the roster again after the person changed the team; when that fails, the next poll brings it."""
         try:
             self.poll_roster(reread=False)
         except (Refused, CacheDropped):
             pass
-        return answer
 
     # The team cache: the roster, the overview and teammates' shared cards, so the page never waits on the hub.
 
@@ -1229,18 +1253,22 @@ class TeamLink:
         follows a hub that sends no card events."""
         with self.cache_lock:
             before = {m["id"]: m.get("changedAt") for m in self.cache["members"] or []}
-            role_before = next((m.get("role") for m in self.cache["members"] or [] if m["id"] == self.cache["memberId"]), None)
+            row_before = member_row(self.cache["members"], self.cache["memberId"])
         members, hub_team = self.roster()
         me = (self.team() or {}).get("memberId")
-        role = next((m.get("role") for m in members if m["id"] == me), None)
-        if role_before is not None and role != role_before:
-            self.insights_read_at = float("-inf")  # the hub filters insights by role: read them again
+        row = member_row(members, me)
+        if row_before is not None and row is not None and permissions_of(row) != permissions_of(row_before):
+            # The hub filters insights and the cards' work counts by permission: both are read again.
+            self.insights_read_at = float("-inf")
+            self.resync_cache()
         overview = self.hub_read("/api/overview", {"since": local_midnight()})
         areas = hub_team.get("areas") if isinstance(hub_team, dict) and isinstance(hub_team.get("areas"), list) else []
         with self.cache_lock:
             self.keep_pass()
             for member_id in set(self.cache["cards"]) - {m["id"] for m in members}:
                 del self.cache["cards"][member_id]
+            if row_before is not None and row is not None and permissions_of(row_before)["manager"] and not permissions_of(row)["manager"]:
+                self.clear_manager_data()
             self.cache.update(members=members, overview=overview, areas=areas, memberId=(self.team() or {}).get("memberId"))
             self.save_cache()
         if reread:
@@ -1248,6 +1276,16 @@ class TeamLink:
                 if member["id"] not in before or before[member["id"]] != member.get("changedAt"):
                     self.sync_member(member["id"])
         return members
+
+    def clear_manager_data(self):
+        """What only a manager may keep goes from the copy at once: the insights, and the work counts of every shared
+        card. The hash goes with the counts, so each card is read again. Called with cache_lock held."""
+        self.cache.update(insights=None, insightsAt=None)
+        for held in self.cache["cards"].values():
+            for entry in held.values():
+                if "work" in entry["card"]:
+                    entry["hash"] = None
+                    del entry["card"]["work"]
 
     def full_sync(self):
         """The roster, the overview and every member's list, fetching only the cards whose hash changed."""
@@ -1927,6 +1965,16 @@ class TeamLink:
             "stream": card_id, "kind": "team", "askedBy": "team", "by": member, "title": first_line(line["data"]["text"], 90),
             "blocks": [{"t": "p", "v": line["data"]["text"]}], "status": "open", "order": 1, "fyi": True, "at": line["data"]["at"], "pushedAt": None}})
         self.store.write(writes + [line])
+
+
+def member_row(members, member_id):
+    return next((m for m in members or [] if m["id"] == member_id), None)
+
+
+def permissions_of(row):
+    """{admin, manager} of a roster row or team.json. A hub before 0.40.0 sends only `role`, and its admin does both."""
+    was_admin = row.get("role") == "admin"
+    return {key: row[key] if isinstance(row.get(key), bool) else was_admin for key in ("admin", "manager")}
 
 
 def local_midnight():

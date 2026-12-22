@@ -301,7 +301,7 @@ class PrivateCollectionsTest(BoardTest):
         self.assertTrue(wait_until(lambda: len(events) >= 7, 5))
         for collection in ["turns", "explains"]:
             status, answer = self.write({"op": "set", "collection": collection, "doc_id": "x", "data": {"summary": "planted"}})
-            self.assertEqual((status, answer["error"]), (400, "turns and explains are written by the board's server only"))
+            self.assertEqual((status, answer["error"]), (400, "turns, explains and work are written by the board's server only"))
             self.assertEqual(self.call("GET", "/api/docs/" + collection)[0], 404)
             self.assertEqual(self.call("GET", "/api/docs/" + collection + "/x")[0], 404)
             refused = self.cli("set", collection, "x", "--data", "{}")

@@ -506,7 +506,7 @@ finish({ shown: shown(), groups: [...document.querySelectorAll("#streams > .stat
 """)
         self.assertEqual(result["shown"], ["w2", "w1-2"])
         self.assertEqual(result["groups"], ["group-idle", "group-done"])
-        self.assertEqual(result["under"], "under W1 Release prep")
+        self.assertEqual(result["under"], "Parent: W1 Release prep")
 
     def test_the_team_forms_give_the_focus_back(self):
         streams = [{"id": "w9", "no": 9, "title": "Waits", "state": "idle"}, {"id": "w10", "no": 10, "title": "Other", "state": "idle"}]

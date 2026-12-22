@@ -68,7 +68,7 @@ class FormKeysTest(HubTest):
         self.assertEqual(self.refused(self.alice, shared("w1", pins=[])), "unknown fields: pins")
 
     def test_hello_lists_the_fields(self):
-        self.assertEqual(self.hub.call("GET", "/api/hello")[1]["fields"], ["deadline", "area", "blockedBy"])
+        self.assertEqual(self.hub.call("GET", "/api/hello")[1]["fields"], ["deadline", "area", "blockedBy", "work"])
 
 
 class ChangeLogTest(HubTest):
@@ -192,7 +192,7 @@ class InsightsFixture(HubTest):
     def setUp(self):
         super().setUp()
         self.cara = self.hub.member("Cara")[1]
-        self.roy = self.hub.member("Roy", "admin")[1]
+        self.roy = self.hub.member("Roy", "manager,admin")[1]
         self.hub.call("POST", "/api/team", {"areas": ["UI", "lab", "ops"]}, token=self.roy)
         decision = {"title": "Use Kafka", "choice": "yes", "at": "2026-12-11T09:00:00Z"}
         self.put(self.alice, shared("a1", label="A1", title="First", state="done"),
@@ -248,6 +248,7 @@ class InsightsFixture(HubTest):
 
 
 ZERO_WEEKS = [{"opened": 0, "moved": 0, "done": 0}] * 2
+NO_WORK = {"commits": 0, "added": 0, "removed": 0, "reviews": 0}  # test_work_0400 has the work counts' own tests
 ZERO_HOURS = {"running": 0.0, "blocked": 0.0, "parked": 0.0, "you": 0.0}
 ALICE = {"member": "alice", "name": "Alice", "reconciled": False,
          # week 1: a1 opened, moved 3 times, done; week 2: a3 opened, moved twice. a2's line is before the window.
@@ -256,7 +257,7 @@ ALICE = {"member": "alice", "name": "Alice", "reconciled": False,
          # running: a1 24 h + a2 from the window's start 12-07 00:00 to now 12-16 12:00, 228 h; blocked: a1 24 h + a3 28 h
          "hoursIn": {"running": 252.0, "blocked": 52.0, "parked": 24.0, "you": 0.0},
          "stale": 1, "openAsks": 2, "running": 1,  # a2 last changed 12-01; a3's asks; a2 runs
-         "noteMedianHours": {"take": None, "done": None},  # roy's note was sent before the window
+         "work": NO_WORK, "noteMedianHours": {"take": None, "done": None},  # roy's note was sent before the window
          "deadlines": [{"card": "a2", "label": "A2", "title": "Second", "deadline": "2026-12-15", "overdue": True},
                        {"card": "a3", "label": "A3", "title": "Third", "deadline": "2026-12-20", "overdue": False}]}
 BOB = {"member": "bob", "name": "Bob", "reconciled": False,
@@ -266,13 +267,13 @@ BOB = {"member": "bob", "name": "Bob", "reconciled": False,
        # running: b2 144 h + b3 24 h (until its drop) + b1 48 h; blocked: b1 12-12 to now, 108 h; parked: b3 12-11 to now, 132 h
        "hoursIn": {"running": 216.0, "blocked": 108.0, "parked": 132.0, "you": 0.0},
        "stale": 0, "openAsks": 1, "running": 0,
-       "noteMedianHours": {"take": None, "done": None},
+       "work": NO_WORK, "noteMedianHours": {"take": None, "done": None},
        "deadlines": []}  # b1 is due in 25 days, b2 is done
 CARA = {"member": "cara", "name": "Cara", "reconciled": False, "perWeek": ZERO_WEEKS, "medianDaysToDone": None, "hoursIn": ZERO_HOURS,
-        "stale": 0, "openAsks": 0, "running": 0, "noteMedianHours": {"take": 2.0, "done": 24.0}, "deadlines": []}
+        "stale": 0, "openAsks": 0, "running": 0, "work": NO_WORK, "noteMedianHours": {"take": 2.0, "done": 24.0}, "deadlines": []}
 ROY = dict(CARA, member="roy", name="Roy", noteMedianHours={"take": None, "done": None})
 TEAM = {"perWeek": [{"opened": 4, "moved": 8, "done": 1}, {"opened": 1, "moved": 3, "done": 1}],
-        "medianDaysToDone": 4.0, "stale": 1, "openAsks": 3, "running": 1,
+        "medianDaysToDone": 4.0, "stale": 1, "openAsks": 3, "running": 1, "work": NO_WORK,
         "areas": [{"area": "UI", "open": 1, "doneInWindow": 1}, {"area": "lab", "open": 1, "doneInWindow": 0},
                   {"area": "ops", "open": 0, "doneInWindow": 0}],
         "deadlines": {"overdue": 1, "next14": 1}}
@@ -286,7 +287,7 @@ DECISIONS = [{"member": "bob", "card": "b2", "label": "B2", "title": "Drop v1", 
 
 
 class InsightsTest(InsightsFixture):
-    def test_the_admin_gets_every_number(self):
+    def test_a_manager_gets_every_number(self):
         answer = self.insights("roy")
         self.assertEqual((answer["weeks"], answer["asOf"], answer["role"]), (["2026-12-07", "2026-12-14"], "2026-12-16T12:00:00Z", "admin"))
         self.assertEqual(answer["team"], TEAM)
@@ -326,11 +327,11 @@ class InsightsTest(InsightsFixture):
         self.assertEqual(len(self.hub.call("GET", "/api/insights?weeks=26", token=self.roy)[1]["weeks"]), 26)
         self.assertEqual(self.hub.call("GET", "/api/insights?weeks=2", token="not-a-token")[0], 401)
 
-    def test_the_route_filters_by_role(self):
-        admin = self.hub.call("GET", "/api/insights?weeks=2", token=self.roy)[1]
+    def test_the_route_filters_by_permission(self):
+        manager = self.hub.call("GET", "/api/insights?weeks=2", token=self.roy)[1]
         member = self.hub.call("GET", "/api/insights?weeks=2", token=self.bob)[1]
-        self.assertEqual(([p["member"] for p in admin["people"]], [p["member"] for p in member["people"]]), (["alice", "bob", "cara", "roy"], ["bob"]))
-        self.assertEqual(admin["team"], member["team"])
+        self.assertEqual(([p["member"] for p in manager["people"]], [p["member"] for p in member["people"]]), (["alice", "bob", "cara", "roy"], ["bob"]))
+        self.assertEqual(manager["team"], member["team"])
 
 
 class ArchivedTest(HubTest):
@@ -338,7 +339,7 @@ class ArchivedTest(HubTest):
 
     def setUp(self):
         super().setUp()
-        self.roy = self.hub.member("Roy", "admin")[1]
+        self.roy = self.hub.member("Roy", "manager,admin")[1]
         self.put(self.alice)  # the first reconcile, before any card: the puts below are not seeds
 
     def admin(self):

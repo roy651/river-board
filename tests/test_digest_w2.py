@@ -71,6 +71,11 @@ class TeamSectionTest(unittest.TestCase):
             "Bob: W12 Release is now done"])
         self.assertIn(", 4 team.", board_digest.summary(digest))  # counted in the result card's summary like the others
 
+    def test_a_teammates_card_that_waits_on_them_names_them(self):
+        cards = team_cache(bob={"w5": cached("w5", "W5", "Hooks", "you", "2026-12-18T06:00:00Z")})
+        digest = board_digest.build(fixture(), FIXTURE_NOW, SINCE, None, cards)
+        self.assertEqual(lines_of(digest)["Team"], ["Bob: W5 Hooks now needs Bob"])
+
     def test_no_section_without_a_team_or_without_entries(self):
         docs = with_deadlines(fixture())
         self.assertNotIn("team", [section["key"] for section in board_digest.build(docs, FIXTURE_NOW, SINCE).get("sections")])
