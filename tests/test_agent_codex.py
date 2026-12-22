@@ -37,6 +37,7 @@ SID = "019b2a6e-7c1d-7b52-9a40-3f2e8d1c5a77"
 # The functions and names the core asks of an adapter (agent.current().<name> in the skill's .py files, and the
 # hooks, doctor and init). Every adapter has each one (tests/test_agent_bob.py checks Bob's).
 CONTRACT = ["NAME", "DISPLAY_NAME", "INSTALL_HINT", "REPLIES_THROUGH_HOOKS", "STOP_CONTINUES", "METERS_UNAVAILABLE", "in_session", "session_id",
+            "resume_command",
             "project_dir", "plugin_option", "river_board_folder", "settings_path", "project_settings_paths", "installs",
             "published_source", "hook_session", "turn_from_hook", "hook_output", "hooks_check", "cli_executable",
             "explain_executable", "explain_command", "explain_environment", "phone_push", "PUSH_TOOL"]

@@ -27,6 +27,7 @@ import test_board
 from test_board import BoardTest, CLI, NODE, PAGE, PLUGIN_VERSION, SKILL, page_function, wait_until
 
 sys.path.insert(0, str(SKILL))
+import agent  # noqa: E402
 import agent_claude  # noqa: E402
 import board  # noqa: E402
 import board_doctor  # noqa: E402
@@ -241,6 +242,23 @@ class SessionRecordTest(RecordTestBase):
         self.close(connection, "alpha")
         page.shutdown(socket.SHUT_RDWR)
         page.close()
+
+    def test_a_conversation_of_any_agent_on_the_record_leaves_the_waiters_and_the_page_working(self):
+        """A Bob conversation once broke every listening event: its adapter had no resume_command."""
+        agents = {"claude": ALPHA_ID, "codex": "c0de0000-0000-4000-8000-000000000001", "bob": "b0b00000-0000-4000-8000-000000000001"}
+        self.assertEqual(sorted(agents), sorted(agent.AGENTS))
+        records = {}
+        for name, sid in agents.items():
+            board_doctor.note_sighting(records, sid, "start", name, str(self.project), None, datetime.now(timezone.utc))
+        folder = self.project / ".claude" / "board"
+        folder.mkdir(parents=True, exist_ok=True)
+        board_doctor.write_records(folder, records)
+        self.assertEqual(set(self.records()), set(agents.values()))
+        self.start_server()
+        self.assertEqual(self.call("GET", "/api/sessions")[0], 200)
+        for turn in range(2):  # a failed start of the first waiter kept the name taken
+            _, connection = self.waiter_stream("home", ALPHA_ID, folder=str(self.project))
+            self.close(connection, "home")
 
     def test_the_ping_says_which_sessions_are_busy(self):
         self.start_server()

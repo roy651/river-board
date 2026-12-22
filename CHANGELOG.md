@@ -6,6 +6,11 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.40.1 (2026-12-22)
+
+- Fixed: an IBM Bob session on the board stopped the page's updates and every session's waiter. No session could
+  listen until the board's server was restarted without the Bob session.
+
 ## 0.40.0 (2026-12-22)
 
 - Insights has Write overview: your session reads the cards that changed today or in the last 7 days, yours and your

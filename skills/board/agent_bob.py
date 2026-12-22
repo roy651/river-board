@@ -169,6 +169,12 @@ def session_id():
     return noted["session"]
 
 
+def resume_command(conversation_id, folder=None):
+    """No command: that `bob --resume` takes the session id the hooks receive is not checked yet, so the person resumes
+    the session from Bob's own list of tasks."""
+    return ""
+
+
 # The hooks' input. Every Bob hook gets {session_id, cwd, hook_event_name} on stdin; SessionStart adds source,
 # UserPromptSubmit prompt, Stop last_assistant_message (a string or null). There is no transcript path and no turn id.
 
