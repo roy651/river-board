@@ -288,15 +288,22 @@ def stop_server(project, server):
 
 def server_script(project):
     """The board_server.py a command starts: the installed copy's when the highest install that reaches this project
-    (board_server.highest_install) is newer than this code and its file is there, else this code's own. So a waiter
-    that outlived an update starts the updated server, and a development copy newer than the install keeps its own
-    (starting the installed one there would have older_than_plugin stop it again at every command)."""
+    (board_server.highest_install) is newer than this code, by the version in the copy's own plugin.json, and its file
+    is there; else this code's own. So a waiter that outlived an update starts the updated server, and a development
+    copy newer than the install keeps its own (starting the installed one there would have older_than_plugin stop it
+    again at every command). A copy whose plugin.json is missing or unreadable is not started."""
     install = highest_install(project)
+    if not install or not isinstance(install[1].get("installPath"), str):
+        return HERE / "board_server.py"
+    copy = Path(install[1]["installPath"])
+    try:
+        installed = version_tuple(json.loads((copy / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")).get("version"))
+    except (OSError, ValueError, AttributeError):
+        installed = None
     mine = version_tuple(plugin_version())
-    if install and isinstance(install[1].get("installPath"), str):
-        script = Path(install[1]["installPath"]) / "skills" / "board" / "board_server.py"
-        if (mine is None or version_tuple(install[1]["version"]) > mine) and script.is_file():
-            return script
+    script = copy / "skills" / "board" / "board_server.py"
+    if installed is not None and (mine is None or installed > mine) and script.is_file():
+        return script
     return HERE / "board_server.py"
 
 

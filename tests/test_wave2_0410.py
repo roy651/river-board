@@ -19,7 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 import test_board
-from test_board import BoardTest, CLI, NODE, PLUGIN_VERSION, SKILL
+from test_board import REAL_HOME, BoardTest, CLI, NODE, PLUGIN_VERSION, SKILL, wait_until
 from test_sessions import ALPHA_ID, CODEX_ID, OTHER_ID, RecordTestBase, page_session_script, pointer
 from test_turns import iso as turn_iso, lines_of, transcript
 
@@ -76,6 +76,25 @@ class InstalledServerTest(BoardTest):
     def test_no_install_starts_this_codes_server(self):
         self.fake_home()
         self.assertEqual(self.ended_server_comes_back(), PLUGIN_VERSION)
+
+    def test_the_tests_home_holds_no_installs(self):
+        # Finding 3: every process a test starts reads an empty home, not the person's installed river-board.
+        home = Path(os.environ["HOME"])
+        self.assertNotEqual(home.resolve(), Path(REAL_HOME).resolve())
+        self.assertEqual(list(home.iterdir()), [])
+
+    def test_the_installed_copys_own_plugin_json_decides(self):
+        # Finding 6: an install entry that says 99.0.0 over a copy whose plugin.json says 0.1.0, or has none, is not
+        # started.
+        self.install("99.0.0")
+        copy = Path(json.loads((Path(os.environ["HOME"]) / ".claude/plugins/installed_plugins.json").read_text())
+                    ["plugins"]["river-board@cc-plugins"][0]["installPath"])
+        (copy / ".claude-plugin" / "plugin.json").write_text(json.dumps({"version": "0.1.0"}))
+        self.assertEqual(board.server_script(self.project), board.HERE / "board_server.py")
+        (copy / ".claude-plugin" / "plugin.json").unlink()
+        self.assertEqual(board.server_script(self.project), board.HERE / "board_server.py")
+        (copy / ".claude-plugin" / "plugin.json").write_text(json.dumps({"version": "99.0.0"}))
+        self.assertEqual(board.server_script(self.project), copy / "skills" / "board" / "board_server.py")
 
     def test_an_older_running_server_is_replaced_by_the_newer_installed_copy(self):
         self.install("99.0.0")
@@ -217,7 +236,8 @@ class WaiterCheckTest(HookTestBase):
         self.listened("home", ALPHA_ID)
         reason = self.block_reason(self.in_process("stop", self.hook(), self.project))
         self.assertEqual(reason, "river-board: your waiter for session home on Test is not running, so replies on its cards "
-                                 "wait unread. Start it in the background: python3 " + str(CLI) + " wait --session home")
+                                 "wait unread. Start it in the background: python3 " + str(CLI) + " --project " + str(self.project)
+                                 + " wait --session home")
 
     def test_a_running_waiter_task_is_enough(self):
         self.listened("home", ALPHA_ID)
@@ -227,6 +247,29 @@ class WaiterCheckTest(HookTestBase):
         for command in (plain, wrapped, quoted):
             self.assertEqual(self.in_process("stop", self.hook(("sleep 120", command)), self.project), "", command)
         self.assertNotEqual(self.in_process("stop", self.hook(("python3 board.py waiting",)), self.project), "")
+
+    def test_only_a_running_waiter_task_counts(self):
+        # Finding 5: a waiter task that completed does not count; one with no status does.
+        self.listened("home", ALPHA_ID)
+        command = "python3 " + str(CLI) + " wait --session home"
+        hook = self.hook((command,))
+        hook["background_tasks"][0]["status"] = "completed"
+        self.assertNotEqual(self.in_process("stop", hook, self.project), "")
+        del hook["background_tasks"][0]["status"]
+        self.assertEqual(self.in_process("stop", hook, self.project), "")
+
+    def test_a_waiter_command_over_two_lines_counts(self):
+        # Finding 9: `board.py \` and `wait` on the next line.
+        self.listened("home", ALPHA_ID)
+        self.assertEqual(self.in_process("stop", self.hook(("python3 " + str(CLI) + " \\\n  wait --session home",)), self.project), "")
+
+    def test_a_session_that_runs_an_area_is_told(self):
+        # Finding 2: no open card, but the session runs an area.
+        self.listened("alpha", ALPHA_ID)
+        self.assertEqual(self.in_process("stop", self.hook(), self.project), "")
+        self.assertEqual(self.write({"op": "set", "collection": "meta", "doc_id": "areas",
+                                     "data": {"areas": [{"id": "ops", "name": "Ops", "session": "alpha"}]}})[0], 200)
+        self.assertIn("wait --session alpha", self.block_reason(self.in_process("stop", self.hook(), self.project)))
 
     def test_nothing_when_the_turn_was_already_continued(self):
         self.listened("home", ALPHA_ID)
@@ -291,14 +334,34 @@ class BoardLineTest(HookTestBase):
         return dict(fixture("session_start.json", sid, folder or self.project), source=source)
 
     def expected(self, name, project=None):
-        command = "python3 " + str(CLI) + ((" --project " + str(project)) if project else "") + " wait --session " + name
-        return ("river-board: this conversation works on the board Test (" + str(self.project.resolve() if project else self.project)
-                + ") as session " + name + ". If no board.py wait runs among your background tasks, start its waiter in the "
-                "background: " + command + ". Its exit 1 \"No board here\" and exit 5 are not retried: see the board skill's Wake-up.")
+        project = project or self.project
+        command = "python3 " + str(CLI) + " --project " + str(project) + " wait --session " + name
+        return ("river-board: this conversation works on the board Test (" + str(project) + ") as session " + name
+                + ". If no board.py wait runs among your background tasks, start its waiter in the background: " + command
+                + ". Its exit 1 \"No board here\" and exit 5 are not retried: see the board skill's Wake-up.")
+
+    def alpha_on_the_board(self):
+        """A waiter of ALPHA_ID listened as alpha, which owns an open card."""
+        self.listened("alpha", ALPHA_ID)
+        self.write({"op": "set", "collection": "streams", "doc_id": "mine", "data": {"no": 1, "title": "Mine", "owner": "alpha", "state": "running"}})
+
+    def test_a_session_with_nothing_open_gets_no_line(self):
+        # Finding 8: a session with no open card and no area (a closed tab archived its cards) gets no line; the home
+        # session and a session that runs an area get it, read from disk with the server down.
+        process = self.start_server()
+        self.listened("alpha", ALPHA_ID)
+        self.listened("home", OTHER_ID)
+        self.write({"op": "set", "collection": "streams", "doc_id": "gone", "data": {"no": 1, "title": "Gone", "owner": "alpha", "state": "running", "archived": True}})
+        self.assertEqual(self.in_process("start", self.start_input("resume"), self.project), "")
+        self.assertEqual(self.in_process("start", self.start_input("resume", sid=OTHER_ID), self.project), self.expected("home"))
+        self.write({"op": "set", "collection": "meta", "doc_id": "areas", "data": {"areas": [{"id": "ops", "name": "Ops", "session": "alpha"}]}})
+        process.terminate()
+        process.wait(timeout=10)
+        self.assertEqual(self.in_process("start", self.start_input("resume"), self.project), self.expected("alpha"))
 
     def test_resume_and_compact_give_the_line_and_a_fresh_start_nothing(self):
         self.start_server()
-        self.listened("alpha", ALPHA_ID)
+        self.alpha_on_the_board()
         for source in ("resume", "compact"):
             self.assertEqual(self.in_process("start", self.start_input(source), self.project), self.expected("alpha"), source)
         for source in ("startup", "clear", "fork"):
@@ -311,7 +374,7 @@ class BoardLineTest(HookTestBase):
 
     def test_through_the_record_and_with_the_server_down(self):
         process = self.start_server()
-        self.listened("alpha", ALPHA_ID)
+        self.alpha_on_the_board()
         process.terminate()
         process.wait(timeout=10)
         sibling = self.folder("board-sibling-")
@@ -326,7 +389,7 @@ class BoardLineTest(HookTestBase):
 
     def test_the_hook_prints_the_line(self):
         self.start_server()
-        self.listened("alpha", ALPHA_ID)
+        self.alpha_on_the_board()
         done = self.run_hook("start", self.start_input("resume"), self.project)
         self.assertEqual((done.returncode, done.stdout), (0, self.expected("alpha") + "\n"))
         done = self.run_hook("start", self.start_input("startup"), self.project)
@@ -370,8 +433,28 @@ console.log(JSON.stringify(%s.map(n => sessionMarks(n).map(m => [m.text, m.tip])
                       "young": "a0000000-0000-4000-8000-000000000003"}
         rows = board_doctor.session_report(agent_claude, {}, list(waiter_ids), {}, records, "", waiter_ids, now=self.NOW)
         self.assertEqual({row["name"]: row.get("noHooks", False) for row in rows}, {"deaf": True, "heard": False, "young": False, "codexer": False})
+        # Finding 4b: decided by the row's agent, not the server's.
+        codex_waiter = dict(records["a0000000-0000-4000-8000-000000000001"], agent="codex")
+        rows = board_doctor.session_report(agent_codex, {}, ["deaf", "other"], {}, {"a0000000-0000-4000-8000-000000000001": records["a0000000-0000-4000-8000-000000000001"],
+                                                                                   "a0000000-0000-4000-8000-000000000004": dict(codex_waiter, names={"other": codex_waiter["names"]["deaf"]})},
+                                           "", {"deaf": "a0000000-0000-4000-8000-000000000001", "other": "a0000000-0000-4000-8000-000000000004"}, now=self.NOW)
+        self.assertEqual({row["name"]: row.get("noHooks") for row in rows}, {"deaf": True, "other": False})
         line = board.session_line(dict(next(row for row in rows if row["name"] == "deaf"), agentName="Claude Code", resume=""))
         self.assertIn("no hooks: type /reload-plugins in that conversation", line)
+
+
+class PageRecordHooksTest(RecordTestBase):
+    def test_the_page_record_carries_hook_times_seen_before_the_record(self):
+        # Finding 4a: a sighting in hooks_seen.json that the record does not hold reaches the page, as it reaches the
+        # doctor row.
+        (self.project / ".claude" / "board").mkdir(parents=True, exist_ok=True)
+        (self.project / ".claude" / "board" / "hooks_seen.json").write_text(json.dumps({ALPHA_ID: {"agent": "claude", "stop": "2026-12-22T09:00:00Z"}}))
+        self.start_server()
+        events, connection = self.waiter_stream("alpha", ALPHA_ID)
+        self.assertTrue(wait_until(lambda: any(name == "listening" and ALPHA_ID in payload.get("records", {}) for name, payload in events), 10))
+        record = [payload for name, payload in events if name == "listening"][-1]["records"][ALPHA_ID]
+        self.assertEqual(record.get("stop"), "2026-12-22T09:00:00Z")
+        self.close(connection, "alpha")
 
 
 if __name__ == "__main__":

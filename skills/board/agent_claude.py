@@ -234,13 +234,15 @@ def turn_from_hook(hook):
 
 
 def background_commands(hook):
-    """The commands of the background shell and monitor tasks the Stop hook's input lists (background_tasks), or None
-    when the input has no such list (a Claude Code without it, or a task registry it could not reach)."""
+    """The commands of the background shell and monitor tasks still running that the Stop hook's input lists
+    (background_tasks: status "running", or no status), or None when the input has no such list (a Claude Code without
+    it, or a task registry it could not reach)."""
     tasks = hook.get("background_tasks")
     if not isinstance(tasks, list):
         return None
     return [task["command"] for task in tasks
-            if isinstance(task, dict) and task.get("type") in ("shell", "monitor") and isinstance(task.get("command"), str)]
+            if isinstance(task, dict) and task.get("type") in ("shell", "monitor") and task.get("status") in (None, "running")
+            and isinstance(task.get("command"), str)]
 
 
 def stop_block(reason):

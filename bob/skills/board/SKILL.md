@@ -273,8 +273,8 @@ what the hooks hand you.
 - At a turn end the plugin's Stop hook may keep you working with `river-board: your waiter for session <name> on
   <title> is not running, so replies on its cards wait unread. Start it in the background: <command>`. Your waiter
   ended while you went on working (a server restart, `/reload-plugins`). Start it with that command, in the
-  background, then end the turn. The hook says it once per turn end, and only for the home session or a session that
-  owns a card neither done nor archived.
+  background, then end the turn. The hook says it once per turn end, and only for the home session, a session that
+  owns a card neither done nor archived, or a session that runs an area.
 - After a resume or a compaction, your context may hold a line `river-board: this conversation works on the board
   <title> (<folder>) as session <name>. ...`, with the command that starts your waiter. When no waiter is among your
   background tasks, run that command in the background before anything else; its exit codes are the ones this

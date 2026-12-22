@@ -21,6 +21,7 @@ import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import agent
 import board_platform
 from board_hooks import SESSION_ID
 
@@ -351,8 +352,8 @@ def session_report(adapter, seen, listening, names, records=None, home="", waite
     session name -> conversation id), then by that name's own since and heard; the rows from hook sightings only come
     after them, newest first. The first row of a name is its `latest`. On an agent with a waiter, a row named by a
     waiter says whether its waiter listens now; a name that listens with no known conversation id (a waiter of an
-    older version) counts for the latest waiter row of that name, and `noHooks` (no_hooks) says whether the page marks
-    it "no hooks"."""
+    older version) counts for the latest waiter row of that name. Every row's `noHooks` (no_hooks) says whether the page
+    marks it "no hooks"."""
     records, waiter_ids, now = records or {}, waiter_ids or {}, now or datetime.now(timezone.utc)
     rows = []
     for sid in set(records) | set(seen) | set(names):
@@ -378,15 +379,18 @@ def session_report(adapter, seen, listening, names, records=None, home="", waite
         if row.pop("byWaiter") and not adapter.REPLIES_THROUGH_HOOKS:
             connected = waiter_ids.get(row["name"])
             row["listening"] = connected == row["sid"] if connected else row["latest"] and row["name"] in listening
-            row["noHooks"] = no_hooks(row, now)
+        row["noHooks"] = no_hooks(row, waiter_ids.get(row["name"]) == row["sid"], agent.AGENTS.get(row["agent"]) or adapter, now)
     return rows
 
 
-def no_hooks(row, now):
-    """True for a row whose waiter listens, has listened for more than NO_HOOKS_AFTER, and whose conversation's hooks
-    were never seen: its agent runs no river-board hooks for it."""
+def no_hooks(row, connected, row_adapter, now):
+    """True for a row whose conversation's waiter is connected now (`connected`), on an agent with a waiter
+    (`row_adapter`, the row's own agent), that has listened for more than NO_HOOKS_AFTER, and whose conversation's
+    hooks were never seen: its agent runs no river-board hooks for it. The page's mark (board.html sessionMarks)
+    decides the same way."""
     since = parse_time(row.get("since") or "")
-    return bool(row["listening"] and since and now - since > NO_HOOKS_AFTER and not any(row.get(event) for event in EVENTS))
+    return bool(connected and not row_adapter.REPLIES_THROUGH_HOOKS and since and now - since > NO_HOOKS_AFTER
+                and not any(row.get(event) for event in EVENTS))
 
 
 def order_time(row):

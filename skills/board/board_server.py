@@ -879,11 +879,15 @@ class Store:
         return rows
 
     def records_for_page(self):
-        """The session record as the page reads it: each conversation with its agent's name and resume command, and
-        under each name whether that conversation's waiter listens now."""
+        """The session record as the page reads it: each conversation with its agent's name and resume command, its
+        hook times, filled from the sightings (hooks_seen.json) where the record has none, as board_doctor's session
+        rows are, and under each name whether that conversation's waiter listens now."""
         with self.lock:
             records, connected = json.loads(json.dumps(self.records)), dict(self.waiter_ids)
+            seen = json.loads(json.dumps(self.hooks_seen))
         for sid, entry in records.items():
+            entry.update({event: entry.get(event) or (seen.get(sid) or {}).get(event) for event in board_doctor.EVENTS
+                          if entry.get(event) or (seen.get(sid) or {}).get(event)})
             names = {name: held for name, held in (entry.get("names") or {}).items() if isinstance(held, dict)}
             folders = [held["folder"] for held in names.values() if held.get("folder")]
             entry.update(resume_fields(sid, entry.get("agent"), entry.get("folder") or (folders[0] if folders else None)))

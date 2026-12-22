@@ -16,7 +16,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from test_board import CHROME, NODE, BoardTest, page_function, utc_in
+from test_board import CHROME, NODE, REAL_HOME, BoardTest, page_function, utc_in
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "board"
 PAGE = SKILL / "mirror_page.html"
@@ -688,7 +688,7 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
                                                + 'px;height:' + str(height) + 'px;border:0"></iframe><script>addEventListener("message", (event) => { document.getElementById("out").textContent = event.data; });</script></body></html>')
             dumped = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--use-mock-keychain", "--password-store=basic",
                                      "--window-size=1280,1000", "--virtual-time-budget=40000", "--user-data-dir=" + str(folder / "profile"), "--dump-dom", (folder / "probe.html").as_uri()],
-                                    capture_output=True, text=True, timeout=90).stdout
+                                    capture_output=True, text=True, timeout=90, env=dict(os.environ, HOME=REAL_HOME)).stdout
         finally:
             shutil.rmtree(folder, ignore_errors=True)
         found = re.search(r'<pre id="out">(.*?)</pre>', dumped, re.S)

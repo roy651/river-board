@@ -559,14 +559,17 @@ server that is already running: with no server, or in a folder without a board t
 The same Stop hook checks that the conversation's waiter runs. At a turn end on Claude Code it keeps the conversation
 working, once, with `river-board: your waiter for session <name> on <title> is not running, so replies on its cards
 wait unread. Start it in the background: <command>` when all of these hold: the turn was not already continued by a
-Stop hook; the hook's input lists the background tasks and none of its shell or monitor commands runs `board.py`
-with `wait` after it; the conversation's waiter listened on the board under that name and no other conversation's
-waiter took the name after it; no waiter listens under the name now; and the name is the home session or owns a card
-neither done nor archived (a closed tab archives its cards, so a closed session is left alone).
+Stop hook; the hook's input lists the background tasks and none of its running shell or monitor commands runs
+`board.py` with `wait` after it; the conversation's waiter listened on the board under that name and no other
+conversation's waiter took the name after it; no waiter listens under the name now; and the name is the home session,
+owns a card neither done nor archived, or runs an area (a closed tab archives its cards, and a session that runs an
+area cannot be closed, so a closed session is left alone). The command is `board.py --project <board's folder> wait
+--session <name>`, so it works from any folder.
 
 The SessionStart hook, after a resume or a compaction (the `source` of its input), gives a conversation whose waiter
-listened on the board its board line: the board's title and folder, the session name and the command that starts the
-waiter, and that exit 1 and exit 5 are not retried. A fresh start (`startup`, `clear`, `fork`) gets nothing. The line
+listened on the board its board line, for a name the Stop hook's check counts (the home session, an open card or an
+area): the board's title and folder, the session name and the same command, and that exit 1 and exit 5 are not
+retried. A fresh start (`startup`, `clear`, `fork`) gets nothing. The line
 is read from disk, so it comes with the server down too. On Codex and Bob these two do nothing: they have no waiter.
 
 Turns stay on your machine, in `.claude/board/data/turns/`, in files only your user can read. They never go out on
@@ -1283,6 +1286,7 @@ seen.
 | `tests/test_agent_bob.py`, `tests/fixtures/bob/` | The contract with Bob, from recorded hook inputs, and Bob's init, doctor and skill |
 | `tests/test_doctor.py` | Tests for `doctor`, the hook sightings and `init` |
 | `tests/test_sessions.py` | Tests for the session record, the waiter's first line, the check (exit code 5), the board found through the record, `sessions` and the move of a card to another session |
+| `tests/test_wave2_0410.py` | Tests for the server a command starts (the newer of this code and the installed copy), the hooks finding the board through the session record, the Stop hook's waiter check, the board line at a resume or a compaction, and the "no hooks" mark |
 | `tests/test_areas_0410.py`, `tests/test_ask_ids_0410.py`, `tests/test_chat_0410.py` | Tests for areas, for the ids of asks and the digest's Read, and for the order of the lists, a card's part of a message and the overview's box |
 | `tests/check.py` | The unit suite, then the scenario tests a change touches (`--run` runs named ones) |
 | `tests/scenarios/` | Scenario tests: real Claude Code conversations on this checkout, on scratch boards (see its README) |

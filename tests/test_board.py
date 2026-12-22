@@ -38,6 +38,9 @@ NODE = shutil.which("node")
 CHROME = next((path for path in [shutil.which("google-chrome"), shutil.which("chromium"), shutil.which("chromium-browser"),
                                  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"] if path and os.path.exists(path)), None)
 PLUGIN_VERSION = json.loads((SKILL.parent.parent / ".claude-plugin" / "plugin.json").read_text())["version"]
+# The home the suite started with. Each test gives its processes an empty one (BoardTest.setUp); headless Chrome keeps
+# this one.
+REAL_HOME = os.environ.get("HOME", "")
 sys.path.insert(0, str(SKILL))
 import agent_claude  # noqa: E402
 import board  # noqa: E402
@@ -106,8 +109,11 @@ class BoardTest(unittest.TestCase):
         # No conversation id: a suite run from a Claude Code session would otherwise send that session's id, and
         # board.py's check of the session record could refuse a command (the tests of the record set their own).
         self.board_home = Path(tempfile.mkdtemp(prefix="board-registry-"))
+        # An empty home: no server or board.py a test starts reads the person's installed river-board (board.py
+        # server_script would start a newer installed copy). Headless Chrome gets REAL_HOME back.
+        empty_home = Path(tempfile.mkdtemp(prefix="board-test-home-"))
         environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.board_home), "CLAUDE_PLUGIN_OPTION_CHECK_UPDATES": "false", "RIVER_BOARD_DIGEST_CARD": "off",
-                                                   "CLAUDE_CODE_SESSION_ID": ""})
+                                                   "CLAUDE_CODE_SESSION_ID": "", "HOME": str(empty_home)})
         environment.start()
         self.addCleanup(environment.stop)
 
@@ -4183,7 +4189,7 @@ console.log(JSON.stringify({ shown, whileOpen, closed }));
             (folder / "probe.html").write_text(html)
             dumped = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--use-mock-keychain", "--password-store=basic",
                                      "--window-size=" + size, *flags, "--user-data-dir=" + str(folder / "profile"), "--dump-dom", (folder / "probe.html").as_uri()],
-                                    capture_output=True, text=True, timeout=60).stdout
+                                    capture_output=True, text=True, timeout=60, env=dict(os.environ, HOME=REAL_HOME)).stdout
         finally:
             shutil.rmtree(folder, ignore_errors=True)
         found = re.search(r'<pre id="out">(.*?)</pre>', dumped, re.S)
@@ -4872,7 +4878,7 @@ document.getElementById("out").textContent = JSON.stringify(out);
             (folder / "rows.html").write_text('<!doctype html><html data-theme="light"><head><meta charset="utf-8">' + style + '</head><body>' + lists + '<pre id="out"></pre>' + probe + '</body></html>')
             dumped = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--use-mock-keychain", "--password-store=basic",
                                      "--user-data-dir=" + str(folder / "profile"), "--dump-dom", (folder / "rows.html").as_uri()],
-                                    capture_output=True, text=True, timeout=60).stdout
+                                    capture_output=True, text=True, timeout=60, env=dict(os.environ, HOME=REAL_HOME)).stdout
         finally:
             shutil.rmtree(folder, ignore_errors=True)
         found = re.search(r'<pre id="out">(.*?)</pre>', dumped, re.S)

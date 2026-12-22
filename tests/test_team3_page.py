@@ -10,6 +10,7 @@ call, as the contract names them, so these tests need no board server and no hub
 """
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -163,7 +164,7 @@ class PageChromeTest(unittest.TestCase):
             (folder / "page.html").write_text(html)
             dumped = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--use-mock-keychain", "--password-store=basic",
                                      "--window-size=" + str(width) + ",900", "--virtual-time-budget=20000", "--user-data-dir=" + str(folder / "profile"),
-                                     "--dump-dom", (folder / "page.html").as_uri() + hash], capture_output=True, text=True, timeout=90).stdout
+                                     "--dump-dom", (folder / "page.html").as_uri() + hash], capture_output=True, text=True, timeout=90, env=dict(os.environ, HOME=test_board.REAL_HOME)).stdout
         finally:
             shutil.rmtree(folder, ignore_errors=True)
         found = re.search(r'<pre id="out">(.*?)</pre>', dumped, re.S)

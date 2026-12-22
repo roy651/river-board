@@ -10,6 +10,7 @@ The Chrome tests load the whole page with the board's store and the board server
 """
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -53,7 +54,7 @@ def probe_in_frame(test, width, fixture, script, flags, extra=""):
         (folder / "outer.html").write_text(outer)
         dumped = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--use-mock-keychain", "--password-store=basic",
                                  "--window-size=1280,900", *flags, "--user-data-dir=" + str(folder / "profile"),
-                                 "--dump-dom", (folder / "outer.html").as_uri()], capture_output=True, text=True, timeout=90).stdout
+                                 "--dump-dom", (folder / "outer.html").as_uri()], capture_output=True, text=True, timeout=90, env=dict(os.environ, HOME=test_board.REAL_HOME)).stdout
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     found = re.search(r'<pre id="out">(.*?)</pre>', dumped, re.S)
