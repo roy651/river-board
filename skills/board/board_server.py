@@ -855,8 +855,8 @@ class Store:
             board_doctor.note_hook(self.data_dir.parent, self.hooks_seen, sid, event, agent_name, now)
             board_doctor.note_sighting(self.records, sid, event, agent_name, folder, session, now)
             board_doctor.write_records(self.data_dir.parent, self.records, set(self.waiter_ids.values()))
-        if first:
-            self.announce_listening()  # it takes the lock itself
+            if first:
+                self.announce_listening()  # under the lock, as open_stream and close_stream do, so no older list follows a newer one
 
     def doctor(self, project, version):
         """board_doctor's lines for the home session, as the server sees them, and the sessions whose hooks it saw."""

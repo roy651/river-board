@@ -127,6 +127,9 @@ def server_of(hook):
     return adapter, sid, board.read_server_file(folder), folder, None, hook_folder
 
 
+SIGHTING_SECONDS = 1.5  # a recorded board's server that hangs costs each of this conversation's hooks at most this long
+
+
 def sight_recorded_boards(event, hook):
     """Sends a sighting only (/api/seen, with no session; never a turn) to each board on which this conversation's
     waiter listened (board.recorded_boards) that server_of did not report to: every one but the folder's own board,
@@ -147,7 +150,7 @@ def sight_recorded_boards(event, hook):
         server = board.read_server_file(entry["project"])
         try:
             if server:
-                seen(server, sid, event, hook_folder, None)
+                seen(server, sid, event, hook_folder, None, timeout=SIGHTING_SECONDS)
         except Exception:
             continue  # one board that fails leaves the others their sighting
 
@@ -159,11 +162,11 @@ def session_line(adapter, session):
     return "You work on this board as the session " + str(session) + "."
 
 
-def seen(server, sid, event, hook_folder, session):
+def seen(server, sid, event, hook_folder, session, timeout=HOOK_SECONDS):
     import agent
     import board
     body = {"sid": sid, "event": event, "agent": agent.current().NAME, "folder": str(hook_folder), "session": session}
-    board.request(server, "POST", "/api/seen", body, timeout=HOOK_SECONDS)
+    board.request(server, "POST", "/api/seen", body, timeout=timeout)
 
 
 def captured(function, *args):

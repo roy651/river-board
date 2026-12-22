@@ -242,6 +242,28 @@ class RecordedBoardHookTest(HookTestBase):
         self.assertEqual(done.returncode, 0)
         self.assertLess((datetime.now(timezone.utc) - started).total_seconds(), 3)
 
+    def test_a_hung_recorded_board_holds_the_hook_at_most_its_sighting_time(self):
+        # The recorded board's server accepts the connection and never answers: the hook waits SIGHTING_SECONDS, not
+        # HOOK_SECONDS, before it ends.
+        process = self.start_server()
+        self.listened("alpha", ALPHA_ID)
+        process.terminate()
+        process.wait(timeout=10)
+        hung = socket.socket()
+        hung.bind(("127.0.0.1", 0))
+        hung.listen(5)
+        self.addCleanup(hung.close)
+        server_file = self.project / ".claude" / "board" / "server.json"
+        server = json.loads(server_file.read_text())
+        server["port"] = hung.getsockname()[1]
+        server_file.write_text(json.dumps(server))
+        own = self.folder("board-own-")
+        pointer(own, "Own")
+        started = datetime.now(timezone.utc)
+        done = self.run_hook("stop", self.stop_input(ALPHA_ID, own), own)
+        self.assertEqual(done.returncode, 0)
+        self.assertLess((datetime.now(timezone.utc) - started).total_seconds(), board_hooks.SIGHTING_SECONDS + 2)
+
 
 class WaiterCheckTest(HookTestBase):
     """2b: at a turn end, a conversation recorded as a waiter with no `board.py wait` among its background tasks is told
