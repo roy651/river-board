@@ -1011,60 +1011,43 @@ console.log(JSON.stringify({ chip: nodes.needChip.textContent, hidden: nodes.nee
         self.assertTrue(result["frame"].startswith(" need st-incoming"), result["frame"])
 
     def test_grip_level_keys(self):
-        """→ on a card's grip moves it under the nearest card above it at its own level, ← moves it out one level, and
-        Enter opens the card with its Move under picker focused."""
-        names = ["canMoveUnder", "levelKey", "orderAfterMoveOut", "liveOrder", "familiesTogether", "manualOrder"]
-        script = self.team_script() + "".join(test_board.page_function(name) for name in names) + """
+        """→ on a card's grip moves it under the nearest card above it in its own group (its state's) at its own level,
+        ← moves it out one level and saves no order (the card keeps its place since 0.39.0), and Enter opens the card
+        with its Move under picker focused."""
+        page = test_board.PAGE.read_text()
+        consts = [line for line in page.splitlines() if line.startswith("const STATE_ORDER")]
+        names = ["canMoveUnder", "levelKey", "groupShown", "stateKey"]
+        script = self.team_script() + "\n".join(consts) + "\n" + "".join(test_board.page_function(name) for name in names) + """
 window.board.moveOut = async (card) => { calls.push(["moveOut", card]); };
 const expanded = {}, focused = [], manualOn = true;
-// W20.1 stored first: its family takes that place, and after ← it goes right after the family, not back to the top.
-const storedOrder = () => ["w20a", "w30", "note", "w20", "w20b"];
 const saveOrder = (ids) => calls.push(["saveOrder", ids]);
 const card = (id, fields) => Object.assign({ id, title: id, state: "idle" }, fields);
-state.streams = [card("w20", { no: 20 }), card("w20a", { no: 20, sub: 1, parent: "w20" }), card("w20b", { no: 20, sub: 2, parent: "w20" }),
-                 card("w30", { no: 30 }), card("note", { no: 31, state: "incoming" })];
+// On the page, in this order: w40 (running) sits between the idle cards, in a group of its own.
+state.streams = [card("w20", { no: 20 }), card("w20a", { no: 20, sub: 1, parent: "w20" }), card("w40", { no: 40, state: "running" }),
+                 card("w30", { no: 30 }), card("w20b", { no: 20, sub: 2, parent: "w20" }), card("note", { no: 31, state: "incoming" })];
 const liveCards = () => state.streams.map(s => ({ dataset: { stream: s.id } }));
 const byId = (id) => state.streams.find(s => s.id === id);
 document.getElementById = (id) => id === "under-w30" ? { focus: () => focused.push(id) } : null;
 (async () => {
-  for (const [id, key] of [["w30", "ArrowRight"], ["w20b", "ArrowRight"], ["w20a", "ArrowRight"], ["w20", "ArrowRight"],
+  for (const [id, key] of [["w30", "ArrowRight"], ["w20b", "ArrowRight"], ["w20a", "ArrowRight"], ["w20", "ArrowRight"], ["w40", "ArrowRight"],
                            ["w20a", "ArrowLeft"], ["w30", "ArrowLeft"]]) levelKey(byId(id), key);
   await tick();
   levelKey(byId("w30"), "Enter");
-  const result = { calls, expanded, movingUnder, focused, incoming: canMoveUnder(byId("note")) };
+  const result = { calls, expanded, movingUnder, focused, incoming: canMoveUnder(byId("note")), idleGroup: groupShown(byId("w30")).map(s => s.id) };
   delete window.board.moveOut;
   result.withoutMoveOut = canMoveUnder(byId("w30"));
   console.log(JSON.stringify(result));
 })();
 """
         result = self.run_page_code(script)
-        # w20a has no card above it at its level, w20 none at all, and w30 is not under a card: no call for those.
-        self.assertEqual(result["calls"], [["moveUnder", "w30", "w20"], ["moveUnder", "w20b", "w20a"], ["moveOut", "w20a"],
-                                           ["saveOrder", ["w20", "w20b", "w20a", "w30", "note"]]])
+        self.assertEqual(result["idleGroup"], ["w20", "w20a", "w30", "w20b"])
+        # w30 goes under w20, not under w40, the nearer card above it in another group. w20a has no card above it at its
+        # level in its group, w20 and w40 none at all, and w30 is not under a card: no call for those. ← writes no order.
+        self.assertEqual(result["calls"], [["moveUnder", "w30", "w20"], ["moveUnder", "w20b", "w20a"], ["moveOut", "w20a"]])
         self.assertEqual((result["expanded"], result["movingUnder"], result["focused"]), ({"w30": True}, {"w30": {"parent": ""}}, ["under-w30"]))
         self.assertEqual((result["incoming"], result["withoutMoveOut"]), (False, False))
-
-    def test_order_after_move_out(self):
-        """The order saved after ←: right after the family left, the card's own cards with it; none for a card that
-        stays in a shown family; under an archived grandparent the card is placed too, since it will stand alone."""
-        names = ["orderAfterMoveOut", "liveOrder", "familiesTogether", "manualOrder"]
-        script = self.team_script() + "".join(test_board.page_function(name) for name in names) + """
-const manualOn = true;
-let stored = [];
-const storedOrder = () => stored;
-const card = (id, fields) => Object.assign({ id, title: id, state: "idle" }, fields);
-const byId = (id) => state.streams.find(s => s.id === id);
-state.streams = [card("w20", { no: 20 }), card("a", { no: 20, sub: 1, parent: "w20" }), card("b", { no: 20, sub: 2, parent: "w20" }),
-                 card("deep", { no: 20, sub: 3, parent: "a" }), card("w30", { no: 30 }),
-                 card("w5", { no: 5, archived: true }), card("p", { no: 5, sub: 1, parent: "w5" }), card("q", { no: 5, sub: 2, parent: "p" })];
-stored = ["a", "w30", "q", "w20", "b", "deep", "p"];
-const result = { withChild: orderAfterMoveOut(byId("a")), deeper: orderAfterMoveOut(byId("deep")), archivedGrandparent: orderAfterMoveOut(byId("q")) };
-console.log(JSON.stringify(result));
-"""
-        result = self.run_page_code(script)
-        self.assertEqual(result["withChild"], ["w20", "b", "a", "deep", "w30", "p", "q"])
-        self.assertIsNone(result["deeper"])
-        self.assertEqual(result["archivedGrandparent"], ["w20", "a", "b", "deep", "w30", "p", "q"])
+        # orderAfterMoveOut placed a card after the family it left; with no families on the page it is gone.
+        self.assertNotIn("orderAfterMoveOut", page)
 
     def test_incoming_sorts_first_with_its_own_colour(self):
         script = self.order_script() + test_board.page_function("whyNoReminder") + """

@@ -88,9 +88,9 @@ plugin's session start hook passes the option on to the server, so a change take
 - **Parked cards carry no open ask**: `board.py check` names a parked card that still has an open or answered item.
 - **A deadline and an area**: a card's `deadline` ("YYYY-MM-DD") shows on its head as "due <date>", red once the
   date is past and the card is not done, and its `area` shows as a tag. Both show in the Team view's table and side
-  panel too. An open card of yours has a Deadline date and an Area (the team's areas as a list, or free text off a
-  team or when the team has none). What you type is kept while the page redraws and written when you leave the box
-  or pick a date. Clearing removes the field. `board.py check`, and every write command, flags a deadline that is not
+  panel too. An open card of yours has "Deadline..." and "Area..." in its Actions menu. Each opens a small form with a
+  date box, or the team's areas as a list (free text off a team or when the team has none). Done or Esc closes it.
+  Clearing removes the field. `board.py check`, and every write command, flags a deadline that is not
   a date and an area over 40 characters. Such a value is not shared with teammates.
 - **Checks on every write**: `board.py set`, `update` and `batch` print the check's findings for the cards they wrote.
 - **Files in replies**: paste or drop any file into a reply box, a note on a card or the New work stream form, up to
@@ -101,11 +101,15 @@ plugin's session start hook passes the option on to the server, so a change take
   blocks as code boxes with a Copy button.
 - **Findings that stay current**: the server stamps when a card's Updates and findings were last written, and
   `board.py check` names a card whose transcript ran 5 or more of Claude's lines past them.
-- **Cards in a steady order**: by state (your move, running, blocked, idle, parked, done), news first within a
-  state, but parked cards by due time only, soonest first. When the order changes while you read, the card you
-  look at stays in place. A card's left edge carries its state's colour. A child card (W57.1) goes by its own state,
-  not under its parent, a little indented with a thin guide at its left; its parent shows a chip per child still in
-  play (number and state, or "needs you"), at most five, and a click on a chip opens the child.
+- **Cards in groups by state**: Incoming, Needs you, Running, Blocked, Idle, Parked, Done, each a group with a band
+  at its left that names the state, counts its cards and folds or opens the group on a click. Idle and Parked start
+  folded, and what you fold is kept per viewer. A state with no card has no group. Within a group, news first, but
+  parked cards by due time only, soonest first. The split view's list uses the same groups. When the order changes
+  while you read, the card you look at stays in place. A card's left edge carries its state's colour. A sub-card
+  (W57.1) sits in its own state's group, not beside its parent, with a line above its title, "under W57 <title>". Its
+  parent shows a line of the children still in play (number and state, or "needs you"), at most six and "+N". Each
+  name is a link that opens that card, also when another tab or a folded group hides it (the tab changes, and the
+  opened group is not kept). A recurring card's result keeps its "From W57 <title>, run ..." line.
 - **Alerts**: a chime when a new item needs you while the tab is not in front, and a rising three-tone chime when a
   team note comes in, also with the tab in front ("Alerts" in the cog, per viewer).
 - **An archive** for finished streams, and **a log**: every card's transcript in one timeline, one short line each,
@@ -348,22 +352,27 @@ phone. You still handle the note on the page.
 
 ## Layout choices and Chat
 
-Three more choices in the cog, each off by default and kept per viewer in the browser:
+Three more choices in the cog, each kept per viewer in the browser:
 
-- **Group sessions in tabs**: when more than one session works on the board, a row of tabs under the header, All
+- **Tabs**: None, By session or By area (an older "Group sessions in tabs" setting starts as By session). None is
+  the default. By session: when more than one session works on the board, a row of tabs under the header, All
   and one per session, the home session first. Each tab counts the items that need you on its cards. A tab shows
   only its session's cards on the board and in the archive; the log stays whole. The tab you chose is kept, and the
   New work stream form starts on its session. The pencil beside a session's tab gives it a short label of your own
   (at most 20 characters), shown to every viewer; an empty label brings the session's name back. The x beside
   another session's tab closes it, after you confirm: its open cards go to the archive (Bring back to the board
   restores each) and its waiter stops listening. With or without tabs, while more than one session works on the board every card shows a chip with its session, by the tab's label
-  when it has one.
+  when it has one. By area: tabs All, one per area (the cards' areas and the team's), and No area, each counting
+  the items that need you. The tab is kept per viewer. The plus button then offers New card (in the chosen area) and
+  New area (at most 40 characters, kept in this browser until a card has it). Drop a card on an area's tab to set
+  it, or on No area to clear it (not a team note's card).
 - **Order cards manually**: cards stay where you put them, and a new card goes to the top. Drag a card by the six
   dots left of its state, or focus the dots and press Arrow Up or Arrow Down. The order is kept on the board
   (`meta/order`), so the installed app and every browser show the same one. The archive keeps its own order.
-  On the dots, Arrow Right moves the card under the nearest card above it at its own level (W30 under W20, or
-  W20.2 under W20.1), Arrow Left moves it out one level, right after the family it leaves, and Enter opens the
-  card's "Move under..." form. A card moved out and back in keeps its label: W9.1 becomes W10 and then W9.1 again.
+  A card moves within its state's group. On the dots, Arrow Right moves the card under the nearest card above it in
+  its group at its own level (W30 under W20, or W20.2 under W20.1), Arrow Left moves it out one level (it keeps its
+  place), and Enter opens the card's "Move under..." form. A card moved out and back in keeps its label: W9.1
+  becomes W10 and then W9.1 again.
 - **Show pins**: the Pins side, the pin beside each block and chat line, and "Pin selection". Off, your pins stay
   stored and come back when you tick it again.
 
@@ -375,15 +384,21 @@ arrive later go to the bottom without hiding any you opened. Under your newest l
 Claude has it: "Waiting for Claude's next turn" (or "Claude's session is listening"),
 then "Claude is working on this", and nothing once it is closed.
 
-**The note box** sits at the bottom of the card on every side, and keeps what you typed when you switch sides. On a
+**The Actions menu** beside Send holds the card's other actions: Remind me, Pause or Resume, Run now and Edit schedule
+on a recurring card, Send to..., Move under..., Move to session..., Blocked by... or Unblock, Deadline..., Area...,
+and Move to archive or Bring back to the board. The menu opens upward near the bottom of the window. Esc or a click
+outside closes it, and Arrow Up and Arrow Down move through it, Arrow Down also from the button.
+
+**The note box** sits at the bottom of the card on every side, and keeps what you typed when you switch sides. Drag
+a text box's corner to size it (the corner shows a mark). The size is kept while the page is open. On a
 window at least 640 px high, the note box stays at the bottom edge while its card is on screen, and the card's head
 and side tabs stay under the page header while you scroll a long card.
 
 ## Board search
 
-The search box under the Board view's header ("Search the board (press / to jump here)") finds cards as you type. `/`
-puts the focus in it when you are not typing somewhere else, Esc clears it, and a second Esc leaves the box. It is not
-shown on the Team page.
+The search box sits in the header ("Search (press /)") and widens while you use it. On a narrow window it folds to a
+magnifier, which opens it over the header, and `/` does the same. `/` puts the focus in the box when you are not
+typing somewhere else, Esc clears it, and a second Esc leaves the box. It is not shown on the Team page.
 
 A card matches when every word you type is somewhere on it, case and accents ignored (é finds e), also inside a
 longer word ("W12" finds W12.3). The search reads its label, title, summary, news, next, what it is blocked on or
@@ -391,10 +406,12 @@ waits on, its blocks, its items' titles, your replies and the answers, and its t
 the cards the page already has, in the session tab you are on.
 
 While a search is on, the board shows only the matching cards, in the board's order, and the count beside the box
-("7 cards", or "No cards"). A matching child shows under its parent, which is drawn too even when it does not match.
-Done cards that match show. Each match has a line under its title that says where it matched ("in a talk line,
-12-19: ...") with your words marked, and how many more places match. Include archived, beside the box while a search
-is on, adds the archive's matches at the end of the list, or under their parent when the parent is drawn.
+("7 cards", or "No cards"). Matches show in their state's groups, folded groups opened for the search. Done cards
+that match show. Each match has a line that says where it matched ("in a talk line, 12-19: ...") with your words
+marked, a link: a click opens the card at that place (a block, an item or a talk line, the Chat tab scrolled to it)
+and marks it for a few seconds. With more than one place, "3 matches" and the previous and next buttons step
+through them. Split rows show the count. Include archived, beside the box while a search is on, adds the archive's
+matches to their groups.
 
 ## Reminders
 
@@ -402,8 +419,8 @@ A parked card waits for a date: it carries what it waits on and when it is due, 
 the session that owns it wakes. A card you parked, or the session parked to ask you, comes back to Needs you with an
 ask: proceed, not yet, or drop it. A card the session parked to run a check runs that check and reports on the card.
 
-- **From the page**: "Remind me" beside Send on an open card gives a choice of tomorrow, in 3 days, in a week or
-  another day (each at 09:00 in your time zone), and a line for what the card waits on. It is not offered while the
+- **From the page**: "Remind me" in the Actions menu beside Send on an open card gives a choice of tomorrow, in 3
+  days, in a week or another day (each at 09:00 in your time zone), and a line for what the card waits on. It is not offered while the
   card runs, is done, has a question open for you, or holds a reply Claude has not handled. On a parked card, a
   click on the line under its title changes the date or the text, which makes the reminder yours (it comes back with
   an ask), or un-parks the card.
@@ -435,8 +452,8 @@ make it). Make one with the plus button and "New recurring card", or ask Claude 
   findings and an ask with "Seen". A line under its title leads back to the recurring card. While that card is open
   and you have not replied, later runs add their findings to it, with a new ask, instead of opening another one.
   Once you reply or it is closed, the next findings open W57.2.
-- **Controls** beside Send: Pause or Resume, Run now, and Edit schedule. "Remind me" is not offered on a recurring
-  card.
+- **Controls** in the Actions menu beside Send: Pause or Resume, Run now, and Edit schedule. "Remind me" is not
+  offered on a recurring card.
 - **A run that stopped** (the session ended during it) is cleared by the next session once it is past its timeout;
   until then the card says "Running now.", after it, that the run did not finish.
 - **No session open**: runs wait. The next session runs once and says how many runs it missed. A run still going

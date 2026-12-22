@@ -6,6 +6,25 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.39.0 (2026-12-21)
+
+- The board groups its cards by state: Incoming, Needs you, Running, Blocked, Idle, Parked and Done. Each group has a
+  band at its left that names the state, counts its cards and folds or opens the group on a click. Idle and Parked
+  start folded, and what you fold is kept per viewer. The split view's list uses the same groups.
+- Sub-cards no longer sit beside their parent. A sub-card sits in its own state's group with a line above its title,
+  "under W57 <title>", and its parent shows a line of the children still in play. Each name in those lines opens that
+  card, also when another tab or a folded group hides it.
+- Drag order works within a group. On the dots, Arrow Left moves a card out one level and it keeps its place.
+- The search box moved into the header ("Search (press /)"). It widens while you use it, and on a narrow window it
+  folds to a magnifier. Matches show in their state's groups, and each match is a link that opens the card at that
+  place. With more than one place, the previous and next buttons step through them.
+- The cog's "Group sessions in tabs" is now "Tabs": None, By session or By area. By area gives a tab per area and one
+  for No area. Drop a card on a tab to set its area. The plus button offers New card and New area.
+- Remind me, the recurring card's controls, Send to..., Move under..., Move to session..., Blocked by..., Unblock,
+  Deadline..., Area... and Move to archive are in an Actions menu beside Send. Deadline... and Area... open a small
+  form, where they used to be fields on the card.
+- Drag the corner of a text box to size it. The size is kept while the page is open.
+
 ## 0.38.1 (2026-12-21)
 
 - An IBM Bob session works as the session `bob`. With no `--session` or `--owner`, `new-card` writes `owner: "bob"` (a

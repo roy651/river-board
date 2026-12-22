@@ -806,7 +806,7 @@ The page sends Codex no requests. In the cog the person can:
 
 The theme, the colours, the size, the width, the view (stacked or split, with the list's width and the chosen
 card), the time zone, the log choice, "Keep the header in view" (on by
-default: the header stays at the top while the page scrolls), "Group sessions in tabs", "Show pins" (off by default:
+default: the header stays at the top while the page scrolls), "Tabs" (None, By session or By area), "Show pins" (off by default:
 no Pins tab and no pin controls) and "Alerts" stay in the viewer's browser and never
 reach Codex. The
 title and the countdown labels are plain text, never an instruction. Keep the title one line of at most 90

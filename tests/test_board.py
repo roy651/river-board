@@ -1179,9 +1179,9 @@ console.log(JSON.stringify({
     def order_script(self):
         """The page's card order with the stand-in document and an empty board state the test fills in."""
         page = PAGE.read_text()
-        consts = [line for line in page.splitlines() if line.startswith(("const STATE_ORDER", "let shownSession") + LISTENING_CONSTS)]
-        names = ["isRecurring", "parkedNote", "markParked", "facts", "rankOf", "streamOrder", "archiveOrder", "scrollShift", "chooseAnchor", "stateKey", "dimmed", "frameClasses", "childChips", "inSession"] + SESSION_FUNCTIONS
-        return self.page_helpers() + "let heldRead = null, manualOn = false;\nlet listening = { sessions: [], home: \"home\" };\nconst state = { items: [], reads: [], streams: [] };\nconst editing = new Set();\n" + "\n".join(consts) + "\n" + "\n".join(page_function(name) for name in names) + "\n"
+        consts = [line for line in page.splitlines() if line.startswith(("const STATE_ORDER", "let shownSession", "const CHILD_LINE_MOST") + LISTENING_CONSTS)]
+        names = ["isRecurring", "parkedNote", "markParked", "facts", "rankOf", "streamOrder", "archiveOrder", "scrollShift", "chooseAnchor", "stateKey", "dimmed", "frameClasses", "childLine", "parentLine", "familyLink", "inSession", "inArea", "cardArea"] + SESSION_FUNCTIONS
+        return self.page_helpers() + "let heldRead = null, manualOn = false, tabsMode = \"none\";\nlet listening = { sessions: [], home: \"home\" };\nconst state = { items: [], reads: [], streams: [] };\nconst editing = new Set();\n" + "\n".join(consts) + "\n" + "\n".join(page_function(name) for name in names) + "\n"
 
     def test_page_orders_cards_by_state(self):
         script = self.order_script() + """
@@ -1417,11 +1417,11 @@ console.log(JSON.stringify({
         self.assertNotIn("div.codebox", result["selection"])
         self.assertIn("make update", result["selection"])
 
-    def test_page_keeps_a_sub_card_under_its_parent(self):
-        """A sub-card that sorts above its parent pulls the family up, with the sub-card right under the parent; cards
-        without sub-cards keep their places; a sub-card whose parent is not in the list stands alone. Manual order too."""
+    def test_page_sub_cards_keep_their_own_place(self):
+        """0.39.0: a sub-card no longer follows its parent. The order is the automatic one, or the manual one, for every
+        card alike; the groups take each state's cards from it."""
         page = PAGE.read_text()
-        script = page_function("liveOrder", page) + page_function("familiesTogether", page) + """
+        script = page_function("liveOrder", page) + """
 let manualOn = false;
 const streamOrder = (a, b) => a.rank - b.rank;
 const manualOrder = (cards, ids) => ids.map(id => cards.find(s => s.id === id));
@@ -1439,8 +1439,9 @@ manualOn = true;
 console.log(JSON.stringify({ automatic, manual: ids(liveOrder(cards)) }));
 """
         result = self.run_page_code(script)
-        self.assertEqual(result["automatic"], ["w9", "w16", "w16-1", "w5", "w7-1"])
-        self.assertEqual(result["manual"], ["w16", "w16-1", "w5", "w9"])
+        self.assertEqual(result["automatic"], ["w9", "w16-1", "w5", "w16", "w7-1"])
+        self.assertEqual(result["manual"], ["w16", "w5", "w9", "w16-1"])
+        self.assertNotIn("familiesTogether", page)
 
     def test_page_draws_a_table_pin_as_a_table(self):
         """A pin from a table block is drawn as a table with the block's head and cells, from its saved type or, on an
@@ -2287,19 +2288,24 @@ setTimeout(() => console.log(JSON.stringify({ two, zero, without, failed: docume
 
     def test_page_title_row_never_wraps(self):
         script = self.header_script() + """
-// A title row 1000 px wide. The meter labels take 120 px, the last change time 80, the rest of the row `rest`. The
-// title shows `room` px plus whatever the hidden parts free, at most its full 400 px.
-const freed = () => (top.classList.contains("noml") ? 120 : 0) + (top.classList.contains("noclock") ? 80 : 0);
-let rest = 0, room = 0;
+// A title row 1000 px wide. The meter labels take 120 px, the last change time 80, the search box 150 for the
+// magnifier's 30, the rest of the row `rest`. The title shows `room` px plus whatever the hidden parts free, at most
+// its full 400 px. The box is measured narrow (the class fitting) and the class goes once the row is fitted.
+const freed = () => (top.classList.contains("noml") ? 120 : 0) + (top.classList.contains("noclock") ? 80 : 0) + (top.classList.contains("nosearch") ? 120 : 0);
+let rest = 0, room = 0, fitting = [];
 top.clientWidth = 1000;
-Object.defineProperty(top, "scrollWidth", { get: () => rest + 200 - freed() });
+Object.defineProperty(top, "scrollWidth", { get: () => { fitting.push(top.classList.contains("fitting")); return rest + 200 - freed(); } });
 title.scrollWidth = 400;
 Object.defineProperty(title, "clientWidth", { get: () => Math.min(400, room + freed()) });
 const fit = (r, t) => { rest = r; room = t; fitHeader(); return top.className; };
-console.log(JSON.stringify([fit(1100, 400), fit(1000, 400), fit(900, 400), fit(400, 400), fit(0, 60), fit(0, 200)]));
+const fits = [fit(1300, 400), fit(1100, 400), fit(1000, 400), fit(900, 400), fit(400, 400), fit(0, 60), fit(0, 200)];
+console.log(JSON.stringify({ fits, measuredNarrow: fitting.every(Boolean) }));
 """
-        self.assertEqual(self.run_page_code(script), [
-            "noml noclock wrapall",  # even without the last change time it does not fit: the last resort, it wraps
+        result = self.run_page_code(script)
+        self.assertTrue(result["measuredNarrow"])
+        self.assertEqual(result["fits"], [
+            "noml noclock nosearch wrapall",  # even with the magnifier for the box it does not fit: the last resort, it wraps
+            "noml noclock nosearch",  # the magnifier takes the search box's place
             "noml noclock",
             "noml",
             "",                      # a wider row takes every step back
@@ -2639,15 +2645,17 @@ console.log(JSON.stringify({ first, unknown, on, off }));
 """
         result = self.run_page_code(script)
         self.assertEqual(result, {"first": [False, False, False], "unknown": False, "on": [True, "on"], "off": [False, "off"]})
-        self.assertIn('id="sessionTabsShow"> Group sessions in tabs</label>', page)
+        # The tabs are a choice of three, none by default (test_layout_0380 TabsTest).
+        self.assertIn('<div class="opts" id="tabsOpts"><button class="opt" data-tabs-choice="none">None</button><button class="opt" data-tabs-choice="session">By session</button><button class="opt" data-tabs-choice="area">By area</button></div>', page)
         self.assertIn('<label class="check" title="On: cards stay where you put them, and a new card goes to the top. Off: cards are ordered by state and latest change."><input type="checkbox" id="manualShow"> Order cards manually</label>', page)
         self.assertIn('id="pinsShow"> Show pins</label>', page)
 
     def card_script(self, page):
         """renderStream on an open card, with every face but the note box stood in for, so a test sees the card's
         frame: its head, its tabs and its note box."""
-        names = ["renderStream", "statePill", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen", "timed", "cardTabs", "noteBox", "remindOffered", "whyNoReminder", "enterSends", "pendingFiles", "acceptFiles", "dragHandle", "canMoveUnder", "pinnable", "sourceKey"]
+        names = ["renderStream", "statePill", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen", "timed", "cardTabs", "noteBox", "actionsMenu", "menuKeys", "remindOffered", "whyNoReminder", "enterSends", "pendingFiles", "acceptFiles", "dragHandle", "canMoveUnder", "pinnable", "sourceKey"]
         return self.order_script() + "\n".join(page_function(name, page) for name in names) + """
+let actionsOpen = "";
 document.createTextNode = (text) => String(text);
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 Object.defineProperty(FakeNode.prototype, "dataset", { get() { return this._dataset || (this._dataset = {}); } });
@@ -2722,24 +2730,28 @@ console.log(JSON.stringify({ boxes, grip, readOnly }));
 
     def test_page_manual_order(self):
         page = PAGE.read_text()
-        script = page_function("manualOrder", page) + page_function("placeShown", page) + """
+        script = page_function("manualOrder", page) + page_function("orderAfterGroupMove", page) + """
 const cards = [{ id: "a", no: 1 }, { id: "b", no: 2 }, { id: "c", no: 3 }, { id: "old", no: 4, updatedAt: "2026-12-01T10:00:00Z" }, { id: "new", no: 6 }];
 const ids = (list) => list.map(s => s.id);
 console.log(JSON.stringify({
   stored: ids(manualOrder(cards.slice(0, 3), ["c", "a", "b", "gone"])),
   unknownOnTop: ids(manualOrder(cards, ["c", "a", "b"])),
   nothingStored: ids(manualOrder(cards.slice(0, 3), [])),
-  // b and d are shown (one session's tab) and swap; a, c and e keep their places.
-  shownSwap: placeShown(["a", "b", "c", "d", "e"], ["d", "b"]),
-  allShown: placeShown(["a", "b", "c"], ["c", "a", "b"]),
+  // A card moved within its group goes right after the card it now follows there, or first; the rest keep their order.
+  afterOne: orderAfterGroupMove(["a", "b", "c", "d", "e"], "e", "b"),
+  downward: orderAfterGroupMove(["a", "b", "c", "d", "e"], "a", "d"),
+  first: orderAfterGroupMove(["a", "b", "c", "d", "e"], "d", ""),
+  inPlace: orderAfterGroupMove(["a", "b", "c"], "b", "a"),
 }));
 """
         result = self.run_page_code(script)
         self.assertEqual(result["stored"], ["c", "a", "b"])
         self.assertEqual(result["unknownOnTop"], ["new", "old", "c", "a", "b"])
         self.assertEqual(result["nothingStored"], ["c", "b", "a"])
-        self.assertEqual(result["shownSwap"], ["a", "d", "c", "b", "e"])
-        self.assertEqual(result["allShown"], ["c", "a", "b"])
+        self.assertEqual(result["afterOne"], ["a", "b", "e", "c", "d"])
+        self.assertEqual(result["downward"], ["b", "c", "d", "a", "e"])
+        self.assertEqual(result["first"], ["d", "a", "b", "c", "e"])
+        self.assertEqual(result["inPlace"], ["a", "b", "c"])
 
     def test_page_chat_shows_the_last_five_and_a_status(self):
         page = PAGE.read_text()
@@ -2866,23 +2878,26 @@ console.log(JSON.stringify([
 
     def test_page_order_and_tab_edge_cases(self):
         page = PAGE.read_text()
-        names = ["storedOn", "saveOn", "storedOrder", "manualOrder", "liveOrder", "familiesTogether", "placeShown", "moveCards", "saveOrder", "sessionNames", "cardSession", "tabSessions", "chosenSession"]
+        names = ["storedOn", "saveOn", "storedOrder", "manualOrder", "liveOrder", "orderAfterGroupMove", "moveInGroup", "saveOrder", "sessionNames", "cardSession", "tabSessions", "chosenSession"]
         script = "\n".join(page_function(name, page) for name in names) + """
 const stored = {};
 globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); } };
 const streamOrder = (a, b) => a.id.localeCompare(b.id);
 const state = { meta: [], streams: [], error: "" };
-let manualOn = true, sessionTabsOn = true, renders = 0;
+let manualOn = true, tabsMode = "session", renders = 0;
 const manualShow = { checked: true };
 function render() { renders++; }
 globalThis.setTimeout = () => {};
 (async () => {
-  // A drag drops with a card archived meanwhile (x) still in the page.
+  // A drag drops b after a card archived meanwhile (x), still in the page: nothing moves, the page is drawn again. A
+  // drop after a: b goes after a, and the archived card is not written.
   const writes = [];
   state.db = { doc: () => ({ set: async (data) => { writes.push(data.ids); } }) };
   state.streams = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "x", archived: true }];
-  state.meta = [{ id: "order", ids: ["a", "b", "c", "x"] }];
-  moveCards(["b", "x", "a", "c"]);
+  state.meta = [{ id: "order", ids: ["b", "a", "c", "x"] }];
+  moveInGroup("b", "x");
+  const staleRenders = [writes.length, renders];
+  moveInGroup("b", "a");
   await new Promise(r => queueMicrotask(r));
   const stale = writes[0];
   // The first order write is refused: manual order goes off again.
@@ -2903,12 +2918,13 @@ globalThis.setTimeout = () => {};
   const afterNamed = chosenSession();
   stored["board-session-tab"] = "gone";
   const unknown = chosenSession();
-  console.log(JSON.stringify({ stale, firstRefused, laterRefused, beforeNamed, afterNamed, unknown }));
+  console.log(JSON.stringify({ staleRenders, stale, firstRefused, laterRefused, beforeNamed, afterNamed, unknown }));
 })();
 """
         result = self.run_page_code(script)
+        self.assertEqual(result["staleRenders"], [0, 1])
         # Every live card stays, and the archived one is not written.
-        self.assertEqual(result["stale"], ["b", "a", "c"])
+        self.assertEqual(result["stale"], ["a", "b", "c"])
         self.assertEqual(result["firstRefused"], {"manualOn": False, "box": False, "stored": "off", "order": [],
             "error": "Could not save the order of the cards: no. Order cards manually is off again, and the cards are back in their places."})
         self.assertEqual(result["laterRefused"], {"manualOn": True, "order": ["a", "b", "c"], "error": "Could not save the order of the cards: no. The cards are back in their places."})
@@ -3153,13 +3169,14 @@ console.log(JSON.stringify({
         # A card stored with the home session's name is a home card.
         self.assertEqual(result["homeNamedReply"], running)
         page = PAGE.read_text()
-        # The chip sits right after the need-you chip, outside the part of the row that fitHeader() trims, with the
-        # home session's record marks and its i after it.
-        self.assertIn('<span class="needchip" id="needChip" hidden></span>\n    <span class="sessionchip" id="listening"></span>\n    <span class="sessionmarks" id="homeMarks"></span>\n'
+        # The chip sits after the need-you chip and the search box, outside the part of the row that fitHeader() trims,
+        # with the home session's record marks and its i after it.
+        self.assertIn('<span class="needchip" id="needChip" hidden></span>\n    <span class="headsearch" id="headSearch">', page)
+        self.assertIn('    </span>\n    <span class="sessionchip" id="listening"></span>\n    <span class="sessionmarks" id="homeMarks"></span>\n'
                       '    <button type="button" class="infobtn" id="homeInfo" hidden aria-label="The home session\'s conversation" title="The home session\'s conversation">i</button>\n    <div class="headright" id="headRight">', page)
         self.assertIn(".sessionchip.running { background: var(--accent-soft); color: var(--accent); }", page)
         self.assertIn(".pill.running { background: var(--accent-soft); color: var(--accent); }", page)
-        self.assertIn('const FIT_STEPS = ["noml", "noclock", "wrapall"];', page)
+        self.assertIn('const FIT_STEPS = ["noml", "noclock", "nosearch", "wrapall"];', page)
         self.assertNotIn("Claude reads replies at its next turn", page)
 
     def test_page_mirror_chip(self):
@@ -3283,7 +3300,7 @@ console.log(JSON.stringify({ alone, two, chosen, keptOnRedraw: [keptOnRedraw.val
         self.assertEqual(result["homeUnknown"], [["", "home session"], ["home", "home"], ["zed", "zed"]])
         self.assertEqual(result["homeKnown"], [["", "home"], ["zed", "zed"]])
         # The new card takes the owner the form gives, and the form holds the labelled select.
-        self.assertIn('updatedAt: at, readAt: at }, recurring ? recurring.card : {}, newStreamOwner(), newStreamPrivacy());', page)
+        self.assertIn('updatedAt: at, readAt: at }, recurring ? recurring.card : {}, newStreamOwner(), newStreamPrivacy(), area ? { area } : {});', page)
         self.assertIn('<label class="sub" for="nsSession">Session</label>', page)
 
 
@@ -3309,7 +3326,7 @@ document.activeElement = null;
 function penIcon() { return new FakeNode("svg"); }
 const state = { canWrite: true, streams: [{ id: "a" }, { id: "b", owner: "zed" }], items: [], reads: [], meta: [], error: "" };
 const editing = new Set();
-let heldRead = null, sessionTabsOn = true;
+let heldRead = null, tabsMode = "session";
 let listening = { sessions: ["home", "zed"], home: "home" };
 function render() { drawSessionTabs(); }
 // Each entry of the row as [tag, class, id, text, title], a session's tab and its pencil side by side.
@@ -3481,7 +3498,7 @@ const marks = () => ["home", "zed", "yan"].map(name => tabOf(name).children.filt
 render(); const after = marks(); const zedTab = tabOf("zed").children.map(textOf);
 offset = 59000; render(); const before = marks();
 offset = 60000; listening = { sessions: ["yan"], home: "home" }; render(); const homeToo = marks()[0];
-sessionTabsOn = false; render(); const off = [row.hidden, row.children.length];
+tabsMode = "none"; render(); const off = [row.hidden, row.children.length];
 console.log(JSON.stringify({ after, zedTab, before, homeToo, off }));
 """
         result = self.run_page_code(script)
@@ -3645,7 +3662,8 @@ setTimeout(() => console.log(JSON.stringify({ offered, readOnly, withButton, row
         self.assertEqual(result["offered"], ["idle", "blocked", "you", "none", "ownNote"])
         self.assertEqual(result["readOnly"], [])
         self.assertEqual(result["withButton"], ["idle", "blocked", "you", "none", "ownNote"])
-        self.assertEqual(result["rowButtons"], ["Send", "Remind me"])
+        # Remind me is in the Actions menu, after Send.
+        self.assertEqual(result["rowButtons"], ["Send", "Actions", "Remind me"])
         self.assertEqual(result["opened"], [["Tomorrow", "false", False], ["In 3 days", "false", False], ["In a week", "false", False],
                                             ["date", "remind-day-idle", "", "2026-12-16"], ["text", "remind-wait-idle", "", 120],
                                             ["Remind me", "", True], ["Cancel", "", False]])
@@ -3663,7 +3681,7 @@ setTimeout(() => console.log(JSON.stringify({ offered, readOnly, withButton, row
         self.assertEqual(result["droppedForm"], [False, False, "", "Not saved: the card is running now."])
         # An archived parked card has no line at all, so no button.
         self.assertEqual(result["archivedLine"], 0)
-        self.assertIn('if (ev.target.closest(".wno, .titlepen, .grip, .parkline, .backlink, .childchip")) return;', page)
+        self.assertIn('if (ev.target.closest(".wno, .titlepen, .grip, .parkline, .backlink, .famlink, .searchjump, .searchmore")) return;', page)
 
     def test_page_remind_days_are_nine_in_the_chosen_zone(self):
         page = PAGE.read_text()
@@ -3927,8 +3945,9 @@ const read = async (path) => (await realFetch(base + path, { headers: { "X-Board
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
         names = ["timed", "unseen", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
-                 "fileLinks", "pendingFiles", "renderItem", "noteBox", "remindOffered", "whyNoReminder", "isRecurring", "enterSends"]
+                 "fileLinks", "pendingFiles", "renderItem", "noteBox", "actionsMenu", "menuKeys", "remindOffered", "whyNoReminder", "isRecurring", "enterSends"]
         script = self.structure_script() + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
+let actionsOpen = "";
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 FakeNode.prototype.addEventListener = function (name, fn) { (this.handlers = this.handlers || {})[name] = fn; };
 // A click as a browser makes it: nothing on a disabled button.
@@ -4260,8 +4279,9 @@ document.getElementById("out").textContent = JSON.stringify(out);
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
         names = ["timed", "unseen", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
-                 "fileLinks", "pendingFiles", "renderItem", "noteBox", "remindOffered", "whyNoReminder", "isRecurring", "enterSends"]
+                 "fileLinks", "pendingFiles", "renderItem", "noteBox", "actionsMenu", "menuKeys", "remindOffered", "whyNoReminder", "isRecurring", "enterSends"]
         script = self.structure_script() + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
+let actionsOpen = "";
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 FakeNode.prototype.addEventListener = function (name, fn) { (this.handlers = this.handlers || {})[name] = fn; };
 document.createTextNode = (text) => String(text);
@@ -4320,8 +4340,9 @@ const button = (node, label) => all(node).find(n => n.tag === "button" && textOf
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith(("const FILE_MAX_BYTES", "const SERVER_DOWN", "const COLLECTIONS"))]
         names = ["timed", "unseen", "fail", "clearSendFailure", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize",
-                 "fileLink", "fileLinks", "pendingFiles", "noteBox", "remindOffered", "whyNoReminder", "isRecurring", "enterSends", "start"]
+                 "fileLink", "fileLinks", "pendingFiles", "noteBox", "actionsMenu", "menuKeys", "remindOffered", "whyNoReminder", "isRecurring", "enterSends", "start"]
         script = self.structure_script() + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
+let actionsOpen = "";
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 FakeNode.prototype.addEventListener = function (name, fn) { (this.handlers = this.handlers || {})[name] = fn; };
 document.createTextNode = (text) => String(text);
@@ -4445,8 +4466,9 @@ console.log(JSON.stringify({ chip: textOf(chip), labels: [cardLabel(parent), car
         """The split view's list and pane over card_script's renderStream, with storage, a click per element, and the
         list, the pane and the stacked view's archive fold found by id."""
         names = [name for name in self.RECURRING_NAMES if name not in ("isRecurring", "scheduleWords", "recurringNote", "markSchedule")]
-        names += ["listRow", "pickSelected", "chooseCard", "selectCard", "showChosen", "drawSplit", "splitWidth", "storedChoice", "keepChoice", "cardPane"]
-        consts = [line for line in page.splitlines() if line.startswith("const LIST_MIN_WIDTH")]
+        names += ["listRow", "pickSelected", "chooseCard", "selectCard", "showChosen", "drawSplit", "splitWidth", "storedChoice", "keepChoice", "cardPane",
+                  "drawGroups", "storedFolds", "isFolded", "setFolded"]
+        consts = [line for line in page.splitlines() if line.startswith(("const LIST_MIN_WIDTH", "const GROUPS", "const FOLDED_DEFAULT", "const foldedStates"))]
         return self.card_script(page) + self.recurring_consts(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 FakeNode.prototype.addEventListener = function (name, handler) { (this.on || (this.on = {}))[name] = handler; };
 FakeNode.prototype.replaceChildren = function (...nodes) { this.children = []; this.append(...nodes); this.scrollTop = 0; };
@@ -4550,7 +4572,7 @@ const rows = {}, samePill = {};
 for (const [name, s] of Object.entries(cards)) {
   rows[name] = rowOf(s);
   expanded[s.id] = false;
-  const headPill = shape(renderStream(s).children[0])[0];
+  const headPill = shape(renderStream(s).children[0]).find(c => typeof c !== "string" && c[1].startsWith("pill"));
   samePill[name] = JSON.stringify(headPill) === JSON.stringify(shape(listRow(s).children[0])[s.no ? 2 : 1]);
 }
 const tips = Object.fromEntries(Object.entries(cards).map(([name, s]) => [name, listRow(s).title]));
@@ -4569,7 +4591,7 @@ console.log(JSON.stringify({ rows, samePill, tips, titleTips }));
         self.assertEqual(rows["recurring"]["lines"][0][2], ["pill scheduled", "scheduled"])
         self.assertTrue(rows["recurring"]["lines"][1][0][1].startswith("Next run 2026-12-17 09:00 UTC. Repeats daily"), rows["recurring"])
         # A result card: its number under the recurring card's, its ask, its next step. The back line stays in the pane.
-        self.assertEqual(rows["result"], {"cls": "splitrow need st-you child", "id": "row-r1", "current": "", "lines": [
+        self.assertEqual(rows["result"], {"cls": "splitrow need st-you", "id": "row-r1", "current": "", "lines": [
             [["wno", "W57.1"], ["rowtitle", "Nightly suite (W57): run 09:00"], ["pill you", "your move"], ["rowdot", ""]],
             [["rowtext", "Read the failures"], stamp]]})
         # The chosen row is marked, its class the state's alone. No "needs you" and no "new" pill: "your move" and the
@@ -4601,6 +4623,8 @@ const cardOf = (id, extra) => Object.assign({ id, no: id.charCodeAt(0), title: i
 const a = cardOf("a"), b = cardOf("b"), c = cardOf("c"), z = cardOf("z", { archived: true, state: "done" });
 state.streams = [a, b, c, z]; state.items = [];
 manualOn = true;  // the pane's card has no drag handle all the same
+foldedStates.clear();  // the idle cards' group open, so their rows are drawn
+const rowNode = (id) => list.querySelectorAll(".splitrow").find(r => r.dataset.stream === id);
 const writes = [];
 state.db = { doc: (path) => ({ set: () => writes.push(path), update: () => writes.push(path) }) };
 const scrolls = []; globalThis.scrollTo = (x, y) => scrolls.push(y);
@@ -4611,11 +4635,11 @@ const look = () => ({ chosen: chosenId, stored: stored["board-split-selected"] |
   logLast: list.children[list.children.length - 1] === logSec });
 const firstFell = drawSplit([a, b, c], [z]); const first = look();
 // A click on b's row chooses it: kept in this browser, the pane scrolls to its top, nothing is written to the board.
-pane.scrollTop = 50; list.children[1].on.click(); const clickTop = pane.scrollTop; drawSplit([a, b, c], [z]); const clicked = look();
+pane.scrollTop = 50; rowNode("b").on.click(); const clickTop = pane.scrollTop; drawSplit([a, b, c], [z]); const clicked = look();
 const clickWrites = writes.slice(), clickScrolls = scrolls.slice();
-pane.scrollTop = 50; list.children[1].on.click(); const sameAgain = [pane.scrollTop, scrolls.length];
+pane.scrollTop = 50; rowNode("b").on.click(); const sameAgain = [pane.scrollTop, scrolls.length];
 // A card left on its Chat tab opens at its newest line, as in the stacked view.
-tabs.c = "talk"; list.children[2].on.click(); const chat = [chosenId, newest.slice()]; chooseCard("b");
+tabs.c = "talk"; rowNode("c").on.click(); const chat = [chosenId, newest.slice()]; chooseCard("b");
 // A snapshot update while the list is scrolled: b has news and moves first. b stays chosen, the list keeps its scroll.
 list.scrollTop = 120; b.updatedAt = "2026-12-16T11:00:00Z";
 const updateFell = drawSplit([b, a, c], [z]); const updated = look();
@@ -4649,59 +4673,67 @@ console.log(JSON.stringify({ first, clicked, clickTop, clickWrites, clickScrolls
         self.assertEqual(result["width"], [100, 400, 600, 300])
         self.assertNotIn("reads/", page_function("selectCard", page) + page_function("chooseCard", page) + page_function("listRow", page) + page_function("drawSplit", page))
 
-    def test_page_child_cards_are_indented_and_their_parent_shows_chips(self):
+    def test_page_child_cards_name_their_parent_and_a_parent_lists_its_children(self):
+        """0.39.0: no indent and no chips. A child's line above its title names its parent; a parent's line names its
+        children still in play; each name is a link that opens that card."""
         page = PAGE.read_text()
-        script = self.split_script(page) + """
+        script = self.split_script(page) + page_function("openCard", page) + """
 const opened = [], rowsShown = [];
 function openFromLog(s) { opened.push(s.id); }
 function showRow(id) { rowsShown.push(id); }
 const kid = (sub, state, extra) => Object.assign({ id: "c" + sub, no: 20, sub, parent: "p", title: "Child " + sub, state }, read, extra);
 const parent = Object.assign({ id: "p", no: 20, title: "Parent", state: "idle", summary: "The parent's summary." }, read);
-const asks = kid(1, "running"), quiet = kid(2, "idle"), finished = kid(3, "done"), archivedKid = kid(4, "you", { archived: true });
-state.streams = [parent, asks, quiet, finished, archivedKid];
+const asks = kid(1, "running"), quiet = kid(2, "idle"), finished = kid(3, "done"), archivedKid = kid(4, "you", { archived: true }), parked = kid(5, "parked");
+state.streams = [parent, parked, quiet, asks, finished, archivedKid];
 state.items = [{ id: "i1", stream: "c1", status: "open" }];
-const isChip = (n) => n.className.split(" ")[0] === "childchip";
-const chipsOf = (node) => all(node).filter(isChip).map(n => [n.className, n.children.map(textOf)]);
+const linksOf = (line) => line ? all(line).filter(n => n.className.split(" ")[0] === "famlink").map(n => [n.className, textOf(n), n.title]) : null;
+const lineOf = (node, cls) => all(node).find(n => n.className === "familyline " + cls) || null;
 expanded.p = false; const closed = renderStream(parent);
-const closedChips = chipsOf(closed.children[0]);
+const closedLine = lineOf(closed.children[0], "childline");
 expanded.p = true; const open = renderStream(parent);
 const lead = open.children.find(n => n.className === "lead");
 const leadParts = lead.children.map(n => n.className);
-all(closed.children[0]).find(isChip).on.click();
-const childCard = renderStream(asks), childRow = listRow(asks), parentRow = listRow(parent), paneCard = renderStream(asks, true);
-// With the home session's tab chosen, a child owned by another session has no chip.
+all(closedLine).find(n => n.className === "famlink st-idle").on.click({ stopPropagation() {} });
+const childCard = renderStream(asks), childRow = listRow(asks).className, childHead = childCard.children[0], under = lineOf(childHead, "underline");
+all(under).find(n => n.className.startsWith("famlink")).on.click({ stopPropagation() {} });
+const paneCard = renderStream(asks, true);
+// With the home session's tab chosen, a child owned by another session is not named.
 quiet.owner = "zed"; shownSession = "home"; expanded.p = false;
-const homeTabChips = chipsOf(renderStream(parent).children[0]);
+const homeTab = linksOf(lineOf(renderStream(parent).children[0], "childline"));
 delete quiet.owner; shownSession = null;
-// Seven children in play: five chips, the newest first, then "+2 more".
-const many = [1, 2, 3, 4, 5, 6, 7].map(n => kid(n, "idle"));
-state.streams = [parent, ...many]; state.items = [];
-expanded.p = false; const manyHead = renderStream(parent).children[0];
-const more = all(manyHead).filter(n => n.className === "childmore").map(textOf);
-const noChildren = all(renderStream(asks).children[0]).filter(n => n.className === "childchips").length;
-console.log(JSON.stringify({ homeTabChips, paneCard: paneCard.className, closedChips, leadParts, openHeadChips: chipsOf(open.children[0]).length, opened, rowsShown,
-  manyLabels: chipsOf(manyHead).map(c => c[1][0]), more, noChildren,
-  childCard: childCard.className, childRow: childRow.className, parentCard: renderStream(parent).className, parentRow: parentRow.className }));
+// Eight children in play: the first six by number, then "+2".
+const many = [1, 2, 3, 4, 5, 6, 7, 8].map(n => kid(n, "idle"));
+state.streams = [parent, ...many.reverse()]; state.items = [];
+expanded.p = false; const manyLine = lineOf(renderStream(parent).children[0], "childline");
+console.log(JSON.stringify({ closedLine: textOf(closedLine), closedLinks: linksOf(closedLine), leadParts, openHeadLine: lineOf(open.children[0], "childline") !== null,
+  opened, rowsShown,
+  under: [textOf(under), linksOf(under), childHead.children.indexOf(under)], childLineOnChild: lineOf(childHead, "childline") !== null, parentUnder: lineOf(closed.children[0], "underline") !== null,
+  homeTab, many: textOf(manyLine), childCard: childCard.className, paneCard: paneCard.className, paneUnder: lineOf(paneCard.children[0], "underline") !== null,
+  childRow }));
 """
         result = self.run_page_code(script)
-        # Two children in play: the newest first; the one with an open ask says so; done and archived ones left out.
-        self.assertEqual(result["closedChips"], [["childchip st-idle", ["W20.2", "idle"]], ["childchip st-you", ["W20.1", "needs you"]]])
-        # On the open card the chips go under the summary, not in the head.
-        self.assertEqual(result["leadParts"], ["stream-line", "childchips"])
-        self.assertEqual(result["openHeadChips"], 0)
-        self.assertEqual((result["opened"], result["rowsShown"]), (["c2"], ["c2"]))
-        self.assertEqual(result["manyLabels"], ["W20.7", "W20.6", "W20.5", "W20.4", "W20.3"])
-        self.assertEqual(result["more"], ["+2 more"])
-        self.assertEqual(result["noChildren"], 0)
-        # A child card and its row carry the indent class; the parent's do not.
-        self.assertEqual(result["childCard"].split(), ["stream", "need", "st-running", "child"])
-        self.assertEqual(result["childRow"].split(), ["splitrow", "need", "st-running", "child"])
-        self.assertNotIn("child", result["parentCard"].split() + result["parentRow"].split())
-        self.assertIn(".stream.child, .splitrow.child { position: relative; margin-left: 12px; }", page)
-        # The split view's pane does not indent its card.
+        # The parent's line: its children in play by number, the one with an open ask says so, an idle one its number
+        # alone; done and archived ones left out. Each a link named by the child's title, in its state's colour.
+        self.assertEqual(result["closedLine"], "W20.1 needs you, W20.2, W20.5 parked")
+        self.assertEqual(result["closedLinks"], [["famlink st-you", "W20.1 needs you", "Child 1"], ["famlink st-idle", "W20.2", "Child 2"], ["famlink st-parked", "W20.5 parked", "Child 5"]])
+        # On the open card the line goes under the summary, not in the head.
+        self.assertEqual(result["leadParts"], ["stream-line", "familyline childline"])
+        self.assertFalse(result["openHeadLine"])
+        # A link opens the card (as a log line does) and shows its row. The tab and group it opens: test_layout_0380.
+        self.assertEqual((result["opened"], result["rowsShown"]), (["c2", "p"], ["c2", "p"]))
+        # The child's line above its title, the first part of its head: "under", the parent's number and title.
+        self.assertEqual(result["under"], ["under W20 Parent", [["famlink st-idle", "W20 Parent", "Parent"]], 0])
+        self.assertFalse(result["childLineOnChild"])
+        self.assertFalse(result["parentUnder"])
+        self.assertEqual(result["homeTab"], [["famlink st-you", "W20.1 needs you", "Child 1"], ["famlink st-parked", "W20.5 parked", "Child 5"]])
+        self.assertEqual(result["many"], "W20.1, W20.2, W20.3, W20.4, W20.5, W20.6, +2")
+        # No indent: the card, its row and the pane's card carry no child class; the pane's card keeps its line.
+        self.assertEqual(result["childCard"].split(), ["stream", "need", "st-running"])
+        self.assertEqual(result["childRow"].split(), ["splitrow", "need", "st-running"])
         self.assertEqual(result["paneCard"].split(), ["stream", "need", "st-running"])
-        # Chips follow the session tab shown: the child of another session is left out.
-        self.assertEqual(result["homeTabChips"], [["childchip st-you", ["W20.1", "needs you"]]])
+        self.assertTrue(result["paneUnder"])
+        self.assertNotIn(".stream.child", page)
+        self.assertNotIn("childchip", page)
 
     def test_page_parked_and_done_cards_are_dim_unless_due_or_news(self):
         page = PAGE.read_text()
@@ -4885,6 +4917,8 @@ let dragging = false;
 state.loaded = COLLECTIONS.length; state.error = "";
 const noop = () => {};
 const readingAnchor = () => null, liveCards = () => [], drawView = noop, watchCardParts = noop, drawSessionTabs = noop, renderBar = noop, drawSessionChoice = noop, renderLog = noop;
+const drawAreaTabs = noop, drawNewArea = noop, keepBoxSizes = noop, readBoxSizes = noop, placeOpenMenu = noop, keepJumpMark = noop, chosenArea = () => null;
+foldedStates.clear();
 const chosenSession = () => null, liveOrder = (cards) => cards.slice(), splitShown = () => true;
 const fixed = { err: new FakeNode("div"), archiveSec: new FakeNode("section"), archiveSum: new FakeNode("summary"), archive: new FakeNode("div") };
 const find = (n, id) => { if (n.id === id) return n; for (const c of n.children) if (c instanceof FakeNode) { const f = find(c, id); if (f) return f; } return null; };
@@ -4921,9 +4955,9 @@ console.log(JSON.stringify({ update, fallback }));
         script = "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in ["storedChoice", "keepChoice", "splitShown", "drawView", "setView"]) + self.TEAM_STUBS + """
 const stored = {};
 globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); } };
-const nodes = {};
+const nodes = {}, emptied = [];
 const node = (id) => {
-  if (!nodes[id]) { const n = { hidden: false, title: "", attrs: {}, on: false, id }; n.setAttribute = (k, v) => { n.attrs[k] = v; }; n.classList = { toggle: (c, force) => { n.on = force; } }; n.after = (x) => { x.previousElementSibling = n; }; nodes[id] = n; }
+  if (!nodes[id]) { const n = { hidden: false, title: "", attrs: {}, on: false, id }; n.setAttribute = (k, v) => { n.attrs[k] = v; }; n.classList = { toggle: (c, force) => { n.on = force; } }; n.after = (x) => { x.previousElementSibling = n; }; n.replaceChildren = () => { emptied.push(id); }; nodes[id] = n; }
   return nodes[id];
 };
 globalThis.document = { getElementById: node, documentElement: { dataset: {} } };
@@ -4936,14 +4970,16 @@ const look = () => ({ view: viewChoice, stored: stored["board-view"] || null, to
   logAfter: (nodes.logSec.previousElementSibling || {}).id || null });
 const drop = () => { nodes.logSec.previousElementSibling = null; };
 render(); const start = look();
-drop(); setView("split"); const split = look();
+emptied.length = 0; drop(); setView("split"); const split = look(), emptiedInSplit = emptied.length;
 fits = false; render(); const narrow = look();
 fits = true; setView("stacked"); const back = look();
 stored["board-view"] = "split"; const reload = storedChoice("board-view", VIEWS, "stacked");
 stored["board-view"] = "grid"; const unknown = storedChoice("board-view", VIEWS, "stacked");
-console.log(JSON.stringify({ start, split, narrow, back, reload, unknown }));
+console.log(JSON.stringify({ start, split, narrow, back, reload, unknown, emptiedInSplit, emptied }));
 """
         result = self.run_page_code(script)
+        # Back in the stacked view the hidden list is emptied: its groups have the ids of the stacked view's.
+        self.assertEqual((result["emptiedInSplit"], result["emptied"]), (0, ["splitList"]))
         stacked = {"view": "stacked", "stored": None, "toggle": [False, "Split view", "Split view"], "icons": [False, True], "collapse": False, "expand": False,
                    "list": True, "handle": True, "split": False, "root": None, "logAfter": "archiveSec"}
         self.assertEqual(result["start"], stacked)
@@ -4963,7 +4999,7 @@ console.log(JSON.stringify({ start, split, narrow, back, reload, unknown }));
         self.assertIn("fitHeader(); followSplitFit(); showMenu(true);", page)
         self.assertIn(':root[data-view="split"] .wrap { max-width: none; }', page)
         self.assertIn("clamp(56px, var(--list-w, calc(100% / 3)), 50%)", page)
-        self.assertIn("if (split) fellBack = drawSplit(live, old); else sb.replaceChildren(...live.map(s => renderStream(s)));", page)
+        self.assertIn("if (split) fellBack = drawSplit(live, old); else sb.replaceChildren(...drawGroups(live, s => renderStream(s)));", page)
         # map() passes the index second, which renderStream would take for inPane.
         self.assertNotIn("map(renderStream)", page)
         self.assertIn('const card = ev.target.closest && ev.target.closest(".stream, .splitrow");', page)
@@ -5176,14 +5212,15 @@ console.log(JSON.stringify(result));
         self.assertEqual(result["paused"]["lines"], [["span", "Paused." + london]])
         self.assertEqual(result["running"]["lines"], [["span", "Running now. Repeats every 6 hours."]])
         self.assertEqual(result["stuck"]["lines"], [["span", "The run of 2026-12-16 11:00 GMT+2 did not finish: Claude clears it at its next turn. Repeats every hour."]])
-        self.assertEqual(result["stuck"]["buttons"], ["Send", "Pause", "Run now", "Edit schedule"])
+        self.assertEqual(result["stuck"]["buttons"], ["Send", "Actions", "Pause", "Run now", "Edit schedule"])
         self.assertEqual(result["unset"]["lines"], [["span", "Next run not set yet: Claude sets it at its next turn. Repeats weekly on Monday at 09:00 Europe/London."]])
-        # No Remind me and no reminder line on any of them; Pause or Resume, Run now when it may run, Edit schedule.
-        self.assertEqual(result["parked"]["buttons"], ["Send", "Pause", "Run now", "Edit schedule"])
-        self.assertEqual(result["late"]["buttons"], ["Send", "Pause", "Run now", "Edit schedule"])
-        self.assertEqual(result["paused"]["buttons"], ["Send", "Resume", "Edit schedule"])
-        self.assertEqual(result["running"]["buttons"], ["Send", "Pause", "Edit schedule"])
-        self.assertEqual(result["unset"]["buttons"], ["Send", "Pause", "Run now", "Edit schedule"])
+        # No Remind me and no reminder line on any of them; Pause or Resume, Run now when it may run, Edit schedule, in
+        # the Actions menu after Send.
+        self.assertEqual(result["parked"]["buttons"], ["Send", "Actions", "Pause", "Run now", "Edit schedule"])
+        self.assertEqual(result["late"]["buttons"], ["Send", "Actions", "Pause", "Run now", "Edit schedule"])
+        self.assertEqual(result["paused"]["buttons"], ["Send", "Actions", "Resume", "Edit schedule"])
+        self.assertEqual(result["running"]["buttons"], ["Send", "Actions", "Pause", "Edit schedule"])
+        self.assertEqual(result["unset"]["buttons"], ["Send", "Actions", "Pause", "Run now", "Edit schedule"])
         self.assertEqual({name: case["remind"] for name, case in result.items() if name != "why"}, {name: False for name in ["parked", "late", "paused", "running", "stuck", "unset"]})
         self.assertEqual(result["why"], "the card repeats on a schedule")
 
@@ -5316,6 +5353,7 @@ eval(fs.readFileSync(standInPath, "utf8"));
 const leaseHolder = "page-test";
 function newStreamOwner() { return {}; }
 function newStreamPrivacy() { return {}; }
+function chosenArea() { return null; }
 (async () => {
   const state = { db: await window.claude.use("db"), streams: [] };
   globalThis.state = state;
@@ -5387,7 +5425,7 @@ console.log(JSON.stringify({ drawn, noAttention, made, badHours, zones, hourly: 
                                             "instructions": "Read the suite.\n\nWorth my attention: a new failure", "paused": False})
         self.assertEqual(result["off"], [True, 0, "What you want done, what you already know, and what you want back"])
         # The form's submit writes these fields into the new card and the note as its first item.
-        self.assertIn("recurring ? recurring.card : {}, newStreamOwner(), newStreamPrivacy());", page)
+        self.assertIn("recurring ? recurring.card : {}, newStreamOwner(), newStreamPrivacy(), area ? { area } : {});", page)
         self.assertIn("const note = recurring ? recurring.note : text;", page)
         self.assertIn('<label class="check"><input type="checkbox" id="nsRepeat"> New recurring card: Claude runs it on a schedule</label>', page)
 

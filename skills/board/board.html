@@ -268,19 +268,30 @@ input.line.planarea { width: 24ch; padding: 2px 8px; }
 /* A card's left edge in the state's colour. The class is doubled to win over the need and unread frames, which keep
    the other three sides. A row of the split view's list has the same edge (see .splitrow below). */
 .stream.stream { border-left: 3px solid var(--dim-edge, var(--state-c)); }
-/* A child card (a result card, a spin-off) sits a little right of the others, with a thin guide at its left from
-   its own top, in the stacked view and the split view's list; the split view's pane does not indent its card. */
-.stream.child, .splitrow.child { position: relative; margin-left: 12px; }
-.splitrow.child { width: calc(100% - 12px); }
-.stream.child::before, .splitrow.child::before { content: ""; position: absolute; left: -10px; top: 0; bottom: 0; width: 2px; border-radius: 1px; background: var(--idle); opacity: 0.35; }
-/* A parent card's chips, one per child still in play: the number and the state, the left edge in the state's colour. */
-.childchips { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-button.childchip { display: inline-flex; gap: 6px; align-items: baseline; padding: 1px 8px 1px 6px; font-family: var(--mono); font-size: 12px; border-left: 3px solid var(--state-c); }
-button.childchip:hover { border-left-color: var(--state-c); }
-.childchip .childno { font-weight: 500; }
-.childchip .childstate { color: var(--state-c); }
-.childchip.st-idle .childstate { color: var(--muted); }
-.childmore { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+/* The board's groups, one per state (see drawGroups), in the stacked view and the split view's list: a band at the
+   group's left in the state's colour, with its short label and its count at the top, and the group's cards beside
+   it. A folded group is its band alone, one slim row. */
+.stategroup { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 0 8px; min-width: 0; }
+.groupband { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 0; border: 0; border-left: 3px solid var(--state-c); border-radius: 0 4px 4px 0;
+  background: color-mix(in srgb, var(--state-c) 10%, var(--bg)); color: var(--state-c); font-family: var(--mono); font-size: 11px; font-weight: 600; line-height: 1.25; }
+.groupband:hover { border-color: var(--state-c); background: color-mix(in srgb, var(--state-c) 18%, var(--bg)); }
+.st-idle > .groupband { color: var(--muted); border-left-color: var(--idle); }
+.groupband .bandcount { font-weight: 400; }
+.groupcards { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.stategroup.folded { grid-template-columns: auto; justify-items: start; }
+.stategroup.folded > .groupband { flex-direction: row; gap: 6px; padding: 3px 12px 3px 9px; }
+.splitlist .stategroup { flex: none; grid-template-columns: 34px minmax(0, 1fr); gap: 0 6px; }
+.splitlist .groupcards { gap: 6px; }
+/* A child card's line above its title, naming its parent, and a parent's line of its children still in play, each
+   name a link to that card. The parent's title is cut to fit. */
+.familyline { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 4px; align-items: baseline; min-width: 0; font-size: 12px; color: var(--muted); }
+.familyline.underline { flex-wrap: nowrap; white-space: nowrap; }
+.familyline.childline { display: block; }
+.childline button.famlink { max-width: 100%; vertical-align: bottom; }
+button.famlink { border: 0; background: none; padding: 0; font: inherit; color: var(--state-c, var(--muted)); text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.famlink.st-idle, .underline button.famlink { color: var(--muted); }
+button.famlink:hover { text-decoration: underline; }
+.famlink .famno { font-family: var(--mono); }
 .stream-head { width: 100%; text-align: left; border: 0; background: none; cursor: pointer; padding: 12px 16px; display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: baseline; color: inherit; font: inherit; border-radius: 4px; }
 .stream-head:hover { background: var(--surface); border-color: transparent; }
 /* With "Order cards manually", a drag handle left of the state pill. */
@@ -314,6 +325,7 @@ button.stream-line.backlink { justify-self: start; border: 0; background: none; 
 button.stream-line.backlink:hover { text-decoration: underline; }
 /* The reminder form, and the schedule form of a recurring card, in the card's note box above the note. */
 .remindform { display: flex; flex-direction: column; gap: 8px; }
+.planform { flex-wrap: nowrap; }
 input.line.remindday { width: auto; padding: 4px 8px; }
 input.line.remindwait { flex: 1 1 24ch; width: auto; padding: 4px 8px; }
 .schedrow { align-items: center; }
@@ -386,17 +398,19 @@ select.line.schedkind, input.line.schednum { width: auto; padding: 4px 8px; }
   .splitlist #log { display: none; }
 }
 /* Below 160px the number is plain text without its "W", and the dot sits in the row's top right corner, above the
-   number's line, so the two never meet. A child keeps its 2px guide and loses its indent but for it. */
+   number's line, so the two never meet. */
 @container splitlist (width < 160px) {
   .splitrow.splitrow { position: relative; padding-left: 3px; padding-right: 3px; }
   .splitrow .rowdot { position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; }
   .splitrow .wno + .rowtitle, .splitrow .wnoW { display: none; }
   .splitrow .wno { color: var(--state-c); border: 0; padding: 0; font-size: 11px; }
   .splitrow.st-idle .wno { color: var(--muted); }
-  .splitrow.child { margin-left: 3px; width: calc(100% - 3px); }
-  .splitrow.child::before { left: -3px; opacity: 0.6; }
   .splitrow .titlearchive { display: none; }
+  /* A group's band is a strip with its count. */
+  .splitlist .stategroup { grid-template-columns: 16px minmax(0, 1fr); gap: 0 3px; }
+  .splitlist .groupband .bandlabel { display: none; }
 }
+@container splitlist (width <= 240px) { .splitrow .hitcount { display: none; } }
 .splitlist details.fold { flex: none; }
 .splitlist details.fold > .stack { gap: 6px; }
 /* The chosen card's head opens and closes nothing in split view. */
@@ -409,6 +423,8 @@ select.line.schedkind, input.line.schednum { width: auto; padding: 4px 8px; }
 .tab[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--fg); background: var(--bg); }
 .tab .n { font-family: var(--mono); margin-left: 4px; }
 .tab.hot[aria-selected="false"] { color: var(--warn); }
+/* An area's tab while a card dragged over it would land there. */
+.areatab.droptarget { outline: 2px dashed var(--accent); outline-offset: -3px; color: var(--fg); }
 /* "Group sessions in tabs": the row of session tabs under the header, with the look of a card's tabs. */
 .sessiontabs { flex-wrap: wrap; border-radius: 4px; }
 /* A session tab and its pencil, the card title's pencil placed beside the tab: shown while the tab is hovered or the
@@ -463,7 +479,11 @@ button.opt[aria-pressed="true"] { background: var(--accent-soft); border-color: 
 button.small { font-size: 12px; padding: 2px 8px; }
 .opts { display: flex; flex-wrap: wrap; gap: 8px; }
 .rec { font-size: 13px; color: var(--muted); }
-textarea { font: inherit; width: 100%; box-sizing: border-box; min-height: 58px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); resize: vertical; }
+/* Every text box can be dragged larger or smaller at its corner, within its container. The corner's mark is drawn in
+   the muted colour of the theme, under the browser's own grip, so it shows in light and dark. */
+textarea { font: inherit; width: 100%; max-width: 100%; box-sizing: border-box; min-height: 58px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background-color: var(--bg); color: var(--fg); resize: both;
+  background-image: linear-gradient(135deg, transparent 52%, var(--muted) 52% 60%, transparent 60% 70%, var(--muted) 70% 78%, transparent 78%);
+  background-size: 10px 10px; background-repeat: no-repeat; background-position: right 2px bottom 2px; }
 input.line, select.line { font: inherit; width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
 input.line:focus-visible, select.line:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .newform { border: 1px dashed var(--accent); border-radius: 4px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
@@ -524,9 +544,22 @@ button.logtxt:hover { color: var(--accent); }
    more) as a square of the page's colour, and its ::before draws the card's bottom border and corners on it, so the
    frame closes at the bottom while the bar sticks and nothing beneath shows in its corners. */
 .notebar { position: sticky; bottom: 0; z-index: 2; background: var(--bg); margin: 0 calc(-1 * var(--edge)) calc(-1 * var(--edge)); border-color: inherit; padding: 9px 17px max(9px, env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 6px; }
-.noterow { display: flex; gap: 8px; align-items: flex-end; }
-.noterow textarea { flex: 1 1 auto; min-width: 0; }
-.noterow button { flex: none; }
+/* The note box takes the row's room beside Send and Actions; a width the person drags past that puts the buttons on
+   the next line (see keepBoxSizes). */
+.noterow { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.noterow textarea { flex: 1 1 auto; width: auto; min-width: 0; }
+.noterow textarea[style*="width"] { flex-grow: 0; }
+.noterow > button, .noterow > .actionswrap { flex: none; }
+/* A small menu under or over its button: a card's Actions, and + while the tabs are by area (see openMenu). */
+.actionswrap, .addwrap { position: relative; display: inline-flex; }
+.popmenu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 12; display: flex; flex-direction: column; gap: 2px; min-width: 13em; width: max-content; max-width: min(320px, 90vw);
+  padding: 4px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); }
+.popmenu.up { top: auto; bottom: calc(100% + 4px); }
+.popmenu > button { border: 0; text-align: left; padding: 6px 10px; white-space: nowrap; }
+.popmenu > button:hover, .popmenu > button:focus-visible { background: var(--surface); }
+.popmenu form { padding: 4px 6px; flex-wrap: nowrap; }
+.popmenu input.line { width: 22ch; padding: 4px 8px; }
+button.actionsbtn::after { content: " \25BE"; color: var(--muted); }
 /* An open card's title row stays under the page header (--head-h, its height while it is sticky, else 0), and its tab
    row right under the title row (--title-h), while the rest of the card is scrolled. The news and summary between
    them scroll away. The title row lies over the card's border the same way as the note box (see .notebar), and its
@@ -545,11 +578,33 @@ button.logtxt:hover { color: var(--accent); }
 .chatfind .linkbtn { align-self: center; }
 .chatfind .findend { margin-left: auto; }
 .said.hit { background: var(--warn-soft); }
-/* The board's search row, under the title row, and a card's line naming where it matched, with the chat's hit look. */
-.searchrow { display: flex; gap: 12px; align-items: center; margin-top: -14px; }
-:root[data-view="split"] .searchrow { margin-top: 0; }
-.searchrow input.line { width: min(100%, 32ch); padding: 4px 8px; }
-.searchline { font-size: 13px; }
+/* The board's search box, in the title row after the need-you chip: narrow, wider while it has the focus or a search,
+   as far as the row has room (fitHeader measures the row with the box narrow, the .fitting class). When the row is
+   short, fitHeader shows the magnifier button in its place (.nosearch), which opens the box over the title row
+   (.searching) until the focus leaves it. */
+.headsearch { flex: 0 1 auto; min-width: 0; display: flex; gap: 8px; align-items: center; }
+.headsearch input.line { flex: 0 1 auto; min-width: 0; width: 18ch; padding: 3px 8px; transition: width 0.15s; }
+.headsearch input.line:focus, .headsearch input.line:not(:placeholder-shown) { width: 34ch; }
+header.top.fitting .headsearch input.line { width: 18ch; transition: none; }
+.headsearch .searchopen, header.top.nosearch .headsearch > * { display: none; }
+header.top.nosearch .headsearch > .searchopen { display: inline-flex; }
+header.top.searching .headsearch > .searchopen { display: none; }
+.searchopen.on { color: var(--accent); }
+header.top.searching .headsearch { position: absolute; left: 0; right: 0; top: 0; bottom: 10px; z-index: 4; background: var(--bg); }
+header.top.searching .headsearch > :not(.searchopen, [hidden]) { display: flex; }
+header.top.searching .headsearch input.line { flex: 1 1 auto; width: auto; }
+/* A card's line naming where it matched, with the chat's hit look: a link that opens the card at the match, and with
+   several matches their count and buttons to the previous and the next one. A match jumped to is marked for a few
+   seconds (.jumpmark). */
+.searchline { font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+button.searchjump { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; min-width: 0; }
+button.searchjump:hover { text-decoration: underline; }
+.searchmore { display: inline-flex; gap: 4px; align-items: baseline; white-space: nowrap; }
+.searchmore button { padding: 0 6px; font-size: 12px; line-height: 18px; }
+.hitcount { flex: none; font-family: var(--mono); font-size: 11px; color: var(--warn); white-space: nowrap; }
+@keyframes jumpfade { from { outline-color: var(--warn); background: var(--warn-soft); } to { outline-color: transparent; background: transparent; } }
+.jumpmark { outline: 2px solid transparent; outline-offset: 2px; border-radius: 3px; animation: jumpfade 4s ease-in; }
+@media (prefers-reduced-motion: reduce) { .jumpmark { animation-timing-function: steps(1, end); } }
 mark.hit { background: var(--warn-soft); color: inherit; }
 .said.hit.current { outline: 2px solid var(--warn); outline-offset: 2px; }
 /* A short or narrow window keeps the card's title row, tab row, the chat's search row and the note box in place. The
@@ -641,6 +696,12 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
     <h1 id="boardTitle">River Board</h1>
     <a class="mirrorchip" id="mirrorChip" hidden></a>
     <span class="needchip" id="needChip" hidden></span>
+    <span class="headsearch" id="headSearch">
+      <button type="button" class="iconbtn searchopen" id="searchOpen" title="Search the board" aria-label="Search the board"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+      <input class="line" id="boardSearch" type="search" placeholder="Search (press /)" aria-label="Search the board" autocomplete="off" spellcheck="false">
+      <span class="wait" id="searchCount"></span>
+      <label class="check" id="searchArchivedRow" hidden><input type="checkbox" id="searchArchived"> Include archived</label>
+    </span>
     <span class="sessionchip" id="listening"></span>
     <span class="sessionmarks" id="homeMarks"></span>
     <button type="button" class="infobtn" id="homeInfo" hidden aria-label="The home session's conversation" title="The home session's conversation">i</button>
@@ -648,7 +709,9 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
       <div class="clock" id="clock"></div>
       <div class="meters" id="meters"></div>
       <div class="tools" id="tools">
-        <button class="iconbtn" id="newStream" title="New work stream" aria-label="New work stream"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <span class="addwrap" id="addWrap"><button class="iconbtn" id="newStream" title="New work stream" aria-label="New work stream"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          <span class="popmenu" id="addMenu" role="menu" aria-label="New" hidden><button type="button" role="menuitem" id="addCard">New card</button><button type="button" role="menuitem" id="addArea">New area</button>
+            <form class="row" id="areaForm" hidden><input class="line" id="areaName" type="text" maxlength="40" placeholder="Area name" aria-label="New area name" autocomplete="off"><button class="primary" type="submit">Add</button></form></span></span>
         <button class="iconbtn" id="collapseAll" title="Collapse all" aria-label="Collapse all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></svg></button>
         <button class="iconbtn" id="expandAll" title="Expand all" aria-label="Expand all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg></button>
         <span class="viewswitch" id="viewSwitch" role="group" aria-label="Board or Team" hidden><button type="button" id="boardTab" aria-pressed="true">Board</button><button type="button" id="teamToggle" aria-pressed="false">Team</button></span>
@@ -686,7 +749,8 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
           </form>
           <label class="check"><input type="checkbox" id="logShow"> Show the log</label>
           <label class="check"><input type="checkbox" id="stickyShow"> Keep the header in view</label>
-          <label class="check"><input type="checkbox" id="sessionTabsShow"> Group sessions in tabs</label>
+          <div class="sub">Tabs</div>
+          <div class="opts" id="tabsOpts"><button class="opt" data-tabs-choice="none">None</button><button class="opt" data-tabs-choice="session">By session</button><button class="opt" data-tabs-choice="area">By area</button></div>
           <label class="check" title="On: cards stay where you put them, and a new card goes to the top. Off: cards are ordered by state and latest change."><input type="checkbox" id="manualShow"> Order cards manually</label>
           <label class="check"><input type="checkbox" id="pinsShow"> Show pins</label>
           <label class="check"><input type="checkbox" id="alertsShow"> Alerts</label>
@@ -716,13 +780,9 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
   <div class="bar" id="bar" hidden>
     <div class="counts" id="counts"></div>
   </div>
-  <div class="searchrow" id="searchRow">
-    <input class="line" id="boardSearch" type="search" placeholder="Search the board (press / to jump here)" aria-label="Search the board" autocomplete="off" spellcheck="false">
-    <span class="wait" id="searchCount"></span>
-    <label class="check" id="searchArchivedRow" hidden><input type="checkbox" id="searchArchived"> Include archived</label>
-  </div>
   </div>
   <div class="tabs sessiontabs" id="sessionTabs" role="tablist" aria-label="Sessions" hidden></div>
+  <div class="tabs sessiontabs" id="areaTabs" role="tablist" aria-label="Areas" hidden></div>
   <div class="err" id="err" hidden></div>
   <form class="newform" id="newForm" hidden>
     <label class="sub" for="nsTitle">New work stream</label>
@@ -732,6 +792,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
       <label class="sub" for="nsSession">Session</label>
       <select class="line" id="nsSession"></select>
     </div>
+    <div class="wait" id="nsAreaRow" hidden></div>
     <label class="check"><input type="checkbox" id="nsRepeat"> New recurring card: Claude runs it on a schedule</label>
     <textarea id="nsText" placeholder="What you want done, what you already know, and what you want back"></textarea>
     <div class="stack" id="nsRepeatFields" hidden></div>
@@ -1062,15 +1123,20 @@ function placeTools(counting) {
   bar.hidden = !counting;
 }
 // The title row never wraps. When it does not fit, these classes go on one by one until it does: the meter labels go,
-// then the last change time. The session chip always stays. The row fits when nothing spills over its edge and the title, when it
-// is cut, still shows 8 em. Both are measured in the page's own pixels, so the Size zoom changes nothing here. Only
-// when the meters, the compact button and the cog alone are too wide may the row wrap.
-const FIT_STEPS = ["noml", "noclock", "wrapall"];
+// then the last change time, then the search box gives its place to the magnifier. The session chip always stays. The
+// row fits when nothing spills over its edge and the title, when it is cut, still shows 8 em. Both are measured in the
+// page's own pixels, with the search box at its narrow width, so the Size zoom and the box's focus change nothing
+// here. Only when the meters, the compact button and the cog alone are too wide may the row wrap. A box being typed in
+// when the magnifier takes its place stays open over the row.
+const FIT_STEPS = ["noml", "noclock", "nosearch", "wrapall"];
 function fitHeader() {
-  const top = document.querySelector("header.top"), title = document.getElementById("boardTitle");
+  const top = document.querySelector("header.top"), title = document.getElementById("boardTitle"), box = document.getElementById("boardSearch");
   const fits = () => top.scrollWidth <= top.clientWidth && (title.scrollWidth <= title.clientWidth || title.clientWidth >= 8 * parseFloat(getComputedStyle(title).fontSize));
-  top.classList.remove(...FIT_STEPS);
-  for (const step of FIT_STEPS) { if (fits()) return; top.classList.add(step); }
+  const typing = document.activeElement === box;
+  top.classList.remove(...FIT_STEPS); top.classList.add("fitting");
+  for (const step of FIT_STEPS) { if (fits()) break; top.classList.add(step); }
+  top.classList.remove("fitting");
+  if (typing && top.classList.contains("nosearch")) { top.classList.add("searching"); if (document.activeElement !== box) box.focus(); }
 }
 // The meters, read from the board's server (/api/meters) at load and every 30 seconds: {ctx, h5, h5reset, d7, at,
 // ctxAt, ctxSession, source}, which the person's status line feeds once they ran `board.py meters-setup`, or {} when
@@ -1721,9 +1787,8 @@ function streamOrder(a, b) {
 function archiveOrder(a, b) { return rankOf(a) - rankOf(b) || (a.order || 0) - (b.order || 0); }
 
 // A card's frame and its row in the split view's list read alike: the state's colour on the left edge (class st-<state>,
-// a state not in STATE_ORDER goes with idle) and a dimmer look for a parked, blocked or done card. The callers add "child" for
-// a card with a parent (a result card, a spin-off), but not in the split view's pane. A card with news or an open ask, parked past its due
-// time, or blocked past its nudge date, is not dimmed.
+// a state not in STATE_ORDER goes with idle) and a dimmer look for a parked, blocked or done card. A card with news or
+// an open ask, parked past its due time, or blocked past its nudge date, is not dimmed.
 function stateKey(s) { const st = String(s.state || "idle"); return STATE_ORDER.includes(st) ? st : "idle"; }
 function dimmed(s, f) {
   if (f.unread || f.open.length) return false;
@@ -1735,25 +1800,95 @@ function dimmed(s, f) {
 function frameClasses(s, f) {
   return (f.open.length ? " need" : f.unread ? " unread" : "") + " st-" + stateKey(s) + (dimmed(s, f) ? " dim" : "");
 }
-// The session whose cards render() draws, null for all: a parent's chips name only children shown with it.
-let shownSession = null;
-// A parent card's children still in play (not archived, not done) and shown, newest first: a chip each, at most five, then
-// "+N more". A chip gives the child's number and its state, or "needs you" while it has an open ask. A click opens
-// the child: expanded and scrolled to, or chosen in the split view's list.
-function childChips(s) {
-  const children = state.streams.filter(c => c.parent === s.id && !c.archived && c.state !== "done" && inSession(c, shownSession))
-    .sort((a, b) => (b.sub || 0) - (a.sub || 0) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+// The session and the area whose cards render() draws, null for all: a parent's line names only children shown with it.
+let shownSession = null, shownArea = null;
+// A parent card's line of its children still in play (not archived, not done) and shown, in number order: each
+// child's number, with "needs you" while it has an open ask, else its state but idle, a link to the child; past six,
+// "+N". Null without such a child.
+const CHILD_LINE_MOST = 6;
+function childLine(s) {
+  const children = state.streams.filter(c => c.parent === s.id && !c.archived && c.state !== "done" && inSession(c, shownSession) && inArea(c, shownArea))
+    .sort((a, b) => (a.sub || 0) - (b.sub || 0) || String(a.updatedAt || "").localeCompare(String(b.updatedAt || "")));
   if (!children.length) return null;
-  const most = 5, row = el("div", "childchips");
-  for (const c of children.slice(0, most)) {
-    const needs = facts(c).open.length > 0, st = stateKey(c);
-    const chip = el("button", "childchip st-" + (needs ? "you" : st)); chip.title = c.title || c.id;
-    chip.append(el("span", "childno", hasNumber(c) ? cardLabel(c) : c.title || c.id), el("span", "childstate", needs ? "needs you" : st === "you" ? "your move" : st));
-    chip.addEventListener("click", () => { openFromLog(c); showRow(c.id); });
-    row.append(chip);
-  }
-  if (children.length > most) row.append(el("span", "childmore", "+" + (children.length - most) + " more"));
-  return row;
+  const line = el("div", "familyline childline");
+  children.slice(0, CHILD_LINE_MOST).forEach((c, n) => {
+    const needs = facts(c).open.length > 0, st = stateKey(c), word = needs ? "needs you" : st === "idle" ? "" : st === "you" ? "your move" : st;
+    if (n) line.append(", ");
+    const link = familyLink(c, needs ? "you" : st);
+    link.append(el("span", "famno", hasNumber(c) ? cardLabel(c) : c.title || c.id), word ? " " + word : "");
+    line.append(link);
+  });
+  if (children.length > CHILD_LINE_MOST) line.append(", +" + (children.length - CHILD_LINE_MOST));
+  return line;
+}
+// A child card's line above its title: "under", then its parent's number and title, a link to the parent. Null for a
+// card without a parent, or whose parent is gone.
+function parentLine(s) {
+  const parent = s.parent && !s.run ? state.streams.find(p => p.id === s.parent) : null;
+  if (!parent) return null;
+  const line = el("div", "familyline underline"), link = familyLink(parent, stateKey(parent));
+  if (hasNumber(parent)) link.append(el("span", "famno", cardLabel(parent)), " ");
+  link.append(parent.title || parent.id);
+  line.append("under ", link);
+  return line;
+}
+// A link from one card to another, its title the card's title, which opens that card (see openCard).
+function familyLink(c, look) {
+  const link = el("button", "famlink st-" + look); link.title = c.title || c.id;
+  link.addEventListener("click", (ev) => { ev.stopPropagation(); openCard(c); });
+  return link;
+}
+// Before a link opens a card: whatever hides the card gives way. A search it does not match is cleared, the tab
+// changes to the card's area or session (All for a card without an area), and its group opens, which is not kept.
+function revealCard(id) {
+  const c = state.streams.find(x => x.id === id);
+  if (!c) return;
+  if (state.query && !state.hits[c.id]) { searchBox.value = ""; searchChanged(); }
+  if (!inArea(c, chosenArea())) chooseArea(cardArea(c) || null);
+  if (!inSession(c, chosenSession())) chooseSession(cardSession(c));
+  if (!c.archived) (state.query ? searchFolds.delete(stateKey(c)) : openedStates.add(stateKey(c)));
+}
+
+// Opens a card from a link as a log line does, and in split view shows its row in the list too.
+function openCard(c) { openFromLog(c); showRow(c.id); }
+
+// The board's groups, one per state, in this order: the state, the band's short label, the full name. Every live card
+// is in one, by stateKey. Incoming team notes come first: they wait for an answer.
+const GROUPS = [["incoming", "In", "Incoming"], ["you", "You", "Needs you"], ["running", "Run", "Running"], ["blocked", "Blk", "Blocked"], ["idle", "Idle", "Idle"], ["parked", "Park", "Parked"], ["done", "Done", "Done"]];
+// The folded groups, this viewer's choice kept in this browser (board-folded-states, a list of states): Idle and
+// Parked until the person folds or opens one. While a search is on, every group starts open and the folds made then
+// last until the search is cleared, so the matches show.
+const FOLDED_DEFAULT = ["idle", "parked"];
+function storedFolds() {
+  try { const kept = JSON.parse(localStorage.getItem("board-folded-states")); return Array.isArray(kept) ? kept : FOLDED_DEFAULT; } catch (e) { return FOLDED_DEFAULT; }
+}
+const foldedStates = new Set(storedFolds()), searchFolds = new Set();
+// openedStates: the folded groups a link opened to show its card, until the person folds them or the page is loaded again.
+const openedStates = new Set();
+function isFolded(st) { return state.query ? searchFolds.has(st) : foldedStates.has(st) && !openedStates.has(st); }
+function setFolded(st, folded) {
+  const folds = state.query ? searchFolds : foldedStates;
+  if (folded) folds.add(st); else folds.delete(st);
+  if (state.query) return;
+  openedStates.delete(st);
+  keepChoice("board-folded-states", JSON.stringify([...foldedStates]));
+}
+// The cards in their groups, each drawn by `draw` (a card, or a row of the split view's list), in the order given. A
+// state without cards has no group. A group is its band, a button that folds it and opens it again, then its cards;
+// folded, the band alone.
+function drawGroups(cards, draw) {
+  return GROUPS.filter(([st]) => cards.some(s => stateKey(s) === st)).map(([st, short, name]) => {
+    const members = cards.filter(s => stateKey(s) === st), folded = isFolded(st);
+    const group = el("section", "stategroup st-" + st + (folded ? " folded" : "")); group.id = "group-" + st;
+    const band = el("button", "groupband"); band.id = "band-" + st;
+    band.append(el("span", "bandlabel", short), el("span", "bandcount", members.length));
+    const full = name + ", " + members.length + (members.length === 1 ? " card" : " cards");
+    band.title = full + (folded ? ". Open the group" : ". Fold the group"); band.setAttribute("aria-label", full); band.setAttribute("aria-expanded", String(!folded));
+    band.addEventListener("click", () => { setFolded(st, !folded); render(); });
+    group.append(band);
+    if (!folded) { const body = el("div", "groupcards"); body.append(...members.map(draw)); group.append(body); }
+    return group;
+  });
 }
 
 // A parked card says what it waits on and when it is due: `waitingOn`, `due` (ISO UTC) and `atDue`, written by the
@@ -1974,12 +2109,15 @@ function recurringNote(s) {
   const when = "Next run " + showTime(due, "day") + " " + showTime(due, "time") + " " + zoneLabel(due) + ".";
   return when + (due <= Date.now() ? (server ? " The board's server runs it within a minute of its start." : " Waiting for a session to run it.") : "") + " " + words;
 }
-// Under a recurring card's title, its schedule line; under a result card's title, a line back to its recurring card.
+// Under a recurring card's title, its schedule line; under a result card's title, a line back to its recurring card
+// with the run's time. Any other child has its parent's line above the title instead (parentLine), unless its parent
+// is gone.
 function markSchedule(s, head, title) {
   const note = recurringNote(s);
   if (note) { title.title = note; head.append(el("span", "stream-line", note)); return; }
   if (!s.parent) return;
   const parent = state.streams.find(x => x.id === s.parent);
+  if (parent && !s.run) return;
   const at = s.run && logTime(s.run.at);
   const run = isFinite(at) ? ", run " + showTime(at, "day") + " " + showTime(at, "time") + " " + zoneLabel(at) : "";
   if (!parent) { head.append(el("span", "stream-line", "From a card that is gone" + run + ".")); return; }
@@ -2138,12 +2276,13 @@ function updatesFace(s, f) {
   return face;
 }
 
-// The card's note box, at the bottom of the card on every tab, with the archive button beside Send. One per card: its
-// draft is kept in `drafts` under "ask:<card id>", so a tab change or a re-render keeps it. A viewer who cannot write
-// gets no box, only the archive button where the card has one. Null when there is neither.
+// The card's note box, at the bottom of the card on every tab: the box, Send, and the Actions menu with the card's
+// other buttons (see actionsMenu). One per card: its draft is kept in `drafts` under "ask:<card id>", so a tab change
+// or a re-render keeps it. A viewer who cannot write gets no box, only the menu with the archive button where the card
+// has one. Null when there is neither.
 function noteBox(s) {
   const bar = el("div", "notebar"); bar.id = "notebar-" + s.id;
-  const row = el("div", "noterow");
+  const row = el("div", "noterow"), actions = [];
   if (state.canWrite && s.state === "incoming") bar.append(el("div", "wait", "A note from the team: answer it on the Needs you tab."));
   else if (state.canWrite) {
     const dk = "ask:" + s.id;
@@ -2162,15 +2301,17 @@ function noteBox(s) {
     });
     enterSends(ask, () => b.click());
     row.append(ask, b);
-    if (remindOffered(s) && !(s.id in reminding)) { const remind = el("button", null, "Remind me"); remind.addEventListener("click", () => openReminder(s)); row.append(remind); }
-    if (isRecurring(s) && !s.archived) row.append(...recurringButtons(s));
+    if (remindOffered(s) && !(s.id in reminding)) { const remind = el("button", null, "Remind me"); remind.addEventListener("click", () => openReminder(s)); actions.push(remind); }
+    if (isRecurring(s) && !s.archived) actions.push(...recurringButtons(s));
     if (s.id in scheduling) bar.append(scheduleForm(s));
     // A form whose card no longer qualifies is not drawn again, and the page says why. The line is shown after this
     // drawing is done, since showing it draws the page again.
     const stale = s.id in reminding && whyNoReminder(s, reminding[s.id].edit);
     if (stale) { delete reminding[s.id]; setTimeout(() => sayNotSaved(stale), 0); }
     if (s.id in reminding) bar.append(remindForm(s));
-    if (!s.archived) row.append(...cardTeamButtons(s));
+    if (!s.archived) actions.push(...cardTeamButtons(s));
+    if (planShown(s)) actions.push(...planButtons(s));
+    if (planShown(s) && planOpen[s.id]) bar.append(planForm(s, planOpen[s.id]));
     if (s.id in sendingTo) bar.append(sendForm(s));
     if (s.id in movingUnder) bar.append(moveForm(s));
     if (s.id in movingSession) bar.append(moveSessionForm(s));
@@ -2182,10 +2323,87 @@ function noteBox(s) {
   if (s.archived || s.state === "done") {
     const a = el("button", null, s.archived ? "Bring back to the board" : "Move to archive");
     a.addEventListener("click", async () => { a.disabled = true; try { await state.db.doc("streams/" + s.id).update({ archived: !s.archived }); clearSendFailure(); } catch (e) { fail(e); } });
-    row.append(a);
-    if (!row.parentElement) bar.prepend(row);
+    actions.push(a);
+  }
+  if (actions.length) {
+    row.append(actionsMenu(s, actions));
+    if (!state.canWrite || s.state === "incoming") bar.prepend(row);
   }
   return bar.children.length ? bar : null;
+}
+// A card's Actions menu, beside Send: `entries`, the card's buttons, in their order, each with its own handler. At
+// most one card's menu is open (actionsOpen, its card id), and it stays open across renders until an entry is
+// pressed, Escape, or a click outside it.
+let actionsOpen = "";
+function actionsMenu(s, entries) {
+  const wrap = el("span", "actionswrap"), open = actionsOpen === s.id;
+  const button = el("button", "actionsbtn", "Actions"); button.id = "actions-" + s.id;
+  button.setAttribute("aria-haspopup", "menu"); button.setAttribute("aria-expanded", String(open)); button.setAttribute("aria-label", "Actions on " + (s.title || s.id));
+  const list = el("div", "popmenu"); list.id = "actionsmenu-" + s.id; list.setAttribute("role", "menu"); list.hidden = !open;
+  // An entry has an id, so that a render while the menu is open leaves the focus on it.
+  for (const entry of entries) { entry.setAttribute("role", "menuitem"); entry.id = entry.id || "action-" + s.id + "-" + entry.textContent; list.append(entry); }
+  // The menu closes before an entry's own handler runs, so a render it causes draws the menu closed.
+  list.addEventListener("click", (ev) => { if (ev.target.closest("button")) { actionsOpen = ""; list.hidden = true; button.setAttribute("aria-expanded", "false"); } }, true);
+  // After the entry's handler the focus is in the form it opened, or goes back to the menu's button.
+  list.addEventListener("click", (ev) => {
+    const at = document.activeElement;
+    if (ev.target.closest("button") && (!at || at === document.body || at.closest(".popmenu[hidden]"))) focusFirst("actions-" + s.id);
+  });
+  list.addEventListener("keydown", menuKeys);
+  const enter = () => { const first = document.querySelector("#" + CSS.escape("actionsmenu-" + s.id) + " > button:enabled"); if (first) first.focus(); };
+  button.addEventListener("click", (ev) => {
+    actionsOpen = open ? "" : s.id; render();
+    if (actionsOpen && ev.detail === 0) enter();
+  });
+  button.addEventListener("keydown", (ev) => { if (ev.key === "ArrowDown" && open) { ev.preventDefault(); enter(); } });
+  wrap.append(button, list);
+  return wrap;
+}
+// A menu opens downward when it fits in the window, or in split view the pane, below its button, else upward when
+// there is more room above.
+function placeMenu(button, list) {
+  list.classList.remove("up");
+  const pane = button.closest(".split.on #splitPane"), r = button.getBoundingClientRect();
+  const top = pane ? pane.getBoundingClientRect().top : 0, bottom = pane ? pane.getBoundingClientRect().bottom : window.innerHeight;
+  const height = list.getBoundingClientRect().height;
+  if (r.bottom + height + 4 > bottom && r.top - top > bottom - r.bottom) list.classList.add("up");
+}
+function placeOpenMenu() {
+  const button = actionsOpen && document.getElementById("actions-" + actionsOpen), list = actionsOpen && document.getElementById("actionsmenu-" + actionsOpen);
+  if (button && list) placeMenu(button, list);
+}
+// Arrow Up and Arrow Down move the focus between a menu's entries, wrapping.
+function menuKeys(ev) {
+  const step = ev.key === "ArrowDown" ? 1 : ev.key === "ArrowUp" ? -1 : 0;
+  if (!step) return;
+  ev.preventDefault();
+  const entries = [...ev.currentTarget.querySelectorAll(":scope > button")].filter(b => !b.disabled);
+  const at = entries.indexOf(document.activeElement);
+  if (entries.length) entries[(at + step + entries.length) % entries.length].focus();
+}
+document.addEventListener("click", (ev) => { if (actionsOpen && !(ev.target.closest && ev.target.closest(".actionswrap"))) { actionsOpen = ""; render(); } });
+document.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Escape" || !actionsOpen) return;
+  const id = actionsOpen; actionsOpen = ""; render();
+  const button = document.getElementById("actions-" + id);
+  if (button) button.focus();
+});
+
+// The size a person gave a text box by dragging its corner, kept for the page's life per box id (the card or item,
+// and the box's kind). The browser writes a dragged size on the box's style: readBoxSizes takes it from the boxes
+// before a render replaces them, and keepBoxSizes gives it to the new ones. A note box with a width of its own does
+// not stretch to fill its row (see .noterow textarea).
+const boxSizes = {};
+function readBoxSizes() {
+  for (const box of document.querySelectorAll("textarea[id]")) {
+    if (box.style.width || box.style.height) boxSizes[box.id] = { width: box.style.width, height: box.style.height };
+  }
+}
+function keepBoxSizes() {
+  for (const box of document.querySelectorAll("textarea[id]")) {
+    const kept = boxSizes[box.id];
+    if (kept) { box.style.width = kept.width; box.style.height = kept.height; }
+  }
 }
 
 // Team notes (see board_team.py). A teammate's line in the chat is a talk line with who "team" and by {id, name}.
@@ -2226,7 +2444,7 @@ function underSelect(s, value, changed) {
 function aboutLink(about) {
   const b = el("button", "small", about.mine ? "Open your " + (about.label || "card") : "Open " + (about.memberName || about.member) + "'s " + (about.label || "card") + " on the Team page");
   b.addEventListener("click", () => {
-    if (about.mine) { expanded[about.card] = true; chooseCard(about.card); showTeamPage(false); }
+    if (about.mine) { revealCard(about.card); expanded[about.card] = true; chooseCard(about.card); showTeamPage(false); }
     else { openTeamCard(about.member, about.card); showTeamPage(true); }
   });
   const row = el("div", "row"); row.append(b); return row;
@@ -2317,6 +2535,7 @@ function takenNote(s) {
 // note. The forms keep what was typed in `sendingTo`, `movingUnder` and `movingSession`, per card id, so a re-render
 // keeps it.
 const sendingTo = {}, movingUnder = {}, movingSession = {};
+const unblocking = new Set();  // the cards whose Unblock waits for the server: the button stays disabled when drawn again
 function cardTeamButtons(s) {
   const buttons = [];
   if (window.board && window.board.team && teamJoined() && !(s.id in sendingTo)) {
@@ -2336,7 +2555,11 @@ function cardTeamButtons(s) {
   // tracking card; "Blocked by..." opens a form that makes the card wait on another card.
   const routes = window.board && window.board.team || {};
   if (routes.unblock && s.state === "blocked" && !s.team) {
-    const b = el("button", null, "Unblock"); b.addEventListener("click", () => teamCall("unblock", { card: s.id }, b).catch(() => {}));
+    const b = el("button", null, "Unblock"); b.disabled = unblocking.has(s.id);
+    b.addEventListener("click", () => {
+      unblocking.add(s.id);
+      teamCall("unblock", { card: s.id }, b).catch(() => {}).then(() => { unblocking.delete(s.id); render(); });
+    });
     buttons.push(b);
   }
   if (routes.untrack && s.team && s.team.track && s.state !== "done") {
@@ -2351,9 +2574,15 @@ function cardTeamButtons(s) {
   return buttons;
 }
 // Puts the focus on the first of these elements the page drew, so that a form that opens or closes leaves it on a
-// control and not on the page's body.
+// control and not on the page's body. An entry of a closed Actions menu gives it to the menu's button.
 function focusFirst(...ids) {
-  for (const id of ids) { const e = document.getElementById(id); if (e) { e.focus(); return; } }
+  for (const id of ids) {
+    const e = document.getElementById(id);
+    if (!e) continue;
+    const menu = e.closest && e.closest(".popmenu[hidden]");
+    (menu ? menu.parentElement.querySelector(".actionsbtn") : e).focus();
+    return;
+  }
 }
 // The cards a card can wait on: the person's other open numbered cards, then each teammate's shared cards that are
 // not done, read from the board server's copy. The form's draft is drafts["blockedby:<card id>"]: {choices (null
@@ -2485,10 +2714,10 @@ function moveSessionForm(s) {
   const move = el("button", "primary", "Move"); move.disabled = !m.to;
   move.addEventListener("click", async () => {
     move.disabled = true;
-    try { await window.board.moveToSession(s.id, m.to); delete movingSession[s.id]; clearSendFailure(); render(); }
+    try { await window.board.moveToSession(s.id, m.to); delete movingSession[s.id]; clearSendFailure(); render(); focusFirst("actions-" + s.id); }
     catch (e) { if (e instanceof TypeError) return fail(e); m.refused = "Not moved: " + (e && e.message || "the board's server refused") + "."; render(); }
   });
-  const cancel = el("button", null, "Cancel"); cancel.addEventListener("click", () => { delete movingSession[s.id]; render(); });
+  const cancel = el("button", null, "Cancel"); cancel.addEventListener("click", () => { delete movingSession[s.id]; render(); focusFirst("actions-" + s.id); });
   row.append(el("span", "sub", "Move to"), pick, move, cancel);
   if (m.refused) row.append(el("span", "wait", m.refused));
   form.append(row, el("div", "hint", "The card becomes that session's, and its waiter wakes for it."));
@@ -2772,7 +3001,18 @@ function pinTableMarkdown(text) {
   const line = (cells) => "| " + cells.join(" | ") + " |";
   return [line(rows[0]), line(rows[0].map(() => "---"))].concat(rows.slice(1).map(line)).join("\n");
 }
-function goToSource(s, p) {
+// The mark a jump to a search match put on its target ({id, at}): a render within its 4 s draws the target anew, and
+// keepJumpMark puts the mark back on it for the time left.
+let jumpMark = null;
+function keepJumpMark() {
+  const passed = jumpMark ? Date.now() - jumpMark.at : 0, target = jumpMark && document.getElementById(jumpMark.id);
+  if (passed >= 4000) jumpMark = null;
+  if (!jumpMark || !target || target.classList.contains("jumpmark")) return;
+  target.style.animationDelay = -passed + "ms";
+  target.classList.add("jumpmark");
+}
+function goToSource(s, p, look = "flash") {
+  jumpMark = null;
   tabs[s.id] = p.talk ? "talk" : p.item ? "needs" : "updates";
   if (p.item) openFolds.add("closed-" + s.id);
   if (p.talk) {
@@ -2788,7 +3028,8 @@ function goToSource(s, p) {
   // A chat line folded under a turn's full text: its fold opens.
   const folded = target.closest("details.fold");
   if (folded) folded.open = true;
-  target.classList.add("flash"); scrollToTarget(target);
+  target.classList.add(look); scrollToTarget(target);
+  if (look === "jumpmark") jumpMark = { id: target.id, at: Date.now() };
 }
 function pinsFace(s) {
   const face = el("div", "face");
@@ -3022,12 +3263,12 @@ function newsPills(f) {
 // nothing, and it has no drag handle.
 function renderStream(s, inPane) {
   const f = facts(s);
-  const card = el("div", "stream" + frameClasses(s, f) + (s.parent && !inPane ? " child" : "")); card.dataset.stream = s.id;
+  const card = el("div", "stream" + frameClasses(s, f)); card.dataset.stream = s.id;
   const isOpen = inPane || expanded[s.id] === true;  // every card starts closed; only an explicit choice opens it
   // While the title is being edited the head is a plain block, since a text box inside a button does not take
   // clicks in every browser, and a click in it must not open or close the card.
   const editingTitle = s.id in renaming;
-  const movable = manualOn && state.canWrite && !s.archived && !editingTitle && !inPane;
+  const movable = (manualOn || (tabsMode === "area" && planShown(s))) && state.canWrite && !s.archived && !editingTitle && !inPane;
   const head = el(editingTitle || inPane ? "div" : "button", "stream-head" + (movable ? " movable" : "")); head.id = "head-" + s.id; head.setAttribute("aria-expanded", String(isOpen));
   const title = el("span", "stream-title");
   if (hasNumber(s)) title.append(numberChip(s));
@@ -3040,6 +3281,8 @@ function renderStream(s, inPane) {
     if (!s.archived && state.canWrite && sharingShown() && !neverShared(s)) title.append(titleLock(s));
     if (!s.archived && state.canWrite) title.append(titlePencil(s));
   }
+  const under = parentLine(s);
+  if (under) head.append(under);
   if (movable) head.append(dragHandle(s));
   head.append(statePill(s, f), title);
   const badges = el("span", "badges");
@@ -3052,11 +3295,11 @@ function renderStream(s, inPane) {
   else if (s.state === "blocked" && s.blocked) markBlocked(s, head, title);
   if (Array.isArray(s.trackedBy) && s.trackedBy.length) head.append(trackedByLine(s.trackedBy));
   markSchedule(s, head, title);
-  if (state.query && state.hits[s.id]) head.append(searchLine(state.hits[s.id]));
-  // A parent's child chips: on a closed card at the end of the head, on an open one under the summary.
-  const chips = childChips(s);
+  if (state.query && state.hits[s.id]) head.append(searchLine(s, state.hits[s.id]));
+  // A parent's line of its children: on a closed card at the end of the head, on an open one under the summary.
+  const chips = childLine(s);
   if (chips && !isOpen) head.append(chips);
-  if (!editingTitle && !inPane) head.addEventListener("click", (ev) => { if (ev.target.closest(".wno, .titlepen, .grip, .parkline, .backlink, .childchip")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
+  if (!editingTitle && !inPane) head.addEventListener("click", (ev) => { if (ev.target.closest(".wno, .titlepen, .grip, .parkline, .backlink, .famlink, .searchjump, .searchmore")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
   card.append(head);
   if (!isOpen) return card;
   head.className += " stick";
@@ -3066,7 +3309,6 @@ function renderStream(s, inPane) {
   const sharing = shareLine(s);
   if (sharing) lead.append(sharing);
   if (chips) lead.append(chips);
-  if (planShown(s)) lead.append(planRow(s));
   if (lead.children.length) card.append(lead);
 
   const shownTabs = cardTabs(s, f);
@@ -3136,7 +3378,7 @@ function chooseAnchor(focusedId, clickedId, shown) {
 // wheel or touch scroll, or more than CLICK_ANCHOR_MS, ends it.
 const CLICK_ANCHOR_MS = 2000;
 let lastClick = { id: "", at: 0 };
-function liveCardOf(node) { const card = node && node.closest ? node.closest("#streams > .stream") : null; return card ? card.dataset.stream : ""; }
+function liveCardOf(node) { const card = node && node.closest ? node.closest("#streams .stream") : null; return card ? card.dataset.stream : ""; }
 document.addEventListener("pointerdown", (ev) => { lastClick = { id: liveCardOf(ev.target), at: Date.now() }; }, true);
 for (const name of ["wheel", "touchmove"]) document.addEventListener(name, () => { lastClick = { id: "", at: 0 }; }, { passive: true });
 // The card the person is reading, with its top, to put it back in place when a re-render changes the order of the cards.
@@ -3150,7 +3392,7 @@ function readingAnchor() {
   const card = cards.find(c => c.dataset.stream === id);
   return card ? { id, top: card.getBoundingClientRect().top } : null;
 }
-function liveCards() { return [...document.getElementById("streams").children].filter(c => c.dataset && c.dataset.stream); }
+function liveCards() { return [...document.getElementById("streams").querySelectorAll(".stream")]; }
 // How far to scroll so a card whose top moved from oldTop to newTop is back where it was. No card now: no scroll.
 function scrollShift(oldTop, newTop) { return newTop == null ? 0 : newTop - oldTop; }
 // The bottom edge of the sticky header in the window, or 0 when the header is not sticky (turned off, or a narrow
@@ -3229,21 +3471,26 @@ function searchSnippet(text, words) {
   const first = (wordRanges(line, words)[0] || [0])[0], start = Math.max(0, Math.min(first - 40, line.length - SEARCH_SNIPPET)), end = start + SEARCH_SNIPPET;
   return (start > 0 ? "…" : "") + line.slice(start, end) + (end < line.length ? "…" : "");
 }
-// The search on one card: [{where, text}] for each of its texts that holds a word, in the order above, or [] when a
-// word is missing from the card. `items` and `talk` are the card's own. A plain function: the team's Cards table uses
-// it too, on a teammate's card (its `label` given, no items or talk).
+// The search on one card: a match for each of its texts that holds a word, in the order above, or [] when a word is
+// missing from the card; their number is the card's count of matches. A match is {where, text, kind}: the words that
+// name the place, the text's snippet, and the place's kind (label, title, summary, news, next, blocked, waitingOn,
+// block, item, reply, answer or talk), with `block` (the block's index), `item` (the item's id) or `talk` (the talk
+// line's id) where it has one. `items` and `talk` are the card's own. A plain function: the team's Cards table uses it
+// too, on a teammate's card (its `label` given, no items or talk).
 function matchCard(query, card, items, talk) {
   const words = searchWords(query);
   if (!words.length) return [];
   const label = card.label || (hasNumber(card) ? cardLabel(card) : "");
-  const places = [["in the label", label], ["in the title", card.title], ["in the summary", card.summary], ["in the news", card.news], ["in Next", card.next],
-    ["in Blocked on", card.blocked], ["in Waiting on", card.waitingOn]];
-  for (const b of Array.isArray(card.blocks) ? card.blocks : []) if (b) places.push(["in the card's text", blockText(b)]);
-  for (const i of items) places.push(["in an item", i.title], ["in your reply", [i.choice, i.reply].filter(Boolean).join(": ")], ["in an answer", i.answer]);
-  for (const line of talk) places.push(["in a talk line, " + String(line.at || "").slice(5, 10), line.text]);
-  const texts = places.filter(([, text]) => typeof text === "string" && text.trim()).map(([where, text]) => ({ where, text, folded: searchFold(text) }));
-  if (!words.every(w => texts.some(x => x.folded.includes(w)))) return [];
-  return texts.filter(x => words.some(w => x.folded.includes(w))).map(x => ({ where: x.where, text: searchSnippet(x.text, words) }));
+  const place = (where, text, kind, at) => Object.assign({ where, text, kind }, at);
+  const places = [place("in the label", label, "label"), place("in the title", card.title, "title"), place("in the summary", card.summary, "summary"),
+    place("in the news", card.news, "news"), place("in Next", card.next, "next"), place("in Blocked on", card.blocked, "blocked"), place("in Waiting on", card.waitingOn, "waitingOn")];
+  (Array.isArray(card.blocks) ? card.blocks : []).forEach((b, n) => { if (b) places.push(place("in the card's text", blockText(b), "block", { block: n })); });
+  for (const i of items) places.push(place("in an item", i.title, "item", { item: i.id }), place("in your reply", [i.choice, i.reply].filter(Boolean).join(": "), "reply", { item: i.id }),
+    place("in an answer", i.answer, "answer", { item: i.id }));
+  for (const line of talk) places.push(place("in a talk line, " + String(line.at || "").slice(5, 10), line.text, "talk", { talk: line.id }));
+  const texts = places.filter(x => typeof x.text === "string" && x.text.trim()).map(x => ({ x, folded: searchFold(x.text) }));
+  if (!words.every(w => texts.some(t => t.folded.includes(w)))) return [];
+  return texts.filter(t => words.some(w => t.folded.includes(w))).map(t => Object.assign({}, t.x, { text: searchSnippet(t.x.text, words) }));
 }
 // The text with the words marked.
 function markWords(text, words) {
@@ -3255,36 +3502,59 @@ function markWords(text, words) {
   if (last < text.length) parts.push(text.slice(last));
   return parts;
 }
-// A matching card's line under its title: where the first match is, its text with the words marked, and how many more.
-function searchLine(hits) {
-  const line = el("span", "stream-line searchline");
-  line.append(hits[0].where + ": ", ...markWords(hits[0].text, searchWords(state.query)));
-  if (hits.length > 1) line.append(" (" + (hits.length - 1) + " more)");
+// A matching card's line under its title: where its current match is (the first until the person moves), with the
+// words marked, a link that opens the card at the match; with several matches, their count and the buttons to the
+// previous and the next one, which jump there too.
+const searchAt = {};  // card id -> the index of the match its line shows, while the search stays the same
+function searchLine(s, hits) {
+  const at = Math.min(searchAt[s.id] || 0, hits.length - 1), hit = hits[at];
+  const line = el("span", "stream-line searchline"), jump = el("button", "searchjump"); jump.id = "searchjump-" + s.id;
+  jump.append(hit.where + ": ", ...markWords(hit.text, searchWords(state.query)));
+  jump.title = "Open the card at this match";
+  jump.addEventListener("click", (ev) => { ev.stopPropagation(); jumpToMatch(s, hit); });
+  line.append(jump);
+  if (hits.length > 1) {
+    const more = el("span", "searchmore", hits.length + " matches");
+    const step = (label, name, by) => {
+      const b = el("button", null, label); b.id = "search" + name + "-" + s.id; b.title = name === "prev" ? "Previous match" : "Next match"; b.setAttribute("aria-label", b.title);
+      b.addEventListener("click", (ev) => { ev.stopPropagation(); searchAt[s.id] = (at + by + hits.length) % hits.length; jumpToMatch(s, hits[searchAt[s.id]]); });
+      return b;
+    };
+    more.append(step("\u2039", "prev", -1), step("\u203a", "next", 1));
+    line.append(more);
+  }
   return line;
 }
-// While a search is on, the board shows the matching cards, in its own order, and the parents of matching children so
-// that a child stays under its parent (a parent that does not match has no search line). Done cards show when they
-// match. With "Include archived" the archive's matches follow at the end of the list, or under their parent when it is
-// drawn; the archive itself is not shown.
+// Opens a card at a search match: opened (in split view, chosen), on the tab that holds the match, scrolled to it and
+// marked for a few seconds. A match in the card's label, title, summary, news, Next, Blocked on or Waiting on opens
+// the card at its head.
+function jumpToMatch(s, hit) {
+  expanded[s.id] = true; chooseCard(s.id);
+  const at = hit.kind === "talk" ? { talk: hit.talk } : hit.kind === "block" ? { block: hit.block } : hit.item ? { item: hit.item } : {};
+  goToSource(s, at, "jumpmark");
+  showRow(s.id);
+}
+// While a search is on, the board shows the matching cards, in its own order and groups. Done cards show when they
+// match. With "Include archived" the archive's matches follow the open ones in their state's group; the archive itself
+// is not shown.
 function searchCards(live, old) {
   const itemsOf = {}, talkOf = {};
   for (const i of state.items) (itemsOf[i.stream] = itemsOf[i.stream] || []).push(i);
   for (const line of state.talk) (talkOf[line.stream] = talkOf[line.stream] || []).push(line);
   const searched = live.concat(state.withArchived ? old : []), hits = {};
   for (const s of searched) { const found = matchCard(state.query, s, itemsOf[s.id] || [], talkOf[s.id] || []); if (found.length) hits[s.id] = found; }
-  const byId = Object.fromEntries(state.streams.map(s => [s.id, s])), parents = new Set();
-  for (const id of Object.keys(hits)) for (let s = byId[id]; s && s.parent && !parents.has(s.parent); s = byId[s.parent]) parents.add(s.parent);
   state.hits = hits;
   const count = Object.keys(hits).length;
   document.getElementById("searchCount").textContent = count ? count + (count === 1 ? " card" : " cards") : "No cards";
-  // familiesTogether puts an archived match under its parent when the parent is drawn, and keeps the rest's order.
-  return { live: familiesTogether(live.filter(s => hits[s.id] || parents.has(s.id)).concat(old.filter(s => hits[s.id]))), old: [] };
+  return { live: live.filter(s => hits[s.id]).concat(old.filter(s => hits[s.id])), old: [] };
 }
 const searchBox = document.getElementById("boardSearch"), searchArchivedBox = document.getElementById("searchArchived");
 function searchChanged() {
   state.query = searchWords(searchBox.value).length ? searchBox.value.trim() : "";
   document.getElementById("searchArchivedRow").hidden = !state.query;
-  if (!state.query) document.getElementById("searchCount").textContent = "";
+  if (!state.query) { document.getElementById("searchCount").textContent = ""; searchFolds.clear(); }
+  for (const id of Object.keys(searchAt)) delete searchAt[id];
+  document.getElementById("searchOpen").classList.toggle("on", !!state.query);
   render();
 }
 // While an input method composes, the box waits for the word, as the chat's search box does.
@@ -3296,17 +3566,26 @@ searchBox.addEventListener("keydown", (ev) => {
   ev.preventDefault();
   if (searchBox.value) { searchBox.value = ""; searchChanged(); } else searchBox.blur();
 });
+// The box is wide while it has the focus, and its placeholder then has room for the whole hint.
+searchBox.addEventListener("focus", () => { searchBox.placeholder = "Search the board (press / to jump here)"; });
+searchBox.addEventListener("blur", () => { searchBox.placeholder = "Search (press /)"; });
 searchArchivedBox.addEventListener("change", () => { state.withArchived = searchArchivedBox.checked; render(); });
+// The magnifier, shown in the box's place in a short title row, opens the box over the row until the focus leaves it.
+const headTop = document.querySelector("header.top"), headSearch = document.getElementById("headSearch");
+function openSearch() { if (headTop.classList.contains("nosearch")) headTop.classList.add("searching"); searchBox.focus(); }
+document.getElementById("searchOpen").addEventListener("click", openSearch);
+headSearch.addEventListener("focusout", (ev) => { if (!headSearch.contains(ev.relatedTarget)) headTop.classList.remove("searching"); });
 // "/" puts the focus in the box, on the Board view, unless the person is typing somewhere.
 document.addEventListener("keydown", (ev) => {
   if (ev.key !== "/" || ev.metaKey || ev.ctrlKey || ev.altKey || teamOn) return;
   if (ev.target && ev.target.closest && ev.target.closest("input, textarea, select, [contenteditable]")) return;
-  ev.preventDefault(); searchBox.focus();
+  ev.preventDefault(); openSearch();
 });
 
 function render() {
   if (dragging) return;  // the drop draws the page again
   drawnAt = Date.now();
+  readBoxSizes();
   const active = document.activeElement; const keep = active && active.id ? { id: active.id, a: active.selectionStart, b: active.selectionEnd } : null;
   // In split view the pane's scroll is kept, and the order of the cards moves nothing: the pane holds one card.
   const pane = cardPane(), y = pane ? pane.scrollTop : window.scrollY;
@@ -3319,25 +3598,28 @@ function render() {
   let fellBack = false;
   if (state.loaded < COLLECTIONS.length && !state.error) sb.replaceChildren(el("div", "empty", "Loading the board…"));
   else {
-    const session = chosenSession(); shownSession = session;
-    let live = liveOrder(state.streams.filter(x => !x.archived)).filter(x => inSession(x, session));
-    let old = state.streams.filter(x => x.archived && inSession(x, session)).sort(archiveOrder);
+    const session = chosenSession(), area = chosenArea(); shownSession = session; shownArea = area;
+    let live = liveOrder(state.streams.filter(x => !x.archived)).filter(x => inSession(x, session) && inArea(x, area));
+    let old = state.streams.filter(x => x.archived && inSession(x, session) && inArea(x, area)).sort(archiveOrder);
     if (state.query) ({ live, old } = searchCards(live, old));
     // In split view the archive's rows are in the list, and #streams, the pane, holds the chosen card alone.
     const split = splitShown();
-    if (split) fellBack = drawSplit(live, old); else sb.replaceChildren(...live.map(s => renderStream(s)));
+    if (split) fellBack = drawSplit(live, old); else sb.replaceChildren(...drawGroups(live, s => renderStream(s)));
     document.getElementById("archiveSec").hidden = split || !old.length || teamOn;
     document.getElementById("archiveSum").textContent = "Archive (" + old.length + ")";
     document.getElementById("archive").replaceChildren(...(split ? [] : old.map(s => renderStream(s))));
     const anyLive = state.streams.some(x => !x.archived);
-    if (!live.length && !state.error && !sb.children.length) sb.append(el("div", "empty", state.query ? "No card matches the search." : anyLive ? "No work streams in this session." : "No work streams yet. Claude adds them after each milestone."));
+    if (!live.length && !state.error && !sb.children.length) sb.append(el("div", "empty", state.query ? "No card matches the search." : anyLive ? (area === null ? "No work streams in this session." : "No work streams in this area.") : "No work streams yet. Claude adds them after each milestone."));
   }
   watchCardParts();
+  keepBoxSizes();
   drawSessionTabs();
+  drawAreaTabs();
+  drawNewArea();
   renderBar();
   drawSessionChoice();
   renderLog();
-  if (teamOn) for (const id of ["sessionTabs", "logSec"]) document.getElementById(id).hidden = true;
+  if (teamOn) for (const id of ["sessionTabs", "areaTabs", "logSec"]) document.getElementById(id).hidden = true;
   // A row of the split view's list takes the focus back without scrolling the list, which drawSplit put back in place.
   if (keep) { const e = document.getElementById(keep.id); if (e) { e.focus({ preventScroll: !!e.closest("#splitList") }); try { e.setSelectionRange(keep.a, keep.b); } catch (x) {} } }
   // The window, or in split view the pane, goes back where it was. A switch between the views starts at the top.
@@ -3351,6 +3633,9 @@ function render() {
   }
   // The chosen card left the list (archived, on another session tab, deleted) and the next one shows in the pane.
   if (fellBack) showChosen(chosenId);
+  // An open Actions menu is placed once the window has its scroll back.
+  placeOpenMenu();
+  keepJumpMark();
 }
 
 // A reply Claude has not read yet: Claude stamps seenAt on an item when it reads the reply.
@@ -3931,6 +4216,7 @@ function logEntries() {
 // Opens the card a log line belongs to: expands it (in split view, chooses it), opens the archive when the card is
 // archived, and scrolls to it. In split view the list stays where it is, so the Log at its end stays in view.
 function openFromLog(s) {
+  revealCard(s.id);
   expanded[s.id] = true; chooseCard(s.id);
   if (s.archived) document.getElementById("archiveFold").open = true;
   render();
@@ -4131,30 +4417,27 @@ function manualOrder(cards, ids) {
   const newest = (a, b) => (b.no || 0) - (a.no || 0) || (b.sub || 0) - (a.sub || 0) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
   return cards.filter(s => !place.has(s.id)).sort(newest).concat(cards.filter(s => place.has(s.id)).sort((a, b) => place.get(a.id) - place.get(b.id)));
 }
-function liveOrder(cards) { return familiesTogether(manualOn ? manualOrder(cards, storedOrder()) : cards.slice().sort(streamOrder)); }
-// A sub-card follows its parent. A family, a card and the cards under it at any depth, takes the place of its first
-// member in `cards` (the most urgent one in the automatic order), and the cards under the top card follow it by number.
-// A card whose parent is not in `cards` (archived or gone) stands alone.
-function familiesTogether(cards) {
-  const byId = new Map(cards.map(s => [s.id, s]));
-  const topOf = (s) => { const seen = new Set([s.id]); let c = s; while (c.parent && byId.has(c.parent) && !seen.has(c.parent)) { c = byId.get(c.parent); seen.add(c.id); } return c; };
-  const families = new Map();
-  for (const s of cards) { const top = topOf(s); if (!families.has(top.id)) families.set(top.id, []); families.get(top.id).push(s); }
-  const byNumber = (a, b) => (a.no || 0) - (b.no || 0) || (a.sub || 0) - (b.sub || 0);
-  return [...families.entries()].flatMap(([id, members]) => [byId.get(id)].concat(members.filter(s => s.id !== id).sort(byNumber)));
+// The order of the cards on the board. The groups (see drawGroups) take the cards of their state from it, in its order.
+function liveOrder(cards) { return manualOn ? manualOrder(cards, storedOrder()) : cards.slice().sort(streamOrder); }
+// The whole order after a card moved within its group: the card right after the card it now follows in its group
+// (`after`), or first when it leads the group. Every other card keeps its place, those of other groups and those a
+// tab hides too.
+function orderAfterGroupMove(all, id, after) {
+  const rest = all.filter(x => x !== id);
+  rest.splice(after ? rest.indexOf(after) + 1 : 0, 0, id);
+  return rest;
 }
-// The whole order after a move among the cards shown (a session tab shows only some): `shown` holds their ids in
-// their new order. Each place that held a shown card takes the next of them, so hidden cards keep their places.
-function placeShown(all, shown) {
-  const moved = new Set(shown); let next = 0;
-  return all.map(id => moved.has(id) ? shown[next++] : id);
-}
-// `shown` comes from the page, which a drag keeps as it was, so a card archived or deleted meanwhile is left out.
-function moveCards(shown) {
+// `after` comes from the page, which a drag keeps as it was: a card archived or deleted meanwhile moves nothing.
+function moveInGroup(id, after) {
   const all = liveOrder(state.streams.filter(s => !s.archived)).map(s => s.id);
-  const ids = placeShown(all, shown.filter(id => all.includes(id)));
+  if (!all.includes(id) || (after && !all.includes(after))) { render(); return; }
+  const ids = orderAfterGroupMove(all, id, after);
   if (ids.join("\n") === all.join("\n")) { render(); return; }
   saveOrder(ids);
+}
+// The cards drawn in a card's group, open ones, in their order on the page.
+function groupShown(s) {
+  return liveCards().map(c => state.streams.find(x => x.id === c.dataset.stream)).filter(c => c && !c.archived && stateKey(c) === stateKey(s));
 }
 // The new order shows at once. A refused write puts the cards back and says so for a few seconds. When no order was
 // stored before, the cards' places are the automatic order, so manual order goes off again, box and stored choice.
@@ -4172,49 +4455,35 @@ async function saveOrder(ids) {
     setTimeout(() => { if (state.error === message) { state.error = ""; render(); } }, 4000);
   }
 }
-// The drag handle: a button named after its card. Arrow Up and Arrow Down move the card one place among the cards
-// shown. A drag with the mouse, a pen or a finger moves the card past each card whose middle it crosses; the drop saves.
+// The drag handle: a button named after its card. Arrow Up and Arrow Down move the card one place within its group. A
+// drag with the mouse, a pen or a finger moves the card past each card of its group whose middle it crosses; the drop
+// saves.
 let dragging = false;
 function gripIcon() { return document.getElementById("gripIcon").content.firstElementChild.cloneNode(true); }
 function dragHandle(s) {
   const b = el("button", "grip"); b.id = "grip-" + s.id; b.append(gripIcon());
-  b.setAttribute("aria-label", "Move " + (hasNumber(s) ? cardLabel(s) + " " : "") + (s.title || s.id)); b.title = "Drag, or use the arrow keys, to move the card";
+  b.setAttribute("aria-label", "Move " + (hasNumber(s) ? cardLabel(s) + " " : "") + (s.title || s.id));
+  b.title = manualOn ? "Drag, or use the arrow keys, to move the card" : "Drag onto an area's tab to give the card that area";
   if (canMoveUnder(s)) b.title += ". → puts it under the card above it at its level, ← takes it out one level, Enter opens Move under";
   b.addEventListener("keydown", (ev) => {
     if (canMoveUnder(s) && ["ArrowRight", "ArrowLeft", "Enter"].includes(ev.key)) { ev.preventDefault(); levelKey(s, ev.key); return; }
     const step = ev.key === "ArrowUp" ? -1 : ev.key === "ArrowDown" ? 1 : 0;
-    if (!step) return;
+    if (!step || !manualOn) return;
     ev.preventDefault();
-    const shown = liveCards().map(c => c.dataset.stream), from = shown.indexOf(s.id), to = from + step;
+    const shown = groupShown(s).map(c => c.id), from = shown.indexOf(s.id), to = from + step;
     if (from < 0 || to < 0 || to >= shown.length) return;
     shown.splice(to, 0, shown.splice(from, 1)[0]);
-    moveCards(shown);
+    moveInGroup(s.id, shown[to - 1] || "");
   });
   b.addEventListener("pointerdown", (ev) => dragCard(ev, b));
   return b;
 }
 // The level keys on a card's grip, where the board's server can move cards (the Move under... button's rule).
-// → puts the card under the nearest card above it with the same parent, as an outline indents: under a top card for
-// a top card, under a sibling for a sub-card. ← takes it out one level (the server's move-out); a card that becomes a
-// top card is placed right after the family it left (orderAfterMoveOut). Enter opens the card with its Move under
-// form, the picker focused. The grip keeps the focus: render keeps it by its id.
+// → puts the card under the nearest card above it in its group with the same parent, as an outline indents: under a
+// top card for a top card, under a sibling for a sub-card. ← takes it out one level (the server's move-out); the card
+// keeps its place in the order. Enter opens the card with its Move under form, the picker focused. The grip keeps
+// the focus: render keeps it by its id.
 function canMoveUnder(s) { return Boolean(window.board && window.board.moveUnder && window.board.moveOut) && s.state !== "incoming"; }
-// The manual order after ← takes a card out from under a top card: the card, with the cards under it, right after the
-// family it leaves. Without this it would go back to its own stored place, which can be anywhere, since a family's
-// cards follow their top card whatever their own places. Null when the card stays in a family the page shows (under a
-// grandparent that is not archived). Under an archived or missing grandparent the card stands alone on the page, so it
-// is placed like a card that leaves a top card.
-function orderAfterMoveOut(s) {
-  const cards = liveOrder(state.streams.filter(c => !c.archived)), byId = new Map(cards.map(c => [c.id, c]));
-  const parent = byId.get(s.parent);
-  if (!parent || (parent.parent && byId.has(parent.parent))) return null;
-  const within = (c, topId) => { for (let x = c, n = 0; x && n <= cards.length; x = byId.get(x.parent), n++) if (x.id === topId) return true; return false; };
-  const moving = cards.filter(c => within(c, s.id)).map(c => c.id);
-  const rest = cards.map(c => c.id).filter(id => !moving.includes(id));
-  const lastOfFamily = rest.reduce((at, id, n) => within(byId.get(id), parent.id) ? n : at, -1);
-  rest.splice(lastOfFamily + 1, 0, ...moving);
-  return rest;
-}
 function levelKey(s, key) {
   if (key === "Enter") {
     expanded[s.id] = true; movingUnder[s.id] = { parent: "" }; render();
@@ -4223,14 +4492,17 @@ function levelKey(s, key) {
     return;
   }
   if (key === "ArrowLeft") {
-    if (!s.parent) return;
-    const order = orderAfterMoveOut(s);
-    window.board.moveOut(s.id).then(() => { clearSendFailure(); if (order) saveOrder(order); }, fail);
+    if (s.parent) window.board.moveOut(s.id).then(clearSendFailure, fail);
     return;
   }
-  const shown = liveCards().map(c => state.streams.find(x => x.id === c.dataset.stream)).filter(Boolean);
+  const shown = groupShown(s);
   const above = shown.slice(0, shown.findIndex(c => c.id === s.id)).reverse().find(c => (c.parent || "") === (s.parent || ""));
   if (above) window.board.moveUnder(s.id, above.id).then(clearSendFailure, fail);
+}
+// The area tab under a point, while the tabs are by area: All is none.
+function areaTabAt(x, y) {
+  const hit = document.elementFromPoint(x, y), tab = hit && hit.closest("#areaTabs .areatab");
+  return tab && "area" in tab.dataset ? tab : null;
 }
 function dragCard(ev, grip) {
   if (ev.button !== 0) return;
@@ -4239,20 +4511,34 @@ function dragCard(ev, grip) {
   grip.setPointerCapture(ev.pointerId);
   dragging = true; card.classList.add("dragging");
   const middle = (c) => { const r = c.getBoundingClientRect(); return r.top + r.height / 2; };
-  // The other cards move around the dragged one, which stays in the page and keeps the pointer.
+  // With manual order the other cards of the group move around the dragged one, which stays in the page and keeps
+  // the pointer; a search's archived matches, last in the group, have no place in the order and stay. An area's tab
+  // under the pointer shows it takes the card, when the card may carry an area (as the Area... entry).
+  const live = new Set(state.streams.filter(s => !s.archived).map(s => s.id));
+  const takesArea = planShown(state.streams.find(s => s.id === card.dataset.stream));
+  let target = null;
   const move = (e) => {
+    const tab = areaTabAt(e.clientX, e.clientY);
+    const lit = takesArea ? tab : null;
+    if (lit !== target) { if (target) target.classList.remove("droptarget"); target = lit; if (lit) lit.classList.add("droptarget"); }
+    if (!manualOn || tab) return;
     let other;
-    while ((other = card.previousElementSibling) && other.dataset.stream && e.clientY < middle(other)) card.after(other);
-    while ((other = card.nextElementSibling) && other.dataset.stream && e.clientY > middle(other)) card.before(other);
+    while ((other = card.previousElementSibling) && live.has(other.dataset.stream) && e.clientY < middle(other)) card.after(other);
+    while ((other = card.nextElementSibling) && live.has(other.dataset.stream) && e.clientY > middle(other)) card.before(other);
   };
-  // A drop saves. A cancel, or a capture lost without either (it also follows every drop), draws the page again.
+  // A drop on an area's tab sets the card's area, as its Area box does; elsewhere, with manual order, a drop saves
+  // the order. A cancel, or a capture lost without either (it also follows every drop), draws the page again.
   let ended = false;
   const end = (e) => {
     if (ended) return;
     ended = true;
     for (const [name, handler] of listeners) grip.removeEventListener(name, handler);
+    if (target) target.classList.remove("droptarget");
     card.classList.remove("dragging"); dragging = false;
-    if (e.type === "pointerup") moveCards(liveCards().map(c => c.dataset.stream)); else render();
+    const before = card.previousElementSibling, tab = e.type === "pointerup" ? areaTabAt(e.clientX, e.clientY) : null;
+    if (tab) { render(); if (takesArea) savePlan(card.dataset.stream, "area", tab.dataset.area); }
+    else if (e.type === "pointerup" && manualOn) moveInGroup(card.dataset.stream, before && before.dataset.stream || "");
+    else render();
   };
   const listeners = [["pointermove", move], ["pointerup", end], ["pointercancel", end], ["lostpointercapture", end]];
   for (const [name, handler] of listeners) grip.addEventListener(name, handler);
@@ -4276,9 +4562,10 @@ function drawView() {
   document.getElementById("splitList").hidden = !split; document.getElementById("splitHandle").hidden = !split;
   document.getElementById("split").classList.toggle("on", split);
   if (split) document.documentElement.dataset.view = "split"; else delete document.documentElement.dataset.view;
-  // drawSplit puts the Log at the end of the list; the stacked view has it after the archive.
+  // drawSplit puts the Log at the end of the list; the stacked view has it after the archive, and empties the hidden
+  // list, whose groups have the ids of the stacked view's.
   const archiveSec = document.getElementById("archiveSec"), logSec = document.getElementById("logSec");
-  if (!split && logSec.previousElementSibling !== archiveSec) archiveSec.after(logSec);
+  if (!split && logSec.previousElementSibling !== archiveSec) { archiveSec.after(logSec); document.getElementById("splitList").replaceChildren(); }
 }
 function setView(view) { viewChoice = view; keepChoice("board-view", view); render(); }
 document.getElementById("viewToggle").addEventListener("click", () => setView(viewChoice === "split" ? "stacked" : "split"));
@@ -4306,12 +4593,14 @@ function showChosen(id) { const pane = cardPane(); if (pane) pane.scrollTop = 0;
 // at the right. Its tooltip gives the title, the summary and what comes next whole, one to a line.
 function listRow(s) {
   const f = facts(s);
-  const row = el("button", "splitrow" + frameClasses(s, f) + (s.parent ? " child" : "")); row.id = "row-" + s.id; row.dataset.stream = s.id;
+  const row = el("button", "splitrow" + frameClasses(s, f)); row.id = "row-" + s.id; row.dataset.stream = s.id;
   if (s.id === chosenId) row.setAttribute("aria-current", "true");
   const first = el("span", "rowline");
   if (hasNumber(s)) { const no = el("span", "wno"); no.append(el("span", "wnoW", "W"), cardLabel(s).slice(1)); first.append(no); }
   first.append(el("span", "rowtitle", s.title || s.id));
   if (s.state === "done" && !s.archived && state.canWrite) first.append(titleArchive(s));
+  const hits = state.query && state.hits[s.id];
+  if (hits) first.append(el("span", "hitcount", hits.length + (hits.length === 1 ? " match" : " matches")));
   first.append(statePill(s, f));
   // Shown only when the list is narrow, where the pill is hidden: the card has an open ask.
   if (f.open.length) first.append(el("span", "rowdot"));
@@ -4336,7 +4625,7 @@ function drawSplit(live, old) {
   const before = chosenId;
   chosenId = pickSelected(live.concat(archiveFold.open ? old : []).map(s => s.id), chosenId);
   const scrolled = list.scrollTop;
-  const rows = live.map(listRow);
+  const rows = drawGroups(live, listRow);
   if (old.length) {
     const fold = el("details", "fold"); fold.open = archiveFold.open;
     const stack = el("div", "stack"); stack.append(...old.map(listRow));
@@ -4402,25 +4691,33 @@ splitHandle.addEventListener("keydown", (ev) => {
   setListWidth(document.getElementById("splitList").getBoundingClientRect().width / pageZoom() + step);
 });
 
-// "Group sessions in tabs" in the settings menu, per viewer. On, and with more than one known session, a row of tabs
-// under the header: All, then one per session, the home session first. A card with no owner, or with the home
-// session's name as owner, is the home session's.
+// "Tabs" in the settings menu, per viewer, kept in this browser (board-tabs): none, by session or by area. A browser
+// that had the older "Group sessions in tabs" on (board-session-tabs) starts by session.
+const TAB_MODES = ["none", "session", "area"];
+let tabsMode = storedChoice("board-tabs", TAB_MODES, storedOn("board-session-tabs") ? "session" : "none");
+function drawTabsChoice() { for (const b of document.querySelectorAll("[data-tabs-choice]")) b.setAttribute("aria-pressed", String(b.dataset.tabsChoice === tabsMode)); }
+document.getElementById("tabsOpts").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-tabs-choice]"); if (!b) return;
+  tabsMode = b.dataset.tabsChoice; keepChoice("board-tabs", tabsMode); drawTabsChoice(); render();
+});
+drawTabsChoice();
+// By session, with more than one known session, a row of tabs under the header: All, then one per session, the home
+// session first. A card with no owner, or with the home session's name as owner, is the home session's.
 // The chosen tab is kept in this browser: "" for the home session, whether or not the server has named it yet, another
 // session's name, or none for All. While that session is not known, the page shows All and keeps the choice.
-let sessionTabsOn = storedOn("board-session-tabs");
-const sessionTabsShow = document.getElementById("sessionTabsShow");
-sessionTabsShow.checked = sessionTabsOn;
-sessionTabsShow.addEventListener("change", () => { sessionTabsOn = sessionTabsShow.checked; saveOn("board-session-tabs", sessionTabsOn); render(); });
 // The sessions that get a tab: the home session ("" when the server has not named it), then the other known ones.
 function tabSessions() { return [listening.home].concat(sessionNames().filter(n => n !== listening.home)); }
 // The session whose cards are shown, or null for all of them.
 function chosenSession() {
   const names = tabSessions();
-  if (!sessionTabsOn || names.length < 2) return null;
+  if (tabsMode !== "session" || names.length < 2) return null;
   let chosen = null;
   try { chosen = localStorage.getItem("board-session-tab"); } catch (e) {}
   if (chosen === "") return listening.home;
   return names.includes(chosen) ? chosen : null;
+}
+function chooseSession(session) {
+  try { if (session === null) localStorage.removeItem("board-session-tab"); else localStorage.setItem("board-session-tab", session === listening.home ? "" : session); } catch (e) {}
 }
 function inSession(s, session) { return session === null || cardSession(s) === session; }
 // Each tab counts the open items that need the person on its cards on the board, and shows nothing at 0. A session's
@@ -4429,7 +4726,7 @@ function inSession(s, session) { return session === null || cardSession(s) === s
 // closes it (see closeSessionTab), once the server has named the home session.
 function drawSessionTabs() {
   const row = document.getElementById("sessionTabs"), names = tabSessions(), chosen = chosenSession();
-  row.hidden = !sessionTabsOn || names.length < 2;
+  row.hidden = tabsMode !== "session" || names.length < 2;
   if (row.hidden) { row.replaceChildren(); return; }
   const tab = (session, label) => {
     const need = state.streams.filter(s => !s.archived && inSession(s, session)).reduce((n, s) => n + facts(s).open.length, 0);
@@ -4439,8 +4736,7 @@ function drawSessionTabs() {
     t.append(...markSpans(session));
     if (need) t.append(el("span", "n", need));
     t.addEventListener("click", () => {
-      try { if (session === null) localStorage.removeItem("board-session-tab"); else localStorage.setItem("board-session-tab", session === listening.home ? "" : session); } catch (e) {}
-      render();
+      chooseSession(session); render();
     });
     return t;
   };
@@ -4457,6 +4753,61 @@ function drawSessionTabs() {
     return wrap;
   };
   row.replaceChildren(tab(null, "All"), ...names.map(sessionTab));
+}
+
+// By area, a row of tabs under the header: All, a tab per area of the open cards, of the team's list when the board
+// has joined a team, and of the areas the person added with + (kept in this browser, board-new-areas, until a card
+// has one), in name order, then No area. Each counts the open items that need the person on its cards, as a session's
+// tab does. The chosen tab is kept in this browser (board-area-tab): an area's name, "" for No area, none for All; an
+// area no longer offered shows All. A card dropped on an area's tab, or on No area, gets that area (see dragCard).
+const AREA_MAX = 40;
+function cardArea(s) { return typeof s.area === "string" ? s.area.trim() : ""; }
+function keptAreas() {
+  try { const kept = JSON.parse(localStorage.getItem("board-new-areas")); return Array.isArray(kept) ? kept.filter(a => typeof a === "string" && a) : []; } catch (e) { return []; }
+}
+function tabAreas() {
+  const onCards = state.streams.filter(s => !s.archived).map(cardArea).filter(Boolean);
+  return [...new Set(onCards.concat(teamJoined() ? teamAreas() : [], keptAreas()))].sort((a, b) => a.localeCompare(b));
+}
+// The area whose cards are shown: a name, "" for No area, or null for all of them.
+function chosenArea() {
+  if (tabsMode !== "area") return null;
+  let chosen = null;
+  try { chosen = localStorage.getItem("board-area-tab"); } catch (e) {}
+  return chosen === "" || tabAreas().includes(chosen) ? chosen : null;
+}
+function inArea(s, area) { return area === null || cardArea(s) === area; }
+function chooseArea(area) {
+  try { if (area === null) localStorage.removeItem("board-area-tab"); else localStorage.setItem("board-area-tab", area); } catch (e) {}
+}
+function drawAreaTabs() {
+  const row = document.getElementById("areaTabs");
+  row.hidden = tabsMode !== "area";
+  if (row.hidden) { row.replaceChildren(); return; }
+  // An added area leaves the kept list once a card on the board has it.
+  const kept = keptAreas(), onCards = new Set(state.streams.map(cardArea));
+  if (kept.some(a => onCards.has(a))) keepChoice("board-new-areas", JSON.stringify(kept.filter(a => !onCards.has(a))));
+  const chosen = chosenArea();
+  const tab = (area, label) => {
+    const need = state.streams.filter(s => !s.archived && inArea(s, area)).reduce((n, s) => n + facts(s).open.length, 0);
+    const t = el("button", "tab areatab" + (need ? " hot" : ""), label); t.id = "areatab-" + (area === null ? "*" : encodeURIComponent(area));
+    t.setAttribute("role", "tab"); t.setAttribute("aria-selected", String(chosen === area));
+    if (area !== null) t.dataset.area = area;
+    if (need) t.append(el("span", "n", need));
+    t.addEventListener("click", () => { chooseArea(area); render(); });
+    return t;
+  };
+  row.replaceChildren(tab(null, "All"), ...tabAreas().map(a => tab(a, a)), tab("", "No area"));
+}
+// Adds an area from +'s New area: kept in this browser until a card has it, and chosen, so the next card the New
+// work stream form opens gets it.
+function addArea(name) {
+  const area = String(name || "").trim().slice(0, AREA_MAX);
+  if (!area) return false;
+  const kept = keptAreas();
+  if (!tabAreas().includes(area)) keepChoice("board-new-areas", JSON.stringify(kept.concat([area])));
+  chooseArea(area); render();
+  return true;
 }
 // The labels the person gave the session tabs, meta/sessionLabels `labels`: session name -> label of at most 20
 // characters. Only the tabs, the cards' session chips and the New work stream form show them. Ownership, the
@@ -4566,14 +4917,43 @@ async function closeSessionTab(name) {
   } catch (e) { fail(e); }
 }
 const newForm = document.getElementById("newForm");
-// The form opens with the chosen tab's session, when there is one.
-document.getElementById("newStream").addEventListener("click", () => {
+// The form opens with the chosen tab's session, when there is one, and says the chosen area tab's area, which the new
+// card gets.
+function openNewForm() {
   newForm.hidden = !newForm.hidden;
   if (newForm.hidden) return;
   const session = chosenSession();
   if (session !== null) document.getElementById("nsSession").value = session === listening.home ? "" : session;
+  drawNewArea();
   document.getElementById("nsTitle").focus();
+}
+function drawNewArea() {
+  const area = chosenArea(), row = document.getElementById("nsAreaRow");
+  row.hidden = !area; row.textContent = area ? "In the area " + area + "." : "";
+}
+// While the tabs are by area, + opens a menu: New card opens the form, New area asks a name and adds its tab.
+const addMenu = document.getElementById("addMenu"), addButton = document.getElementById("newStream"), areaForm = document.getElementById("areaForm");
+function showAddMenu(open) {
+  addMenu.hidden = !open; addButton.setAttribute("aria-expanded", String(open));
+  if (open) { areaForm.hidden = true; placeMenu(addButton, addMenu); } else areaForm.hidden = true;
+}
+addButton.addEventListener("click", (ev) => {
+  if (tabsMode !== "area") { openNewForm(); return; }
+  showAddMenu(addMenu.hidden);
+  if (!addMenu.hidden && ev.detail === 0) document.getElementById("addCard").focus();
 });
+addButton.setAttribute("aria-haspopup", "menu");
+document.getElementById("addCard").addEventListener("click", () => { showAddMenu(false); if (newForm.hidden) openNewForm(); else drawNewArea(); });
+document.getElementById("addArea").addEventListener("click", () => { areaForm.hidden = false; placeMenu(addButton, addMenu); document.getElementById("areaName").focus(); });
+areaForm.addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const name = document.getElementById("areaName");
+  if (!addArea(name.value)) return;
+  name.value = ""; showAddMenu(false); drawNewArea(); addButton.focus();
+});
+addMenu.addEventListener("keydown", menuKeys);
+document.addEventListener("click", (ev) => { if (!addMenu.hidden && !ev.target.closest("#addWrap")) showAddMenu(false); });
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !addMenu.hidden) { showAddMenu(false); addButton.focus(); } });
 document.getElementById("nsCancel").addEventListener("click", () => { newForm.hidden = true; });
 // The form is drawn once, not by render(), so its files are drawn on their own.
 const newStreamDraft = { files: [] };
@@ -4617,11 +4997,13 @@ function newRecurringCard(title, text) {
   return { card: { repeat, summary: "Recurring card opened by you. Waiting for Claude to set its first run." }, note };
 }
 // Writes a card opened from the form, with the next number, and the person's first note on it, which wakes the
-// session. A recurring card carries its schedule, and its note says what to set up. Gives the new card's id.
+// session. A recurring card carries its schedule, and its note says what to set up. A card opened on an area's tab
+// has that area. Gives the new card's id.
 async function sendNewStream(title, text, recurring, files) {
   const at = new Date().toISOString();
   const no = await takeNumber();
-  const fields = Object.assign({ no, title, state: "idle", createdBy: "you", order: 0.1, summary: "Opened by you. Waiting for Claude to pick it up.", updated: at.slice(5, 16).replace("T", " "), updatedAt: at, readAt: at }, recurring ? recurring.card : {}, newStreamOwner(), newStreamPrivacy());
+  const area = chosenArea();
+  const fields = Object.assign({ no, title, state: "idle", createdBy: "you", order: 0.1, summary: "Opened by you. Waiting for Claude to pick it up.", updated: at.slice(5, 16).replace("T", " "), updatedAt: at, readAt: at }, recurring ? recurring.card : {}, newStreamOwner(), newStreamPrivacy(), area ? { area } : {});
   const ref = await state.db.collection("streams").add(fields);
   const note = recurring ? recurring.note : text;
   await state.db.collection("items").add(Object.assign({ stream: ref.id, kind: "question", askedBy: "you", title: note.slice(0, 90), reply: note, status: "answered", order: Date.now(), repliedAt: at }, files.length ? { files } : {}));
@@ -4917,7 +5299,7 @@ function drawTeam() {
   // The board's own parts step aside: the cards here, the archive, session tabs and log at the end of render().
   document.getElementById("teamSec").hidden = !teamOn;
   document.getElementById("split").hidden = teamOn;
-  document.getElementById("searchRow").hidden = teamOn;
+  document.getElementById("headSearch").hidden = teamOn;
   document.getElementById("viewSwitch").hidden = !(window.board && window.board.team);
   document.getElementById("teamToggle").setAttribute("aria-pressed", String(teamOn));
   document.getElementById("boardTab").setAttribute("aria-pressed", String(!teamOn));
@@ -5104,30 +5486,45 @@ function planShown(s) { return state.canWrite && !s.team && !s.archived; }
 // What the person typed in a card's Deadline or Area ("deadline:<card id>", "area:<card id>"), until its change event
 // writes it: the page draws again on every store event, and the boxes are drawn from the draft while it lasts.
 const planDrafts = {};
-// On the person's own open card: a Deadline date and an Area, the team's list when it has one, else free text. Each
-// writes the card in one batch, as a card update, and an empty value removes the field (null).
-function planRow(s) {
-  const row = el("div", "row planrow");
-  const shown = (field, stored) => (field + ":" + s.id) in planDrafts ? planDrafts[field + ":" + s.id] : stored;
-  const date = el("input", "line plandate"); date.type = "date"; date.id = "deadline-" + s.id; date.value = shown("deadline", isDay(s.deadline) ? s.deadline : "");
-  date.setAttribute("aria-label", "Deadline");
-  date.addEventListener("input", () => { planDrafts["deadline:" + s.id] = date.value; });
-  date.addEventListener("change", () => savePlan(s.id, "deadline", date.value));
-  const areas = teamAreas();
-  let area;
-  if (areas.length) {
-    area = el("select", "line teamunder");
-    area.append(Object.assign(el("option", null, "No area"), { value: "" }));
-    const chosen = shown("area", s.area || "");
-    for (const a of areas.concat(s.area && !areas.includes(s.area) ? [s.area] : [])) { const o = el("option", null, a); o.value = a; o.selected = a === chosen; area.append(o); }
+// On the person's own open card, Deadline... and Area... in the Actions menu each open a small form in the note box
+// (planOpen, card id -> "deadline" or "area"): a Deadline date, or an Area, the team's list when it has one, else free
+// text. Each writes the card in one batch, as a card update, and an empty value removes the field (null). Done or
+// Escape closes the form.
+const planOpen = {};
+function planInput(s, field) {
+  const shown = (stored) => (field + ":" + s.id) in planDrafts ? planDrafts[field + ":" + s.id] : stored;
+  let box;
+  if (field === "deadline") {
+    box = el("input", "line plandate"); box.type = "date"; box.value = shown(isDay(s.deadline) ? s.deadline : "");
+  } else if (teamAreas().length) {
+    const areas = teamAreas(), chosen = shown(s.area || "");
+    box = el("select", "line teamunder");
+    box.append(Object.assign(el("option", null, "No area"), { value: "" }));
+    for (const a of areas.concat(s.area && !areas.includes(s.area) ? [s.area] : [])) { const o = el("option", null, a); o.value = a; o.selected = a === chosen; box.append(o); }
   } else {
-    area = el("input", "line planarea"); area.type = "text"; area.maxLength = 40; area.placeholder = "Area"; area.value = shown("area", s.area || "");
+    box = el("input", "line planarea"); box.type = "text"; box.maxLength = 40; box.placeholder = "Area"; box.value = shown(s.area || "");
   }
-  area.id = "area-" + s.id; area.setAttribute("aria-label", "Area");
-  area.addEventListener("input", () => { planDrafts["area:" + s.id] = area.value; });
-  area.addEventListener("change", () => savePlan(s.id, "area", area.value.trim()));
-  row.append(el("span", "sub", "Deadline"), date, el("span", "sub", "Area"), area);
-  return row;
+  box.id = field + "-" + s.id; box.setAttribute("aria-label", field === "deadline" ? "Deadline" : "Area");
+  box.addEventListener("input", () => { planDrafts[field + ":" + s.id] = box.value; });
+  box.addEventListener("change", () => savePlan(s.id, field, field === "area" ? box.value.trim() : box.value));
+  return box;
+}
+function planForm(s, field) {
+  const label = field === "deadline" ? "Deadline" : "Area", form = el("div", "row planform");
+  form.setAttribute("role", "group"); form.setAttribute("aria-label", label);
+  const close = () => { delete planOpen[s.id]; render(); const back = document.getElementById("actions-" + s.id); if (back) back.focus(); };
+  form.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); close(); } });
+  const done = el("button", null, "Done"); done.addEventListener("click", close);
+  form.append(el("span", "sub", label), planInput(s, field), done);
+  return form;
+}
+// The menu's two entries.
+function planButtons(s) {
+  return [["deadline", "Deadline..."], ["area", "Area..."]].map(([field, label]) => {
+    const b = el("button", null, label);
+    b.addEventListener("click", () => { planOpen[s.id] = field; render(); const box = document.getElementById(field + "-" + s.id); if (box) box.focus(); });
+    return b;
+  });
 }
 // Writes the field on the card as it stands now; the draft goes once written, and stays when the write is refused.
 async function savePlan(id, field, value) {
@@ -5317,7 +5714,7 @@ function teamCardView(member, name) {
   }
   if (mine) {
     const board = el("button", null, "Open on the Board");
-    board.addEventListener("click", () => { expanded[c.id] = true; chooseCard(c.id); showTeamPage(false); });
+    board.addEventListener("click", () => { revealCard(c.id); expanded[c.id] = true; chooseCard(c.id); showTeamPage(false); });
     const row = el("div", "row"); row.append(board, close); box.append(row);
     return box;
   }
@@ -5443,7 +5840,7 @@ function messagesParts() {
     const tr = el("tr", "clickable"); tr.dataset.card = s.id;
     tr.append(el("td", "who", m.kind + " " + m.who), el("td", "ttl", (hasNumber(s) ? cardLabel(s) + " " : "") + (s.title || s.id)), el("td", null, m.about.trim()),
       el("td", null, m.status), el("td", "wno2", ageText(s.updatedAt)));
-    tr.addEventListener("click", () => { expanded[s.id] = true; chooseCard(s.id); showTeamPage(false); });
+    tr.addEventListener("click", () => { revealCard(s.id); expanded[s.id] = true; chooseCard(s.id); showTeamPage(false); });
     table.append(tr);
   }
   const box = el("div", "tablebox"); box.append(table);

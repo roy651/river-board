@@ -349,18 +349,31 @@ finish({ w1: marks("w1"), w2: marks("w2"), w3: marks("w3"), w4: marks("w4"), red
         streams = [{"id": "w1", "no": 1, "title": "Mine", "state": "running", "deadline": PAST, "readAt": "2026-12-01T00:00:00Z", "updatedAt": "2026-12-01T00:00:00Z"},
                    {"id": "w2", "no": 2, "title": "Free text", "state": "idle"}]
         team = self.team(areas=["Infra", "UI"])
+        # Since 0.39.0 the boxes are in the Actions menu: Deadline... and Area... each open a small form in the note box.
         script = """
 const set = async (id, value) => { const box = byId(id); box.value = value; box.dispatchEvent(new Event("change")); await wait(50); };
+const open = async (id, label) => { button(byId("notebar-" + id), label).click(); await wait(50); };
 byId("head-w1").click(); byId("head-w2").click(); await wait(50);
-const result = { date: byId("deadline-w1").value, areaKind: byId("area-w1").tagName, options: byId("area-w1").tagName === "SELECT" ? [...byId("area-w1").options].map(o => o.textContent) : null,
-                 freeKind: byId("area-w2").tagName };
+const result = { inMenu: ["w1", "w2"].map(id => [...byId("actionsmenu-" + id).querySelectorAll("button")].map(b => b.textContent).filter(t => t.endsWith("..."))),
+                 closedBoxes: [byId("deadline-w1"), byId("area-w1")].every(b => b === null) };
+await open("w1", "Deadline...");
+result.date = byId("deadline-w1").value; result.form = byId("deadline-w1").closest(".planform").getAttribute("aria-label");
 await set("deadline-w1", "2026-12-31");
 await set("deadline-w1", "");
+await open("w1", "Area...");
+Object.assign(result, { areaKind: byId("area-w1").tagName, options: byId("area-w1").tagName === "SELECT" ? [...byId("area-w1").options].map(o => o.textContent) : null, dateGone: byId("deadline-w1") === null });
 await set("area-w1", "UI");
+await open("w2", "Area...");
+result.freeKind = byId("area-w2").tagName;
 if (result.freeKind === "INPUT") await set("area-w2", "  Docs ");
+button(byId("notebar-w2"), "Done").click(); await wait(50);
+result.closed = byId("area-w2") === null;
 finish(result);
 """
         on_team = self.probe({"team": team, "docs": {"streams": streams}}, script)
+        self.assertEqual(on_team["inMenu"], [["Send to...", "Move under...", "Blocked by...", "Deadline...", "Area..."]] * 2)
+        self.assertTrue(on_team["closedBoxes"])
+        self.assertEqual((on_team["form"], on_team["dateGone"], on_team["closed"]), ("Deadline", True, True))
         self.assertEqual(on_team["date"], PAST)
         self.assertEqual([on_team["areaKind"], on_team["options"]], ["SELECT", ["No area", "Infra", "UI"]])
         writes = [c[1][0] for c in on_team["calls"] if c[0] == "batch"]
@@ -442,18 +455,26 @@ finish(result);
         streams = [{"id": "w2", "no": 2, "title": "Free text", "state": "idle"}]
         result = self.probe({"docs": {"streams": streams}}, """
 byId("head-w2").click(); await wait(50);
+button(byId("notebar-w2"), "Area...").click(); await wait(50);
 byId("area-w2").focus(); type(byId("area-w2"), "Infra");
+render(); await wait(20);
+const result = { kept: [byId("area-w2").value, document.activeElement.id] };
+button(byId("notebar-w2"), "Deadline...").click(); await wait(50);
 const date = byId("deadline-w2"); date.value = "2026-12-31"; date.dispatchEvent(new Event("input", { bubbles: true }));
 render(); await wait(20);
-const result = { kept: [byId("area-w2").value, byId("deadline-w2").value, document.activeElement.id], writesBefore: calls.filter(c => c[0] === "batch").length };
-byId("area-w2").dispatchEvent(new Event("change")); await wait(50);
+result.kept.push(byId("deadline-w2").value);
+result.writesBefore = calls.filter(c => c[0] === "batch").length;
 byId("deadline-w2").dispatchEvent(new Event("change")); await wait(50);
+// The area's draft outlives its form: the form opened again shows it, and its change writes it.
+button(byId("notebar-w2"), "Area...").click(); await wait(50);
+result.areaAgain = byId("area-w2").value;
+byId("area-w2").dispatchEvent(new Event("change")); await wait(50);
 finish(result);
 """)
-        self.assertEqual(result["kept"], ["Infra", "2026-12-31", "area-w2"])
-        self.assertEqual(result["writesBefore"], 0)
+        self.assertEqual(result["kept"], ["Infra", "area-w2", "2026-12-31"])
+        self.assertEqual((result["writesBefore"], result["areaAgain"]), (0, "Infra"))
         writes = [c[1][0]["data"] for c in result["calls"] if c[0] == "batch"]
-        self.assertEqual([{k: v for k, v in w.items() if k in ("area", "deadline")} for w in writes], [{"area": "Infra"}, {"deadline": "2026-12-31"}])
+        self.assertEqual([{k: v for k, v in w.items() if k in ("area", "deadline")} for w in writes], [{"deadline": "2026-12-31"}, {"area": "Infra"}])
 
     def test_areas_refused_by_an_older_hub_show_the_hubs_text_by_the_editor(self):
         fixture = self.board()
@@ -468,8 +489,9 @@ finish({ shown: byId("teamAreasError") ? byId("teamAreasError").textContent : nu
         self.assertEqual(result["banner"], "")
 
     def test_the_search_box_says_how_to_jump_to_it(self):
-        result = self.probe({}, 'finish({ placeholder: byId("boardSearch").placeholder });')
-        self.assertEqual(result["placeholder"], "Search the board (press / to jump here)")
+        # The whole hint where the box is wide, on focus; the short one in the narrow box (0.39.0).
+        result = self.probe({}, 'const box = byId("boardSearch"), narrow = box.placeholder; box.focus(); const wide = box.placeholder; box.blur(); finish({ hints: [narrow, wide, box.placeholder] });')
+        self.assertEqual(result["hints"], ["Search (press /)", "Search the board (press / to jump here)", "Search (press /)"])
 
 
 if __name__ == "__main__":

@@ -48,34 +48,35 @@ console.log(JSON.stringify(cases.map(([query, card, items, talk]) => matchCard(q
 
     def test_each_place_a_word_can_match(self):
         card = {"id": "w12-3", "no": 12, "sub": 3, "title": "Release prep", "summary": "The suite runs.", "blocks": [{"t": "list", "v": ["check the gate", "write the note"]}]}
-        items = [{"stream": "w12-3", "title": "Which branch?", "reply": "main", "answer": "Merged the hotfix."}]
-        talk = [{"stream": "w12-3", "at": "2026-12-19T10:00:00Z", "text": "The canary flaked twice."}]
+        items = [{"id": "i7", "stream": "w12-3", "title": "Which branch?", "reply": "main", "answer": "Merged the hotfix."}]
+        talk = [{"id": "t3", "stream": "w12-3", "at": "2026-12-19T10:00:00Z", "text": "The canary flaked twice."}]
         label, title, block, answer, line, reply, none = self.match([
             ["w12.3", card, items, talk], ["release", card, items, talk], ["gate", card, items, talk],
             ["hotfix", card, items, talk], ["canary", card, items, talk], ["main", card, items, talk], ["nowhere", card, items, talk]])
-        self.assertEqual(label, [{"where": "in the label", "text": "W12.3"}])
-        self.assertEqual(title, [{"where": "in the title", "text": "Release prep"}])
-        self.assertEqual(block, [{"where": "in the card's text", "text": "- check the gate - write the note"}])
-        self.assertEqual(answer, [{"where": "in an answer", "text": "Merged the hotfix."}])
-        self.assertEqual(line, [{"where": "in a talk line, 12-19", "text": "The canary flaked twice."}])
-        self.assertEqual(reply, [{"where": "in your reply", "text": "main"}])
+        # Each match says where it is: its kind, and the block's index, the item's id or the talk line's id (0.39.0).
+        self.assertEqual(label, [{"where": "in the label", "text": "W12.3", "kind": "label"}])
+        self.assertEqual(title, [{"where": "in the title", "text": "Release prep", "kind": "title"}])
+        self.assertEqual(block, [{"where": "in the card's text", "text": "- check the gate - write the note", "kind": "block", "block": 0}])
+        self.assertEqual(answer, [{"where": "in an answer", "text": "Merged the hotfix.", "kind": "answer", "item": "i7"}])
+        self.assertEqual(line, [{"where": "in a talk line, 12-19", "text": "The canary flaked twice.", "kind": "talk", "talk": "t3"}])
+        self.assertEqual(reply, [{"where": "in your reply", "text": "main", "kind": "reply", "item": "i7"}])
         self.assertEqual(none, [])
 
     def test_case_and_accents_are_ignored(self):
         card = {"id": "a", "title": "Café résumé", "next": "DEPLOY to staging"}
         accented, plain, upper = self.match([["cafe RESUME", card, [], []], ["déploy", card, [], []], ["CAFÉ", {"id": "b", "title": "cafe"}, [], []]])
-        self.assertEqual(accented, [{"where": "in the title", "text": "Café résumé"}])
-        self.assertEqual(plain, [{"where": "in Next", "text": "DEPLOY to staging"}])
-        self.assertEqual(upper, [{"where": "in the title", "text": "cafe"}])
+        self.assertEqual(accented, [{"where": "in the title", "text": "Café résumé", "kind": "title"}])
+        self.assertEqual(plain, [{"where": "in Next", "text": "DEPLOY to staging", "kind": "next"}])
+        self.assertEqual(upper, [{"where": "in the title", "text": "cafe", "kind": "title"}])
 
     def test_every_word_must_be_on_the_card(self):
         card = {"id": "a", "title": "Canary veto", "blocked": "Waiting on Iris", "waitingOn": "a run"}
         both, missing, teammate = self.match([["veto iris", card, [], []], ["veto dora", card, [], []],
                                               ["w7 ship", {"id": "x", "label": "W7", "title": "Ship it"}, [], []]])
-        self.assertEqual(both, [{"where": "in the title", "text": "Canary veto"}, {"where": "in Blocked on", "text": "Waiting on Iris"}])
+        self.assertEqual(both, [{"where": "in the title", "text": "Canary veto", "kind": "title"}, {"where": "in Blocked on", "text": "Waiting on Iris", "kind": "blocked"}])
         self.assertEqual(missing, [])
         # A teammate's card brings its own label.
-        self.assertEqual(teammate, [{"where": "in the label", "text": "W7"}, {"where": "in the title", "text": "Ship it"}])
+        self.assertEqual(teammate, [{"where": "in the label", "text": "W7", "kind": "label"}, {"where": "in the title", "text": "Ship it", "kind": "title"}])
 
     def test_a_long_text_is_cut_around_its_first_match(self):
         text = "word " * 60 + "the needle is here " + "tail " * 60
@@ -87,15 +88,19 @@ console.log(JSON.stringify(cases.map(([query, card, items, talk]) => matchCard(q
 
     def test_a_null_block_and_a_talk_line_without_text_are_skipped(self):
         card = {"id": "a", "title": "Release", "blocks": [None, {"t": "p", "v": "the gate"}]}
-        talk = [{"stream": "a", "at": "2026-12-19T10:00:00Z"}, {"stream": "a", "at": "2026-12-19T11:00:00Z", "text": "gate passed"}]
+        talk = [{"id": "t1", "stream": "a", "at": "2026-12-19T10:00:00Z"}, {"id": "t2", "stream": "a", "at": "2026-12-19T11:00:00Z", "text": "gate passed"}]
         [hits] = self.match([["gate", card, [], talk]])
-        self.assertEqual(hits, [{"where": "in the card's text", "text": "the gate"}, {"where": "in a talk line, 12-19", "text": "gate passed"}])
+        # The block keeps its index in the card's blocks, the null one counted.
+        self.assertEqual(hits, [{"where": "in the card's text", "text": "the gate", "kind": "block", "block": 1}, {"where": "in a talk line, 12-19", "text": "gate passed", "kind": "talk", "talk": "t2"}])
 
 # The board's store and the board server's shim, stood in for before the page's own script runs. Every call to the
 # shim lands in `calls` as [name, body]; page errors land there as ["error", text].
 STUBS = """
 const fixture = __FIXTURE__;
 const calls = [];
+// Every state's group open (0.39.0 folds Idle and Parked by default), unless the fixture gives the folds, or "default"
+// to keep the page's own.
+if (fixture.folds !== "default") localStorage.setItem("board-folded-states", JSON.stringify(fixture.folds || []));
 window.addEventListener("error", (e) => calls.push(["error", String(e.message)]));
 window.addEventListener("unhandledrejection", (e) => calls.push(["error", String(e.reason && e.reason.message || e.reason)]));
 const record = (name, value) => async (body) => { calls.push([name, body === undefined ? null : body]); return value; };
@@ -108,7 +113,7 @@ const db = {
 };
 window.claude = { use: async (name) => name === "db" ? db : null };
 window.board = {
-  onListening: (callback) => callback({ sessions: ["home"], home: "home" }), onTurn: () => {},
+  onListening: (callback) => callback(fixture.listening || { sessions: ["home"], home: "home" }), onTurn: () => {},
   presence: (active, tab) => { calls.push(["presence", [active, tab === undefined ? null : tab]]); return Promise.resolve(); },
   meters: async () => ({}), ping: async () => ({}), version: "test", changelog: async () => [], doctor: async () => ({ lines: [], sessions: [] }),
   endWaiter: async () => ({}), explain: async () => ({}), turns: async () => [], moveUnder: async () => ({}), moveOut: async () => ({}),
@@ -131,13 +136,13 @@ window.board = {
 PROBE_HELPERS = """
 const wait = (ms) => new Promise(done => setTimeout(done, ms));
 const byId = (id) => document.getElementById(id);
-const shown = () => [...document.querySelectorAll("#streams > .stream")].map(c => c.dataset.stream);
+const shown = () => [...document.querySelectorAll("#streams .stream")].map(c => c.dataset.stream);
 const type = (box, text) => { box.value = text; box.dispatchEvent(new Event("input", { bubbles: true })); };
 const key = (target, name) => target.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
 const buttons = (root) => [...root.querySelectorAll("button")].map(b => b.textContent);
 const button = (root, label) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
 const headLines = (id) => [...byId("head-" + id).querySelectorAll(".stream-line")].map(l => l.textContent);
-const frame = (id) => document.querySelector('#streams > .stream[data-stream="' + id + '"]').className;
+const frame = (id) => document.querySelector('#streams .stream[data-stream="' + id + '"]').className;
 const finish = (result) => { byId("out").textContent = JSON.stringify(Object.assign(result, { calls })); };
 """
 
@@ -215,12 +220,11 @@ finish(result);
 """)
         self.assertEqual(sorted(result["before"]), ["w1", "w1-1", "w2", "w3", "w4", "w5"])
         self.assertTrue(result["focused"])
-        # The matching cards, done ones too, and w1 as the parent of a match, with its child right under it.
-        self.assertEqual(sorted(result["after"]), ["w1", "w1-1", "w2", "w3", "w5"])
-        self.assertEqual(result["after"].index("w1-1"), result["after"].index("w1") + 1)
+        # The matching cards, done ones too, in their groups. Since 0.39.0 the parent of a match (w1) is not added.
+        # Idle first (w3, with news from its talk line, leads it), then done.
+        self.assertEqual(result["after"], ["w3", "w1-1", "w2", "w5"])
         self.assertEqual(result["count"], "4 cards")
         self.assertTrue(result["archivedToggle"])
-        self.assertEqual(result["lines"]["w1"], [])
         self.assertEqual(result["lines"]["w3"], ["in a talk line, 12-19: The canary flaked at noon."])
         self.assertEqual(result["lines"]["w1-1"], ["in the summary: Canary déployé"])
         self.assertEqual(result["lines"]["w2"], ["in the title: Canary veto"])
@@ -229,8 +233,9 @@ finish(result);
         self.assertEqual(result["withArchived"][-1], "w6")
         self.assertEqual(result["countWithArchived"], "5 cards")
         # Two words, one of them typed without its accents, found in two places of the card: the line shows the first.
-        self.assertEqual(result["twoWords"], ["w1", "w1-1"])
-        self.assertEqual(result["twoWordsLine"], "in the title: Gate run (1 more)")
+        self.assertEqual(result["twoWords"], ["w1-1"])
+        # Two matches: the first as the link, then their count and the buttons to the previous and the next one.
+        self.assertEqual(result["twoWordsLine"], "in the title: Gate run2 matches\u2039\u203a")
         self.assertEqual(result["twoWordsMarks"], ["Gate"])
         self.assertEqual(result["none"], [[], "No card matches the search."])
         self.assertEqual(result["restored"], result["before"])
@@ -271,13 +276,13 @@ finish(result);
     def test_the_team_view_draws_roster_and_overview_from_one_call(self):
         result = self.probe({"team": self.team()}, """
 byId("teamToggle").click(); await wait(100);
-const result = { searchHidden: byId("searchRow").hidden, asOf: [...byId("teamBody").querySelectorAll(".wait")].map(w => w.textContent).filter(t => t.startsWith("The hub")) };
+const result = { searchHidden: byId("headSearch").hidden, asOf: [...byId("teamBody").querySelectorAll(".wait")].map(w => w.textContent).filter(t => t.startsWith("The hub")) };
 byId("teamTab-insights").click(); await wait(100);
 result.today = byId("teamToday").textContent;
 byId("teamTab-people").click(); await wait(50);
 result.members = byId("peopleTable").textContent;
 byId("boardTab").click(); await wait(50);
-result.searchShown = !byId("searchRow").hidden;
+result.searchShown = !byId("headSearch").hidden;
 finish(result);
 """)
         self.assertIn("Ship it", result["today"])
@@ -486,7 +491,9 @@ finish({ offered: Object.fromEntries(ids.map(id => [id, buttons(byId("notebar-" 
 """)
         self.assertEqual(result["offered"], {"w1": ["Remind me", "Blocked by..."], "w2": [], "w3": ["Remind me"], "w4": [], "w5": [], "w6": ["Blocked by..."]})
 
-    def test_an_archived_match_is_drawn_under_its_parent(self):
+    def test_an_archived_match_is_drawn_in_its_states_group(self):
+        """0.39.0: an archived match is no longer drawn under its parent: it goes in its state's group, after the open
+        ones, and names its parent on its line above the title."""
         streams = [
             {"id": "w1", "no": 1, "title": "Release prep", "state": "running"},
             {"id": "w1-2", "no": 1, "sub": 2, "parent": "w1", "title": "Old canary run", "state": "done", "archived": True},
@@ -495,9 +502,11 @@ finish({ offered: Object.fromEntries(ids.map(id => [id, buttons(byId("notebar-" 
         result = self.probe({"docs": {"streams": streams}}, """
 type(byId("boardSearch"), "canary"); await wait(50);
 byId("searchArchived").click(); await wait(50);
-finish({ shown: shown() });
+finish({ shown: shown(), groups: [...document.querySelectorAll("#streams > .stategroup")].map(g => g.id), under: byId("head-w1-2").querySelector(".underline").textContent });
 """)
-        self.assertEqual(result["shown"], ["w1", "w1-2", "w2"])
+        self.assertEqual(result["shown"], ["w2", "w1-2"])
+        self.assertEqual(result["groups"], ["group-idle", "group-done"])
+        self.assertEqual(result["under"], "under W1 Release prep")
 
     def test_the_team_forms_give_the_focus_back(self):
         streams = [{"id": "w9", "no": 9, "title": "Waits", "state": "idle"}, {"id": "w10", "no": 10, "title": "Other", "state": "idle"}]
@@ -520,7 +529,8 @@ finish(result);
         self.assertEqual(result["trackCancelled"], "teamTrack Track")
         self.assertEqual(result["tracked"], "teamTrack Track")
         self.assertEqual(result["blockedByOpened"].split(" ")[0], "blockedby-w9")
-        self.assertEqual(result["blockedByCancelled"], "blockedby-open-w9 Blocked by...")
+        # Blocked by... is in the Actions menu, closed again: the menu's button takes the focus.
+        self.assertEqual(result["blockedByCancelled"], "actions-w9 Actions")
 
 if __name__ == "__main__":
     unittest.main()

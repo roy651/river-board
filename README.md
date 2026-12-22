@@ -84,7 +84,7 @@ that owns the card.
   teammate's, and it comes back to Needs you with Unblock when that card is done. See
   [Blocked cards](docs/reference.md#blocked-cards).
 
-- **Board search.** A search box under the header shows only the cards whose title, summary, text, items or talk
+- **Board search.** A search box in the header shows only the cards whose title, summary, text, items or talk
   lines hold your words, and where each matched. Include archived adds the archive. See
   [Board search](docs/reference.md#board-search).
 
@@ -92,7 +92,7 @@ that owns the card.
   line shows them, beside a Compact button. See [Session meters](docs/reference.md#session-meters).
 
 - **Several sessions, one board.** A second session, or a session in another folder, joins the board under its own
-  name. Tabs per session are one click in the settings.
+  name. Tabs per session or per area are one choice in the settings.
 
 - **Team boards.** A small hub on a machine the team reaches carries notes between the members' boards, and each
   member's cards show read-only on the Team page. The page reads a copy your board keeps, so it answers at once. Its
