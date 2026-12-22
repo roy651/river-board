@@ -828,7 +828,7 @@ class PushTest(BoardTest):
         line = board_push.push_text(self.board(), ["i1"], self.LINK)
         self.assertLessEqual(len(line), 199)
         self.assertTrue(line.endswith("... " + self.LINK), line)
-        self.assertTrue(line.startswith("W35 needs you: A long title"))
+        self.assertTrue(line.startswith("W35 needs you: W35-D1 A long title"))
         self.assertEqual(board_push.push_text(self.board(), ["i1"]).endswith("..."), True)
         self.write({"op": "set", "collection": "meta", "doc_id": "settings", "data": {"pushNumbersOnly": True}})
         self.assertEqual(board_push.push_text(self.board(), ["i1"], self.LINK), "W35 needs you " + self.LINK)

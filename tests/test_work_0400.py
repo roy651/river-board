@@ -454,7 +454,7 @@ class BoardAndHubTest(HubTest):
         """The hub of 0.37.0 to 0.39.0 does not list `work` in its hello and refuses a card that has it."""
         with mock.patch.object(river_hub, "CARD_OPTIONAL_KEYS", OLD_FIELDS):
             self.assertEqual(self.refused(self.alice, shared("w1", work=COUNTS)), "unknown fields: work")  # it does refuse
-            self.assertEqual(self.hub.call("GET", "/api/hello")[1]["fields"], list(OLD_FIELDS))
+            self.assertEqual(self.hub.call("GET", "/api/hello")[1]["fields"], list(OLD_FIELDS) + ["decisionIds"])
             entry = self.full_sync()
             self.assertEqual((entry["status"], entry["reason"]), ("shared", None))
             self.assertNotIn("work", self.seen(self.mona))
@@ -480,7 +480,7 @@ class BoardAndHubTest(HubTest):
         """A board that knows neither `work` nor the permissions: its cards are taken, and what it reads is unchanged."""
         with mock.patch.object(board_share, "OPTIONAL_KEYS", OLD_FIELDS), mock.patch.object(board_work, "counts", lambda record: None):
             self.assertEqual(self.full_sync()["status"], "shared")
-            self.assertEqual(self.link.hub_fields, set(OLD_FIELDS))
+            self.assertEqual(self.link.hub_fields, set(OLD_FIELDS) | {"decisionIds"})
             self.assertEqual(set(self.seen(self.mona)) - set(board_share.shared_form("w1", {}, [], "public")), {"deadline"})
             self.link.refresh_cache(poll=True, insights=True)
             self.assertTrue(self.link.hub_ok, self.link.hub_error)

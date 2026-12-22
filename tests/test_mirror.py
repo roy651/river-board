@@ -364,7 +364,7 @@ class MirrorCommandTest(BoardTest):
         self.start_server()
         self.write({"op": "set", "collection": "streams", "doc_id": "a", "data": {"no": 35, "title": "Card", "state": "you"}},
                    {"op": "set", "collection": "items", "doc_id": "i", "data": {"stream": "a", "status": "open", "askedBy": "claude", "title": "Pick one"}})
-        self.assertEqual(self.cli("push-text", "i").stdout, "W35 needs you: Pick one\n")
+        self.assertEqual(self.cli("push-text", "i").stdout, "W35 needs you: W35-D1 Pick one\n")
         self.write({"op": "set", "collection": "meta", "doc_id": "settings", "data": {"pushNumbersOnly": True}})
         self.assertEqual(self.cli("push-text", "i").stdout, "W35 needs you\n")
         none = self.cli("push-text", "other")

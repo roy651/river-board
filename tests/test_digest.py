@@ -179,7 +179,7 @@ class DigestCliTest(BoardTest):
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = result.stdout.splitlines()
         self.assertTrue(lines[0].startswith("# Morning digest of Live, "), lines[0])
-        for line in ["- W1 News: Deployed.", "- W2 Asks: Ship it?, 5 h", "- W3 Late: overdue since"]:
+        for line in ["- W1 News: Deployed.", "- W2 Asks: W2-D1 Ship it?, 5 h", "- W3 Late: overdue since"]:
             self.assertTrue(any(printed.startswith(line) for printed in lines), line + " in " + result.stdout)
         self.assertNotIn("## Meters", lines)  # no meters file on this board
 
@@ -342,7 +342,7 @@ class DigestServerTest(unittest.TestCase):
         first = board_digest.run_due(self.store, self.at(3, 9, 0), lambda: {"ctx": 10, "at": "2031-03-03T08:50:00Z"})
         self.assertEqual(len(first), 1)
         result = self.card(first[0])
-        self.assertEqual((result["no"], result["sub"], result["parent"], result["state"]), (2, 1, card_id, "done"))
+        self.assertEqual((result["no"], result["sub"], result["parent"], result["state"]), (2, 1, card_id, "you"))
         self.assertEqual(result["title"], "Morning digest, 2031-03-03")
         self.assertEqual(result["run"], {"at": "2031-03-03T09:00:00Z", "missed": 0})
         self.assertIn({"t": "h", "v": "Waiting on you (1)"}, result["blocks"])

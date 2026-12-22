@@ -38,8 +38,8 @@ class MatchCardTest(unittest.TestCase):
     def match(self, cases):
         """matchCard on each case [query, card, items, talk], with the page's own helpers."""
         page = PAGE.read_text()
-        names = ["searchFold", "searchWords", "wordRanges", "searchSnippet", "matchCard", "hasNumber", "cardLabel", "blockText", "tableParts"]
-        consts = [line for line in page.splitlines() if line.startswith("const SEARCH_SNIPPET")]
+        names = ["searchFold", "searchWords", "wordRanges", "searchSnippet", "matchCard", "hasNumber", "cardLabel", "askId", "blockText", "tableParts"]
+        consts = [line for line in page.splitlines() if line.startswith(("const SEARCH_SNIPPET", "const ASK_LETTERS"))]
         script = "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 const cases = """ + json.dumps(cases) + """;
 console.log(JSON.stringify(cases.map(([query, card, items, talk]) => matchCard(query, card, items, talk))));
@@ -116,7 +116,7 @@ window.board = {
   onListening: (callback) => callback(fixture.listening || { sessions: ["home"], home: "home" }), onTurn: () => {},
   presence: (active, tab) => { calls.push(["presence", [active, tab === undefined ? null : tab]]); return Promise.resolve(); },
   meters: async () => ({}), ping: async () => ({}), version: "test", changelog: async () => [], doctor: async () => ({ lines: [], sessions: [] }),
-  endWaiter: async () => ({}), explain: async () => ({}), turns: async () => [], moveUnder: async () => ({}), moveOut: async () => ({}),
+  endWaiter: async () => ({}), moveToArea: record("moveToArea", { moved: [], item: null }), changeAreas: record("changeAreas", { areas: [{ id: "new", name: "New", session: "home" }] }), explain: async () => ({}), turns: async () => [], moveUnder: async () => ({}), moveOut: async () => ({}),
   attach: async () => ({}), attachmentUrl: () => "",
   team: {
     info: record("info", fixture.team || { link: { state: "not joined" } }), invites: async () => ({ invites: [] }),
@@ -200,7 +200,7 @@ const box = byId("boardSearch"), result = { before: shown() };
 key(document.body, "/");
 result.focused = document.activeElement === box;
 type(box, "canary"); await wait(50);
-result.after = shown(); result.count = byId("searchCount").textContent; result.archivedToggle = !byId("searchArchivedRow").hidden;
+result.after = shown(); result.count = byId("searchCount").textContent; result.archivedToggle = !byId("searchRow").hidden;
 result.lines = Object.fromEntries(result.after.map(id => [id, [...byId("head-" + id).querySelectorAll(".searchline")].map(l => l.textContent)]));
 result.marks = [...byId("head-w3").querySelectorAll("mark.hit")].map(m => m.textContent);
 result.archiveHidden = byId("archiveSec").hidden;
@@ -213,7 +213,7 @@ result.twoWordsMarks = [...byId("head-w1-1").querySelectorAll("mark.hit")].map(m
 type(box, "zzz"); await wait(50);
 result.none = [shown(), byId("streams").textContent];
 key(box, "Escape"); await wait(50);
-result.restored = shown(); result.cleared = [box.value, byId("searchCount").textContent, byId("searchArchivedRow").hidden];
+result.restored = shown(); result.cleared = [box.value, byId("searchCount").textContent, byId("searchRow").hidden];
 key(box, "Escape");
 result.leftBox = document.activeElement !== box;
 finish(result);

@@ -24,6 +24,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import board
+import board_items
 import board_overview
 import board_share
 
@@ -145,7 +146,20 @@ def board_order(cards, meta_docs):
 
 
 def entry(card, reason):
-    return {"id": card["id"], "card": board.card_label(card), "title": str(card.get("title") or card["id"]), "reason": reason}
+    """One line of the digest. `team` marks one that may hold a teammate's words: a card with `team` (a note, a tracking
+    card, a card of answers), or one blocked by a teammate's card, whose text names that card (see own_part)."""
+    line = {"id": card["id"], "card": board.card_label(card), "title": str(card.get("title") or card["id"]), "reason": reason}
+    blocked_by = card.get("blockedBy") if isinstance(card.get("blockedBy"), dict) else {}
+    if card.get("team") is not None or blocked_by.get("member"):
+        line["team"] = True
+    return line
+
+
+def own_part(digest):
+    """The digest without the Team section and every entry that may hold a teammate's words: what the phone page may show,
+    since the copy leaves this machine (see mirror.copied_blocks)."""
+    sections = [dict(section, entries=[item for item in section["entries"] if not item.get("team")]) for section in digest["sections"] if section["key"] != "team"]
+    return dict(digest, sections=[section for section in sections if section["entries"]])
 
 
 def default_since(board_docs, now):
@@ -170,7 +184,7 @@ def build(board_docs, now, since, meters=None, team=None):
     # The digest card, and the one meta/board names even after it was deleted, with their result cards.
     left_out = {card_id for card_id in (ours["id"] if ours else None, meta.get("digestCard")) if isinstance(card_id, str)}
     live = [card for card in board_order(cards, board_docs.get("meta", []))
-            if not card.get("archived") and card["id"] not in left_out and card.get("parent") not in left_out]
+            if not card.get("archived") and card["id"] not in left_out and card.get("parent") not in left_out and not board_share.is_run_result(card)]
     reads = {doc["id"]: doc.get("at") for doc in board_docs.get("reads", [])}
     sections = [
         ("unread", "Since you last read", unread_entries(live, reads, board_docs.get("talk", []), zone)),
@@ -213,8 +227,11 @@ def waiting_entries(live, items, talk, now):
     asks = [(item_time(item, asked_at.get(item["id"]), now), item) for item in items
             if item.get("stream") in cards and item.get("status") == "open" and item.get("askedBy") != "you"]
     asks.sort(key=lambda pair: (pair[0] is None, pair[0] or now))
-    return [dict(entry(cards[item["stream"]], short(item.get("title")) + ", " + (age(asked, now) if asked else "age unknown")), item=item["id"])
-            for asked, item in asks]
+    def reason(asked, item):
+        ask = board_items.ask_id(item, cards[item["stream"]])
+        return (ask + " " if ask else "") + short(item.get("title")) + ", " + (age(asked, now) if asked else "age unknown")
+    return [dict(entry(cards[item["stream"]], reason(asked, item)), item=item["id"], ask=board_items.ask_id(item, cards[item["stream"]]),
+                 **({"team": True} if item.get("askedBy") == "team" else {})) for asked, item in asks]
 
 
 def today_entries(live, cards, now, since, zone):
@@ -405,9 +422,9 @@ def what_it_does(no, team=False):
              " and on the team your deadlines and teammates' cards that changed, then the meters." if team else
              "The digest has four parts: what changed since you last read the board, what waits on you, what is due or runs today, and what has stalled, then the meters.")
     return [{"t": "h", "v": "What it does"},
-            {"t": "list", "v": ["Each run writes a digest of this board on a new card under this one (W" + str(no) + ".n), done on arrival. No session is needed.",
+            {"t": "list", "v": ["Each run writes a digest of this board on a new card under this one (W" + str(no) + ".n), which waits for you with one button, Read. No session is needed.",
                                 parts,
-                                "Read a digest and archive it. Pause or archive this card to stop the digests; Edit schedule changes the time."]}]
+                                "Read finishes the digest's card. A new digest finishes one you did not read, so at most one waits. Pause or archive this card to stop the digests; Edit schedule changes the time."]}]
 
 
 def runs_of(card):
@@ -539,19 +556,38 @@ def run_card(store, doc, due, now, meters, team_cache=None):
     missed = board.missed_runs(repeat, due, now)
     covers = [{"t": "p", "v": "Covers " + str(missed) + (" missed run." if missed == 1 else " missed runs.")}] if missed else []
     ask_overview, overview = board_overview.in_digest(board_docs["meta"]), board_overview.overview_doc(board_docs["meta"])
-    written = board_overview.digest_blocks(overview, now) if ask_overview else []
+    written = board_overview.digest_blocks(board_overview.texts_of(overview), now) if ask_overview else []
     result = {"no": card["no"], "sub": sub, "parent": doc["id"], "title": TITLE + ", " + now.astimezone(zone).strftime("%Y-%m-%d"),
-              "state": "done", "blocks": written + covers + render_blocks(digest), "summary": summary(digest), "news": summary(digest),
+              "state": "you", "blocks": written + covers + render_blocks(digest), "copyBlocks": covers + render_blocks(own_part(digest)), "summary": summary(digest), "news": summary(digest),
               "run": {"at": board.iso(now), "missed": missed}, "order": max((other.get("order") or 0 for other in streams), default=0) + 1,
               "updatedAt": board.iso(now), "updated": board.iso(now)[5:16].replace("T", " ")}
-    if card.get("owner"):
-        result["owner"] = card["owner"]
+    for field in ("owner", "area"):
+        if card.get(field):
+            result[field] = card[field]
     line = shown(now, timezone.utc) + " UTC opened " + label + (" (covers " + str(missed) + " missed runs)" if missed else "")
     parent = dict(parking(repeat, now, due),
                   repeat={"lastRunAt": board.iso(now), "lastSub": sub, "missed": 0, "running": False, "runStartedAt": None},
                   blocks=what_it_does(card["no"], on_team) + [{"t": "h", "v": "Runs"}, {"t": "list", "v": ([line] + runs_of(card))[:RUN_LINES_MAX]}],
                   summary=task_summary(repeat, on_team), news=news_line(digest, label, now.astimezone(zone).strftime("%m-%d")))
-    results = store.write([{"op": "update", "collection": "streams", "doc_id": doc["id"], "if_version": doc["version"], "data": parent},
-                           {"op": "add", "collection": "streams", "data": result}]
-                          + ([board_overview.digest_request(overview, now)] if ask_overview else []))
-    return results[1]["id"]
+    card_id = store.new_id("streams")
+    store.write([{"op": "update", "collection": "streams", "doc_id": doc["id"], "if_version": doc["version"], "data": parent},
+                 {"op": "set", "collection": "streams", "doc_id": card_id, "data": result},
+                 {"op": "add", "collection": "items", "data": board_items.read_ask(card_id, board.iso(now))}]
+                + superseded(board_docs, doc["id"], now.astimezone(zone).strftime("%Y-%m-%d"), now)
+                + ([board_overview.digest_request(overview, now)] if ask_overview else []))
+    return card_id
+
+
+def superseded(board_docs, digest_id, day, now):
+    """The writes that finish the digests the person did not read, so at most one waits: the item closes with a line on
+    the digest that takes its place, and the card is done."""
+    cards = {card["id"]: card for card in board_docs["streams"] if card.get("parent") == digest_id and board_share.is_run_result(card)}
+    writes = []
+    for item in board_docs["items"]:
+        if item.get("stream") not in cards or item.get("status") != "open" or not board_items.is_read_ask(item):
+            continue
+        writes.append({"op": "update", "collection": "items", "doc_id": item["id"],
+                       "data": {"status": "closed", "answer": "Superseded by the digest of " + day + ".", "updatedAt": board.iso(now)}})
+        if cards[item["stream"]].get("state") == "you":
+            writes.append({"op": "update", "collection": "streams", "doc_id": item["stream"], "data": {"state": "done"}})
+    return writes

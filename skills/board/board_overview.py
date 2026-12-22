@@ -10,7 +10,9 @@ of the cards that moved, writes the lines, and stores them with `board.py overvi
   input     {request, window, cards, leftOut, at, tries}   the last overview-input: that request is being written;
                                                      tries counts the inputs read for it
   handled                                            the number of the request the last save answered
-  text, window, at, by, cards, leftOut               the latest overview
+  saved     {window: {text, at, by, cards, leftOut}}   the latest overview of each window; a new one replaces only its
+                                                     own. Before 0.41.0 the document held one, in text, window, at, by,
+                                                     cards and leftOut: texts_of reads it as that window's
 
 No model is called here: this module builds the input and the writes, for board.py and board_digest.py.
 """
@@ -52,6 +54,19 @@ def number(value):
 
 def overview_doc(meta_docs):
     return next((doc for doc in meta_docs if doc["id"] == "overview"), {})
+
+
+def texts_of(doc):
+    """{window: its latest overview}, also from a document of before 0.41.0, which held one. A 0.40.0 board.py still
+    writes that one, so it counts when it is later than the one saved for its window."""
+    saved = doc.get("saved") if isinstance(doc.get("saved"), dict) else {}
+    texts = {window: held for window, held in saved.items() if window in WINDOWS and isinstance(held, dict) and held.get("text")}
+    if doc.get("text"):
+        window = doc.get("window") if doc.get("window") in WINDOWS else "today"
+        one, held = {key: doc.get(key) for key in ("text", "at", "by", "cards", "leftOut")}, texts.get(window)
+        if held is None or (moment_of(one["at"]) and moment_of(held.get("at")) and moment_of(one["at"]) > moment_of(held["at"])):
+            texts[window] = one
+    return texts
 
 
 def unanswered(doc, now):
@@ -228,13 +243,14 @@ def save_writes(board, text, by, now):
     taken = doc.get("input")
     if not isinstance(taken, dict):
         return None
-    saved = {"text": text.strip(), "window": taken["window"], "at": iso(now), "by": by, "cards": taken["cards"], "leftOut": taken["leftOut"], "handled": taken["request"], "digestWaits": None}
-    writes = [meta_write(doc, saved)]
+    texts = dict(texts_of(doc), **{taken["window"]: {"text": text.strip(), "at": iso(now), "by": by, "cards": taken["cards"], "leftOut": taken["leftOut"]}})
+    old_fields = {key: None for key in ("text", "window", "at", "by", "cards", "leftOut") if doc.get(key) is not None}
+    writes = [meta_write(doc, dict(old_fields, saved=texts, handled=taken["request"], digestWaits=None))]
     for_digest = doc.get("requestedBy") == "digest" or doc.get("digestWaits")
     result = digest_result(board, now) if for_digest and in_digest(board["meta"]) else None
     if result is not None:
         kept = [block for block in result.get("blocks") or [] if not is_overview_block(block)]
-        writes.append({"op": "update", "collection": "streams", "doc_id": result["id"], "data": {"blocks": digest_blocks(saved, now) + kept}})
+        writes.append({"op": "update", "collection": "streams", "doc_id": result["id"], "data": {"blocks": digest_blocks({taken["window"]: texts[taken["window"]]}, now) + kept}})
     return writes
 
 
@@ -257,13 +273,15 @@ def is_overview_block(block):
     return isinstance(block, dict) and block.get("overview") is True
 
 
-def digest_blocks(doc, now):
-    """The latest overview as blocks for the digest card, or [] when none was written in the last 24 hours."""
-    at = moment_of(doc.get("at"))
-    if at is None or not doc.get("text") or now - at > SHOWN_FOR:
+def digest_blocks(texts, now):
+    """The latest of these overviews (texts_of) as blocks for the digest card, or [] when none was written in the last
+    24 hours."""
+    dated = [(moment_of(held.get("at")), window) for window, held in texts.items()]
+    at, window = max(((at, window) for at, window in dated if at is not None and now - at <= SHOWN_FOR), default=(None, None))
+    if at is None:
         return []
-    lines = [line.strip().lstrip("-*• ").strip() for line in doc["text"].splitlines()]
-    source = "Written " + iso(at)[5:16].replace("T", " ") + " UTC, over " + WINDOW_WORDS.get(doc.get("window"), "?") + ", from " + str(doc.get("cards")) + " cards."
+    lines = [line.strip().lstrip("-*• ").strip() for line in texts[window]["text"].splitlines()]
+    source = "Written " + iso(at)[5:16].replace("T", " ") + " UTC, over " + WINDOW_WORDS[window] + ", from " + str(texts[window].get("cards")) + " cards."
     return [{"t": "h", "v": "Overview", "overview": True}, {"t": "list", "v": [line for line in lines if line], "overview": True},
             {"t": "p", "v": source, "overview": True}]
 

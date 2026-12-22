@@ -100,6 +100,7 @@ CARD_TEXTS = ("summary", "news", "next", "running", "blocked", "waitingOn")
 CARD_KEYS = {"id", "label", "title", "state", "due", "updatedAt", "parent", "recurring", "blocks", "asks", "decisions",
              "private", "sharedUnder"} | set(CARD_TEXTS)
 CARD_OPTIONAL_KEYS = ("deadline", "area", "blockedBy", "work")  # sent only when the card has them; GET /api/hello lists them
+DECISION_IDS = "decisionIds"  # in the same list: a decision may carry `id`, its readable id (W12-D3)
 WORK_COUNTS = ("commits", "added", "removed", "reviews")  # a card's `work`: these whole numbers and `tests`, a line or null
 WORK_COUNT_MAX = 10 ** 9
 WORK_TESTS_MAX = 100
@@ -400,9 +401,9 @@ def card_problem(card_id, card):
     if not isinstance(card["decisions"], list) or len(card["decisions"]) > DECISIONS_MAX:
         return "decisions is a list of at most " + str(DECISIONS_MAX)
     for decision in card["decisions"]:
-        if not (isinstance(decision, dict) and set(decision) == {"title", "choice", "at"} and is_text(decision["title"], 300)
-                and is_text(decision["choice"], 300) and is_text(decision["at"], 40, null=True)):
-            return "a decision is {title, choice, at}, title and choice at most 300 characters"
+        if not (isinstance(decision, dict) and set(decision) - {"id"} == {"title", "choice", "at"} and is_text(decision["title"], 300)
+                and is_text(decision["choice"], 300) and is_text(decision["at"], 40, null=True) and is_text(decision.get("id", ""), 40)):
+            return "a decision is {title, choice, at} and optionally id, title and choice at most 300 characters"
     return None
 
 
@@ -453,15 +454,21 @@ def has_phrase(card, phrase):
 def track_view(card):
     """What a track keeps of the form it was last matched against: the fields the filters read, and a digest of the
     rest for `any`. The digest leaves sharedUnder and the work counts out (content_hash), so a change of those alone
-    never counts as `any`."""
-    return {"state": card["state"], "decisions": card["decisions"], "news": card.get("news"), "next": card.get("next"),
+    never counts as `any`. A decision's readable id is left out of both: it changes with the card's label, and it
+    arrives on every old decision at once when a board of 0.41.0 connects."""
+    return {"state": card["state"], "decisions": without_ids(card["decisions"]), "news": card.get("news"), "next": card.get("next"),
             "digest": content_hash(card)}
+
+
+def without_ids(decisions):
+    return [{key: value for key, value in decision.items() if key != "id"} for decision in decisions]
 
 
 def content_hash(card):
     """The hash of a form with sharedUnder and work left out: a change of the first alone is a team switch the board
-    followed, of the second alone counts only a manager sees."""
-    return hashlib.sha256(canonical({key: None if key == "sharedUnder" else value for key, value in card.items() if key != "work"})).hexdigest()
+    followed, of the second alone counts only a manager sees. The decisions count without their ids (track_view)."""
+    kept = {key: None if key == "sharedUnder" else value for key, value in card.items() if key != "work"}
+    return hashlib.sha256(canonical(dict(kept, decisions=without_ids(card["decisions"])))).hexdigest()
 
 
 def work_added(old, new, starts):
@@ -1026,7 +1033,7 @@ class Hub:
             return {"hashes": hashes, "dropped": dropped, "refused": refused, "reconciled": member_id in self.reconciled}
 
     def only_counts(self, old, new):
-        """True for a put that changed only work counts of a card served before and after it."""
+        """True for a put that changed only work counts, or the ids of decisions, of a card served before and after it."""
         visibility, switched = self.team_view()
         served = old is not None and new is not None and self.serves(old, visibility, switched) and self.serves(new, visibility, switched)
         return served and content_hash(old["card"]) == content_hash(new["card"])
@@ -1288,7 +1295,7 @@ class Hub:
                     if at is not None and at > received:
                         at, shown = received, entry["receivedAt"]  # no decision is newer than the put that brought it
                     if at is not None and at >= since:
-                        card_decisions.append((at, dict(head, cardTitle=card["title"], title=decision["title"], choice=decision["choice"], at=shown)))
+                        card_decisions.append((at, dict(head, cardTitle=card["title"], title=decision["title"], choice=decision["choice"], at=shown, **decision_id(decision))))
             except Exception:
                 unreadable += 1
                 continue
@@ -1541,6 +1548,11 @@ def card_waits(owner_id, card_id, card, history, entry, names):
     return [dict(head, on=member_id, since=since, via="blocked") for member_id in names_in(card.get("blocked"), names, owner_id)]
 
 
+def decision_id(decision):
+    """The readable id, under its own name: a listed decision's `id` is the card's."""
+    return {"ask": decision["id"]} if decision.get("id") else {}
+
+
 def decision_log(shown):
     """Every decision on the visible cards, newest first, at most DECISIONS_LIST_MAX. No decision is newer than the
     put that brought it (as in the overview); one without a time comes last."""
@@ -1552,7 +1564,7 @@ def decision_log(shown):
             if at is not None and received is not None and at > received:
                 at, shown_at = received, entry["receivedAt"]
             found.append((at, {"member": owner["id"], "card": card_id, "label": card["label"], "title": decision["title"],
-                               "choice": decision["choice"], "at": shown_at}))
+                               "choice": decision["choice"], "at": shown_at, **decision_id(decision)}))
     found.sort(key=lambda item: item[0].timestamp() if item[0] else float("-inf"), reverse=True)
     return [item for _, item in found[:DECISIONS_LIST_MAX]]
 
@@ -1643,7 +1655,7 @@ class Handler(BaseHTTPRequestHandler):
     def route_get(self, url):
         hub, data = self.server.hub, self.server.data
         if url.path == "/api/hello":
-            self.send_json(200, {"hub": "river-hub", "team": team_info(data).get("name"), "fields": list(CARD_OPTIONAL_KEYS)})
+            self.send_json(200, {"hub": "river-hub", "team": team_info(data).get("name"), "fields": list(CARD_OPTIONAL_KEYS) + [DECISION_IDS]})
         elif url.path == "/api/me":
             member = self.member()
             self.send_json(200, {key: member.get(key) for key in ("id", "name", "timeZone", "role", "admin", "manager", "joinedAt")})

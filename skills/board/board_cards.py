@@ -66,7 +66,7 @@ def move_under_writes(cards, card_id, parent_id):
     which gets an empty update that only checks its version. A card that comes back under the number it was moved
     away from takes back its old label (formerNo W9.1 under W9 gives W9.1 again) when no card holds it: only this card
     can have held that label, since every other card under W9 got a sub above the parent's highest. A team note's card
-    (one with `team`) and its children take the parent's owner, so the note shows in that card's session tab. Refuses
+    (one with `team`) and its children take the parent's owner and area, so the note shows in that card's tab. Refuses
     a card or parent that does not exist, a parent without a number, a move under the card itself or one of its
     children, and a move under the parent the card already has."""
     card, parent = cards.get(card_id), cards.get(parent_id)
@@ -103,6 +103,8 @@ def move_under_writes(cards, card_id, parent_id):
             fields["formerNo"] = label_of(doc["data"])
         if team_note:
             fields["owner"] = parent["data"].get("owner")
+            if parent["data"].get("area") or doc["data"].get("area"):
+                fields["area"] = parent["data"].get("area")
         writes.append({"op": "update", "collection": "streams", "doc_id": doc["id"], "data": fields, "if_version": doc["version"]})
         moved.append({"id": doc["id"], "no": no, "sub": sub, "formerNo": fields.get("formerNo")})
     writes.append(last_sub_write(parent, last))

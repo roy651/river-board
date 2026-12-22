@@ -795,7 +795,7 @@ class TeamLink:
             return "over the cap", "over the team's 2,000 cards: the oldest done cards are left out first", None
         card, items, work = view["cards"][card_id], view["items"].get(card_id, []), view["work"].get(card_id)
         form = board_share.shared_form(card_id, card, items, view["visibility"], work=work)
-        form = {key: value for key, value in form.items() if key not in board_share.OPTIONAL_KEYS or key in self.hub_fields}
+        form = board_share.for_hub(form, self.hub_fields)
         whole_form = board_share.shared_form(card_id, card, items, view["visibility"], whole=True, work=work)
         status, reason, found = board_share.verdict(view["docs"][card_id], form, view["tokens"], whole_form)
         self.findings[card_id] = found
@@ -941,7 +941,8 @@ class TeamLink:
         since is read at the next (re)connect, whose full compare then puts again the cards that have them."""
         status, answer = hub_request(team["hub"], team["token"], "GET", "/api/hello")
         fields = answer.get("fields") if status == 200 else None
-        self.hub_fields = set(fields) & set(board_share.OPTIONAL_KEYS) if isinstance(fields, list) else set()
+        known = set(board_share.OPTIONAL_KEYS) | {board_share.DECISION_IDS}
+        self.hub_fields = known.intersection(field for field in fields if isinstance(field, str)) if isinstance(fields, list) else set()
 
     def send_cards(self, team, full, marked):
         on_hub = set()  # on a full compare: every card the hub holds, also one it lists with no hash (see river_hub)

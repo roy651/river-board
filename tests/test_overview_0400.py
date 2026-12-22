@@ -167,13 +167,13 @@ class RoundTripTest(BoardTest):
         text.write_text(LINES)
         self.assertEqual(self.cli("overview-save", str(text)).returncode, 0)
         saved = self.overview()
-        self.assertEqual({key: saved[key] for key in ("text", "window", "by", "cards", "leftOut", "handled")},
-                         {"text": LINES.strip(), "window": "7d", "by": "home", "cards": 1, "leftOut": 0, "handled": 1})
-        self.assertLess(abs((board.parse_time(saved["at"]) - datetime.now(timezone.utc)).total_seconds()), 30)
+        self.assertEqual(({key: saved["saved"]["7d"][key] for key in ("text", "by", "cards", "leftOut")}, list(saved["saved"]), saved["handled"]),
+                         ({"text": LINES.strip(), "by": "home", "cards": 1, "leftOut": 0}, ["7d"], 1))
+        self.assertLess(abs((board.parse_time(saved["saved"]["7d"]["at"]) - datetime.now(timezone.utc)).total_seconds()), 30)
         # The next press wakes the waiter that runs, and keeps the overview shown until the new one is saved.
         self.write({"op": "update", "collection": "meta", "doc_id": "overview", "data": {"request": 2, "requestedAt": utc_in(0), "requestWindow": "today"}})
         self.assertIn("overview-input --since today", again.communicate(timeout=15)[0])
-        self.assertEqual(self.overview()["text"], LINES.strip())
+        self.assertEqual(self.overview()["saved"]["7d"]["text"], LINES.strip())
         text.write_text("  \n")
         self.assertIn("The overview is empty", self.cli("overview-save", str(text)).stderr)
 
@@ -304,7 +304,7 @@ byId("overviewWindow-7d").click(); await wait(50); result.pressed = byId("overvi
 byId("overviewWrite").click(); await wait(50);
 finish(result);
 """, hash="#team/insights")
-        self.assertEqual((result["first"], result["none"], result["pressed"]), ("writtenOverview", ["No overview yet."], "true"))
+        self.assertEqual((result["first"], result["none"], result["pressed"]), ("writtenOverview", ["No overview of the last 24 hours yet."], "true"))
         [written] = [c[1] for c in result["calls"] if c[0] == "set meta/overview"]
         self.assertEqual({key: written[key] for key in ("request", "requestWindow", "requestedBy")}, {"request": 1, "requestWindow": "7d", "requestedBy": "page"})
 
@@ -327,13 +327,18 @@ finish({ wide: document.documentElement.scrollWidth, rows: document.querySelecto
 """)
         self.assertEqual((result["wide"], result["rows"] > 0), (390, True))
 
-    def test_without_the_home_waiter_the_press_is_refused(self):
-        result = self.probe(self.fixture(listening={"sessions": ["other"], "home": "home"}), self.READ + """
+    def test_without_the_home_waiter_the_press_is_raised_all_the_same(self):
+        listening = {"sessions": ["other"], "home": "home"}
+        result = self.probe(self.fixture(listening=listening), self.READ + """
 byId("overviewWrite").click(); await wait(50);
 finish({ errors: texts(".err") });
 """, hash="#team/insights")
-        self.assertEqual(result["errors"], ["No session is listening."])
-        self.assertEqual([c for c in result["calls"] if "meta/overview" in c[0]], [])
+        self.assertEqual(result["errors"], [])
+        self.assertEqual([c[1]["request"] for c in result["calls"] if "meta/overview" in c[0]], [1])
+        # While it waits, the box says so, also after the button may be pressed again.
+        for age in (60, 7200):
+            asked = self.probe(self.fixture({"request": 1, "requestedAt": utc_in(-age), "requestWindow": "today"}, listening=listening), self.READ + "finish({ waits: texts('.wait') });", hash="#team/insights")
+            self.assertRegex(asked["waits"][0], r"^Asked at .*\. Claude writes it once the session listens\.$")
 
     def test_the_latest_overview_shows_its_source_and_its_labels_are_links(self):
         text = "- W5 ships today, W99 is no card.\nAlice's W12 is blocked, W14 too; W6 stays private."
@@ -349,9 +354,9 @@ finish(result);
 """, hash="#team/insights")
         self.assertEqual(result["lines"], ["W5 ships today, W99 is no card.", "Alice's W12 is blocked, W14 too; W6 stays private."])
         self.assertEqual(result["links"], ["W5", "W12", "W14", "W6"])
-        self.assertRegex(result["source"][0], r"^Written .* by home, over the last 24 hours, from 23 cards \(4 left out\)\.$")
+        self.assertRegex(result["source"][0], r"^Written .* by home, from 23 cards \(4 left out\), (no card|\d+ cards?) changed since\.$")
         self.assertEqual((result["hash"], result["panel"], result["onBoard"], result["open"]), ("#team/cards", "Ship the gate", True, "true"))
-        self.assertEqual(result["write"], "Write overview")
+        self.assertEqual(result["write"], "Write again")
 
     def test_a_request_being_written_disables_the_button_for_30_minutes(self):
         read = self.READ + "finish({ label: byId('overviewWrite').textContent, off: byId('overviewWrite').disabled, waits: texts('.wait').length });"

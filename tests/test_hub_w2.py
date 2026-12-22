@@ -68,7 +68,7 @@ class FormKeysTest(HubTest):
         self.assertEqual(self.refused(self.alice, shared("w1", pins=[])), "unknown fields: pins")
 
     def test_hello_lists_the_fields(self):
-        self.assertEqual(self.hub.call("GET", "/api/hello")[1]["fields"], ["deadline", "area", "blockedBy", "work"])
+        self.assertEqual(self.hub.call("GET", "/api/hello")[1]["fields"], ["deadline", "area", "blockedBy", "work", "decisionIds"])
 
 
 class ChangeLogTest(HubTest):

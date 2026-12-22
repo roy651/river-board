@@ -1,5 +1,5 @@
 """Tests of the page's 0.39.0 layout: groups by state, the parent and child lines, the order inside a group, the search
-box in the title row and the jump to a match, area tabs, the Actions menu and the text boxes. Standard library, with
+box in the title row and the jump to a match, the Actions menu and the text boxes. The tabs are in test_areas_0410. Standard library, with
 node and headless Chrome.
 
 Run from the plugin folder:
@@ -208,37 +208,34 @@ finish({ text: line.textContent, gaps });
 
     def test_a_link_changes_the_tab_and_opens_the_group_that_hide_its_card(self):
         listening = {"sessions": ["home", "zed"], "home": "home"}
-        streams = [card("kid", 1, "running", sub=1, parent="p", area="Infra", owner="zed"), card("other", 2, "running", area="Infra", owner="zed"),
-                   card("p", 1, "idle", area="UI"), card("kid2", 3, "running", sub=1, parent="bare", area="Infra"), card("bare", 3, "parked")]
-        result = self.probe({"docs": {"streams": streams}, "listening": listening, "folds": "default"}, """
-const chosen = (row) => { const t = byId(row).querySelector('[aria-selected="true"]'); return t ? t.id : null; };
-const follow = async (from) => { const head = byId("head-" + from); (head || document).querySelector(".underline .famlink").click(); await wait(300); };
-const state_ = (id, row) => ({ open: !!byId("head-" + id) && byId("head-" + id).getAttribute("aria-expanded"), tab: chosen(row), stored: localStorage.getItem("board-folded-states") });
+        areas = [{"id": "infra", "name": "Infra", "session": "zed"}, {"id": "ui", "name": "UI", "session": "home"}]
+        streams = [card("kid", 1, "running", sub=1, parent="p", area="Infra", owner="zed"), card("p", 1, "idle", area="UI"),
+                   card("kid2", 3, "running", sub=1, parent="bare", area="Infra", owner="zed"), card("bare", 3, "parked")]
+        result = self.probe({"docs": {"streams": streams, "meta": [{"id": "areas", "areas": areas}]}, "listening": listening, "folds": "default"}, """
+const chosen = () => { const t = byId("boardTabs").querySelector('[aria-selected="true"]'); return t ? t.id : null; };
+const follow = async (from) => { byId("head-" + from).querySelector(".underline .famlink").click(); await wait(300); };
+const state_ = (id) => ({ open: !!byId("head-" + id) && byId("head-" + id).getAttribute("aria-expanded"), tab: chosen(), stored: localStorage.getItem("board-folded-states") });
 const result = {};
 for (const view of ["stacked", "split"]) {
   setView(view); openedStates.clear();
-  tabsMode = "area"; chooseArea("Infra"); chooseCard("kid"); render(); await wait(30);
-  await follow("kid"); result[view + " area"] = state_("p", "areaTabs");
+  chooseTab("a:infra"); chooseCard("kid"); render(); await wait(30);
+  await follow("kid"); result[view + " area"] = state_("p");
   result[view + " pane"] = view === "split" ? [shown(), byId("row-p").getAttribute("aria-current")] : [shown().includes("p")];
-  chooseArea("Infra"); chooseCard("kid2"); render(); await wait(30);
-  await follow("kid2"); result[view + " no area"] = state_("bare", "areaTabs");
-  openedStates.clear(); tabsMode = "session"; chooseSession("zed"); chooseCard("kid"); render(); await wait(30);
-  await follow("kid"); result[view + " session"] = state_("p", "sessionTabs");
+  chooseTab("a:infra"); chooseCard("kid2"); render(); await wait(30);
+  await follow("kid2"); result[view + " own"] = state_("bare");
 }
 // The person's own click on the band folds the group a link opened.
-setView("stacked"); await wait(30); byId("band-idle").focus(); byId("band-idle").click(); await wait(30);
+setView("stacked"); chooseTab(null); openedStates.add("idle"); render(); await wait(30); byId("band-idle").focus(); byId("band-idle").click(); await wait(30);
 result.bandFocus = document.activeElement.id + " " + document.querySelectorAll("#band-idle").length;
 result.foldedAgain = byId("group-idle").classList.contains("folded");
 // A log line's card in a folded group shows too.
-openFromLog(streamOf("p")); await wait(100); result.log = !!byId("head-p");
+openFromLog(state.streams.find(s => s.id === "p")); await wait(100); result.log = !!byId("head-p");
 finish(result);
-function streamOf(id) { return state.streams.find(s => s.id === id); }
 """)
         for view in ("stacked", "split"):
-            self.assertEqual(result[view + " area"], {"open": "true", "tab": "areatab-UI", "stored": None}, view)
-            # A card without an area is found on All.
-            self.assertEqual(result[view + " no area"], {"open": "true", "tab": "areatab-*", "stored": None}, view)
-            self.assertEqual(result[view + " session"], {"open": "true", "tab": "sessiontab-home", "stored": None}, view)
+            self.assertEqual(result[view + " area"], {"open": "true", "tab": "tab-a:ui", "stored": None}, view)
+            # A card in no area is found on its session's own tab.
+            self.assertEqual(result[view + " own"], {"open": "true", "tab": "tab-s:", "stored": None}, view)
         self.assertEqual(result["split pane"], [["p"], "true"])
         self.assertEqual(result["stacked pane"], [True])
         self.assertEqual(result["bandFocus"], "band-idle 1")
@@ -312,7 +309,7 @@ for (const n of document.querySelectorAll("#pageHead *")) {
 }
 const box = byId("boardSearch"), shownBox = box.getClientRects().length > 0, magnifier = byId("searchOpen").getClientRects().length > 0;
 const result = { width: innerWidth, clipped: out, pageWide: document.documentElement.scrollWidth <= innerWidth, classes: header.className, shownBox, magnifier,
-                 placeholder: box.placeholder, inTitleRow: !!box.closest("header.top"), searchRow: !!document.getElementById("searchRow") };
+                 placeholder: box.placeholder, inTitleRow: !!box.closest("header.top"), searchRow: byId("searchRow").getClientRects().length > 0 };
 // The box widens on focus.
 const narrow = box.getBoundingClientRect().width;
 // The placeholder's room to spare in the box, negative when it is cut.
@@ -385,7 +382,8 @@ finish({ clockRuns: animated.getBoundingClientRect().width === 50, fits: fits.le
         streams = [card("m", 1, "running", blocks=[{"t": "p", "v": "Nothing here"}, {"t": "p", "v": "The canary flaked in the gate."}])]
         talk = [{"id": "t" + str(n), "stream": "m", "who": "claude", "at": "2026-12-01T09:%02d:00Z" % n, "text": "Line %d of the run." % n} for n in range(9)]
         talk[1]["text"] = "The canary is back."
-        result = self.probe({"docs": {"streams": streams, "talk": talk}}, """
+        # On the real clock: a smooth scroll does not move under virtual time.
+        result = self.probe_in_real_time(1280, {"docs": {"streams": streams, "talk": talk}}, """
 type(byId("boardSearch"), "canary"); await wait(50);
 const line = () => byId("head-m").querySelector(".searchline");
 const result = { line: line().textContent, closed: byId("head-m").getAttribute("aria-expanded"), count: byId("searchCount").textContent };
@@ -424,111 +422,6 @@ finish({ counts: [...document.querySelectorAll(".splitrow .hitcount")].map(n => 
 
     # 6. Area tabs.
 
-    def test_the_tabs_choice_none_by_session_by_area_and_the_older_setting(self):
-        streams = [card("a", 1, "you", area="Infra"), card("b", 2, "idle", area="UI", owner="zed"), card("c", 3, "running")]
-        items = [{"id": "i1", "stream": "a", "status": "open", "askedBy": "claude", "title": "Which?"}]
-        script = """
-const tabs = (id) => byId(id).hidden ? null : [...byId(id).querySelectorAll(".tab")].map(t => [t.textContent, t.getAttribute("aria-selected")]);
-const pressed = () => [...document.querySelectorAll("[data-tabs-choice]")].filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.dataset.tabsChoice);
-const result = { start: [pressed(), tabs("sessionTabs"), tabs("areaTabs")] };
-document.querySelector('[data-tabs-choice="area"]').click(); await wait(30);
-result.area = [pressed(), tabs("sessionTabs"), tabs("areaTabs"), localStorage.getItem("board-tabs")];
-byId("areatab-UI").click(); await wait(30);
-result.ui = [shown(), localStorage.getItem("board-area-tab")];
-byId("areatab-").click(); await wait(30);
-result.noArea = [shown(), localStorage.getItem("board-area-tab")];
-document.querySelector('[data-tabs-choice="none"]').click(); await wait(30);
-result.none = [pressed(), tabs("sessionTabs"), tabs("areaTabs"), shown()];
-finish(result);
-"""
-        result = self.probe({"docs": {"streams": streams, "items": items}, "folds": []}, script)
-        self.assertEqual(result["start"], [["none"], None, None])
-        self.assertEqual(result["area"], [["area"], None, [["All1", "true"], ["Infra1", "false"], ["UI", "false"], ["No area", "false"]], "area"])
-        self.assertEqual(result["ui"], [["b"], "UI"])
-        self.assertEqual(result["noArea"], [["c"], ""])
-        self.assertEqual(result["none"], [["none"], None, None, ["a", "c", "b"]])
-
-    def test_an_older_group_sessions_setting_starts_by_session(self):
-        page = PAGE.read_text()
-        script = page_function("storedChoice", page) + page_function("storedOn", page) + """
-const stored = {};
-globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null };
-const TAB_MODES = ["none", "session", "area"];
-const mode = () => storedChoice("board-tabs", TAB_MODES, storedOn("board-session-tabs") ? "session" : "none");
-const fresh = mode();
-stored["board-session-tabs"] = "on"; const older = mode();
-stored["board-session-tabs"] = "off"; const olderOff = mode();
-stored["board-tabs"] = "area"; stored["board-session-tabs"] = "on"; const chosen = mode();
-console.log(JSON.stringify({ fresh, older, olderOff, chosen }));
-"""
-        self.assertIn('let tabsMode = storedChoice("board-tabs", TAB_MODES, storedOn("board-session-tabs") ? "session" : "none");', page)
-        self.assertEqual(test_board.PageCodeTest.run_page_code(self, script), {"fresh": "none", "older": "session", "olderOff": "none", "chosen": "area"})
-
-    def test_new_area_through_the_plus_opens_a_new_card_in_that_area(self):
-        streams = [card("a", 1, "you", area="Infra")]
-        result = self.probe({"docs": {"streams": streams}}, """
-localStorage.setItem("board-tabs", "area"); tabsMode = "area"; render(); await wait(30);
-byId("newStream").click(); await wait(30);
-const result = { menu: [!byId("addMenu").hidden, buttons(byId("addMenu"))], formHidden: byId("newForm").hidden };
-byId("addArea").click(); await wait(30);
-result.focus = document.activeElement.id;
-byId("areaName").value = "Lab"; byId("areaForm").requestSubmit(); await wait(30);
-result.tabs = [...byId("areaTabs").querySelectorAll(".tab")].map(t => [t.textContent, t.getAttribute("aria-selected")]);
-result.kept = [localStorage.getItem("board-new-areas"), localStorage.getItem("board-area-tab"), byId("addMenu").hidden];
-byId("newStream").click(); await wait(30); byId("addCard").click(); await wait(30);
-result.form = [byId("newForm").hidden, byId("nsAreaRow").textContent];
-byId("nsTitle").value = "Lab work"; byId("nsText").value = "Set up the lab"; byId("newForm").requestSubmit(); await wait(200);
-finish(result);
-""")
-        self.assertEqual(result["menu"], [True, ["New card", "New area", "Add"]])
-        self.assertTrue(result["formHidden"])
-        self.assertEqual(result["focus"], "areaName")
-        self.assertEqual(result["tabs"], [["All", "false"], ["Infra", "false"], ["Lab", "true"], ["No area", "false"]])
-        self.assertEqual(result["kept"], ['["Lab"]', "Lab", True])
-        self.assertEqual(result["form"], [False, "In the area Lab."])
-        added = [c[1] for c in result["calls"] if c[0] == "add" and "title" in c[1] and "no" in c[1]]
-        self.assertEqual([(c["title"], c["area"]) for c in added], [("Lab work", "Lab")])
-
-    def test_a_card_dropped_on_an_area_tab_gets_that_area(self):
-        streams = [card("a", 1, "you", area="Infra"), card("b", 2, "you", area="UI")]
-        result = self.probe({"docs": {"streams": streams}}, """
-localStorage.setItem("board-tabs", "area"); tabsMode = "area"; render(); await wait(30);
-Element.prototype.setPointerCapture = function () {};
-const drop = async (id, tabId) => {
-  const grip = byId("grip-" + id), g = grip.getBoundingClientRect(), t = byId(tabId).getBoundingClientRect();
-  const at = (name, x, y) => grip.dispatchEvent(new PointerEvent(name, { bubbles: true, button: 0, pointerId: 1, clientX: x, clientY: y }));
-  at("pointerdown", g.left + 2, g.top + 2); at("pointermove", t.left + t.width / 2, t.top + t.height / 2);
-  const marked = byId(tabId).classList.contains("droptarget");
-  at("pointerup", t.left + t.width / 2, t.top + t.height / 2); await wait(50);
-  return marked;
-};
-const result = { grip: !!byId("grip-a"), manual: manualOn, marked: [await drop("a", "areatab-UI"), await drop("b", "areatab-")] };
-result.left = document.querySelectorAll(".droptarget").length;
-finish(result);
-""")
-        # Manual order off: the grip is there to drop a card on an area's tab, and the drop writes no order.
-        self.assertEqual((result["grip"], result["manual"], result["marked"], result["left"]), (True, False, [True, True], 0))
-        writes = [c[1][0] for c in result["calls"] if c[0] == "batch"]
-        self.assertEqual([(w["doc_id"], w["data"]["area"]) for w in writes], [("a", "UI"), ("b", None)])
-        self.assertEqual([c for c in result["calls"] if c[0] == "set meta/order"], [])
-
-    def test_a_team_notes_card_dropped_on_an_area_tab_is_not_written(self):
-        note = {"noteId": "n1", "role": "sender", "to": [{"id": "alice", "name": "Alice"}]}
-        streams = [card("mine", 1, "running", area="UI"), card("sent", 2, "running", team=note)]
-        result = self.probe({"docs": {"streams": streams, "meta": [{"id": "order", "ids": ["mine", "sent"]}]}}, """
-manualOn = true; tabsMode = "area"; render(); await wait(30);
-Element.prototype.setPointerCapture = function () {};
-const grip = byId("grip-sent"), g = grip.getBoundingClientRect(), t = byId("areatab-UI").getBoundingClientRect();
-const at = (name, x, y) => grip.dispatchEvent(new PointerEvent(name, { bubbles: true, button: 0, pointerId: 1, clientX: x, clientY: y }));
-at("pointerdown", g.left + 2, g.top + 2); at("pointermove", t.left + 5, t.top + 5);
-const lit = document.querySelectorAll(".droptarget").length;
-at("pointerup", t.left + 5, t.top + 5); await wait(50);
-finish({ lit, shown: shown() });
-""")
-        self.assertEqual(result["lit"], 0)
-        self.assertEqual([c for c in result["calls"] if c[0] in ("batch", "set meta/order")], [])
-        self.assertEqual(result["shown"], ["mine", "sent"])
-
     # 7. The Actions menu.
 
     def test_every_button_of_the_note_row_is_in_the_actions_menu_with_its_handler(self):
@@ -560,10 +453,10 @@ finish(result);
         for id in ["idle", "blk", "rep", "fin", "old"]:
             self.assertEqual(rows[id], ["box", "Send", "Actions"], id)
             self.assertTrue(entries[id][1] and entries[id][2], id)
-        self.assertEqual(entries["idle"][0], ["Remind me", "Send to...", "Move under...", "Blocked by...", "Deadline...", "Area..."])
-        self.assertEqual(entries["blk"][0], ["Remind me", "Send to...", "Move under...", "Unblock", "Deadline...", "Area..."])
-        self.assertEqual(entries["rep"][0], ["Pause", "Run now", "Edit schedule", "Send to...", "Move under...", "Deadline...", "Area..."])
-        self.assertEqual(entries["fin"][0], ["Send to...", "Move under...", "Deadline...", "Area...", "Move to archive"])
+        self.assertEqual(entries["idle"][0], ["Remind me", "Send to...", "Move under...", "Blocked by...", "Deadline..."])
+        self.assertEqual(entries["blk"][0], ["Remind me", "Send to...", "Move under...", "Unblock", "Deadline..."])
+        self.assertEqual(entries["rep"][0], ["Pause", "Run now", "Edit schedule", "Send to...", "Move under...", "Deadline..."])
+        self.assertEqual(entries["fin"][0], ["Send to...", "Move under...", "Deadline...", "Move to archive"])
         self.assertEqual(entries["old"][0], ["Bring back to the board"])
         pressed = result["pressed"]
         # Each opens the menu, runs its own handler, and the menu closes.
@@ -602,33 +495,27 @@ finish(result);
         self.assertEqual(result["escape"], [True, "actions-long"])
         self.assertTrue(result["outside"])
 
-    def test_deadline_and_area_are_menu_entries_that_write_the_same_fields(self):
+    def test_deadline_is_a_menu_entry_that_writes_its_field(self):
         streams = [card("mine", 1, "running")]
         result = self.probe({"docs": {"streams": streams}}, """
 byId("head-mine").click(); await wait(50);
-const result = { body: [!!byId("deadline-mine"), !!byId("area-mine"), !!document.querySelector(".planrow")] };
+const result = { body: [!!byId("deadline-mine"), !!document.querySelector(".planrow")] };
 button(byId("actionsmenu-mine"), "Deadline...").click(); await wait(50);
 result.deadline = [document.activeElement.id, byId("deadline-mine").type, byId("actionsmenu-mine").hidden];
 byId("deadline-mine").value = "2027-02-01"; byId("deadline-mine").dispatchEvent(new Event("change")); await wait(50);
-button(byId("actionsmenu-mine"), "Area...").click(); await wait(50);
-result.area = [document.activeElement.id, !!byId("deadline-mine")];
-byId("area-mine").value = " Lab "; byId("area-mine").dispatchEvent(new Event("change")); await wait(50);
-key(byId("area-mine"), "Escape"); await wait(30);
-result.closed = [!!byId("area-mine"), document.activeElement.id];
+key(byId("deadline-mine"), "Escape"); await wait(30);
+result.closed = [!!byId("deadline-mine"), document.activeElement.id];
 finish(result);
 """)
-        self.assertEqual(result["body"], [False, False, False])
+        self.assertEqual(result["body"], [False, False])
         self.assertEqual(result["deadline"], ["deadline-mine", "date", True])
-        self.assertEqual(result["area"], ["area-mine", False])
         self.assertEqual(result["closed"], [False, "actions-mine"])
         writes = [c[1][0] for c in result["calls"] if c[0] == "batch"]
-        self.assertEqual([(w["op"], w["doc_id"], {k: v for k, v in w["data"].items() if k in ("deadline", "area")}) for w in writes],
-                         [("update", "mine", {"deadline": "2027-02-01"}), ("update", "mine", {"area": "Lab"})])
+        self.assertEqual([(w["op"], w["doc_id"], w["data"]["deadline"]) for w in writes], [("update", "mine", "2027-02-01")])
 
     def test_the_menu_gives_the_focus_back_and_takes_arrow_down_from_its_button(self):
         streams = [card("mine", 1, "idle"), card("blk", 2, "blocked", blocked="Waiting")]
         result = self.probe({"docs": {"streams": streams}, "listening": {"sessions": ["home", "zed"], "home": "home"}, "folds": []}, """
-window.board.moveToSession = async (id, to) => { calls.push(["moveToSession", [id, to]]); return {}; };
 let answer; window.board.team.unblock = () => new Promise(done => { answer = done; });
 byId("head-mine").click(); byId("head-blk").click(); await wait(50);
 const focus = () => document.activeElement === document.body ? "body" : document.activeElement.id || document.activeElement.textContent;
@@ -644,13 +531,13 @@ render(); result.rendered = text();
 key(document.activeElement, "ArrowUp"); result.back = text();
 key(document.activeElement, "Escape"); await wait(30);
 await press("mine", "Move under..."); result.under = focus();
-await press("mine", "Area..."); result.area = focus();
+await press("mine", "Deadline..."); result.deadline = focus();
 await press("mine", "Remind me"); result.remind = focus();
-await press("mine", "Move to session..."); result.session = focus();
-button(byId("movesession-mine").closest(".teamform"), "Cancel").focus(); button(byId("movesession-mine").closest(".teamform"), "Cancel").click(); await wait(30); result.cancelled = focus();
-await press("mine", "Move to session...");
-const pick = byId("movesession-mine"); pick.value = "zed"; pick.dispatchEvent(new Event("change")); await wait(30);
-const move = button(byId("movesession-mine").closest(".teamform"), "Move"); move.focus(); move.click(); await wait(50); result.moved = focus();
+await press("mine", "Move to area..."); result.place = focus();
+button(byId("movearea-mine").closest(".teamform"), "Cancel").focus(); button(byId("movearea-mine").closest(".teamform"), "Cancel").click(); await wait(30); result.cancelled = focus();
+await press("mine", "Move to area...");
+const pick = byId("movearea-mine"); pick.value = "s:zed"; pick.dispatchEvent(new Event("change")); await wait(30);
+const move = button(byId("movearea-mine").closest(".teamform"), "Move"); move.focus(); move.click(); await wait(50); result.moved = focus();
 // Unblock stays disabled while the server has not answered, also in a menu opened again.
 await press("blk", "Unblock"); result.unblock = focus();
 const disabled = () => button(byId("actionsmenu-blk"), "Unblock").disabled;
@@ -661,63 +548,11 @@ finish(result);
         self.assertEqual((result["closed"], result["mouse"]), ("actions-mine", "actions-mine"))
         self.assertEqual((result["first"], result["second"], result["rendered"], result["back"]), ("Remind me", "Move under...", "Move under...", "Remind me"))
         # A form that takes the focus keeps it; after any other entry it is on the Actions button.
-        self.assertEqual((result["area"], result["remind"]), ("area-mine", "remind-wait-mine"))
-        for step, card_id in [("under", "mine"), ("session", "mine"), ("cancelled", "mine"), ("moved", "mine"), ("unblock", "blk")]:
+        self.assertEqual((result["deadline"], result["remind"], result["place"]), ("deadline-mine", "remind-wait-mine", "movearea-mine"))
+        for step, card_id in [("under", "mine"), ("cancelled", "mine"), ("moved", "mine"), ("unblock", "blk")]:
             self.assertEqual(result[step], "actions-" + card_id, step)
         self.assertEqual(result["disabled"], [True, False])
 
-    # With 0.38.0's sessions: Move to session... in the Actions menu, and the session tabs under Tabs, By session.
-
-    def test_move_to_session_is_an_actions_entry_with_its_own_rule(self):
-        streams = [card("mine", 1, "idle"), card("note-n1", 2, "incoming", team={"noteId": "n1", "role": "recipient", "from": {"id": "alice", "name": "Alice"}})]
-        listening = {"sessions": ["home", "zed"], "home": "home"}
-        result = self.probe({"docs": {"streams": streams}, "listening": listening, "folds": []}, """
-const entries = (id) => byId("actionsmenu-" + id) ? buttons(byId("actionsmenu-" + id)) : [];
-byId("head-mine").click(); byId("head-note-n1").click(); await wait(50);
-const result = { without: entries("mine") };
-window.board.moveToSession = async (id, to) => { calls.push(["moveToSession", [id, to]]); return {}; };
-render(); await wait(30);
-result.mine = entries("mine"); result.incoming = entries("note-n1");
-byId("actions-mine").click(); await wait(30);
-button(byId("actionsmenu-mine"), "Move to session...").click(); await wait(50);
-result.form = [byId("notebar-mine").querySelector('[aria-label="Move to session"]') !== null, byId("actionsmenu-mine").hidden, entries("mine").includes("Move to session...")];
-const pick = byId("movesession-mine"); pick.value = "zed"; pick.dispatchEvent(new Event("change")); await wait(30);
-button(byId("notebar-mine"), "Move").click(); await wait(50);
-finish(result);
-""")
-        # Only with the board server's moveToSession, never on a team note's card, and gone while its form is open.
-        self.assertNotIn("Move to session...", result["without"])
-        self.assertIn("Move to session...", result["mine"])
-        self.assertNotIn("Move to session...", result["incoming"])
-        self.assertEqual(result["form"], [True, True, False])
-        self.assertIn(["moveToSession", ["mine", "zed"]], result["calls"])
-
-    def test_session_tabs_with_their_record_show_by_session_only(self):
-        streams = [card("a", 1, "you"), card("b", 2, "idle", owner="zed")]
-        record = {"agent": "claude", "agentName": "Claude Code", "folder": "/work/proj", "names": {"zed": {"listening": True, "since": "2026-12-21T10:00:00Z"}}}
-        listening = {"sessions": ["home", "zed"], "home": "home", "records": {"abcdef1234567890": record}}
-        result = self.probe({"docs": {"streams": streams}, "listening": listening, "folds": []}, """
-const tabs = () => byId("sessionTabs").hidden ? null : [...byId("sessionTabs").querySelectorAll(".tab")].map(t => t.id);
-const result = { none: tabs() };
-document.querySelector('[data-tabs-choice="session"]').click(); await wait(30);
-result.session = tabs();
-result.info = [...byId("sessionTabs").querySelectorAll(".infobtn")].map(b => b.getAttribute("aria-label"));
-result.hover = byId("sessiontab-zed").title;
-byId("sessiontab-zed").click(); await wait(30);
-result.zed = shown();
-result.chips = [...document.querySelectorAll("#streams .chip.owner")].map(c => c.textContent);
-document.querySelector('[data-tabs-choice="area"]').click(); await wait(30);
-result.area = [tabs(), byId("areaTabs").hidden, shown()];
-finish(result);
-""")
-        self.assertIsNone(result["none"])
-        self.assertEqual(result["session"], ["sessiontab-*", "sessiontab-home", "sessiontab-zed"])
-        self.assertEqual(result["info"], ["The conversation of session zed"])
-        self.assertTrue(result["hover"].startswith("abcdef12 · Claude Code · listening since"), result["hover"])
-        self.assertEqual(result["zed"], ["b"])
-        self.assertEqual(result["chips"], ["zed"])
-        # By area the session tabs go, and so does the chosen session's filter.
-        self.assertEqual(result["area"], [None, False, ["a", "b"]])
 
     # 8. Text boxes.
 

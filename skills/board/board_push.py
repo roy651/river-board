@@ -1,12 +1,13 @@
 """The one line a session pushes to the person's phone (the skill's "Phone push"), built from the board's data files
 by `board.py push-text`. For new asks it names the cards in the board's order and, unless
-meta/settings.pushNumbersOnly is true, the title of the first ask. For cards done, result cards, parked cards due and
+meta/settings.pushNumbersOnly is true, the readable id and the title of the first ask. For cards done, result cards, parked cards due and
 blocked cards an event woke (unblocked), it pushes only the kinds meta/settings.pushKinds turns on (new asks always
 push). The phone page's link ends the line
 while the page is published, and the title is cut first to make room for it: the whole line stays under 200
 characters.
 """
 
+import board_items
 import mirror
 
 LIMIT = 199  # under 200 characters
@@ -32,7 +33,7 @@ def push_text(board, item_ids, link=""):
     """The push for these items, or "" when none of them is an open ask of the session's on a card in state you."""
     wanted = set(item_ids)
     asks = [item for item in board["items"]
-            if item["id"] in wanted and item.get("status") == "open" and item.get("askedBy") != "you"]
+            if item["id"] in wanted and item.get("status") == "open" and item.get("askedBy") != "you" and not board_items.is_read_ask(item)]
     cards = [card for card, _ in mirror.open_cards(board)
              if card.get("state") == "you" and any(ask.get("stream") == card["id"] for ask in asks)]
     if not cards:
@@ -41,7 +42,9 @@ def push_text(board, item_ids, link=""):
     labels = [mirror.card_label(card) or "a card" for card in cards]
     head = names(labels)
     first_card = [ask for ask in asks if ask.get("stream") == cards[0]["id"]]
-    title = " ".join(str(min(first_card, key=lambda ask: ask.get("order") or 0).get("title") or "").split())
+    first = min(first_card, key=lambda ask: ask.get("order") or 0)
+    ask = board_items.ask_id(first, cards[0])
+    title = " ".join(((ask + " " if ask else "") + str(first.get("title") or "")).split())
     return with_title(head, title, link, settings_of(board))
 
 

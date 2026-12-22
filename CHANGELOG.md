@@ -6,6 +6,23 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.41.0 (2026-12-22)
+
+- Tabs are areas. Every tab is an area with one session behind it: a session's own area, or one you add with + (New
+  area). Move a card with Actions, "Move to area...", or by dropping it on a tab. When another session runs that area,
+  the page says that it wakes, and a drop has Undo. The setting Tabs is gone.
+- Every ask has a readable id, such as W20.10-D23: D for a decision, A for an action, Q for a question. It stands
+  before the ask's title, a click copies it, and the search box and the page's address open it. Claude names asks by it.
+- Newest first everywhere on a card: New since you last read, the Chat (its reply box is above it now), sent and settled
+  items. A line that comes in moves neither the box you type in nor the text you read.
+- The Chat's Full text shows each card only its own part of a message that covers several cards, with "Rest of this
+  message" folded under it.
+- The morning digest waits for you with one button, Read. A new digest finishes one you did not read. Its copy on the
+  phone page leaves out what it says of the team.
+- The written overview keeps one text for the last 24 hours and one for the last 7 days, says how many cards changed
+  since, and can be asked for while no session listens. The Team page keeps the board's width.
+- A search keeps the board's title in view: the count and "Include archived" are in a row under the box.
+
 ## 0.40.1 (2026-12-22)
 
 - Fixed: an IBM Bob session on the board stopped the page's updates and every session's waiter. No session could

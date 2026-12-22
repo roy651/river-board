@@ -20,6 +20,7 @@ POST /api/stop, and sends SIGTERM to a server older than 0.20.0, which does not 
 
 import argparse
 import atexit
+import contextlib
 import functools
 import hashlib
 import hmac
@@ -39,13 +40,16 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 import agent
+import board_areas
 import board_doctor
 import board_explain
 import board_hooks
+import board_items
 import board_platform
 import board_team
 import board_updates
 import board_work
+from board_areas import move_area_writes
 from board_cards import Refused, move_out_writes, move_session_writes, move_under_writes, whole
 from snapshot import COLLECTIONS as SNAPSHOT_COLLECTIONS, DOC_ID
 
@@ -240,8 +244,12 @@ STAND_IN = """
       setRole: (body) => call("POST", "/api/team/role", body),
     },
     moveUnder: (card, parent) => call("POST", "/api/move-under", { card, parent }),
-    // "Move to session...": the card's owner becomes the session, and a `moved` item wakes its waiter.
-    moveToSession: (card, session) => call("POST", "/api/move-session", { card, session }),
+    // "Move to area...": {card, area (an entry's id) or session (its own area), subs} -> {moved, item}. A card that
+    // changes session gets a `moved` item, which wakes that session's waiter.
+    moveToArea: (body) => call("POST", "/api/move-area", body),
+    // The areas: {action: "add", name, session}, {action: "rename", id, name}, {action: "give", id, session} or
+    // {action: "close", id}. The server moves the area's cards along.
+    changeAreas: (body) => call("POST", "/api/areas", body),
     moveOut: (card) => call("POST", "/api/move-out", { card }),
     // Uploads a pasted or dropped file as it is, and gives back {id, name, type, size}. The server checks its size.
     async attach(file) {
@@ -528,6 +536,8 @@ class Store:
             for file in folder.glob("*.json"):
                 doc = json.loads(file.read_text(encoding="utf-8"))
                 self.docs[name][doc["id"]] = doc
+        self.number_old_items()
+        self.follow_home()
 
     def listing(self, collection):
         with self.lock:
@@ -555,6 +565,132 @@ class Store:
             named = [(collection, doc_id.lower()) for collection, doc_id, _ in planned]
             if len(named) != len(set(named)):
                 raise Refused(400, "a batch may name a document only once (ids that differ only in case count as one)")
+            if not restore:
+                planned = self.with_numbers(self.with_areas(self.with_read_digests(planned)))
+            self.commit(planned, restore)
+            if restore:
+                self.number_old_items()
+            if restore or any(collection == "meta" and doc_id == board_areas.DOCUMENT for collection, doc_id, _ in planned):
+                self.follow_home()
+            return [self.result(collection, doc_id) for collection, doc_id, _ in planned[:len(writes)]]
+
+    def result(self, collection, doc_id):
+        """What a write answers for one document: its id and version, and an item's readable id as `ask`."""
+        doc = self.docs[collection].get(doc_id)
+        answer = {"id": doc_id, "version": doc["version"] if doc else None}
+        if collection == "items" and doc:
+            ask = board_items.ask_id(doc["data"], (self.docs["streams"].get(doc["data"].get("stream")) or {}).get("data"))
+            if ask:
+                answer["ask"] = ask
+        return answer
+
+    def areas(self):
+        return board_areas.entries_of(self.docs["meta"].get(board_areas.DOCUMENT))
+
+    def with_read_digests(self, planned):
+        """A press of Read on a morning digest, from the page or the phone: its item closes and its card is done and read,
+        in the same batch, so no session wakes for it. A press with words is a reply like any other."""
+        written = {(collection, doc_id): doc for collection, doc_id, doc in planned}
+        for (collection, item_id), doc in list(written.items()):
+            if collection != "items" or doc is None or not board_items.is_read_ask(doc["data"]):
+                continue
+            item = doc["data"]
+            card_id = item.get("stream")
+            card = written.get(("streams", card_id)) or self.docs["streams"].get(card_id)
+            pressed = item.get("status") == "answered" and item.get("choice") in (board_items.READ, "done") and not (item.get("reply") or item.get("files"))
+            if not pressed or card is None:
+                continue
+            now = now_iso()
+            written[collection, item_id] = dict(doc, data=dict(item, status="closed", seenAt=now))
+            version = card["version"] + (0 if ("streams", card_id) in written else 1)
+            written["streams", card_id] = dict(card, data=dict(card["data"], state="done", readAt=now), version=version)
+        return [(collection, doc_id, doc) for (collection, doc_id), doc in written.items()]
+
+    def with_areas(self, planned):
+        """The batch with every card's owner and area in step (board_areas.keep_in_step): the cards it writes corrected,
+        and after a change of the areas the cards that follow, with the item that wakes a session given cards."""
+        cards = {doc_id: doc for collection, doc_id, doc in planned if collection == "streams"}
+        written = [doc for collection, doc_id, doc in planned if collection == "meta" and doc_id == board_areas.DOCUMENT]
+        before = self.areas()
+        after = board_areas.entries_of(written[0]) if written else before
+        if not (cards or written) or not (before or after):
+            return planned
+        changed, items = board_areas.keep_in_step(cards, self.docs["streams"], before, after, self.home_session(), datetime.now(timezone.utc))
+        kept = [(collection, doc_id, changed.pop(doc_id, doc) if collection == "streams" else doc) for collection, doc_id, doc in planned]
+        followers = [("streams", doc_id, doc) for doc_id, doc in changed.items()]
+        return kept + followers + [("items", item_id, {"id": item_id, "data": item, "version": 1})
+                                   for item_id, item in ((self.new_id("items"), item) for item in items)]
+
+    def with_numbers(self, planned):
+        """The batch with the number of every item it writes (board_items), whatever the writer gave: the number the item
+        has, else its card's next one, with the counter in the same batch. An item put on another card keeps its number
+        when that card never gave it."""
+        counters, before_counters = None, self.docs["meta"].get(board_items.COUNTERS)
+        numbered = []
+        for collection, doc_id, doc in planned:
+            if collection == "items" and doc is not None:
+                stored = (self.docs["items"].get(doc_id) or {"data": {}})["data"]
+                stream, n = doc["data"].get("stream"), stored.get("n")
+                if stored.get("stream") != stream or n is None:
+                    if counters is None:
+                        counters = board_items.counters_of(before_counters)
+                    if isinstance(stream, str):
+                        highest = board_items.highest_given(stream, counters, self.docs["items"].values())
+                        n = n if n is not None and n > highest else highest + 1
+                        counters[stream] = n
+                    else:
+                        n = None
+                data = {key: value for key, value in doc["data"].items() if key != "n"}
+                doc = dict(doc, data=data if n is None else dict(data, n=n))
+            numbered.append((collection, doc_id, doc))
+        if counters and counters != board_items.counters_of(before_counters):
+            numbered.append(self.counters_doc(counters))
+        return numbered
+
+    def counters_doc(self, counters):
+        before = self.docs["meta"].get(board_items.COUNTERS)
+        return "meta", board_items.COUNTERS, {"id": board_items.COUNTERS, "data": {"last": counters}, "version": (before["version"] if before else 0) + 1}
+
+    def number_old_items(self):
+        """Numbers the items that have none: those from before 0.41.0, at the server's first start on them or after a
+        restore, per card in the order they were created. Of two items with one number on a card, the later gets a new
+        one. With none to number it writes nothing."""
+        items = [doc for doc in self.docs["items"].values() if isinstance(doc["data"].get("stream"), str)]
+        numbers = [(doc["data"]["stream"], doc["data"]["n"]) for doc in items if whole(doc["data"].get("n"))]
+        old = [doc for doc in items if not whole(doc["data"].get("n"))]
+        if len(numbers) != len(set(numbers)):
+            old += board_items.doubled(board_items.creation_order(items, self.docs["talk"].values(), iso_utc))
+        if not old:
+            return
+        counters = board_items.counters_of(self.docs["meta"].get(board_items.COUNTERS))
+        highest = {card: board_items.highest_given(card, counters, self.docs["items"].values()) for card in {doc["data"]["stream"] for doc in old}}
+        planned = []
+        for doc in board_items.creation_order(old, self.docs["talk"].values(), iso_utc):
+            card = doc["data"]["stream"]
+            highest[card] += 1
+            planned.append(("items", doc["id"], {"id": doc["id"], "data": dict(doc["data"], n=highest[card]), "version": doc["version"] + 1}))
+        self.commit(planned + [self.counters_doc(dict(counters, **highest))], restore=True)
+
+    def follow_home(self):
+        """The areas of the home session follow it to a new name (board.json's `session`). meta/homeSession keeps the name
+        they were last written for; a board without areas has none. No session wakes: the cards are whose they were."""
+        with self.lock:
+            home, record, before = self.home_session(), self.docs["meta"].get(board_areas.HOME), self.areas()
+            known = record["data"].get("name") if record else None
+            if not before or not home or known == home:
+                return
+            planned = [("meta", board_areas.HOME, {"id": board_areas.HOME, "data": {"name": home}, "version": (record["version"] if record else 0) + 1})]
+            after = [dict(entry, session=home) if entry["session"] == known else entry for entry in before]
+            if known and after != before:
+                areas = self.docs["meta"][board_areas.DOCUMENT]
+                changed, _ = board_areas.keep_in_step({}, self.docs["streams"], before, after, home, datetime.now(timezone.utc))
+                planned.append(("meta", board_areas.DOCUMENT, dict(areas, data={"areas": after}, version=areas["version"] + 1)))
+                planned += [("streams", doc_id, doc) for doc_id, doc in changed.items()]
+            self.commit(planned, restore=True)
+
+    def commit(self, planned, restore):
+        """Writes the planned documents, all of them or none, and tells the open streams and the team link."""
+        with self.lock:
             done = []
             try:
                 for collection, doc_id, doc in planned:
@@ -591,7 +727,6 @@ class Store:
                         self.on_write(touched, restore)
                     except Exception as error:  # the batch is written; sharing catches up at the next reconcile
                         print("The team link missed a write: " + repr(error), file=sys.stderr, flush=True)
-        return [{"id": doc_id, "version": doc["version"] if doc else None} for _, doc_id, doc in planned]
 
     def plan(self, write, restore=False, cards=None):
         """The document one write leads to, or None for a delete. Refuses a bad write or a stale if_version. A restore
@@ -611,6 +746,8 @@ class Store:
             found = current["version"] if current else "none"
             raise Refused(409, collection + "/" + doc_id + " is at version " + str(found) + ", not " + str(expected) + ". Read it again.")
         if op == "delete":
+            if collection == "meta" and doc_id in (board_items.COUNTERS, board_areas.HOME):
+                raise Refused(400, "meta/" + doc_id + " is written by the board's server only")
             return collection, doc_id, None
         data = write.get("data")
         if not isinstance(data, dict):
@@ -627,6 +764,14 @@ class Store:
         # meta/sessionLabels holds the labels the person gave the session tabs on the page.
         if collection == "meta" and doc_id == "sessionLabels" and not is_session_labels(data):
             raise Refused(400, "meta/sessionLabels holds only labels, at most 200 session names each with a label of 1 to 20 characters")
+        # meta/areas holds the areas and the session behind each (see board_areas).
+        if collection == "meta" and doc_id == board_areas.DOCUMENT and not restore and board_areas.areas_problem(data):
+            raise Refused(400, board_areas.areas_problem(data))
+        # meta/itemNumbers holds the highest item number each card gave. The server writes it, and a restore.
+        if collection == "meta" and doc_id == board_items.COUNTERS and not (restore and board_items.is_counters(data)):
+            raise Refused(400, "meta/itemNumbers is written by the board's server only")
+        if collection == "meta" and doc_id == board_areas.HOME and not restore:
+            raise Refused(400, "meta/homeSession is written by the board's server only")
         # Only a write that sets the state to parked is checked, so the page's own writes and cards already parked
         # keep working.
         if collection == "streams" and not restore and write["data"].get("state") == "parked":
@@ -820,6 +965,9 @@ class Store:
         connects. Never the home session or an unnamed one. True when a connected waiter was told."""
         if not session or session == self.home_session():
             raise Refused(409, "the home session's waiter, or one without a name, is not ended from the page")
+        running = [entry["name"] for entry in self.areas() if entry["session"] == session]
+        if running:
+            raise Refused(409, "the session still runs " + ", ".join(running) + ": close them or give them to another session first")
         with self.lock:
             found = [stream for role, name, stream in self.streams if role == "waiter" and name == session]
             for stream in found:
@@ -1110,6 +1258,24 @@ class Handler(BaseHTTPRequestHandler):
                 store.write(move_session_writes(store.docs["streams"], str(body.get("card")), body.get("session"), store.home_session(),
                                                 datetime.now(timezone.utc)))
             self.send_json(200, {"moved": str(body.get("card"))})
+        elif url.path == "/api/move-area":
+            # The page's "Move to area..." and a drop on a tab: {card, area: an entry's id, or session for that
+            # session's own area, subs: true to take the open sub-cards along}. `item` is the item that woke the other
+            # session, null within one session.
+            store = self.server.store
+            with store.lock:
+                writes = move_area_writes(store.docs["streams"], store.areas(), str(body.get("card")), body.get("area"), body.get("session"),
+                                          body.get("subs") is True, store.home_session(), datetime.now(timezone.utc))
+                results = store.write(writes)
+            woken = next((result["id"] for write, result in zip(writes, results) if write["collection"] == "items"), None)
+            self.send_json(200, {"moved": [write["doc_id"] for write in writes if write["collection"] == "streams"], "item": woken})
+        elif url.path == "/api/areas":
+            # The page's New area and an area's menu: {action: add, rename, give or close, id, name, session}.
+            store = self.server.store
+            with store.lock:
+                areas = board_areas.changed_areas(store.areas(), body, store.new_id("items"))
+                store.write([{"op": "set", "collection": "meta", "doc_id": board_areas.DOCUMENT, "data": {"areas": areas}}])
+            self.send_json(200, {"areas": areas})
         elif url.path == "/api/move-out":
             # The page's ← on a card's grip: the same batch as board.py move-out, computed and written under one lock.
             store = self.server.store
@@ -1298,8 +1464,13 @@ class Handler(BaseHTTPRequestHandler):
         store = self.server.store
         stream = store.open_stream(role, session, claude_id, folder)
         # The page and the waiter send nothing after their request, so a read returns only when they close the
-        # connection. It then ends the stream at once, which keeps the listening state and the idle time exact.
-        threading.Thread(target=lambda: (self.rfile.read(1), stream.put(None)), daemon=True).start()
+        # connection. It then ends the stream at once, which keeps the listening state and the idle time exact. A waiter
+        # that ends with events still unread resets the connection: that ends the stream too.
+        def end_when_closed():
+            with contextlib.suppress(OSError):
+                self.rfile.read(1)
+            stream.put(None)
+        threading.Thread(target=end_when_closed, daemon=True).start()
         try:
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -1387,6 +1558,10 @@ def watch_presence(store):
     while True:
         time.sleep(PING_SECONDS)
         store.check_presence()
+        try:
+            store.follow_home()  # board.json can get another session name while the server runs
+        except Exception as error:
+            print("The areas did not follow the home session's name: " + repr(error), file=sys.stderr, flush=True)
 
 
 def sync_work(store):

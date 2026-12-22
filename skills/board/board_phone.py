@@ -26,6 +26,8 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
+import board_items
+
 try:
     from zoneinfo import ZoneInfo
 except ImportError:  # Python before 3.9
@@ -456,6 +458,11 @@ def decide(reply, board, versions, now):
     if item is None:
         line = "A reply from the phone matched no ask: " + words[:NOTE_CHARS]
         return {"outcome": "unknown", "writes": [log_write(reply, "unknown", line, now)], "item": None}
+    if item.get("status") == "closed" and board_items.is_read_ask(item) and choice and not text.strip():
+        # Read on a digest that was read or superseded meanwhile: nothing is left to do, so only the reply's id is kept.
+        noted = {"phoneReplies": [str(r) for r in item.get("phoneReplies") or []] + [rid]}
+        write = {"op": "update", "collection": "items", "doc_id": item["id"], "data": noted, "if_version": versions.get(item["id"])}
+        return {"outcome": "recorded", "writes": [write], "item": item}
     if item.get("status") not in ("open", "answered"):
         return {"outcome": "late", "writes": note_writes(reply, item, "late", now), "item": item}
     if not same(data.get("rev"), rev(item), prefix):

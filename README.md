@@ -75,8 +75,11 @@ that owns the card.
 
   <img src="docs/media/board-recurring.png" width="800" alt="A result card, W2.1, with a table of weekly metrics, above its recurring card W2, which lists its last three runs and has Pause, Run now and Edit schedule buttons.">
 
+- **An id for every ask.** W20.10-D23 is a decision on card W20.10. It stands before the ask's title, and the search box
+  and the page's address open it. See [The id of an ask](docs/reference.md#the-id-of-an-ask).
+
 - **A morning digest.** Each morning the board's server, not a session, opens a card with what you have not read,
-  the asks waiting on you, what is due in the next 24 hours and the cards that stalled. On a team it adds a Team
+  the asks waiting on you, what is due in the next 24 hours and the cards that stalled. One button, Read, finishes it. On a team it adds a Team
   part: your deadlines that are near or past, and teammates' cards that moved. See
   [Morning digest](docs/reference.md#morning-digest).
 
@@ -92,7 +95,8 @@ that owns the card.
   line shows them, beside a Compact button. See [Session meters](docs/reference.md#session-meters).
 
 - **Several sessions, one board.** A second session, or a session in another folder, joins the board under its own
-  name. Tabs per session or per area are one choice in the settings.
+  name. The tabs are areas: each session has its own, and you add more with the plus button and move cards between
+  them. See [Tabs and areas](docs/reference.md#tabs-and-areas).
 
 - **Team boards.** A small hub on a machine the team reaches carries notes between the members' boards, and each
   member's cards show read-only on the Team page. The page reads a copy your board keeps, so it answers at once. Its
@@ -102,8 +106,8 @@ that owns the card.
   done only. See [Team](docs/reference.md#team) and
   [Tracking and blocked by](docs/reference.md#tracking-and-blocked-by).
 
-- **Deadlines and areas.** A card can carry a deadline, shown as "due <date>" and red once past, and an area, from
-  the team's list. Both are shared with the team. See [What you get](docs/reference.md#what-you-get).
+- **Deadlines and areas.** A card can carry a deadline, shown as "due <date>" and red once past, and sits in an
+  area. Both are shared with the team. See [What you get](docs/reference.md#what-you-get).
 
 - **The board on your phone.** Tick one box and the home session keeps a private claude.ai page with the open cards
   and their asks. Reply there, and the session puts your reply on the board as your answer. See

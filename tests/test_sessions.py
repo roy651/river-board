@@ -781,50 +781,38 @@ class SessionsAndMoveTest(RecordTestBase):
         self.assertNotIn("owner", self.call("GET", "/api/docs/streams/c2")[1]["data"])
 
     @unittest.skipUnless(NODE, "node is not installed")
-    def test_the_move_form_offers_the_other_sessions_home_first(self):
+    def test_move_to_area_offers_the_recorded_sessions_too_home_first(self):
         page = PAGE.read_text()
         records = {ALPHA_ID: {"agent": "claude", "names": {"zed": {"since": "2026-12-16T13:00:00Z"}}},
                    OTHER_ID: {"agent": "claude", "folderSession": "home"}}
         script = page_session_script(records, datetime(2026, 12, 16, 14, 0, tzinfo=timezone.utc), sessions=["beta"]) + """
 FakeNode.prototype.setAttribute = function (key, value) { this[key] = value; };
-const movingSession = { c1: { to: "zed" } };
+const movingArea = { c1: { to: "s:zed", subs: false } };
+const HOME_TAB = "s:";
 function render() {}
 function fail() {}
 function clearSendFailure() {}
-""" + "\n".join(page_function(name, page) for name in ("sessionChoiceLabel", "moveSessionChoices", "moveSessionForm")) + """
+""" + "\n".join(page_function(name, page) for name in ("sessionChoiceLabel", "areaEntries", "cardArea", "areaOf", "ownKey", "tabOf", "places", "openSubs", "moveChoices", "moveAreaForm")) + """
 state.streams = [{ id: "c1", owner: "beta" }, { id: "c2", owner: "gamma" }];
-const form = moveSessionForm(state.streams[0]);
+const form = moveAreaForm(state.streams[0]);
 const pick = form.children[0].children[1];
 console.log(JSON.stringify({
-  choices: moveSessionChoices(state.streams[0]),
-  options: pick.children.map(o => [o.value, textOf(o), !!o.selected]),
+  choices: moveChoices(state.streams[0]).map(p => p.key),
+  options: pick.children.map(o => o.tag === "optgroup" ? [o.label, o.children.map(c => [c.value, textOf(c), !!c.selected])] : [o.value, textOf(o)]),
   move: form.children[0].children[2].disabled,
 }));
 """
         result = SessionPageTest.run_page_code(self, script)
-        self.assertEqual(result["choices"], ["home", "gamma", "zed"])
-        self.assertEqual(result["options"], [["", "Choose a session", False], ["home", "home (home session)", False],
-                                             ["gamma", "gamma", False], ["zed", "zed", True]])
+        self.assertEqual(result["choices"], ["s:", "s:gamma", "s:zed"])
+        self.assertEqual(result["options"], [["", "Choose an area"], ["Session home (home session)", [["s:", "home (its own area)", False]]],
+                                             ["Session gamma", [["s:gamma", "gamma (its own area)", False]]], ["Session zed", [["s:zed", "zed (its own area)", True]]]])
         self.assertFalse(result["move"])
 
-    @unittest.skipUnless(NODE, "node is not installed")
     def test_move_to_session_writes_the_owner_and_a_moved_item(self):
+        """The route of 0.38.0 to 0.40.0's pages, which an open page still uses until it is loaded again."""
         self.start_server()
         self.write({"op": "set", "collection": "streams", "doc_id": "c1", "data": {"title": "T", "state": "idle"}})
-        script = """
-const fs = require("fs");
-const [base, standInPath] = process.argv.slice(2);
-globalThis.window = globalThis;
-const realFetch = fetch;
-globalThis.fetch = (path, options) => realFetch(base + path, options);
-globalThis.EventSource = class { addEventListener() {} };
-eval(fs.readFileSync(standInPath, "utf8"));
-(async () => {
-  const answer = await window.board.moveToSession("c1", "beta");
-  console.log(JSON.stringify(answer));
-})();
-"""
-        self.assertEqual(self.run_node(script), {"moved": "c1"})
+        self.assertEqual(self.call("POST", "/api/move-session", {"card": "c1", "session": "beta"}), (200, {"moved": "c1"}))
         self.assertEqual(self.call("GET", "/api/docs/streams/c1")[1]["data"]["owner"], "beta")
         [item] = self.call("GET", "/api/docs/items")[1]["docs"]
         data = item["data"]

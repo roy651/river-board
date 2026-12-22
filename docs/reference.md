@@ -65,10 +65,11 @@ plugin's session start hook passes the option on to the server, so a change take
   find it again from the Pins side.
 - **Links and paths**: web addresses open in a new tab, and file paths show as chips with a "Copy path" button.
 - **Items that need you**: a decision with its options and Claude's recommendation, or an action with the exact
-  command and a Copy button. Every item has a reply box and a Send button.
+  command and a Copy button. Every item has a reply box and a Send button, and an id (see
+  [The id of an ask](#the-id-of-an-ask)).
 - **A free text box at the bottom of every card**, and a "New work stream" form (the plus button in the header) to open a stream
-  from the page. When more than one session works on the board, the form lets you choose the session, the home
-  session first.
+  from the page. When the board has tabs, the form lets you choose the card's area, the open tab's first. On the Chat side
+  the box stands above the lines.
 - **Replies that wake the session**: while the header's session chip says "listening", a reply you send on the page
   wakes the session with nothing typed in the chat. It says "running" while a card runs or the session works on a
   reply it has read, and "away" when no session listens. A card owned by a second session says whether that session
@@ -83,14 +84,13 @@ plugin's session start hook passes the option on to the server, so a change take
   your zone, and says when it is overdue. At the due time the session wakes by itself to run its check or ask you.
   Parked and done cards are drawn dimmer (a fainter left edge, a muted title); a parked card that is overdue or has
   news shows at full colour, at the latest half a minute after it comes due.
-- **Back from park**: when a card leaves parking, Claude writes where it stands and the next move, shown first in
-  "New since you last read" as "Back from park"; `board.py check` names a card that left parking without one.
+- **Back from park**: when a card leaves parking, Claude writes where it stands and the next move, marked
+  "Back from park" in "New since you last read"; `board.py check` names a card that left parking without one.
 - **Parked cards carry no open ask**: `board.py check` names a parked card that still has an open or answered item.
 - **A deadline and an area**: a card's `deadline` ("YYYY-MM-DD") shows on its head as "due <date>", red once the
   date is past and the card is not done, and its `area` shows as a tag. Both show in the Team view's table and side
-  panel too. An open card of yours has "Deadline..." and "Area..." in its Actions menu. Each opens a small form with a
-  date box, or the team's areas as a list (free text off a team or when the team has none). Done or Esc closes it.
-  Clearing removes the field. `board.py check`, and every write command, flags a deadline that is not
+  panel too. "Deadline..." in the Actions menu of an open card of yours opens a small form with a date box. Done or Esc
+  closes it, and clearing removes the date. "Move to area..." sets the area (see [Tabs and areas](#tabs-and-areas)). `board.py check`, and every write command, flags a deadline that is not
   a date and an area over 40 characters. Such a value is not shared with teammates.
 - **Checks on every write**: `board.py set`, `update` and `batch` print the check's findings for the cards they wrote.
 - **Files in replies**: paste or drop any file into a reply box, a note on a card or the New work stream form, up to
@@ -187,9 +187,9 @@ one-line hover, an i that opens the conversation with the command that resumes i
 listening": "two names" (one conversation listens under two names within ten minutes) and "changed" (the conversation
 behind a name changed in the last ten minutes, less than ten minutes after the one before it was heard). `board.py
 sessions` prints one line per name, the home session first, with the conversation behind it and its resume command.
-"Move to session..." in a card's note box makes the card another session's: it writes the card's `owner` and an
-answered item of kind `moved`, so that session's waiter wakes for it. Only the card itself moves, not its sub-cards or
-result cards; an archived card or an incoming team note cannot be moved.
+"Move to area..." makes a card another session's when that session runs the area (see [Tabs and areas](#tabs-and-areas)):
+it writes the card's `area` and `owner` and an answered item of kind `moved`, so that session's waiter wakes for it. An
+archived card or an incoming team note cannot be moved.
 
 The record also checks the folder's board. When no `--project` is given and the agent gives the conversation's id,
 `board.py` first reads, from the disk of each registered board, which boards record that id: the boards on which
@@ -350,22 +350,59 @@ A new team note pushes too, once: the home session's waiter wakes for it, and th
 from Bob" (or "W12.1 needs you: Bob replied" for a reply on a tracking card). The note's own text stays off the
 phone. You still handle the note on the page.
 
+## Tabs and areas
+
+A tab is an area, and every area has one session behind it. With one session and no added area there are no tabs. Else
+All comes first, then each session's own tab, the home session's first, each followed by its areas. A session's own tab
+holds its cards that are in no other area. A tab shows only its area's cards, on the board and in the archive, and how many
+of its cards need you; the log stays whole. An area's tab also shows the session that runs it, with a filled dot while that
+session listens. The tab you chose is kept per viewer. With or without tabs, while more than one session works on the board
+every card shows a chip with its session.
+
+- **Add an area**: +, New area, a name of at most 40 characters and the session that runs it. The name box offers the
+  names your cards carry already without an area, and the team's suggestions. Cards that carry the name go into the new
+  area; the form says how many, and whether they come from another session.
+- **Move a card**: Actions, "Move to area...", or drag the card by its six dots onto a tab. Within one session only the area
+  changes. An area of another session makes the card that session's, and it wakes. The form says so first; after a drop a
+  message says so and offers Undo for ten seconds. Sub-cards stay where they are unless you tick "Take its open sub-cards
+  along".
+- **An area's menu** (the small arrow on its tab): rename it (its cards follow), give it to another session (its cards go
+  along, and that session wakes once), or close it (its cards go back to its session's own area). A rename to a name that
+  another session's cards carry is refused, with their number.
+- **A session's own tab**: the pencil gives it a short label of your own (at most 20 characters), shown to every viewer; an
+  empty label brings the session's name back. The x beside another session's tab closes it, after you confirm: its open
+  cards go to the archive (Bring back to the board restores each) and its waiter stops listening. A session that still
+  runs other areas does not close.
+- **A new card** goes into the area of the tab you are on, on All into the home session's own.
+
+Areas made in the browser with 0.39.0 or 0.40.0 move to the board at the first load, run by the home session. A card's old
+area name that no area has stays as a tag. On a team a shared card carries its area's name, and the team's list of areas
+(Team > Settings) suggests names. When the home session gets another name in `.claude/board.json`, its areas follow.
+
+`meta/areas` holds `{areas: [{id, name, session}]}`. The server keeps a card's `area` and `owner` in step on every write: a
+write of `area` gives the card the area's session, which wakes when it is another one, and a write of `owner` alone takes
+the card out of an area another session runs. `board.py check` names a card where the two differ. A session opens a card
+elsewhere than in its own area with `board.py new-card <id> "<title>" --area "<name>"`. The page uses `POST /api/areas
+{action: add, rename, give or close, id, name, session}` and `POST /api/move-area {card, area or session, subs}`.
+
+## The id of an ask
+
+Each ask has an id: its card's label, a letter (D decision, A action, Q question; none for other kinds) and a number that
+counts the asks and notes of that card, such as W20.10-D23. A number is never given twice on a card. It stays when the kind
+changes or the card gets another label; an ask put on another card can get a new one there. The page shows the id before
+the ask's title and in the Chat, and a click copies it. To open an ask, type its id in the search box and press Enter, or
+put it in the address: `http://127.0.0.1:<port>/#W20.10-D23`. Both also open an ask on an archived card.
+
+`board.py set`, `update` and `batch` answer with it as `ask`, and `status`, `check`, `push-text` and the waiter give it.
+`get`, `update`, `push-text`, a batch's updates and deletes and the `item` of a chat line take it; `set` refuses it, since
+it would replace that ask. The phone page, the morning digest and the team's decision log show it. An existing board's asks
+are numbered once, at the first start of 0.41.0, in the order they were made. `meta/itemNumbers` keeps the highest number of
+each card.
+
 ## Layout choices and Chat
 
-Three more choices in the cog, each kept per viewer in the browser:
+Two more choices in the cog, each kept per viewer in the browser:
 
-- **Tabs**: None, By session or By area (an older "Group sessions in tabs" setting starts as By session). None is
-  the default. By session: when more than one session works on the board, a row of tabs under the header, All
-  and one per session, the home session first. Each tab counts the items that need you on its cards. A tab shows
-  only its session's cards on the board and in the archive; the log stays whole. The tab you chose is kept, and the
-  New work stream form starts on its session. The pencil beside a session's tab gives it a short label of your own
-  (at most 20 characters), shown to every viewer; an empty label brings the session's name back. The x beside
-  another session's tab closes it, after you confirm: its open cards go to the archive (Bring back to the board
-  restores each) and its waiter stops listening. With or without tabs, while more than one session works on the board every card shows a chip with its session, by the tab's label
-  when it has one. By area: tabs All, one per area (the cards' areas and the team's), and No area, each counting
-  the items that need you. The tab is kept per viewer. The plus button then offers New card (in the chosen area) and
-  New area (at most 40 characters, kept in this browser until a card has it). Drop a card on an area's tab to set
-  it, or on No area to clear it (not a team note's card).
 - **Order cards manually**: cards stay where you put them, and a new card goes to the top. Drag a card by the six
   dots left of its state, or focus the dots and press Arrow Up or Arrow Down. The order is kept on the board
   (`meta/order`), so the installed app and every browser show the same one. The archive keeps its own order.
@@ -376,20 +413,20 @@ Three more choices in the cog, each kept per viewer in the browser:
 - **Show pins**: the Pins side, the pin beside each block and chat line, and "Pin selection". Off, your pins stay
   stored and come back when you tick it again.
 
-**Chat** is the card's side with what was said on that stream, opened at its newest line. It shows the last five
-lines; "Show 10 earlier" and "Show all" above them show more, and the card keeps that for the visit. A chat of more
-than five lines has a search box at its top: it counts the lines whose text matches, Enter jumps to the newest
-match and then to older ones, Shift+Enter back to newer ones, and "Newest" goes back to the newest line. Lines that
-arrive later go to the bottom without hiding any you opened. Under your newest line a quiet status says whether
+**Chat** is the card's side with what was said on that stream, newest line first, with the note box above it. It shows
+the last five lines; "Show 10 earlier" and "Show all" under them show more, and the card keeps that for the visit. A chat
+of more than five lines has a search box at its top: it counts the lines whose text matches, Enter jumps to the newest
+match and then down to older ones, Shift+Enter back up, and "Newest" goes back to the newest line. A line that arrives
+later goes on top. It moves neither the box you type in nor, when you have scrolled down, the text you read. Under your newest line a quiet status says whether
 Claude has it: "Waiting for Claude's next turn" (or "Claude's session is listening"),
 then "Claude is working on this", and nothing once it is closed.
 
 **The Actions menu** beside Send holds the card's other actions: Remind me, Pause or Resume, Run now and Edit schedule
-on a recurring card, Send to..., Move under..., Move to session..., Blocked by... or Unblock, Deadline..., Area...,
+on a recurring card, Send to..., Move under..., Move to area..., Blocked by... or Unblock, Deadline...,
 and Move to archive or Bring back to the board. The menu opens upward near the bottom of the window. Esc or a click
 outside closes it, and Arrow Up and Arrow Down move through it, Arrow Down also from the button.
 
-**The note box** sits at the bottom of the card on every side, and keeps what you typed when you switch sides. Drag
+**The note box** sits at the bottom of the card, on the Chat side above the lines, and keeps what you typed when you switch sides. Drag
 a text box's corner to size it (the corner shows a mark). The size is kept while the page is open. On a
 window at least 640 px high, the note box stays at the bottom edge while its card is on screen, and the card's head
 and side tabs stay under the page header while you scroll a long card.
@@ -403,14 +440,14 @@ typing somewhere else, Esc clears it, and a second Esc leaves the box. It is not
 A card matches when every word you type is somewhere on it, case and accents ignored (é finds e), also inside a
 longer word ("W12" finds W12.3). The search reads its label, title, summary, news, next, what it is blocked on or
 waits on, its blocks, its items' titles, your replies and the answers, and its talk lines. It runs in the page, on
-the cards the page already has, in the session tab you are on.
+the cards the page already has, in the tab you are on. An ask's id in the box finds that ask, and Enter opens it.
 
 While a search is on, the board shows only the matching cards, in the board's order, and the count beside the box
 ("7 cards", or "No cards"). Matches show in their state's groups, folded groups opened for the search. Done cards
 that match show. Each match has a line that says where it matched ("in a talk line, 12-19: ...") with your words
 marked, a link: a click opens the card at that place (a block, an item or a talk line, the Chat tab scrolled to it)
 and marks it for a few seconds. With more than one place, "3 matches" and the previous and next buttons step
-through them. Split rows show the count. Include archived, beside the box while a search is on, adds the archive's
+through them. Split rows show the count. Include archived, in a row under the box with the count of cards while a search is on, adds the archive's
 matches to their groups.
 
 ## Reminders
@@ -469,7 +506,10 @@ Each morning (09:00 in your machine's zone at first) the board's server, not a s
 "Morning digest, <date>", with what you have not read since its last update, the asks waiting on you (oldest first,
 with their age), what is due or runs in the next 24 hours, cards that stalled (running with no update for a day,
 blocked or parked for more than three days), and the meters. It needs no session open: a morning when the server was
-not running gives one digest at its next start. Pause or archive the card to stop it (an archived or deleted card
+not running gives one digest at its next start. The card arrives under Needs you with one button, Read, which finishes
+it; no session wakes for that. A new digest finishes one you did not read ("Superseded by the digest of <date>."), so at
+most one waits. No push is sent for it. To write to Claude about a digest, use the card's note box. Digest cards from
+before 0.41.0 stay as they are. Pause or archive the card to stop it (an archived or deleted card
 is not made again); Edit schedule changes the time. `board.py digest` prints the same digest in the terminal.
 
 On a team the digest has a fifth part, Team, when it has entries: your cards with a deadline overdue or due within 3
@@ -481,6 +521,9 @@ part (whose lines are at most 2 deadlines, then moves), then "... and N more.". 
 `board.py digest` reads `.claude/board/data/team_cache.json`. The member id comes from `team.json` when the cache has
 none.
 
+The phone page shows a digest without its Team part, without the written overview and without the lines on team notes and
+cards blocked by a teammate's card, since the copy leaves your machine. "The team part is on the board." stands for them.
+
 ## Full text of a turn
 
 What Claude writes in the terminal at the end of a turn is often fuller than the lines it puts on a card. The plugin
@@ -488,8 +531,13 @@ keeps that text so you can read it from the card. With **Full text** ticked at t
 (on by default, your choice kept per browser), Claude's lines from a turn give way to one entry at the place of the
 turn's last line, "Claude · 12-17 12:04 · in the terminal", with the turn's text shown open, with the chat's lists and
 code boxes. The lines themselves stay in a fold under it, "Lines on the card (2)". Your own lines, and Claude's lines
-that belong to no stored turn, show as before. A turn that wrote to two cards shows on both, and the chat's search
-reads the turn's text and the folded lines.
+that belong to no stored turn, show as before. A turn that wrote to two cards shows on both, each with its own part.
+
+**A card's part of a message.** One message often covers several cards. Each card shows the sections that open with its label
+(a heading, a bold line, or the "Stream:" echo) and the list items that start with it. In a message without such sections
+it shows the paragraphs and list items that name the card, else the card's own lines. "Rest of this message" holds what is
+left, closed. A turn on one card with no such section shows whole. The chat's search reads what shows and the folded
+lines, and says how many messages hold the text in their rest.
 
 A `Stop` hook does this, with nothing to set up. Claude Code gives each session's shell commands its session id in
 `CLAUDE_CODE_SESSION_ID`, and `board.py` stamps it as `sid`, with the time of the write as `sidAt`, on each chat line
@@ -936,7 +984,8 @@ card. A digest result stays home even when it is moved out of the digest card. D
   (`{member, card}`, only while the card is blocked by a teammate's card, since a Blocked by one of your own cards is
   not shared) and `work` (counts only, see "Work on a card"). A value the hub would refuse is left out of the form, so the card is still shared. The hub refuses a
   bad one as "wrong type or length: <name>".
-- `GET /api/hello` lists the keys: `"fields": ["deadline", "area", "blockedBy", "work"]` (a 0.36.0 hub has none). At every
+- `GET /api/hello` lists the keys: `"fields": ["deadline", "area", "blockedBy", "work", "decisionIds"]` (a 0.36.0 hub has none; `decisionIds` says that a
+  decision may carry `id`, its readable id, which a hub of 0.40.0 or older refuses). At every
   (re)connect the board's server reads it, and every put leaves out the keys `fields` does not list (a hub before 0.37.0 lists none, one before 0.40.0 lacks `work`). After the hub is updated, the next reconnect puts those cards again.
 - Every batch of a full upload (reconnect, join, sharing turned on) carries `"seed": true`, and drops of archived
   cards are listed again in `"archived"` (not a list of ids gives 400). A 0.36.0 hub ignores both. The hub also takes
@@ -1052,8 +1101,10 @@ cards each answer in 0.32 s on Python 3.14 (Mac), 0.76 s on Python 3.9.
 ### Written overview
 
 **Write overview**, on top of the Team page's Insights tab, takes a window: Today (the last 24 hours) or 7 days. A press
-asks your board's home session, which spends one turn on it, so the button refuses while no session listens. The
-latest overview stays there with its time, its window and "from N cards". A label in it (W12, or Avery's W12) opens the card.
+asks your board's home session, which spends one turn on it. While no session listens the request waits, up to 12 hours,
+for the next one. The box keeps the latest overview of each window, and the two buttons switch between them. Each stays
+until a new one of its window takes its place, with the time it was written, "from N cards" and how many cards changed
+since. A label in it (W12, or Avery's W12) opens the card.
 It stays on your board: teammates do not see it. When no answer came within 30 minutes you can press again.
 
 Claude writes from the cards that changed in the window: at most 60 cards, 600 characters a field and 40 000 bytes in
@@ -1114,6 +1165,11 @@ the team. The hub deletes a member's shared cards when it leaves or is removed. 
 viewer at once: each viewer gets a `card` event with `removed` per card.
 
 ### Upgrading the hub
+
+0.41.0 needs no order. A hub of 0.40.0 or older gets the decisions without their ids. After the hub's update each board
+uploads its cards with decisions once. Ids alone never count as a change of a card for tracks, the change log or
+Insights. Going back to a 0.40.0 board is safe for the data: it ignores the numbers and the areas, and asks made there
+get their numbers when 0.41.0 runs again. The phone page's shell is version 7: the home session republishes it.
 
 Copy the new `river_hub.py` over the installed one and restart the hub. The data folder stays as it is. After the
 restart the hub serves each member's cards at once, marked not reconciled until that member's board reconnects. A
@@ -1179,6 +1235,8 @@ seen.
 | `skills/board/river_hub.py` | The team hub: members, invites, notes and their event logs (see Team) |
 | `skills/board/board_team.py` | The board's side of a team: the link to the hub, the outbox, the cards notes become, the team cache, tracking and blocked by |
 | `skills/board/board_cards.py` | Card numbers: the next sub under a number, moving a card under another card, and moving a card to another session |
+| `skills/board/board_areas.py` | Areas: the entries of `meta/areas`, the rule that keeps a card's area and owner in step, and moving a card to an area |
+| `skills/board/board_items.py` | The readable id of an ask: its number, its letter, and finding an ask by it |
 | `skills/board/board.py` | The session's command line: reads, writes, the waiter, status, new cards, checks, snapshot, restore, the list of boards, join, and the board's sessions |
 | `skills/board/board_meters.py` | The meters' feed: the status line passes its input to it, and it writes the numbers for the board's server |
 | `skills/board/snapshot.py` | Writes the md files, and the snapshot of a claude.ai board when one is moved here |
@@ -1205,7 +1263,8 @@ seen.
 | `tests/test_agent_codex.py`, `tests/fixtures/codex/` | The contract with Codex, from its documented hook inputs and rollout format, and the Codex hooks |
 | `tests/test_agent_bob.py`, `tests/fixtures/bob/` | The contract with Bob, from recorded hook inputs, and Bob's init, doctor and skill |
 | `tests/test_doctor.py` | Tests for `doctor`, the hook sightings and `init` |
-| `tests/test_sessions.py` | Tests for the session record, the waiter's first line, the check (exit code 5), the board found through the record, `sessions` and Move to session |
+| `tests/test_sessions.py` | Tests for the session record, the waiter's first line, the check (exit code 5), the board found through the record, `sessions` and the move of a card to another session |
+| `tests/test_areas_0410.py`, `tests/test_ask_ids_0410.py`, `tests/test_chat_0410.py` | Tests for areas, for the ids of asks and the digest's Read, and for the order of the lists, a card's part of a message and the overview's box |
 | `tests/check.py` | The unit suite, then the scenario tests a change touches (`--run` runs named ones) |
 | `tests/scenarios/` | Scenario tests: real Claude Code conversations on this checkout, on scratch boards (see its README) |
 | `tests/test_hub.py`, `tests/test_team.py` | Tests for the hub alone, and for moves and notes between two boards and a hub on loopback |

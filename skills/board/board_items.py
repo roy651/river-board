@@ -1,0 +1,108 @@
+"""The readable id of an ask: `W20.10-D23` is the card's label, a letter for the item's kind and the item's number on its
+card. Shared by the board's server, which writes the numbers, and by every place that shows or reads the id.
+
+The number is the item's field `n`: 1, 2, 3 per card over all kinds, written by the server when the item is created and
+never given twice on a card. meta/itemNumbers `last` keeps the highest number each card ever gave, so the number of an
+item deleted or put on another card stays its own. The counter is not a field of the card, since each new item would
+then move the card's version on and refuse the writes a session pinned to it. The id is put together where it is shown,
+so an item follows its card's label, and a change of kind changes the letter only."""
+
+import re
+
+from board_cards import label_of, whole
+
+LETTERS = {"decision": "D", "action": "A", "question": "Q"}  # any other kind shows without a letter: W12-5
+COUNTERS = "itemNumbers"  # the document in `meta`
+ASK_ID = re.compile(r"\s*(W\d+(?:\.\d+)?)-([A-Z]?)(\d+)\s*", re.IGNORECASE)
+
+
+def ask_id(item, card):
+    """The readable id of an item on its card, or "" when the item or the card has no number."""
+    label = label_of(card) if card else ""
+    if not label or not whole(item.get("n")):
+        return ""
+    return label + "-" + LETTERS.get(item.get("kind") or "decision", "") + str(item["n"])
+
+
+# The morning digest's ask: one button, which finishes the card with no session (board_server.with_read_digests).
+READ = "Read"
+READ_TITLE = "Read this digest"
+
+
+def read_ask(card_id, at):
+    return {"stream": card_id, "kind": "action", "askedBy": "claude", "title": READ_TITLE, "options": [READ], "runFindings": True,
+            "status": "open", "order": 1, "at": at}
+
+
+def is_read_ask(item):
+    return item.get("kind") == "action" and item.get("runFindings") is True and item.get("options") == [READ]
+
+
+def looks_like_ask_id(text):
+    return isinstance(text, str) and ASK_ID.fullmatch(text) is not None
+
+
+def find_item(text, cards, items):
+    """The item a readable id names, or None. The letter is not compared: the label and the number name one item, and a
+    kind can have changed since the id was written. `cards` and `items` are documents as fields with their id."""
+    match = ASK_ID.fullmatch(text) if isinstance(text, str) else None
+    if not match:
+        return None
+    on = {card["id"] for card in cards if label_of(card) == match.group(1).upper()}
+    return next((item for item in items if item.get("stream") in on and item.get("n") == int(match.group(3))), None)
+
+
+def counters_of(meta_doc):
+    last = meta_doc["data"].get("last") if meta_doc else None
+    return {card: n for card, n in last.items() if whole(n)} if isinstance(last, dict) else {}
+
+
+def is_counters(data):
+    return set(data) == {"last"} and isinstance(data["last"], dict) and all(whole(n) and n > 0 for n in data["last"].values())
+
+
+def highest_given(card_id, counters, items):
+    """The highest number the card gave: its counter. The numbers its items hold count too, for a counter that was lost
+    with its file."""
+    held = [item["data"]["n"] for item in items if item["data"].get("stream") == card_id and whole(item["data"].get("n"))]
+    return max([counters.get(card_id, 0)] + held)
+
+
+def doubled(items):
+    """The items, given in the order they were created, whose number an earlier item of their card has too. Only an older
+    server makes them, by putting an item on another card."""
+    seen, later = set(), []
+    for doc in items:
+        place = (doc["data"].get("stream"), doc["data"].get("n"))
+        if whole(place[1]) and place in seen:
+            later.append(doc)
+        seen.add(place)
+    return later
+
+
+def creation_order(items, talk, parse_time):
+    """Items sorted by when they were created: their `at`, or the page's `order` (the time in ms), else their first
+    transcript line, else the earliest other time they carry. One with no time at all comes first, by the session's
+    order: only the oldest items have none."""
+    first_line = {}
+    for line in talk:
+        item, at = line["data"].get("item"), parse_time(line["data"].get("at"))
+        if item and at and (item not in first_line or at < first_line[item]):
+            first_line[item] = at
+
+    def created(doc):
+        data, order = doc["data"], doc["data"].get("order")
+        at = parse_time(data.get("at"))
+        if at:
+            return at.timestamp()
+        if isinstance(order, (int, float)) and order > 1e11:
+            return order / 1000
+        if doc["id"] in first_line:
+            return first_line[doc["id"]].timestamp()
+        others = [parse_time(data.get(field)) for field in ("repliedAt", "answeredAt", "updatedAt")]
+        return min((moment.timestamp() for moment in others if moment), default=0)
+
+    def place(doc):
+        order = doc["data"].get("order")
+        return created(doc), order if isinstance(order, (int, float)) else 0, doc["id"]
+    return sorted(items, key=place)
