@@ -4,8 +4,9 @@ adapter (agent_codex.py) also uses this module's Explain command and the same ri
 agent.py picks this module. The board's core asks it for the session id, the project folder and the plugin's options
 Claude Code passes in the environment, for river-board's folder and Claude Code's settings files, and for the status
 line command and script that feed the board's meters (board.py meters-setup installs them), and for the river-board
-installs and marketplaces Claude Code keeps, for the update dot and What's new, and for the session, folder and turn
-text of the Stop hook's input, and for the `claude` command Explain runs, and for what `board.py doctor` checks
+installs and marketplaces Claude Code keeps, for the update dot and What's new, and for the session, folder, turn
+text and background tasks of the Stop hook's input, the Stop hook's block and the SessionStart hook's context line,
+and for the `claude` command Explain runs, and for what `board.py doctor` checks
 (the `claude` command, the plugin install) and `board.py init` says.
 """
 
@@ -230,6 +231,27 @@ def turn_from_hook(hook):
     """The start time of the turn that just ended (None when its prompt is not found) and the text Claude wrote in it,
     from the transcript the Stop hook's input names."""
     return turn_of(lines_from_end(hook.get("transcript_path")), hook.get("last_assistant_message"))
+
+
+def background_commands(hook):
+    """The commands of the background shell and monitor tasks the Stop hook's input lists (background_tasks), or None
+    when the input has no such list (a Claude Code without it, or a task registry it could not reach)."""
+    tasks = hook.get("background_tasks")
+    if not isinstance(tasks, list):
+        return None
+    return [task["command"] for task in tasks
+            if isinstance(task, dict) and task.get("type") in ("shell", "monitor") and isinstance(task.get("command"), str)]
+
+
+def stop_block(reason):
+    """What the Stop hook prints to keep Claude working, with `reason` as what it is told to do."""
+    return json.dumps({"decision": "block", "reason": reason})
+
+
+def resume_context(hook, text):
+    """What the SessionStart hook prints to hand `text` to a conversation that was resumed or compacted (its input's
+    source): plain text, which Claude Code adds to the context. Nothing at a fresh start (startup, clear, fork)."""
+    return text if hook.get("source") in ("resume", "compact") else ""
 
 
 READ_CHUNK = 1024 * 1024

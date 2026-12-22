@@ -161,6 +161,22 @@ def hook_output(event, text):
     return json.dumps({"hookSpecificOutput": {"hookEventName": names[event], "additionalContext": text}})
 
 
+# A Claude Code conversation is told at a turn end that its waiter ended, and given its board line at a resume (see
+# board_hooks); Codex has no waiter, and its start hook hands the board over every time.
+
+def background_commands(hook):
+    """None: the hook's input lists no background tasks to check for a waiter."""
+    return None
+
+
+def stop_block(reason):
+    return ""
+
+
+def resume_context(hook, text):
+    return ""
+
+
 # The hooks `board.py init` installs, in hooks.json's documented format. The commands name this plugin's
 # board_hooks.py by its absolute path, and pass --agent codex, since a hook's environment has no Codex session id.
 

@@ -364,7 +364,7 @@ class SessionPageTest(RecordTestBase):
         now = datetime(2026, 12, 16, 14, 5, tzinfo=timezone.utc)
         incident, earlier = "d159aa24-0000-4000-8000-000000000001", "aaaaaaaa-0000-4000-8000-000000000002"
         records = {
-            incident: {"agent": "claude", "agentName": "Claude Code", "folder": "/Users/x/island-platform", "resume": "",
+            incident: {"agent": "claude", "agentName": "Claude Code", "folder": "/Users/x/island-platform", "resume": "", "stop": "2026-12-16T14:01:00Z",
                        "names": {"genai-ingest": {"since": "2026-12-16T13:32:00Z", "heard": "2026-12-16T13:32:00Z", "listening": True},
                                  "river-board-mgmt": {"since": "2026-12-16T13:58:00Z", "heard": "2026-12-16T14:00:00Z",
                                                       "previous": earlier, "changedAt": "2026-12-16T13:58:00Z"}}},

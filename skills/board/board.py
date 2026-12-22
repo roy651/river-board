@@ -153,7 +153,7 @@ import board_updates
 import mirror
 import snapshot
 from board_cards import Refused, last_sub_write, move_out_writes, move_under_writes, next_sub
-from board_server import ATTACHMENT_NAME, parkable, plugin_version, registry_dir
+from board_server import ATTACHMENT_NAME, highest_install, parkable, plugin_version, registry_dir
 
 try:
     from zoneinfo import ZoneInfo
@@ -279,9 +279,23 @@ def stop_server(project, server):
     sys.exit("The old board server (pid " + str(server["pid"]) + ") did not stop within " + str(STOP_SECONDS) + " seconds. Stop it and run the command again.")
 
 
+def server_script(project):
+    """The board_server.py a command starts: the installed copy's when the highest install that reaches this project
+    (board_server.highest_install) is newer than this code and its file is there, else this code's own. So a waiter
+    that outlived an update starts the updated server, and a development copy newer than the install keeps its own
+    (starting the installed one there would have older_than_plugin stop it again at every command)."""
+    install = highest_install(project)
+    mine = version_tuple(plugin_version())
+    if install and isinstance(install[1].get("installPath"), str):
+        script = Path(install[1]["installPath"]) / "skills" / "board" / "board_server.py"
+        if (mine is None or version_tuple(install[1]["version"]) > mine) and script.is_file():
+            return script
+    return HERE / "board_server.py"
+
+
 def connect(project):
-    """The running server's port and token. Starts the server when none answers, and replaces a running server
-    older than this plugin."""
+    """The running server's port and token. Starts the server when none answers (the newer of this code's and the
+    installed copy's, see server_script), and replaces a running server older than this plugin."""
     server = read_server_file(project)
     running = ping(server) if server else None
     if running is not None and not older_than_plugin(running):
@@ -290,7 +304,7 @@ def connect(project):
         stop_server(project, server)
     board_dir(project).mkdir(parents=True, exist_ok=True)
     log = open(board_dir(project) / "server.log", "a")
-    board_platform.spawn_detached([sys.executable, str(HERE / "board_server.py"), "--project", str(project)], log)
+    board_platform.spawn_detached([sys.executable, str(server_script(project)), "--project", str(project)], log)
     for _ in range(50):
         time.sleep(0.1)
         server = read_server_file(project)
@@ -2564,6 +2578,7 @@ def session_line(row):
     else:
         state = "hooks seen " + stamp(max((row[event] for event in board_doctor.EVENTS if row.get(event)), default=None))
     parts = [name, row["sid"], row["agentName"], state] + (["folder " + row["folder"]] if row.get("folder") else [])
+    parts += ["no hooks: type /reload-plugins in that conversation"] if row.get("noHooks") else []
     parts.append("resume: " + row["resume"] if row["resume"] else "resume it from " + row["agentName"] + "'s list of sessions")
     return " · ".join(parts)
 

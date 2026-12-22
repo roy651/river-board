@@ -258,6 +258,18 @@ folder as a background command (the shell tool, in the background). `<name>` is 
   on the card as its owner.
 - `board.py sessions` lists this board's sessions, the home session first, each with the conversation behind it and
   the command that resumes it.
+- At a turn end the plugin's Stop hook may keep you working with `river-board: your waiter for session <name> on
+  <title> is not running, so replies on its cards wait unread. Start it in the background: <command>`. Your waiter
+  ended while you went on working (a server restart, `/reload-plugins`). Start it with that command, in the
+  background, then end the turn. The hook says it once per turn end, and only for the home session or a session that
+  owns a card neither done nor archived.
+- After a resume or a compaction, your context may hold a line `river-board: this conversation works on the board
+  <title> (<folder>) as session <name>. ...`, with the command that starts your waiter. When no waiter is among your
+  background tasks, run that command in the background before anything else; its exit codes are the ones this
+  section describes.
+- A session chip or tab on the page marked "no hooks" is a conversation whose waiter has listened for more than ten
+  minutes while none of its hooks reached the board, so its turns do not show on its cards. `board.py sessions` says
+  "no hooks" on its line too. The fix is to type `/reload-plugins` in that conversation: tell the person.
 - It ends with exit code 3 when another session's waiter already listens under the same name. Say so in the chat,
   do not start the waiter again under that name, and ask the person for this session's name.
 - It ends with exit code 4 and the line "The person closed this session's tab on the board: stop listening." when

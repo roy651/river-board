@@ -694,7 +694,8 @@ finish(result);
 
     def test_session_tabs_with_their_record_show_by_session_only(self):
         streams = [card("a", 1, "you"), card("b", 2, "idle", owner="zed")]
-        record = {"agent": "claude", "agentName": "Claude Code", "folder": "/work/proj", "names": {"zed": {"listening": True, "since": "2026-12-21T10:00:00Z"}}}
+        record = {"agent": "claude", "agentName": "Claude Code", "folder": "/work/proj", "stop": "2026-12-21T10:05:00Z",
+                  "names": {"zed": {"listening": True, "since": "2026-12-21T10:00:00Z"}}}
         listening = {"sessions": ["home", "zed"], "home": "home", "records": {"abcdef1234567890": record}}
         result = self.probe({"docs": {"streams": streams}, "listening": listening, "folds": []}, """
 const tabs = () => byId("sessionTabs").hidden ? null : [...byId("sessionTabs").querySelectorAll(".tab")].map(t => t.id);

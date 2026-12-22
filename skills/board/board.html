@@ -955,10 +955,12 @@ function recordHover(name) {
   if (folder) parts.push("started in " + folder);
   return parts.filter(Boolean).join(" · ");
 }
-// The two marks shown without hovering, like "not listening", each { text, tip }. "two names": the conversation
+// The three marks shown without hovering, like "not listening", each { text, tip }. "two names": the conversation
 // behind this name also listened under another name, the two waiters heard within ten minutes of each other.
 // "changed": the conversation behind this name changed less than ten minutes ago, less than ten minutes after the
-// one before it was heard.
+// one before it was heard. "no hooks": its waiter has listened for more than ten minutes and none of the
+// conversation's hooks reached the server (doctor's "not seen for this session"), so its turns never show; an agent
+// without a waiter is never marked.
 function sessionMarks(name) {
   const found = sessionRecord(name), marks = [];
   if (!found || !found.held) return marks;
@@ -970,6 +972,10 @@ function sessionMarks(name) {
   if (Date.now() - changed < BUSY_AWAY_MS && Math.abs(changed - beforeHeard) < BUSY_AWAY_MS) {
     marks.push({ text: "changed", tip: "The conversation behind " + name + " changed from " + held.previous.slice(0, 8) + " to " + short + " at " + showTime(changed)
       + ", while " + held.previous.slice(0, 8) + " was heard at " + showTime(beforeHeard) + "." });
+  }
+  if (held.listening && !record.repliesThroughHooks && !isFinite(hooksSeen(record)) && Date.now() - logTime(held.since) > BUSY_AWAY_MS) {
+    marks.push({ text: "no hooks", tip: "No hook of conversation " + short + " has reached the board since its waiter started at " + showTime(held.since)
+      + ", so its turns do not show. A conversation already running when the plugin was installed or updated needs it: type /reload-plugins in that conversation." });
   }
   return marks;
 }

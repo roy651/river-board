@@ -9,6 +9,9 @@ to the server's POST /api/turn with the session id and the turn's start. The ser
 only when the session wrote at least one transcript line through board.py in that turn (see keep_turn in
 board_server.py). The page shows it under those lines when "Full text" is ticked.
 
+A hook whose folder has no board reports to the one board on which the conversation's waiter listened, read from the
+session record (server_of): the turns of a conversation started in a sibling worktree reach its board.
+
 start, when a session starts, and prompt, when the person sends a prompt: they tell the server the hook ran (POST
 /api/seen), for `board.py doctor`, with the hook's folder and that folder's session name, for the session record
 (see board_doctor). stop sends /api/seen too, after /api/turn when there was text: /api/turn carries neither the
@@ -20,7 +23,9 @@ board's status and the replies waiting, prompt the replies waiting. Where a Stop
 adapter's STOP_CONTINUES: Codex), stop hands the replies waiting when one of them was not handed to this session
 before (by any of its hooks: HANDED_FILE beside the data remembers what each session was handed) and the turn was not
 already continued by it. So a reply the session leaves open blocks its Stop hook once, not every turn. Elsewhere (Bob)
-stop only keeps the turn's text, and the replies wait for the next prompt. On Claude Code they print nothing. --agent
+stop only keeps the turn's text, and the replies wait for the next prompt. On Claude Code, which has a waiter, stop
+tells a conversation whose waiter ended to start it again (waiter_check), and start gives a resumed or compacted
+conversation its board line (board_line); otherwise they print nothing. --agent
 names the adapter for a hook whose environment does not tell (Codex's hooks.json passes --agent codex, Bob's plugin
 --agent bob).
 
@@ -40,6 +45,7 @@ import io
 import json
 import os
 import re
+import shlex
 import sys
 import threading
 from datetime import datetime, timezone
@@ -54,6 +60,9 @@ BOARD_SCRIPT = Path(__file__).resolve().with_name("board.py")
 HANDED_FILE = "hooks_handed.json"
 HANDED_SESSIONS = 50      # sessions whose handed things are kept
 HANDED_KEYS = 200         # things kept per session, the newest
+# A background command that runs a waiter: board.py, then `wait` as a word anywhere after it, so a wrapper (cd ... &&)
+# and a --project form count.
+WAITER_COMMAND = re.compile(r"board\.py[\"']?\s(?:.*\s)?wait\b")
 
 
 def cut(text):
@@ -87,18 +96,35 @@ def board_folder_of(folder):
         return None
 
 
+def recorded_board(sid):
+    """The folder of the one board on which this conversation's waiter listened (board.recorded_boards), or None when
+    there is none or more than one."""
+    import board
+    found = board.recorded_boards(sid)
+    return found[0]["project"] if len(found) == 1 else None
+
+
 def server_of(hook):
-    """The adapter, the session id, the board's server (None when the folder has no board or its server file), the
-    board's folder, the session's name on it and the hook's folder."""
+    """The adapter, the session id, the board's server (None when there is no board or its server file), the board's
+    folder, the session's name on it, the hook's folder, and whether the board was found through the session record.
+    The board is the hook folder's (board_folder_of); a folder with none, such as a sibling worktree a conversation
+    started in, reports to the one board on which the conversation's waiter listened (recorded_board). The session
+    sent then is None: the record must not learn a folder session the folder does not have. A folder with a board
+    keeps it, even when the conversation is recorded on another one."""
     import agent
     import board
     adapter = agent.current()
     sid, hook_folder = adapter.hook_session(hook)
+    if not SESSION_ID.match(sid):
+        return adapter, sid, None, None, None, hook_folder, False
     folder = board_folder_of(hook_folder)
-    if not folder or not SESSION_ID.match(sid):
-        return adapter, sid, None, None, None, hook_folder
-    session = board.agent_session(hook_folder.resolve()) or board.board_folder(hook_folder.resolve())[1]
-    return adapter, sid, board.read_server_file(folder), folder, session, hook_folder
+    if folder:
+        session = board.agent_session(hook_folder.resolve()) or board.board_folder(hook_folder.resolve())[1]
+        return adapter, sid, board.read_server_file(folder), folder, session, hook_folder, False
+    folder = recorded_board(sid)
+    if not folder:
+        return adapter, sid, None, None, None, hook_folder, False
+    return adapter, sid, board.read_server_file(folder), folder, None, hook_folder, True
 
 
 def session_line(adapter, session):
@@ -189,21 +215,65 @@ def note_session(adapter, folder, hook):
         note(board.board_dir(folder), hook)
 
 
+def held_names(folder, sid):
+    """The session names under which this conversation's waiter listened on the board (board.recorded_names) and
+    that no other conversation's waiter took after it, the one heard last first. The server's claude_ids.json keeps,
+    per name, the conversation whose waiter connected under it last."""
+    import board
+    import board_doctor
+    data = board.board_dir(folder)
+    try:
+        last_ids = json.loads((data / "claude_ids.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        last_ids = {}
+    last_ids = last_ids if isinstance(last_ids, dict) else {}
+    names = (board_doctor.read_records(data).get(sid) or {}).get("names") or {}
+
+    def heard(name):
+        held = names.get(name)
+        return str(held.get("heard") or "") if isinstance(held, dict) else ""
+
+    held = [name for name in board.recorded_names(data, sid) or [] if last_ids.get(name, sid) == sid]
+    return sorted(held, key=heard, reverse=True)
+
+
+def waiter_command(folder, name, through_record):
+    """The command that starts the waiter of session `name`, with --project when the board was found through the
+    record (the shell's folder has no pointer to it)."""
+    return "python3 " + shlex.join([str(BOARD_SCRIPT)] + (["--project", str(folder)] if through_record else []) + ["wait", "--session", name])
+
+
+def board_line(adapter, hook, sid, folder, through_record):
+    """At a resume or a compaction (the adapter's resume_context), the line that tells a conversation recorded as a
+    waiter on this board how to listen again; "" otherwise. Read from disk: it is given with the server down too."""
+    import board
+    names = held_names(folder, sid) if folder else []
+    if not names:
+        return ""
+    title = board.pointer(folder).get("title") or folder.name
+    text = ("river-board: this conversation works on the board " + title + " (" + str(folder) + ") as session " + names[0]
+            + ". If no board.py wait runs among your background tasks, start its waiter in the background: "
+            + waiter_command(folder, names[0], through_record) + ". Its exit 1 \"No board here\" and exit 5 are not "
+            "retried: see the board skill's Wake-up.")
+    return adapter.resume_context(hook, text)
+
+
 def start(hook):
     import board
-    adapter, sid, server, folder, session, hook_folder = server_of(hook)
+    adapter, sid, server, folder, session, hook_folder, through_record = server_of(hook)
     note_session(adapter, folder, hook)
+    line = board_line(adapter, hook, sid, folder, through_record)
     if not server:
-        return ""
+        return line
     try:
         seen(server, sid, "start", hook_folder, session)
     except OSError:
         if adapter.REPLIES_THROUGH_HOOKS:
             return adapter.hook_output("start", "river-board: this folder has a board, but its server is not running. "
                                        "Run: python3 " + str(BOARD_SCRIPT) + " start")
-        return ""
+        return line
     if not adapter.REPLIES_THROUGH_HOOKS:
-        return ""
+        return line
     status = captured(board.status, board.read_board(server), session, board.pointer(folder).get("session"))
     text = ("river-board: this folder works on a board as session " + str(session) + ". The board's scripts folder is "
             + str(BOARD_SCRIPT.parent) + " (run python3 " + str(BOARD_SCRIPT) + " <command>). Its status:\n" + status)
@@ -213,7 +283,7 @@ def start(hook):
 
 
 def prompt(hook):
-    adapter, sid, server, folder, session, hook_folder = server_of(hook)
+    adapter, sid, server, folder, session, hook_folder, _ = server_of(hook)
     note_session(adapter, folder, hook)
     if not server:
         return ""
@@ -229,7 +299,7 @@ def stop(hook):
     import board
     if os.environ.get(NO_TURNS_VARIABLE):
         return ""
-    adapter, sid, server, folder, session, hook_folder = server_of(hook)
+    adapter, sid, server, folder, session, hook_folder, through_record = server_of(hook)
     if not server:
         return ""
     start_time, text = adapter.turn_from_hook(hook)
@@ -238,9 +308,45 @@ def stop(hook):
         board.request(server, "POST", "/api/turn", {"sid": sid, "start": second_of(start_time) or second_of(now), "text": cut(text)}, timeout=HOOK_SECONDS)
     # After a turn too: only /api/seen carries the folder and its session (see the module docstring).
     seen(server, sid, "stop", hook_folder, session)
+    if not adapter.REPLIES_THROUGH_HOOKS:
+        return waiter_check(adapter, hook, sid, server, folder, through_record)
     if not adapter.STOP_CONTINUES or hook.get("stop_hook_active") is True:
         return ""
     return adapter.hook_output("stop", replies_text(server, folder, session, sid, only_new=True))
+
+
+def lost_waiter(server, folder, sid):
+    """The session name whose waiter this conversation should run and does not, or None: a name it holds
+    (held_names) that no waiter listens under now, and that is the home session or owns a card neither done nor
+    archived. A closed tab archived its session's cards, so a closed session is left alone."""
+    import board
+    answer = board.ping(server)
+    if answer is None:
+        return None
+    home = board.pointer(folder).get("session")
+    cards = [doc["data"] for doc in board.list_docs(server, "streams")]
+    owners = {card.get("owner") or home for card in cards if not card.get("archived") and card.get("state") != "done"}
+    listening = set(answer.get("sessions") or [])
+    return next((name for name in held_names(folder, sid) if name not in listening and (name == home or name in owners)), None)
+
+
+def waiter_check(adapter, hook, sid, server, folder, through_record):
+    """At a turn end on an agent with a waiter: when the conversation's waiter is not among its background tasks
+    (the adapter's background_commands, None when the hook's input does not list them) and it holds a name that needs
+    one (lost_waiter), the adapter's stop_block, which keeps the conversation working with the command to start it.
+    Never when this turn was already continued by a Stop hook, so the conversation is told once."""
+    if hook.get("stop_hook_active") is True:
+        return ""
+    commands = adapter.background_commands(hook)
+    if commands is None or any(WAITER_COMMAND.search(command) for command in commands):
+        return ""
+    name = lost_waiter(server, folder, sid)
+    if not name:
+        return ""
+    import board
+    title = board.pointer(folder).get("title") or folder.name
+    return adapter.stop_block("river-board: your waiter for session " + name + " on " + title + " is not running, so "
+                              "replies on its cards wait unread. Start it in the background: " + waiter_command(folder, name, through_record))
 
 
 def run(event, hook, said):

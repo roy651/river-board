@@ -201,6 +201,22 @@ def hook_output(event, text):
     return text if text and event in ("start", "prompt") else ""
 
 
+# A Claude Code conversation is told at a turn end that its waiter ended, and given its board line at a resume (see
+# board_hooks); IBM Bob has no waiter, and its start hook hands the board over every time.
+
+def background_commands(hook):
+    """None: the hook's input lists no background tasks to check for a waiter."""
+    return None
+
+
+def stop_block(reason):
+    return ""
+
+
+def resume_context(hook, text):
+    return ""
+
+
 # The plugin folder init writes. Its hooks file has Bob's settings shape, {"hooks": {Event: [group]}}; Bob checks it
 # strictly, and one unknown event or key makes it skip every hook in the file.
 

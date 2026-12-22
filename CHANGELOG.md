@@ -6,6 +6,15 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.41.0 (2026-12-22)
+
+- A session whose waiter ended while it kept working, after a server restart or `/reload-plugins`, is told at the end
+  of its turn to start it again, so replies on its cards do not wait unread.
+- A session resumed or compacted is told which board and session it is on, and the command that starts its waiter.
+- Turns of a session started in a folder without the board, such as a sibling worktree, reach the board its waiter
+  listens on. A session whose hooks do not run is marked "no hooks" on the page and in `board.py sessions`.
+- A board server brought back by a waiter that outlived an update runs the installed version, not the waiter's.
+
 ## 0.40.1 (2026-12-22)
 
 - Fixed: an IBM Bob session on the board stopped the page's updates and every session's waiter. No session could
