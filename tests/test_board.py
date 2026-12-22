@@ -67,13 +67,16 @@ RECORD_FUNCTIONS = ["sessionRecords", "nameHeard", "hooksSeen", "sessionRecord",
 SESSION_FUNCTIONS = ["cardSession", "sessionNames", "sessionLabels", "sessionLabel", "ownerChip", "waits", "isBusy", "notListening", "notListeningTip"] + RECORD_FUNCTIONS
 # The state the page's notListening reads: the minute, the time the page opened, and when each session's waiter left.
 # The areas behind the tabs (0.41.0), and the readable id of an ask, which most drawings use.
-AREA_FUNCTIONS = ["areaEntries", "cardArea", "areaOf", "ownKey", "tabOf", "inTab", "places", "boardTabs", "chosenTab", "chooseTab", "sessionChoiceLabel", "canMoveArea"]
-ASK_FUNCTIONS = ["hasNumber", "cardLabel", "askId", "askChip", "isReadAsk", "isSettled"]
-PAGE_CONSTS = ("const AREA_MAX", "const ASK_LETTERS", "let shownTab")
+AREA_FUNCTIONS = ["areaEntries", "cardArea", "areaOf", "ownKey", "tabOf", "inTab", "places", "boardTabs", "keptHere", "keepHere", "chosenTab", "chooseTab", "sessionChoiceLabel", "canMoveArea"]
+ASK_FUNCTIONS = ["hasNumber", "cardLabel", "askId", "askChip", "isFinishAsk", "isReadAsk", "isSettled"]
+PAGE_CONSTS = ("const AREA_MAX", "const ALL_TABS", "let windowTab", "const ASK_LETTERS", "let shownTab")
 # What the drawings ask of the sessions the board runs, for page code that runs by function: none here. The whole page in
 # Chrome shows them (test_driver_page_0420.py).
 NO_DRIVE = """Object.assign(globalThis, { driveOf: () => null, boardRuns: () => false, driveStatus: () => null, driveView: () => ({ state: "", line: "", cards: [] }), showRunBob() {},
   agentName: () => "Claude", cardAgent: () => "Claude", lineAgent: () => "Claude", takesCard: () => "wakes" });
+// Nor of finished and waiting cards, notes to teammates, and where the person was (test_page_0430.py shows them).
+Object.assign(globalThis, { finishedUnread: () => false, blockerOf: () => null, waitersLines: () => [], noteArea: () => [], heldNote: () => null, canReopen: () => false, panel: null, checkPanel() {},
+  onlyRead: () => null, comeBack() {}, settlePlace() {}, keepPlaceSoon() {}, goToTab: (key) => { chooseTab(key); render(); }, drawnTab: {}, listed: [], sessionStorage: { getItem: () => null, setItem() {} } });
 """
 LISTENING_CONSTS = ("const NOT_LISTENING_AFTER_MS", "const BUSY_AWAY_MS", "const pageOpenedAt", "const leftAt")
 
@@ -172,7 +175,8 @@ class BoardTest(unittest.TestCase):
         return response.status, (json.loads(raw) if raw and response.getheader("Content-Type", "").startswith("application/json") else raw)
 
     def write(self, *writes):
-        return self.call("POST", "/api/write", {"writes": list(writes)})
+        """A write as the page sends it, and as the person said so, so a test can lay out a card that is done."""
+        return self.call("POST", "/api/write", {"writes": list(writes), "personSaidSo": True, "page": True})
 
     def restore_write(self, *writes):
         """A write marked as a restore, as board.py restore sends it: the server skips the parking check."""
@@ -1442,6 +1446,7 @@ console.log(JSON.stringify({
         page = PAGE.read_text()
         script = page_function("liveOrder", page) + """
 let manualOn = false;
+const facts = () => ({});
 const streamOrder = (a, b) => a.rank - b.rank;
 const manualOrder = (cards, ids) => ids.map(id => cards.find(s => s.id === id));
 const storedOrder = () => ["w16", "w5", "w9", "w16-1"];
@@ -2906,7 +2911,7 @@ console.log(JSON.stringify([
         script = self.page_helpers(page) + "\n".join(page_function(name, page) for name in names) + """
 const stored = {};
 globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); } };
-const streamOrder = (a, b) => a.id.localeCompare(b.id);
+const streamOrder = (a, b) => a.id.localeCompare(b.id), facts = () => ({});
 const state = { meta: [], streams: [], error: "" };
 let manualOn = true, renders = 0;
 const manualShow = { checked: true };
@@ -2940,7 +2945,7 @@ globalThis.setTimeout = () => {};
   const beforeNamed = chosenTab();
   globalThis.listening = { sessions: [], home: "home" };
   const afterNamed = [chosenTab(), tabOf(state.streams[0])];
-  stored["board-tab"] = "s:gone";
+  windowTab = "s:gone";  // the window's own choice, read once
   const unknown = chosenTab();
   console.log(JSON.stringify({ staleRenders, stale, firstRefused, laterRefused, beforeNamed, afterNamed, unknown }));
 })();
@@ -3362,7 +3367,7 @@ const box = (name) => document.getElementById("sessionlabel-" + name);
         script = self.session_tabs_script(page) + """
 render(); const plain = drawn();
 state.meta = [{ id: "sessionLabels", labels: { zed: "Build" } }];
-stored["board-tab"] = "s:zed";
+chooseTab("s:zed");
 render(); const labelled = drawn(); const chosen = row.children.flatMap(c => c.children || []).filter(n => n["aria-selected"] === "true").map(n => n.id);
 state.canWrite = false; render(); const readOnly = drawn(); state.canWrite = true; render();
 pen("zed").on.click();
@@ -3702,7 +3707,7 @@ setTimeout(() => console.log(JSON.stringify({ offered, readOnly, withButton, row
         self.assertEqual(result["droppedForm"], [False, False, "", "Not saved: the card is running now."])
         # An archived parked card has no line at all, so no button.
         self.assertEqual(result["archivedLine"], 0)
-        self.assertIn('if (ev.target.closest(".wno, .titlepen, .grip, .parkline, .backlink, .famlink, .workline, .searchjump, .searchmore")) return;', page)
+        self.assertIn('if (ev.target.closest("button.pill, .wno, .titlepen, .grip, .parkline, .backlink, .famlink, .workline, .searchjump, .searchmore")) return;', page)
 
     def test_page_remind_days_are_nine_in_the_chosen_zone(self):
         page = PAGE.read_text()
@@ -4964,8 +4969,8 @@ chooseCard("b"); render();
 document.activeElement = document.getElementById("row-b"); list.scrollTop = 120; pane.scrollTop = 80; scrolls.length = 0;
 c.updatedAt = "2026-12-16T11:00:00Z"; render();
 const update = { chosen: chosenId, scrollTop: list.scrollTop, paneTop: pane.scrollTop, focused: focused.slice(-1)[0], scrolls: scrolls.slice() };
-// b archived by Claude while the pane is scrolled down: a, the first card, shows at its top; a's Chat at its newest line.
-document.activeElement = null; scrolls.length = 0; pane.scrollTop = 80; tabs.a = "talk"; b.archived = true; render();
+// b archived by Claude while the pane is scrolled down: c, the next card, shows at its top; c's Chat at its newest line.
+document.activeElement = null; scrolls.length = 0; pane.scrollTop = 80; tabs.c = "talk"; b.archived = true; render();
 const fallback = { chosen: chosenId, stored: stored["board-split-selected"], paneTop: pane.scrollTop, scrolls: scrolls.slice(), newest: newest.slice(), pane: pane.children.map(n => n.dataset.stream) };
 console.log(JSON.stringify({ update, fallback }));
 """
@@ -4973,7 +4978,7 @@ console.log(JSON.stringify({ update, fallback }));
         # The row takes the focus back without scrolling, the list and the pane keep their scroll; the window is not scrolled.
         self.assertEqual(result["update"], {"chosen": "b", "scrollTop": 120, "paneTop": 80, "focused": ["row-b", True], "scrolls": []})
         # The pane goes to the new card's top; its Chat opens at the newest line. The kept choice stays.
-        self.assertEqual(result["fallback"], {"chosen": "a", "stored": "b", "paneTop": 0, "scrolls": [], "newest": ["a"], "pane": ["a"]})
+        self.assertEqual(result["fallback"], {"chosen": "c", "stored": "b", "paneTop": 0, "scrolls": [], "newest": ["c"], "pane": ["c"]})
 
     def test_page_split_view_toggle(self):
         page = PAGE.read_text()
@@ -5179,7 +5184,7 @@ const askOf = (name) => row.children.map(w => w.children[0]).find(n => n && n.cl
         self.assertEqual(result["cancelled"], [0, True, False])
         self.assertEqual(result["closed"], [
             ["/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": "b", "data": {"archived": True}},
-                                       {"op": "update", "collection": "streams", "doc_id": "e", "data": {"archived": True}}]}],
+                                       {"op": "update", "collection": "streams", "doc_id": "e", "data": {"archived": True}}], "page": True}],
             ["/api/end-waiter", {"session": "zed"}]])
         self.assertEqual(result["yanAsk"], "Close the tab of yan? Its 1 open card goes to the archive; \u201cBring back to the board\u201d brings it back.")
         # yan has no waiter connected: the server is asked all the same, and ends yan's next waiter.

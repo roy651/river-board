@@ -550,8 +550,8 @@ finish(result);
         self.assertEqual((result["closed"], result["mouse"]), ("actions-mine", "actions-mine"))
         self.assertEqual((result["first"], result["second"], result["rendered"], result["back"]), ("Remind me", "Move under...", "Move under...", "Remind me"))
         # A form that takes the focus keeps it; after any other entry it is on the Actions button.
-        self.assertEqual((result["deadline"], result["remind"], result["place"]), ("deadline-mine", "remind-wait-mine", "movearea-mine"))
-        for step, card_id in [("under", "mine"), ("cancelled", "mine"), ("moved", "mine"), ("unblock", "blk")]:
+        self.assertEqual((result["under"], result["deadline"], result["remind"], result["place"]), ("under-mine", "deadline-mine", "remind-wait-mine", "movearea-mine"))
+        for step, card_id in [("cancelled", "mine"), ("moved", "mine"), ("unblock", "blk")]:
             self.assertEqual(result[step], "actions-" + card_id, step)
         self.assertEqual(result["disabled"], [True, False])
 

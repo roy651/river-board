@@ -161,7 +161,7 @@ finish({ before, after, tops: [...new Set(tops)], cards: [cards, held, shown().i
 setView("%s"); tabs.a = "talk"; expanded.a = true; chatOf("a").first = "all"; if (viewChoice === "split") selectCard("a"); render(); await wait(500);
 const pane = cardPane(), at = (id) => byId("src-a-t" + id).getBoundingClientRect().top, scrolled = () => Math.round(pane ? pane.scrollTop : scrollY);
 const line = (id, at) => state.talk.push({ id, stream: "a", who: "claude", kind: "update", text: "New one\\n\\nof three\\n\\nparagraphs", at });
-scrollCards(pane, at("t20") - 420); await wait(100);
+document.dispatchEvent(new WheelEvent("wheel")); scrollCards(pane, at("t20") - 420); await wait(100);  // the person scrolls
 const before = [at("t20"), scrolled()], tops = [];
 line("fresh", "2026-12-04T09:00:00Z"); render();
 for (let n = 0; n < 12; n++) { await new Promise(requestAnimationFrame); tops.push(at("t20")); }

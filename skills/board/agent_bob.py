@@ -189,8 +189,9 @@ def turn_from_hook(hook):
     """The start time of the turn that just ended and the text Bob wrote in it. The text is the payload's last
     assistant message, the only one Bob gives. The start is the time this session's last prompt (or session start) was
     noted; None when another session prompted in this folder since."""
+    import board_hooks
     sid, folder = hook_session(hook)
-    data = board_data(folder)
+    data = board_data(os.environ.get(board_hooks.DRIVEN_VARIABLE) or folder)  # where note_session wrote it
     noted = read_noted(data, folder) if data else None
     start = noted["at"].strftime("%Y-%m-%dT%H:%M:%SZ") if noted and noted["session"] == sid else None
     last = hook.get("last_assistant_message")

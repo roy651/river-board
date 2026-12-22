@@ -47,7 +47,8 @@ class Board:
         test.addCleanup(self.stop)
 
     def environment(self):
-        return dict(os.environ, HOME=str(self.home))
+        # Without bytecode: Apple's Python 3.9 writes its cache under the home folder, which must stay empty.
+        return dict(os.environ, HOME=str(self.home), PYTHONDONTWRITEBYTECODE="1")
 
     def start(self):
         self.process = subprocess.Popen([sys.executable, str(SERVER), "--project", str(self.project)], env=self.environment())
@@ -111,7 +112,7 @@ class MoveUnderTest(unittest.TestCase):
         self.assertEqual(list(home.iterdir()), [])
 
     def make(self, card_id, **data):
-        status, answer = self.board.call("POST", "/api/write", {"writes": [{"op": "set", "collection": "streams", "doc_id": card_id, "data": data}]})
+        status, answer = self.board.call("POST", "/api/write", {"writes": [{"op": "set", "collection": "streams", "doc_id": card_id, "data": data}], "personSaidSo": True})
         self.assertEqual(status, 200, answer)
 
     def labels(self):
@@ -330,7 +331,7 @@ class TeamTest(unittest.TestCase):
         # The tracking card sits under W12, waiting on Bob by name once the hub answered.
         track = alice.card(sent["tracking"])
         self.assertEqual((board.card_label(track), track["parent"], track["state"]), ("W12.1", "w12", "blocked"))
-        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["blocked"] == "Waiting on Bob", 5))
+        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["blocked"] == "Sent, not opened yet", 5))
         # board.py check and status say nothing about the incoming card, and no waiter would wake for it.
         check = bob.cli("check")
         self.assertEqual(check.stdout.splitlines()[0], "No findings.")
@@ -355,9 +356,10 @@ class TeamTest(unittest.TestCase):
                           ("team", "Bob", "Took it"), ("team", "Bob", "Fixed two typos")])
         # (Got it is checked apart: the hub stamps seconds and this board milliseconds, so a sort within one second is not by time.)
         self.assertEqual([d["data"]["who"] for d in alice.docs("talk").values() if d["data"]["stream"] == sent["tracking"] and d["data"]["text"] == "Got it"], ["you"])
+        ended = track["team"]["status"]["bob"].pop("endedAt")
         self.assertEqual(track["team"]["status"]["bob"], {"name": "Bob", "taken": True, "answered": True, "done": True, "answer": "Fixed two typos"})
         self.assertIsNone(track["blocked"])
-        self.assertIn("Everyone is done.", track["summary"])
+        self.assertEqual(track["summary"], "Bob marked it done at " + ended[11:16] + " UTC: Fixed two typos")
         self.assertEqual(track["state"], "done")
         # Each event landed once: nothing more after a restart of A's server, which replays nothing (lastSeq kept).
         count = len(alice.docs("talk"))
@@ -417,14 +419,12 @@ class TeamTest(unittest.TestCase):
         sent = json.loads(result.stdout)
         note, track = sent["note"], sent["tracking"]
         self.assertTrue(all(wait_until(lambda m=m: "note-" + note in self.incoming(m), 10) for m in others.values()))
-        self.assertTrue(wait_until(lambda: alice.card(track)["blocked"] == "Waiting on Bob, Cara, Dan", 5))
+        self.assertTrue(wait_until(lambda: alice.card(track)["blocked"] == "Bob: sent, not opened yet\nCara: sent, not opened yet\nDan: sent, not opened yet", 5))
         others["Bob"].call("POST", "/api/team/take", {"card": "note-" + note})
         others["Cara"].call("POST", "/api/team/reply", {"card": "note-" + note, "text": "Not me this week", "all": True})
         others["Cara"].call("POST", "/api/team/done", {"card": "note-" + note})
         others["Dan"].call("POST", "/api/team/done", {"card": "note-" + note, "text": "Reviewed"})
-        self.assertTrue(wait_until(lambda: alice.card(track)["blocked"] == "Waiting on Bob", 10))
-        self.assertEqual(alice.card(track)["blocks"][0], {"t": "table", "head": ["Recipient", "Taken", "Answered", "Done"],
-                                                           "rows": [["Bob", "yes", "", ""], ["Cara", "yes", "yes", "yes"], ["Dan", "yes", "yes", "yes"]]})
+        self.assertTrue(wait_until(lambda: alice.card(track)["blocked"] == "Bob: taken, no answer yet\nCara: answered\nDan: answered", 10), alice.card(track)["blocked"])
         # Cara's reply to all reached Bob's and Dan's note cards too.
         for name in ("Bob", "Dan"):
             self.assertTrue(wait_until(lambda m=others[name]: any(d["data"]["text"] == "Not me this week" for d in m.docs("talk").values()), 10))
@@ -432,7 +432,7 @@ class TeamTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: alice.card(track)["team"]["status"]["bob"]["done"], 10))
         self.got_it(alice, track)
         self.assertEqual(alice.card(track)["state"], "done")
-        self.assertEqual(alice.card(track)["summary"], "Everyone is done. Bob: Approved Dan: Reviewed")
+        self.assertRegex(alice.card(track)["summary"], r"^Bob marked it done at \d\d:\d\d UTC: Approved Cara marked it done at \d\d:\d\d UTC, after an answer\. Dan marked it done at \d\d:\d\d UTC: Reviewed$")
 
     def test_a_reply_brings_the_tracking_card_back(self):
         """A reply, or a done with an answer, sets the tracking card to you with an open item and Got it; Got it returns
@@ -452,20 +452,20 @@ class TeamTest(unittest.TestCase):
         self.assertEqual((item["askedBy"], item["status"], item["title"], item["blocks"], item["by"]["name"], item["pushedAt"]),
                          ("team", "open", "Bob replied", [{"t": "p", "v": "I can, after lunch"}], "Bob", None))
         self.got_it(alice, track)
-        self.assertEqual((alice.card(track)["state"], alice.card(track)["blocked"]), ("blocked", "Waiting on Bob, Cara"))
+        self.assertEqual((alice.card(track)["state"], alice.card(track)["blocked"]), ("blocked", "Bob: answered, not done yet\nCara: sent, not opened yet"))
         self.assertEqual(alice.docs("items")[track]["data"]["status"], "closed")
         # A second Got it with nothing waiting is refused.
         self.assertEqual(alice.call("POST", "/api/team/done", {"card": track})[0], 409)
 
         cara.call("POST", "/api/team/done", {"card": note})  # no text: a line and news, still blocked
         self.assertTrue(wait_until(lambda: alice.card(track).get("news") == "Cara is done", 10))
-        self.assertEqual((alice.card(track)["state"], alice.card(track)["blocked"]), ("blocked", "Waiting on Bob"))
+        self.assertEqual((alice.card(track)["state"], alice.card(track)["blocked"]), ("blocked", "Bob: answered, not done yet\nCara: marked done, without an answer"))
         bob.call("POST", "/api/team/done", {"card": note, "text": "Approved"})
         self.assertTrue(wait_until(lambda: alice.card(track)["state"] == "you", 10))
         self.assertEqual((alice.docs("items")[track]["data"]["title"], alice.docs("items")[track]["data"]["status"]), ("Bob is done", "open"))
         self.got_it(alice, track)
         self.assertEqual(alice.card(track)["state"], "done")
-        self.assertEqual(alice.card(track)["summary"], "Everyone is done. Bob: Approved")
+        self.assertRegex(alice.card(track)["summary"], r"^Bob marked it done at \d\d:\d\d UTC: Approved Cara marked it done at \d\d:\d\d UTC, without an answer\.$")
 
     def test_presence(self):
         """Online: the board's link is connected and a page is open (seen in the last 5 minutes); idle: connected with
@@ -512,71 +512,49 @@ class TeamTest(unittest.TestCase):
         self.assertEqual([(entry["seq"], json.loads(entry["event"])["note"]["text"]) for entry in kept], [(1, "The twin")])
         self.assertEqual(json.loads((bob.board_dir / "team_state.json").read_text())["lastSeq"], 2)
 
-    def test_a_taken_note_done_by_a_plain_write_tells_the_sender_once(self):
-        """A note Bob took (it is idle, its item closed), then finished by a plain write of state done, as a session
-        writes it through board.py: Alice's tracking card gets the answer once, also after a reopen and a second done."""
+    def test_a_note_done_by_the_person_tells_the_sender_once_and_only_their_words(self):
+        """The session's answer to the person on a taken note never goes to the sender (12-22), and no plain write finishes the
+        note. The person's Done without a word tells the sender so, once, also after the card was opened again."""
         alice, bob = self.joined("Alice"), self.joined("Bob")
         sent = json.loads(alice.cli("team", "send", "--to", "bob", "--text", "Fix the typo").stdout)
         card_id = "note-" + sent["note"]
         self.assertTrue(wait_until(lambda: card_id in self.incoming(bob), 10))
-        status, answer = bob.call("POST", "/api/team/take", {"card": card_id})
-        self.assertEqual(status, 200, answer)
-        self.assertEqual(bob.card(card_id)["state"], "idle")
-        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["team"]["status"]["bob"].get("taken") is True, 10))
-        finish = lambda state: bob.call("POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": card_id, "data": {"state": state}}]})
-        bob.call("POST", "/api/write", {"writes": [{"op": "add", "collection": "talk", "data": {"stream": card_id, "item": "", "who": "claude", "kind": "answer", "text": "Fixed it", "at": "2026-12-17T10:00:00Z"}}]})
-        self.assertEqual(finish("done")[0], 200)
-        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["state"] == "you", 10))
-        self.got_it(alice, sent["tracking"])
-        track = alice.card(sent["tracking"])
-        self.assertEqual(track["summary"], "Everyone is done. Bob: Fixed it")
-        self.assertEqual(track["team"]["status"]["bob"], {"name": "Bob", "taken": True, "answered": True, "done": True, "answer": "Fixed it"})
-        finish("idle")
-        finish("done")
+        self.assertEqual(bob.call("POST", "/api/team/take", {"card": card_id})[0], 200)
+        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["blocked"] == "Taken by Bob, no answer yet", 10))
+        bob.call("POST", "/api/write", {"writes": [{"op": "add", "collection": "talk", "data": {"stream": card_id, "item": "", "who": "claude", "kind": "answer", "text": "For you only", "at": "2026-12-17T10:00:00Z"}}]})
+        for said_so in (False, True):
+            status, answer = bob.call("POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": card_id, "data": {"state": "done"}}], "personSaidSo": said_so})
+            self.assertEqual(status, 403)
+            self.assertIn("the page asks them what to tell the sender", answer["error"])
+        self.assertEqual(bob.call("POST", "/api/team/done", {"card": card_id})[0], 200)
+        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["state"] == "done", 10))
+        self.assertRegex(alice.card(sent["tracking"])["summary"], r"^Bob marked it done at \d\d:\d\d UTC, without an answer\.$")
+        self.assertEqual(bob.call("POST", "/api/reopen", {"card": card_id})[0], 200)
+        self.assertEqual(bob.call("POST", "/api/team/done", {"card": card_id})[0], 200)
         time.sleep(1.5)
         self.assertEqual(bob.call("GET", "/api/ping")[1]["team"]["outbox"], 0)
-        done = [e for e in map(json.loads, (self.hub.data / "events" / "alice.jsonl").read_text().splitlines()) if e.get("status") == "done"]
-        self.assertEqual(len(done), 1)
-        answers = [d["data"]["text"] for d in alice.docs("talk").values() if d["data"]["stream"] == sent["tracking"] and d["data"]["text"] == "Fixed it"]
-        self.assertEqual(answers, ["Fixed it"])
-
-    def test_done_by_a_plain_write_tells_the_sender_once(self):
-        alice, bob = self.joined("Alice"), self.joined("Bob")
-        sent = json.loads(alice.cli("team", "send", "--to", "bob", "--text", "Fix the typo").stdout)
-        card_id = "note-" + sent["note"]
-        self.assertTrue(wait_until(lambda: card_id in self.incoming(bob), 10))
-        finish = lambda state: bob.call("POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": card_id, "data": {"state": state}}]})
-        bob.call("POST", "/api/write", {"writes": [{"op": "add", "collection": "talk", "data": {"stream": card_id, "item": "", "who": "claude", "kind": "answer", "text": "Fixed it", "at": "2026-12-17T10:00:00Z"}}]})
-        self.assertEqual(finish("done")[0], 200)
+        events = lambda: [e for e in map(json.loads, (self.hub.data / "events" / "alice.jsonl").read_text().splitlines())]
+        self.assertEqual([(e.get("status"), e.get("text")) for e in events()], [("taken", None), ("done", None)])
+        # Words given at a later Done still go out: the person typed them for the sender.
+        self.assertEqual(bob.call("POST", "/api/reopen", {"card": card_id})[0], 200)
+        self.assertEqual(bob.call("POST", "/api/team/done", {"card": card_id, "text": "Also in the docs"})[0], 200)
         self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["state"] == "you", 10))
-        self.got_it(alice, sent["tracking"])
-        self.assertEqual(alice.card(sent["tracking"])["state"], "done")
-        self.assertEqual(alice.card(sent["tracking"])["summary"], "Everyone is done. Bob: Fixed it")
-        self.assertTrue(bob.card(card_id)["team"]["doneSent"])
-        self.assertEqual(bob.docs("items")[card_id]["data"]["status"], "closed")
-        # Reopened and done again: the hub hears it once.
-        finish("idle")
-        finish("done")
-        time.sleep(1.5)
-        self.assertEqual(bob.call("GET", "/api/ping")[1]["team"]["outbox"], 0)
-        done = [e for e in map(json.loads, (self.hub.data / "events" / "alice.jsonl").read_text().splitlines()) if e.get("status") == "done"]
-        self.assertEqual(len(done), 1)
+        self.assertNotIn("For you only", json.dumps(events()))
 
     def test_a_removed_recipient_counts_as_left(self):
         alice, bob, _ = self.joined("Alice"), self.joined("Bob"), self.joined("Cara")
         sent = json.loads(alice.cli("team", "send", "--to", "bob,cara", "--text", "Who has time?").stdout)
-        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["blocked"] == "Waiting on Bob, Cara", 10))
+        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["blocked"] == "Bob: sent, not opened yet\nCara: sent, not opened yet", 10))
         self.assertEqual(self.hub.command("remove", "cara").returncode, 0)
         self.hub.call("GET", "/api/hello")  # the hub settles the removal at its next request
-        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["blocked"] == "Waiting on Bob", 10))
-        self.assertEqual(alice.card(sent["tracking"])["blocks"][0]["rows"], [["Bob", "", "", ""], ["Cara", "", "", "left"]])
+        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["blocked"] == "Bob: sent, not opened yet\nCara: left the team", 10))
         note = "note-" + sent["note"]
         self.assertTrue(wait_until(lambda: note in self.incoming(bob), 10))
         bob.call("POST", "/api/team/done", {"card": note, "text": "Me"})
         self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["state"] == "you", 10))
         self.got_it(alice, sent["tracking"])
         self.assertEqual(alice.card(sent["tracking"])["state"], "done")
-        self.assertEqual(alice.card(sent["tracking"])["summary"], "Everyone is done or has left (Cara left the team). Bob: Me")
+        self.assertEqual(alice.card(sent["tracking"])["summary"], "Bob marked it done at " + alice.card(sent["tracking"])["team"]["status"]["bob"]["endedAt"][11:16] + " UTC: Me Cara left the team without an answer.")
 
     def test_a_removed_board_stops_sending(self):
         self.joined("Alice")
@@ -834,7 +812,7 @@ class TeamPageTest(unittest.TestCase):
     def team_script(self):
         page = test_board.PAGE.read_text()
         names = ["whoName", "teamJoined", "teamCall", "underChoices", "underSelect", "teamItem", "isUnblockAsk", "teamControls", "takenNote",
-                 "cardTeamButtons", "sendForm", "moveForm", "hasNumber", "cardLabel"]
+                 "cardTeamButtons", "sendForm", "moveForm", "hasNumber", "cardLabel", "telling", "pressId", "openPanel", "closePanel", "focusFirst"]
         return self.page_helpers(page) + "\n".join(test_board.page_function(name, page) for name in names) + """
 FakeNode.prototype.addEventListener = function (type, handler) { (this.on = this.on || {})[type] = handler; };
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
@@ -844,14 +822,19 @@ const renderBlocks = (blocks) => el("div", "blocks", blocks.map(b => b.v).join("
 const said = (who, text) => el("div", "said", who + ": " + text);
 const drafts = {}, calls = [];
 const state = { canWrite: true, streams: [], items: [] };
+let listening = { sessions: ["home"], home: "home" };
 let team = { link: { state: "connected", memberId: "bob", name: "Bob" }, members: [{ id: "alice", name: "Alice" }, { id: "bob", name: "Bob" }, { id: "cara", name: "Cara" }] };
 function render() {}
 function fail(e) { calls.push(["fail", String(e)]); }
 function clearSendFailure() {}
 window = globalThis;
 window.board = { team: {}, moveUnder: async (card, parent) => { calls.push(["moveUnder", card, parent]); } };
-for (const action of ["take", "reply", "done", "send"]) window.board.team[action] = async (body) => { calls.push([action, body]); return {}; };
-const sendingTo = {}, movingUnder = {};
+// A press carries an id of its own (test_page_0430.py checks it).
+for (const action of ["take", "reply", "done", "send"]) window.board.team[action] = async ({ clientId, ...body }) => { calls.push([action, body]); return {}; };
+const sendingTo = {}, movingUnder = {}, movingArea = {};
+panel = null;
+document.getElementById = () => null;
+const repliedLine = () => null, showTaken = () => {};
 const find = (node, test) => { if (!(node instanceof FakeNode)) return []; return (test(node) ? [node] : []).concat(...node.children.map(c => find(c, test))); };
 const buttons = (node) => find(node, n => n.tag === "button").map(b => textOf(b));
 const button = (node, label) => find(node, n => n.tag === "button" && textOf(n) === label)[0];
@@ -898,10 +881,10 @@ const item = (s, extra) => Object.assign({ id: s.id, stream: s.id, askedBy: "tea
         self.assertEqual(result["line"], "From Alice to you, Cara.")
         # Under: not under a card, or one of the person's open numbered cards; never the note itself, a done card or another note.
         self.assertEqual(result["under"], ["", "w3"])
-        self.assertEqual((result["fyi"], result["answers"], result["closed"]), (["Got it"], ["Got it"], []))
+        self.assertEqual((result["fyi"], result["answers"], result["closed"]), (["Got it", "Reply to Alice"], ["Got it"], []))
         self.assertEqual(result["calls"], [["take", {"card": "note-n1", "under": "w3"}], ["reply", {"card": "note-n1", "text": "Not this week", "all": True}],
                                            ["done", {"card": "note-n1", "text": "Reviewed"}], ["done", {"card": "note-n2"}]])
-        self.assertEqual(result["taken"], ["Reply to Alice", "Reply to all", "Done"])
+        self.assertEqual(result["taken"], ["Reply to Alice", "Reply to all", "Done..."])  # asks what to tell Alice
         self.assertEqual(result["whoNames"], ["Alice", "Claude", "You", "Teammate"])
 
     def test_send_and_move_forms(self):

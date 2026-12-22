@@ -108,6 +108,7 @@ Known limits:
 | Signed out, `session/new` answers -32000 "Authentication required". | L |
 | A tool call is told of as `tool_call` with the status `pending`, before its permission request, then as `tool_call_update` with `in_progress` and `completed`. The board counts a tool as started from `in_progress` on, or once you allowed it. | L |
 | When a follow-up form comes back with a choice and other text, Bob's tool gives the model the text only. So the board puts the choice in the text too. | B |
+| Bob asks only for what its own approval settings do not allow already (its `approval` key in `~/.bob/settings/settings.json`, shared with the Bob IDE; river-board never reads that file). With them open it creates files and runs commands with no request, so none reaches the board. | reported from use, 2026-12-22 |
 | `session/request_permission` has `toolCall` (`title`, `rawInput.command` for a shell command) and `options` with `optionId`, `name` and `kind`. Some commands, such as `echo`, need no permission. | L |
 | A follow-up question is `elicitation/create` with `_meta["bob/form"]` `followup`, a field `answer` with the choices and a text field `other`. The client has to say it takes forms. | G, L |
 | A folder with no trust decision is trusted for the session, and nothing is saved. One marked untrusted is refused. | G |

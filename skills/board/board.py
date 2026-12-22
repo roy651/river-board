@@ -33,6 +33,14 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 (W57 becomes W20.7), keeps its old label as formerNo, and its children move with it
   move-out <id>                 moves a card out one level: under its grandparent, or to the top with its old number
                                 back (W20.7 that was W57 becomes W57) or the next number; its children move with it
+  block <card> --by <card | ask> [--note <text>]
+                                blocks a card until another card of this board is finished (W20.10) or an ask closes
+                                (W20.10-A11). It then goes on by itself: state running, and its session's waiter ends
+  unblock <card>                takes that block, or a plain `blocked`, off again: the card is idle
+  finish <card> --text <text>   the card's work is done: it asks the person with one button, Read, which makes it done.
+                                No other command of a session sets a card to done, but for set, update and batch with
+                                --person-said-so, when the person asked in the chat to close the card
+  reopen <card>                 opens a done or archived card again (idle), when the person said so
   next-due <id>                 for a recurring card: {"stream", "due" (the next run strictly after now, ISO UTC),
                                 "missed" (runs that fell between the card's due and now), "duringRun" (runs that fell
                                 due since the run marked running started), "running" (null, "alive" or "dead": a run
@@ -77,9 +85,11 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 of its own, --all shares every card that is not private (explicit ticks are kept)
   team visibility public|private
                                 the team's default for cards without a tick (admin only, through the hub)
-  team send --to <id,id | all> --text <text> [--fyi] [--card <id>] [--no-track]
+  team send --to <id,id | all> --text <text> [--fyi] [--card <id>] [--no-track] [--title <title>]
+            [--expects answer|done|read]
                                 a note to teammates; a tracking card follows the answers unless --fyi or --no-track,
-                                under --card when given
+                                under --card when given, named --title. --expects says when it ends: at an answer, when
+                                it is marked done (the default), or once it is read (the note is then an FYI)
   doctor [--session <name>] [--agent claude|codex|bob]
                                 whether this session's agent is wired up to the board: one line per check (agent,
                                 hooks installed, session-start and end-of-turn hooks seen, server, waiter, Explain),
@@ -137,6 +147,7 @@ import http.client
 import io
 import json
 import os
+import re
 import shlex
 import shutil
 import socket
@@ -152,12 +163,14 @@ import board_areas
 import board_doctor
 import board_hooks
 import board_items
+import board_notes
 import board_overview
 import board_phone
 import board_platform
 import board_push
 import board_share
 import board_updates
+import board_waits
 import mirror
 import snapshot
 from board_cards import Refused, last_sub_write, move_out_writes, move_under_writes, next_sub
@@ -346,8 +359,9 @@ def list_docs(server, collection):
     return checked(*request(server, "GET", "/api/docs/" + collection))["docs"]
 
 
-def write(server, writes):
-    return checked(*request(server, "POST", "/api/write", {"writes": writes}))["results"]
+def write(server, writes, person_said_so=False):
+    """`person_said_so` lets a write set a card to done, which otherwise only the person does (board_waits.check_done)."""
+    return checked(*request(server, "POST", "/api/write", dict({"writes": writes}, **({"personSaidSo": True} if person_said_so else {}))))["results"]
 
 
 def news_lines(server, writes):
@@ -1152,8 +1166,11 @@ def reply_files(item, attachments):
 def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(), read=(None, None), overview=None):
     echo = "on" if meta.get("echoReplies") is True else "off"
     counts = []
-    if replies:
-        counts.append(str(len(replies)) + (" reply waits." if len(replies) == 1 else " replies wait."))
+    going_on = sum(1 for _, item in replies if item.get("kind") == board_waits.UNBLOCKED)
+    if len(replies) > going_on:
+        counts.append(str(len(replies) - going_on) + (" reply waits." if len(replies) - going_on == 1 else " replies wait."))
+    if going_on:
+        counts.append(str(going_on) + (" blocked card goes on." if going_on == 1 else " blocked cards go on."))
     now = utc_now()
     dead = [card for card in due if run_is_dead(card.get("repeat") or {}, now)]
     nudges = [card for card in due if card.get("state") == "blocked" and card not in dead]
@@ -1190,6 +1207,9 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
         files = reply_files(item, attachments)
         if files:
             fields["files"] = files
+        if isinstance(item.get("waited"), dict):  # a card that goes on, by itself or because the person said so
+            by = (item.get("waited") or {}).get("blockedBy") or {}
+            fields.update(unblocked=True, by=(str(by.get("label") or "") + " " + str(by.get("title") or "")).strip())
         print(json.dumps(fields, ensure_ascii=False))
     for card, item in notes:
         print(json.dumps({"teamNote": True, "ask": board_items.ask_id(item, card), "card": card_name(card), "stream": card["id"], "item": item["id"],
@@ -1400,6 +1420,9 @@ def card_findings(card, board, now):
             findings.append(card_name(card) + " is parked and the person wrote on it" + named_asks([i for i in mine if i.get("status") == "answered"], card) + ". Read it, then take the card out of parking or park it again.")
     if card.get("state") == "blocked" and not card.get("archived"):
         findings += blocked_findings(card, mine, now)
+        findings += block_target_findings(card, board)
+    if card.get("state") in ("idle", "running") and not card.get("archived") and not is_recurring(card) and board_waits.is_ordinary({"data": card}):
+        findings += waiting_words(card, board)
     if not card.get("archived") and card.get("state") not in ("done", "parked"):
         behind = lines_behind(card, board["talk"])
         if behind >= LINES_BEHIND_MAX:
@@ -1432,6 +1455,57 @@ def blocked_findings(card, items, now):
     if not team_card and updated is not None and now - updated > BLOCKED_STALE_AFTER:
         findings.append(card_name(card) + " is still blocked" + (" (" + blocked + ")" if blocked else "") + " since " + str(card["updatedAt"])[5:10] + ". Nudge or unblock.")
     return findings
+
+
+def block_target_findings(card, board):
+    """A card its session blocked by a card or an ask that can no longer end the wait."""
+    blocked_by = card.get("blockedBy") if isinstance(card.get("blockedBy"), dict) else {}
+    if blocked_by.get("by") != board_waits.SESSION:
+        return []
+    target = next((other for other in board["streams"] if other["id"] == blocked_by.get("card")), None)
+    gone = target is None or (blocked_by.get("item") and not any(item["id"] == blocked_by["item"] for item in board["items"]))
+    if gone or target.get("archived"):
+        why = "gone" if gone else "archived"
+    elif blocked_by.get("item"):
+        why = "closed already" if next(item for item in board["items"] if item["id"] == blocked_by["item"]).get("status") not in ("open", "answered") else ""
+    else:  # the wait ended while this card was in the archive
+        why = "finished already" if board_waits.is_finished({"id": target["id"], "data": target}, [{"data": item} for item in board["items"]]) else ""
+    return [card_name(card) + " waits on " + str(blocked_by.get("label")) + ", which is " + why + ": unblock it, or block it by something else."] if why else []
+
+
+# Words of a card's `next` or `running` that say it waits, for the check of idle and running cards.
+CARD_OR_ASK = re.compile(r"\bW\d+(?:\.\d+)?(?:-[A-Z]?\d+)?\b")
+WAIT_WORDS = re.compile(r"\b(?:once|after|when)\b[^.;]*", re.IGNORECASE)
+DAY_OR_TIME = r"(?:\d{4}-\d{2}-\d{2}|(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b(?!-)|(?:[01]?\d|2[0-3]):[0-5]\d|tomorrow|tonight)"
+A_DATE = re.compile(r"(?<![\d.-])" + DAY_OR_TIME, re.IGNORECASE)
+NOTHING_NEXT = re.compile(r"\s*(?:nothing|none|no )", re.IGNORECASE)
+UNTIL = re.compile(r"\b(?:until|till)\s+(?:about |around |after )?" + DAY_OR_TIME + r"|\bwait(?:s|ing)?\s+(?:for|on|until)\b"
+                   r"|\b(?:result|results|answer|reply|report|run)\b[^.;,]{0,20}?\b(?:at|about|around|by|due)\s+" + DAY_OR_TIME, re.IGNORECASE)
+A_PERSONS_MOVE = re.compile(r"\s*(?:your|\w+'s)\s+(?:answer|reply|call|decision|word|pick|check|review|read|ok|yes)\b", re.IGNORECASE)
+
+
+def waiting_words(card, board):
+    """An idle card whose `next` waits on a card, an ask, a date or an event, and a running card whose text only waits.
+    Judged by their words, so narrow on purpose: a `next` that starts with Nothing waits on nothing, a card named there
+    counts while it is not done and is none of the card's own sub-cards, and of a running card only the first part of a text says what happens now."""
+    said = str(card.get("next") or "")
+    if card["state"] == "idle":
+        on = waits_on(card, said, board) if not NOTHING_NEXT.match(said) else ""
+        return [card_name(card) + " says idle but waits on " + on + ": block it (board.py block) or park it."] if on else []
+    now_text, first = str(card.get("running") or ""), lambda text: re.split(r"[;.] |, then ", text, maxsplit=1)[0]
+    waits = UNTIL.search(first(now_text)) or UNTIL.search(first(said)) or (not now_text.strip() and A_PERSONS_MOVE.match(said))
+    return [card_name(card) + " says running but only waits: park it or block it (board.py block)."] if waits else []
+
+
+def waits_on(card, text, board):
+    """What a text waits on, in words for the finding, or ""."""
+    cards = {card_label(other): other for other in board.get("streams", []) if has_number(other)}
+    for name in CARD_OR_ASK.findall(text):
+        other = cards.get(name.split("-")[0])
+        if other and other["id"] != card["id"] and other.get("state") != "done" and not other.get("archived") and other.get("parent") != card["id"]:
+            return name
+    found = WAIT_WORDS.search(text) or A_DATE.search(text)
+    return "\"" + found.group(0).strip()[:60] + "\"" if found else ""
 
 
 def written_cards(writes, results, board):
@@ -1687,7 +1761,7 @@ def team_command(server, args):
         body = {"visibility": args.visibility}
     else:
         to = "all" if args.to == "all" else [member.strip() for member in args.to.split(",") if member.strip()]
-        body = {"to": to, "text": args.text, "fyi": args.fyi, "card": args.card}
+        body = {"to": to, "text": args.text, "fyi": args.fyi, "card": args.card, "title": args.title, "expects": args.expects}
         if args.no_track:
             body["track"] = False
     print(json.dumps(checked(*request(server, "POST", "/api/team/" + args.team_command, body)), ensure_ascii=False))
@@ -2469,7 +2543,19 @@ def parse_arguments():
         command.add_argument("--data")
         command.add_argument("--file")
         command.add_argument("--if-version", type=int)
-    commands.add_parser("batch").add_argument("file")
+        command.add_argument("--person-said-so", action="store_true")
+    batch = commands.add_parser("batch")
+    batch.add_argument("file")
+    batch.add_argument("--person-said-so", action="store_true")
+    block = commands.add_parser("block")
+    block.add_argument("card")
+    block.add_argument("--by", required=True)
+    block.add_argument("--note")
+    commands.add_parser("unblock").add_argument("card")
+    finish = commands.add_parser("finish")
+    finish.add_argument("card")
+    finish.add_argument("--text", required=True)
+    commands.add_parser("reopen").add_argument("card")
     commands.add_parser("wait").add_argument("--session", required=True)
     commands.add_parser("status").add_argument("--session")
     card = commands.add_parser("new-card")
@@ -2545,6 +2631,8 @@ def parse_arguments():
     team_send.add_argument("--fyi", action="store_true")
     team_send.add_argument("--card")
     team_send.add_argument("--no-track", action="store_true")
+    team_send.add_argument("--title")
+    team_send.add_argument("--expects", choices=board_notes.EXPECTS)
     joining = commands.add_parser("join")
     joining.add_argument("folder")
     joining.add_argument("--session", required=True)
@@ -2802,7 +2890,7 @@ def main():
         resolve_written_items(server, [entry])
         corrected = correct_future_times([entry], utc_now())
         writes = stamp_session([entry] + news_lines(server, [entry]))
-        results = write(server, writes)
+        results = write(server, writes, args.person_said_so)
         print(json.dumps(results[0]))
         print_corrected(corrected)
         print_write_findings(server, writes, results)
@@ -2811,11 +2899,17 @@ def main():
         resolve_written_items(server, writes)
         corrected = correct_future_times(writes, utc_now())
         writes = stamp_session(writes + news_lines(server, writes))
-        results = write(server, writes)
+        results = write(server, writes, args.person_said_so)
         for result in results:
             print(json.dumps(result))
         print_corrected(corrected)
         print_write_findings(server, writes, results)
+    elif args.command in ("block", "unblock", "finish", "reopen"):
+        body = {key: getattr(args, key) for key in ("card", "by", "note", "text") if getattr(args, key, None) is not None}
+        body["sid"] = agent.current().session_id()
+        if args.command == "reopen":
+            body["by"] = "session"
+        print(json.dumps(checked(*request(server, "POST", "/api/" + args.command, body)), ensure_ascii=False))
     elif args.command == "status":
         status(read_board(server), args.session or default_session, home)
     elif args.command == "new-card":

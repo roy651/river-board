@@ -7,7 +7,8 @@ sections; this section is added. Where the text below and this section differ, t
 - `board.py init --agent bob` installs this skill in the plugin folder `~/.bob/plugins/river-board/`, so Bob names it
   `river-board:board`. The board's scripts folder is `skills/board/` of the river-board plugin init ran from. At every
   session start the plugin's SessionStart hook names the folder by its full path, with the board's status: use that
-  path for `board.py`.
+  path for `board.py`. In a folder with no board yet the hook says nothing: take the path from
+  `~/.bob/plugins/river-board/hooks/hooks.json`, whose commands run `board_hooks.py` in that same folder.
 - Lines Bob writes to a card's transcript keep `"who": "claude"`: it is the name of the agent's role in the board's
   data, and the page shows those lines as the agent's. Do not write `"who": "bob"`.
 - Bob gives its shell no session id. The plugin's SessionStart and UserPromptSubmit hooks note this session's id in the
@@ -32,7 +33,9 @@ sections; this section is added. Where the text below and this section differ, t
   running and back, and puts that message on their cards. So do not run `board.py` to stamp, close or answer; each command
   can cost the person a permission request. Run it only to change what is on a card, or to open one. To ask the person
   something, use your tool for follow-up questions: it shows on the card as an ask. An item with a `drive` field ("Bob
-  asks: ...") is the board's own: only the person answers it, and `board.py` refuses a write on it. A line of kind `moved`
+  asks: ...") is the board's own: only the person answers it, and `board.py` refuses a write on it. A card of yours that you
+  blocked by another card does not go on by itself: when it can, the board asks the person "Go on with this card?", and their
+  Go on reaches you as a reply. A line of kind `moved`
   gives you a card: read it, then go on with its work.
 - The session meters are not available on Bob: the section "Session meters" is left out, and do not run
   `meters-setup`.

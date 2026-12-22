@@ -575,8 +575,10 @@ class Session:
             before = {card_id: (self.store.get("streams", card_id) or {"data": {}})["data"].get("state") or "idle" for card_id, _ in turn.replies}
             self.driver.note_turn(self.name, {"sid": turn.sid, "start": turn.start, "replies": turn.replies, "before": before})
             self.store.write([{"op": "update", "collection": "items", "doc_id": doc["id"], "data": {"seenAt": now_iso()}} for doc in given])
+            # A card the agent blocked and that could go on, before its first word: its question to the person stays.
+            asked = {doc["data"]["stream"] for doc in self.store.listing("items") if doc["data"].get("goOn") and doc["data"].get("status") == "open" and str(doc["data"].get("at") or "") >= turn.start}
             for card_id, state in before.items():
-                if state in ("you", "idle"):
+                if state in ("you", "idle") and card_id not in asked:
                     self.set_state(card_id, "running")
         self.show("running", self.adapter.SHORT_NAME + " is working on this", before)
 
@@ -688,8 +690,9 @@ def is_drive_item(doc, session=None):
 
 def starts_a_turn(item):
     """The person's own replies, notes and moves of a card to the session: not what a teammate wrote (`by`). The team link
-    also asks the person things itself, such as whether a blocked card goes on, and their answer to that is their own."""
-    return not (item.get("askedBy") == "team" and item.get("by"))
+    also asks the person things itself, such as whether a blocked card goes on, and their answer to that is their own. An
+    item a session answered, moved or made (`bySession`) starts none: each turn costs, so only the person starts one."""
+    return not (item.get("askedBy") == "team" and item.get("by")) and item.get("bySession") is not True
 
 
 def stopped_after(name, tool):

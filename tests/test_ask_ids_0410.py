@@ -222,7 +222,7 @@ class ShownElsewhereTest(unittest.TestCase):
         self.assertEqual(mirror.ask_doc(ask, self.CARD)["id"], "W1-A4")
         self.assertNotIn("id", mirror.ask_doc(dict(item("w1"), id="i1"), self.CARD))
         entries = board_digest.waiting_entries([self.CARD], [ask], [], NOW)
-        self.assertEqual((entries[0]["reason"], entries[0]["ask"]), ("W1-A4 Which?, age unknown", "W1-A4"))
+        self.assertEqual((entries[0]["reason"], entries[0]["ask"]), ("W1-A4 Which? age unknown", "W1-A4"))
 
     def test_a_hub_gets_a_decisions_id_only_when_it_lists_the_field_and_no_track_fires_for_it(self):
         taken = dict(item("w1"), id="i1", n=4, choice="go", repliedAt="2026-12-22T09:00:00Z")
@@ -439,10 +439,14 @@ finish(result);
     def test_a_digest_offers_read_alone_and_sends_it(self):
         result = self.probe(self.fixture(), """
 byId("head-dig").click(); await wait(50);
-const ask = byId("src-dig-ii5"), result = { buttons: buttons(ask), boxes: ask.querySelectorAll("textarea").length };
+// The digest shows first, with the button under it; Needs you has it too.
+const result = { opens: [!!byId("tab-updates-dig") && byId("tab-updates-dig").getAttribute("aria-selected"), !!byId("read-i5")] };
+byId("tab-needs-dig").click(); await wait(50);
+const ask = byId("src-dig-ii5"); Object.assign(result, { buttons: buttons(ask), boxes: ask.querySelectorAll("textarea").length });
 byId("read-i5").click(); await wait(50);
 finish(result);
 """)
+        self.assertEqual(result["opens"], ["true", True])
         self.assertEqual((result["buttons"], result["boxes"]), (["W63.1-A1", "Read"], 0))
         sent = [c[1] for c in result["calls"] if c[0] == "update items/i5"]
         self.assertEqual([(s["status"], s["choice"]) for s in sent], [("answered", "Read")])

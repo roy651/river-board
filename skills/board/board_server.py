@@ -49,6 +49,7 @@ import board_items
 import board_platform
 import board_team
 import board_updates
+import board_waits
 import board_work
 from board_areas import move_area_writes
 from board_cards import Refused, move_out_writes, move_session_writes, move_under_writes, whole
@@ -105,7 +106,8 @@ STAND_IN = """
     if (!response.ok) throw new Error(answer.error || "the board's server answered " + response.status);
     return answer;
   }
-  async function write(op) { return (await call("POST", "/api/write", { writes: [op] })).results[0]; }
+  // `page`: the person wrote it (board_waits.note_writer).
+  async function write(op) { return (await call("POST", "/api/write", { writes: [op], page: true })).results[0]; }
 
   // One event stream carries every collection. The latest documents are kept for a late onSnapshot.
   // `listening` names the sessions whose waiter is connected, and the home session.
@@ -157,7 +159,7 @@ STAND_IN = """
 
   const db = {
     // Several writes in one batch, each {op, collection, doc_id, data}: the server applies all of them or none.
-    batch(writes) { return call("POST", "/api/write", { writes }); },
+    batch(writes) { return call("POST", "/api/write", { writes, page: true }); },
     collection(name) {
       return {
         async add(data) { return { id: (await write({ op: "add", collection: name, data })).id }; },
@@ -221,6 +223,8 @@ STAND_IN = """
       leave: () => call("POST", "/api/team/leave", {}),
       invite: (body) => call("POST", "/api/team/invite", body),
       send: (body) => call("POST", "/api/team/send", body),
+      // An ask that holds a note for a teammate, {item, text, how: "board" or "self"} -> {sent}.
+      sendItem: (body) => call("POST", "/api/team/send-item", body),
       reply: (body) => call("POST", "/api/team/reply", body),
       take: (body) => call("POST", "/api/team/take", body),
       done: (body) => call("POST", "/api/team/done", body),
@@ -254,6 +258,8 @@ STAND_IN = """
     // {action: "close", id}. The server moves the area's cards along.
     changeAreas: (body) => call("POST", "/api/areas", body),
     moveOut: (card) => call("POST", "/api/move-out", { card }),
+    // Open again on a done or archived card, {card, text}: idle, and a text wakes the card's session.
+    reopen: (body) => call("POST", "/api/reopen", body),
     // Uploads a pasted or dropped file as it is, and gives back {id, name, type, size}. The server checks its size.
     async attach(file) {
       const headers = { "Content-Type": file.type || "application/octet-stream", "X-File-Name": encodeURIComponent(file.name || ""), "X-Board-Token": TOKEN };
@@ -554,7 +560,8 @@ class Store:
 
     # Writes. A batch is checked whole before anything is written, so it is applied all or nothing.
 
-    def write(self, writes, restore=False):
+    def write(self, writes, restore=False, by_session=False):
+        """`by_session`: a session's write, so an item made for a card it gives to another session says so."""
         with self.lock:
             # Each write is checked against the cards as the writes before it in the batch leave them, so a batch can
             # renumber a card and its children together (see move_under_writes).
@@ -571,7 +578,7 @@ class Store:
             if len(named) != len(set(named)):
                 raise Refused(400, "a batch may name a document only once (ids that differ only in case count as one)")
             if not restore:
-                planned = self.with_numbers(self.with_areas(self.with_read_digests(planned)))
+                planned = self.with_numbers(self.with_areas(board_waits.carried_on(self, self.with_read_digests(planned)), by_session))
             self.commit(planned, restore)
             if restore:
                 self.number_old_items()
@@ -593,8 +600,10 @@ class Store:
         return board_areas.entries_of(self.docs["meta"].get(board_areas.DOCUMENT))
 
     def with_read_digests(self, planned):
-        """A press of Read on a morning digest, from the page or the phone: its item closes and its card is done and read,
-        in the same batch, so no session wakes for it. A press with words is a reply like any other."""
+        """A press of Read on a morning digest or a finished card, from the page or the phone: its item closes and its card
+        is done and read, in the same batch, so no session wakes for it. With another ask open the card stays with the
+        person, for that one. A press with words is a reply like any other. A
+        teammate's note ends through board_team.done alone, which knows what the person wants to tell the sender."""
         written = {(collection, doc_id): doc for collection, doc_id, doc in planned}
         for (collection, item_id), doc in list(written.items()):
             if collection != "items" or doc is None or not board_items.is_read_ask(doc["data"]):
@@ -605,13 +614,18 @@ class Store:
             pressed = item.get("status") == "answered" and item.get("choice") in (board_items.READ, "done") and not (item.get("reply") or item.get("files"))
             if not pressed or card is None:
                 continue
+            if board_waits.role_of(card) == "recipient":
+                raise Refused(409, "a teammate's note asks first what to tell the sender: press Read on the board's page")
             now = now_iso()
             written[collection, item_id] = dict(doc, data=dict(item, status="closed", seenAt=now))
             version = card["version"] + (0 if ("streams", card_id) in written else 1)
-            written["streams", card_id] = dict(card, data=dict(card["data"], state="done", readAt=now), version=version)
+            others = {**self.docs["items"], **{doc_id: doc for (name, doc_id), doc in written.items() if name == "items"}}
+            waits = any(doc and doc["data"].get("stream") == card_id and doc["data"].get("status") == "open" and doc["data"].get("askedBy") != "you"
+                        for doc in others.values())
+            written["streams", card_id] = dict(card, data=dict(card["data"], state="you" if waits else "done", readAt=now), version=version)
         return [(collection, doc_id, doc) for (collection, doc_id), doc in written.items()]
 
-    def with_areas(self, planned):
+    def with_areas(self, planned, by_session=False):
         """The batch with every card's owner and area in step (board_areas.keep_in_step): the cards it writes corrected,
         and after a change of the areas the cards that follow, with the item that wakes a session given cards."""
         cards = {doc_id: doc for collection, doc_id, doc in planned if collection == "streams"}
@@ -623,6 +637,7 @@ class Store:
         changed, items = board_areas.keep_in_step(cards, self.docs["streams"], before, after, self.home_session(), datetime.now(timezone.utc))
         kept = [(collection, doc_id, changed.pop(doc_id, doc) if collection == "streams" else doc) for collection, doc_id, doc in planned]
         followers = [("streams", doc_id, doc) for doc_id, doc in changed.items()]
+        items = [dict(item, bySession=True) for item in items] if by_session else items
         return kept + followers + [("items", item_id, {"id": item_id, "data": item, "version": 1})
                                    for item_id, item in ((self.new_id("items"), item) for item in items)]
 
@@ -1247,12 +1262,24 @@ class Handler(BaseHTTPRequestHandler):
             store, restore = self.server.store, body.get("restore") is True
             with store.lock:
                 board_driver.check_writes(store, writes, phone=body.get("phone") is True, restore=restore)
-                results = store.write(writes, restore=restore)
+                # A browser names the page's address in Origin, which board.py never sends: so a page opened before an update,
+                # which does not say `page`, counts as the person too.
+                person = body.get("page") is True or body.get("phone") is True or self.headers.get("Origin") is not None
+                if not restore:
+                    board_waits.check_done(store, writes, body.get("personSaidSo") is True)
+                    board_waits.note_writer(store, writes, person)
+                results = store.write(writes, restore=restore, by_session=not person and not restore)
             self.send_json(200, {"results": results})
         elif url.path == "/api/answer":
             # The page's answer to an ask of an agent the board runs: {item, choice, reply}. No other address of the page or
             # of board.py writes such an ask, but for the import from the phone page (`phone` on /api/write).
             self.send_json(200, self.server.store.driver.answer(body))
+        elif url.path in ("/api/block", "/api/unblock", "/api/finish"):
+            # board.py's commands of the same names, for sessions.
+            self.send_json(200, getattr(board_waits, url.path[len("/api/"):])(self.server.store, body))
+        elif url.path == "/api/reopen":
+            # Open again on the page, or board.py reopen (`by` "session").
+            self.send_json(200, board_waits.reopen(self.server.store, body, page=body.get("by") != "session"))
         elif url.path == "/api/acquire":
             ttl = body.get("ttl_ms")
             if not isinstance(ttl, (int, float)):
@@ -1364,6 +1391,8 @@ class Handler(BaseHTTPRequestHandler):
             return team.leave()
         if action == "invite":
             return team.ask_hub("POST", "/api/invites", {"name": body.get("name"), "role": body.get("role") or "member"})
+        if action == "send-item":
+            return team.send_item(body)
         if action in ("send", "reply", "take", "done", "share", "track", "untrack", "blockedby", "unblock"):
             return getattr(team, action)(body)
         if action == "visibility":

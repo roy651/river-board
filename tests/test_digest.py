@@ -52,7 +52,7 @@ class DigestBuildTest(unittest.TestCase):
             # W2 was read through its reads document; the digest's own result card is left out.
             "Since you last read": ["W1 Unread card: Build passed."],
             # Oldest first; the answered ask, the person's own note and asks on archived or digest cards are left out.
-            "Waiting on you": ["W3 Asks: Pick a host?, 3 d", "W3 Asks: Merge the fix?, 12 h"],
+            "Waiting on you": ["W3 Asks: Pick a host? 3 d", "W3 Asks: Merge the fix? 12 h"],
             # W6 is due after tomorrow; the paused W8 and the digest card are left out.
             "Today": ["W4 Due soon: due 12-18 15:00, waiting on the deploy",
                       "W5 Overdue: overdue since 12-18 06:00, waiting on CI",
@@ -138,7 +138,7 @@ class DigestBuildTest(unittest.TestCase):
         docs["talk"] = [{"id": "t1", "stream": "asks", "kind": "ask", "item": "old", "at": "2026-12-14T07:00:00Z"}]
         docs["items"].append({"id": "notime", "stream": "asks", "askedBy": "claude", "status": "open", "title": "When?"})
         waiting = lines_of(board_digest.build(docs, now, now - timedelta(days=1)))["Waiting on you"]
-        self.assertEqual(waiting, ["W3 Asks: Pick a host?, 4 d", "W3 Asks: Merge the fix?, 12 h", "W3 Asks: When?, age unknown"])
+        self.assertEqual(waiting, ["W3 Asks: Pick a host? 4 d", "W3 Asks: Merge the fix? 12 h", "W3 Asks: When? age unknown"])
 
     def test_a_deleted_digest_cards_results_stay_out(self):
         docs = fixture()
@@ -179,7 +179,7 @@ class DigestCliTest(BoardTest):
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = result.stdout.splitlines()
         self.assertTrue(lines[0].startswith("# Morning digest of Live, "), lines[0])
-        for line in ["- W1 News: Deployed.", "- W2 Asks: W2-D1 Ship it?, 5 h", "- W3 Late: overdue since"]:
+        for line in ["- W1 News: Deployed.", "- W2 Asks: W2-D1 Ship it? 5 h", "- W3 Late: overdue since"]:
             self.assertTrue(any(printed.startswith(line) for printed in lines), line + " in " + result.stdout)
         self.assertNotIn("## Meters", lines)  # no meters file on this board
 

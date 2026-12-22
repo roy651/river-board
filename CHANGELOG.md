@@ -6,6 +6,32 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.43.0 (2026-12-22)
+
+- You finish the cards. When its work is done, a session puts the result on the card with one button, Read, and your press
+  makes it done. Such cards wait as "finished, unread", below the cards that ask something, and open on what there is to
+  read, with the button under it. The morning digest does too. "Open again..." in the Actions
+  menu brings a done or archived card back, with a note to its session when you type one.
+- A card that waits says on what: "blocked by W20.10", a link, and that card says "W20.11 waits on this". A card a session
+  blocked by another card, or by a question to you, goes on by itself when that is finished or answered. A card of a Bob the
+  board runs asks you first: only your own words or press start one of its turns.
+- Fixed: the full text of a turn of Bob the board ran was often lost when Bob worked in a folder of its own.
+- `board.py check` names an idle card that waits on something, and a running card that only waits.
+- A draft for a teammate has a box to edit it and two buttons, "Send through the board" and "I send it myself". Nothing goes
+  out without your press. The button that answers the session is named for it, "Answer Claude".
+- The card that follows a note you sent shows where each person stands, and how it ended.
+- An FYI note can be answered. A note shows the area it came from. "Take it" opens the card in the area you choose.
+- Finishing a teammate's note asks what to tell them. Until now the last answer on the card went along, also one that
+  was meant for you.
+- Fixed: a reply to a teammate could go out again at each press, since the box kept its text and its button after the first.
+- Each area comes back to the card, the tab and the scroll you left, also after a reload. Two windows do not disturb each
+  other. A text you typed and did not send survives a reload.
+- Send to, Move under and Move to area open in a small panel that closes on a click outside or Escape. A note you began
+  stays in it.
+- Beside "Let the board run Bob": Bob asks you only for what its own approval settings do not allow already.
+- The README has steps for Codex and for IBM Bob, for a machine without Claude Code.
+- After you update river-board, run `board.py init --agent bob --yes` once more, so that Bob has the new skill.
+
 ## 0.42.0 (2026-12-22)
 
 - The board runs IBM Bob. What you write on a card of a Bob session starts a turn of Bob at once, and Bob's answer

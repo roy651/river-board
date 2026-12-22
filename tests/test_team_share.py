@@ -31,7 +31,7 @@ SYNC = 15  # seconds: a put waits 5 s of quiet, then the sender's next cycle
 
 def write(member, card_id, **data):
     op = "update" if card_id in member.docs("streams") else "set"
-    status, answer = member.call("POST", "/api/write", {"writes": [{"op": op, "collection": "streams", "doc_id": card_id, "data": data}]})
+    status, answer = member.call("POST", "/api/write", {"writes": [{"op": op, "collection": "streams", "doc_id": card_id, "data": data}], "personSaidSo": True})
     assert status == 200, answer
     return answer
 
@@ -270,7 +270,7 @@ class SharingTest(unittest.TestCase):
         self.answered(alice, "--all")
         self.assertTrue(wait_until(lambda: seen(bob, "alice") == ["w12"], 10))
         sent = json.loads(alice.cli("team", "send", "--to", "bob", "--text", "Can you check the limit?", "--card", "w12").stdout)
-        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["blocked"] == "Waiting on Bob", 10))
+        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["blocked"] == "Sent, not opened yet", 10))
         status, about = bob.call("POST", "/api/team/send", {"to": ["alice"], "text": "test", "fyi": True, "about": {"member": "alice", "card": "w12"}})
         self.assertEqual(status, 200, about)
         self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["state"] == "you", 10), alice.card(sent["tracking"]))

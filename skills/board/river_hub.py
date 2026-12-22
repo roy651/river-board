@@ -821,9 +821,11 @@ class Hub:
                     "status": {m["id"]: {"taken": False, "answered": False, "done": False} for m in to}}
             if about:
                 note["about"] = about
+            if is_text(body.get("area"), AREA_MAX) and body["area"].strip():
+                note["area"] = body["area"].strip()  # of the card it was sent from; one that is no name is left out, not refused
             self.save_note(note)
             for m in to:
-                self.emit(m["id"], {"type": "note", "note": {key: note[key] for key in ("id", "from", "to", "text", "fyi", "at", "about") if key in note}})
+                self.emit(m["id"], {"type": "note", "note": {key: note[key] for key in ("id", "from", "to", "text", "fyi", "at", "about", "area") if key in note}})
             return {"note": note_id, "to": note["to"]}
         return self.once(member["id"], body.get("clientId"), deliver)
 

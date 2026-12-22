@@ -672,7 +672,7 @@ that created the asks sends the push, the home session or a joined one.
 - Team notes the waiter woke for: run `board.py push-text --session <your name> <their item ids>` and push its line
   as "Team" says. It carries no link and starts no reads.
 - Other pushes, only for the kinds the person ticked in the cog (`meta/settings.pushKinds`: `done`, `results`, `due`,
-  `unblocked`; off by default): at the end of a turn in which a card you own went done, a recurring card's result card
+  `unblocked`; off by default): at the end of a turn in which you finished a card, a recurring card's result card
   was written, a parked card fell due, or an event woke a blocked card (a tracking card or one blocked by a card: its
   item, given to `push-text` as a team note, pushes only as `unblocked`), run `board.py push-text --session <your name> --card <card id> ...` (the cards in the
   order you name them) and push the line it prints. It reads `W12 done: <title>`, `W30.4 result: <title>` or `W7 due:
@@ -742,7 +742,7 @@ These checks cover the cards this session owns (see "Several sessions on one boa
 it reports the checks that need no judgement (missing or shared numbers, `lastNo` too low, a done or archived card
 with open items, a card waiting on the person with no open item, a parked card without its three fields, an
 overdue parked card, a parked card with an open ask or a reply from the person, a blocked card without `blocked`, with
-an open ask, or with no change for 7 days, a long "Updates and findings" tab, blocks that
+an open ask, or with no change for 7 days, an idle or running card whose words say it only waits, a long "Updates and findings" tab, blocks that
 fell 5 or more of Claude's transcript lines behind, an `updatedAt` in the future, a recurring card's run marked
 running past its timeout). The first two checks below stay with the session.
 
@@ -750,7 +750,7 @@ running past its timeout). The first two checks below stay with the session.
   decision taken in the chat, and update those cards first.
 - For every card whose `next` or blocks ask the person to decide or do something, an open item exists. If none
   does, create it.
-- A card with an open checklist in its blocks or an open item is never set to `done` and never archived.
+- A card with an open checklist in its blocks or an open item is never finished and never archived.
 - A card whose "Updates and findings" tab runs past about 30 lines is compacted first, as "Writing a card" says.
 - Every card, archived ones included, has a `no`. Number any that lack one, as "Card numbers" says.
 - No two cards share a `no` and a `sub` (a result card shares its parent's `no`). If two do, the card created later (by `createdAt` when both have one, else by the
@@ -773,8 +773,8 @@ change.
 | `meta` | `areas` | `areas`: a list of `{id, name, session}`, one per area besides the sessions' own, in the order of the tabs (see "Areas"). The page writes it; the server refuses an empty or doubled name, one over 40 characters, and an entry without a session |
 | `meta` | `itemNumbers` | `last`: the highest item number each card gave. Written by the board's server only |
 | `meta` | `sessionLabels` | `labels`: session name to the label the person gave that session's tab on the page (1 to 20 characters). Written by the page only; a session never writes it. The server refuses any other shape |
-| `streams` | one per work stream, a short stable id | `no` (the card number, see "Card numbers"), `order`, `title`, `state`, `summary`, `news`, `running`, `blocked`, `next`, `blocks`, `updated`, `updatedAt`, `archived`, on a parked card `waitingOn`, `due`, `atDue`, `dueHandled` and `parkedBy` (see "Parked cards"), `unparkedAt` (stamped by the server when the card leaves parking), `titleBy` (`you` after the person renamed the card from the page), optional `deadline` and `area` (see below), and optional `readAt` (marks the card read up to that time) and `owner` (the name of the session that owns the card). A recurring card has `repeat`; a result card has `sub`, `parent` and `run` (see "Recurring cards") |
-| `items` | one per thing that needs the person | `n` (its number on the card, written by the server, see "Naming an ask"), `order`, `stream`, `kind`, `title`, `blocks`, `options`, `recommend`, `status`, `askedBy`, `answer`, `seenAt`, `updated` (short time text beside the title). The page writes `choice`, `reply`, `repliedAt`, and `files` (`{id, name, type, size}` per file attached to the reply; the file is `.claude/board/attachments/<id>`). An item with `drive` is an ask of an agent the board's server runs: only the person answers it and the server closes it. `board.py` refuses a write on it |
+| `streams` | one per work stream, a short stable id | `no` (the card number, see "Card numbers"), `order`, `title`, `state`, `summary`, `news`, `running`, `blocked`, `next`, `blocks`, `updated`, `updatedAt`, `archived`, on a parked card `waitingOn`, `due`, `atDue`, `dueHandled` and `parkedBy` (see "Parked cards"), `unparkedAt` (stamped by the server when the card leaves parking), `titleBy` (`you` after the person renamed the card from the page), on a blocked card `blockedBy` (see "Blocked cards"), optional `deadline` and `area` (see below), and optional `readAt` (marks the card read up to that time) and `owner` (the name of the session that owns the card). A recurring card has `repeat`; a result card has `sub`, `parent` and `run` (see "Recurring cards") |
+| `items` | one per thing that needs the person | `n` (its number on the card, written by the server, see "Naming an ask"), `order`, `stream`, `kind`, `title`, `blocks`, `options`, `recommend`, `status`, `askedBy`, `answer`, `seenAt`, `updated` (short time text beside the title). The page writes `choice`, `reply`, `repliedAt`, and `files` (`{id, name, type, size}` per file attached to the reply; the file is `.claude/board/attachments/<id>`). An ask that holds a note for a teammate has `to` and optionally `expects`, and `sent` once it went out (see "Team"). An item with `finish` is a finished card's Read, written by `board.py finish`. An item with `drive` is an ask of an agent the board's server runs: only the person answers it and the server closes it. `board.py` refuses a write on it |
 | `talk` | one per line of a stream's transcript, which the page shows on the card's Chat tab | `stream`, `item`, `who` (`you`, `claude`, or `team` for a teammate's line, with `by`: `{id, name}`), `kind`, `text`, `at`, on the person's lines `files` as on the item, and `cost` on the line that ends a turn the board's server ran |
 | `log` | one per event that belongs to no card: the title or the countdowns changed, a snapshot restored, a card number repaired | `at`, `text` |
 | `reads` | one per stream, written by the page only | `at`: when the person last pressed "Mark read" |
@@ -790,9 +790,11 @@ change.
 - The log at the bottom of the page is a timeline the page builds from every card's transcript (`talk`) and the
   `log` lines, newest first, one short line each. The session keeps it current by writing `talk` lines as it
   already must, and writes nothing else for it. Never write a `log` line for something that happens on a card.
-- `state`: `running` (work under way), `you` (the person's move), `blocked` (waits on a person or a card, see
-  "Blocked cards"), `done`, `parked` (waits for a run, a date or a person, see "Parked cards"), `idle`, and `incoming` (a team note waiting for the person, written by the
-  board's server only, see "Team"). A recurring card is `parked` between runs, `running` during one, and
+- `state`: `running` (you or one of your agents work on the card now; one that only waits for a run, a person or a time is
+  parked or blocked), `you` (the person's move), `blocked` (waits on a person, a card or an ask, see "Blocked cards"),
+  `parked` (waits for a run, a date or a person, see "Parked cards"), `idle` (nothing is planned: a card whose `next` waits
+  on something is blocked or parked, and `check` says so), `done` (set by the person alone, see "Finishing a card"), and
+  `incoming` (a team note waiting for the person, written by the board's server only, see "Team"). A recurring card is `parked` between runs, `running` during one, and
   `idle` while paused; it is never `you`. The page shows a parked recurring card as "scheduled"; the state stays
   `parked`.
 - `deadline` ("YYYY-MM-DD", a date, no time) and `area` (the name of the card's area, at most 40 characters, see
@@ -872,7 +874,7 @@ write `sid` or `sidAt` yourself.
 - When a card puts a problem to the person for a ruling, or a goal brings several topics, read `topics.md` beside
   this file and take what fits the problem: lessons on stating a topic (story, cases, options and their effect), not
   a template. A status update, a question of fact or a quick ask does not need it.
-- A stream that is done with no further work gets `archived: true`. Never write the `reads` collection.
+- A done card with no further work gets `archived: true`. Never write the `reads` collection.
 
 ### Several cards in one message
 
@@ -883,6 +885,25 @@ their first line, so when a turn touched several cards, write its last message w
   (`**W72:** parked until Monday.`), or the `**Stream:** W57` echo of a reply. A line can name several cards: `## W20.1, W20.4`;
 - put what belongs to no card last, under a line `**Other**` or `## Other`. Without it, it stays with the card above;
 - do not repeat a section, and in a list of what waits, start each item with its card: `- **W58:** the commit`.
+
+## Finishing a card
+
+You never set a card to `done`: the person does.
+
+- When a card's work is done, run `board.py finish <card> --text "<the result in one line>"`. The card goes to `you` with
+  one ask, "Finished: <text>", and the button Read. The press makes it done, and no session wakes. The page shows it as
+  "finished, unread", below the cards that ask something. Write the card's blocks and `summary` first: they are what the
+  person reads. No push for it, but for the kind `done` (see "Phone push").
+- `finish` refuses a card with an open ask or a reply not closed. A second `finish` before the Read replaces the text.
+- A write of `state: "done"` is refused, with that command as the hint. Allowed: a result card answered with `Seen`, and
+  `update`, `set` or `batch` with `--person-said-so`, only when the person asked in the chat to close that card.
+- When the person writes on a finished card instead of pressing Read, set the card to `running`, which closes the open Finished
+  ask, and finish it again later. Words on the Finished ask itself (the phone page has a box there) make it a reply like any
+  other: read it, answer and close it; until then `finish` refuses.
+- Never press Read or Go on for the person: the server refuses it. Read on a card with another ask open leaves the card in
+  `you`, for that ask.
+- The person opens a done or archived card again from its Actions menu: it is `idle`, and what they typed with it reaches you
+  as a note. `board.py reopen <card>` does it for you, only when the person said so.
 
 ## Reading replies
 
@@ -905,6 +926,8 @@ and Claude's own check. So:
   chat before acting on it, one block per reply: **Stream**, **Context** (what it answers: an ask from Claude, the
   person's own question, a decision, a finding), **Reply** (their choice and their text, verbatim). When it is
   `false` or absent, write one line per reply that names the card as `W<n> <title>` and the ask by its id.
+- An item of kind `unblocked` says that a card you had blocked goes on (see "Blocked cards"). When it reads `closed` by the
+  time you stamp it, the other card was opened again and this one waits as before: nothing is yours to do.
 - An item of kind `moved` says that the card, or an area with its cards, is now this session's. When it reads `closed` by
   the time you stamp it ("Taken back from the page."), the person undid the move: nothing is yours to do.
 - Act. Then write `answer` on the item, set `status` to `closed` (or back to `open` with an `answer` when it still
@@ -969,16 +992,30 @@ way. A parked card says what it waits on and when it is due, so the waiter can w
 
 Parked waits on time and the clock wakes it; blocked waits on a person or a card and an event wakes it.
 
-- A blocked card has `blocked` (required: who or what, such as `Waiting on Iris` or `Waiting on Avery's W12`), and
-  optionally `blockedBy` (`{member?, card, label, title}`, written by the server, see "Team") and `due`, a nudge
+- A card that waits on another card of this board, or on an ask: `board.py block <card> --by <W20.10 or W20.10-A11>
+  [--note <text>]`. It writes `state`, `blocked` ("Waiting on W20.10") and `blockedBy`, and the page links the two cards.
+  It refuses a loop, a finished card, a closed ask, a recurring card (name one of its asks) and a card with an open ask of its own.
+  Teammates see `blocked`: it holds the label only, so keep the other card's title out of `--note` when that card is private.
+- That card goes on by itself, in state `running`, when the other card is finished (`board.py finish`; the person's Read is
+  not waited for) or the ask closes. Your waiter ends with `1 blocked card goes on.` and a line with `"unblocked": true`,
+  `card`, `by`, and for an ask what the person answered (`choice`, `reply`). Stamp `seenAt`, close the item, and go on with
+  the card. When the other card is opened again before you stamped it, this one is blocked again; later, its chat says so.
+  When the ask's card is done with the ask open, the wait ends too, with no answer.
+- A card of a session whose turns the board runs does not go on by itself, since each turn costs: it goes to `you` with the
+  ask "W12 is finished. Go on with this card?" (Go on, Not now). Only the person's own words or press start such a turn: an
+  item a session answers or a card it moves there waits for the next one.
+- `board.py unblock <card>` takes your own block off again (`idle`). A card the person blocked is theirs: it asks them when
+  the other card is done.
+- For any other wait write it yourself. A blocked card has `blocked` (required: who or what, such as `Waiting on Iris` or
+  `Waiting on Avery's W12`), and optionally `blockedBy` (`{member?, card, label, title}`, written by the server, see "Team") and `due`, a nudge
   date (ISO UTC), not a wake condition. The server refuses a write that sets `state` to `blocked` without `blocked`.
 - The waiter ends at a blocked card's `due` (unless `dueHandled` equals it) with a `nudge` line. Write `dueHandled`
   as for a parked card, leave the card blocked, and ping the person only when the wait matters.
-- An event wakes it: a reply to its note, a tracked change, or the card it is blocked by done. The server sets it to
+- An event wakes a card the person blocked, or one that follows a teammate: a reply to its note, a tracked change, or the card it is blocked by done. The server sets it to
   `you` with a talk line and one open item (`askedBy` "team"). Unblock (the page, or `POST /api/team/unblock`)
   puts it back to `idle`, clears `blocked`, `blockedBy` and `due`, and adds a `resume` line "Unblocked.".
 - A blocked card carries no open ask: the ask is the person's move, so the card is `you`. `board.py check` names a
-  blocked card without `blocked`, with an open ask, or with no change for 7 days (nudge or unblock). The 24-hour
+  blocked card without `blocked`, with an open ask, blocked by a card that is archived or gone, or with no change for 7 days (nudge or unblock). The 24-hour
   stale rule does not apply to blocked cards.
 
 ## Recurring cards
@@ -1116,7 +1153,8 @@ The page sends Claude no requests. In the cog the person can:
 - tick "Overview in the morning digest", which the page writes as `meta/settings.overviewInDigest` (see "Written
   overview");
 - tick "Let the board run Bob", shown on a board with an IBM Bob session, which the page writes as
-  `meta/settings.runBob`: the board's server then runs that session's turns, and needs nothing from this one;
+  `meta/settings.runBob`: the board's server then runs that session's turns, and needs nothing from this one. Bob asks the
+  person only for what its own approval settings do not allow already;
 - tick "Phone push shows card numbers only", which the page writes as `meta/settings.pushNumbersOnly` (see "Phone
   push");
 - tick "Order cards manually", and move cards, which the page writes as `meta/order`. That document is the page's:
@@ -1195,8 +1233,9 @@ teammates, read-only. The person handles notes and teammates' cards on the page'
 - A note to the person arrives as a card in state `incoming`, with `team` (`noteId`, `role` "recipient", `from`,
   `to`, `fyi`) and the note as an item with `askedBy` "team". No session owns it: `check` and `status` leave it out.
   Leave it to the person. Once the person takes it, it is an ordinary card: of the session that owns the card it was
-  taken under, else of the home session, and the session may work on it when asked. When that card reaches done, the
-  server tells the sender once, with the card's last talk line of kind `answer` as the answer: write the answer there.
+  taken under or it is about, else of the area the person chose, and the session may work on it when asked. What you write on it stays on this
+  board. When its work is done, `board.py finish` it as any card: the page then asks the person "Tell Avery it is done?",
+  with your text as a proposal, and only their press sends anything. `--person-said-so` does not finish such a card.
 - Every new team note waits for its phone push: the home session's waiter wakes once for each open item with
   `askedBy` "team" and `pushedAt` null (a line with `"teamNote": true`). On such a wake, run `board.py push-text <its
   item ids>` and call `PushNotification` with the line it prints, then do nothing else with the note: the person
@@ -1205,14 +1244,20 @@ teammates, read-only. The person handles notes and teammates' cards on the page'
 - A teammate's line is a talk line with `who` "team" and `by` (`id`, `name`). Never write one: only the board's
   server does.
 - A tracking card follows a note the person sent (`team.role` "sender"): state `blocked` while it waits on
-  teammates, then `done`. A reply, or an answer with done, brings it back in state `you` with an open item
+  teammates, with a line for where each stands ("Sent, not opened yet", "Taken by Avery, no answer yet", "Answered"), then
+  `done`, with how it ended in `summary` ("Avery marked it done at 15:48 UTC, without an answer."). A reply, or an answer with done, brings it back in state `you` with an open item
   (`askedBy` "team", "Bob replied" or "Bob is done") until the person presses Got it, after which it is `blocked` or
   `done` again. So does a teammate's FYI note about the card it sits under, when it is the one open tracking card
   there that waits on that teammate. The server writes its state, `blocked`, `blocks`, `summary` and that item; leave them
   as they are.
-- The session sends a note only when the person asks: `board.py team send --to <id>,<id> | all --text <text>
-  [--fyi] [--card <id>] [--no-track]`. The tracking card goes under `--card`. The member ids are on the page's Team
-  view.
+- A draft for someone on the roster goes to the person first, as an ask: an open item with the draft in a `note` block and
+  `to`, the member's id (optionally `expects`, as below). The page shows the draft in a box, "Send through the board" and "I
+  send it myself". The person's press sends the text as they left it, closes the ask and writes `sent`; no session is
+  needed, and nothing you write on the item sends it. To send another note from the same ask, open it again with the new draft. For someone not on the roster leave `to` out: the draft is copied.
+- `board.py team send` sends at once, so run it only when the person said in words to send that note: `--to <id>,<id> |
+  all --text <text> [--fyi] [--card <id>] [--no-track] [--title <short title>] [--expects answer|done|read]`. The tracking
+  card goes under `--card` and is named `--title`. It ends at an answer, when it is marked done (the default), or once it is
+  read (`read` makes the note an FYI). The member ids are on the page's Team view.
 - Never read or copy `team.json`: it holds the member token.
 
 Tracking and blocked by (written by the server; leave their state, `blocked`, `blockedBy`, `team` and items as they are):
@@ -1222,7 +1267,7 @@ Tracking and blocked by (written by the server; leave their state, `blocked`, `b
   changes, new decisions, a phrase in news or next, or done only; done always comes through. A change sets it to
   `you` with one item (Got it, Stop tracking); Got it returns it to `blocked`; done or no longer shared leaves only
   Got it, then `done`.
-- A card blocked by a card has `blockedBy`: a teammate's card (the hub follows it for done) or one of the person's
+- A card the person blocked by a card has `blockedBy`: a teammate's card (the hub follows it for done) or one of the person's
   own (the server wakes it when that card enters done). It wakes to `you` with an item (Unblock, Keep waiting). A
   card that leaves `blocked` another way (you set it `running`, or `done`) loses `blockedBy`, and the hub stops
   following that card.
@@ -1258,8 +1303,8 @@ Shared cards:
 
 Routine board work leaves the main model:
 
-- Scripts first, with no model at all: `board.py status`, `board.py new-card`, `board.py next-due`, `board.py
-  snapshot` and `board.py check`.
+- Scripts first, with no model at all: `board.py status`, `board.py new-card`, `board.py block`, `board.py finish`,
+  `board.py next-due`, `board.py snapshot` and `board.py check`.
 - What still needs a model, such as compacting a long card, archiving finished rounds or a whole-board read: hand
   it to a sub-agent on the cheapest model (`model: haiku`), with the card ids and the rule of this skill to apply.
   The sub-agent writes through `board.py`.

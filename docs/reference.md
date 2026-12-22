@@ -231,13 +231,14 @@ shows in the browser's history and in a downloaded file's "where from" details. 
 
 ## Requirements
 
-- Claude Code.
+- Claude Code, OpenAI's Codex CLI, or IBM Bob (Bob Shell 2.0 or later).
 - `python3` (standard library only) and a browser on the same machine. Recurring cards need Python 3.9 or later
   (and on Windows the `tzdata` package) for their time zones.
 
 ## Install
 
-See [Quick install](#quick-install). The command is still `/board` (full form `/river-board:board`).
+See [Quick install](#quick-install), and for [Codex](#codex) and [Bob](#bob) their own steps, also in the
+[README](../README.md#quick-start). The command is still `/board` (full form `/river-board:board`).
 
 ## Use
 
@@ -364,7 +365,11 @@ A tab is an area, and every area has one session behind it. With one session and
 All comes first, then each session's own tab, the home session's first, each followed by its areas. A session's own tab
 holds its cards that are in no other area. A tab shows only its area's cards, on the board and in the archive, and how many
 of its cards need you; the log stays whole. An area's tab also shows the session that runs it, with a filled dot while that
-session listens. The tab you chose is kept per viewer. With or without tabs, while more than one session works on the board
+session listens. Each tab, All included, comes back to where you left it: in the split view the chosen card, the tab open in
+it and both scrolls, in the stacked view the open cards and the scroll. When that card has left the area, the next one in the
+list shows. A link, a search or an ask's id opens its card all the same, and the area comes back to that from then on. This is
+kept in the window, so a reload keeps it and two open windows do not disturb each other; a new window starts from the last
+one's. What you typed and did not send stays through a reload of the window too. With or without tabs, while more than one session works on the board
 every card shows a chip with its session.
 
 - **Add an area**: +, New area, a name of at most 40 characters and the session that runs it. The name box offers the
@@ -477,11 +482,37 @@ ask: proceed, not yet, or drop it. A card the session parked to run a check runs
 Parked waits on time; blocked waits on a person or a card, and an event wakes it. A blocked card says who or what it
 waits on (`blocked`, required: the server refuses a blocked card without it), and may carry `blockedBy` (the card it
 waits on) and `due`, a date to nudge on. At that date the owning session wakes with a nudge line and leaves the card
-blocked. When the card it waits on is done (one of yours, or a teammate's, see "Tracking and blocked by"), the card
+blocked. Its pill names what it waits on, "blocked by W20.10", and opens it, and that card says "W20.11 waits on this".
+
+A session blocks its card with `board.py block <card> --by <W20.10 or W20.10-A11> [--note <text>]`: by another card of the
+board, or by an ask. It needs no team. A loop, a finished card, a closed ask, a recurring card (which is never finished) and
+a card with an open ask of its own are refused. Teammates see the label of what it waits on, never its title. The card goes on by itself, in state running with a line in its Chat, when the other card is finished (its session
+said so, your Read is not waited for) or the ask closes, and its session wakes with what you answered. When the finished card is
+opened again before that session has read so, the waiting card is blocked again; later, its Chat says so and it goes on. When
+an ask's card is done with the ask open, the wait ends as well. A card of a session the board runs asks you first (see [The
+board runs Bob](#the-board-runs-bob)).
+`board.py unblock <card>` takes the block off.
+
+A card you blocked yourself asks you instead. When the card it waits on is done (one of yours, or a teammate's, see "Tracking and blocked by"), the card
 comes back to Needs you with Unblock and Keep waiting. Unblock puts it back to idle with a "Unblocked." line. Blocked
 by on a parked card ends the park. A card that leaves blocked another way (a session sets it running, it is done)
 loses `blockedBy`. `board.py check` names a blocked card without `blocked`, one with an open ask, and one with no
-change for 7 days (team cards, which wait on the hub, are left out of that last rule).
+change for 7 days (team cards, which wait on the hub, are left out of that last rule). It also names an idle card whose
+Next waits on another open card, an ask, a date, or something "once", "after" or "when" it comes, and a running card whose
+text only waits for a run, a person or a time: idle means that nothing is planned, running that a session works on it now.
+
+## Finished cards
+
+You finish a card, not a session. When its work is done, a session runs `board.py finish <card> --text "<the result in one
+line>"`: the card comes to Needs you, below the cards that ask something, as "finished, unread", with one button, Read. The
+press makes it done and wakes no session. The card opens on Updates and findings, with the button under them. With another ask
+still open, Read leaves the card with you for that one. Words you write instead go to the session, which finishes it again. Any other write of a session that sets a card to done is refused, but for a result
+card you answered with Seen, and with `--person-said-so`, which it uses when you asked in the chat to close the card. The
+morning digest works the same way: it opens on the digest. No session can press Read.
+
+"Open again..." in the Actions menu of a done or archived card puts it back to idle and out of the archive. What you type with
+it goes to the card's session as a note and wakes it; without a text nobody wakes. "Bring back to the board" only takes a
+card out of the archive, in the state it has.
 
 ## Recurring cards
 
@@ -730,7 +761,9 @@ else depends on an agent.
 What river-board relies on about Codex, each fact with its source and the Codex version it describes, is in
 [docs/agents/codex.md](agents/codex.md). None of it was checked against a running Codex yet.
 
-Set it up with `python3 <the board's scripts folder>/board.py init --agent codex`: it shows the change as a diff,
+Without Claude Code, clone the repository first (`git clone https://github.com/roy651/cc-plugins ~/cc-plugins`), to a folder that
+stays: the hooks and the skill's link point into it. The scripts folder is then
+`~/cc-plugins/plugins/river-board/skills/board`. Set it up with `python3 <the board's scripts folder>/board.py init --agent codex`: it shows the change as a diff,
 and with `--yes` adds river-board's three hooks to Codex's hooks file (`~/.codex/hooks.json`, or `$CODEX_HOME/hooks.json`)
 and links the Codex skill (`codex/skills/river-board`) into `~/.agents/skills/river-board`. Then, in Codex, type
 `/hooks` and trust the three hooks: Codex runs a hook only once it is trusted. `codex/hooks.json` shows the same hooks,
@@ -767,7 +800,9 @@ What river-board relies on about IBM Bob, each fact with its source, is in [docs
 was read from Bob Shell 2.1.0 (not the IDE, not `bob run`) and one recorded Bob session, and for the board running Bob
 from Bob Shell 2.2.0 and live turns.
 
-Set it up with `python3 <the board's scripts folder>/board.py init --agent bob --yes` (Bob Shell 2.0 or later, the
+Without Claude Code, clone the repository first (`git clone https://github.com/roy651/cc-plugins ~/cc-plugins`), to a folder that
+stays: the hooks point into it. The scripts folder is then `~/cc-plugins/plugins/river-board/skills/board`. Set it up with
+`python3 <the board's scripts folder>/board.py init --agent bob --yes` (Bob Shell 2.0 or later, the
 `bob` command). It writes river-board's plugin folder, `~/.bob/plugins/river-board/`: `plugin.json`,
 `hooks/hooks.json` (SessionStart, UserPromptSubmit and Stop, each `python3 "<board_hooks.py>" <start|prompt|stop>
 --agent bob`, timeout 10) and the skill `skills/board/SKILL.md`, a copy of `bob/skills/board/SKILL.md`. Init builds
@@ -815,7 +850,9 @@ With "Let the board run Bob" ticked in the cog (`meta/settings.runBob`, off by d
 board's server runs Bob's turns itself (`board_driver.py`, over `bob acp`). It needs Bob Shell 2.2.0 or later. The same
 switch is a button under a reply on a Bob card while it is off.
 
-- **What starts a turn**: a reply or a note of yours on a card of a Bob session, or a card you move to it. The server waits
+- **What starts a turn**: only your own words or press. A reply or a note of yours on a card of a Bob session, or a card you move to it.
+  What another session answers there, or moves there, waits for the next turn. A Bob card that was blocked by a card or an ask
+  asks you when that is there, "W12 is finished. Go on with this card?": Go on starts the turn, Not now leaves it idle. The server waits
   3 seconds for more, then runs one turn for all that wait. A teammate's note, a due time and the digest start none.
 - **The conversation** is the last one the session record has under the session's name, in its folder, else a new one in
   the board's folder. So Bob goes on where you left it in the terminal. A terminal that has the conversation open does not
@@ -828,7 +865,9 @@ switch is a button under a reply on a Bob card while it is off.
   starts no turn. A permission is given only when you press that button on that ask and say nothing else: with words beside
   it (the phone page of an older version has a box for them) nothing runs, and the ask opens again with your words. A
   form that asks for more than one choice and one text is declined, with a line on the card. Bob never gets `--auto-approve`
-  or `--trust`: what Bob asks in the terminal, it asks here.
+  or `--trust`: what Bob asks in the terminal, it asks here. Bob asks you only for what its own approval settings do not allow
+  already (the approval settings Bob keeps for the shell and the Bob IDE): with them open, it creates files and runs commands
+  without asking, here as in the terminal. The board never adds an approval, and cannot stop what Bob allows itself.
 - **Files** of a reply: images go to Bob as images (at most 10 MB in one turn), and every file as its path.
 - **Who can answer**: the page, and the import of the phone page's replies. `board.py` refuses every write on such an ask,
   and so does the server's general write address, so a session cannot answer it, nor Bob its own. This keeps commands
@@ -992,26 +1031,37 @@ Team view. The link may be `http` or `https`.
 
 ### Notes
 
-- Send to... on a card (or `board.py team send --to avery,iris --text ... [--fyi] [--card <id>] [--no-track]`)
+- Send to... on a card (or `board.py team send --to avery,iris --text ... [--fyi] [--card <id>] [--no-track] [--title
+  <title>] [--expects answer|done|read]`, which a session runs only when you told it to send that note)
   sends a note to some members or to all. FYI means no answer is expected. "Keep a tracking card" (on unless FYI)
-  makes a card under the one you sent from, in state blocked, that shows each reply and who has taken, answered
-  and finished the note (a table for a group note), and moves to done when everyone is done. A reply, or a done
+  makes a card under the one you sent from, in state blocked, with a line for where each person stands: "Sent, not opened
+  yet", "Taken by Avery, no answer yet", "Answered". It moves to done when everyone is done, or with `--expects` at the first
+  answer or once it is read, and says how it ended: "Avery marked it done at 15:48 UTC, without an answer". A reply, or a done
   with an answer, brings the card back to Needs you (state you) with the text and Got it; Got it returns it to
   blocked, or to done when everyone is done. A take, or a done without an answer, only adds a line. Without a
   tracking card, answers come back as a small incoming card.
+- **A draft a session wrote for a teammate** comes to you as an ask with the text in a box. "Send through the board" sends it as
+  you left it, once, also when the hub is down at the time, and the ask then says "Sent to Avery at 14:42" with a link to the
+  tracking card. "I send it myself" copies the text and closes the ask. Nothing a session writes on the ask sends it. It is
+  offered when the ask names a member on the roster (`to`); any other draft is copied as before.
 - When a teammate sends you an FYI note about one of your cards (Send to on your card on the Team page), and exactly
   one open tracking card under that card waits on them, the note lands there as their reply instead of as a card of
   its own. A note that asks for an answer always gets its own card.
 - A note to you lands as a card in state incoming, at the top beside the cards that need you, and counts in the
-  header's "needs you". Take it (optionally under one of your cards: it is numbered under that card and goes to
-  that card's session), Reply to the sender, Reply to all for a group note, or Done with an optional answer. A
-  reply with an empty box says "Write the reply first". An FYI note has Got it. No session owns an incoming card;
+  header's "needs you". A note sent from a card in an area shows that area in front of its title. Take it (optionally under one of your cards: it is numbered under that card and goes to
+  that card's session; else in the area of your card it is about, or the area you choose), Reply to the sender, Reply to all for a group note, or Done with an optional answer. The page
+  then opens the card and says where it is. A reply empties the box at the press and goes once; a refused one brings the text back. A
+  reply with an empty box says "Write the reply first". An FYI note has Got it and Reply; the reply is a note of its own, "Re: ...", an FYI too. No session owns an incoming card;
   the home session only pushes it to your phone (see Phone push).
 - Move under... lists every open numbered card but the one the card is under already; a move the board refuses says
   why in the form.
 - A reply, take or done the hub refuses for good adds the line "Not delivered: <why>" on the note card.
-- A note card you took that reaches done any other way (the card's state on the page, `board.py`, a session) also
-  tells the sender, once, with the card's last answer line if it has one.
+- A note you took is finished by you alone. Done..., or Read when a session finished the work, asks "Tell Avery it is done?" with
+  a text box: Send and done, or Done without a word. Nothing else goes to the sender, whatever a session wrote on the card.
+- The same words of one person on one note within a minute count as one reply: a board of 0.42.0 or older can send a
+  reply once more for each press. The line in the Chat says how often it came. When your own press finds that its note or
+  reply had gone out already, the page says so.
+- A note from a private card carries no area.
 - A recipient who leaves the team or is removed counts as finished on the tracking card, marked "left".
 - Lines from teammates show with their names in the card's chat. Cards of team notes stay out of the phone page
   (`board.py mirror`), since they hold teammates' words.
@@ -1227,7 +1277,7 @@ backfill on a board already connected to a 0.40.0 hub counts as this week's. A h
   (400): block a card by one instead. The hub refuses a 51st track, and takes at most 60 `POST /api/track` calls per
   member per hour (`RIVER_HUB_TRACK_CALLS_PER_HOUR`, counted in memory), then answers 429 "too many track changes,
   try later". `/api/untrack` is never limited.
-- **Blocked by**: `POST /api/team/blockedby {card, member?, on}` blocks one of your cards by a teammate's card
+- **Blocked by** (yours, from the page): `POST /api/team/blockedby {card, member?, on}` blocks one of your cards by a teammate's card
   (`member`) or one of your own: `blocked` "Waiting on Avery's W12", `blockedBy {member?, card, label, title}`. When
   that card is done (or, for a teammate's, no longer shared) your card comes to Needs you with Unblock
   (`POST /api/team/unblock {card}`) and Keep waiting (`POST /api/team/done {card}`: blocked again).
@@ -1244,6 +1294,9 @@ the team. The hub deletes a member's shared cards when it leaves or is removed. 
 viewer at once: each viewer gets a `card` event with `removed` per card.
 
 ### Upgrading the hub
+
+0.43.0 needs no order. A hub of 0.42.0 or older leaves out the area a note was sent from, and a board of 0.42.0 or older ignores
+it. Everything else of the notes works with older boards and hubs.
 
 0.41.0 needs no order. A hub of 0.40.0 or older gets the decisions without their ids. After the hub's update each board
 uploads its cards with decisions once. Ids alone never count as a change of a card for tracks, the change log or
@@ -1315,6 +1368,8 @@ seen.
 | `skills/board/board_team.py` | The board's side of a team: the link to the hub, the outbox, the cards notes become, the team cache, tracking and blocked by |
 | `skills/board/board_cards.py` | Card numbers: the next sub under a number, moving a card under another card, and moving a card to another session |
 | `skills/board/board_areas.py` | Areas: the entries of `meta/areas`, the rule that keeps a card's area and owner in step, and moving a card to an area |
+| `skills/board/board_waits.py` | Cards blocked by a card or an ask of this board, cards a session finished, opening them again, and who may set a card to done |
+| `skills/board/board_notes.py` | The words of a tracking card: where each recipient stands, and how it ended |
 | `skills/board/board_items.py` | The readable id of an ask: its number, its letter, and finding an ask by it |
 | `skills/board/board.py` | The session's command line: reads, writes, the waiter, status, new cards, checks, snapshot, restore, the list of boards, join, and the board's sessions |
 | `skills/board/board_meters.py` | The meters' feed: the status line passes its input to it, and it writes the numbers for the board's server |
@@ -1347,6 +1402,7 @@ seen.
 | `tests/test_sessions.py` | Tests for the session record, the waiter's first line, the check (exit code 5), the board found through the record, `sessions` and the move of a card to another session |
 | `tests/test_wave2_0410.py` | Tests for the server a command starts (the newer of this code and the installed copy), the hooks finding the board through the session record, the Stop hook's waiter check, the board line at a resume or a compaction, and the "no hooks" mark |
 | `tests/test_areas_0410.py`, `tests/test_ask_ids_0410.py`, `tests/test_chat_0410.py` | Tests for areas, for the ids of asks and the digest's Read, and for the order of the lists, a card's part of a message and the overview's box |
+| `tests/test_waits_0430.py`, `tests/test_notes_0430.py`, `tests/test_page_0430.py` | Tests for cards that wait and finish, for notes on two boards and a hub, and for the page: the panel, the note an ask holds, and each area's place |
 | `tests/check.py` | The unit suite, then the scenario tests a change touches (`--run` runs named ones) |
 | `tests/scenarios/` | Scenario tests: real Claude Code conversations on this checkout, on scratch boards (see its README) |
 | `tests/test_hub.py`, `tests/test_team.py` | Tests for the hub alone, and for moves and notes between two boards and a hub on loopback |

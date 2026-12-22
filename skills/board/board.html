@@ -358,6 +358,9 @@ select.line.schedkind, input.line.schednum { width: auto; padding: 4px 8px; }
 .pill.sending { background: var(--surface); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
 /* "running" while Claude has read the reply and works on it has the look of the running pill: .pill.running above. */
 .pill.new { background: var(--accent); color: var(--bg); }
+.pill.finished { background: var(--ok-soft); color: var(--ok); }
+button.pill { border: 0; font-family: var(--mono); font-size: 12px; cursor: pointer; }
+button.pill:hover { text-decoration: underline; }
 .stream-meta { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
 /* Split view, a viewer's choice (the toggle after Expand all): the list of cards at the left, a handle that resizes
    it, and the chosen card, open, at the right. The page itself does not scroll: the header, the session tabs and the
@@ -584,6 +587,8 @@ button.logtxt:hover { color: var(--accent); }
 .popmenu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 12; display: flex; flex-direction: column; gap: 2px; min-width: 13em; width: max-content; max-width: min(320px, 90vw);
   padding: 4px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); }
 .popmenu.up { top: auto; bottom: calc(100% + 4px); }
+.popmenu.panel { box-sizing: border-box; width: min(460px, 92vw); max-width: none; max-height: min(70vh, 520px); overflow: auto; padding: 12px; }
+.panel textarea { min-height: 72px; }
 .popmenu > button { border: 0; text-align: left; padding: 6px 10px; white-space: nowrap; }
 .popmenu > button:hover, .popmenu > button:focus-visible { background: var(--surface); }
 .popmenu form { padding: 4px 6px; flex-wrap: nowrap; }
@@ -793,6 +798,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
           <label class="check"><input type="checkbox" id="echoReplies"> Echo my replies in the chat</label>
           <label class="check" title="On: each morning digest asks the session to write an overview, a model turn a day, and shows the latest one of the last 24 hours. Off: the digest calls no model."><input type="checkbox" id="overviewInDigest"> Overview in the morning digest</label>
           <label class="check" id="runBobRow" hidden title="On: what you write on a card of an IBM Bob session starts a turn of Bob at once, and what Bob asks comes to the card. Each turn costs coins; the board stops at 20 an hour and asks. Off: Bob reads it at its next prompt."><input type="checkbox" id="runBob"> Let the board run Bob</label>
+          <div class="hint" id="runBobHint" hidden>Bob asks you only for what its own approval settings do not allow already.</div>
           <label class="check"><input type="checkbox" id="mirrorWanted"> Board on my phone (private claude.ai page)</label>
           <div class="hint">Claude keeps a private page on claude.ai with the open cards, where you can answer asks. It reads the page after a push, every minute at first, then less often. Clearing the box deletes the page's card text and replies. A reply sent from the phone after that stays on the page until you tick the box again: Claude then takes it as a late note and deletes it.</div>
           <div class="hint" id="mirrorHint" hidden></div>
@@ -898,6 +904,24 @@ const state = { db: null, canWrite: true, pinsRefused: false, viewerId: null, st
   query: "", withArchived: false, hits: {}, work: {} };
 const drafts = {};          // key -> { reply, choice, files }
 const editing = new Set();  // sent items the operator reopened
+// What was typed and not sent yet, kept in this window so that a reload does not lose it (KEPT_DRAFTS). Not what only holds
+// while the page is open: an upload under way, a call that waits.
+const KEPT_DRAFTS = "board-drafts", DRAFT_FIELDS = ["reply", "choice", "files", "note", "under", "place", "open", "proposal", "sentAs", "pressId"];
+function keepDrafts() {
+  const typed = {}, kept = (d) => Object.fromEntries(DRAFT_FIELDS.filter(k => d[k] !== undefined).map(k => [k, d[k]]));
+  for (const [key, d] of Object.entries(drafts)) if (!key.startsWith("blockedby:") && d && typeof d === "object" && (d.reply || d.choice || d.note !== undefined || d.open || (d.files || []).length)) typed[key] = kept(d);
+  const notes = Object.fromEntries(Object.entries(sendingTo).filter(([, f]) => f.text.trim()).map(([key, f]) => [key, Object.assign({}, f, { sending: false })]));
+  try { sessionStorage.setItem(KEPT_DRAFTS, JSON.stringify({ typed, notes, editing: [...editing] })); } catch (e) {}
+}
+function readDrafts() {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(KEPT_DRAFTS)) || {};
+    Object.assign(drafts, kept.typed); Object.assign(sendingTo, kept.notes); for (const id of kept.editing || []) editing.add(id);
+  } catch (e) {}
+}
+let draftTimer = 0;
+document.addEventListener("input", () => { if (!draftTimer) draftTimer = setTimeout(() => { draftTimer = 0; keepDrafts(); }, 300); });
+window.addEventListener("pagehide", keepDrafts);
 const tabs = {};            // stream id -> "updates" | "needs" | "talk" | "pins"
 const expanded = {};        // stream id -> true | false, the operator's explicit choice
 const openFolds = new Set();
@@ -927,6 +951,7 @@ function listeningChanged(now) {
   setTimeout(render, NOT_LISTENING_AFTER_MS);
   setTimeout(render, BUSY_AWAY_MS);
   render();
+  comeBack();
 }
 // Busy: one of the session's cards on the board runs, or holds an answered item not closed yet, read or not.
 function isBusy(session) {
@@ -1834,6 +1859,7 @@ function askNamed(text) {
 // Opens the card at an ask and marks it: on Needs you, with Settled open for a settled one. The person's own notes are not
 // there, so they open at their line in the Chat.
 function jumpToAsk(item) {
+  personActed();  // a link wins over where the person was
   const s = state.streams.find(x => x.id === item.stream), line = item.askedBy === "you" ? state.talk.find(t => t.stream === s.id && lineItem(t) === item) : null;
   if (teamOn) showTeamPage(false);
   revealCard(s.id);
@@ -1851,9 +1877,12 @@ function jumpToHash() {
   showHash();
   if (item) jumpToAsk(item); else sayBriefly("No ask " + wanted + " on this board.");
 }
-// The morning digest's ask (see board_items.is_read_ask): one button, Read. The board's server then closes it and moves the
-// card to done, and no session wakes.
-function isReadAsk(item) { return item.kind === "action" && item.runFindings === true && Array.isArray(item.options) && item.options.join("\n") === "Read"; }
+// The asks with one button, Read (see board_items.is_read_ask): the morning digest's, and the one of a card its session
+// finished. The board's server then closes it and moves the card to done, and no session wakes.
+function isFinishAsk(item) { return item.kind === "action" && item.finish === true && Array.isArray(item.options) && item.options.join("\n") === "Read"; }
+function isReadAsk(item) { return isFinishAsk(item) || (item.kind === "action" && item.runFindings === true && Array.isArray(item.options) && item.options.join("\n") === "Read"); }
+// A card its session finished, with nothing on it open for the person but Read.
+function finishedUnread(s, f) { return s.state === "you" && f.open.length > 0 && f.open.every(isFinishAsk); }
 
 // What Claude wrote on an item, folded away: shown on a settled item and on the transcript lines about it, so the
 // text stays readable after the item left "Needs you". Null for an item with no text.
@@ -1862,8 +1891,60 @@ function askedFold(item, key) {
   return fold("asked-" + key, "What " + cardAgent(item.stream) + " wrote", [renderBlocks(item.blocks, { stream: item.stream, item: item.id })]);
 }
 
+// An ask that holds a note for a teammate: a `note` block and `to`, the id of a member on the roster. It can go out from here:
+// {member, at: the block's place, text}. Null for everyone else, whose note is copied as before.
+function heldNote(item) {
+  if (!(window.board && window.board.team && window.board.team.sendItem) || !teamJoined() || item.drive || !item.to || !Array.isArray(item.blocks)) return null;
+  const member = (team.members || []).find(m => m.id === item.to && m.id !== team.link.memberId), at = item.blocks.findIndex(b => b && b.t === "note");
+  return member && at >= 0 ? { member, at, text: String(item.blocks[at].v || "") } : null;
+}
+// The note in a box, so that what the person edits there is what goes out, and the two buttons. The board's server sends it
+// once, whatever is pressed twice; no session can press them.
+function heldNoteBox(item, held, d) {
+  const box = el("div", "teamform"), text = el("textarea"); text.id = "note-" + item.id; text.value = d.note === undefined ? held.text : d.note;
+  text.rows = Math.min(12, Math.max(4, text.value.split("\n").length + 1)); text.disabled = !!d.sending; text.setAttribute("aria-label", "The note to " + held.member.name);
+  text.addEventListener("input", () => { d.note = text.value; });
+  const press = async (how) => {
+    if (d.sending || !text.value.trim()) return;
+    const words = text.value;
+    if (how === "self") {
+      try { await navigator.clipboard.writeText(words); }
+      catch (e) { if (!d.copyFailed) { d.copyFailed = true; text.focus(); text.select(); sayBriefly("The browser did not let the page copy it: copy the selected text, then press again."); return; } }
+    }
+    d.sending = true; render();
+    try {
+      const { sent } = await window.board.team.sendItem({ item: item.id, to: held.member.id, text: words, how });
+      delete drafts[item.id]; clearSendFailure();
+      openFolds.add("closed-" + item.stream); expanded[item.stream] = true; openedStates.add("idle");
+      sayBelow(sentWords(sent) + ".");
+    } catch (e) { d.note = words; fail(e); }
+    d.sending = false; render();
+  };
+  const button = (label, how, look) => { const b = el("button", look, label); b.id = "note" + how + "-" + item.id; b.disabled = !!d.sending; b.addEventListener("click", () => press(how)); return b; };
+  const row = el("div", "row actions"); row.append(button("Send through the board", "board", "primary"), button("I send it myself", "self", null));
+  box.append(el("div", "sub", "The note to " + held.member.name), text, row);
+  return box;
+}
+// "Sent to Avery at 14:42", from an item's `sent` {at, to, by, noteId}, and on the item a link to the tracking card.
+function sentWords(sent) { return (sent.by === "self" ? "You send it to " + sent.to + " yourself, since " : "Sent to " + sent.to + " at ") + showTime(sent.at, "time"); }
+function sentLine(item) {
+  const line = el("div", "wait", sentWords(item.sent) + "."), track = item.sent.noteId && state.streams.find(c => c.id === "track-" + item.sent.noteId);
+  if (track) line.append(" ", familyLink(track, stateKey(track)));
+  if (track) line.lastChild.textContent = hasNumber(track) ? cardLabel(track) : track.title;
+  return line;
+}
+
 // Settled: closed, or "done", which sessions wrote before 0.20.
 function isSettled(item) { return !["open", "answered"].includes(item.status); }
+// The one button of such an ask, at the lower edge of the window while its card is longer than that.
+function readRow(item) {
+  const read = el("button", "primary", "Read"), row = el("div", "row actions"), own = state.streams.find(s => s.id === item.stream); read.id = "read-" + item.id; read.disabled = !state.canWrite;
+  read.addEventListener("click", () => { if (takenNote(own)) openTell(own, String(item.title || "").replace(/^Finished: /, "")); else sendItem(item, { choice: "Read", reply: "" }, read); });
+  row.append(read);
+  return row;
+}
+// A card with nothing open but Read opens on Updates and findings, where the thing to read is, with the button there too.
+function onlyRead(f) { return f.open.length > 0 && f.open.every(isReadAsk) ? f.open[0] : null; }
 function renderItem(item) {
   if (item.askedBy === "team") return teamItem(item);
   const sent = item.status === "answered" && !editing.has(item.id);
@@ -1874,7 +1955,14 @@ function renderItem(item) {
   head.append(el("span", "chip", item.kind || "decision"), ...askChip(item), rich("span", "item-title", item.title || ""));
   if (stamp(item)) head.append(el("span", "stream-meta", stamp(item)));
   card.append(head);
-  if (item.blocks && !closed) card.append(renderBlocks(item.blocks, { stream: item.stream, item: item.id }));
+  const held = !sent && !closed ? heldNote(item) : null;
+  if (item.blocks && !closed && !held) card.append(renderBlocks(item.blocks, { stream: item.stream, item: item.id }));
+  if (held) {
+    const d = drafts[item.id] || (drafts[item.id] = { reply: "", choice: "", files: [] });
+    if (item.blocks.length > 1) card.append(renderBlocks(item.blocks.filter((b, n) => n !== held.at)));
+    card.append(heldNoteBox(item, held, d));
+  }
+  if (closed && item.sent) card.append(sentLine(item));
   if (closed && askedFold(item, item.id)) card.append(askedFold(item, item.id));
   if (sent || closed) {
     if (item.choice || item.reply || (item.files && item.files.length)) card.append(said("You", item.reply, null, item.choice, item.files));
@@ -1890,9 +1978,7 @@ function renderItem(item) {
   }
   if (item.answer) card.append(said(cardAgent(item.stream), item.answer, "claude"));
   if (isReadAsk(item)) {
-    const read = el("button", "primary", "Read"), row = el("div", "row actions"); read.id = "read-" + item.id; read.disabled = !state.canWrite;
-    read.addEventListener("click", () => sendItem(item, { choice: "Read", reply: "" }, read));
-    row.append(read); card.append(row);
+    card.append(readRow(item));
     return card;
   }
   const d = drafts[item.id] || (drafts[item.id] = { reply: "", choice: "", files: [] });
@@ -1906,14 +1992,14 @@ function renderItem(item) {
     card.append(opts);
   }
   if (item.recommend) card.append(timed("div", "rec", cardAgent(item.stream) + " recommends: " + item.recommend));
-  const ta = el("textarea"); ta.id = "reply-" + item.id; ta.placeholder = "Anything you want to say on this, also something the card does not ask"; ta.value = d.reply;
+  const ta = el("textarea"); ta.id = "reply-" + item.id; ta.placeholder = held ? "An answer to " + cardAgent(item.stream) + " about this, not to " + held.member.name : "Anything you want to say on this, also something the card does not ask"; ta.value = d.reply;
   ta.setAttribute("aria-label", "Reply to: " + (item.title || ""));
   ta.addEventListener("input", () => { d.reply = ta.value; });
   // An ask of an agent the board runs takes no files, and no words but on a question (board_items.takes_a_button_only).
   if (!item.drive) { acceptFiles(ta, d, render); card.append(ta, pendingFiles(d, render)); }
   else if (item.kind === "question") card.append(ta);
   const row = el("div", "row actions");
-  const s = el("button", "primary", "Send"); s.disabled = d.uploading > 0;
+  const s = el("button", held ? null : "primary", held ? "Answer " + cardAgent(item.stream) : "Send"); s.disabled = d.uploading > 0;
   s.addEventListener("click", () => { if (!d.uploading && (d.choice || d.reply.trim() || d.files.length)) return sendItem(item, replyPatch(d, item), s); });
   row.append(s);
   enterSends(ta, () => s.click());
@@ -1972,7 +2058,7 @@ function dimmed(s, f) {
   return !(isFinite(due) && due <= Date.now());
 }
 function frameClasses(s, f) {
-  return (f.open.length ? " need" : f.unread ? " unread" : "") + " st-" + stateKey(s) + (dimmed(s, f) ? " dim" : "");
+  return (f.open.length && !finishedUnread(s, f) ? " need" : f.unread ? " unread" : "") + " st-" + stateKey(s) + (dimmed(s, f) ? " dim" : "");
 }
 // The tab whose cards render() draws, null for all: a parent's line names only children shown with it.
 let shownTab = null;
@@ -1986,7 +2072,7 @@ function childLine(s) {
   if (!children.length) return null;
   const line = el("div", "familyline childline");
   children.slice(0, CHILD_LINE_MOST).forEach((c, n) => {
-    const needs = facts(c).open.length > 0, st = stateKey(c), word = needs ? "needs you" : st === "idle" ? "" : st === "you" ? "your move" : st;
+    const f = facts(c), read = finishedUnread(c, f), needs = f.open.length > 0, st = stateKey(c), word = read ? "finished, unread" : needs ? "needs you" : st === "idle" ? "" : st === "you" ? "your move" : st;
     if (n) line.append(", ");
     const link = familyLink(c, needs ? "you" : st);
     link.append(el("span", "famno", hasNumber(c) ? cardLabel(c) : c.title || c.id), word ? " " + word : "");
@@ -2018,7 +2104,10 @@ function revealCard(id) {
   const c = state.streams.find(x => x.id === id);
   if (!c) return;
   if (state.query && !state.hits[c.id]) { searchBox.value = ""; searchChanged(); }
-  if (!inTab(c, chosenTab())) chooseTab(boardTabs().some(t => t.key === tabOf(c)) ? tabOf(c) : null);
+  if (!inTab(c, chosenTab())) {
+    const key = boardTabs().some(t => t.key === tabOf(c)) ? tabOf(c) : null;
+    personActed(); keepPlace(); chooseTab(key); putCardsBack(key);  // the link's card then takes the place of the one kept there
+  }
   if (!c.archived) (state.query ? searchFolds.delete(stateKey(c)) : openedStates.add(stateKey(c)));
 }
 
@@ -2092,14 +2181,45 @@ function markParked(s, head, title) {
 function blockedNote(s) {
   if (s.state !== "blocked" || s.archived || typeof s.blocked !== "string" || !s.blocked.trim()) return null;
   const due = logTime(s.due), nudged = isFinite(due) && due <= Date.now();
-  const what = s.blocked.trim(), text = "Blocked. " + what + (/[.!?]$/.test(what) ? "" : ".") + (isFinite(due) ? " Nudge " + dueText(s.due) + "." : "") + (nudged ? " Nudge due." : "");
+  if (s.team && s.team.role === "sender") return { text: s.blocked.trim(), overdue: nudged };  // where each recipient stands, a line each
+  // The ask's title stays out of `blocked`, which teammates see: this page adds it.
+  const by = s.blockedBy && s.blockedBy.item && s.blockedBy.title ? s.blockedBy : null;
+  const what = by ? s.blocked.trim().replace(by.label, () => by.label + ", " + by.title) : s.blocked.trim(), text = "Blocked. " + what + (/[.!?]$/.test(what) ? "" : ".") + (isFinite(due) ? " Nudge " + dueText(s.due) + "." : "") + (nudged ? " Nudge due." : "");
   return { text, overdue: nudged };
 }
 function markBlocked(s, head, title) {
   const note = blockedNote(s);
   if (!note) return;
   title.title = note.text;
-  head.append(el("span", "stream-line" + (note.overdue ? " overdue" : ""), note.text));
+  for (const line of note.text.split("\n")) head.append(el("span", "stream-line" + (note.overdue ? " overdue" : ""), line));
+}
+// What a blocked card waits on, from its blockedBy (see board_waits.py and board_team.py): {name, title, open}, or null. A card or
+// an ask of this board goes by the label it has now.
+function blockerOf(s) {
+  const by = s.blockedBy;
+  if (!by || typeof by !== "object") return null;
+  if (by.member) return { name: memberName(by.member) + "'s " + (by.label || "card"), title: by.title, open: () => { openTeamCard(by.member, by.card); showTeamPage(true); } };
+  const card = state.streams.find(c => c.id === by.card), item = by.item && state.items.find(i => i.id === by.item);
+  if (!card || (by.item && !item)) return null;
+  return { name: item ? askId(item) || by.label : hasNumber(card) ? cardLabel(card) : card.title, title: by.title, open: () => item ? jumpToAsk(item) : openCard(card) };
+}
+// The other side of it, on the card waited on: "W20.11 waits on this", one line for the card and one per ask.
+function waitersLines(s) {
+  const waiting = state.streams.filter(c => c.state === "blocked" && !c.archived && c.blockedBy && c.blockedBy.card === s.id && !c.blockedBy.member);
+  const on = new Map();
+  for (const c of waiting) { const item = c.blockedBy.item || ""; on.set(item, (on.get(item) || []).concat(c)); }
+  return [...on].map(([item, cards]) => {
+    const line = el("span", "stream-line waiters"), ask = item && state.items.find(i => i.id === item);
+    cards.forEach((c, n) => { const link = familyLink(c, "blocked"); link.append(hasNumber(c) ? cardLabel(c) : c.title || c.id); if (n) line.append(", "); line.append(link); });
+    line.append((cards.length === 1 ? " waits on " : " wait on ") + (ask ? askId(ask) || ask.title : "this"));
+    return line;
+  });
+}
+// The area a teammate's note comes from, as its sender names it, in front of the title.
+function noteArea(s) {
+  if (!s.team || typeof s.team.area !== "string" || !s.team.area) return [];
+  const chip = el("span", "areatag", s.team.area); chip.title = "Sent from the area " + s.team.area + (s.team.from ? " of " + s.team.from.name : "");
+  return [chip, " "];
 }
 // A track's filter in words, as the tracking card names it: "state changes", "\"deploy\" in news or next".
 const TRACK_FILTERS = [["any", "Any change"], ["state", "State changes"], ["decision", "New decisions"], ["phrase", "A phrase in news or next"], ["done", "Done only"]];
@@ -2484,11 +2604,14 @@ function updatesFace(s, f) {
     box.append(row); face.append(box);
   }
   const kv = el("dl", "kv");
-  for (const [k, v] of [["Running", s.running], ["Blocked on", s.blocked], ["Next", s.next]]) if (v) kv.append(el("dt", null, k), timed("dd", null, v));
+  const blocked = s.team && s.team.role === "sender" ? "" : s.blocked;  // a tracking card's lines are on its head
+  for (const [k, v] of [["Running", s.running], ["Blocked on", blocked], ["Next", s.next]]) if (v) kv.append(el("dt", null, k), timed("dd", null, v));
   if (kv.children.length) face.append(kv);
   if (Array.isArray(s.blocks) && s.blocks.length) face.append(renderBlocks(s.blocks, { stream: s.id }));
   const owner = cardSession(s);
   if (owner !== listening.home) face.append(el("div", "wait", "Session " + owner + (waits(owner) ? " is listening." : boardRuns(owner) ? ": " + RUNS_IT + "." : " reads replies at its next turn.")));
+  const read = onlyRead(f);
+  if (read) { const row = readRow(read); row.append(rich("span", "wait", read.title || "")); face.append(row); }
   return face;
 }
 
@@ -2528,18 +2651,16 @@ function noteBox(s, inTop) {
     if (!s.archived) actions.push(...cardTeamButtons(s));
     if (planShown(s)) actions.push(...planButtons(s));
     if (planShown(s) && planOpen[s.id]) bar.append(planForm(s));
-    if (s.id in sendingTo) bar.append(sendForm(s));
-    if (s.id in movingUnder) bar.append(moveForm(s));
-    if (s.id in movingArea) bar.append(moveAreaForm(s));
     if (drafts["blockedby:" + s.id]) bar.append(blockedByForm(s, drafts["blockedby:" + s.id]));
     const taken = takenNote(s);
-    if (taken) bar.append(teamControls(s, taken));
+    if (taken) bar.append(telling(s) ? tellForm(s) : teamControls(s, taken));
     bar.append(row, pendingFiles(draft, render));
   }
   if (s.archived || s.state === "done") {
     const a = el("button", null, s.archived ? "Bring back to the board" : "Move to archive");
     a.addEventListener("click", async () => { a.disabled = true; try { await state.db.doc("streams/" + s.id).update({ archived: !s.archived }); clearSendFailure(); } catch (e) { fail(e); } });
     actions.push(a);
+    if (state.canWrite && canReopen(s)) { const again = el("button", null, "Open again..."); again.addEventListener("click", () => openPanel(s, "reopen")); actions.push(again); }
   }
   if (actions.length) {
     row.append(actionsMenu(s, actions));
@@ -2568,13 +2689,41 @@ function actionsMenu(s, entries) {
   list.addEventListener("keydown", menuKeys);
   const enter = () => { const first = document.querySelector("#" + CSS.escape("actionsmenu-" + s.id) + " > button:enabled"); if (first) first.focus(); };
   button.addEventListener("click", (ev) => {
-    actionsOpen = open ? "" : s.id; render();
+    actionsOpen = open ? "" : s.id; panel = null; render();
     if (actionsOpen && ev.detail === 0) enter();
   });
   button.addEventListener("keydown", (ev) => { if (ev.key === "ArrowDown" && open) { ev.preventDefault(); enter(); } });
   wrap.append(button, list);
+  if (panel && panel.id === s.id) {
+    const box = el("div", "popmenu panel"); box.id = "panel-" + s.id; box.append(PANELS[panel.kind](s)); wrap.append(box);
+  }
   return wrap;
 }
+// A form of the Actions menu, in a small panel in the menu's place: Send to..., Move under..., Move to area... and Open
+// again.... One is open at a time (`panel`: the card, the kind and the card's tab when it opened). A click outside, Escape,
+// and the card going to another area close it. What was typed in it stays for the next time, until Cancel or a press.
+let panel = null;
+const PANELS = { send: (s) => sendForm(s), under: (s) => moveForm(s), area: (s) => moveAreaForm(s), reopen: (s) => reopenForm(s) };
+function openPanel(s, kind) {
+  panel = { id: s.id, kind, tab: tabOf(s) };
+  if (kind === "send" && !(s.id in sendingTo)) sendingTo[s.id] = { to: [], text: "", fyi: false, track: true };
+  if (kind === "under") movingUnder[s.id] = { parent: "" };
+  if (kind === "area") movingArea[s.id] = { to: "", subs: false };
+  render();
+  focusFirst({ send: "sendtext-", under: "under-", area: "movearea-", reopen: "reopentext-" }[kind] + s.id);
+}
+function closePanel(focus) {
+  if (!panel) return;
+  const id = panel.id; panel = null; render();
+  if (focus) focusFirst("actions-" + id);
+}
+// The panel of a card that is gone, or that another way moved to another area, is not drawn again.
+function checkPanel() {
+  const s = panel && state.streams.find(c => c.id === panel.id);
+  if (panel && (!s || tabOf(s) !== panel.tab)) panel = null;
+}
+document.addEventListener("click", (ev) => { if (panel && !(ev.target.closest && ev.target.closest(".actionswrap"))) closePanel(false); });
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && panel && !actionsOpen) { ev.preventDefault(); closePanel(true); } });
 // A menu opens downward when it fits in the window, or in split view the pane, below its button, else upward when
 // there is more room above. One that would leave the window at a side moves in.
 function placeMenu(button, list) {
@@ -2589,7 +2738,7 @@ function placeMenu(button, list) {
 function placeOpenMenu() {
   const areaButton = areaMenuOpen && document.getElementById("areamenu-" + areaMenuOpen);
   if (areaButton) placeMenu(areaButton, document.getElementById("areamenulist-" + areaMenuOpen));
-  const button = actionsOpen && document.getElementById("actions-" + actionsOpen), list = actionsOpen && document.getElementById("actionsmenu-" + actionsOpen);
+  const id = actionsOpen || panel && panel.id, button = id && document.getElementById("actions-" + id), list = id && document.getElementById((actionsOpen ? "actionsmenu-" : "panel-") + id);
   if (button && list) placeMenu(button, list);
 }
 // Arrow Up and Arrow Down move the focus between a menu's entries, wrapping.
@@ -2652,7 +2801,7 @@ async function loadTeam() {
 }
 function teamCall(action, body, button) {
   if (button) button.disabled = true;
-  return window.board.team[action](body).then(() => { clearSendFailure(); }, (e) => { if (button) button.disabled = false; fail(e); throw e; });
+  return window.board.team[action](body).then((answer) => { clearSendFailure(); return answer; }, (e) => { if (button) button.disabled = false; fail(e); throw e; });
 }
 // The cards a note can go under: the person's open cards with a number, not the note itself, not another note and
 // not the card it is under already. A note about one of the person's own cards offers that card first.
@@ -2705,85 +2854,139 @@ function teamItem(item) {
 function isUnblockAsk(item) { return item.status === "open" && String(item.id || "").startsWith("unblock-"); }
 function teamControls(s, item) {
   const t = s.team || {}, incoming = s.state === "incoming", gotItOnly = !!item.fyi || t.role === "answers" || t.role === "sender", unblockAsk = isUnblockAsk(item);
+  const mayReply = t.role === "recipient" && !unblockAsk;
   const box = el("div", "teamform");
   const dk = "team:" + s.id, d = drafts[dk] || (drafts[dk] = { reply: "", under: t.about && t.about.mine && state.streams.some(c => c.id === t.about.card) ? t.about.card : "" });
   const sender = t.from && t.from.name || "the sender";
-  if (!gotItOnly && !unblockAsk) {
+  if (mayReply) {
     const ta = el("textarea"); ta.id = "teamtext-" + s.id; ta.value = d.reply; ta.setAttribute("aria-label", "Answer to " + sender);
-    ta.placeholder = "A reply to " + sender + ", or the answer that comes with Done";
-    ta.addEventListener("input", () => { d.reply = ta.value; d.empty = false; });
+    ta.placeholder = gotItOnly ? "A reply to " + sender : "A reply to " + sender + ", or the answer that comes with Done";
+    ta.addEventListener("input", () => { d.reply = ta.value; d.empty = d.unsent = false; });
     box.append(ta);
+    if (repliedLine(s)) box.append(repliedLine(s));
   }
   const row = el("div", "row actions");
   const text = () => d.reply.trim();
-  const after = () => { delete drafts[dk]; };
+  // One call at a time per card: every button waits for it, also when the card is drawn again meanwhile.
+  const button = (label, press, look) => { const b = el("button", look || null, label); b.disabled = !!d.sending; b.addEventListener("click", press); return b; };
+  const call = (action, body, then) => {
+    if (d.sending) return;
+    d.sending = true; render();
+    window.board.team[action](Object.assign({ card: s.id }, body)).then((answer) => {
+      d.sending = false; delete drafts[dk];
+      if (action === "take" && d.reply.trim()) drafts[dk] = { reply: d.reply, under: "" };  // a reply begun goes on with the card
+      clearSendFailure(); render(); if (then) then(answer);
+    }, (e) => { d.sending = false; fail(e); });
+  };
+  // A reply empties the box at the press. A refused one brings the text back, in front of what was typed since.
+  const reply = (all) => {
+    const said = text();
+    if (d.sending) return;
+    if (!said) { d.empty = true; render(); return; }
+    const clientId = pressId(d, (all ? "all:" : "") + said);
+    d.sending = true; d.reply = ""; render();
+    window.board.team.reply(Object.assign({ card: s.id, text: said, clientId }, all ? { all: true } : {})).then(
+      (answer) => { d.sending = false; d.sentAs = null; clearSendFailure(); render(); if (answer && answer.again) sayBelow(SENT_ONCE); }, (e) => { d.sending = false; d.reply = d.reply.trim() ? said + "\n" + d.reply : said; fail(e); });
+  };
   if (unblockAsk) {
     // A blocked card woken because the card it waited on is done: Unblock, or Keep waiting (the done route, which
     // puts the card back to blocked).
-    const unblock = el("button", "primary", "Unblock");
-    unblock.addEventListener("click", () => teamCall("unblock", { card: s.id }, unblock).catch(() => {}));
-    const keep = el("button", null, "Keep waiting");
-    keep.addEventListener("click", () => teamCall("done", { card: s.id }, keep).catch(() => {}));
-    row.append(unblock, keep);
+    row.append(button("Unblock", () => call("unblock", {}), "primary"), button("Keep waiting", () => call("done", {})));
   } else if (gotItOnly) {
-    const ok = el("button", "primary", "Got it");
-    ok.addEventListener("click", () => teamCall("done", { card: s.id }, ok).then(after, () => {}));
-    row.append(ok);
+    // A reply typed and not sent would be gone with the card.
+    row.append(button("Got it", () => { if (mayReply && text()) { d.unsent = true; render(); } else call("done", {}); }, "primary"));
+    if (mayReply) row.append(button("Reply to " + sender, () => reply(false)));
   } else {
     if (incoming) {
-      const take = el("button", "primary", "Take it");
-      take.addEventListener("click", () => teamCall("take", { card: s.id, under: d.under || undefined }, take).then(after, () => {}));
-      row.append(take, underSelect(s, d.under, (v) => { d.under = v; }));
+      row.append(button("Take it", () => {
+        const place = boardTabs().find(p => p.key === d.place);
+        call("take", d.under ? { under: d.under } : place ? target(place) : {}, (answer) => showTaken(s, answer));
+      }, "primary"), underSelect(s, d.under, (v) => { d.under = v; render(); }));
+      if (!d.under && !(t.about && t.about.mine) && boardTabs().length) row.append(takeArea(s, d));
     }
-    const empty = () => { d.empty = true; render(); };
-    const reply = el("button", null, "Reply to " + sender);
-    reply.addEventListener("click", () => { if (!text()) return empty(); teamCall("reply", { card: s.id, text: text() }, reply).then(after, () => {}); });
-    row.append(reply);
-    if (Array.isArray(t.to) && t.to.length > 1) {
-      const all = el("button", null, "Reply to all");
-      all.addEventListener("click", () => { if (!text()) return empty(); teamCall("reply", { card: s.id, text: text(), all: true }, all).then(after, () => {}); });
-      row.append(all);
-    }
-    const done = el("button", null, "Done");
-    done.title = "Moves the card to done and tells " + sender + ", with the box's text as the answer";
-    done.addEventListener("click", () => teamCall("done", { card: s.id, text: text() || undefined }, done).then(after, () => {}));
+    row.append(button("Reply to " + sender, () => reply(false)));
+    if (Array.isArray(t.to) && t.to.length > 1) row.append(button("Reply to all", () => reply(true)));
+    const done = button(incoming ? "Done" : "Done...", () => { if (incoming) call("done", { text: text() || undefined }); else openTell(s, ""); });
+    done.title = incoming ? "Moves the card to done and tells " + sender + ", with the box's text as the answer" : "Asks what to tell " + sender + ", then moves the card to done";
     row.append(done);
-    if (d.empty) row.append(el("span", "wait", "Write the reply first"));
   }
+  if (d.empty) row.append(el("span", "wait", "Write the reply first"));
+  if (d.unsent) row.append(el("span", "wait", "Your reply is not sent: send it, or clear the box, then press Got it"));
   box.append(row);
   return box;
 }
+// The person's last reply on a note, under the box it was written in.
+function repliedLine(s) {
+  const last = state.talk.filter(t => t.stream === s.id && t.who === "you" && t.kind === "reply").sort((a, b) => String(a.at).localeCompare(String(b.at))).pop();
+  return last ? el("div", "wait replied", "You replied at " + showTime(last.at, "stamp") + ": " + firstSentence(String(last.text || ""))) : null;
+}
+// The area a note goes to when the person takes it, unless it goes under a card or is about one: the chosen tab's first.
+function takeArea(s, d) {
+  if (!boardTabs().some(p => p.key === d.place)) d.place = chosenTab() || HOME_TAB;
+  const pick = el("select", "line teamunder"); pick.id = "takearea-" + s.id; pick.setAttribute("aria-label", "In which area");
+  for (const p of boardTabs()) { const o = el("option", null, "In " + placeWords(p)); o.value = p.key; o.selected = p.key === d.place; pick.append(o); }
+  pick.addEventListener("change", () => { d.place = pick.value; });
+  return pick;
+}
+// After Take it: the card the note became, open, with a line that says where it is.
+function showTaken(s, answer) {
+  const c = state.streams.find(x => x.id === s.id);
+  if (!c) return;
+  if (c.state === "incoming") Object.assign(c, { state: "idle", area: answer.area || null, owner: answer.session });  // the board's own event may come after the answer
+  openCard(c);
+  sayBelow("It is " + (answer.label || "a card") + " now, in " + (answer.area || sessionLabel(answer.session) || answer.session || "the home session's area") + ".");
+}
+// Finishing a note the person took: what to tell the sender, asked first. Nothing goes to them but the words in this box, at
+// the press of Send and done. The box starts with what the person had typed, else with the session's result.
+function telling(s) { return !!drafts["tell:" + s.id]; }
+function openTell(s, proposal) {
+  const typed = (drafts["team:" + s.id] || {}).reply || "";
+  drafts["tell:" + s.id] = { reply: typed.trim() ? typed : proposal, proposal, open: true };
+  render(); focusFirst("telltext-" + s.id);
+}
+function tellForm(s) {
+  const key = "tell:" + s.id, d = drafts[key], sender = s.team.from && s.team.from.name || "the sender", linked = teamJoined() && team.link.state !== "removed from the team";
+  const form = el("div", "teamform"); form.id = "tell-" + s.id; form.setAttribute("role", "group"); form.setAttribute("aria-label", "Tell " + sender + " it is done?");
+  const ta = el("textarea"); ta.id = "telltext-" + s.id; ta.value = d.reply; ta.setAttribute("aria-label", "What to tell " + sender); ta.placeholder = "Your answer to " + sender;
+  const finish = (text) => {
+    if (d.sending) return;
+    d.sending = true; render();
+    window.board.team.done({ card: s.id, text }).then(() => { delete drafts[key]; delete drafts["team:" + s.id]; clearSendFailure(); render(); }, (e) => { d.sending = false; fail(e); });
+  };
+  const send = el("button", "primary", "Send and done"), quiet = el("button", null, "Done without a word"), cancel = el("button", null, "Cancel");
+  const ready = () => { send.disabled = !linked || !!d.sending || !d.reply.trim(); };
+  ta.addEventListener("input", () => { d.reply = ta.value; ready(); }); ready();
+  send.addEventListener("click", () => finish(d.reply.trim())); quiet.disabled = !!d.sending; quiet.addEventListener("click", () => finish(undefined));
+  // Words of the person's own go back to the reply box.
+  cancel.addEventListener("click", () => { delete drafts[key]; if (d.reply.trim() && d.reply !== d.proposal) Object.assign(drafts["team:" + s.id] || (drafts["team:" + s.id] = { under: "" }), { reply: d.reply }); render(); });
+  const row = el("div", "row"); row.append(send, quiet, cancel);
+  form.append(el("div", "sub", "Tell " + sender + " it is done?"), ta, row);
+  if (!linked) form.append(el("div", "hint", "The board is not on the team any more: no words can go out."));
+  return form;
+}
+const SENT_ONCE = "This had gone out already, so it was not sent again.";
 // A received note the person took and has not finished: its controls stay in the card's note box.
 function takenNote(s) {
-  const t = s.team || {};
+  const t = s && s.team || {};
   if (t.role !== "recipient" || s.state === "incoming" || s.state === "done" || s.archived) return null;
   return state.items.find(i => i.stream === s.id && i.askedBy === "team") || { stream: s.id, fyi: t.fyi };
 }
 
-// Send to..., Move under... and Move to area..., buttons in a card's note box, each opening a small form above the
-// note. The forms keep what was typed in `sendingTo`, `movingUnder` and `movingArea`, per card id, so a re-render
-// keeps it.
+// Send to..., Move under... and Move to area..., entries of a card's Actions menu, each a form in the menu's panel (see
+// openPanel). The forms keep what was typed in `sendingTo`, `movingUnder` and `movingArea`, per card id, so a re-render
+// keeps it. A note begun and left stays in `sendingTo`, and the entry says so.
 const sendingTo = {}, movingUnder = {}, movingArea = {};
 const unblocking = new Set();  // the cards whose Unblock waits for the server: the button stays disabled when drawn again
 function cardTeamButtons(s) {
-  const buttons = [];
-  if (window.board && window.board.team && teamJoined() && !(s.id in sendingTo)) {
-    const b = el("button", null, "Send to..."); b.addEventListener("click", () => { sendingTo[s.id] = { to: [], text: "", fyi: false, track: true }; render(); });
-    buttons.push(b);
-  }
-  if (window.board && window.board.moveUnder && !(s.id in movingUnder) && s.state !== "incoming") {
-    const b = el("button", null, "Move under..."); b.addEventListener("click", () => { movingUnder[s.id] = { parent: "" }; render(); });
-    buttons.push(b);
-  }
-  if (canMoveArea(s) && !(s.id in movingArea) && moveChoices(s).length) {
-    const b = el("button", null, "Move to area..."); b.addEventListener("click", () => { movingArea[s.id] = { to: "", subs: false }; render(); focusFirst("movearea-" + s.id); });
-    buttons.push(b);
-  }
+  const buttons = [], entry = (label, kind) => { const b = el("button", null, label); b.addEventListener("click", () => openPanel(s, kind)); buttons.push(b); };
+  if (window.board && window.board.team && teamJoined()) entry(sendingTo[s.id] && sendingTo[s.id].text.trim() ? "Send to... (begun)" : "Send to...", "send");
+  if (window.board && window.board.moveUnder && s.state !== "incoming") entry("Move under...", "under");
+  if (canMoveArea(s) && moveChoices(s).length) entry("Move to area...", "area");
   // Blocked cards, each offered only by a board server with its route: Unblock puts one of the person's blocked cards
   // back to idle with a resume line (and ends the track of a teammate's card it waited on); Stop tracking ends a
   // tracking card; "Blocked by..." opens a form that makes the card wait on another card.
   const routes = window.board && window.board.team || {};
-  if (routes.unblock && s.state === "blocked" && !s.team) {
+  if (routes.unblock && s.state === "blocked" && (!s.team || s.team.role === "recipient")) {
     const b = el("button", null, "Unblock"); b.disabled = unblocking.has(s.id);
     b.addEventListener("click", () => {
       unblocking.add(s.id);
@@ -2888,16 +3091,49 @@ function sendForm(s) {
   };
   ticks.append(tick("FYI, no answer expected", "fyi", () => { f.track = !f.fyi; }), tick("Keep a tracking card", "track"));
   const send = el("button", "primary", "Send");
-  const ready = () => (f.to === "all" || f.to.length > 0) && f.text.trim() !== "";
+  const ready = () => !f.sending && (f.to === "all" || f.to.length > 0) && f.text.trim() !== "";
   send.disabled = !ready();
   // Typing draws nothing, so the box keeps the focus: it sets the button itself.
   ta.addEventListener("input", () => { f.text = ta.value; send.disabled = !ready(); });
   // A note about a teammate's card (from the Team page) is sent from no card of this board.
-  const from = f.about ? { about: f.about } : { card: s.id };
-  send.addEventListener("click", () => teamCall("send", Object.assign(from, { to: f.to, text: f.text.trim(), fyi: f.fyi, track: f.track }), send).then(() => { delete sendingTo[s.id]; render(); }, () => {}));
-  const cancel = el("button", null, "Cancel"); cancel.addEventListener("click", () => { delete sendingTo[s.id]; render(); });
+  const from = f.about ? { about: f.about } : { card: s.id }, done = () => { delete sendingTo[s.id]; if (panel && panel.id === s.id) closePanel(true); else render(); };
+  send.addEventListener("click", () => {
+    const said = { to: f.to, text: f.text.trim(), fyi: f.fyi, track: f.track };
+    f.sending = true;
+    teamCall("send", Object.assign(from, said, { clientId: pressId(f, JSON.stringify(said)) }), send).then((answer) => { done(); if (answer && answer.again) sayBelow(SENT_ONCE); }, () => { f.sending = false; render(); });
+  });
+  const cancel = el("button", null, "Cancel"); cancel.addEventListener("click", done);
   const actions = el("div", "row"); actions.append(send, cancel);
   form.append(who, ta, ticks, actions);
+  return form;
+}
+// The id of one press: the same as long as what is sent is the same, so that the board and the hub know a repeat after a lost
+// answer, and a new one once the person changed it.
+function pressId(d, said) {
+  if (d.sentAs !== said) { d.sentAs = said; d.pressId = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join(""); }
+  return d.pressId;
+}
+// Open again: a done or archived card goes back to idle and out of the archive. Words typed with it go to the card's session as
+// a note; without them nobody wakes.
+function canReopen(s) { return !!(window.board && window.board.reopen) && (s.archived || s.state === "done") && !isRecurring(s) && (!s.team || s.team.role === "recipient"); }
+function reopenForm(s) {
+  const d = drafts["reopen:" + s.id] || (drafts["reopen:" + s.id] = { reply: "" });
+  const form = el("div", "teamform"); form.setAttribute("role", "group"); form.setAttribute("aria-label", "Open again");
+  const ta = el("textarea"); ta.id = "reopentext-" + s.id; ta.value = d.reply; ta.placeholder = "What is still to do (optional)"; ta.setAttribute("aria-label", "What is still to do");
+  ta.addEventListener("input", () => { d.reply = ta.value; hint(); });
+  const say = el("div", "hint"), hint = () => { say.textContent = d.reply.trim() ? "The card goes back to idle, and " + cardAgent(s.id) + " gets this as a note." : "The card goes back to idle. Nobody wakes without a text."; };
+  hint();
+  const go = el("button", "primary", "Open again"), cancel = el("button", null, "Cancel"); go.id = "reopengo-" + s.id; go.disabled = !!d.sending;
+  go.addEventListener("click", async () => {
+    d.sending = true; go.disabled = true;
+    try {
+      await window.board.reopen({ card: s.id, text: d.reply.trim() });
+      delete drafts["reopen:" + s.id]; openedStates.add("idle"); expanded[s.id] = true; clearSendFailure(); closePanel(true);
+    } catch (e) { d.sending = false; fail(e); }
+  });
+  cancel.addEventListener("click", () => { delete drafts["reopen:" + s.id]; closePanel(true); });
+  const row = el("div", "row"); row.append(go, cancel);
+  form.append(el("div", "sub", "Open again"), ta, say, row);
   return form;
 }
 // Moving a card under another card gives it that card's number and the next sub (W57 becomes W20.7); it keeps
@@ -2912,10 +3148,10 @@ function moveForm(s) {
   const move = el("button", "primary", "Move"); move.disabled = !m.parent;
   move.addEventListener("click", async () => {
     move.disabled = true;
-    try { await window.board.moveUnder(s.id, m.parent); delete movingUnder[s.id]; clearSendFailure(); render(); }
+    try { await window.board.moveUnder(s.id, m.parent); delete movingUnder[s.id]; clearSendFailure(); closePanel(true); }
     catch (e) { if (e instanceof TypeError) return fail(e); m.refused = "Not moved: " + (e && e.message || "the board's server refused") + "."; render(); }
   });
-  const cancel = el("button", null, "Cancel"); cancel.addEventListener("click", () => { delete movingUnder[s.id]; render(); });
+  const cancel = el("button", null, "Cancel"); cancel.addEventListener("click", () => { delete movingUnder[s.id]; closePanel(true); });
   row.append(el("span", "sub", "Move under"), pick, move, cancel);
   if (m.refused) row.append(el("span", "wait", m.refused));
   form.append(row, el("div", "hint", "The card takes that card's number and keeps its own as \"was " + (hasNumber(s) ? cardLabel(s) : "...") + "\". Its children move with it."));
@@ -2944,8 +3180,7 @@ function openSubs(id) {
 function moveAreaForm(s) {
   const m = movingArea[s.id], choices = moveChoices(s), to = choices.find(p => p.key === m.to), subs = openSubs(s.id);
   const form = el("div", "teamform"); form.setAttribute("role", "group"); form.setAttribute("aria-label", "Move to area");
-  const close = () => { delete movingArea[s.id]; render(); focusFirst("actions-" + s.id); };
-  form.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); close(); } });
+  const close = () => { delete movingArea[s.id]; closePanel(true); };
   const row = el("div", "row");
   const pick = el("select", "line teamunder"); pick.id = "movearea-" + s.id; pick.setAttribute("aria-label", "To which area");
   pick.append(Object.assign(el("option", null, "Choose an area"), { value: "" }));
@@ -2958,7 +3193,7 @@ function moveAreaForm(s) {
   const move = el("button", "primary", "Move"); move.id = "moveareago-" + s.id; move.disabled = !to;
   move.addEventListener("click", async () => {
     move.disabled = true;
-    try { await window.board.moveToArea(Object.assign({ card: s.id, subs: m.subs && subs.length > 0 }, target(to))); clearSendFailure(); close(); }
+    try { await window.board.moveToArea(Object.assign({ card: s.id, subs: m.subs && subs.length > 0 }, target(to))); clearSendFailure(); if (panel) close(); else { delete movingArea[s.id]; focusFirst("actions-" + s.id); } }
     catch (e) { if (e instanceof TypeError) return fail(e); m.refused = "Not moved: " + (e && e.message || "the board's server refused") + "."; render(); }
   });
   const cancel = el("button", null, "Cancel"); cancel.addEventListener("click", close);
@@ -2995,8 +3230,9 @@ async function dropOnTab(id, key) {
     clearSendFailure();
   } catch (e) { if (e instanceof TypeError) fail(e); else sayBriefly("Not moved: " + (e && e.message || "the board's server refused") + "."); }
 }
+function sayBelow(text) { sayMoved(text, null); }
 function sayMoved(text, undo) {
-  movedUndo = undo; clearTimeout(movedTimer);
+  movedUndo = undo; clearTimeout(movedTimer); document.getElementById("movedUndo").hidden = !undo;
   document.getElementById("movedText").textContent = text; document.getElementById("movedNote").hidden = false;
   movedTimer = setTimeout(hideMoved, MOVED_NOTE_MS);
 }
@@ -3231,7 +3467,7 @@ function talkFace(s) {
     const item = t.item ? state.items.find(i => i.id === t.item) : null;
     const d = el("div", "said" + (t.who === "claude" ? " claude" : t.who === "team" ? " team" : "") + (t.kind === "resume" ? " resume" : ""));
     const who = el("div", "who"); who.append(el("b", null, whoName(t)));
-    who.append(document.createTextNode(" · " + showTime(t.at, "stamp") + " " + zoneLabel(logTime(t.at)) + " · " + (kinds[t.kind] || t.kind || "") + (typeof t.cost === "number" ? " · cost " + (t.cost < 0.01 ? "under 0.01" : t.cost.toFixed(2)) : "")), ...askChip(t.who === "you" ? lineItem(t) : item).flatMap(chip => [" ", chip]));
+    who.append(document.createTextNode(" · " + showTime(t.at, "stamp") + " " + zoneLabel(logTime(t.at)) + " · " + (kinds[t.kind] || t.kind || "") + (typeof t.cost === "number" ? " · cost " + (t.cost < 0.01 ? "under 0.01" : t.cost.toFixed(2)) : "") + (t.times > 1 ? " · came " + t.times + " times, shown once" : "")), ...askChip(t.who === "you" ? lineItem(t) : item).flatMap(chip => [" ", chip]));
     if (item && t.who !== "claude") who.append(" on: ");
     if (item && t.who !== "claude") who.append(zoneTimes(item.title || ""));
     const parts = t.who !== "claude" ? splitChoice(t.text || "", item) : { choice: "", reply: t.text || "" };
@@ -3640,17 +3876,20 @@ function cardTabs(s, f) {
 // The pill in place of the stored state, first match wins: "sent to Claude" while a reply or a note on this card waits
 // for Claude to read it, then "running" while Claude has read one and not yet closed or reopened it (the session
 // chip's "running" test), then "scheduled" on a parked card that repeats and is not archived. The stored state still
-// decides the card's place. The same pill shows on the card's head and its row in the split view's list.
-function statePill(s, f) {
+// decides the card's place. The same pill shows on the card's head and its row in the split view's list. A card its session
+// finished says so until it is read. A card blocked by a card or an ask names it, on the head (`links`) as a link to it.
+function statePill(s, f, links) {
   const st = String(s.state || "idle");
   // An agent the board runs that asks something waits for the person, whatever else is sent or under way.
   const asks = st === "you" && f.open.some(i => i.drive);
   const sending = !asks && f.mine.some(unseen);
   const waiting = !asks && !sending && f.mine.some(i => i.status === "answered" && !unseen(i));
   const scheduled = !sending && !waiting && st === "parked" && isRecurring(s) && !s.archived;
-  const pillClass = sending ? "sending" : waiting ? "running" : scheduled ? "scheduled" : st;
-  const pillText = sending ? "sent to " + cardAgent(s.id) : waiting ? "running" : scheduled ? "scheduled" : st === "you" ? "your move" : st;
-  const pill = el("span", "pill " + pillClass, pillText);
+  const finished = finishedUnread(s, f), by = !sending && !waiting && st === "blocked" ? blockerOf(s) : null;
+  const pillClass = sending ? "sending" : waiting ? "running" : scheduled ? "scheduled" : finished ? "finished" : st;
+  const pillText = sending ? "sent to " + cardAgent(s.id) : waiting ? "running" : scheduled ? "scheduled" : finished ? "finished, unread" : st === "you" ? "your move" : by ? "blocked by " + by.name : st;
+  const pill = el(by && links ? "button" : "span", "pill " + pillClass, pillText);
+  if (by && links) { pill.id = "blocker-" + s.id; pill.title = "Open " + by.name + (by.title ? " " + by.title : ""); pill.addEventListener("click", (ev) => { ev.stopPropagation(); by.open(); }); }
   if (waiting) pill.title = cardAgent(s.id) + " has read your reply and is working on it.";
   return pill;
 }
@@ -3658,7 +3897,7 @@ function statePill(s, f) {
 // pill and its frame say both.
 function newsPills(f) {
   const pills = [];
-  if (f.open.length) pills.push(el("span", "pill needs", f.open.length + " need" + (f.open.length === 1 ? "s" : "") + " you"));
+  if (f.open.length && !f.open.every(isFinishAsk)) pills.push(el("span", "pill needs", f.open.length + " need" + (f.open.length === 1 ? "s" : "") + " you"));
   if (f.unread) pills.push(el("span", "pill new", "new"));
   return pills;
 }
@@ -3674,6 +3913,7 @@ function renderStream(s, inPane) {
   const movable = (manualOn || (boardTabs().length && canMoveArea(s))) && state.canWrite && !s.archived && !editingTitle && !inPane;
   const head = el(editingTitle || inPane ? "div" : "button", "stream-head" + (movable ? " movable" : "")); head.id = "head-" + s.id; head.setAttribute("aria-expanded", String(isOpen));
   const title = el("span", "stream-title");
+  title.append(...noteArea(s));
   if (hasNumber(s)) title.append(numberChip(s));
   if (s.formerNo) { const was = el("span", "wasno", "was " + s.formerNo); was.title = "Moved under another card; it was " + s.formerNo; title.append(was); }
   if (editingTitle) title.append(titleBox(s));
@@ -3687,7 +3927,7 @@ function renderStream(s, inPane) {
   const under = parentLine(s);
   if (under) head.append(under);
   if (movable) head.append(dragHandle(s));
-  head.append(statePill(s, f), title);
+  head.append(statePill(s, f, true), title);
   const badges = el("span", "badges");
   // The session that owns this card, on every card when several sessions share the board.
   if (sessionNames().length >= 2) badges.append(ownerChip(cardSession(s)));
@@ -3697,6 +3937,7 @@ function renderStream(s, inPane) {
   if (s.team && s.team.track) head.append(trackingLine(s.team.track));
   else if (s.state === "blocked" && s.blocked) markBlocked(s, head, title);
   if (Array.isArray(s.trackedBy) && s.trackedBy.length) head.append(trackedByLine(s.trackedBy));
+  head.append(...waitersLines(s));
   const running = driveView(cardSession(s));
   if (running.state === "busy" && running.cards.includes(s.id)) head.append(el("span", "stream-line", running.line));
   const work = workLine(s);
@@ -3706,7 +3947,7 @@ function renderStream(s, inPane) {
   // A parent's line of its children: on a closed card at the end of the head, on an open one under the summary.
   const chips = childLine(s);
   if (chips && !isOpen) head.append(chips);
-  if (!editingTitle && !inPane) head.addEventListener("click", (ev) => { if (ev.target.closest(".wno, .titlepen, .grip, .parkline, .backlink, .famlink, .workline, .searchjump, .searchmore")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
+  if (!editingTitle && !inPane) head.addEventListener("click", (ev) => { if (ev.target.closest("button.pill, .wno, .titlepen, .grip, .parkline, .backlink, .famlink, .workline, .searchjump, .searchmore")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
   card.append(head);
   if (!isOpen) return card;
   head.className += " stick";
@@ -3721,7 +3962,8 @@ function renderStream(s, inPane) {
   if (lead.children.length) card.append(lead);
 
   const shownTabs = cardTabs(s, f);
-  const tab = shownTabs.some(t => t[0] === tabs[s.id]) ? tabs[s.id] : (f.open.length ? "needs" : "updates");
+  const tab = shownTabs.some(t => t[0] === tabs[s.id]) ? tabs[s.id] : (f.open.length && !onlyRead(f) ? "needs" : "updates");
+  drawnTab[s.id] = tab;
   const bar = el("div", "tabs stick"); bar.setAttribute("role", "tablist");
   const mk = (key, label, n, hot) => {
     const t = el("button", "tab" + (hot ? " hot" : ""), label); t.id = "tab-" + key + "-" + s.id; t.setAttribute("role", "tab"); t.setAttribute("aria-selected", String(tab === key));
@@ -4011,6 +4253,7 @@ document.addEventListener("keydown", (ev) => {
 function render() {
   if (dragging) return;  // the drop draws the page again
   drawnAt = Date.now();
+  checkPanel();
   readBoxSizes();
   const active = document.activeElement; const keep = active && active.id ? { id: active.id, a: active.selectionStart, b: active.selectionEnd } : null;
   // A text box being typed in stays where it is on the screen, whatever the drawing adds above it (see the end).
@@ -4065,10 +4308,12 @@ function render() {
   if (read) { const moved = document.getElementById(read.id).getBoundingClientRect().top - read.top; if (Math.abs(moved) >= 1) scrollCards(paneNow, moved); }
   // The chosen card left the list (archived, on another tab, deleted) and the next one shows in the pane.
   if (fellBack) showChosen(chosenId);
+  settlePlace();
   // An open Actions menu is placed once the window has its scroll back.
   placeOpenMenu();
   keepJumpMark();
   carryOldAreas();
+  keepPlaceSoon();
 }
 
 // While the person types on a card, the cards keep the order they are drawn in, so that a new line, which makes a card
@@ -4475,7 +4720,7 @@ overviewBox.addEventListener("change", async () => {
 const runBobBox = document.getElementById("runBob");
 function showRunBob() {
   runBobBox.checked = settingsDoc().runBob === true;
-  document.getElementById("runBobRow").hidden = !(runBobBox.checked || state.streams.some(s => (driveOf(cardSession(s)) || {}).setting === "runBob"));
+  document.getElementById("runBobRow").hidden = document.getElementById("runBobHint").hidden = !(runBobBox.checked || state.streams.some(s => (driveOf(cardSession(s)) || {}).setting === "runBob"));
 }
 runBobBox.addEventListener("change", async () => {
   runBobBox.disabled = true;
@@ -4881,7 +5126,11 @@ function manualOrder(cards, ids) {
   return cards.filter(s => !place.has(s.id)).sort(newest).concat(cards.filter(s => place.has(s.id)).sort((a, b) => place.get(a.id) - place.get(b.id)));
 }
 // The order of the cards on the board. The groups (see drawGroups) take the cards of their state from it, in its order.
-function liveOrder(cards) { return manualOn ? manualOrder(cards, storedOrder()) : cards.slice().sort(streamOrder); }
+// A card its session finished comes after the cards that ask something, also in the person's own order.
+function liveOrder(cards) {
+  const ordered = manualOn ? manualOrder(cards, storedOrder()) : cards.slice().sort(streamOrder), read = (s) => finishedUnread(s, facts(s));
+  return ordered.filter(s => !read(s)).concat(ordered.filter(read));
+}
 // The whole order after a card moved within its group: the card right after the card it now follows in its group
 // (`after`), or first when it leads the group. Every other card keeps its place, those of other groups and those a
 // tab hides too.
@@ -4949,9 +5198,7 @@ function dragHandle(s) {
 function canMoveUnder(s) { return Boolean(window.board && window.board.moveUnder && window.board.moveOut) && s.state !== "incoming"; }
 function levelKey(s, key) {
   if (key === "Enter") {
-    expanded[s.id] = true; movingUnder[s.id] = { parent: "" }; render();
-    const pick = document.getElementById("under-" + s.id);
-    if (pick) pick.focus();
+    expanded[s.id] = true; openPanel(s, "under");
     return;
   }
   if (key === "ArrowLeft") {
@@ -5041,10 +5288,16 @@ window.addEventListener("resize", followSplitFit);
 
 // The chosen card, kept in this browser (board-split-selected). Choosing writes nothing to the board: "Mark read"
 // stays the one way to read a card. When the chosen card is not in the list (archived while the archive fold is
-// closed, on another session tab, deleted), the first card of the list is shown, and stays chosen in this page.
+// closed, in another area, deleted), the next card of the list is shown, and stays chosen in this page.
 let chosenId = "";
 try { chosenId = localStorage.getItem("board-split-selected") || ""; } catch (e) {}
-function pickSelected(ids, chosen) { return ids.includes(chosen) ? chosen : ids[0] || ""; }
+// `before`: the list as it was drawn last, so that the next card in it takes the place of one that left.
+let listed = [];
+function pickSelected(ids, chosen, before = []) {
+  if (ids.includes(chosen)) return chosen;
+  const at = before.indexOf(chosen), near = at < 0 ? [] : before.slice(at + 1).concat(before.slice(0, at).reverse());
+  return near.find(id => ids.includes(id)) || ids[0] || "";
+}
 function chooseCard(id) { chosenId = id; keepChoice("board-split-selected", id); }
 // Another card opens at its top, or at its newest line when it was left on Chat, as a card opened in the stacked view.
 function selectCard(id) {
@@ -5062,7 +5315,7 @@ function listRow(s) {
   if (s.id === chosenId) row.setAttribute("aria-current", "true");
   const first = el("span", "rowline");
   if (hasNumber(s)) { const no = el("span", "wno"); no.append(el("span", "wnoW", "W"), cardLabel(s).slice(1)); first.append(no); }
-  first.append(el("span", "rowtitle", s.title || s.id));
+  first.append(...noteArea(s), el("span", "rowtitle", s.title || s.id));
   if (s.state === "done" && !s.archived && state.canWrite) first.append(titleArchive(s));
   const hits = state.query && state.hits[s.id];
   if (hits) first.append(el("span", "hitcount", hits.length + (hits.length === 1 ? " match" : " matches")));
@@ -5088,7 +5341,9 @@ function listRow(s) {
 function drawSplit(live, old) {
   const list = document.getElementById("splitList"), archiveFold = document.getElementById("archiveFold");
   const before = chosenId;
-  chosenId = pickSelected(live.concat(archiveFold.open ? old : []).map(s => s.id), chosenId);
+  const ids = live.concat(archiveFold.open ? old : []).map(s => s.id);
+  chosenId = pickSelected(ids, chosenId, listed);
+  listed = ids;
   const scrolled = list.scrollTop;
   const rows = drawGroups(live, listRow);
   if (old.length) {
@@ -5183,14 +5438,90 @@ function boardTabs() {
   const sessions = [listening.home].concat(sessionNames().filter(n => n !== listening.home));
   return sessions.length > 1 || areaEntries().length ? places(sessions) : [];
 }
+let windowTab;  // the choice of this window, read once: another window's later choice changes nothing here
 function chosenTab() {
-  let chosen = null;
-  try { chosen = localStorage.getItem("board-tab"); } catch (e) {}
-  return chosen !== null && boardTabs().some(t => t.key === chosen) ? chosen : null;
+  if (windowTab === undefined) windowTab = keptHere("board-tab") || ALL_TABS;
+  return windowTab !== ALL_TABS && boardTabs().some(t => t.key === windowTab) ? windowTab : null;
 }
-function chooseTab(key) {
-  try { if (key === null) localStorage.removeItem("board-tab"); else localStorage.setItem("board-tab", key); } catch (e) {}
+function chooseTab(key) { windowTab = key === null ? ALL_TABS : key; keepHere("board-tab", windowTab); }
+
+// Where the person was, per tab (All is "*"): in the split view the chosen card, the cards listed after it, and how far the list
+// and the card were scrolled; in the stacked view how far the page was; and the cards that were open, each with its tab. A tab
+// chosen again shows that. Kept in the window (sessionStorage), so two open windows do not disturb each other and a reload
+// comes back to it, and in the browser (localStorage), where a new window starts from the last one's.
+const ALL_TABS = "*", PLACES_KEPT = "board-places", PLACE_SAVED_MS = 250;
+function keptHere(key) { try { const own = sessionStorage.getItem(key); return own === null ? localStorage.getItem(key) : own; } catch (e) { return null; } }
+function keepHere(key, value) { try { sessionStorage.setItem(key, value); localStorage.setItem(key, value); } catch (e) {} }
+const wasAt = (() => { try { const kept = JSON.parse(keptHere(PLACES_KEPT)); return kept && typeof kept === "object" ? kept : {}; } catch (e) { return {}; } })();
+const drawnTab = {};  // card id -> the tab an open card shows, chosen or by its default
+let cameBackTo = null, cameBackAt = 0, placeTimer = 0;
+const SETTLES_MS = 5000;  // how long after a load a chat's full texts, the fonts and the sessions still move the page
+// Notes where the person is now. Not before their first act since the page came back to where they were (cameBackTo is "" from
+// then on), since what loads late can move the page meanwhile, and not on the Team page or during a search.
+function keepPlace() {
+  clearTimeout(placeTimer); placeTimer = 0; scrolled = false;
+  if (cameBackTo !== "" || teamOn || dragging || state.query) return;
+  const key = chosenTab() || ALL_TABS, place = wasAt[key] || (wasAt[key] = {}), pane = cardPane();
+  if (pane) {
+    place.card = chosenId; place.next = listed.slice(listed.indexOf(chosenId) + 1).slice(0, 30);
+    place.list = Math.round(document.getElementById("splitList").scrollTop); place.pane = Math.round(pane.scrollTop);
+    if (chosenId) place.cardTab = drawnTab[chosenId];
+  } else {
+    place.page = Math.round(window.scrollY);
+    place.open = Object.fromEntries(state.streams.filter(s => expanded[s.id] && inTab(s, chosenTab())).map(s => [s.id, drawnTab[s.id] || ""]));
+  }
+  const known = new Set(boardTabs().map(t => t.key).concat(ALL_TABS));
+  for (const other of Object.keys(wasAt)) if (state.loaded >= COLLECTIONS.length && !known.has(other)) delete wasAt[other];
+  keepHere(PLACES_KEPT, JSON.stringify(wasAt));
 }
+function keepPlaceSoon() { if (!placeTimer) placeTimer = setTimeout(keepPlace, PLACE_SAVED_MS); }
+let scrolled = false;  // since the last note
+document.addEventListener("scroll", () => { scrolled = true; keepPlaceSoon(); }, { capture: true, passive: true });
+// As the page goes, only a scroll not noted yet: the closing connection has just drawn the page as if no session listened.
+window.addEventListener("pagehide", () => { if (scrolled) keepPlace(); });
+// Puts the cards back as they were on a tab, before it is drawn. A card that left the tab gives its place to the next one in
+// the list (see pickSelected).
+function putCardsBack(key) {
+  const place = wasAt[key || ALL_TABS];
+  if (!place) return;
+  if (place.open) for (const s of state.streams) if (inTab(s, key)) { expanded[s.id] = s.id in place.open; if (place.open[s.id]) tabs[s.id] = place.open[s.id]; }
+  if (place.card) {
+    chosenId = place.card; listed = [place.card].concat(place.next || []);
+    if (place.cardTab && splitShown()) tabs[place.card] = place.cardTab;
+  }
+}
+// The heights of a card's sticky parts are measured in the frame after a drawing (watchCardParts) and move the text once
+// more, so the scroll is set again two frames later, unless the person did something meanwhile.
+let scrollTurn = 0;
+function scrollBackTo(key) {
+  const place = wasAt[key || ALL_TABS] || {}, turn = ++scrollTurn;
+  const set = () => {
+    const pane = cardPane();
+    if (!pane) { if (place.page !== undefined) window.scrollTo(0, place.page); return; }
+    document.getElementById("splitList").scrollTop = place.list || 0;
+    pane.scrollTop = chosenId === place.card ? place.pane || 0 : 0;
+  };
+  set();
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (turn === scrollTurn) set(); }));
+}
+// A press on a tab.
+function goToTab(key) {
+  personActed(); keepPlace(); chooseTab(key); putCardsBack(key); render(); scrollBackTo(key);
+}
+// Once the board is read, and again when the sessions' names come in later and change the tab that shows.
+function comeBack() {
+  const key = chosenTab() || ALL_TABS;
+  if (state.loaded < COLLECTIONS.length || cameBackTo === key || cameBackTo === "") return;
+  cameBackTo = key; cameBackAt = Date.now();
+  putCardsBack(key === ALL_TABS ? null : key); render(); scrollBackTo(key);
+}
+// Every drawing right after a load, and the fonts arriving, go back to that scroll, until the person's first act.
+function settlePlace() { if (cameBackTo && Date.now() - cameBackAt < SETTLES_MS) scrollBackTo(chosenTab()); }
+if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => requestAnimationFrame(settlePlace));
+// From the person's first act on, the page follows them.
+function personActed() { scrollTurn++; if (cameBackTo !== null) cameBackTo = ""; }
+for (const name of ["pointerdown", "keydown", "wheel"]) document.addEventListener(name, personActed, { capture: true, passive: true });
+try { history.scrollRestoration = "manual"; } catch (e) {}
 // Each tab counts its cards on the board that need the person, and shows nothing at 0. A session's own
 // tab has the session's marks and i, a pencil that changes its label, and, but for the home session's, an x that closes
 // it (see closeSessionTab). An area's tab says which session runs it when there are several, and has a menu.
@@ -5204,7 +5535,7 @@ function drawTabs() {
     t.setAttribute("role", "tab"); t.setAttribute("aria-selected", String(chosen === key));
     if (key !== null) t.dataset.place = key;
     if (tip) t.title = tip;
-    t.addEventListener("click", () => { chooseTab(key); render(); });
+    t.addEventListener("click", () => goToTab(key));
     return { t, count: () => { if (need) t.append(el("span", "n", need)); return t; } };
   };
   const wrapped = (...parts) => { const wrap = el("span", "sessiontab"); wrap.setAttribute("role", "presentation"); wrap.append(...parts); return wrap; };
@@ -6681,8 +7012,8 @@ function showTeamPage(on, tab) {
   presenceSentAt = 0; boardTouched();
   if (teamOn) { loadTeam(); if (team && team.link && isAdmin(team.link)) loadInvites(); }
 }
-document.getElementById("teamToggle").addEventListener("click", () => showTeamPage(true));
-document.getElementById("boardTab").addEventListener("click", () => showTeamPage(false));
+document.getElementById("teamToggle").addEventListener("click", () => { keepPlace(); showTeamPage(true); });
+document.getElementById("boardTab").addEventListener("click", () => { const was = teamOn; showTeamPage(false); if (was) scrollBackTo(chosenTab()); });
 // A #team/<tab> or #W20.10-D23 address typed or pasted while the page is open opens that tab or that ask.
 window.addEventListener("hashchange", () => { const tab = hashTab(); if (tab && window.board && window.board.team) showTeamPage(true, tab); else jumpToHash(); });
 // A board that shares reads the link every 15 seconds too, so its cards' sharing marks stay current.
@@ -6700,6 +7031,7 @@ function start() {
     if (!seen.has(name)) { seen.add(name); state.loaded++; }
     if (state.loaded >= COLLECTIONS.length) { clearTimeout(timer); if (state.error.startsWith("The board")) state.error = ""; }
     render();
+    if (last) comeBack();
     if (last) jumpToHash();  // an ask named in the address the page was opened with
   }, e => {
     // The server-down text already points to /board: a stream error while it shows leaves it in place.
@@ -6721,6 +7053,7 @@ installApp.addEventListener("click", async () => {
   const offer = installOffer; installOffer = null; installApp.hidden = true;
   offer.prompt(); await offer.userChoice.catch(() => {});
 });
+readDrafts();
 (async () => {
   const use = window.claude && window.claude.use;
   state.db = use ? await window.claude.use("db") : null;

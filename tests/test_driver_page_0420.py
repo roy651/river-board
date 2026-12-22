@@ -170,9 +170,9 @@ finish(out);
         streams = [card("w1", 1, "idle", owner="bob"), card("w2", 2, "idle")]
         for on, says in ((True, "bob wakes for it."), (False, "bob reads it at its next prompt.")):
             result = self.probe(self.fixture(on, streams=streams), """
-expanded.w2 = true; render(); movingArea.w2 = { to: boardTabs().find(t => t.session === "bob").key, subs: false, refused: "" }; render(); await wait(30);
+expanded.w2 = true; render(); openPanel(state.streams.find(s => s.id === "w2"), "area"); const to = movingArea.w2.to = boardTabs().find(t => t.session === "bob").key; render(); await wait(30);
 const form = byId("movearea-w2").closest(".teamform").textContent;
-await dropOnTab("w2", movingArea.w2.to); finish({ form, moved: byId("movedText").textContent });
+await dropOnTab("w2", to); finish({ form, moved: byId("movedText").textContent });
 """)
             self.assertTrue(result["form"].endswith("the card becomes bob's, and " + says), result["form"])
             self.assertTrue(result["moved"].endswith("It is bob's now, and " + says), result["moved"])

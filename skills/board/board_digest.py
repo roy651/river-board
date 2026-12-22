@@ -229,7 +229,8 @@ def waiting_entries(live, items, talk, now):
     asks.sort(key=lambda pair: (pair[0] is None, pair[0] or now))
     def reason(asked, item):
         ask = board_items.ask_id(item, cards[item["stream"]])
-        return (ask + " " if ask else "") + short(item.get("title")) + ", " + (age(asked, now) if asked else "age unknown")
+        title = short(item.get("title"))
+        return (ask + " " if ask else "") + title + (" " if title.endswith("?") else ", ") + (age(asked, now) if asked else "age unknown")
     return [dict(entry(cards[item["stream"]], reason(asked, item)), item=item["id"], ask=board_items.ask_id(item, cards[item["stream"]]),
                  **({"team": True} if item.get("askedBy") == "team" else {})) for asked, item in asks]
 

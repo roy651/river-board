@@ -20,9 +20,10 @@
 
 ## Quick start
 
-The steps below are for Claude Code. On OpenAI's Codex CLI, `board.py init --agent codex` connects the board
-instead: see [Codex](docs/reference.md#codex). On IBM Bob, `board.py init --agent bob --yes` installs it as a Bob
-plugin: see [Bob](docs/reference.md#bob).
+One agent is enough: [Claude Code](#claude-code), [Codex](#codex) or [IBM Bob](#ibm-bob). Each needs `python3` and a
+browser on the same machine.
+
+### Claude Code
 
 1. Install, in a shell:
 
@@ -41,6 +42,64 @@ plugin: see [Bob](docs/reference.md#bob).
 
 Updates: turn on auto-update once (`/plugin`, the Marketplaces tab, `cc-plugins`), and Claude Code installs new
 versions by itself. See [Updates](docs/reference.md#updates). What changed in each version: [CHANGELOG.md](CHANGELOG.md).
+
+### Codex
+
+1. Install. Clone the repository to a folder that stays, since Codex runs the board from there:
+
+   ```
+   git clone https://github.com/roy651/cc-plugins ~/cc-plugins
+   ```
+
+2. Connect. The first command shows what it would change, the second does it:
+
+   ```
+   python3 ~/cc-plugins/plugins/river-board/skills/board/board.py init --agent codex
+   python3 ~/cc-plugins/plugins/river-board/skills/board/board.py init --agent codex --yes
+   ```
+
+   Then start a new Codex session in your project folder, type `/hooks` and trust river-board's three hooks.
+
+3. Open the board: type `$river-board open`. The session offers the work streams it would put on it and
+   opens the page in your browser.
+
+4. Answer the first card: pick an option or write a reply, and press Send. Codex reads it when its turn ends, or with your
+   next prompt when it sits idle.
+
+To update: `git -C ~/cc-plugins pull`, then the last `init` command again. More in [Codex](docs/reference.md#codex).
+
+### IBM Bob
+
+1. Install. Clone the repository to a folder that stays, since Bob runs the board from there:
+
+   ```
+   git clone https://github.com/roy651/cc-plugins ~/cc-plugins
+   ```
+
+2. Connect. The first command shows what it would write, the second does it. It needs Bob Shell 2.0 or later:
+
+   ```
+   python3 ~/cc-plugins/plugins/river-board/skills/board/board.py init --agent bob
+   python3 ~/cc-plugins/plugins/river-board/skills/board/board.py init --agent bob --yes
+   ```
+
+   Then start `bob` in your project folder, and trust the folder when Bob asks: it runs river-board's hooks only in
+   folders you trust.
+
+3. Open the board: type `/river-board:board open`. The session offers the work streams it would put on it and opens the page
+   in your browser.
+
+4. Answer the first card: pick an option or write a reply, and press Send. Bob reads it with your next prompt. To have it
+   answered at once, press "Let the board run Bob" under the reply (Bob Shell 2.2.0 or later). Each turn costs coins. Bob asks
+   you only for what its own approval settings do not allow already.
+
+To update: `git -C ~/cc-plugins pull`, then the last `init` command again. More in [Bob](docs/reference.md#bob).
+
+### Without Claude Code
+
+On a machine with only Codex or Bob these are missing: Explain, which runs the `claude` command, the board on your phone and
+its pushes, the session meters, and the update dot. A written overview is not started by its button, which wakes a Claude Code
+session: ask your session for one. Everything else works.
 
 ## Why
 
@@ -83,9 +142,15 @@ that owns the card.
   part: your deadlines that are near or past, and teammates' cards that moved. See
   [Morning digest](docs/reference.md#morning-digest).
 
-- **Blocked cards.** A blocked card says who or what it waits on. Block a card by another card, yours or a
-  teammate's, and it comes back to Needs you with Unblock when that card is done. See
+- **Blocked cards.** A blocked card says who or what it waits on, with a link: "blocked by W20.10". A session's card that waits
+  on another card, or on one of your answers, goes on by itself when that is there. Block a card yourself by another card,
+  yours or a teammate's, and it comes back to Needs you with Unblock when that card is done. See
   [Blocked cards](docs/reference.md#blocked-cards).
+
+- **You finish the cards.** When its work is done, a session puts the result on the card with one button, Read. Your press
+  makes it done. Open a done card again from its Actions menu. See [Finished cards](docs/reference.md#finished-cards).
+
+- **Each area remembers where you were**: the card, its tab and the scroll, in this window, also after a reload.
 
 - **Board search.** A search box in the header shows only the cards whose title, summary, text, items or talk
   lines hold your words, and where each matched. Include archived adds the archive. See
@@ -98,7 +163,8 @@ that owns the card.
   name. The tabs are areas: each session has its own, and you add more with the plus button and move cards between
   them. See [Tabs and areas](docs/reference.md#tabs-and-areas).
 
-- **Team boards.** A small hub on a machine the team reaches carries notes between the members' boards, and each
+- **Team boards.** A small hub on a machine the team reaches carries notes between the members' boards (a draft Claude wrote for
+  a teammate goes out at your press, never before), and each
   member's cards show read-only on the Team page. The page reads a copy your board keeps, so it answers at once. Its
   tabs: Cards, one table of the team's cards to filter, sort and group, Messages, your notes and their answers,
   People, and Insights, the team's numbers per week (a manager sees every person, everyone else the team totals and their
@@ -157,7 +223,7 @@ The full reference is in [docs/reference.md](docs/reference.md):
 - [How it works](docs/reference.md#how-it-works) and [Use](docs/reference.md#use)
 - [Board on the phone](docs/reference.md#board-on-the-phone)
 - [Layout choices and Chat](docs/reference.md#layout-choices-and-chat)
-- [Reminders](docs/reference.md#reminders), [Blocked cards](docs/reference.md#blocked-cards),
+- [Reminders](docs/reference.md#reminders), [Blocked cards](docs/reference.md#blocked-cards), [Finished cards](docs/reference.md#finished-cards),
   [Recurring cards](docs/reference.md#recurring-cards) and the [Morning digest](docs/reference.md#morning-digest)
 - [Full text of a turn](docs/reference.md#full-text-of-a-turn) and [Explain](docs/reference.md#explain)
 - [Install as an app](docs/reference.md#install-as-an-app) and [Session meters](docs/reference.md#session-meters)
@@ -181,7 +247,8 @@ The full reference is in [docs/reference.md](docs/reference.md):
   phone. Its replies reach the board when the home session reads the page.
 - Claude cannot see the page, so layout problems are reported by you.
 - On IBM Bob, a reply reaches the session only with your next prompt in it, unless the board runs Bob ("Let the board
-  run Bob" in the cog, off by default since each turn costs coins; Bob Shell 2.2.0 or later). In a terminal, Bob runs the
+  run Bob" in the cog, off by default since each turn costs coins; Bob Shell 2.2.0 or later). It then asks you only for what
+  its own approval settings do not allow already. In a terminal, Bob runs the
   hooks only in a trusted folder, and skips them without a word elsewhere.
 - More in [Limits](docs/reference.md#limits).
 

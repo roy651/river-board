@@ -24,9 +24,11 @@ def ask_id(item, card):
     return label + "-" + LETTERS.get(item.get("kind") or "decision", "") + str(item["n"])
 
 
-# The morning digest's ask: one button, which finishes the card with no session (board_server.with_read_digests).
+# The asks with one button, Read, which makes the card done with no session (board_server.with_read_digests): the morning
+# digest's, and the one of a card its session finished (board_waits.finish).
 READ = "Read"
 READ_TITLE = "Read this digest"
+FINISHED = "Finished: "
 
 
 def read_ask(card_id, at):
@@ -34,8 +36,17 @@ def read_ask(card_id, at):
             "status": "open", "order": 1, "at": at}
 
 
+def finish_ask(card_id, text, at):
+    return {"stream": card_id, "kind": "action", "askedBy": "claude", "title": FINISHED + text, "options": [READ], "finish": True,
+            "status": "open", "order": 1, "at": at}
+
+
+def is_finish_ask(item):
+    return item.get("kind") == "action" and item.get("finish") is True and item.get("options") == [READ]
+
+
 def is_read_ask(item):
-    return item.get("kind") == "action" and item.get("runFindings") is True and item.get("options") == [READ]
+    return is_finish_ask(item) or (item.get("kind") == "action" and item.get("runFindings") is True and item.get("options") == [READ])
 
 
 def takes_a_button_only(item):
