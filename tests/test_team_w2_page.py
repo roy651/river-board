@@ -345,48 +345,30 @@ finish({ w1: marks("w1"), w2: marks("w2"), w3: marks("w3"), w4: marks("w4"), red
         self.assertNotEqual(late, plain)
         self.assertEqual(late, bad)
 
-    def test_my_card_writes_and_clears_its_deadline_and_area(self):
-        streams = [{"id": "w1", "no": 1, "title": "Mine", "state": "running", "deadline": PAST, "readAt": "2026-12-01T00:00:00Z", "updatedAt": "2026-12-01T00:00:00Z"},
-                   {"id": "w2", "no": 2, "title": "Free text", "state": "idle"}]
-        team = self.team(areas=["Infra", "UI"])
-        # Since 0.39.0 the boxes are in the Actions menu: Deadline... and Area... each open a small form in the note box.
+    def test_my_card_writes_and_clears_its_deadline(self):
+        streams = [{"id": "w1", "no": 1, "title": "Mine", "state": "running", "deadline": PAST, "readAt": "2026-12-01T00:00:00Z", "updatedAt": "2026-12-01T00:00:00Z"}]
+        # Since 0.39.0 the box is in the Actions menu: Deadline... opens a small form in the note box. A card's area is set
+        # by Move to area... since 0.41.0 (test_areas_0410), also on a team, whose list only suggests names.
         script = """
 const set = async (id, value) => { const box = byId(id); box.value = value; box.dispatchEvent(new Event("change")); await wait(50); };
-const open = async (id, label) => { button(byId("notebar-" + id), label).click(); await wait(50); };
-byId("head-w1").click(); byId("head-w2").click(); await wait(50);
-const result = { inMenu: ["w1", "w2"].map(id => [...byId("actionsmenu-" + id).querySelectorAll("button")].map(b => b.textContent).filter(t => t.endsWith("..."))),
-                 closedBoxes: [byId("deadline-w1"), byId("area-w1")].every(b => b === null) };
-await open("w1", "Deadline...");
+byId("head-w1").click(); await wait(50);
+const result = { inMenu: [...byId("actionsmenu-w1").querySelectorAll("button")].map(b => b.textContent).filter(t => t.endsWith("...")), closedBox: byId("deadline-w1") === null };
+button(byId("notebar-w1"), "Deadline...").click(); await wait(50);
 result.date = byId("deadline-w1").value; result.form = byId("deadline-w1").closest(".planform").getAttribute("aria-label");
 await set("deadline-w1", "2026-12-31");
 await set("deadline-w1", "");
-await open("w1", "Area...");
-Object.assign(result, { areaKind: byId("area-w1").tagName, options: byId("area-w1").tagName === "SELECT" ? [...byId("area-w1").options].map(o => o.textContent) : null, dateGone: byId("deadline-w1") === null });
-await set("area-w1", "UI");
-await open("w2", "Area...");
-result.freeKind = byId("area-w2").tagName;
-if (result.freeKind === "INPUT") await set("area-w2", "  Docs ");
-button(byId("notebar-w2"), "Done").click(); await wait(50);
-result.closed = byId("area-w2") === null;
+button(byId("notebar-w1"), "Done").click(); await wait(50);
+result.closed = byId("deadline-w1") === null;
 finish(result);
 """
-        on_team = self.probe({"team": team, "docs": {"streams": streams}}, script)
-        self.assertEqual(on_team["inMenu"], [["Send to...", "Move under...", "Blocked by...", "Deadline...", "Area..."]] * 2)
-        self.assertTrue(on_team["closedBoxes"])
-        self.assertEqual((on_team["form"], on_team["dateGone"], on_team["closed"]), ("Deadline", True, True))
-        self.assertEqual(on_team["date"], PAST)
-        self.assertEqual([on_team["areaKind"], on_team["options"]], ["SELECT", ["No area", "Infra", "UI"]])
-        writes = [c[1][0] for c in on_team["calls"] if c[0] == "batch"]
-        self.assertEqual([(w["op"], w["collection"], w["doc_id"]) for w in writes], [("update", "streams", "w1")] * 3)
-        self.assertEqual([{k: v for k, v in w["data"].items() if k in ("deadline", "area")} for w in writes],
-                         [{"deadline": "2026-12-31"}, {"deadline": None}, {"area": "UI"}])
+        result = self.probe({"team": self.team(areas=["Infra", "UI"]), "docs": {"streams": streams}}, script)
+        self.assertEqual(result["inMenu"], ["Send to...", "Move under...", "Blocked by...", "Deadline..."])
+        self.assertEqual((result["closedBox"], result["form"], result["closed"], result["date"]), (True, "Deadline", True, PAST))
+        writes = [c[1][0] for c in result["calls"] if c[0] == "batch"]
+        self.assertEqual([(w["op"], w["collection"], w["doc_id"], w["data"]["deadline"]) for w in writes],
+                         [("update", "streams", "w1", "2026-12-31"), ("update", "streams", "w1", None)])
         # Written as a card update the person made: updatedAt, and readAt with it on a card that was read.
         self.assertEqual(writes[0]["data"]["updatedAt"], writes[0]["data"]["readAt"])
-        # Off a team, the area is free text.
-        solo = self.probe({"docs": {"streams": streams}}, script)
-        self.assertEqual([solo["areaKind"], solo["freeKind"]], ["INPUT", "INPUT"])
-        solo_writes = [c[1][0] for c in solo["calls"] if c[0] == "batch"]
-        self.assertEqual([(w["doc_id"], w["data"].get("area")) for w in solo_writes if "area" in w["data"]], [("w1", "UI"), ("w2", "Docs")])
 
     def test_the_side_panel_shows_a_teammates_late_deadline_and_area(self):
         result = self.probe(self.board(), ROWS + """
@@ -451,30 +433,20 @@ finish(result);
         self.assertEqual(result["panel"], alice)
         self.assertEqual(result["people"], alice)
 
-    def test_typed_area_and_deadline_survive_a_redraw_and_write_on_change(self):
+    def test_a_typed_deadline_survives_a_redraw_and_writes_on_change(self):
         streams = [{"id": "w2", "no": 2, "title": "Free text", "state": "idle"}]
         result = self.probe({"docs": {"streams": streams}}, """
 byId("head-w2").click(); await wait(50);
-button(byId("notebar-w2"), "Area...").click(); await wait(50);
-byId("area-w2").focus(); type(byId("area-w2"), "Infra");
-render(); await wait(20);
-const result = { kept: [byId("area-w2").value, document.activeElement.id] };
 button(byId("notebar-w2"), "Deadline...").click(); await wait(50);
-const date = byId("deadline-w2"); date.value = "2026-12-31"; date.dispatchEvent(new Event("input", { bubbles: true }));
+const date = byId("deadline-w2"); date.focus(); date.value = "2026-12-31"; date.dispatchEvent(new Event("input", { bubbles: true }));
 render(); await wait(20);
-result.kept.push(byId("deadline-w2").value);
-result.writesBefore = calls.filter(c => c[0] === "batch").length;
+const result = { kept: [byId("deadline-w2").value, document.activeElement.id], writesBefore: calls.filter(c => c[0] === "batch").length };
 byId("deadline-w2").dispatchEvent(new Event("change")); await wait(50);
-// The area's draft outlives its form: the form opened again shows it, and its change writes it.
-button(byId("notebar-w2"), "Area...").click(); await wait(50);
-result.areaAgain = byId("area-w2").value;
-byId("area-w2").dispatchEvent(new Event("change")); await wait(50);
 finish(result);
 """)
-        self.assertEqual(result["kept"], ["Infra", "area-w2", "2026-12-31"])
-        self.assertEqual((result["writesBefore"], result["areaAgain"]), (0, "Infra"))
-        writes = [c[1][0]["data"] for c in result["calls"] if c[0] == "batch"]
-        self.assertEqual([{k: v for k, v in w.items() if k in ("area", "deadline")} for w in writes], [{"deadline": "2026-12-31"}, {"area": "Infra"}])
+        self.assertEqual(result["kept"], ["2026-12-31", "deadline-w2"])
+        self.assertEqual(result["writesBefore"], 0)
+        self.assertEqual([c[1][0]["data"]["deadline"] for c in result["calls"] if c[0] == "batch"], ["2026-12-31"])
 
     def test_areas_refused_by_an_older_hub_show_the_hubs_text_by_the_editor(self):
         fixture = self.board()

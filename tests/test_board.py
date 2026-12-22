@@ -63,6 +63,10 @@ def page_function(name, html=None):
 RECORD_FUNCTIONS = ["sessionRecords", "nameHeard", "hooksSeen", "sessionRecord", "recordHover", "sessionMarks", "markSpans", "infoButton"]
 SESSION_FUNCTIONS = ["cardSession", "sessionNames", "sessionLabels", "sessionLabel", "ownerChip", "waits", "isBusy", "notListening", "notListeningTip"] + RECORD_FUNCTIONS
 # The state the page's notListening reads: the minute, the time the page opened, and when each session's waiter left.
+# The areas behind the tabs (0.41.0), and the readable id of an ask, which most drawings use.
+AREA_FUNCTIONS = ["areaEntries", "cardArea", "areaOf", "ownKey", "tabOf", "inTab", "places", "boardTabs", "chosenTab", "chooseTab", "sessionChoiceLabel", "canMoveArea"]
+ASK_FUNCTIONS = ["hasNumber", "cardLabel", "askId", "askChip", "isReadAsk", "isSettled"]
+PAGE_CONSTS = ("const AREA_MAX", "const ASK_LETTERS", "let shownTab")
 LISTENING_CONSTS = ("const NOT_LISTENING_AFTER_MS", "const BUSY_AWAY_MS", "const pageOpenedAt", "const leftAt")
 
 
@@ -1020,8 +1024,11 @@ class FakeNode {
   }
   replaceWith(text) { this.parent.children.splice(this.parent.children.indexOf(this), 1, String(text)); }
   remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); }
+  matches() { return false; }
+  get dataset() { return this._dataset || (this._dataset = {}); }
   cloneNode() { const copy = Object.assign(new FakeNode(this.tag), this, { children: [] }); copy.append(...this.children.map(c => c instanceof FakeNode ? c.cloneNode() : c)); return copy; }
 }
+globalThis.window = globalThis.window || globalThis;
 globalThis.document = { createElement: (tag) => new FakeNode(tag), createDocumentFragment: () => new FakeNode("#fragment"), createTextNode: (text) => String(text) };
 const textOf = (n) => typeof n === "string" ? n : n.children.map(textOf).join("");
 const shape = (n) => n.children.map(c => typeof c === "string" ? c : [c.tag, c.className, textOf(c), c.title]).filter(c => c !== "");
@@ -1040,9 +1047,10 @@ function drawPrivateChoice() {}
 """
 
     def page_helpers(self, html=None):
-        names = ["zoneName", "applyZone", "logTime", "showTime", "zoneLabel", "zoneTimes", "selectionText"]
+        names = ["zoneName", "applyZone", "logTime", "showTime", "zoneLabel", "zoneTimes", "selectionText"] + SESSION_FUNCTIONS + AREA_FUNCTIONS + ASK_FUNCTIONS
         html = PAGE.read_text() if html is None else html
         el_line = next(line for line in html.splitlines() if line.startswith("const el = "))
+        el_line += "\n" + "\n".join(line for line in html.splitlines() if line.startswith(PAGE_CONSTS))
         return self.FAKE_DOM + el_line + "\n" + "\n".join(page_function(name, html) for name in names) + "\n"
 
     def run_page_code(self, script):
@@ -1179,9 +1187,9 @@ console.log(JSON.stringify({
     def order_script(self):
         """The page's card order with the stand-in document and an empty board state the test fills in."""
         page = PAGE.read_text()
-        consts = [line for line in page.splitlines() if line.startswith(("const STATE_ORDER", "let shownSession", "const CHILD_LINE_MOST") + LISTENING_CONSTS)]
-        names = ["isRecurring", "parkedNote", "markParked", "facts", "rankOf", "streamOrder", "archiveOrder", "scrollShift", "chooseAnchor", "stateKey", "dimmed", "frameClasses", "childLine", "parentLine", "familyLink", "inSession", "inArea", "cardArea", "workLine", "workList"] + SESSION_FUNCTIONS
-        return self.page_helpers() + "let heldRead = null, manualOn = false, tabsMode = \"none\";\nlet listening = { sessions: [], home: \"home\" };\nconst state = { items: [], reads: [], streams: [] };\nconst editing = new Set();\n" + "\n".join(consts) + "\n" + "\n".join(page_function(name) for name in names) + "\n"
+        consts = [line for line in page.splitlines() if line.startswith(("const STATE_ORDER", "const CHILD_LINE_MOST") + LISTENING_CONSTS)]
+        names = ["isRecurring", "parkedNote", "markParked", "facts", "rankOf", "streamOrder", "archiveOrder", "scrollShift", "chooseAnchor", "stateKey", "dimmed", "frameClasses", "childLine", "parentLine", "familyLink", "workLine", "workList"]
+        return self.page_helpers() + "let heldRead = null, manualOn = false;\nlet listening = { sessions: [], home: \"home\" };\nconst state = { items: [], reads: [], streams: [] };\nconst editing = new Set();\n" + "\n".join(consts) + "\n" + "\n".join(page_function(name) for name in names) + "\n"
 
     def test_page_orders_cards_by_state(self):
         script = self.order_script() + """
@@ -1359,7 +1367,7 @@ const rendered = (frag) => frag.children.map(tree).filter(c => c !== "");
     # The team parts of the card's note box and of render(), stood in for in the tests of the board's own parts;
     # test_team.py tests the real ones. `var` and function declarations, so a script may include them twice.
     TEAM_STUBS = """
-var sendingTo = {}, movingUnder = {}, movingSession = {}, teamOn = false;
+var sendingTo = {}, movingUnder = {}, movingArea = {}, teamOn = false;
 function cardTeamButtons() { return []; }
 function takenNote() { return null; }
 function drawTeam() {}
@@ -1369,7 +1377,7 @@ function drawTeam() {}
         """The page's text helpers and its structured-text renderer, with the stand-in document."""
         page = PAGE.read_text() if page is None else page
         names = ["richText", "rich", "structured", "inlineText", "codeBox", "copyButton", "pathAtStart", "trimUrl", "webLink",
-                 "pathChip", "freshLine", "replyText", "splitChoice", "said", "firstSentence", "endsSentence", "chatOf", "chatLines", "chatEntries", "cardEntries", "chatStart", "revealLine", "chatLinks", "chatMatches", "chatJump", "jumpInChat", "chatFind", "whoName"]
+                 "pathChip", "freshLine", "replyText", "splitChoice", "said", "firstSentence", "endsSentence", "chatOf", "chatLines", "chatEntries", "cardEntries", "chatEnd", "revealLine", "chatLinks", "chatMatches", "chatJump", "jumpInChat", "chatFind", "whoName", "structuredBox", "cardPart", "lineSections", "sectionMark", "leadingLabels", "messageBlocks", "namesCard"]
         consts = [line for line in page.splitlines() if line.startswith(("const FILE_EXT", "const WORD", "const PATH_START", "const LOG_LINE_MAX", "const CHAT_LAST", "const chats"))]
         return self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + self.TREE + self.TEAM_STUBS
 
@@ -1675,12 +1683,12 @@ FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 applyZone("UTC");
 const pinnable = (node) => node, askedFold = () => null, openFolds = new Set();
 let listening = { sessions: [], home: "home" };
-const waits = (session) => listening.sessions.includes(session);
+waits = (session) => listening.sessions.includes(session);
 globalThis.window = globalThis; window.board = { turns: true };
 let fullOn = true;
 const turns = [{ id: "u1", lines: ["t1"], end: "2026-12-08T10:05:00Z", text: "## Result\\n**foo** bar\\n```\\nnpm test\\n```" }];
 const fullTextBox = () => el("div"), cardTurns = () => turns;
-const state = { items: [], talk: [{ id: "t1", stream: "a", who: "claude", kind: "update", item: "", text: "done", at: "2026-12-08T10:00:00Z" }] };
+const state = { streams: [], items: [], talk: [{ id: "t1", stream: "a", who: "claude", kind: "update", item: "", text: "done", at: "2026-12-08T10:00:00Z" }] };
 const found = (find) => { chatOf("a").find = find; talkFace({ id: "a", owner: "zed" }); return chatOf("a").matches.length; };
 console.log(JSON.stringify({ plain: found("foo bar"), marks: found("**"), heading: found("## "), copy: found("copy"), code: found("npm test") }));
 """
@@ -2130,6 +2138,7 @@ console.log(JSON.stringify({ defaults, kept, bad, refused, storedAfterRefused: s
                  "unseen", "sessionStatus", "cardSession", "renderBar", "waits", "isBusy", "notListening", "notListeningTip", "setAlerts", "mirrorDoc", "mirrorView", "drawMirror"] + RECORD_FUNCTIONS
         return self.page_helpers(page) + """
 globalThis.window = globalThis;
+function placeSearchRow() {}
 const nodes = {};
 document.getElementById = (id) => nodes[id] || (nodes[id] = new FakeNode("div"));
 document.querySelector = (selector) => selector === "header.top" ? document.getElementById("top") : null;
@@ -2162,6 +2171,7 @@ const headRight = document.getElementById("headRight"), menuWrap = document.getE
 headRight.append(document.getElementById("clock"), document.getElementById("meters"), tools, menuWrap);
 bar.append(document.getElementById("counts")); bar.hidden = true;
 const top = document.getElementById("top"), title = document.getElementById("boardTitle");
+title.style = {};
 """ + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + "\n"
 
     def test_page_header_rows_chip_and_alerts(self):
@@ -2224,7 +2234,7 @@ console.log(JSON.stringify({ noCountdowns, countdowns, again, zoned, removed, ze
         for gone in ['id="alerts"', 'id="tally"', "header.top.counting"]:
             self.assertNotIn(gone, page)
         # Three icon buttons with a hover text and an accessible name, each an inline 16px SVG.
-        for button_id, name in [("newStream", "New work stream"), ("collapseAll", "Collapse all"), ("expandAll", "Expand all")]:
+        for button_id, name in [("newStream", "New card or area"), ("collapseAll", "Collapse all"), ("expandAll", "Expand all")]:
             self.assertIn('<button class="iconbtn" id="' + button_id + '" title="' + name + '" aria-label="' + name + '"><svg viewBox="0 0 24 24"', page)
         self.assertIn(".iconbtn svg { width: 16px; height: 16px; }", page)
 
@@ -2517,7 +2527,7 @@ const render = () => {};
 globalThis.window = globalThis;
 const pinnable = (node) => node;
 const listening = { sessions: ["zed"], home: "home" };
-const waits = (session) => listening.sessions.includes(session);
+waits = (session) => listening.sessions.includes(session);
 let fullOn = false;
 const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
 const state = { items: [], talk: [] };
@@ -2550,7 +2560,7 @@ const drafts = {};
 const render = () => {};
 globalThis.window = globalThis;  // no board server here, so the reply box takes no files
 const pinnable = (node) => node;
-const waits = () => false;
+waits = () => false;
 const listening = { sessions: [], home: "home" };
 const hostile = "<img src=x onerror=1>";
 let fullOn = false;
@@ -2573,15 +2583,15 @@ console.log(JSON.stringify({
 }));
 """
         result = self.run_page_code(script)
-        # (f) The resume line comes first in "New since you last read", with its label, and its text stays text.
+        # (f) "New since you last read" goes newest first, the resume line in its place with its label, its text as text.
         resume_text = "Waited on <img src=x onerror=1>. Next: rerun."
-        self.assertEqual(result["fresh"], [["li.resume", ["time", "11:20 UTC"], " ", ["b.resumelabel", "Back from park"], " ", resume_text],
-                                           ["li", ["time", "11:10 UTC"], " ", "first update"],
-                                           ["li", ["time", "11:30 UTC"], " ", "later update"]])
-        # In the transcript, time order, the label as its kind and the accent class.
-        self.assertEqual(result["talk"], [["said claude", "Claude · 12-08 11:10 UTC · update"],
+        self.assertEqual(result["fresh"], [["li", ["time", "11:30 UTC"], " ", "later update"],
+                                           ["li.resume", ["time", "11:20 UTC"], " ", ["b.resumelabel", "Back from park"], " ", resume_text],
+                                           ["li", ["time", "11:10 UTC"], " ", "first update"]])
+        # In the transcript too, newest first, the label as its kind and the accent class.
+        self.assertEqual(result["talk"], [["said claude", "Claude · 12-08 11:30 UTC · update"],
                                           ["said claude resume", "Claude · 12-08 11:20 UTC · Back from park"],
-                                          ["said claude", "Claude · 12-08 11:30 UTC · update"]])
+                                          ["said claude", "Claude · 12-08 11:10 UTC · update"]])
         self.assertEqual(result["tags"], [])
         self.assertIn(".newbox li.resume { list-style: none; margin-left: -18px; border-left: 3px solid var(--accent);", page)
         self.assertIn(".said.resume { background: var(--accent-soft);", page)
@@ -2599,7 +2609,7 @@ const drafts = {};
 const render = () => {};
 globalThis.window = globalThis;
 const pinnable = (node) => node;
-const waits = () => false;
+waits = () => false;
 const listening = { sessions: [], home: "home" };
 let fullOn = false;
 const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
@@ -2635,7 +2645,7 @@ Promise.resolve(button.on.click()).then(() => console.log(JSON.stringify({
 const stored = {};
 globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); } };
 """ + page_function("storedOn", page) + page_function("saveOn", page) + """
-const keys = ["board-session-tabs", "board-manual-order", "board-pins"];
+const keys = ["board-manual-order", "board-pins"];
 const first = keys.map(storedOn);
 stored["board-pins"] = "yes";
 const unknown = storedOn("board-pins");
@@ -2644,9 +2654,9 @@ saveOn("board-pins", false); const off = [storedOn("board-pins"), stored["board-
 console.log(JSON.stringify({ first, unknown, on, off }));
 """
         result = self.run_page_code(script)
-        self.assertEqual(result, {"first": [False, False, False], "unknown": False, "on": [True, "on"], "off": [False, "off"]})
-        # The tabs are a choice of three, none by default (test_layout_0380 TabsTest).
-        self.assertIn('<div class="opts" id="tabsOpts"><button class="opt" data-tabs-choice="none">None</button><button class="opt" data-tabs-choice="session">By session</button><button class="opt" data-tabs-choice="area">By area</button></div>', page)
+        self.assertEqual(result, {"first": [False, False], "unknown": False, "on": [True, "on"], "off": [False, "off"]})
+        # The tabs are no setting any more (0.41.0, test_areas_0410).
+        self.assertNotIn("tabsOpts", page)
         self.assertIn('<label class="check" title="On: cards stay where you put them, and a new card goes to the top. Off: cards are ordered by state and latest change."><input type="checkbox" id="manualShow"> Order cards manually</label>', page)
         self.assertIn('id="pinsShow"> Show pins</label>', page)
 
@@ -2711,6 +2721,7 @@ for (const key of ["updates", "needs", "talk", "pins"]) {
   const shown = drawn();
   const notes = all(shown).filter(n => n.tag === "textarea");
   boxes[key] = { ids: notes.map(n => n.id), values: notes.map(n => n.value), last: shown.children[shown.children.length - 1].className };
+  if (key === "talk") boxes[key].above = shown.children[shown.children.length - 2].className;
 }
 // With "Order cards manually": the handle, named after its card, only for a viewer who can write.
 manualOn = true;
@@ -2721,10 +2732,12 @@ console.log(JSON.stringify({ boxes, grip, readOnly }));
 """
         result = self.run_page_code(script)
         boxes = result["boxes"]
-        # One box per card on each of the four tabs, last on the card, and the draft typed on one tab is kept.
+        # One box per card on each of the four tabs, last on the card, and the draft typed on one tab is kept. On Chat it
+        # stands above the lines.
         self.assertEqual(boxes["updates"], {"ids": ["ask-a"], "values": [""], "last": "notebar"})
-        for key in ["needs", "talk", "pins"]:
+        for key in ["needs", "pins"]:
             self.assertEqual(boxes[key], {"ids": ["ask-a"], "values": ["half a thought"], "last": "notebar"}, key)
+        self.assertEqual(boxes["talk"], {"ids": ["ask-a"], "values": ["half a thought"], "last": "scene", "above": "notebar intop"})
         self.assertEqual(result["grip"], ["Move W3 A"])
         self.assertEqual(result["readOnly"], {"grip": 0, "notes": 0})
 
@@ -2761,11 +2774,11 @@ FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 applyZone("UTC");
 const pinnable = (node) => node, askedFold = () => null;
 let listening = { sessions: [], home: "home" };
-const waits = (session) => listening.sessions.includes(session);
+waits = (session) => listening.sessions.includes(session);
 const answered = { status: "answered", repliedAt: "2026-12-08T11:00:00Z" };
 const statuses = [chatStatus(answered, false), chatStatus(answered, true), chatStatus(Object.assign({}, answered, { seenAt: "2026-12-08T11:01:00Z" }), false),
   chatStatus(Object.assign({}, answered, { status: "closed" }), true), chatStatus(Object.assign({}, answered, { status: "open", seenAt: "2026-12-08T11:01:00Z" }), true), chatStatus(null, true)];
-const state = { items: [
+const state = { streams: [], items: [
   { id: "i1", stream: "a", askedBy: "claude", status: "answered", repliedAt: "2026-12-08T11:00:00Z" },
   { id: "n1", stream: "a", askedBy: "you", reply: "hello", status: "closed", repliedAt: "2026-12-08T10:00:00Z" },
   { id: "n2", stream: "a", askedBy: "you", reply: "hello", status: "answered", repliedAt: "2026-12-08T11:30:00Z" },
@@ -2793,13 +2806,13 @@ const closed = shown();
 const search = (find, at) => { chats.a.find = find; chats.a.at = at; const face = talkFace({ id: "a", owner: "zed" }), box = face.querySelectorAll(".talk")[0];
   return { count: textOf(face.querySelectorAll(".chatfind")[0].children[1]), hits: box.querySelectorAll(".hit").map(n => textOf(n.children[1])), current: box.querySelectorAll(".current").map(n => textOf(n.children[1])), matches: chats.a.matches.length, total: chats.a.total }; };
 const counted = search("LINE 1", -1);
-// Enter, as the search box runs it: the newest match, line 19, shown with the lines after it.
+// Enter, as the search box runs it: the newest match, line 19, shown with the lines above it.
 const render = () => {}, scrollToTarget = () => {}; document.querySelector = () => null;
-const enter = () => { jumpInChat("a", -1); return Object.assign(search("LINE 1", chats.a.at), { first: chats.a.first, lines: talkFace({ id: "a", owner: "zed" }).querySelectorAll(".said").length }); };
+const enter = () => { jumpInChat("a", 1); return Object.assign(search("LINE 1", chats.a.at), { first: chats.a.first, lines: talkFace({ id: "a", owner: "zed" }).querySelectorAll(".said").length }); };
 const revealed = enter(), older = enter();
-jumpInChat("a", 1); const newer = chats.a.matches[chats.a.at];
+jumpInChat("a", -1); const newer = chats.a.matches[chats.a.at];
 const none = search("zebra", -1), header = search("update", -1), cleared = search("", -1);
-// A new line: with a first line set, or all, the lines above stay; the last five move on.
+// A new line: with a first line set, or all, the lines under it stay; the last five move on.
 const addLine = (n) => state.talk.push({ id: "t" + n, stream: "a", who: "claude", kind: "update", item: "", text: "line " + n, at: "2026-12-08T12:" + n + ":00Z" });
 addLine(30); const keptFirst = shown();
 chats.a.first = "all"; addLine(31); const keptAll = shown();
@@ -2812,54 +2825,54 @@ const copyButtons = talkFace({ id: "b", owner: "zed" }).querySelectorAll(".copy"
 const shortChat = talkFace({ id: "b", owner: "zed" }).querySelectorAll(".chatfind").length;
 state.talk = state.talk.filter(t => t.stream !== "b" || t.id < "b5");
 const fiveLines = talkFace({ id: "b", owner: "zed" }).querySelectorAll(".chatfind").length;
-const jumps = [chatJump(-1, 4, -1), chatJump(-1, 4, 1), chatJump(3, 4, -1), chatJump(0, 4, -1), chatJump(3, 4, 1)];
+const jumps = [chatJump(-1, 4, -1), chatJump(-1, 4, 1), chatJump(0, 4, 1), chatJump(3, 4, 1), chatJump(0, 4, -1)];
 const ids = (n) => Array.from({ length: n }, (_, k) => ({ id: "l" + k }));
 console.log(JSON.stringify({ statuses, items, away, zedListens, fifteen, all, otherCard, closed, counted, revealed, older, newer, none, header, cleared, keptFirst, keptAll, lastFive, copyFound, npmFound, copyButtons, shortChat, fiveLines, jumps,
   matches: chatMatches(["Alpha one", "beta", "ALPHA two"], "alpha"), blank: chatMatches(["a"], "  "),
-  starts: [chatStart(ids(12), ""), chatStart(ids(12), "all"), chatStart(ids(12), "l3"), chatStart(ids(12), "gone"), chatStart(ids(3), "")],
-  links: [chatLinks(ids(5), 0), chatLinks(ids(6), 1), chatLinks(ids(12), 7), chatLinks(ids(12), 0), chatLinks(ids(60), 25)] }));
+  ends: [chatEnd(ids(12), ""), chatEnd(ids(12), "all"), chatEnd(ids(12), "l8"), chatEnd(ids(12), "gone"), chatEnd(ids(3), "")],
+  links: [chatLinks(ids(5), 5), chatLinks(ids(6), 5), chatLinks(ids(12), 5), chatLinks(ids(12), 12), chatLinks(ids(60), 35)] }));
 """
         result = self.run_page_code(script)
         self.assertEqual(result["statuses"], ["Waiting for Claude's next turn", "Claude's session is listening", "Claude is working on this", "", "", ""])
         # A line names its item; a note finds the person's latest item on its card with the same text.
         self.assertEqual(result["items"], ["i1", "n2", None])
-        # The last five lines, with both links above them, and the status under the person's newest line, by the
-        # owner's waiter.
-        last_five = ["line 25", "line 26", "line 27", "line 28", "hello"]
+        # The last five lines, newest first, with both links under them, and the status under the person's newest line,
+        # by the owner's waiter.
+        last_five = ["hello", "line 28", "line 27", "line 26", "line 25"]
         self.assertEqual(result["away"], {"lines": last_five, "links": ["Show 10 earlier", "Show all 30"], "waits": ["Waiting for Claude's next turn"]})
         self.assertEqual(result["zedListens"]["waits"], ["Claude's session is listening"])
-        self.assertEqual((len(result["fifteen"]["lines"]), result["fifteen"]["lines"][0]), (15, "line 15"))
+        self.assertEqual((len(result["fifteen"]["lines"]), result["fifteen"]["lines"][-1]), (15, "line 15"))
         self.assertEqual(result["fifteen"]["links"], ["Show 10 earlier", "Show all 30"])
         self.assertEqual((len(result["all"]["lines"]), result["all"]["links"]), (30, ["Show the last five"]))
         # What a card shows is kept per card: another card still shows its last five.
-        self.assertEqual(result["otherCard"]["lines"], ["b line 2", "b line 3", "b line 4", "b line 5", "b line 6"])
+        self.assertEqual(result["otherCard"]["lines"], ["b line 6", "b line 5", "b line 4", "b line 3", "b line 2"])
         self.assertEqual(result["closed"], {"lines": last_five, "links": ["Show 10 earlier", "Show all 30"], "waits": []})
         # Search: the count of matching lines, marks only on the lines shown, none of them current before a jump.
         self.assertEqual(result["counted"], {"count": "11 matches", "hits": [], "current": [], "matches": 11})
-        # The first Enter goes to the newest match (line 19), hidden before, and shows the lines from it on; the next
+        # The first Enter goes to the newest match (line 19), hidden before, and shows the lines down to it; the next
         # Enter goes to the older line 18, Shift+Enter back to line 19.
         self.assertEqual((result["revealed"]["count"], result["revealed"]["current"]), ("1 of 11 matches", ["line 19"]))
         self.assertEqual((result["revealed"]["first"], result["revealed"]["lines"], len(result["revealed"]["hits"])), ("t19", 11, 1))
         self.assertEqual((result["older"]["count"], result["older"]["current"], result["older"]["first"]), ("2 of 11 matches", ["line 18"], "t18"))
-        self.assertEqual(result["newer"], 19)
+        self.assertEqual(result["newer"], 10)  # line 19's place from the newest of the thirty
         self.assertEqual(result["none"]["count"], "No match")
         # The line's header (who, time, kind) is not searched, nor a code box's Copy button.
         self.assertEqual(result["header"]["count"], "No match")
         self.assertEqual((result["copyButtons"], result["copyFound"], result["npmFound"]), (1, 0, 1))
-        # A new line keeps the first line shown, or all; under the last five it pushes the oldest out.
-        self.assertEqual((len(result["keptFirst"]["lines"]), result["keptFirst"]["lines"][0], result["keptFirst"]["lines"][-1]), (13, "line 18", "line 30"))
+        # A new line keeps the oldest line shown, or all; with the last five it pushes the oldest out.
+        self.assertEqual((len(result["keptFirst"]["lines"]), result["keptFirst"]["lines"][0], result["keptFirst"]["lines"][-1]), (13, "line 30", "line 18"))
         self.assertEqual((len(result["keptAll"]["lines"]), result["keptAll"]["links"]), (32, ["Show the last five"]))
-        self.assertEqual(result["lastFive"]["lines"], ["line 28", "hello", "line 30", "line 31", "line 32"])
+        self.assertEqual(result["lastFive"]["lines"], ["line 32", "line 31", "line 30", "hello", "line 28"])
         self.assertEqual((result["cleared"]["count"], result["cleared"]["hits"]), ("", []))
         self.assertEqual(result["matches"], [0, 2])
         self.assertEqual(result["blank"], [])
         # The search box shows on a chat of more than five lines only.
         self.assertEqual((result["shortChat"], result["fiveLines"]), (1, 0))
         # The first jump lands on the newest match either way; Enter goes older, Shift+Enter newer, both wrap.
-        self.assertEqual(result["jumps"], [3, 3, 2, 3, 0])
-        self.assertEqual(result["starts"], [7, 0, 3, 7, 0])
-        # Five lines or fewer: no link. Fewer than ten hidden: the link names how many and sets the first line.
-        self.assertEqual(result["links"], [[], [["Show 1 earlier", "l0"], ["Show all 6", "all"]], [["Show 7 earlier", "l0"], ["Show all 12", "all"]], [["Show the last five", ""]], [["Show 10 earlier", "l15"], ["Show all 60", "all"]]])
+        self.assertEqual(result["jumps"], [0, 0, 1, 0, 3])
+        self.assertEqual(result["ends"], [5, 12, 9, 5, 3])
+        # Five lines or fewer: no link. Fewer than ten hidden: the link names how many and sets the last line shown.
+        self.assertEqual(result["links"], [[], [["Show 1 earlier", "l5"], ["Show all 6", "all"]], [["Show 7 earlier", "l11"], ["Show all 12", "all"]], [["Show the last five", ""]], [["Show 10 earlier", "l44"], ["Show all 60", "all"]]])
 
     def test_page_tab_change_scrolls_back_when_the_card_no_longer_fills_the_window(self):
         page = PAGE.read_text()
@@ -2878,13 +2891,13 @@ console.log(JSON.stringify([
 
     def test_page_order_and_tab_edge_cases(self):
         page = PAGE.read_text()
-        names = ["storedOn", "saveOn", "storedOrder", "manualOrder", "liveOrder", "orderAfterGroupMove", "moveInGroup", "saveOrder", "sessionNames", "cardSession", "tabSessions", "chosenSession"]
-        script = "\n".join(page_function(name, page) for name in names) + """
+        names = ["storedOn", "saveOn", "storedOrder", "manualOrder", "liveOrder", "orderAfterGroupMove", "moveInGroup", "saveOrder"]
+        script = self.page_helpers(page) + "\n".join(page_function(name, page) for name in names) + """
 const stored = {};
 globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); } };
 const streamOrder = (a, b) => a.id.localeCompare(b.id);
 const state = { meta: [], streams: [], error: "" };
-let manualOn = true, tabsMode = "session", renders = 0;
+let manualOn = true, renders = 0;
 const manualShow = { checked: true };
 function render() { renders++; }
 globalThis.setTimeout = () => {};
@@ -2912,12 +2925,12 @@ globalThis.setTimeout = () => {};
   // The home tab chosen before the server named the home session stays chosen once it has.
   globalThis.listening = { sessions: [], home: "" };
   state.streams = [{ id: "h" }, { id: "z", owner: "zed" }];
-  stored["board-session-tab"] = "";
-  const beforeNamed = chosenSession();
+  stored["board-tab"] = "s:";
+  const beforeNamed = chosenTab();
   globalThis.listening = { sessions: [], home: "home" };
-  const afterNamed = chosenSession();
-  stored["board-session-tab"] = "gone";
-  const unknown = chosenSession();
+  const afterNamed = [chosenTab(), tabOf(state.streams[0])];
+  stored["board-tab"] = "s:gone";
+  const unknown = chosenTab();
   console.log(JSON.stringify({ staleRenders, stale, firstRefused, laterRefused, beforeNamed, afterNamed, unknown }));
 })();
 """
@@ -2928,7 +2941,7 @@ globalThis.setTimeout = () => {};
         self.assertEqual(result["firstRefused"], {"manualOn": False, "box": False, "stored": "off", "order": [],
             "error": "Could not save the order of the cards: no. Order cards manually is off again, and the cards are back in their places."})
         self.assertEqual(result["laterRefused"], {"manualOn": True, "order": ["a", "b", "c"], "error": "Could not save the order of the cards: no. The cards are back in their places."})
-        self.assertEqual((result["beforeNamed"], result["afterNamed"], result["unknown"]), ("", "home", None))
+        self.assertEqual((result["beforeNamed"], result["afterNamed"], result["unknown"]), ("s:", ["s:", "s:"], None))
 
     def test_page_refused_pin_leaves_the_rest_writable(self):
         page = PAGE.read_text()
@@ -2973,6 +2986,7 @@ FakeNode.prototype.closest = function (selector) {
 };
 Object.defineProperty(FakeNode.prototype, "dataset", { get() { return this._dataset || (this._dataset = {}); } });
 function penIcon() { return new FakeNode("svg"); }
+function dragHandle() { return new FakeNode("button"); }  // zed's card gives the board tabs, and a grip to drag with
 const expanded = { a: false, z: false }, tabs = {};
 let cards = {};
 function render() { cards = {}; for (const s of state.streams) cards[s.id] = renderStream(s); }
@@ -3241,75 +3255,70 @@ state.db = { doc: (path) => ({ get: async () => ({ exists: writes.length > 0 }),
         self.assertEqual(result["home"], [True, "Saved."])
         self.assertEqual(result["writes"], [["set", "meta/mirror", ["wanted", "wantedAt"], True], ["update", "meta/mirror", ["wanted", "wantedAt"], False]])
 
-    def test_page_session_choice_on_new_work_stream(self):
+    def test_page_area_choice_on_new_work_stream(self):
         page = PAGE.read_text()
         script = self.page_helpers(page) + """
 const nodes = {};
-document.getElementById = (id) => nodes[id] || (nodes[id] = new FakeNode(id === "nsSession" ? "select" : "div"));
+document.getElementById = (id) => nodes[id] || (nodes[id] = new FakeNode(id === "nsArea" ? "select" : "div"));
 FakeNode.prototype.replaceChildren = function (...n) { this.children = []; this.append(...n); };
 Object.defineProperty(FakeNode.prototype, "dataset", { get() { return this._dataset || (this._dataset = {}); } });
 // A select's value as a browser gives it: the chosen option's value, else the first option's, else "".
-const select = document.getElementById("nsSession");
+const select = document.getElementById("nsArea");
 Object.defineProperty(select, "value", { get() { const values = this.children.map(o => o.value); return values.includes(this.chosen) ? this.chosen : values.length ? values[0] : ""; }, set(v) { this.chosen = v; } });
-const state = { streams: [] };
+const state = { streams: [], meta: [] };
 let listening = { sessions: [], home: "home" };
-""" + "\n".join(page_function(name, page) for name in ["sessionNames", "cardSession", "drawSessionChoice", "newStreamOwner", "sessionLabels", "sessionLabel", "sessionChoiceLabel"]) + """
-const run = (streams, sessions) => {
-  state.streams = streams; listening = { sessions, home: "home" }; drawSessionChoice();
-  return { hidden: nodes.nsSessionRow.hidden, options: select.children.map(o => [o.value, textOf(o)]), value: select.value, owner: newStreamOwner() };
+""" + "\n".join(page_function(name, page) for name in ["drawAreaChoice", "placeWords", "newStreamPlace"]) + """
+const run = (streams, sessions, areas = []) => {
+  state.meta = state.meta.filter(m => m.id !== "areas").concat(areas.length ? [{ id: "areas", areas }] : []);
+  state.streams = streams; listening = { sessions, home: "home" }; drawAreaChoice();
+  return { hidden: nodes.nsAreaRow.hidden, options: select.children.map(o => [o.value, textOf(o)]), value: select.value, place: newStreamPlace() };
 };
 const alone = run([{ id: "a" }], ["home"]);
-const two = run([{ id: "a" }, { id: "b", owner: "zed" }, { id: "c", owner: "old", archived: true }], ["home", "alpha"]);
-select.value = "zed"; const chosen = newStreamOwner();
-const keptOnRedraw = run([{ id: "a" }, { id: "b", owner: "zed" }, { id: "x" }], ["home", "alpha"]);
-select.value = ""; const homeChosen = newStreamOwner();
-state.meta = [{ id: "sessionLabels", labels: { zed: "Build", home: "Main" } }];
-const labelled = run([{ id: "a" }, { id: "b", owner: "zed" }], ["home", "alpha"]);
+const lab = { id: "x1", name: "Lab", session: "zed" }, ops = { id: "x2", name: "Ops", session: "home" };
+const oneSession = run([{ id: "a" }], ["home"], [ops]);
+const two = run([{ id: "a" }, { id: "b", owner: "zed" }, { id: "c", owner: "old", archived: true }], ["home", "alpha"], [lab, ops]);
+select.value = "a:x1"; const chosen = newStreamPlace();
+const keptOnRedraw = run([{ id: "a" }, { id: "b", owner: "zed" }, { id: "x" }], ["home", "alpha"], [lab, ops]);
+select.value = "s:zed"; const ownChosen = newStreamPlace();
+select.value = "a:x2"; const homeArea = newStreamPlace();
+select.value = "s:"; const homeChosen = newStreamPlace();
+state.meta.push({ id: "sessionLabels", labels: { zed: "Build", home: "Main" } });
+const labelled = run([{ id: "a" }, { id: "b", owner: "zed" }], ["home"], [lab]);
 state.meta = [];
-select.value = "alpha";
-const backToOne = run([{ id: "a" }], ["home"]);
-const homeNamed = run([{ id: "a" }, { id: "n", owner: "home" }, { id: "b", owner: "zed" }], ["home"]);
-select.value = "home"; const homeByName = newStreamOwner();
 // The form drawn before the server named the home session, then again once it has.
 state.streams = [{ id: "a" }, { id: "n", owner: "home" }, { id: "b", owner: "zed" }];
-listening = { sessions: ["zed"], home: "" }; drawSessionChoice();
+listening = { sessions: ["zed"], home: "" }; drawAreaChoice();
 const homeUnknown = select.children.map(o => [o.value, textOf(o)]);
-listening = { sessions: ["zed"], home: "home" }; drawSessionChoice();
+listening = { sessions: ["zed"], home: "home" }; drawAreaChoice();
 const homeKnown = select.children.map(o => [o.value, textOf(o)]);
-console.log(JSON.stringify({ alone, two, chosen, keptOnRedraw: [keptOnRedraw.value, keptOnRedraw.owner], homeChosen, labelled, backToOne,
-  homeNamed: homeNamed.options, homeByName, homeUnknown, homeKnown }));
+console.log(JSON.stringify({ alone, oneSession, two, chosen, keptOnRedraw: keptOnRedraw.value, ownChosen, homeArea, homeChosen, labelled: labelled.options, homeUnknown, homeKnown }));
 """
         result = self.run_page_code(script)
-        # One known session: no selector, no owner.
-        self.assertEqual(result["alone"], {"hidden": True, "options": [], "value": "", "owner": {}})
-        # Two or more: the home session first and chosen (no owner), then the others; an archived card's owner is not
-        # a known session.
-        self.assertEqual(result["two"], {"hidden": False, "options": [["", "home"], ["alpha", "alpha"], ["zed", "zed"]], "value": "", "owner": {}})
-        self.assertEqual(result["chosen"], {"owner": "zed"})
-        self.assertEqual(result["keptOnRedraw"], ["zed", {"owner": "zed"}])
-        self.assertEqual(result["homeChosen"], {})
-        # A labelled session shows "label (name)", and a new label rebuilds the options. The value stays the name.
-        self.assertEqual(result["labelled"]["options"], [["", "Main (home)"], ["alpha", "alpha"], ["zed", "Build (zed)"]])
-        self.assertEqual(result["backToOne"], {"hidden": True, "options": [], "value": "", "owner": {}})
-        # A card stored with the home session's name adds no second home option, and choosing the home session by its
-        # name stores no owner.
-        self.assertEqual(result["homeNamed"], [["", "home"], ["zed", "zed"]])
-        self.assertEqual(result["homeByName"], {})
+        # One session and no other area: no choice, no owner and no area.
+        self.assertEqual(result["alone"], {"hidden": True, "options": [], "value": "", "place": {}})
+        self.assertEqual(result["oneSession"]["options"], [["s:", "home"], ["a:x2", "Ops"]])
+        # The tabs in their order, the home session's own area first and chosen; an archived card's owner is not a known
+        # session. An area names its session when there are several.
+        self.assertEqual(result["two"], {"hidden": False, "options": [["s:", "home"], ["a:x2", "Ops (home)"], ["s:alpha", "alpha"], ["s:zed", "zed"], ["a:x1", "Lab (zed)"]],
+                                         "value": "s:", "place": {}})
+        # The card gets the area and its session; the home session is no owner.
+        self.assertEqual(result["chosen"], {"owner": "zed", "area": "Lab"})
+        self.assertEqual(result["keptOnRedraw"], "a:x1")
+        self.assertEqual((result["ownChosen"], result["homeArea"], result["homeChosen"]), ({"owner": "zed"}, {"area": "Ops"}, {}))
+        self.assertEqual(result["labelled"], [["s:", "Main (home)"], ["s:zed", "Build (zed)"], ["a:x1", "Lab (Build)"]])
         # Before the server names the home session, its name on a card reads as another session; once named, the
         # options are rebuilt and offer it once.
-        self.assertEqual(result["homeUnknown"], [["", "home session"], ["home", "home"], ["zed", "zed"]])
-        self.assertEqual(result["homeKnown"], [["", "home"], ["zed", "zed"]])
-        # The new card takes the owner the form gives, and the form holds the labelled select.
-        self.assertIn('updatedAt: at, readAt: at }, recurring ? recurring.card : {}, newStreamOwner(), newStreamPrivacy(), area ? { area } : {});', page)
-        self.assertIn('<label class="sub" for="nsSession">Session</label>', page)
+        self.assertEqual(result["homeUnknown"], [["s:", "home session"], ["s:home", "home"], ["s:zed", "zed"]])
+        self.assertEqual(result["homeKnown"], [["s:", "home"], ["s:zed", "zed"]])
+        self.assertIn('updatedAt: at, readAt: at }, recurring ? recurring.card : {}, newStreamPlace(), newStreamPrivacy());', page)
+        self.assertIn('<label class="sub" for="nsArea">Area</label>', page)
 
 
     def session_tabs_script(self, page):
         """The session tabs row with the stand-in document: handlers kept per event, focus, and ids found in the row."""
-        consts = [line for line in page.splitlines() if line.startswith(("const SESSION_LABEL_MAX", "const relabeling", "const SERVER_DOWN", "let closingTab") + LISTENING_CONSTS)]
-        names = ["facts", "unseen", "logTime", "sessionNames", "cardSession", "tabSessions", "chosenSession", "inSession", "drawSessionTabs", "sessionLabels", "waits", "isBusy", "notListening", "notListeningTip",
-                 "sessionLabel", "tabPencil", "tabLabelBox", "saveTabLabel", "fail", "clearSendFailure", "tabCloser", "openCardsOf", "closeTabQuestion",
-                 "closeTabAsk", "closeSessionTab"] + RECORD_FUNCTIONS
+        consts = [line for line in page.splitlines() if line.startswith(("const SESSION_LABEL_MAX", "const relabeling", "const SERVER_DOWN", "let closingTab", "let areaMenuOpen") + LISTENING_CONSTS)]
+        names = ["facts", "unseen", "drawTabs", "areaMenu", "areaChangeForm", "menuKeys", "focusFirst", "plural", "tabPencil", "tabLabelBox", "saveTabLabel", "fail", "clearSendFailure", "tabCloser", "openCardsOf", "closeTabQuestion",
+                 "closeTabAsk", "closeSessionTab"]
         return self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 document.createTextNode = (text) => String(text);
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
@@ -3321,17 +3330,18 @@ const stored = {};
 globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); }, removeItem: (k) => { delete stored[k]; } };
 const row = new FakeNode("div");
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
-document.getElementById = (id) => id === "sessionTabs" ? row : all(row).find(n => n.id === id) || null;
+document.getElementById = (id) => id === "boardTabs" ? row : all(row).find(n => n.id === id) || null;
 document.activeElement = null;
 function penIcon() { return new FakeNode("svg"); }
 const state = { canWrite: true, streams: [{ id: "a" }, { id: "b", owner: "zed" }], items: [], reads: [], meta: [], error: "" };
 const editing = new Set();
-let heldRead = null, tabsMode = "session";
+let heldRead = null;
 let listening = { sessions: ["home", "zed"], home: "home" };
-function render() { drawSessionTabs(); }
+globalThis.window = globalThis;
+function render() { drawTabs(); }
 // Each entry of the row as [tag, class, id, text, title], a session's tab and its pencil side by side.
 const drawn = () => row.children.map(c => (c.className === "sessiontab" ? c.children : [c]).map(n => [n.tag, n.className, n.id || "", textOf(n), n.title]));
-const wrapOf = (name) => row.children.find(w => w.children.some(n => n.id === "sessiontab-" + name || n.id === "sessionlabel-" + name));
+const wrapOf = (name) => row.children.find(w => w.children.some(n => n.id === "tab-" + ownKey(name) || n.id === "sessionlabel-" + name));
 const pen = (name) => wrapOf(name).children.find(n => n.className === "titlepen");
 const box = (name) => document.getElementById("sessionlabel-" + name);
 """
@@ -3341,7 +3351,7 @@ const box = (name) => document.getElementById("sessionlabel-" + name);
         script = self.session_tabs_script(page) + """
 render(); const plain = drawn();
 state.meta = [{ id: "sessionLabels", labels: { zed: "Build" } }];
-stored["board-session-tab"] = "zed";
+stored["board-tab"] = "s:zed";
 render(); const labelled = drawn(); const chosen = row.children.flatMap(c => c.children || []).filter(n => n["aria-selected"] === "true").map(n => n.id);
 state.canWrite = false; render(); const readOnly = drawn(); state.canWrite = true; render();
 pen("zed").on.click();
@@ -3353,15 +3363,15 @@ console.log(JSON.stringify({ plain, labelled, chosen, readOnly, zedBox, homeBox 
         result = self.run_page_code(script)
         pencil = ["button", "titlepen", "", "", "Rename the tab"]
         closer = ["button", "titlepen tabclose", "", "\u00d7", "Close the tab"]
-        self.assertEqual(result["plain"], [[["button", "tab", "sessiontab-*", "All", ""]],
-                                           [["button", "tab", "sessiontab-home", "home", ""], pencil],
-                                           [["button", "tab", "sessiontab-zed", "zed", ""], pencil, closer]])
+        self.assertEqual(result["plain"], [[["button", "tab", "tab-*", "All", ""]],
+                                           [["button", "tab", "tab-s:", "home", ""], pencil],
+                                           [["button", "tab", "tab-s:zed", "zed", ""], pencil, closer]])
         # The label in the tab, the session's name as its tooltip, and the id and the chosen tab keep the name.
-        self.assertEqual(result["labelled"][2], [["button", "tab", "sessiontab-zed", "Build", "zed"], pencil, closer])
-        self.assertEqual(result["chosen"], ["sessiontab-zed"])
+        self.assertEqual(result["labelled"][2], [["button", "tab", "tab-s:zed", "Build", "zed"], pencil, closer])
+        self.assertEqual(result["chosen"], ["tab-s:zed"])
         # No pencil or x where the page cannot write, and none on the tab of all sessions.
-        self.assertEqual(result["readOnly"], [[["button", "tab", "sessiontab-*", "All", ""]], [["button", "tab", "sessiontab-home", "home", ""]],
-                                              [["button", "tab", "sessiontab-zed", "Build", "zed"]]])
+        self.assertEqual(result["readOnly"], [[["button", "tab", "tab-*", "All", ""]], [["button", "tab", "tab-s:", "home", ""]],
+                                              [["button", "tab", "tab-s:zed", "Build", "zed"]]])
         # The pencil puts a box of at most 20 characters in the tab's place, holding the label shown, focused and selected.
         self.assertEqual(result["zedBox"], [[["input", "line tabbox", "sessionlabel-zed", "", ""]], "Build", 20, True, True])
         self.assertEqual(result["homeBox"], "home")
@@ -3493,12 +3503,12 @@ let offset = 60000; Date.now = () => pageOpenedAt + offset;
 state.streams = [{ id: "a" }, { id: "b", owner: "zed" }, { id: "c", owner: "yan" }];
 state.items = [{ id: "i1", stream: "b", status: "open" }];
 listening = { sessions: ["home", "yan"], home: "home" };
-const tabOf = (name) => wrapOf(name).children[0];
-const marks = () => ["home", "zed", "yan"].map(name => tabOf(name).children.filter(c => c.className === "deafmark").map(c => [textOf(c), c.title]));
-render(); const after = marks(); const zedTab = tabOf("zed").children.map(textOf);
+const tabFor = (name) => wrapOf(name).children[0];
+const marks = () => ["home", "zed", "yan"].map(name => tabFor(name).children.filter(c => c.className === "deafmark").map(c => [textOf(c), c.title]));
+render(); const after = marks(); const zedTab = tabFor("zed").children.map(textOf);
 offset = 59000; render(); const before = marks();
 offset = 60000; listening = { sessions: ["yan"], home: "home" }; render(); const homeToo = marks()[0];
-tabsMode = "none"; render(); const off = [row.hidden, row.children.length];
+state.streams = [{ id: "a" }]; listening = { sessions: ["home"], home: "home" }; render(); const off = [row.hidden, row.children.length];
 console.log(JSON.stringify({ after, zedTab, before, homeToo, off }));
 """
         result = self.run_page_code(script)
@@ -3519,11 +3529,11 @@ state.items = [{ id: "i1", stream: "n", status: "open" }];
 render();
 const tabsDrawn = row.children.map(c => c.className === "sessiontab" ? c.children[0] : c).map(n => [n.id, textOf(n)]);
 const card = state.streams[1];
-console.log(JSON.stringify({ tabsDrawn, underHome: inSession(card, "home"), underZed: inSession(card, "zed") }));
+console.log(JSON.stringify({ tabsDrawn, underHome: inTab(card, "s:"), underZed: inTab(card, "s:zed") }));
 """
         result = self.run_page_code(script)
         # One home tab, which counts the home-named card's open item, and the card shows under it.
-        self.assertEqual(result["tabsDrawn"], [["sessiontab-*", "All1"], ["sessiontab-home", "home1"], ["sessiontab-zed", "zed"]])
+        self.assertEqual(result["tabsDrawn"], [["tab-*", "All1"], ["tab-s:", "home1"], ["tab-s:zed", "zed"]])
         self.assertEqual((result["underHome"], result["underZed"]), (True, False))
 
     def test_page_session_tab_label_saves_clears_and_cancels(self):
@@ -3592,7 +3602,7 @@ const zedTab = () => drawn()[2][0].slice(3);
                                             [dict(doc, data={"labels": {"home": "Main", "zed": "Build"}}, if_version=3)],
                                             [dict(doc, data={"labels": {"home": "Main", "alpha": "Other viewer", "zed": "Build"}}, if_version=4)]])
 
-    REMIND_NAMES = ["isRecurring", "remindOffered", "whyNoReminder", "dropReminder", "sayNotSaved", "dayAfter", "morningOf", "dueText", "openReminder", "closeReminder", "remindForm", "cardTouch", "talkAdd",
+    REMIND_NAMES = ["isRecurring", "remindOffered", "whyNoReminder", "dropReminder", "sayNotSaved", "sayBriefly", "dayAfter", "morningOf", "dueText", "openReminder", "closeReminder", "remindForm", "cardTouch", "talkAdd",
                     "saveReminder", "unpark"]
 
     def remind_consts(self, page):
@@ -3884,11 +3894,12 @@ FakeNode.prototype.addEventListener = function (name, fn) { (this.handlers = thi
 document.createTextNode = (text) => String(text);
 applyZone("UTC");
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
-const state = { db: null, items: [], talk: [] };
+const state = { streams: [], db: null, items: [], talk: [] };
 let fullOn = false;
 const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
 const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
-const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, waits = () => false, fail = (e) => { throw e; }, clearSendFailure = () => {};
+const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, fail = (e) => { throw e; }, clearSendFailure = () => {};
+waits = () => false;
 const listening = { sessions: [], home: "home" };
 let renders = 0; function render() { renders++; }
 const read = async (path) => (await realFetch(base + path, { headers: { "X-Board-Token": token } })).json();
@@ -3956,10 +3967,11 @@ document.createTextNode = (text) => String(text);
 applyZone("UTC");
 globalThis.window = globalThis;
 const writes = [];
-const state = { canWrite: true, items: [], talk: [], db: { doc: (path) => ({ update: async (data) => { writes.push([path, data]); } }),
+const state = { streams: [], canWrite: true, items: [], talk: [], db: { doc: (path) => ({ update: async (data) => { writes.push([path, data]); } }),
                                            collection: (name) => ({ add: async (data) => { writes.push([name, data]); return { id: "new" }; } }) } };
 const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
-const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, waits = () => false, fail = (e) => { throw e; }, clearSendFailure = () => {};
+const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, fail = (e) => { throw e; }, clearSendFailure = () => {};
+waits = () => false;
 function render() {}
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
 const tick = () => new Promise(r => setTimeout(r, 10));
@@ -4292,10 +4304,11 @@ const release = [];
 window.board = { attach: (f) => new Promise(done => release.push(() => done({ id: "abcdefghij0123456789.png", name: f.name, type: f.type, size: f.size }))),
                  attachmentUrl: (id) => "/api/attachments/" + id + "?token=t" };
 const writes = [];
-const state = { canWrite: true, items: [], talk: [], db: { doc: (path) => ({ update: async (data) => { writes.push([path, data]); } }),
+const state = { streams: [], canWrite: true, items: [], talk: [], db: { doc: (path) => ({ update: async (data) => { writes.push([path, data]); } }),
                                            collection: (name) => ({ add: async (data) => { writes.push([name, data]); return { id: "new" }; } }) } };
 const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
-const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, waits = () => false, fail = (e) => { throw e; }, clearSendFailure = () => {};
+const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, fail = (e) => { throw e; }, clearSendFailure = () => {};
+waits = () => false;
 function render() {}
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
 const button = (node, label) => all(node).find(n => n.tag === "button" && textOf(n) === label);
@@ -4340,7 +4353,7 @@ const button = (node, label) => all(node).find(n => n.tag === "button" && textOf
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith(("const FILE_MAX_BYTES", "const SERVER_DOWN", "const COLLECTIONS"))]
         names = ["timed", "unseen", "fail", "clearSendFailure", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize",
-                 "fileLink", "fileLinks", "pendingFiles", "noteBox", "actionsMenu", "menuKeys", "remindOffered", "whyNoReminder", "isRecurring", "enterSends", "start"]
+                 "fileLink", "fileLinks", "pendingFiles", "noteBox", "actionsMenu", "menuKeys", "remindOffered", "whyNoReminder", "isRecurring", "enterSends", "start", "jumpToHash", "askNamed"]
         script = self.structure_script() + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 let actionsOpen = "";
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
@@ -4363,6 +4376,7 @@ const state = { canWrite: true, error: "", loaded: 0, items: [], talk: [], db: {
   doc: () => ({ update: write }),
   collection: () => ({ add: write, onSnapshot: (callback, onError) => { snapshots.push(callback); streamErrors.push(onError); } }) } };
 const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
+globalThis.location = { hash: "" };
 const noticeNew = () => {}, tick = () => {}, showEcho = () => {}, showMirror = () => {}, showPushSetting = () => {}, showOverviewSetting = () => {}, showPhoneSettings = () => {};
 function render() {}
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
@@ -4698,9 +4712,9 @@ const childCard = renderStream(asks), childRow = listRow(asks).className, childH
 all(under).find(n => n.className.startsWith("famlink")).on.click({ stopPropagation() {} });
 const paneCard = renderStream(asks, true);
 // With the home session's tab chosen, a child owned by another session is not named.
-quiet.owner = "zed"; shownSession = "home"; expanded.p = false;
+quiet.owner = "zed"; shownTab = "s:"; expanded.p = false;
 const homeTab = linksOf(lineOf(renderStream(parent).children[0], "childline"));
-delete quiet.owner; shownSession = null;
+delete quiet.owner; shownTab = null;
 // Eight children in play: the first six by number, then "+2".
 const many = [1, 2, 3, 4, 5, 6, 7, 8].map(n => kid(n, "idle"));
 state.streams = [parent, ...many.reverse()]; state.items = [];
@@ -4916,10 +4930,11 @@ document.getElementById("out").textContent = JSON.stringify(out);
 let dragging = false;
 state.loaded = COLLECTIONS.length; state.error = "";
 const noop = () => {};
-const readingAnchor = () => null, liveCards = () => [], drawView = noop, watchCardParts = noop, drawSessionTabs = noop, renderBar = noop, drawSessionChoice = noop, renderLog = noop;
-const drawAreaTabs = noop, drawNewArea = noop, keepBoxSizes = noop, readBoxSizes = noop, placeOpenMenu = noop, keepJumpMark = noop, chosenArea = () => null;
+const readingAnchor = () => null, liveCards = () => [], drawView = noop, watchCardParts = noop, renderBar = noop, renderLog = noop, carryOldAreas = noop;
+drawTabs = noop; drawAreaChoice = noop; chosenTab = () => null;
+const keepBoxSizes = noop, readBoxSizes = noop, placeOpenMenu = noop, keepJumpMark = noop, chatInView = () => null;
 foldedStates.clear();
-const chosenSession = () => null, liveOrder = (cards) => cards.slice(), splitShown = () => true;
+const liveOrder = (cards) => cards.slice(), splitShown = () => true;
 const fixed = { err: new FakeNode("div"), archiveSec: new FakeNode("section"), archiveSum: new FakeNode("summary"), archive: new FakeNode("div") };
 const find = (n, id) => { if (n.id === id) return n; for (const c of n.children) if (c instanceof FakeNode) { const f = find(c, id); if (f) return f; } return null; };
 document.getElementById = (id) => ({ splitList: list, streams: pane, splitPane: pane, archiveFold, logSec })[id] || fixed[id] || find(list, id) || find(pane, id);
@@ -4997,7 +5012,7 @@ console.log(JSON.stringify({ start, split, narrow, back, reload, unknown, emptie
         self.assertIn("function splitFits() { return window.innerWidth / pageZoom() >= SPLIT_MIN_PAGE; }", page)
         self.assertIn("const SPLIT_MIN_PAGE = 720;", page)
         self.assertIn("fitHeader(); followSplitFit(); showMenu(true);", page)
-        self.assertIn(':root[data-view="split"] .wrap { max-width: none; }', page)
+        self.assertIn(':root[data-view="split"] .wrap, :root[data-behind="split"] .wrap { max-width: none; }', page)
         self.assertIn("clamp(56px, var(--list-w, calc(100% / 3)), 50%)", page)
         self.assertIn("if (split) fellBack = drawSplit(live, old); else sb.replaceChildren(...drawGroups(live, s => renderStream(s)));", page)
         # map() passes the index second, which renderStream would take for inPane.
@@ -5007,7 +5022,7 @@ console.log(JSON.stringify({ start, split, narrow, back, reload, unknown, emptie
 
     def test_page_split_scroll_helpers_scroll_the_pane_and_the_stacked_view_the_window(self):
         page = PAGE.read_text()
-        names = ["showLines", "showNewest", "keepCardInView", "scrollToTarget", "showChosen", "cardPane", "cardsTop", "cardsBottom", "scrollCards", "headScroll",
+        names = ["showLines", "showNewest", "chatTop", "keepCardInView", "scrollToTarget", "showChosen", "cardPane", "cardsTop", "cardsBottom", "scrollCards", "headScroll",
                  "centredScroll", "stuckHeight", "headerBottom"]
         script = "\n".join(page_function(name, page) for name in names) + """
 // Window pixels: the sticky page header ends at 100 and the window at 700; in split view the pane spans 100 to 700.
@@ -5021,18 +5036,18 @@ globalThis.scrollTo = (options) => calls.push(["window.scrollTo", options]);
 const pane = { top: 0, get scrollTop() { return this.top; }, set scrollTop(v) { calls.push(["pane.scrollTop", v]); this.top = v; },
   scrollBy(options) { calls.push(["pane.scrollBy", options]); }, getBoundingClientRect: () => rect(100, 600) };
 const part = (height) => ({ getBoundingClientRect: () => rect(0, height), contains: () => false });
-const pageHead = part(100), head = part(50), tabsRow = part(40), notebar = part(60), scene = { getBoundingClientRect: () => rect(500, 400) };
+const pageHead = part(100), head = part(50), tabsRow = part(40), notebar = part(60);
 const sticky = new Set([pageHead, head, tabsRow, notebar]);
 globalThis.getComputedStyle = (node) => ({ position: sticky.has(node) ? "sticky" : "static" });
 const card = { getBoundingClientRect: () => rect(-300, 700),
-  querySelector: (s) => ({ ".scene": scene, ".notebar": notebar, ":scope > .stream-head": head, ":scope > .tabs": tabsRow })[s] || null };
+  querySelector: (s) => ({ ".notebar": notebar, ":scope > .stream-head": head, ":scope > .tabs": tabsRow })[s] || null };
 head.closest = () => card;
 const target = { isConnected: true, getBoundingClientRect: () => rect(1000, 40), closest: (s) => s === ".stream" ? card : null };
-// A chat line at 300 before "Show 10 earlier" and at 420 after.
-const talkBox = { firstElementChild: { id: "t1", getBoundingClientRect: () => rect(300, 20) } }, lineAfter = { getBoundingClientRect: () => rect(420, 20) };
-globalThis.document = { documentElement: { dataset: {} }, getElementById: (id) => ({ "head-a": head, splitPane: pane, pageHead, "talk-a": talkBox, t1: lineAfter })[id] || null };
+// The newest chat line, the first of the box, is above the card's stuck rows, which end at 190.
+const talkBox = { firstElementChild: { id: "t1", getBoundingClientRect: () => rect(-70, 20), closest: () => card } };
+globalThis.document = { documentElement: { dataset: {} }, getElementById: (id) => ({ "head-a": head, splitPane: pane, pageHead, "talk-a": talkBox })[id] || null };
 const tabs = { a: "talk" };
-const chatOf = () => ({ first: "" }), chatLines = () => [], cardEntries = () => [], chatStart = () => 0;
+const chatOf = () => ({ first: "" }), chatLines = () => [], cardEntries = () => [], chatEnd = (lines, first) => first ? 1 : 5;
 function render() {}
 const run = async () => {
   const out = {};
@@ -5052,21 +5067,21 @@ const run = async () => {
 run();
 """
         result = self.run_page_code(script)
-        # Split view: every helper scrolls the pane, by window pixels over the zoom (120, 260, -300 and 605 window
+        # Split view: every helper scrolls the pane, by window pixels over the zoom (-300, -260, -300 and 605 window
         # pixels), measured against the pane's top and bottom; the window never scrolls.
         self.assertEqual(result["split"], {
-            "showLines": [["pane.scrollTop", 96]],
-            "showNewest": [["pane.scrollTop", 208]],
+            "showLines": [["pane.scrollTop", -240]],
+            "showNewest": [["pane.scrollTop", -208]],
             "keepCardInView": [["pane.scrollTop", -240]],
             "scrollToTarget": [["pane.scrollBy", {"top": 484, "behavior": "smooth"}]],
-            "showChosen": [["pane.scrollTop", 0], ["pane.scrollTop", 208]]})
+            "showChosen": [["pane.scrollTop", 0], ["pane.scrollTop", -208]]})
         # Stacked view: the window, as in 0.26.0, measured against the sticky header and the window; the pane untouched.
         self.assertEqual(result["stacked"], {
-            "showLines": [["window.scrollBy", 120]],
-            "showNewest": [["window.scrollBy", 260]],
+            "showLines": [["window.scrollBy", -300]],
+            "showNewest": [["window.scrollBy", -260]],
             "keepCardInView": [["window.scrollBy", -300]],
             "scrollToTarget": [["window.scrollTo", {"top": 1605, "behavior": "smooth"}]],
-            "showChosen": [["window.scrollBy", 260]]})
+            "showChosen": [["window.scrollBy", -260]]})
         # The page does not scroll in split view: the body is the window's height, the list and the pane scroll, and a
         # card's sticky title row and tabs stick at the pane's top. The header's rows sit closer together.
         for rule in [':root[data-view="split"] body { box-sizing: border-box; margin-block: 8px; height: calc(100vh / var(--page-zoom, 1) - 16px); padding-bottom: 12px; }',
@@ -5234,7 +5249,7 @@ const render = () => {};
 globalThis.window = globalThis;
 const pinnable = (node) => node;
 const listening = { sessions: [], home: "home" };
-const waits = () => true;
+waits = () => true;
 let fullOn = false;
 const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
 const state = { items: [], talk: [] };
@@ -5351,9 +5366,8 @@ globalThis.fetch = (path, options) => realFetch(base + path, options);
 eval(fs.readFileSync(standInPath, "utf8"));
 """ + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 const leaseHolder = "page-test";
-function newStreamOwner() { return {}; }
+function newStreamPlace() { return {}; }
 function newStreamPrivacy() { return {}; }
-function chosenArea() { return null; }
 (async () => {
   const state = { db: await window.claude.use("db"), streams: [] };
   globalThis.state = state;
@@ -5376,7 +5390,7 @@ function chosenArea() { return null; }
         talk = [json.loads(line)["data"] for line in self.cli("query", "talk", "stream=" + card_id).stdout.splitlines()]
         self.assertEqual([(t["who"], t["kind"]) for t in talk], [("you", "note")])
         # The note waits for the session, and the session can schedule the card as stored.
-        self.assertIn("W57 Nightly suite: idle, 0 open, 1 answered (1 not read yet), repeats weekly on Friday at 07:30 Europe/London", self.cli("status").stdout)
+        self.assertIn("W57 Nightly suite: idle, 0 open, 1 answered (W57-Q1) (1 not read yet), repeats weekly on Friday at 07:30 Europe/London", self.cli("status").stdout)
         report = json.loads(self.cli("next-due", card_id).stdout)
         due = datetime.fromisoformat(report["due"].replace("Z", "+00:00"))
         self.assertEqual((due.astimezone(board.ZoneInfo("Europe/London")).strftime("%a %H:%M"), report["missed"]), ("Fri 07:30", 0))
@@ -5425,7 +5439,7 @@ console.log(JSON.stringify({ drawn, noAttention, made, badHours, zones, hourly: 
                                             "instructions": "Read the suite.\n\nWorth my attention: a new failure", "paused": False})
         self.assertEqual(result["off"], [True, 0, "What you want done, what you already know, and what you want back"])
         # The form's submit writes these fields into the new card and the note as its first item.
-        self.assertIn("recurring ? recurring.card : {}, newStreamOwner(), newStreamPrivacy(), area ? { area } : {});", page)
+        self.assertIn("recurring ? recurring.card : {}, newStreamPlace(), newStreamPrivacy());", page)
         self.assertIn("const note = recurring ? recurring.note : text;", page)
         self.assertIn('<label class="check"><input type="checkbox" id="nsRepeat"> New recurring card: Claude runs it on a schedule</label>', page)
 
@@ -5820,9 +5834,9 @@ class CliTest(BoardTest):
             writes.append({"op": "set", "collection": "items", "doc_id": "i-" + doc_id, "data": {"stream": doc_id, "status": status}})
         self.restore_write(*writes)
         findings = [line for line in self.cli("check").stdout.splitlines() if "open ask" in line]
-        self.assertEqual(findings, ["W1 Open is parked with an open ask. Close it, or take the card out of parking."])
+        self.assertEqual(findings, ["W1 Open is parked with an open ask (W1-D1). Close it, or take the card out of parking."])
         wrote = [line for line in self.cli("check").stdout.splitlines() if "the person wrote" in line]
-        self.assertEqual(wrote, ["W2 Answered is parked and the person wrote on it. Read it, then take the card out of parking or park it again."])
+        self.assertEqual(wrote, ["W2 Answered is parked and the person wrote on it (W2-D1). Read it, then take the card out of parking or park it again."])
 
     def test_news_without_a_transcript_line_gets_one(self):
         """A card's changed `news` is kept as a transcript line of kind update, unless the same write already says
@@ -5941,7 +5955,7 @@ class CliTest(BoardTest):
         # (e) Parking a card that has an open ask.
         result = self.cli("update", "streams", "asks", "--data", json.dumps(parked("Asks", "2099-01-01T08:00:00Z")))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stderr, "Check on what you just wrote:\nW2 Asks is parked with an open ask. Close it, or take the card out of parking.\n")
+        self.assertEqual(result.stderr, "Check on what you just wrote:\nW2 Asks is parked with an open ask (W2-D1). Close it, or take the card out of parking.\n")
 
         # check's own output keeps its shape: findings on stdout, then the closing line.
         check = self.cli("check").stdout.splitlines()
@@ -6005,7 +6019,7 @@ class CliTest(BoardTest):
 
         # An item's blocks: the same, named by the item.
         result = batch({"op": "update", "collection": "items", "doc_id": "ask", "data": {"blocks": [{"t": "p", "v": "x" * 401}]}})
-        self.assertEqual((result.returncode, result.stderr), (0, "Check on what you just wrote:\nW1 Mine: a p block of 401 characters in item ask" + split + "\n"))
+        self.assertEqual((result.returncode, result.stderr), (0, "Check on what you just wrote:\nW1 Mine: a p block of 401 characters in W1-D1" + split + "\n"))
 
         # A transcript line of 601 characters with no newline warns; with one newline it does not.
         result = batch({"op": "set", "collection": "talk", "doc_id": "t1", "data": {"stream": "mine", "who": "claude", "text": "x" * 601}})
@@ -6029,7 +6043,7 @@ class CliTest(BoardTest):
 
         # An item's answer: the same.
         result = self.cli("update", "items", "ask", "--data", json.dumps({"answer": "x" * 601}))
-        self.assertEqual((result.returncode, result.stderr), (0, "Check on what you just wrote:\nW1 Mine: item ask's answer runs 601" + breaks + "\n"))
+        self.assertEqual((result.returncode, result.stderr), (0, "Check on what you just wrote:\nW1 Mine: W1-D1's answer runs 601" + breaks + "\n"))
         result = self.cli("update", "items", "ask", "--data", json.dumps({"answer": "x" * 300 + "\n" + "x" * 300}))
         self.assertEqual((result.returncode, result.stderr), (0, ""))
 
@@ -6049,7 +6063,7 @@ class CliTest(BoardTest):
                            {"op": "set", "collection": "talk", "doc_id": "t1", "data": {"stream": "mine", "who": "claude", "text": "x" * 601}})
         findings = [line for line in self.cli("check").stdout.splitlines() if "characters" in line]
         self.assertEqual(findings, ["W1 Mine: a p block of 401 characters in its blocks. Split it into h, p and list blocks.",
-                                    "W1 Mine: a p block of 401 characters in item open1. Split it into h, p and list blocks."])
+                                    "W1 Mine: a p block of 401 characters in W1-D2. Split it into h, p and list blocks."])
 
     def test_write_findings_read_nothing_for_talk_only(self):
         writes = [{"op": "set", "collection": "talk", "doc_id": "t1", "data": {"stream": "mine"}}]
@@ -6734,7 +6748,7 @@ class JoinTest(BoardTest):
 
         side_status = self.cli_in(joining, "status").stdout
         self.assertIn("session side: 1 open cards", side_status)
-        self.assertIn("W1 Side card: idle, 1 open, 0 answered", side_status)
+        self.assertIn("W1 Side card: idle, 1 open (W1-D1), 0 answered", side_status)
         self.assertNotIn("Home card", side_status)
         self.assertNotIn("Side card", self.cli("status").stdout)
 

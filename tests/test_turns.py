@@ -384,7 +384,7 @@ console.log(JSON.stringify(["a", "b", "c", "d"].map(id => (turnOf({ id }, turns)
         self.assertEqual(self.run_page_code(script), ["t1", "t1", "t2", None])
 
     def test_a_cards_turns_are_asked_for_again_only_when_claude_writes_a_line(self):
-        script = self.page_helpers() + page_function("cardTurns") + """
+        script = self.page_helpers() + "let jumpMark = null;\n" + page_function("cardTurns") + """
 const turnsOf = {}; let asked = [], renders = 0;
 const render = () => { renders++; };
 globalThis.window = { board: { turns: async (stream) => { asked.push(stream); return [{ id: "T" + asked.length }]; } } };
@@ -403,7 +403,7 @@ const settle = () => new Promise(r => setTimeout(r, 10));
         self.assertEqual(result, {"first": [], "second": [{"id": "T1"}], "third": [{"id": "T2"}], "asked": ["a", "a"], "renders": 2})
 
     def test_a_cards_turns_are_asked_for_again_when_a_turn_is_kept_or_an_ask_failed(self):
-        script = self.page_helpers() + page_function("cardTurns") + page_function("turnsChanged") + """
+        script = self.page_helpers() + "let jumpMark = null;\n" + page_function("cardTurns") + page_function("turnsChanged") + """
 const turnsOf = {}; let asked = 0, failing = true, renders = 0, fullOn = true, answer = null;
 const render = () => { renders++; };
 globalThis.window = { board: { turns: (stream) => { asked++; if (failing) return Promise.reject(new Error("down")); return new Promise(r => { answer = r; }); } } };
@@ -442,14 +442,14 @@ FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 applyZone("UTC");
 const pinned = [];
 const pinnable = (node, stream, source) => { pinned.push(source.talk); return node; };
-const askedFold = () => null, waits = () => false, storedOn = () => false, saveOn = () => {}, render = () => {};
+const askedFold = () => null, storedOn = () => false, saveOn = () => {}, render = () => {};
 const openFolds = new Set();
 let listening = { sessions: [], home: "home" };
 let fullOn = false;
 globalThis.window = { board: { turns: () => null } };
 const cardTurns = () => [{ id: "T", sid: "s1", start: "2026-12-15T10:00:30Z", end: "2026-12-15T10:06:00Z", text: "WHAT CLAUDE WROTE", lines: ["1", "2", "elsewhere"] }];
 const line = (id, who) => ({ id, stream: "a", who, kind: "update", item: "", text: "line " + id, at: "2026-12-15T10:0" + id + ":00Z" });
-const state = { items: [], talk: [line("1", "claude"), line("2", "claude"), line("3", "you"), line("4", "claude")] };
+const state = { streams: [], items: [], talk: [line("1", "claude"), line("2", "claude"), line("3", "you"), line("4", "claude")] };
 // Each entry of the chat: its head, what shows open (the folds left out), and each fold as [label, open, its lines' heads].
 const entry = (n) => ({
   who: textOf(n.children[0]),
@@ -463,7 +463,7 @@ const search = (find) => { chats.a.find = find; talkFace({ id: "a" }); return ch
 const matches = { full: search("what claude wrote"), folded: search("line 1"), own: search("line 3"), alone: search("line 4") };
 // The current match: inside the folded lines it opens their fold; in the full text it leaves the fold closed.
 const foldOpen = (find) => { chats.a.find = find; chats.a.at = 0; openFolds.clear(); const box = talkFace({ id: "a" }).querySelectorAll(".talk")[0]; chats.a.at = -1;
-  return box.children[0].children.find(c => c.tag === "details").open === true; };
+  return box.children[2].children.find(c => c.tag === "details").open === true; };
 const opened = { folded: foldOpen("line 2"), full: foldOpen("what claude wrote") };
 chats.a.find = "";
 globalThis.window = {};
@@ -472,21 +472,21 @@ console.log(JSON.stringify({ off, on, matches, opened, elsewhere }));
 """
         result = self.run_page_code(script)
         head = lambda who, n, kind: who + " · 12-15 10:0" + str(n) + " UTC · " + kind
-        # Off: four short lines, as before, each with its pin control.
-        self.assertEqual([e["who"] for e in result["off"]["entries"]], [head("Claude", 1, "update"), head("Claude", 2, "update"), head("You", 3, "update"), head("Claude", 4, "update")])
+        # Off: four short lines, newest first, each with its pin control.
+        self.assertEqual([e["who"] for e in result["off"]["entries"]], [head("Claude", 4, "update"), head("You", 3, "update"), head("Claude", 2, "update"), head("Claude", 1, "update")])
         self.assertEqual([e["folds"] for e in result["off"]["entries"]], [[], [], [], []])
-        self.assertEqual(result["off"]["pinned"], ["1", "2", "3", "4"])
-        # On: the turn's two lines give way to one entry at the place of the last, its text open, both lines in a
-        # closed fold under it. The person's line and Claude's line with no turn stay as they are.
+        self.assertEqual(result["off"]["pinned"], ["4", "3", "2", "1"])
+        # On: the turn's two lines give way to one entry at the place of the last, its text open, both lines, in reading
+        # order, in a closed fold under it. The person's line and Claude's line with no turn stay as they are.
         on = result["on"]["entries"]
-        self.assertEqual([e["who"] for e in on], ["Claude · 12-15 10:06 UTC · in the terminal", head("You", 3, "update"), head("Claude", 4, "update")])
-        self.assertEqual(on[0]["open"], ["WHAT CLAUDE WROTE"])
-        self.assertEqual(on[0]["folds"], [["Lines on the card (2)", False, [head("Claude", 1, "update"), head("Claude", 2, "update")]]])
-        self.assertEqual(on[2]["open"], ["line 4"])
+        self.assertEqual([e["who"] for e in on], [head("Claude", 4, "update"), head("You", 3, "update"), "Claude · 12-15 10:06 UTC · in the terminal"])
+        self.assertEqual(on[2]["open"], ["WHAT CLAUDE WROTE"])
+        self.assertEqual(on[2]["folds"], [["Lines on the card (2)", False, [head("Claude", 1, "update"), head("Claude", 2, "update")]]])
+        self.assertEqual(on[0]["open"], ["line 4"])
         # The folded lines keep their pin controls; the entry has none of its own.
         self.assertEqual(sorted(result["on"]["pinned"]), ["1", "2", "3", "4"])
         # The search reads the full text and the folded lines, both found at the entry (the turn's last line).
-        self.assertEqual(result["matches"], {"full": [0], "folded": [0], "own": [1], "alone": [2]})
+        self.assertEqual(result["matches"], {"full": [2], "folded": [2], "own": [1], "alone": [0]})
         self.assertEqual(result["opened"], {"folded": True, "full": False})
         self.assertEqual(result["elsewhere"], 0)
 
@@ -499,7 +499,7 @@ document.createTextNode = (text) => String(text);
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 FakeNode.prototype.addEventListener = function (name, handler) { (this.on || (this.on = {}))[name] = handler; };
 applyZone("UTC");
-const pinnable = (node) => node, askedFold = () => null, waits = () => false, saveOn = () => {}, render = () => {};
+const pinnable = (node) => node, askedFold = () => null, saveOn = () => {}, render = () => {};
 const openFolds = new Set();
 let listening = { sessions: [], home: "home" };
 let fullOn = true;
@@ -508,7 +508,7 @@ const ids = ["1", "2", "3", "4", "5", "6"];
 const turnsOf = { a: { turns: [{ id: "T", end: "2026-12-15T10:07:00Z", text: "THE TURN", lines: ids }] } };
 const cardTurns = () => turnsOf.a.turns;
 const line = (id, who, minute) => ({ id, stream: "a", who, kind: "update", item: "", text: "line " + id, at: "2026-12-15T10:" + String(minute).padStart(2, "0") + ":00Z" });
-const state = { items: [], talk: ids.map((id, n) => line(id, "claude", n)).concat(["a1", "a2", "a3", "a4", "a5"].map((id, n) => line(id, "you", 10 + n))) };
+const state = { streams: [], items: [], talk: ids.map((id, n) => line(id, "claude", n)).concat(["a1", "a2", "a3", "a4", "a5"].map((id, n) => line(id, "you", 10 + n))) };
 function showLines(id, first) { chatOf(id).first = first; }
 const draw = () => { const face = talkFace({ id: "a" });
   const links = face.children.filter(c => c.className === "row").flatMap(r => r.children.map(b => [textOf(b), b]));
@@ -519,9 +519,9 @@ const after = draw();
 console.log(JSON.stringify({ first: [first.entries, first.links.map(l => l[0])], after: [after.entries, after.links.map(l => l[0])] }));
 """
         result = self.run_page_code(script)
-        yours = ["You · 12-15 10:%d UTC · update" % m for m in range(10, 15)]
+        yours = ["You · 12-15 10:%d UTC · update" % m for m in range(14, 9, -1)]
         self.assertEqual(result["first"], [yours, ["Show 1 earlier", "Show all 6"]])
-        self.assertEqual(result["after"], [["Claude · 12-15 10:07 UTC · in the terminal"] + yours, ["Show the last five"]])
+        self.assertEqual(result["after"], [yours + ["Claude · 12-15 10:07 UTC · in the terminal"], ["Show the last five"]])
 
     def test_full_text_is_on_unless_turned_off(self):
         page = PAGE.read_text()

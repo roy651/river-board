@@ -10,7 +10,10 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 the documents whose fields equal the values (a value is read as JSON when it can be)
   set <collection> <id> (--data <json> | --file <path>) [--if-version <n>]
   update <collection> <id> (--data <json> | --file <path>) [--if-version <n>]
-                                an update merges nested objects; --if-version refuses the write when the document moved on
+                                an update merges nested objects; --if-version refuses the write when the document moved on.
+                                The answer for an item also gives its readable id as "ask" (W20.10-D23). `get`,
+                                `update`, `push-text`, a batch's updates and deletes and the `item` of a transcript
+                                line take the readable id too. `set` refuses one: it would replace that ask
   batch <writes.json>           a list of {"op": "set" | "update" | "delete", "collection", "doc_id", "data" or
                                 "file_path", "if_version"}, written all or nothing
   wait --session <name>         ends when a reply waits, a parked card falls due, a blocked card's nudge date comes, or
@@ -21,9 +24,11 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 which it writes meta/mirror.pollHandled
   status [--session <name>]     open and answered items per owned card, parked cards with their due time, stale
                                 cards, cards without a number
-  new-card <id> <title> [--owner <name>] [--parent <id>]
-                                makes a card with the next card number; with --parent, a result card numbered under
-                                that card (W<n>.<k>), owned by the parent's session unless --owner says otherwise
+  new-card <id> <title> [--area <name>] [--owner <name>] [--parent <id>]
+                                makes a card with the next card number, in the own area of the session that runs the
+                                command (--owner names another), or in the area --area names, whose session then owns
+                                it; with --parent, a result card numbered under that card (W<n>.<k>), in the parent's
+                                area and of its session unless --area or --owner says otherwise
   move-under <id> <parent id>   moves a card under another card: it takes the parent's number and the next sub
                                 (W57 becomes W20.7), keeps its old label as formerNo, and its children move with it
   move-out <id>                 moves a card out one level: under its grandparent, or to the top with its old number
@@ -143,7 +148,9 @@ from pathlib import Path
 from urllib.parse import quote
 
 import agent
+import board_areas
 import board_doctor
+import board_items
 import board_overview
 import board_phone
 import board_platform
@@ -716,6 +723,63 @@ def next_due_report(card, now):
     return {"stream": card["id"], "due": iso(next_run(repeat, now, anchor=due)), "missed": missed, "duringRun": during, "running": running}
 
 
+# Readable item ids (see board_items).
+
+def item_ids_resolved(server, texts):
+    """{a readable id among these texts: the id of its item}. A text that is a document's id stays as it is. Ends the
+    command for a readable id no item has, before anything is written."""
+    readable = [text for text in dict.fromkeys(texts) if board_items.looks_like_ask_id(text)]
+    if not readable:
+        return {}
+    items = [dict(doc["data"], id=doc["id"]) for doc in list_docs(server, "items")]
+    cards = [dict(doc["data"], id=doc["id"]) for doc in list_docs(server, "streams")]
+    return ids_among(readable, cards, items)
+
+
+def ids_among(texts, cards, items):
+    held, found = {item["id"] for item in items}, {}
+    for text in texts:
+        if text in held or not board_items.looks_like_ask_id(text):
+            continue
+        item = board_items.find_item(text, cards, items)
+        if item is None:
+            sys.exit("No item " + text.strip() + " on the board.")
+        found[text] = item["id"]
+    return found
+
+
+def resolve_written_items(server, writes):
+    """Puts the document's id in place of each readable id these writes give: an item updated or deleted, and the `item`
+    of a transcript line. A `set` writes a whole document, so a readable id there would replace the ask that has it: it
+    is refused, before anything is written, unless a document has that very id."""
+    held = None
+    for entry in writes:
+        if entry.get("collection") == "items" and entry.get("op") == "set" and board_items.looks_like_ask_id(entry.get("doc_id")):
+            held = held if held is not None else {doc["id"] for doc in list_docs(server, "items")}
+            if entry["doc_id"] not in held:
+                sys.exit(entry["doc_id"] + " is the shape of a readable id, which the board gives an ask itself. Nothing was written."
+                         " For a new ask, choose another document id. To change the ask " + entry["doc_id"] + ", use update.")
+    given = [entry.get("doc_id") for entry in writes if entry.get("collection") == "items" and entry.get("op") != "set"]
+    given += [entry["data"].get("item") for entry in writes if entry.get("collection") == "talk" and isinstance(entry.get("data"), dict)]
+    found = item_ids_resolved(server, [text for text in given if isinstance(text, str)])
+    for entry in writes if found else []:
+        if entry.get("collection") == "items" and entry.get("op") != "set":
+            entry["doc_id"] = found.get(entry.get("doc_id"), entry.get("doc_id"))
+        elif entry.get("collection") == "talk" and isinstance(entry.get("data"), dict) and entry["data"].get("item") in found:
+            entry["data"]["item"] = found[entry["data"]["item"]]
+
+
+def item_name(item, card):
+    """How the checks name an item: its readable id, else its document's id."""
+    return board_items.ask_id(item, card) or "item " + str(item["id"])
+
+
+def named_asks(items, card):
+    """" (W20.10-D23, W20.10-A24)", or "" when none has a number."""
+    ids = [ask for ask in (board_items.ask_id(item, card) for item in items) if ask]
+    return " (" + ", ".join(ids) + ")" if ids else ""
+
+
 # The waiter.
 
 def watched_processes():
@@ -1096,7 +1160,7 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
         window = board_overview.request_window(overview)
         print(json.dumps({"overview": True, "request": overview.get("request"), "window": window, "todo": board_overview.todo(window)}))
     for card, item in replies:
-        fields = {"card": card_name(card), "stream": card["id"], "item": item["id"], "kind": item.get("kind"),
+        fields = {"ask": board_items.ask_id(item, card), "card": card_name(card), "stream": card["id"], "item": item["id"], "kind": item.get("kind"),
                   "askedBy": item.get("askedBy"), "title": item.get("title"), "choice": item.get("choice"),
                   "reply": item.get("reply"), "repliedAt": item.get("repliedAt"), "version": versions["items"].get(item["id"])}
         files = reply_files(item, attachments)
@@ -1104,7 +1168,7 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
             fields["files"] = files
         print(json.dumps(fields, ensure_ascii=False))
     for card, item in notes:
-        print(json.dumps({"teamNote": True, "card": card_name(card), "stream": card["id"], "item": item["id"],
+        print(json.dumps({"teamNote": True, "ask": board_items.ask_id(item, card), "card": card_name(card), "stream": card["id"], "item": item["id"],
                           "from": (item.get("by") or {}).get("name")}, ensure_ascii=False))
     for card in due:
         fields = {"card": card_name(card), "stream": card["id"], "waitingOn": card.get("waitingOn"), "due": card.get("due"),
@@ -1145,7 +1209,7 @@ def status(board, session, home):
         parked = card.get("state") == "parked"
         if not (open_items or answered or stale or parked or is_recurring(card)):
             continue
-        line = card_name(card) + ": " + str(card.get("state") or "no state") + ", " + str(len(open_items)) + " open, " + str(len(answered)) + " answered"
+        line = card_name(card) + ": " + str(card.get("state") or "no state") + ", " + str(len(open_items)) + " open" + named_asks(open_items, card) + ", " + str(len(answered)) + " answered" + named_asks(answered, card)
         waiting = sum(1 for i in answered if unseen(i))
         if waiting:
             line += " (" + str(waiting) + " not read yet)"
@@ -1161,6 +1225,9 @@ def status(board, session, home):
     unnumbered = [c["id"] for c in board["streams"] if not has_number(c)]
 
     head = ["Board '" + str(meta_board(board).get("title") or "") + "', session " + str(session) + ": " + str(len(live)) + " open cards, " + str(len(owned) - len(live)) + " archived."]
+    areas = [entry["name"] for entry in board_entries(board) if entry["session"] == session]
+    if areas:
+        head.append("Areas of this session, besides its own: " + ", ".join(areas) + ".")
     compact = open_compact_request(board, session, home)
     if compact and is_old_request(compact):
         head.append("An old compact request was dropped (request " + str(compact.get("request")) + ", " + str(compact.get("requestedAt")) + "). Do not act on it.")
@@ -1176,6 +1243,12 @@ def status(board, session, home):
     if len(lines) > room:
         lines = lines[:room - 1] + ["... and " + str(len(lines) - room + 1) + " more cards with something waiting."]
     print("\n".join(head + lines + tail))
+
+
+def board_entries(board):
+    """The entries of meta/areas (see board_areas)."""
+    doc = next((m for m in board["meta"] if m["id"] == board_areas.DOCUMENT), None)
+    return board_areas.entries_of({"data": doc}) if doc else []
 
 
 def block_lines(blocks):
@@ -1240,6 +1313,10 @@ def check(board, session, home):
         if owns(card, session, home):
             findings += card_findings(card, board, now)
             findings += long_block_findings(card, board)
+        entry = board_areas.out_of_step(card, board_entries(board), home)
+        if entry and session in (entry["session"], card.get("owner") or home):
+            findings.append(card_name(card) + " is in the area " + entry["name"] + ", which " + entry["session"] + " runs, but belongs to "
+                            + str(card.get("owner") or home) + ". Write its area again (board.py update streams " + card["id"] + "): the server puts the two in step.")
 
     print("\n".join(findings) if findings else "No findings.")
     print("Still yours: cards older than the last decision in the chat, and asks in a card's next or blocks without an open item.")
@@ -1280,7 +1357,7 @@ def card_findings(card, board, now):
     mine = [i for i in board["items"] if i.get("stream") == card["id"]]
     pending = [i for i in mine if i.get("status") in ("open", "answered")]
     if pending and (card.get("archived") or card.get("state") == "done"):
-        findings.append(card_name(card) + " is done or archived but has " + str(len(pending)) + " open or answered items.")
+        findings.append(card_name(card) + " is done or archived but has " + str(len(pending)) + " open or answered items" + named_asks(pending, card) + ".")
     if card.get("state") == "you" and not any(i.get("status") == "open" for i in mine):
         findings.append(card_name(card) + " waits on the person but has no open item.")
     if card.get("state") == "parked" and not card.get("archived"):
@@ -1294,9 +1371,9 @@ def card_findings(card, board, now):
         elif card.get("dueHandled") == card["due"] and parse_time(card["due"]) <= now:
             findings.append(card_name(card) + " was woken for its due time " + card["due"] + " but is still parked with it. Give it a new state or a new due.")
         if any(i.get("status") == "open" and i.get("askedBy") != "you" for i in mine):
-            findings.append(card_name(card) + " is parked with an open ask. Close it, or take the card out of parking.")
+            findings.append(card_name(card) + " is parked with an open ask" + named_asks([i for i in mine if i.get("status") == "open" and i.get("askedBy") != "you"], card) + ". Close it, or take the card out of parking.")
         if any(i.get("status") == "answered" for i in mine):
-            findings.append(card_name(card) + " is parked and the person wrote on it. Read it, then take the card out of parking or park it again.")
+            findings.append(card_name(card) + " is parked and the person wrote on it" + named_asks([i for i in mine if i.get("status") == "answered"], card) + ". Read it, then take the card out of parking or park it again.")
     if card.get("state") == "blocked" and not card.get("archived"):
         findings += blocked_findings(card, mine, now)
     if not card.get("archived") and card.get("state") not in ("done", "parked"):
@@ -1325,7 +1402,7 @@ def blocked_findings(card, items, now):
     if blocked is None:
         findings.append(card_name(card) + " is blocked without blocked (who or what it waits on). Write it, or give the card another state.")
     if any(i.get("status") == "open" and i.get("askedBy") != "you" for i in items):
-        findings.append(card_name(card) + " is blocked with an open ask. The ask is the person's move: set the card to you, or close the ask.")
+        findings.append(card_name(card) + " is blocked with an open ask" + named_asks([i for i in items if i.get("status") == "open" and i.get("askedBy") != "you"], card) + ". The ask is the person's move: set the card to you, or close the ask.")
     team_card = isinstance(card.get("team"), dict)
     updated = parse_time(card.get("updatedAt"))
     if not team_card and updated is not None and now - updated > BLOCKED_STALE_AFTER:
@@ -1379,7 +1456,8 @@ def long_text_in_write(entry, result):
     if entry.get("collection") == "streams":
         return long_p_blocks(data.get("blocks"), "its blocks")
     if entry.get("collection") == "items":
-        return long_p_blocks(data.get("blocks"), "item " + doc_id) + unbroken_text(data.get("answer"), "item " + doc_id + "'s answer")
+        name = result.get("ask") or "item " + doc_id
+        return long_p_blocks(data.get("blocks"), name) + unbroken_text(data.get("answer"), name + "'s answer")
     if entry.get("collection") == "talk":
         if doc_id.startswith("news-"):  # a line news_lines made from the card's `news`
             return unbroken_text(data.get("text"), "its news", "Keep news to one short line; the detail goes in a transcript line.")
@@ -1394,7 +1472,7 @@ def long_block_findings(card, board):
     findings = long_p_blocks(card.get("blocks"), "its blocks")
     for item in board["items"]:
         if item.get("stream") == card["id"] and item.get("status") == "open":
-            findings += long_p_blocks(item.get("blocks"), "item " + item["id"])
+            findings += long_p_blocks(item.get("blocks"), item_name(item, card))
     return [card_name(card) + ": " + finding for finding in findings]
 
 
@@ -1444,7 +1522,7 @@ def print_write_findings(server, writes, results):
         print("Check on what you just wrote:\n" + "\n".join(findings), file=sys.stderr)
 
 
-def new_child_card(server, card_id, title, owner, parent_id):
+def new_child_card(server, card_id, title, owner, parent_id, area=None, opener=None):
     """Writes a result card numbered under its parent: the parent's `no`, and as `sub` one more than the highest sub
     under that number and than the highest the parent ever gave (board_cards.next_sub), so a number is never reused.
     The parent keeps the new highest in the same batch, pinned on its version (board_cards.last_sub_write)."""
@@ -1460,10 +1538,12 @@ def new_child_card(server, card_id, title, owner, parent_id):
         card = {"no": parent["data"]["no"], "sub": sub, "parent": parent_id, "title": title, "state": "idle",
                 "order": max((doc["data"].get("order") or 0 for doc in streams), default=0) + 1,
                 "updatedAt": iso(now), "updated": iso(now)[5:16].replace("T", " ")}
-        owner = owner or parent["data"].get("owner")
-        if owner:
-            card["owner"] = owner
-        writes = [last_sub_write(parent, sub), {"op": "set", "collection": "streams", "doc_id": card_id, "data": card}]
+        # The parent's area goes with its session: a card for another session (--owner) lands in that session's own.
+        same_session = not owner or owner == parent["data"].get("owner")
+        for field, value in (("owner", owner or parent["data"].get("owner")), ("area", area["name"] if area else parent["data"].get("area") if same_session else None)):
+            if value:
+                card[field] = value
+        writes = [last_sub_write(parent, sub), {"op": "set", "collection": "streams", "doc_id": card_id, "data": card}] + arrival(card_id, area, opener)
         status, answer = request(server, "POST", "/api/write", {"writes": writes})
         if status == 409:
             continue  # another writer changed the parent first: read again
@@ -1473,10 +1553,40 @@ def new_child_card(server, card_id, title, owner, parent_id):
     sys.exit("The parent card kept changing. Try again.")
 
 
-def new_card(server, card_id, title, owner, parent_id=None):
-    """Takes the next card number and writes the card, in one batch pinned on meta/board's version."""
+def area_named(server, name, owner):
+    """The area a new card goes to, by its name. Ends the command when the board has none by that name, or when another
+    session than --owner runs it."""
+    entries = board_areas.entries_of(get_doc(server, "meta", board_areas.DOCUMENT))
+    entry = board_areas.find_area(name, entries)
+    if entry is None:
+        known = "The areas: " + ", ".join(found["name"] for found in entries) + "." if entries else "The board has no areas besides each session's own."
+        sys.exit("No area named " + name + ". " + known + " The person adds one on the page (+, New area).")
+    if owner and owner != entry["session"]:
+        sys.exit("The area " + entry["name"] + " is " + entry["session"] + "'s, not " + owner + "'s: leave out --owner.")
+    return entry
+
+
+def opening_session(project, default_session):
+    """The session a card opened by this command belongs to: the one name this conversation's waiter listened under on
+    the board, else the folder's."""
+    conversation = agent.current().session_id()
+    names = recorded_names(board_dir(project), conversation) if conversation else None
+    return names[0] if names and len(names) == 1 else default_session
+
+
+def arrival(card_id, area, opener):
+    """The write of the item that wakes the session whose area a new card is opened in, when another session opens it."""
+    if area is None or area["session"] == opener:
+        return []
+    title = "Opened in the area " + area["name"] + " by " + str(opener or "the home session")
+    return [{"op": "add", "collection": "items", "data": board_areas.wake_item(card_id, title, utc_now())}]
+
+
+def new_card(server, card_id, title, owner, parent_id=None, area=None, opener=None):
+    """Takes the next card number and writes the card, in one batch pinned on meta/board's version. `area` is the entry
+    of --area, `opener` the session that runs the command."""
     if parent_id:
-        new_child_card(server, card_id, title, owner, parent_id)
+        new_child_card(server, card_id, title, owner, parent_id, area, opener)
         return
     for _ in range(5):
         meta = get_doc(server, "meta", "board")
@@ -1491,8 +1601,11 @@ def new_card(server, card_id, title, owner, parent_id=None):
                 "updatedAt": iso(now), "updated": iso(now)[5:16].replace("T", " ")}
         if owner:
             card["owner"] = owner
+        if area:
+            card["area"] = area["name"]
         counter_write = {"op": "update", "collection": "meta", "doc_id": "board", "data": {"lastNo": no}, "if_version": meta["version"]} if meta else {"op": "set", "collection": "meta", "doc_id": "board", "data": {"lastNo": no}}
-        status, answer = request(server, "POST", "/api/write", {"writes": [counter_write, {"op": "set", "collection": "streams", "doc_id": card_id, "data": card}]})
+        status, answer = request(server, "POST", "/api/write", {"writes": [counter_write, {"op": "set", "collection": "streams", "doc_id": card_id, "data": card}]
+                                                                    + arrival(card_id, area, opener)})
         if status == 409:
             continue  # another writer took a number first: read again
         checked(status, answer)
@@ -1911,6 +2024,8 @@ def print_push_text(project, item_ids, card_ids, session):
         sys.exit("No board data in " + str(project) + ".")
     versions = read_versions(data_dir, "items")  # first: a version older than the text read only refuses the stamp
     data = mirror.read_data(data_dir)
+    readable = ids_among(item_ids, data["streams"], data["items"])
+    item_ids = [readable.get(item_id, item_id) for item_id in item_ids]
     copy = next((m for m in data["meta"] if m["id"] == "mirror"), {})
     published = board_phone.box_on(copy)
     link = str(copy.get("url") or "") if published and str(copy.get("url") or "").startswith("https://") else ""
@@ -2337,6 +2452,7 @@ def parse_arguments():
     card.add_argument("doc_id")
     card.add_argument("title")
     card.add_argument("--owner")
+    card.add_argument("--area")
     card.add_argument("--parent")
     under = commands.add_parser("move-under")
     under.add_argument("doc_id")
@@ -2639,6 +2755,8 @@ def main():
         else:
             print(url + " (already open in " + str(pages) + " page" + ("" if pages == 1 else "s") + ")")
     elif args.command == "get":
+        if args.collection == "items":
+            args.doc_id = item_ids_resolved(server, [args.doc_id]).get(args.doc_id, args.doc_id)
         doc = get_doc(server, args.collection, args.doc_id)
         if doc is None:
             sys.exit("No document " + args.collection + "/" + args.doc_id + ".")
@@ -2652,6 +2770,7 @@ def main():
                 print(json.dumps(doc, ensure_ascii=False))
     elif args.command in ("set", "update"):
         entry = {"op": args.command, "collection": args.collection, "doc_id": args.doc_id, "data": data_argument(args), "if_version": args.if_version}
+        resolve_written_items(server, [entry])
         corrected = correct_future_times([entry], utc_now())
         writes = stamp_session([entry] + news_lines(server, [entry]))
         results = write(server, writes)
@@ -2660,6 +2779,7 @@ def main():
         print_write_findings(server, writes, results)
     elif args.command == "batch":
         writes = batch_writes(Path(args.file))
+        resolve_written_items(server, writes)
         corrected = correct_future_times(writes, utc_now())
         writes = stamp_session(writes + news_lines(server, writes))
         results = write(server, writes)
@@ -2670,8 +2790,11 @@ def main():
     elif args.command == "status":
         status(read_board(server), args.session or default_session, home)
     elif args.command == "new-card":
-        # A result card (--parent) keeps its parent's owner; Bob's own name is the owner only of a top card.
-        new_card(server, args.doc_id, args.title, args.owner or (named if named != home and not args.parent else None), args.parent)
+        # A card under another (--parent) keeps its parent's owner, and one in an area (--area) gets the area's session.
+        entry = area_named(server, args.area, args.owner) if args.area else None
+        opener = named or opening_session(project, default_session)
+        owner = args.owner or (entry["session"] if entry else opener if not args.parent else None)
+        new_card(server, args.doc_id, args.title, owner if owner != home or args.owner else None, args.parent, entry, opener or home)
     elif args.command == "team":
         team_command(server, args)
     elif args.command == "move-under":

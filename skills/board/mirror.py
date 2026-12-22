@@ -6,9 +6,11 @@ server or writes a document. board_phone.py holds the read schedule and the impo
 
 What leaves the Mac is card text only: open cards (not done, not archived, no team note), their state, news, next,
 what a parked card waits on and its due time, their findings blocks, and their open and answered asks with the
-recommendation, the blocks and the options. No token, no server address, no card id, no item id, no transcript, no
-closed item, and no attached file (only their number). A paragraph that is only an absolute path goes as its last two
-parts.
+recommendation, the blocks, the options and the readable id (W12-D3). No token, no server address, no document id of a
+card or an item, no transcript, no closed item, and no attached file (only their number). A paragraph that is only an
+absolute path goes as its last two parts.
+
+A morning digest goes without what it says of teammates and without the written overview (copied_blocks).
 
 The database holds one document per open card, `cards/<doc id>`; `copy/board` with the board's title, the time of the
 copy, the cards' order, the name of the session to paste a reply into and the number of team notes waiting (`teamNotes`,
@@ -28,6 +30,7 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
+import board_items
 import board_phone
 from snapshot import COLLECTIONS
 
@@ -46,7 +49,7 @@ OFF = {"off": True}
 MAX_OPS = 50
 # The version of mirror_page.html. Raise it with every change of the page: `board.py mirror` then says to republish
 # the page over its slug. A page published before 0.35.0 has none in meta/mirror.
-SHELL_VERSION = 6
+SHELL_VERSION = 7
 # A reply stays on the page this long after its ask left the copy.
 REPLY_KEPT = timedelta(days=1)
 
@@ -118,8 +121,9 @@ def open_cards(board):
 
 
 def has_copied_ask(board):
-    """Whether the copy shows an open or answered ask (the read schedule stops when it shows none)."""
-    return any(copied_asks(card, board["items"]) for card, _ in open_cards(board))
+    """Whether the copy shows an open or answered ask (the read schedule stops when it shows none). A morning digest
+    that waits to be read is none: it asks nothing of Claude, so no session wakes to look for its answer."""
+    return any(not board_items.is_read_ask(ask) for card, _ in open_cards(board) for ask in copied_asks(card, board["items"]))
 
 
 def table_parts(block):
@@ -160,6 +164,19 @@ def copy_blocks(blocks):
     return copied
 
 
+TEAM_PART = "The team part is on the board."
+
+
+def copied_blocks(card, server_cards):
+    """The card's blocks for the copy. A morning digest names teammates' cards and may hold the written overview, which are
+    not the person's to copy: its `copyBlocks`, written with it, leave them out (board_digest.own_part), and a line says
+    where they are. A digest without `copyBlocks`, from before 0.41.0, goes without its text."""
+    if "copyBlocks" not in card and card.get("parent") not in server_cards:
+        return copy_blocks(card.get("blocks"))
+    own = card.get("copyBlocks") or []
+    return copy_blocks(own + ([] if own == card.get("blocks") else [{"t": "p", "v": TEAM_PART}]))
+
+
 def option_text(option, index):
     """The option's text without a leading letter of its own, when that letter is the one the list shows for it."""
     value = str(option)
@@ -167,11 +184,13 @@ def option_text(option, index):
     return value[own.end():] if own and own.group(1) == chr(ord("A") + index) else value
 
 
-def ask_doc(item):
+def ask_doc(item, card):
     """One open or answered item as the copy shows it. The page numbers the asks and letters the options. `ref`
     names the ask without its id, `rev` and `ans` are what a reply was written against (see board_phone.py)."""
     ask = {"ref": board_phone.ref(item["id"]), "rev": board_phone.rev(item), "ans": board_phone.ans(item),
            "status": "answered" if item.get("status") == "answered" else "open", "title": text(item.get("title", ""))}
+    if board_items.ask_id(item, card):
+        ask["id"] = board_items.ask_id(item, card)  # W12-D3, as the board shows it
     if item.get("recommend"):
         ask["recommend"] = text(item["recommend"])
     ask["blocks"] = copy_blocks(item.get("blocks"))
@@ -193,8 +212,8 @@ def card_label(card):
     return "W" + str(number) + ("." + str(sub) if isinstance(sub, int) and not isinstance(sub, bool) else "")
 
 
-def card_doc(card, asks):
-    """One open card as its database document."""
+def card_doc(card, asks, server_cards=()):
+    """One open card as its database document. `server_cards`: the ids of the cards the board's server runs."""
     state = group_of(card)
     doc = {"label": card_label(card), "title": text(card.get("title") or "Untitled card"), "state": state}
     if card.get("news"):
@@ -205,8 +224,8 @@ def card_doc(card, asks):
         due = parse_time(card.get("due"))
         due_text = utc_text(due) if due else text(card.get("due") or "not set")
         doc["waiting"] = "Waiting on " + text(card.get("waitingOn") or "nothing named") + ". Due " + due_text + "."
-    doc["blocks"] = copy_blocks(card.get("blocks"))
-    doc["asks"] = [ask_doc(item) for item in asks]
+    doc["blocks"] = copied_blocks(card, server_cards)
+    doc["asks"] = [ask_doc(item, card) for item in asks]
     return doc
 
 
@@ -232,7 +251,8 @@ def wanted_docs(data_dir):
     """(path to data of every card document the copy should hold, copy/board without its time, cards, asks)."""
     board = read_data(data_dir)
     shown = [(card, copied_asks(card, board["items"])) for card, _ in open_cards(board)]
-    docs = {"cards/" + doc_id(card): card_doc(card, asks) for card, asks in shown}
+    server_cards = {card["id"] for card in board["streams"] if isinstance(card.get("repeat"), dict) and card["repeat"].get("by") == "server"}
+    docs = {"cards/" + doc_id(card): card_doc(card, asks, server_cards) for card, asks in shown}
     asks = sum(len(asks) for _, asks in shown)
     team_notes = sum(1 for card in board["streams"] if card.get("state") == "incoming" and not card.get("archived"))
     head = {"title": board_title(board), "order": [path.split("/", 1)[1] for path in docs], "cards": len(shown), "asks": asks,

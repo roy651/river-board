@@ -4,7 +4,7 @@ serialization its hash and size limits count. Pure functions, no I/O. board_team
 A card is shared when the board shares (see board_team.py) and the card is not excluded (`exclusion`), and its shared
 form passes the secret check and the size cap (`verdict`). The shared form keeps the work at a glance and leaves out
 what is personal: questions and actions, replies, files, talk lines, pins, reads and note blocks (drafts of messages).
-Open asks go as a count; decisions taken as their title, chosen option and time. A deadline, an area and the
+Open asks go as a count; decisions taken as their readable id, title, chosen option and time. A deadline, an area and the
 teammate's card a blocked card waits on go only when set (`optional_fields`), and so do the counts of the work on the
 card (board_work.counts: commits, lines, reviews and the last test line, never a subject or a path), which the hub
 shows to managers only.
@@ -15,6 +15,8 @@ import hashlib
 import json
 import re
 from datetime import datetime
+
+import board_items
 
 CARD_MAX = 64 * 1024          # bytes of a card's canonical form; the hub refuses more
 DECISIONS_MAX = 20
@@ -30,6 +32,7 @@ WORK_TESTS_MAX = 100  # characters of the last test line in the work counts; the
 # hash. A hub lists the ones it takes and refuses a card with any other key: board_team.py drops the ones it does not
 # list.
 OPTIONAL_KEYS = ("deadline", "area", "blockedBy", "work")
+DECISION_IDS = "decisionIds"  # the name in the hub's list for a decision's `id`, its readable id (0.41.0)
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -155,6 +158,11 @@ def shared_blocks(blocks):
     return shared[:BLOCKS_MAX]
 
 
+def decision_id(item, card):
+    ask = board_items.ask_id(item, card)
+    return {"id": ask} if ask else {}
+
+
 def shared_form(card_id, card, items, visibility, whole=False, work=None):
     """The card as the hub keeps it. `items` are the card's own items (each its data), `work` the counts of the work on
     it (board_work.counts) or None. With whole=True no text is cut: the form the secret check reads, so a secret at a
@@ -179,8 +187,8 @@ def shared_form(card_id, card, items, visibility, whole=False, work=None):
         "parent": card.get("parent") if isinstance(card.get("parent"), str) else None,
         "blocks": shared_blocks(card.get("blocks")),
         "asks": sum(1 for item in items if item.get("status") == "open"),
-        "decisions": [{"title": cut(item.get("title") or "", DECISION_TEXT_MAX), "choice": cut(item["choice"], DECISION_TEXT_MAX),
-                       "at": optional_text(item.get("repliedAt"), 40)} for item in decisions],
+        "decisions": [dict({"title": cut(item.get("title") or "", DECISION_TEXT_MAX), "choice": cut(item["choice"], DECISION_TEXT_MAX),
+                            "at": optional_text(item.get("repliedAt"), 40)}, **decision_id(item, card)) for item in decisions],
         "private": False,
         "sharedUnder": visibility,
     }
@@ -190,6 +198,14 @@ def shared_form(card_id, card, items, visibility, whole=False, work=None):
     if work:
         form["work"] = dict(work, tests=cut(work["tests"], WORK_TESTS_MAX) if work.get("tests") else None)
     return form
+
+
+def for_hub(form, fields):
+    """The form with only what the hub takes: `fields` is its list of the optional keys."""
+    kept = {key: value for key, value in form.items() if key not in OPTIONAL_KEYS or key in fields}
+    if DECISION_IDS not in fields:
+        kept["decisions"] = [{key: value for key, value in decision.items() if key != "id"} for decision in form["decisions"]]
+    return kept
 
 
 def is_date(value):
