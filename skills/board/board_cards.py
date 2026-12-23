@@ -4,6 +4,18 @@ session. Also Refused, the error the server answers
 with, kept here so every module that the server loads raises the same class."""
 
 
+# The states of a card. The page groups the cards by them; a card without one is idle.
+STATES = ("you", "running", "blocked", "idle", "parked", "done", "incoming")
+
+
+def state_problem(state):
+    """What is wrong with a card's state, with what to write in its place, or None."""
+    if state is None or state in STATES:
+        return None
+    return ("the board does not know the state " + repr(state) + ". A state is one of " + ", ".join(STATES) + ". Claude works on it: running. "
+            "The person has to act: you. It waits for a person or a card: blocked")
+
+
 class Refused(Exception):
     """A request the server turns down, with the HTTP status to answer."""
 

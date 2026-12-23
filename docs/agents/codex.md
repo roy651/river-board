@@ -18,7 +18,7 @@ C = <https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/hooks/src/engin
 
 | Fact | Source |
 |---|---|
-| Events include `SessionStart`, `UserPromptSubmit` and `Stop` (14 in all). | H |
+| Events include `SessionStart`, `UserPromptSubmit` and `Stop` (14 in all). None runs when a turn ends with an error of the service, as Claude Code's `StopFailure` does (`PostModelRequest` runs per request, also for one that is tried again), so the board cannot say why a Codex session stopped. Read again on 2026-12-23. | H |
 | User hooks live in `$CODEX_HOME/hooks.json`, `~/.codex/hooks.json` when `CODEX_HOME` is unset; also `/etc/codex/hooks.json`, a trusted project's `.codex/hooks.json`, or inline `[hooks]` in `config.toml`. | H |
 | `hooks.json` has a top-level `"hooks"` object keyed by event name; each event holds a list of matcher groups, each group a `"hooks"` list of handlers `{"type": "command", "command": ..., "timeout": <seconds>}`. An optional top-level `"description"`. | H |
 | Hooks from several files are combined; the same command in two files can run twice. | H |

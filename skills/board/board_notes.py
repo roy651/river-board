@@ -8,6 +8,66 @@ ON_ITS_WAY = "On its way: the hub has not taken it yet"
 SENT = "Sent, not opened yet"
 
 
+RE = "Re: "
+
+
+def first_line(text, limit=80):
+    line = next((part.strip() for part in text.splitlines() if part.strip()), "")
+    return line if len(line) <= limit else line[:limit - 1].rstrip() + "…"
+
+
+def item_title(text):
+    """The title of a received note's item."""
+    return first_line(text, 90)
+
+
+def answer_text(title, text):
+    """An answer to an FYI note, which goes out as an FYI note of its own: it names the note by its title."""
+    return RE + first_line(title) + "\n\n" + text
+
+
+def answered_words(title, text):
+    """The words of a note that answers the FYI note of this title, as answer_text of any version since 0.43.0 wrote it, else
+    None."""
+    head = answer_text(title, "")
+    return text[len(head):] if text.startswith(head) and text[len(head):].strip() else None
+
+
+def replies_of(item):
+    """The teammates' replies an open item holds, oldest first, each {id, by: {id, name}, at, text, title}, its id
+    the line's in the chat. One from before 0.45.0 holds
+    one reply, as its own fields."""
+    if not item or item.get("status") != "open":
+        return []
+    text = next((str(block.get("v") or "") for block in item.get("blocks") or [] if isinstance(block, dict)), "")
+    return item.get("replies") or [{"by": item.get("by"), "at": item.get("at"), "text": text, "title": item.get("title")}]
+
+
+def reply_key(reply):
+    """What the page calls a reply it shows (board.html replyKeys). The hub's times are whole seconds, so two can share one."""
+    return reply.get("id") or str(reply.get("at")) + " " + str((reply.get("by") or {}).get("id"))
+
+
+def not_shown(item, seen):
+    """The replies of an item that the page did not show when the person pressed Got it. `seen` is the page's list of keys; None
+    from a page before 0.45.0, which cannot say."""
+    return [] if not isinstance(seen, list) else [reply for reply in replies_of(item) if reply_key(reply) not in seen]
+
+
+def showing(replies):
+    """The fields of an item that shows these replies: one alone, or each under its writer's name and time."""
+    last = replies[-1]
+    fields = {"replies": replies, "by": last["by"], "at": last["at"]}
+    if len(replies) == 1:
+        return dict(fields, title=last["title"], blocks=[{"t": "p", "v": last["text"]}])
+    who = list(dict.fromkeys(str((one.get("by") or {}).get("name") or "a teammate") for one in replies))
+    blocks = []
+    for one in replies:
+        name, at = str((one.get("by") or {}).get("name") or "A teammate"), str(one.get("at") or "")
+        blocks += [{"t": "h", "v": name + (", " + at[5:10] + " " + at[11:16] + " UTC" if len(at) >= 16 else "")}, {"t": "p", "v": one["text"]}]
+    return dict(fields, blocks=blocks, title=str(len(replies)) + " replies from " + " and ".join([", ".join(who[:-1]), who[-1]] if who[1:] else who))
+
+
 def has_ended(entry, expects):
     """Whether this recipient owes nothing more. One who left the team, or was removed, owes nothing."""
     if entry.get("done") or entry.get("left"):

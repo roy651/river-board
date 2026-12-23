@@ -92,15 +92,16 @@ def group_of(card):
 
 
 def open_asks(card, items):
-    """The card's open items that ask the person, in the session's order. Notes the person wrote are not asks."""
-    mine = [i for i in items if i.get("stream") == card["id"] and i.get("status") == "open" and i.get("askedBy") != "you"]
+    """The card's open items that ask the person, in the session's order. Notes the person wrote are not asks, and a teammate's
+    words stay on this machine."""
+    mine = [i for i in items if i.get("stream") == card["id"] and i.get("status") == "open" and i.get("askedBy") != "you" and not board_items.is_teammates(i)]
     return sorted(mine, key=lambda i: i.get("order") or 0)
 
 
 def copied_asks(card, items):
     """The card's items the copy shows: those that ask the person, open or answered (not closed yet), in the session's
     order. A received reply keeps its ask on the page until the session closes it."""
-    mine = [i for i in items if i.get("stream") == card["id"] and i.get("status") in ("open", "answered") and i.get("askedBy") != "you"]
+    mine = [i for i in items if i.get("stream") == card["id"] and i.get("status") in ("open", "answered") and i.get("askedBy") != "you" and not board_items.is_teammates(i)]
     return sorted(mine, key=lambda i: i.get("order") or 0)
 
 

@@ -6,6 +6,7 @@ Claude Code passes in the environment, for river-board's folder and Claude Code'
 line command and script that feed the board's meters (board.py meters-setup installs them), and for the river-board
 installs and marketplaces Claude Code keeps, for the update dot and What's new, and for the session, folder, turn
 text and background tasks of the Stop hook's input, the Stop hook's block and the SessionStart hook's context line,
+and for the error of the StopFailure hook's input with what the person does about it, and for the day the sign-in ends,
 and for the `claude` command Explain runs, and for what `board.py doctor` checks
 (the `claude` command, the plugin install) and `board.py init` says.
 """
@@ -15,6 +16,7 @@ import os
 import re
 import shlex
 import shutil
+import subprocess
 from pathlib import Path
 
 import board_platform
@@ -258,6 +260,60 @@ def resume_context(hook, text):
     """What the SessionStart hook prints to hand `text` to a conversation that was resumed or compacted (its input's
     source): plain text, which Claude Code adds to the context. Nothing at a fresh start (startup, clear, fork)."""
     return text if hook.get("source") in ("resume", "compact") else ""
+
+
+# The StopFailure hook's input: {session_id, error, error_details, last_assistant_message, ...}, when a turn ended with an API
+# error (https://code.claude.com/docs/en/hooks). Per error, why the session stopped and what the person does about it.
+STOP_REASONS = {
+    "authentication_failed": ("its sign-in has run out", "Type /login in its terminal, then write to it again."),
+    "oauth_org_not_allowed": ("its account's organization is not allowed here", "Type /login in its terminal and sign in with another account."),
+    "account_on_hold": ("its account is on hold", "Open claude.ai, which says why and what to do."),
+    "billing_error": ("there is a problem with the payment", "Check the billing of its account, then write to it again."),
+    "rate_limit": ("it has reached a usage limit", "Write to it again once the limit resets."),
+    "invalid_request": ("Claude's service refused its request", "Read the last message in its terminal. When the conversation is too long, type /compact there."),
+    "model_not_found": ("its model was not found", "Type /model in its terminal and choose another."),
+    "server_error": ("Claude's service had an error", "Write to it again in a few minutes."),
+    "max_output_tokens": ("its answer was longer than allowed", "Ask it in its terminal to go on in smaller steps."),
+    "cloud_credential_error": ("its cloud credentials did not load", "Sign in to the cloud provider again, then write to it again."),
+    "unknown": ("of an error that Claude Code does not name", "Read the last message in its terminal."),
+}
+
+
+def stop_failure(hook):
+    """{error, resets} of a turn that ended with an API error, from the hook's input. An error this version does not know is "unknown"."""
+    import board_stops
+    error = hook.get("error") if isinstance(hook.get("error"), str) else ""
+    resets = [board_stops.reset_time(hook.get(key)) for key in ("last_assistant_message", "error_details")]
+    return {"error": error if error in STOP_REASONS else "unknown", "resets": next(filter(None, resets), None) if error == "rate_limit" else None}
+
+
+def stop_words(stop):
+    """(why the session stopped, what to do) for the page."""
+    why, cure = STOP_REASONS.get(stop.get("error")) or STOP_REASONS["unknown"]
+    if stop.get("resets"):
+        return why + ", which resets " + stop["resets"], "Write to it again after that."
+    return why, cure
+
+
+# `claude auth status --text` has the line "Sign-in ends: between 2027-01-19 and 2027-01-22 (2027-01-22T03:12:14.469Z)", or
+# "Sign-in ends: any day now, by ...". Its other lines name the account: they are read past, and never kept.
+SIGN_IN_LINE = "Sign-in ends:"
+SIGN_IN_SECONDS = 20
+
+
+def sign_in_ends():
+    """The words after "Sign-in ends:" in Claude Code's own status, or None when it says nothing of it (an API key, a version
+    without the line, no `claude` command)."""
+    executable = cli_executable()
+    if not executable:
+        return None
+    try:
+        done = subprocess.run([executable, "auth", "status", "--text"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              text=True, timeout=SIGN_IN_SECONDS, env=explain_environment(os.environ))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    lines = [line.strip() for line in done.stdout.splitlines()]
+    return next((line[len(SIGN_IN_LINE):].strip() for line in lines if line.startswith(SIGN_IN_LINE)), None)
 
 
 READ_CHUNK = 1024 * 1024

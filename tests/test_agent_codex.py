@@ -46,7 +46,7 @@ CONTRACT = ["NAME", "DISPLAY_NAME", "INSTALL_HINT", "REPLIES_THROUGH_HOOKS", "ST
 # Asked of an adapter only where it has them (agent.py names them): SESSION_NAME and what goes with DRIVE_COMMAND, of an
 # agent whose turns the board runs; the closed turn, of one that can explain in it; HOOKS_TRUST_HINT, of one whose replies come
 # through the hooks; the status line, of Claude Code.
-ASKED_WHERE_PRESENT = {"SESSION_NAME", "SESSION_VARIABLE", "HOOKS_TRUST_HINT", "CLOSED_COMMAND", "CLOSED_WITHOUT", "closed_mode", "closed_place", "closed_text", "STATUS_LINE_SCRIPT", "STATUS_LINE_COMMAND"}
+ASKED_WHERE_PRESENT = {"stop_failure", "sign_in_ends", "SESSION_NAME", "SESSION_VARIABLE", "HOOKS_TRUST_HINT", "CLOSED_COMMAND", "CLOSED_WITHOUT", "closed_mode", "closed_place", "closed_text", "STATUS_LINE_SCRIPT", "STATUS_LINE_COMMAND"}
 
 
 def fixture(name, project):

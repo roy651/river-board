@@ -81,9 +81,9 @@ def is_settled(item):
 
 
 def asks_on(store, card, statuses=("open",)):
-    """The asks on this card in one of these states, without a finished card's Read."""
+    """The asks on this card in one of these states, without a finished card's Read and a teammate's words."""
     return [doc for doc in store.docs["items"].values() if doc["data"].get("stream") == card["id"] and doc["data"].get("status") in statuses
-            and doc["data"].get("askedBy") != "you" and not board_items.is_finish_ask(doc["data"])]
+            and doc["data"].get("askedBy") != "you" and not board_items.is_finish_ask(doc["data"]) and not board_items.is_teammates(doc["data"])]
 
 
 def named(items, card):

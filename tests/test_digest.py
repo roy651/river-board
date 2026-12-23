@@ -90,7 +90,7 @@ class DigestBuildTest(unittest.TestCase):
                          {"id": "t2", "stream": "b", "who": "you", "kind": "note", "at": "2026-12-17T21:30:00Z", "text": "My note."}]}
         digest = board_digest.build(docs, FIXTURE_NOW, FIXTURE_NOW - timedelta(days=1), {})
         entries = lines_and_items(digest, "unread")
-        self.assertEqual([(item["card"], item["reason"][:26]) for item in entries], [("W1", "a new line in its chat at ")])
+        self.assertEqual([(item["card"], item["reason"]) for item in entries], [("W1", "Answer.")])
 
     def test_board_order_follows_the_manual_order(self):
         docs = fixture()

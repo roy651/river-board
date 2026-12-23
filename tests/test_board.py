@@ -63,7 +63,7 @@ def page_function(name, html=None):
 
 # The page's helpers that decide a card's session and draw its session chip.
 # The session record's helpers, which the chips, the tabs and the header read (see test_sessions.py).
-RECORD_FUNCTIONS = ["sessionRecords", "nameHeard", "hooksSeen", "sessionRecord", "recordHover", "sessionMarks", "markSpans", "infoButton"]
+RECORD_FUNCTIONS = ["sessionRecords", "nameHeard", "hooksSeen", "sessionRecord", "recordHover", "stopOf", "stopTime", "stopWords", "sessionMarks", "markSpans", "infoButton"]
 SESSION_FUNCTIONS = ["cardSession", "sessionNames", "sessionLabels", "sessionLabel", "ownerChip", "waits", "isBusy", "notListening", "notListeningTip"] + RECORD_FUNCTIONS
 # The state the page's notListening reads: the minute, the time the page opened, and when each session's waiter left.
 # The areas behind the tabs (0.41.0), and the readable id of an ask, which most drawings use.
@@ -126,7 +126,7 @@ class BoardTest(unittest.TestCase):
         # An empty home: no server or board.py a test starts reads the person's installed river-board (board.py
         # server_script would start a newer installed copy). Headless Chrome gets REAL_HOME back.
         empty_home = Path(tempfile.mkdtemp(prefix="board-test-home-"))
-        environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.board_home), "CLAUDE_PLUGIN_OPTION_CHECK_UPDATES": "false", "RIVER_BOARD_DIGEST_CARD": "off",
+        environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.board_home), "CLAUDE_PLUGIN_OPTION_CHECK_UPDATES": "false", "RIVER_BOARD_DIGEST_CARD": "off", "RIVER_BOARD_SIGN_IN_CHECK": "off", "RIVER_BOARD_RESULT_WAKE_SECONDS": "0",
                                                    "CLAUDE_CODE_SESSION_ID": "", "HOME": str(empty_home)})
         environment.start()
         self.addCleanup(environment.stop)
@@ -1065,7 +1065,7 @@ function planMarks() { return []; }
 function planShown() { return false; }
 function newStreamPrivacy() { return {}; }
 function drawPrivateChoice() {}
-"""
+""" + "const sendingNow = new Set(), SENT_ONCE = 'sent once';\n" + "\n".join(page_function(name) for name in ("sendOnce", "sendAnswer", "pressId")) + "\n"
 
     def page_helpers(self, html=None):
         names = ["zoneName", "applyZone", "logTime", "showTime", "zoneLabel", "zoneTimes", "selectionText"] + SESSION_FUNCTIONS + AREA_FUNCTIONS + ASK_FUNCTIONS
@@ -2161,6 +2161,7 @@ console.log(JSON.stringify({ defaults, kept, bad, refused, storedAfterRefused: s
         return self.page_helpers(page) + """
 globalThis.window = globalThis;
 function placeSearchRow() {}
+function drawSessionLines() {}
 const nodes = {};
 document.getElementById = (id) => nodes[id] || (nodes[id] = new FakeNode("div"));
 document.querySelector = (selector) => selector === "header.top" ? document.getElementById("top") : null;
@@ -2386,7 +2387,7 @@ console.log(JSON.stringify({ fromCards, fromItem, fromReply, archivedIgnored, ot
         self.assertEqual(result["empty"], [[], ""])
 
     def test_page_sent_to_claude_pill(self):
-        names = ["renderStream", "statePill", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
+        names = ["renderStream", "statePill", "unknownState", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
         script = self.order_script() + "\n".join(page_function(name) for name in names) + """
 const expanded = {}, tabs = {}, renaming = {};
 document.createTextNode = (text) => String(text);
@@ -2433,7 +2434,7 @@ console.log(JSON.stringify({ plain, replied, noted, seen, closed, yourMove, your
         self.assertIn('if (sent.length) { face.append(el("div", "sub", "Sent"));', page)
 
     def test_page_card_session_chip(self):
-        names = ["renderStream", "statePill", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
+        names = ["renderStream", "statePill", "unknownState", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
         script = self.order_script() + "\n".join(page_function(name) for name in names) + """
 const expanded = {}, tabs = {}, renaming = {};
 document.createTextNode = (text) => String(text);
@@ -2466,7 +2467,7 @@ console.log(JSON.stringify({ single, two, labelled }));
         self.assertEqual(result["labelled"], [[["Main", "home"]], [["Main", "home"]], [["Build", "zed"]]])
 
     def test_page_every_card_starts_closed(self):
-        names = ["renderStream", "statePill", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
+        names = ["renderStream", "statePill", "unknownState", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
         script = self.order_script() + "\n".join(page_function(name) for name in names) + """
 const expanded = {}, tabs = {}, renaming = {};
 document.createTextNode = (text) => String(text);
@@ -2489,7 +2490,7 @@ console.log(JSON.stringify({ closed, chosenClosed: view() }));
         self.assertEqual(result["chosenClosed"], result["closed"])
 
     def test_page_waiting_pill(self):
-        names = ["renderStream", "statePill", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
+        names = ["renderStream", "statePill", "unknownState", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
         script = self.order_script() + "\n".join(page_function(name) for name in names) + """
 const expanded = {}, tabs = {}, renaming = {};
 document.createTextNode = (text) => String(text);
@@ -2685,7 +2686,7 @@ console.log(JSON.stringify({ first, unknown, on, off }));
     def card_script(self, page):
         """renderStream on an open card, with every face but the note box stood in for, so a test sees the card's
         frame: its head, its tabs and its note box."""
-        names = ["renderStream", "statePill", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen", "timed", "cardTabs", "noteBox", "actionsMenu", "menuKeys", "remindOffered", "whyNoReminder", "enterSends", "pendingFiles", "acceptFiles", "dragHandle", "canMoveUnder", "pinnable", "sourceKey"]
+        names = ["renderStream", "statePill", "unknownState", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen", "timed", "cardTabs", "noteBox", "actionsMenu", "menuKeys", "remindOffered", "whyNoReminder", "enterSends", "pendingFiles", "acceptFiles", "dragHandle", "canMoveUnder", "pinnable", "sourceKey"]
         return self.order_script() + "\n".join(page_function(name, page) for name in names) + """
 let actionsOpen = "";
 document.createTextNode = (text) => String(text);
@@ -2988,7 +2989,7 @@ console.log(JSON.stringify({ canWrite: state.canWrite, error: state.error, notes
         page = PAGE.read_text()
         renaming_line = next(line for line in page.splitlines() if line.startswith("const renaming"))
         server_down = next(line for line in page.splitlines() if line.startswith("const SERVER_DOWN"))
-        names = ["renderStream", "statePill", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen", "titlePencil", "titleBox", "saveTitle", "fail", "clearSendFailure"]
+        names = ["renderStream", "statePill", "unknownState", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen", "titlePencil", "titleBox", "saveTitle", "fail", "clearSendFailure"]
         script = self.NODE_PRELUDE + self.order_script() + renaming_line + "\n" + server_down + "\n" + "\n".join(page_function(name, page) for name in names) + """
 const token = process.argv[4];
 const posted = [];
@@ -3108,7 +3109,7 @@ const open = (typed) => { const pen = find("a", n => n.className === "titlepen")
         page = PAGE.read_text()
         renaming_line = next(line for line in page.splitlines() if line.startswith("const renaming"))
         server_down = next(line for line in page.splitlines() if line.startswith("const SERVER_DOWN"))
-        names = ["renderStream", "statePill", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen", "titlePencil", "titleArchive", "fail", "clearSendFailure"]
+        names = ["renderStream", "statePill", "unknownState", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen", "titlePencil", "titleArchive", "fail", "clearSendFailure"]
         script = self.NODE_PRELUDE + self.order_script() + renaming_line + "\n" + server_down + "\n" + "\n".join(page_function(name, page) for name in names) + """
 const token = process.argv[4];
 const posted = [];
@@ -4461,10 +4462,10 @@ console.log(JSON.stringify({ others: others.map(after), kept: others, cleared: [
         self.assertEqual(result["cleared"], ["", ""])
 
     RECURRING_NAMES = ["isRecurring", "scheduleWords", "runTimeoutMs", "runStopped", "runUnderWay", "recurringNote", "markSchedule", "scheduleOf", "freshSchedule", "scheduleFields",
-                       "openSchedule", "scheduleForm", "noteWrites", "writeRecurring", "pauseSchedule", "resumeSchedule", "runNow", "saveSchedule", "recurringButtons"]
+                       "openSchedule", "scheduleForm", "pushTick", "noteWrites", "writeRecurring", "pauseSchedule", "resumeSchedule", "runNow", "saveSchedule", "recurringButtons"]
 
     def recurring_consts(self, page):
-        return "\n".join(line for line in page.splitlines() if line.startswith(("const DAY_NAMES", "const SCHEDULE_KINDS"))) + "\n"
+        return "\n".join(line for line in page.splitlines() if line.startswith(("const DAY_NAMES", "const SCHEDULE_KINDS"))) + "\nfunction phonePossible() { return false; }\n"
 
     def test_page_result_card_number_back_link_and_order(self):
         page = PAGE.read_text()
@@ -4533,7 +4534,7 @@ const rowOf = (s) => {
         script = self.split_script(page) + "\n".join(page_function(name, page) for name in ["titleArchive", "fail", "clearSendFailure"]) + """
 function archiveIcon() { return new FakeNode("svg"); }
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
-const SERVER_DOWN = "";
+const SERVER_DOWN = "", NO_ANSWER = "";
 const writes = [];
 state.db = { doc: (path) => ({ update: async (data) => { writes.push([path, data]); } }) };
 state.error = "";
@@ -5396,12 +5397,15 @@ function newStreamPrivacy() { return {}; }
   const newRepeat = { on: true, attention: "a new failure", form: { every: "weekly", hours: 1, at: "07:30", day: 4, tz: "europe/london" }, error: "" };
   globalThis.newRepeat = newRepeat;
   const recurring = newRecurringCard("Nightly suite", "Read the suite.");
-  const id = await sendNewStream("Nightly suite", "Read the suite.", recurring, []);
+  const { id, again } = await sendNewStream("Nightly suite", "Read the suite.", recurring, [], "0123456789abcdef01234567");
+  const second = await sendNewStream("Nightly suite", "Read the suite.", recurring, [], "0123456789abcdef01234567");
   await new Promise(r => setTimeout(r, 100));
-  console.log(JSON.stringify({ id }));
+  console.log(JSON.stringify({ id, again, second }));
 })();
 """
-        card_id = self.run_node(script)["id"]
+        sent = self.run_node(script)
+        card_id = sent["id"]
+        self.assertEqual((sent["again"], sent["second"]), (False, {"id": card_id, "again": True}))  # the same press, one card
         card = json.loads(self.cli("get", "streams", card_id).stdout)["data"]
         self.assertEqual({k: card[k] for k in ("no", "title", "state", "createdBy", "summary")},
                          {"no": 57, "title": "Nightly suite", "state": "idle", "createdBy": "you", "summary": "Recurring card opened by you. Waiting for Claude to set its first run."})
@@ -5419,9 +5423,10 @@ function newStreamPrivacy() { return {}; }
 
     def test_page_new_recurring_card_fields_and_note(self):
         page = PAGE.read_text()
-        names = ["isRecurring", "scheduleWords", "scheduleOf", "freshSchedule", "scheduleFields", "newRecurringCard", "drawNewRepeat"]
+        names = ["isRecurring", "scheduleWords", "scheduleOf", "freshSchedule", "scheduleFields", "pushTick", "newRecurringCard", "drawNewRepeat"]
         consts = [line for line in page.splitlines() if line.startswith(("const DAY_NAMES", "const SCHEDULE_KINDS", "const NS_TEXT_"))]
         script = self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
+function phonePossible() { return false; }
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 FakeNode.prototype.addEventListener = function (name, handler) { (this.on || (this.on = {}))[name] = handler; };
 FakeNode.prototype.replaceChildren = function (...nodes) { this.children = []; this.append(...nodes); };
@@ -5462,7 +5467,7 @@ console.log(JSON.stringify({ drawn, noAttention, made, badHours, zones, hourly: 
         self.assertEqual(result["off"], [True, 0])
         # The form's submit writes these fields into the new card and the note as its first item.
         self.assertIn("recurring ? recurring.card : {}, newStreamPlace(), newStreamPrivacy());", page)
-        self.assertIn("const note = recurring ? recurring.note : text;", page)
+        self.assertIn("const note = recurring ? recurring.note : text,", page)
         self.assertIn('<label class="check"><input type="checkbox" id="nsRepeat"> <span id="nsRepeatWords">New recurring card: Claude runs it on a schedule</span></label>', page)
 
 

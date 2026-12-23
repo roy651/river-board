@@ -146,6 +146,9 @@ runs read-only tools, and what its settings approve, without asking.
 
 ## Not used (so not relied on)
 
+- Why a turn failed: Bob 2.2.0 has no hook event for a turn that ends with an error (its events are `SessionStart`,
+  `SessionEnd`, `UserPromptSubmit`, `Stop`, `PreToolUse`, `PostToolUse`, `PreCompact`, `Notification` and `Interrupt`). For the
+  turns the board runs itself, the driver says what went wrong on the card.
 - Waking an idle Bob session: Bob does not push the end of a background command. The board starts a turn instead.
 - A turn's full text beyond the last message: it is in `~/.bob/db/bob.db`, which river-board does not read. Neither
   does it read `~/.bob/settings.json*`, `~/.bob/settings/*` or `~/.bob/google_accounts.json`.

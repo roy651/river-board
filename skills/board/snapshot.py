@@ -71,22 +71,27 @@ def blocks_to_md(blocks):
     return lines
 
 
-def item_to_md(item):
+def item_to_md(item, name):
     lines = ["#### " + str(item.get("kind", "item")) + ", " + str(item.get("status", "")) + ": " + str(item.get("title", "")), ""]
     lines += blocks_to_md(item.get("blocks"))
     if item.get("options"):
         lines += ["Options: " + " / ".join(str(o) for o in item["options"]), ""]
     if item.get("recommend"):
-        lines += ["Claude recommends: " + str(item["recommend"]), ""]
+        lines += [name + " recommends: " + str(item["recommend"]), ""]
     mine = "\n".join(str(x) for x in [item.get("choice"), item.get("reply")] if x)
     if mine:
         lines += ["You: " + mine, ""]
     if item.get("answer"):
-        lines += ["Claude: " + str(item["answer"]), ""]
+        lines += [name + ": " + str(item["answer"]), ""]
     return lines
 
 
-def stream_to_md(stream, items, talk):
+def claude(card, sid=None):
+    """The agent behind a card or a line, where nothing tells more: a board from claude.ai."""
+    return "Claude"
+
+
+def stream_to_md(stream, items, talk, agent_name):
     lines = ["## " + str(stream.get("title") or stream["id"]), ""]
     lines += ["State: " + str(stream.get("state", "")) + ". Updated: " + str(stream.get("updated", "")), ""]
     if stream.get("summary"):
@@ -101,23 +106,25 @@ def stream_to_md(stream, items, talk):
     if mine:
         lines += ["### Items", ""]
         for item in mine:
-            lines += item_to_md(item)
+            lines += item_to_md(item, agent_name(stream))
 
     said = sorted((t for t in talk if t.get("stream") == stream["id"]), key=lambda t: str(t.get("at", "")))
     if said:
         lines += ["### Transcript", ""]
         for line in said:
-            who = "Claude" if line.get("who") == "claude" else "You"
+            teammate = str((line.get("by") or {}).get("name") or "Teammate")
+            who = agent_name(stream, line.get("sid")) if line.get("who") == "claude" else teammate if line.get("who") == "team" else "You"
             when = str(line.get("at", ""))[:16].replace("T", " ")
             lines.append("- " + when + " UTC, " + who + ", " + str(line.get("kind", "")) + ": " + str(line.get("text", "")))
         lines.append("")
     return lines
 
 
-def write_md(path, heading, streams, items, talk):
+def write_md(path, heading, streams, items, talk, agent_name=claude):
+    """`agent_name(card, sid)`: the name of the agent that wrote on the card, in the conversation `sid` of a chat line."""
     lines = ["# " + heading, ""]
     for stream in sorted(streams, key=lambda s: s.get("order") or 0):
-        lines += stream_to_md(stream, items, talk)
+        lines += stream_to_md(stream, items, talk, agent_name)
     if not streams:
         lines += ["No cards.", ""]
     path.write_text("\n".join(lines), encoding="utf-8")

@@ -8,6 +8,7 @@ characters.
 """
 
 import board_items
+import board_share
 import mirror
 
 LIMIT = 199  # under 200 characters
@@ -33,7 +34,8 @@ def push_text(board, item_ids, link=""):
     """The push for these items, or "" when none of them is an open ask of the session's on a card in state you."""
     wanted = set(item_ids)
     asks = [item for item in board["items"]
-            if item["id"] in wanted and item.get("status") == "open" and item.get("askedBy") != "you" and not board_items.is_read_ask(item)]
+            if item["id"] in wanted and item.get("status") == "open" and item.get("askedBy") != "you" and not board_items.is_read_ask(item)
+            and not board_items.is_teammates(item)]
     cards = [card for card, _ in mirror.open_cards(board)
              if card.get("state") == "you" and any(ask.get("stream") == card["id"] for ask in asks)]
     if not cards:
@@ -58,19 +60,25 @@ def wake_items(board, item_ids):
         card = cards.get(item.get("stream"))
         if item["id"] in wanted and item.get("askedBy") == "team" and card is not None:
             tracking = isinstance(card.get("team"), dict) and isinstance(card["team"].get("track"), dict)
-            if tracking or isinstance(card.get("blockedBy"), dict):
+            if tracking or (isinstance(card.get("blockedBy"), dict) and not board_items.is_teammates(item)):
                 woken[item["id"]] = card["id"]
     return woken
 
 
-def card_kind(card):
-    """results for a result card (numbered under its recurring card), done for a card done, due for a parked card,
+def is_result(card, cards):
+    """A run's card: the server's own runs say so on it (`run`), a session's card is numbered under a card that runs on a schedule."""
+    parent = cards.get(card.get("parent")) or {}
+    return board_share.is_run_result(card) or isinstance(parent.get("repeat"), dict)
+
+
+def card_kind(card, cards):
+    """results for a run's result card (`cards`: every card by its id), done for a card done, due for a parked card,
     unblocked for a card an event woke from blocked (a tracking card or a card blocked by a card, now you), else
     None."""
     tracking = isinstance(card.get("team"), dict) and isinstance(card["team"].get("track"), dict)
     if card.get("state") == "you" and (tracking or isinstance(card.get("blockedBy"), dict)):
         return "unblocked"
-    if isinstance(card.get("sub"), int) and not isinstance(card.get("sub"), bool) and card.get("parent"):
+    if is_result(card, cards):
         return "results"
     if card.get("state") == "done":
         return "done"
@@ -79,18 +87,18 @@ def card_kind(card):
     return None
 
 
-def card_push_text(board, card_ids, link=""):
+def card_push_text(board, card_ids, link="", results=()):
     """The push for these cards, in the order given: "W35 done, W63.1 result: <the first card's title>", only the kinds
-    meta/settings.pushKinds turns on, or "" when none is. Team cards are left out, except a tracking card unblocked."""
+    meta/settings.pushKinds turns on, or "" when none is, but always those of `results`, whose recurring card is ticked. Team cards are left out, except a tracking card unblocked."""
     settings = settings_of(board)
     kinds = settings.get("pushKinds") if isinstance(settings.get("pushKinds"), dict) else {}
     found = {card["id"]: card for card in board["streams"]}
     # A card its session finished pushes as done: it is, and waits only for the person's Read.
     finished = {item.get("stream") for item in board["items"] if item.get("status") == "open" and board_items.is_finish_ask(item)}
-    kinds_of = {card_id: "done" if card_id in finished else card_kind(card) for card_id, card in found.items()}
+    kinds_of = {card_id: "results" if card_id in results else "done" if card_id in finished else card_kind(card, found) for card_id, card in found.items()}
     cards = [found[card_id] for card_id in dict.fromkeys(card_ids) if card_id in found]
     cards = [card for card in cards if not card.get("archived") and ("team" not in card or kinds_of[card["id"]] == "unblocked")
-             and kinds_of[card["id"]] and kinds.get(kinds_of[card["id"]]) is True]
+             and kinds_of[card["id"]] and (kinds.get(kinds_of[card["id"]]) is True or card["id"] in results)]
     if not cards:
         return ""
     words = [(mirror.card_label(card) or "a card") + " " + CARD_KINDS[kinds_of[card["id"]]] for card in cards]

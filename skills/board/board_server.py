@@ -49,12 +49,15 @@ import board_hooks
 import board_items
 import board_overview
 import board_platform
+import board_results
+import board_sign_in
+import board_stops
 import board_team
 import board_updates
 import board_waits
 import board_work
 from board_areas import move_area_writes
-from board_cards import Refused, move_out_writes, move_session_writes, move_under_writes, whole
+from board_cards import Refused, move_out_writes, move_session_writes, move_under_writes, state_problem, whole
 from snapshot import COLLECTIONS as SNAPSHOT_COLLECTIONS, DOC_ID
 
 # The server also keeps three collections that stay on this machine and off every generic channel: `turns` (the text of
@@ -71,6 +74,7 @@ PAGE = Path(__file__).with_name("board.html")
 PING_SECONDS = 10
 # A board page counts as in use for this long after it said so (it says so at most once a minute while touched).
 PRESENCE_SECONDS = 180
+PRESS = re.compile(r"[0-9a-f]{24}")  # what the page's pressId makes
 PAGE_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 MAX_BODY = 20 * 1024 * 1024
 # How long a closed tab's session stays marked to end, when no waiter of it was connected at the close: its next
@@ -102,8 +106,18 @@ STAND_IN = """
   const TOKEN = __TOKEN__;
   const HEADERS = { "Content-Type": "application/json", "X-Board-Token": TOKEN };
 
+  // What a person's press waits for ends after WAIT_MS without an answer, so that their button comes back. A press has an id,
+  // so the same one again writes nothing twice. Explain, and what asks the hub first, may take longer.
+  const WAIT_MS = 20000, SENDS = ["write", "answer", "reopen", "acquire", "team/send", "team/send-item", "team/reply", "team/take", "team/done"].map(name => "/api/" + name);
+  async function ask(path, options) {
+    if (!SENDS.includes(path) && !path.startsWith("/api/docs/")) return fetch(path, options);
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), WAIT_MS);
+    try { return await fetch(path, Object.assign({ signal: stop.signal }, options)); }
+    catch (e) { throw stop.signal.aborted ? Object.assign(new Error("no answer"), { noAnswer: true }) : e; }
+    finally { clearTimeout(timer); }
+  }
   async function call(method, path, body) {
-    const response = await fetch(path, { method, headers: HEADERS, body: body ? JSON.stringify(body) : undefined });
+    const response = await ask(path, { method, headers: HEADERS, body: body ? JSON.stringify(body) : undefined });
     const answer = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(answer.error || "the board's server answered " + response.status);
     return answer;
@@ -164,7 +178,9 @@ STAND_IN = """
     batch(writes) { return call("POST", "/api/write", { writes, page: true }); },
     collection(name) {
       return {
-        async add(data) { return { id: (await write({ op: "add", collection: name, data })).id }; },
+        // `press`: the id of the person's press, which the new document takes. The same press again makes nothing, and
+        // says so with `again`.
+        async add(data, press) { const { id, again } = await write({ op: "add", collection: name, data, press }); return { id, again: again === true }; },
         onSnapshot(callback, onError) {
           (listeners[name] = listeners[name] || []).push(callback);
           if (onError) errorListeners.push(onError);
@@ -177,7 +193,7 @@ STAND_IN = """
       const [collection, id] = path.split("/");
       return {
         async get() {
-          const response = await fetch("/api/docs/" + collection + "/" + encodeURIComponent(id), { headers: HEADERS });
+          const response = await ask("/api/docs/" + collection + "/" + encodeURIComponent(id), { headers: HEADERS });
           if (response.status === 404) return { exists: false, data: () => undefined };
           const answer = await response.json();
           if (!response.ok) throw new Error(answer.error || "the board's server answered " + response.status);
@@ -355,6 +371,7 @@ REPEAT_KEYS = {
     "runStartedAt": lambda v: iso_utc(v) is not None,
     "missed": lambda v: whole(v) and v >= 0,
     "lastSub": lambda v: whole(v) and v >= 0,
+    "push": lambda v: isinstance(v, bool),  # the phone hears of a run's result (board_results)
     "by": lambda v: v == "server",  # a card the server runs itself, not a session: the morning digest
 }
 # The keys each kind of schedule needs, besides every and tz.
@@ -370,7 +387,7 @@ def repeat_problem(repeat):
         return "repeat has keys it does not know: " + ", ".join(unknown)
     bad = [key for key, value in repeat.items() if value is not None and not REPEAT_KEYS[key](value)]
     if bad:
-        return "repeat has bad values for " + ", ".join(bad) + " (every: hours, daily or weekly; hours: a whole number from 1; at: HH:MM; day: 0 (Monday) to 6; tz: a zone name this machine knows, such as Europe/London; paused and running: true or false; lastRunAt and runStartedAt: ISO UTC; missed and lastSub: whole numbers from 0; by: server)"
+        return "repeat has bad values for " + ", ".join(bad) + " (every: hours, daily or weekly; hours: a whole number from 1; at: HH:MM; day: 0 (Monday) to 6; tz: a zone name this machine knows, such as Europe/London; paused, running and push: true or false; lastRunAt and runStartedAt: ISO UTC; missed and lastSub: whole numbers from 0; by: server)"
     missing = [key for key in ["every", "tz"] + REPEAT_NEEDS.get(repeat.get("every"), []) if repeat.get(key) is None]
     if missing:
         return "repeat needs " + ", ".join(missing) + " for a schedule of every " + str(repeat.get("every"))
@@ -585,6 +602,8 @@ class Store:
             # Each write is checked against the cards as the writes before it in the batch leave them, so a batch can
             # renumber a card and its children together (see move_under_writes).
             planned, cards = [], dict(self.docs["streams"])
+            made_before = [self.made_before(write) for write in writes]
+            asked, writes = writes, [write for write, before in zip(writes, made_before) if not before]
             for write in writes:
                 planned.append(self.plan(write, restore, cards))
                 if planned[-1][0] == "streams":
@@ -597,13 +616,19 @@ class Store:
             if len(named) != len(set(named)):
                 raise Refused(400, "a batch may name a document only once (ids that differ only in case count as one)")
             if not restore:
-                planned = self.with_numbers(self.with_areas(board_waits.carried_on(self, self.with_read_digests(planned)), by_session))
+                planned = self.with_numbers(self.with_areas(board_waits.carried_on(self, self.with_read_digests(board_results.with_push(self, planned, now_iso()))), by_session))
             self.commit(planned, restore)
             if restore:
                 self.number_old_items()
             if restore or any(collection == "meta" and doc_id == board_areas.DOCUMENT for collection, doc_id, _ in planned):
                 self.follow_home()
-            return [self.result(collection, doc_id) for collection, doc_id, _ in planned[:len(writes)]]
+            made = iter(planned)
+            return [dict(self.result(write["collection"], write["press"]), again=True) if before else self.result(*next(made)[:2]) for write, before in zip(asked, made_before)]
+
+    def made_before(self, write):
+        """Whether this `add` is a press of the person's (`press`, the page's id of it) that made its document already: a second
+        press before the first answer, or one after an answer that was lost."""
+        return write.get("op") == "add" and isinstance(write.get("press"), str) and write["press"] in self.docs.get(write.get("collection"), {})
 
     def result(self, collection, doc_id):
         """What a write answers for one document: its id and version, and an item's readable id as `ask`."""
@@ -745,6 +770,9 @@ class Store:
                 for role, _, stream in self.streams:
                     if role == "page":
                         stream.put(text)
+            for collection, _, doc in planned:
+                if collection == "talk" and doc and isinstance(doc["data"].get("sid"), str):
+                    self.works_again(doc["data"]["sid"], doc["data"].get("sidAt"))
             finished = [doc for (collection, _, before), (_, _, doc) in zip(done, planned)
                         if collection == "streams" and doc and doc["data"].get("state") == "done" and (before or {"data": {}})["data"].get("state") != "done"]
             if self.on_card_done and not restore:
@@ -775,7 +803,10 @@ class Store:
         op, collection = write.get("op"), write.get("collection")
         if collection not in COLLECTIONS:
             raise Refused(400, "unknown collection: " + str(collection))
-        doc_id = self.new_id(collection) if op == "add" else str(write.get("doc_id", ""))
+        press = write.get("press") if op == "add" else None
+        if press is not None and not (isinstance(press, str) and PRESS.fullmatch(press)):
+            raise Refused(400, "press is the page's id of a press: 24 of 0-9 and a-f")
+        doc_id = press or (self.new_id(collection) if op == "add" else str(write.get("doc_id", "")))
         if not DOC_ID.match(doc_id):
             raise Refused(400, "bad document id: " + json.dumps(doc_id))
         current = self.docs[collection].get(doc_id)
@@ -813,6 +844,10 @@ class Store:
             raise Refused(400, "meta/itemNumbers is written by the board's server only")
         if collection == "meta" and doc_id == board_areas.HOME and not restore:
             raise Refused(400, "meta/homeSession is written by the board's server only")
+        # A state the board does not know is refused, but on a card that has it already, whose other fields stay writable.
+        if collection == "streams" and not restore and "state" in write["data"] and state_problem(data["state"]):
+            if not current or data["state"] != current["data"].get("state"):
+                raise Refused(400, collection + "/" + doc_id + ": " + state_problem(data["state"]))
         # Only a write that sets the state to parked is checked, so the page's own writes and cards already parked
         # keep working.
         if collection == "streams" and not restore and write["data"].get("state") == "parked":
@@ -884,7 +919,8 @@ class Store:
         not, and keeps the one noted before, else this server's. The hook's folder and that folder's session name go
         into the session record; a hook older than the record sends neither. A sighting that gives the record a hook
         time it did not have (the conversation's first start, prompt or stop here) is announced to the streams, so an
-        open page drops its "no hooks" mark; later sightings of the same hook are not, to spare an event per turn."""
+        open page drops its "no hooks" mark, and so is the first one after a stop; later sightings of the same hook are not,
+        to spare an event per turn."""
         if not isinstance(sid, str) or not board_hooks.SESSION_ID.match(sid) or event not in board_doctor.EVENTS:
             raise Refused(400, "a sighting is {sid, event, agent}, with an agent session id and an event of " + ", ".join(board_doctor.EVENTS))
         if agent_name not in agent.AGENTS:
@@ -892,12 +928,44 @@ class Store:
         with self.lock:
             agent_name = agent_name or (self.hooks_seen.get(sid) or {}).get("agent") or agent.current().NAME
             now = datetime.now(timezone.utc)
-            first = not (self.records.get(sid) or {}).get(event)
+            held = self.records.get(sid) or {}
+            first = not held.get(event) or bool(held.get("stopped"))
             board_doctor.note_hook(self.data_dir.parent, self.hooks_seen, sid, event, agent_name, now)
             board_doctor.note_sighting(self.records, sid, event, agent_name, folder, session, now)
             board_doctor.write_records(self.data_dir.parent, self.records, set(self.waiter_ids.values()))
             if first:
                 self.announce_listening()  # under the lock, as open_stream and close_stream do, so no older list follows a newer one
+
+    def take_stops(self):
+        """Reads the stops the hooks left (board_stops) into the session record, of the conversations it knows, unless the
+        conversation was heard after. The pages learn of a change at once."""
+        with self.lock:
+            changed = False
+            for stop in board_stops.take_in(self.data_dir.parent):
+                entry = self.records.get(stop.get("sid"))
+                if entry is None:
+                    continue
+                board_stops.note(entry, stop)
+                changed = True
+                if any(board_stops.is_after(at, entry["stopped"]) for at in self.heard_times(stop["sid"], entry)):
+                    entry.pop("stopped")
+            if changed:
+                self.keep_records()
+
+    def heard_times(self, sid, entry):
+        """When a conversation was heard: its hooks, and the lines it wrote on the board."""
+        return [entry.get(event) for event in board_doctor.EVENTS] + [doc["data"].get("sidAt") for doc in self.docs["talk"].values() if doc["data"].get("sid") == sid]
+
+    def works_again(self, sid, at):
+        """The conversation wrote on the board, or started a waiter, at this time: when that is after it stopped, it works again."""
+        entry = self.records.get(sid)
+        if entry and entry.get("stopped") and board_stops.is_after(at, entry["stopped"]):
+            entry.pop("stopped")
+            self.keep_records()
+
+    def keep_records(self):
+        board_doctor.write_records(self.data_dir.parent, self.records, set(self.waiter_ids.values()))
+        self.announce_listening()
 
     def doctor(self, project, version):
         """board_doctor's lines for the home session, as the server sees them, and the sessions whose hooks it saw."""
@@ -928,13 +996,15 @@ class Store:
     def records_for_page(self):
         """The session record as the page reads it: each conversation with its agent's name and resume command, its
         hook times, filled from the sightings (hooks_seen.json) where the record has none, as board_doctor's session
-        rows are, and under each name whether that conversation's waiter listens now."""
+        rows are, and under each name whether that conversation's waiter listens now. `stopped`: board_stops.for_page."""
         with self.lock:
             records, connected = json.loads(json.dumps(self.records)), dict(self.waiter_ids)
             seen = json.loads(json.dumps(self.hooks_seen))
         for sid, entry in records.items():
             entry.update({event: entry.get(event) or (seen.get(sid) or {}).get(event) for event in board_doctor.EVENTS
                           if entry.get(event) or (seen.get(sid) or {}).get(event)})
+            if entry.get("stopped"):
+                entry["stopped"] = board_stops.for_page(entry["stopped"])
             names = {name: held for name, held in (entry.get("names") or {}).items() if isinstance(held, dict)}
             folders = [held["folder"] for held in names.values() if held.get("folder")]
             entry.update(resume_fields(sid, entry.get("agent"), entry.get("folder") or (folders[0] if folders else None)))
@@ -961,8 +1031,8 @@ class Store:
 
     # Event streams. A new stream gets every collection first, then each change as it happens.
 
-    def open_stream(self, role, session, claude_id="", folder=None):
-        """Refuses a waiter whose session name already listens. The check and the registration share one lock hold,
+    def open_stream(self, role, session, claude_id="", folder=None, started=None):
+        """`started`: when the waiter's process started, which tells a new one from one that only connects again. Refuses a waiter whose session name already listens. The check and the registration share one lock hold,
         so two waiters that connect at once cannot both get in. A waiter's Claude Code session id is kept for its
         session name, and the session record notes the waiter's name and folder under that id."""
         stream = queue.Queue()
@@ -974,6 +1044,7 @@ class Store:
                 board_doctor.note_waiter(self.records, claude_id, session, folder, previous, agent.current().NAME, datetime.now(timezone.utc))
                 board_doctor.write_records(self.data_dir.parent, self.records, set(self.waiter_ids.values()))
                 self.waiter_ids[session] = claude_id
+                self.works_again(claude_id, started)
             if role == "waiter" and claude_id and self.claude_ids.get(session) != claude_id:
                 self.claude_ids[session] = claude_id
                 temporary = self.claude_ids_file.with_name(self.claude_ids_file.name + ".tmp")
@@ -1208,7 +1279,7 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/events":
             query = parse_qs(url.query)
             role = "waiter" if query.get("role") == ["waiter"] else "page"
-            self.send_events(role, query.get("session", [""])[0], query.get("claude_session", [""])[0], query.get("folder", [None])[0])
+            self.send_events(role, query.get("session", [""])[0], query.get("claude_session", [""])[0], query.get("folder", [None])[0], query.get("started", [None])[0])
         elif url.path == "/api/ping":
             # `board` is this plugin's board.py, for the page's "Run once: python3 <board.py> meters-setup".
             # `installed` is the newest river-board Claude Code has installed, and `published` the newest its
@@ -1219,14 +1290,15 @@ class Handler(BaseHTTPRequestHandler):
             # `active`: whether a board page is in use (presence); `heard`: when each session's waiter was last connected;
             # `busy`: the sessions with a running card or a reply not closed, for doctor's "not listening" rule; `driven`:
             # those whose turns the board runs, which have no waiter to restart (board_hooks.lost_waiter); `explain`: which
-            # agents can explain, and the one that does (board_explain.for_page).
+            # agents can explain, and the one that does (board_explain.for_page); `signIn`: {from, until} when the agent's sign-in
+            # ends soon (board_sign_in).
             self.send_json(200, {"pages": store.count("page"), "waiters": store.count("waiter"), "sessions": store.waiting_sessions(),
                                  "active": store.page_in_use(), "heard": store.heard(), "busy": store.busy_sessions(),
                                  "driven": store.driver.driven_names() if store.driver else [],
                                  "version": self.server.version, "board": str(PAGE.resolve().with_name("board.py")),
                                  "installed": install[1]["version"] if install else None,
                                  "published": published["version"] if published else None, "clone": clone, "team": self.server.team.info(),
-                                 "explain": board_explain.for_page(store)})
+                                 "explain": board_explain.for_page(store), "signIn": board_sign_in.reminder() if store.count("page") else None})
         elif url.path == "/api/changelog":
             self.send_json(200, {"entries": changelog(self.server.project, published_and_clone(self.server.project)[0])})
         elif url.path == "/api/team":
@@ -1548,9 +1620,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def send_events(self, role, session, claude_id, folder):
+    def send_events(self, role, session, claude_id, folder, started):
         store = self.server.store
-        stream = store.open_stream(role, session, claude_id, folder)
+        stream = store.open_stream(role, session, claude_id, folder, started)
         # The page and the waiter send nothing after their request, so a read returns only when they close the
         # connection. It then ends the stream at once, which keeps the listening state and the idle time exact. A waiter
         # that ends with events still unread resets the connection: that ends the stream too.
@@ -1653,6 +1725,10 @@ def watch_presence(store):
         time.sleep(PING_SECONDS)
         store.check_presence()
         try:
+            store.take_stops()
+        except Exception as error:
+            print("The stops of the sessions were not read: " + repr(error), file=sys.stderr, flush=True)
+        try:
             store.follow_home()  # board.json can get another session name while the server runs
         except Exception as error:
             print("The areas did not follow the home session's name: " + repr(error), file=sys.stderr, flush=True)
@@ -1745,6 +1821,7 @@ def main():
     server.project = project
     server.explaining = threading.Lock()  # one Explain call at a time on this board
     server.store.driver = board_driver.Driver(server.store, board_dir, project)
+    server.store.take_stops()
     for name in ["SIGTERM", "SIGINT", "SIGHUP"]:  # Windows has no SIGHUP
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), lambda signum, frame: stop_between_writes(server.store))

@@ -818,7 +818,7 @@ class PushTest(BoardTest):
                    {"op": "set", "collection": "streams", "doc_id": "card1", "data": {"no": 35, "title": "Card", "state": "you"}},
                    {"op": "set", "collection": "items", "doc_id": "i1", "data": item("i1", title="A long title " + "word " * 60)},
                    {"op": "set", "collection": "streams", "doc_id": "fin", "data": {"no": 40, "title": "Finished card", "state": "done"}},
-                   {"op": "set", "collection": "streams", "doc_id": "rec", "data": {"no": 63, "title": "Digest", "state": "parked", "waitingOn": "x", "due": utc_in(3600), "atDue": "check"}},
+                   {"op": "set", "collection": "streams", "doc_id": "rec", "data": {"no": 63, "title": "Digest", "state": "parked", "waitingOn": "x", "due": utc_in(3600), "atDue": "check", "repeat": {"every": "daily", "at": "09:00", "tz": "UTC"}}},
                    {"op": "set", "collection": "streams", "doc_id": "res", "data": {"no": 63, "sub": 1, "parent": "rec", "title": "Digest run", "state": "you"}})
 
     def board(self):

@@ -90,7 +90,7 @@ finish(result);
         self.assertEqual(result["form"], ["Tell Alice it is done?", "Released, all green", ["Send and done", "Done without a word", "Cancel"], "telltext-note-n1"])
         self.assertEqual((result["back"], result["again"]), ("It is out", "It is out"))
         self.assertEqual((result["empty"], result["waiting"], result["gone"]), (True, [True, True, False], True))
-        self.assertEqual([call for call in result["calls"] if call[0] in ("done", "update items/fin")], [["done", {"card": "note-n1", "text": "It is out"}]])
+        self.assertEqual([call for call in result["calls"] if call[0] in ("done", "update items/fin")], [["done", {"card": "note-n1", "text": "It is out", "tell": True}]])
 
     def test_open_again_on_a_done_and_an_archived_card(self):
         fixture = self.board([card("w1", 1, "done"), card("w2", 2, "idle", archived=True), card("w3", 3, "idle")])
@@ -159,7 +159,7 @@ finish(Object.assign(result, { sends }));
         self.assertEqual(result["second"], ["", "An answer to Claude about this, not to Alice", 1])
         self.assertEqual((result["stranger"], result["text"], result["kept"]), ([False, 1], NOTE, "Edited here"))
         self.assertEqual((result["waiting"], result["after"]), ([True, True], ["Edited here", False]))
-        self.assertEqual(result["sends"], [{"item": "ask", "to": "alice", "text": "Edited here", "how": "board"}] * 2)
+        self.assertEqual(result["sends"], [{"item": "ask", "to": "alice", "text": "Edited here", "how": "board", "waits": True}] * 2)
         self.assertEqual((result["said"], result["undo"], result["line"], result["track"]), ("Sent to Alice at 14:42.", True, "Sent to Alice at 14:42. W1.1", True))
         self.assertEqual(self.small(fixture, script)["said"], "Sent to Alice at 14:42.")
 

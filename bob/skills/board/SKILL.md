@@ -248,6 +248,8 @@ what the hooks hand you.
   the request does not end the waiter again.
 - The home session's waiter also ends for each new team note not pushed yet: one JSON line per note with
   `"teamNote": true`, `card`, `stream`, `item` and `from`. Push it as "Team" says, and nothing more.
+- A line with `"result": true` is a recurring card's result whose person ticked "Tell my phone when a run has something for
+  me" (`repeat.push`). Do what its `todo` says, one command and one push, and nothing more with the card.
 - The home session's waiter also ends when the person ticks or clears "Board on my phone (private claude.ai page)" in
   the cog, with `The mirror is requested.` or `The mirror is switched off.` (see "Board on the phone"). A wish
   not handled yet ends it at once, so write `handledWanted` before starting it again.
@@ -568,7 +570,9 @@ change.
   parked or blocked), `you` (the person's move), `blocked` (waits on a person, a card or an ask, see "Blocked cards"),
   `parked` (waits for a run, a date or a person, see "Parked cards"), `idle` (nothing is planned: a card whose `next` waits
   on something is blocked or parked, and `check` says so), `done` (set by the person alone, see "Finishing a card"), and
-  `incoming` (a team note waiting for the person, written by the board's server only, see "Team"). A recurring card is `parked` between runs, `running` during one, and
+  `incoming` (a team note waiting for the person, written by the board's server only, see "Team"). The server refuses any
+  other state (`claude`, `active`, `need`): Bob works on it is `running`, the person has to act is `you`. A card that has
+  one from before keeps it until you write a known one, and `check` names it. A recurring card is `parked` between runs, `running` during one, and
   `idle` while paused; it is never `you`. The page shows a parked recurring card as "scheduled"; the state stays
   `parked`.
 - `deadline` ("YYYY-MM-DD", a date, no time) and `area` (the name of the card's area, at most 40 characters, see
@@ -811,6 +815,7 @@ The recurring card holds `repeat`, written by the page or by the session:
 | `tz` | the schedule's zone, an IANA name such as `Europe/London`; the page fills in the viewer's zone |
 | `instructions` | what to do at every run, ending with a line `Worth my attention: ...` that says what the person wants to hear about |
 | `paused` | `true` while the person paused it |
+| `push` | `true` when the person ticked "Tell my phone when a run has something for me"; it is theirs to set |
 | `lastRunAt` | when the last run started (ISO UTC) |
 | `running`, `runStartedAt` | `true` and the start (ISO UTC) while a run is under way |
 | `missed` | runs this run covers besides its own; after a run, runs skipped while it was going (never below 0) |
@@ -907,7 +912,8 @@ offers Run now.
 **Cards the server runs.** A recurring card with `repeat.by: "server"` is run by the board's server, not by a
 session: the "Morning digest" card, made once on every board, whose result cards hold each morning's digest. Such
 a card waits in state `you` with one ask, "Read this digest", whose button Read finishes it on the server: no session
-wakes, and nothing is yours to do. The next digest finishes one that was not read. Never push for it. The waiter never wakes for its due, `status` and `check` never call it overdue, and Resume and Edit
+wakes, and nothing is yours to do. The next digest finishes one that was not read. Push for it only when the waiter wakes you with a
+line `"result": true`. The waiter never wakes for its due, `status` and `check` never call it overdue, and Resume and Edit
 schedule on it add a transcript line but no note: the server parks it itself within a minute. Leave it alone: do not
 park, run or number under it. When it is more than a day late (the server was not running), `check` says so once, for
 information. Act on it only when the person asks.
@@ -1023,12 +1029,17 @@ teammates, read-only. The person handles notes and teammates' cards on the page'
   teammates, with a line for where each stands ("Sent, not opened yet", "Taken by Avery, no answer yet", "Answered"), then
   `done`, with how it ended in `summary` ("Avery marked it done at 15:48 UTC, without an answer."). A reply, or an answer with done, brings it back in state `you` with an open item
   (`askedBy` "team", "Bob replied" or "Bob is done") until the person presses Got it, after which it is `blocked` or
-  `done` again. So does a teammate's FYI note about the card it sits under, when it is the one open tracking card
-  there that waits on that teammate. The server writes its state, `blocked`, `blocks`, `summary` and that item; leave them
+  `done` again. The item holds every reply the person has not read yet, oldest first. So does a teammate's FYI note about the card it sits under, when it is the one open tracking card
+  there that waits on that teammate. The server puts a tracking card in the area of the card the note was sent from, and writes its state, `blocked`, `blocks`, `summary` and that item; leave them
   as they are.
+- An FYI note of the person's has no tracking card. An answer to it comes to the card it was sent from, as an open item with
+  `askedBy` "team" and Got it. It is a teammate's word to the person: leave it, and go on with the card.
 - A draft for someone on the roster goes to the person first, as an ask: an open item with the draft in a `note` block and
-  `to`, the member's id (optionally `expects`, as below). The page shows the draft in a box, "Send through the board" and "I
-  send it myself". The person's press sends the text as they left it, closes the ask and writes `sent`; no session is
+  `to`, the member's id. Say what it is: `fyi: true` when nothing has to come back, `expects: "answer"` when you or the person
+  wait for an answer, `expects: "done"` when it takes them to finish something. The page shows the draft in a box with that
+  choice, "I wait for an answer" or "Just so you know (FYI)", which the person can change, "Send through the board" and "I
+  send it myself". The person's press sends the text as they left it, closes the ask and writes `sent` (`waits` says which
+  of the two it was); no session is
   needed, and nothing you write on the item sends it. To send another note from the same ask, open it again with the new draft. For someone not on the roster leave `to` out: the draft is copied.
 - `board.py team send` sends at once, so run it only when the person said in words to send that note: `--to <id>,<id> |
   all --text <text> [--fyi] [--card <id>] [--no-track] [--title <short title>] [--expects answer|done|read]`. The tracking

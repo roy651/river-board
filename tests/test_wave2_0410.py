@@ -480,7 +480,7 @@ class NoHooksMarkTest(RecordTestBase):
     @unittest.skipUnless(NODE, "node is not installed")
     def test_the_page_marks_only_a_listening_waiter_with_no_hook_after_ten_minutes(self):
         names = ["deaf", "heard", "young", "codexer"]
-        script = page_session_script(self.records(), self.NOW, sessions=names) + """
+        script = test_board.NO_DRIVE + page_session_script(self.records(), self.NOW, sessions=names) + """
 console.log(JSON.stringify(%s.map(n => sessionMarks(n).map(m => [m.text, m.tip]))));
 """ % json.dumps(names)
         result = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30)

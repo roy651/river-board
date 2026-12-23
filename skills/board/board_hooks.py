@@ -1,7 +1,7 @@
 """The plugin's hooks. The agent runs them; the person and the session never do.
 
 Usage (the hook's input arrives as JSON on stdin):
-  python3 board_hooks.py stop | start | prompt [--agent <name>]
+  python3 board_hooks.py stop | start | prompt | failed [--agent <name>]
 
 stop, when a turn ends: in a project folder with a board whose server is running, it reads the text the agent wrote to
 the person in the turn that just ended (the agent adapter reads it from the hook's input: turn_from_hook) and sends it
@@ -29,6 +29,9 @@ person typed on its card (chat_check), and start gives a resumed or compacted co
 otherwise they print nothing. --agent
 names the adapter for a hook whose environment does not tell (Codex's hooks.json passes --agent codex, Bob's plugin
 --agent bob).
+
+failed, when a turn ended with an error of the agent's service (Claude Code's StopFailure): it leaves a file for each board of
+the conversation that says why (board_stops.py), and asks no server, so a server that is down or hangs costs it nothing.
 
 An agent whose shell has no session id (the adapter has note_session: Bob) learns it from start and prompt, which note
 the session as the folder's latest (note_session below).
@@ -316,8 +319,11 @@ def needing_a_waiter(home, cards, areas):
     """The session names whose waiter should run (Q3 A): the home session, a session that owns a card neither done nor
     archived, and a session that runs an area (the `session` of a meta/areas entry). A closed tab archived its
     session's open cards, and a session that runs an area cannot be closed, so a closed session is not among them.
+    A tracking card counts for no session: it has the owner of the card its note was sent from, and follows the hub.
     `cards` are the streams' data, `areas` the meta/areas entries."""
-    owners = {card.get("owner") or home for card in cards if not card.get("archived") and card.get("state") != "done"}
+    import board_waits
+    owners = {card.get("owner") or home for card in cards
+              if not card.get("archived") and card.get("state") != "done" and board_waits.is_ordinary({"data": card})}
     return {home} | owners | {entry.get("session") for entry in areas if isinstance(entry, dict)}
 
 
@@ -423,6 +429,40 @@ def stop(hook):
     return adapter.hook_output("stop", replies_text(server, folder, session, sid, only_new=True))
 
 
+def boards_of(hook):
+    """The data folders of the boards this conversation works on: its folder's own, and each on which its waiter listened."""
+    import agent
+    import board
+    sid, hook_folder = agent.current().hook_session(hook)
+    if not SESSION_ID.match(sid) or os.environ.get(DRIVEN_VARIABLE):
+        return sid, []
+    own = board_folder_of(hook_folder)
+    others = [entry["project"] for entry in board.recorded_boards(sid) if not (own and board.same_folder(own, entry["project"]))]
+    return sid, [board.board_dir(folder) for folder in ([own] if own else []) + others]
+
+
+def failed(hook):
+    import agent
+    import board_stops
+    adapter, now = agent.current(), datetime.now(timezone.utc)
+    stop = dict(adapter.stop_failure(hook), agent=adapter.NAME, at=now.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    sid, boards = boards_of(hook)
+    for board_dir in boards:
+        if board_dir.is_dir():
+            board_stops.leave(board_dir, sid, stop)
+
+
+def works_again(hook):
+    """Any other hook means the conversation works: a stop that no server has read yet is over."""
+    import agent
+    import board_stops
+    if not hasattr(agent.current(), "stop_failure"):
+        return
+    sid, boards = boards_of(hook)
+    for board_dir in boards:
+        board_stops.forget(board_dir, sid)
+
+
 def lost_waiter(server, folder, sid):
     """The session name whose waiter this conversation should run and does not, or None: a name it holds
     (held_names) that no waiter listens under now, that needs a waiter (needing_a_waiter) and whose turns the board does
@@ -481,6 +521,15 @@ def run(event, hook, said):
     boards that record the conversation (sight_recorded_boards). They come after said[0] is set, so a slow server
     there cannot cost the session what the hook prints: main prints it at HOOK_SECONDS whatever is still running."""
     if os.environ.get(NO_TURNS_VARIABLE):
+        return
+    try:
+        if event == "failed":
+            failed(hook)
+        else:
+            works_again(hook)
+    except BaseException:
+        pass  # a hook never disturbs the session
+    if event == "failed":
         return
     try:
         said[0] = {"stop": stop, "start": start, "prompt": prompt}[event](hook) or ""

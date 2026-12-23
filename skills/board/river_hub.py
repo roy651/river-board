@@ -823,9 +823,12 @@ class Hub:
                 note["about"] = about
             if is_text(body.get("area"), AREA_MAX) and body["area"].strip():
                 note["area"] = body["area"].strip()  # of the card it was sent from; one that is no name is left out, not refused
+            answered = self.notes.get(body.get("answers")) if isinstance(body.get("answers"), str) else None
+            if answered and member["id"] in answered["status"] and [m["id"] for m in to] == [answered["from"]["id"]]:
+                note["answers"] = answered["id"]  # the FYI note this one answers, when its writer received it from this recipient
             self.save_note(note)
             for m in to:
-                self.emit(m["id"], {"type": "note", "note": {key: note[key] for key in ("id", "from", "to", "text", "fyi", "at", "about", "area") if key in note}})
+                self.emit(m["id"], {"type": "note", "note": {key: note[key] for key in ("id", "from", "to", "text", "fyi", "at", "about", "area", "answers") if key in note}})
             return {"note": note_id, "to": note["to"]}
         return self.once(member["id"], body.get("clientId"), deliver)
 

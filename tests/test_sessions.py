@@ -346,7 +346,7 @@ def page_session_script(records, now, sessions=(), home="home"):
     page = PAGE.read_text()
     consts = [line for line in page.splitlines() if line.startswith(("const NOT_LISTENING_AFTER_MS", "const BUSY_AWAY_MS", "const pageOpenedAt", "const leftAt"))]
     names = ["cardSession", "sessionNames", "sessionLabels", "sessionLabel", "ownerChip", "waits", "isBusy", "notListening", "notListeningTip",
-             "sessionRecords", "nameHeard", "hooksSeen", "sessionRecord", "recordHover", "sessionMarks", "markSpans"]
+             "sessionRecords", "nameHeard", "hooksSeen", "sessionRecord", "recordHover", "stopOf", "stopTime", "stopWords", "sessionMarks", "markSpans"]
     helpers = ["zoneName", "applyZone", "logTime", "showTime"]
     el_line = next(line for line in page.splitlines() if line.startswith("const el = "))
     return (test_board.PageCodeTest.FAKE_DOM + el_line + "\n" + "\n".join(page_function(name, page) for name in helpers) + "\n" + "\n".join(consts) + "\n"

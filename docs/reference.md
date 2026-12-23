@@ -110,7 +110,8 @@ check off there.
   `board.py check` names a card whose transcript ran 5 or more of Claude's lines past them.
 - **Cards in groups by state**: Incoming, Needs you, Running, Blocked, Idle, Parked, Done, each a group with a band
   at its left that names the state, counts its cards (Needs you: those you have not answered) and folds or opens the group on a click. Idle and Parked start
-  folded, and what you fold is kept per viewer. A state with no card has no group. Within a group, news first, but
+  folded, and what you fold is kept per viewer. A state with no card has no group. The board refuses any other state, and tells the
+  session what to use; a card that has one from before 0.45.0 shows under Idle as "unknown state <its state>". Within a group, news first, but
   parked cards by due time only, soonest first. The split view's list uses the same groups. When the order changes
   while you read, the card you look at stays in place. A card's left edge carries its state's colour. A sub-card
   (W57.1) sits in its own state's group, not beside its parent, with a line above its title, "Parent: W57 <title>". Its
@@ -198,11 +199,29 @@ one-line hover, an i that opens the conversation with the command that resumes i
 "not listening": "two names" (one conversation listens under two names within ten minutes), "changed" (the
 conversation behind a name changed in the last ten minutes, less than ten minutes after the one before it was heard)
 and "no hooks" (its waiter has listened for more than ten minutes and none of the conversation's hooks reached the
-board: type `/reload-plugins` in it). `board.py sessions` prints one line per name, the home session first, with the
+board: type `/reload-plugins` in it). How a stopped session shows is in the next part. `board.py sessions` prints one line per name, the home session first, with the
 conversation behind it, its resume command and "no hooks" when it is marked so.
 "Move to area..." makes a card another session's when that session runs the area (see [Tabs and areas](#tabs-and-areas)):
 it writes the card's `area` and `owner` and an answered item of kind `moved`, so that session's waiter wakes for it. An
 archived card or an incoming team note cannot be moved.
+
+**Why a session stopped** (from Claude Code 2.1.78 on; an older one runs the other hooks as before). When a turn of Claude Code ends with an error of its service, Claude Code runs the hook event
+`StopFailure`. The session's chip and tab then say "stopped at 07:09", and a line under the tabs says why and what to do:
+"Session home stopped at 07:09: its sign-in has run out. Type /login in its terminal, then write to it again." There is one
+such sentence for each error Claude Code names: the sign-in, an organization that is not allowed, an account on hold, the
+payment, a usage limit (with the time it resets, when the message holds one), a refused request, a model that was not found,
+an error of the service, an answer that was too long, cloud credentials, and one for an error without a name. It goes away when
+the session is heard again: at the start or the end of its next turn, at a line it writes on the board, or at a waiter it
+starts. Hide takes the line away until that session stops again; the chip and the tab go on saying it. The hook asks no server: it leaves a file in `.claude/board/stops/`, which the board's server reads within 10 seconds
+or at its next start, so it costs the session nothing when the server is down. Of Claude Code's message only the kind of error
+and the reset time are kept. Codex and IBM Bob have no such event. A session that was running when the plugin was updated needs
+`/reload-plugins`.
+
+**Before the sign-in ends.** Once a day at most, while a page is open, the board's server runs `claude auth status --text` and
+reads one line of it, "Sign-in ends: ...". From three days before, the page shows a line with the day and the command, and
+Hide, which holds until the sign-in has another end. The other lines of that answer name your account: they are neither kept
+nor shown. The day is in `sign_in.json` in `~/.claude/river-board`, once for all your boards, so after a `/login` the line can
+stay for up to a day. `RIVER_BOARD_SIGN_IN_CHECK=off` in the environment of the board's server turns the check off.
 
 The record also checks the folder's board. When no `--project` is given and the agent gives the conversation's id,
 `board.py` first reads, from the disk of each registered board, which boards record that id: the boards on which
@@ -358,12 +377,13 @@ session first refreshes the page so the new ask is on it, then pushes. The sessi
 home session or a joined one; `board.py push-text <item ids>` makes the line. Tick "Phone push shows card numbers only"
 in the cog to leave the title out ("W35, W41 need you"). In the cog you can also turn on pushes for a card done, a
 recurring card's result and a parked card falling due ("W12 done: <title>"); they are off by default and do not start
-reads. There is no push for asks you wrote, for progress, or for a turn with no new ask. Setup: Claude Code sends it
+reads. One recurring card can do it alone: the tick "Tell my phone when a run has something for me" in its schedule form (see
+[Recurring cards](#recurring-cards)). There is no push for asks you wrote, for progress, or for a turn with no new ask. Setup: Claude Code sends it
 only with "Push when Claude decides" on in `/config` (`board.py doctor` shows the setting), and skips it while you are
 at the terminal. Codex has no push.
 
 A new team note pushes too, once: the home session's waiter wakes for it, and the session pushes "W5 needs you: Note
-from Bob" (or "W12.1 needs you: Bob replied" for a reply on a tracking card). The note's own text stays off the
+from Bob" (or "W12.1 needs you: Bob replied" for a reply on a tracking card, or on the card your FYI note went out from). The note's own text stays off the
 phone. You still handle the note on the page.
 
 ## Tabs and areas
@@ -537,6 +557,12 @@ make it). Make one with the plus button and "New recurring card", or ask Claude 
   Once you reply or it is closed, the next findings open W57.2.
 - **Controls** in the Actions menu beside Send: Pause or Resume, Run now, and Edit schedule. "Remind me" is not
   offered on a recurring card.
+- **On your phone**: with "Tell my phone when a run has something for me" ticked in its schedule form (off at first), a run
+  that opens a result card, or adds findings to one, pushes one line: "W63.6 result: <title>". A run without findings pushes
+  nothing. The session whose run it was sends it at the end of its turn. For a result still not pushed after 3 minutes, such as
+  the digest's, the home session is woken, since the board itself cannot push. Without a session that listens it waits, and goes out when one does, unless you have read the card by then or it is older than 12 hours. With the
+  cog's "results" on too you still get one push. It works for the morning digest as well, when it has something in it. Not
+  offered where the home session's agent has no push (Codex, Bob).
 - **A run that stopped** (the session ended during it) is cleared by the next session once it is past its timeout;
   until then the card says "Running now.", after it, that the run did not finish.
 - **No session open**: runs wait. The next session runs once and says how many runs it missed. A run still going
@@ -549,12 +575,13 @@ make it). Make one with the plus button and "New recurring card", or ask Claude 
 
 Every board gets one recurring card, "Morning digest", the first time its server starts with a card on the board.
 Each morning (09:00 in your machine's zone at first) the board's server, not a session, opens a card under it,
-"Morning digest, <date>", with what you have not read since its last update, the asks waiting on you (oldest first,
+"Morning digest, <date>", with what changed on the cards you have not read (the card's news, else the last line in its chat,
+else its state), the asks waiting on you (oldest first,
 with their age), what is due or runs in the next 24 hours, cards that stalled (running with no update for a day,
 blocked or parked for more than three days), and the meters. It needs no session open: a morning when the server was
 not running gives one digest at its next start. The card arrives under Needs you with one button, Read, which finishes
 it; no session wakes for that. A new digest finishes one you did not read ("Superseded by the digest of <date>."), so at
-most one waits. No push is sent for it. To write to Claude about a digest, use the card's note box. Digest cards from
+most one waits. No push is sent for it, unless you ticked it in the card's schedule form (see above). To write to Claude about a digest, use the card's note box. Digest cards from
 before 0.41.0 stay as they are. Pause or archive the card to stop it (an archived or deleted card
 is not made again); Edit schedule changes the time. `board.py digest` prints the same digest in the terminal.
 
@@ -567,7 +594,7 @@ part (whose lines are at most 2 deadlines, then moves), then "... and N more.". 
 `board.py digest` reads `.claude/board/data/team_cache.json`. The member id comes from `team.json` when the cache has
 none.
 
-The phone page shows a digest without its Team part, without the written overview and without the lines on team notes and
+The phone page shows a digest without its Team part, without the lines it quotes from a chat, without the written overview and without the lines on team notes and
 cards blocked by a teammate's card, since the copy leaves your machine. "The team part is on the board." stands for them.
 
 ## Full text of a turn
@@ -614,7 +641,8 @@ no origin is left alone); the turn wrote text and the server's answer to that te
 transcript line through `board.py` since the turn began; and the conversation's waiter listened on the board under a
 name no other conversation took after it. The session then writes a `chat` line on the card the message belongs to,
 or ends the turn when none fits or it asked which one. A turn the waiter check kept working is not reminded as well:
-its continuation ends with the turn marked as already continued.
+its continuation ends with the turn marked as already continued. Nor is a turn that
+ended with an error (`StopFailure`, see [How it works](#how-it-works)): the next one is judged by itself.
 
 The SessionStart hook, after a resume or a compaction (the `source` of its input), gives a conversation whose waiter
 listened on the board its board line, for a name the Stop hook's check counts (the home session, an open card or an
@@ -1072,16 +1100,29 @@ Team view. The link may be `http` or `https`.
 
 - Send to... on a card (or `board.py team send --to avery,iris --text ... [--fyi] [--card <id>] [--no-track] [--title
   <title>] [--expects answer|done|read]`, which a session runs only when you told it to send that note)
-  sends a note to some members or to all. FYI means no answer is expected. "Keep a tracking card" (on unless FYI)
-  makes a card under the one you sent from, in state blocked, with a line for where each person stands: "Sent, not opened
-  yet", "Taken by Avery, no answer yet", "Answered". It moves to done when everyone is done, or with `--expects` at the first
-  answer or once it is read, and says how it ended: "Avery marked it done at 15:48 UTC, without an answer". A reply, or a done
-  with an answer, brings the card back to Needs you (state you) with the text and Got it; Got it returns it to
-  blocked, or to done when everyone is done. A take, or a done without an answer, only adds a line. Without a
-  tracking card, answers come back as a small incoming card.
+  sends a note to some members or to all.
+- **One choice wherever a note goes out**, in Send to..., in a note from the Team page and in a session's draft: "I wait for an
+  answer" (the default) or "Just so you know (FYI)". The line after sending says which it was: "Sent to Avery at 14:42, and
+  you wait for an answer." or "Sent to Avery at 14:42 as an FYI: nothing waits."
+- **I wait for an answer** makes a tracking card under the card you sent from, in the same area, in state blocked, with a line
+  for where each person stands: "Sent, not opened yet", "Taken by Avery, no answer yet", "Answered". It moves to done when
+  everyone answered or marked it done, and says how it ended: "Avery marked it done at 15:48 UTC, without an answer". A reply,
+  or a done with an answer, brings the card back to Needs you (state you) with Got it; Got it returns it to blocked, or to
+  done when nobody owes an answer. It shows every reply you have not read yet, oldest first, and Got it reads those the page
+  showed: one that came just before your press stays. A take, or a done without an
+  answer, only adds a line.
+- **Just so you know (FYI)** makes no card, and nothing waits. An answer still comes to the card you sent it from, as an ask
+  with Got it. When that card is done or archived, or when the note went out from no card, the answer gets a small incoming card
+  of its own. A hub of 0.45.0 names the note an answer is for. With an older hub, or a teammate's board before 0.45.0, the
+  answer names it by its first line: then it goes to a card only when every note of that line which went to this teammate
+  came from that card, else it gets a card of its own. The board remembers the notes in `.claude/board/team_sent.json`.
+- From the command line there is more: without `--fyi` and `--expects` the tracking card waits until everyone marked the note
+  done, `--expects answer` ends it at the answer, `--expects read` sends an FYI with a tracking card that ends once it is read,
+  and `--no-track` keeps none.
 - **A draft a session wrote for a teammate** comes to you as an ask with the text in a box. "Send through the board" sends it as
-  you left it, once, also when the hub is down at the time, and the ask then says "Sent to Avery at 14:42" with a link to the
-  tracking card. "I send it myself" copies the text and closes the ask. Nothing a session writes on the ask sends it. It is
+  you left it, once, also when the hub is down at the time, and the ask then says "Sent to Avery at 14:42, and you wait for an
+  answer" with a link to the tracking card. The choice starts as the session's draft has it (`fyi`, `expects`), and yours at
+  the press counts. "I send it myself" copies the text and closes the ask. Nothing a session writes on the ask sends it. It is
   offered when the ask names a member on the roster (`to`); any other draft is copied as before.
 - When a teammate sends you an FYI note about one of your cards (Send to on your card on the Team page), and exactly
   one open tracking card under that card waits on them, the note lands there as their reply instead of as a card of
@@ -1342,6 +1383,9 @@ viewer at once: each viewer gets a `card` event with `removed` per card.
 
 ### Upgrading the hub
 
+0.45.0 needs no order. An older hub does not pass on which note an answer to an FYI is for, so boards go by the note's first
+line until it is updated.
+
 0.43.0 needs no order. A hub of 0.42.0 or older leaves out the area a note was sent from, and a board of 0.42.0 or older ignores
 it. Everything else of the notes works with older boards and hubs.
 
@@ -1424,11 +1468,14 @@ seen.
 | `skills/board/mirror.py`, `skills/board/mirror_page.html` | The phone page on claude.ai: what goes into the page's database and the plan of writes, and the page that shows it and takes replies |
 | `skills/board/board_phone.py` | The phone page's read schedule, the import of its replies, and the Send now block |
 | `skills/board/board_push.py` | The lines of the phone push (`board.py push-text`) |
-| `skills/board/board_hooks.py`, `hooks/hooks.json` | The hooks: the Stop hook that sends each turn's full text to the board's server, and the session start; on Codex and Bob they also hand replies to the session |
+| `skills/board/board_hooks.py`, `hooks/hooks.json`, `hooks/stop_failure.json` | The hooks: the Stop hook that sends each turn's full text to the board's server, the session start, and, in a file of its own that Claude Code before 2.1.78 leaves out, the note of why a turn failed; on Codex and Bob they also hand replies to the session |
 | `skills/board/board_driver.py`, `skills/board/acp_client.py` | The board running Bob's turns, and the client of the Agent Client Protocol it uses |
 | `skills/board/board_explain.py` | Explain: the prompt, who explains, the `claude -p` call and the kept answers |
 | `skills/board/board_closed.py` | A turn of an agent the board can run in which it can only answer, for Explain and the overview |
 | `skills/board/board_overview_turn.py` | The written overview of a board whose home session the board runs |
+| `skills/board/board_stops.py` | Why a session stopped: the file the hook leaves, and the server's reading of it |
+| `skills/board/board_sign_in.py` | The day the agent's sign-in ends, for the page's reminder |
+| `skills/board/board_results.py` | The phone push of a recurring card's result: which result waits for it, and until when |
 | `skills/board/board_updates.py` | The daily check of the published version, and the changelog's reader for What's new |
 | `skills/board/agent.py`, `skills/board/agent_claude.py`, `skills/board/agent_codex.py`, `skills/board/agent_bob.py` | The agent adapters: everything that depends on Claude Code, Codex or Bob (see Agents) |
 | `skills/board/board_doctor.py`, `skills/board/board_init.py` | `board.py doctor` and the session record, and `board.py init` (see Agents) |

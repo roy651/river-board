@@ -168,12 +168,13 @@ import board_overview
 import board_phone
 import board_platform
 import board_push
+import board_results
 import board_share
 import board_updates
 import board_waits
 import mirror
 import snapshot
-from board_cards import Refused, last_sub_write, move_out_writes, move_under_writes, next_sub
+from board_cards import Refused, last_sub_write, move_out_writes, move_under_writes, next_sub, state_problem
 from board_server import ATTACHMENT_NAME, highest_install, parkable, plugin_version, registry_dir
 
 try:
@@ -624,6 +625,9 @@ def iso(moment):
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+STARTED_AT = iso(utc_now())  # tells the server a new waiter from one that connects again
+
+
 # Recurring cards. A card with `repeat` runs on a schedule: every N hours (elapsed hours), or daily or weekly at a wall
 # time in a named zone. Only this code turns a schedule into a due time; the page never does.
 
@@ -905,13 +909,15 @@ def next_phone_read(board, session, home, active):
 
 
 def read_timeout(board, session, home, active=False):
-    """How long the next read of the stream may wait: STREAM_TIMEOUT, or less when a parked card falls due sooner or a
-    read of the phone page is due sooner."""
+    """How long the next read of the stream may wait: STREAM_TIMEOUT, or less when a parked card falls due sooner, a
+    read of the phone page is due sooner, or a run's result has waited long enough for its push."""
     now = utc_now()
     coming = [wake_time(card) for card in board.get("streams", []) if owns(card, session, home) and wake_time(card) is not None and wake_time(card) > now]
     read_at = next_phone_read(board, session, home, active)
     if read_at is not None and read_at > now:
         coming.append(read_at)
+    results = [board_results.made_at(item) + board_results.WAKE_AFTER for _, item in results_coming(board, session, home)]
+    coming += [wake_at for wake_at in results if wake_at > now]
     if not coming:
         return STREAM_TIMEOUT
     return min(STREAM_TIMEOUT, (min(coming) - now).total_seconds() + DUE_MARGIN)
@@ -955,6 +961,19 @@ def new_team_notes(board, session, home):
             and "pushedAt" in item and item["pushedAt"] is None]
 
 
+def new_results(board, session, home):
+    """The (card, item) of each result of a run that still waits for its phone push some minutes after it came
+    (board_results), for the home session."""
+    now = utc_now()
+    return [(card, item) for card, item in results_coming(board, session, home) if now - board_results.made_at(item) >= board_results.WAKE_AFTER]
+
+
+def results_coming(board, session, home):
+    """Every result that waits for its push, for the home session. The read marks come last on the stream: before them it is not
+    known whether the person has read a result."""
+    return board_results.waiting(board, utc_now()) if session == home and "reads" in board else []
+
+
 def mirror_request(board, session, home):
     """meta/mirror when the person ticked or cleared the read-only copy in the cog and the home session has not acted
     on it yet: `wanted` differs from `handledWanted` (absent counts as false), else None. Only the home session is
@@ -976,14 +995,14 @@ def wake_reasons(board, session, home, versions):
 
 
 def waiter_wake(board, session, home, versions, read=None):
-    """What ends the waiter: wake_reasons with the new team notes, the phone read and the overview request added, (board,
+    """What ends the waiter: wake_reasons with the new team notes and runs' results, the phone read and the overview request added, (board,
     replies, due cards, compact request, mirror request, versions, notes, read, overview), else None. `read` is the
-    slot of a phone read due now, or None. Only the waiter wakes for these: team notes for their phone push, phone
+    slot of a phone read due now, or None. Only the waiter wakes for these: team notes and results for their phone push, phone
     reads, and an overview, which the page asks for only while the home session's waiter is connected. The Codex hooks
     (board_hooks.py) use wake_reasons alone."""
     if not all(collection in board for collection in ("meta", "streams", "items")):
         return None
-    woken, notes = wake_reasons(board, session, home, versions), new_team_notes(board, session, home)
+    woken, notes = wake_reasons(board, session, home, versions), new_team_notes(board, session, home) + new_results(board, session, home)
     overview = board_overview.open_request(board["meta"], utc_now()) if session == home else None
     if woken:
         return woken + (notes, read, overview)
@@ -1033,7 +1052,7 @@ def wait_once(server, session, home, processes, connected=None):
     # The session's agent id, when its shell has one, tells the server which status line file holds this
     # session's context window, and with the waiter's folder it goes into the session record.
     claude_id = agent.current().session_id()
-    claude_part = "&claude_session=" + quote(claude_id, safe="") if claude_id else ""
+    claude_part = "&claude_session=" + quote(claude_id, safe="") + "&started=" + quote(STARTED_AT, safe="") if claude_id else ""
     try:
         claude_part += "&folder=" + quote(str(Path.cwd()), safe="")
     except OSError:
@@ -1163,6 +1182,10 @@ def reply_files(item, attachments):
             for f in files if isinstance(f, dict) and isinstance(f.get("id"), str) and ATTACHMENT_NAME.fullmatch(f["id"])]
 
 
+# What a session does with a result, in full, since the one that is woken can have read an older skill.
+RESULT_TODO = "The person asked to hear of this on their phone. Send the line this prints with PushNotification, as it is, and nothing when it prints none: board.py push-text "
+
+
 def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(), read=(None, None), overview=None):
     echo = "on" if meta.get("echoReplies") is True else "off"
     counts = []
@@ -1187,8 +1210,12 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
         counts.append("The mirror is requested." if copy.get("wanted") is True else "The mirror is switched off.")
     if overview:
         counts.append("An overview is requested.")
+    results = [pair for pair in notes if board_results.is_result(pair[1])]
+    notes = [pair for pair in notes if pair not in results]
     if notes:
         counts.append(str(len(notes)) + (" team note waits for its phone push." if len(notes) == 1 else " team notes wait for their phone push."))
+    if results:
+        counts.append(str(len(results)) + (" result of a recurring card waits for its phone push." if len(results) == 1 else " results of recurring cards wait for their phone push."))
     slug, slot = read
     if slot is not None:
         counts.append("A phone read is due.")
@@ -1211,6 +1238,8 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
             by = (item.get("waited") or {}).get("blockedBy") or {}
             fields.update(unblocked=True, by=(str(by.get("label") or "") + " " + str(by.get("title") or "")).strip())
         print(json.dumps(fields, ensure_ascii=False))
+    for card, item in results:
+        print(json.dumps({"result": True, "ask": board_items.ask_id(item, card), "card": card_name(card), "stream": card["id"], "item": item["id"], "todo": RESULT_TODO + item["id"]}, ensure_ascii=False))
     for card, item in notes:
         print(json.dumps({"teamNote": True, "ask": board_items.ask_id(item, card), "card": card_name(card), "stream": card["id"], "item": item["id"],
                           "from": (item.get("by") or {}).get("name")}, ensure_ascii=False))
@@ -1414,13 +1443,15 @@ def card_findings(card, board, now):
             findings.append("For information, nothing to do: " + card_name(card) + (" has not run since " + str(last)[:10] if last else " has not run yet") + "; the board's server runs it at its next start.")
         elif card.get("dueHandled") == card["due"] and parse_time(card["due"]) <= now:
             findings.append(card_name(card) + " was woken for its due time " + card["due"] + " but is still parked with it. Give it a new state or a new due.")
-        if any(i.get("status") == "open" and i.get("askedBy") != "you" for i in mine):
-            findings.append(card_name(card) + " is parked with an open ask" + named_asks([i for i in mine if i.get("status") == "open" and i.get("askedBy") != "you"], card) + ". Close it, or take the card out of parking.")
+        if any(i.get("status") == "open" and i.get("askedBy") != "you" and not board_items.is_teammates(i) for i in mine):
+            findings.append(card_name(card) + " is parked with an open ask" + named_asks([i for i in mine if i.get("status") == "open" and i.get("askedBy") != "you" and not board_items.is_teammates(i)], card) + ". Close it, or take the card out of parking.")
         if any(i.get("status") == "answered" for i in mine):
             findings.append(card_name(card) + " is parked and the person wrote on it" + named_asks([i for i in mine if i.get("status") == "answered"], card) + ". Read it, then take the card out of parking or park it again.")
     if card.get("state") == "blocked" and not card.get("archived"):
         findings += blocked_findings(card, mine, now)
         findings += block_target_findings(card, board)
+    if state_problem(card.get("state")):
+        findings.append(card_name(card) + ": " + state_problem(card["state"]) + ". The page shows it under Idle.")
     if card.get("state") in ("idle", "running") and not card.get("archived") and not is_recurring(card) and board_waits.is_ordinary({"data": card}):
         findings += waiting_words(card, board)
     if not card.get("archived") and card.get("state") not in ("done", "parked"):
@@ -1448,8 +1479,8 @@ def blocked_findings(card, items, now):
     blocked = card.get("blocked") if isinstance(card.get("blocked"), str) and card["blocked"].strip() else None
     if blocked is None:
         findings.append(card_name(card) + " is blocked without blocked (who or what it waits on). Write it, or give the card another state.")
-    if any(i.get("status") == "open" and i.get("askedBy") != "you" for i in items):
-        findings.append(card_name(card) + " is blocked with an open ask" + named_asks([i for i in items if i.get("status") == "open" and i.get("askedBy") != "you"], card) + ". The ask is the person's move: set the card to you, or close the ask.")
+    if any(i.get("status") == "open" and i.get("askedBy") != "you" and not board_items.is_teammates(i) for i in items):
+        findings.append(card_name(card) + " is blocked with an open ask" + named_asks([i for i in items if i.get("status") == "open" and i.get("askedBy") != "you" and not board_items.is_teammates(i)], card) + ". The ask is the person's move: set the card to you, or close the ask.")
     team_card = isinstance(card.get("team"), dict)
     updated = parse_time(card.get("updatedAt"))
     if not team_card and updated is not None and now - updated > BLOCKED_STALE_AFTER:
@@ -1475,7 +1506,8 @@ def block_target_findings(card, board):
 
 # Words of a card's `next` or `running` that say it waits, for the check of idle and running cards.
 CARD_OR_ASK = re.compile(r"\bW\d+(?:\.\d+)?(?:-[A-Z]?\d+)?\b")
-WAIT_WORDS = re.compile(r"\b(?:once|after|when)\b[^.;]*", re.IGNORECASE)
+WAIT_WORDS_MAX = 100  # characters of them the finding quotes
+WAIT_WORDS = re.compile(r"\b(?:once|after|when)\b(?:[^.;]|\.(?=\S))*", re.IGNORECASE)
 DAY_OR_TIME = r"(?:\d{4}-\d{2}-\d{2}|(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b(?!-)|(?:[01]?\d|2[0-3]):[0-5]\d|tomorrow|tonight)"
 A_DATE = re.compile(r"(?<![\d.-])" + DAY_OR_TIME, re.IGNORECASE)
 NOTHING_NEXT = re.compile(r"\s*(?:nothing|none|no )", re.IGNORECASE)
@@ -1505,7 +1537,8 @@ def waits_on(card, text, board):
         if other and other["id"] != card["id"] and other.get("state") != "done" and not other.get("archived") and other.get("parent") != card["id"]:
             return name
     found = WAIT_WORDS.search(text) or A_DATE.search(text)
-    return "\"" + found.group(0).strip()[:60] + "\"" if found else ""
+    words = found.group(0).strip() if found else ""
+    return "\"" + (words if len(words) <= WAIT_WORDS_MAX else words[:WAIT_WORDS_MAX - 3].rstrip() + "...") + "\"" if words else ""
 
 
 def written_cards(writes, results, board):
@@ -1806,6 +1839,18 @@ def save_overview(server, path, session):
     print("Saved: the overview is on the Team page's Insights tab" + (" and on the morning digest's card." if len(writes) > 1 else "."))
 
 
+def agent_names(server):
+    """What names the agent behind a card or a chat line in a snapshot, as the page does (board.html lineAgent): the line's own
+    conversation, else the conversation last heard under the card's session, else the agent this board runs on."""
+    answer = checked(*request(server, "GET", "/api/sessions"))
+    home, names = answer["home"], {row["name"]: row["shortName"] for row in answer["rows"] if row["latest"]}
+
+    def name_of(card, sid=None):
+        record = answer["records"].get(sid) or {}
+        return record.get("shortName") or names.get(card.get("owner") or home) or agent.current().SHORT_NAME
+    return name_of
+
+
 def write_snapshot(server, project):
     board = read_board(server)
     title = str(meta_board(board).get("title") or "Board")
@@ -1813,8 +1858,9 @@ def write_snapshot(server, project):
     folder = board_dir(project)
     open_cards = [s for s in board["streams"] if not s.get("archived")]
     archived_cards = [s for s in board["streams"] if s.get("archived")]
-    snapshot.write_md(folder / "open.md", title + ": open cards, " + taken_at, open_cards, board["items"], board["talk"])
-    snapshot.write_md(folder / "archived.md", title + ": archived cards, " + taken_at, archived_cards, board["items"], board["talk"])
+    names = agent_names(server)
+    snapshot.write_md(folder / "open.md", title + ": open cards, " + taken_at, open_cards, board["items"], board["talk"], names)
+    snapshot.write_md(folder / "archived.md", title + ": archived cards, " + taken_at, archived_cards, board["items"], board["talk"], names)
     # The same shape the claude.ai board's snapshot had, so `restore` reads either.
     collections = {name: [{"id": doc["id"], "data": doc["data"]} for doc in list_docs(server, name)] for name in snapshot.COLLECTIONS}
     saved = {"title": title, "takenAt": taken_at, "collections": collections}
@@ -2095,19 +2141,21 @@ def old_page_answer(copy, slug):
 def team_push_text(board, item_ids):
     """The push line for the team notes among these items, when none of them is another ask: board_push leaves team
     cards out, since the read-only copy never holds teammates' words. "W5 needs you: Note from Bob" for an incoming
-    note, "W12.1 needs you: Bob replied" for a reply on a tracking card (its item's own title) or on a card of answers;
+    note, "W12.1 needs you: Bob replied" for a reply on a tracking card or on the card an FYI note was sent from (its item's own title) or on a card of answers;
     the note's text stays off the phone."""
     wanted = set(item_ids)
     asks = {item["stream"]: item for item in board["items"]
             if item["id"] in wanted and item.get("askedBy") == "team" and item.get("status") == "open"}
-    cards = [card for card in board["streams"]
-             if card["id"] in asks and isinstance(card.get("team"), dict) and not card.get("archived") and card.get("state") in ("incoming", "you")]
+    on_own = lambda card: "team" not in card and board_items.is_teammates(asks[card["id"]])  # an answer to an FYI note
+    cards = [card for card in board["streams"] if card["id"] in asks and not card.get("archived")
+             and (on_own(card) or (isinstance(card.get("team"), dict) and card.get("state") in ("incoming", "you")))]
     if not cards:
         return ""
     head = board_push.names([card_label(card) or "a card" for card in cards])
-    first, role = asks[cards[0]["id"]], cards[0]["team"].get("role")
+    team = cards[0].get("team") or {"role": "sender"}
+    first, role = asks[cards[0]["id"]], team.get("role")
     name = str((first.get("by") or {}).get("name") or "a teammate")
-    tracking = isinstance(cards[0]["team"].get("track"), dict)  # a tracking card's item names the change
+    tracking = isinstance(team.get("track"), dict)  # a tracking card's item names the change
     title = first.get("title") if role == "sender" or tracking else name + " replied" if role == "answers" else "Note from " + name
     settings = next((m for m in board["meta"] if m["id"] == "settings"), {})
     if settings.get("pushNumbersOnly") is True or len(head) + len(": ") + len(str(title)) > board_push.LIMIT:
@@ -2118,8 +2166,9 @@ def team_push_text(board, item_ids):
 def print_push_text(project, item_ids, card_ids, session):
     """Prints the push line for these items (see board_push.py), or, when none of them asks the person, for these
     cards (done, results, due, unblocked, as meta/settings.pushKinds allows), or nothing. An item that woke a blocked
-    card (wake_items) pushes only as its card's kind unblocked. The team notes among them that the
-    waiter woke for (pushedAt null) get pushedAt, so it does not wake for them again. A line for new asks, while the
+    card (wake_items) pushes only as its card's kind unblocked, and the ask of a run whose recurring card is ticked as its card's
+    kind results (board_results). The results and the team notes among them that the
+    waiter woke for (pushedAt null) get pushedAt, so it does not wake for them again. A line for new asks or a run's, while the
     phone page is published, writes meta/mirror.pushAt, the start of the read schedule; run by the home session, which
     has just refreshed the page, also polledAt, so the waiter does not read again at once."""
     data_dir = board_dir(project) / "data"
@@ -2133,16 +2182,27 @@ def print_push_text(project, item_ids, card_ids, session):
     published = board_phone.box_on(copy)
     link = str(copy.get("url") or "") if published and str(copy.get("url") or "").startswith("https://") else ""
     woken = board_push.wake_items(data, item_ids)  # these push only as the kind unblocked
-    asked = [item_id for item_id in item_ids if item_id not in woken]
+    # A run's result goes out as the kind results, whatever the cog says, and once: by its ask or its card, whichever comes first.
+    marked = {item["id"]: item["stream"] for item in data["items"] if board_results.is_result(item) and (item["id"] in item_ids or item.get("stream") in card_ids)}
+    due = {item["id"]: item for _, item in board_results.waiting(data, utc_now()) if item["id"] in marked}
+    asked = [item_id for item_id in item_ids if item_id not in woken and item_id not in marked]
+    card_ids = [card_id for card_id in card_ids if card_id not in marked.values()]
     ask_line = board_push.push_text(data, asked, link)
-    line = ask_line or team_push_text(data, asked) or board_push.card_push_text(data, card_ids + list(woken.values()), link)
+    team_line = "" if ask_line else team_push_text(data, asked)
+    results = [marked[item_id] for item_id in due]
+    # The phone can answer a run's ask, but for a digest's Read: its line starts the reads as an ask's does.
+    starts_reads = ask_line or (not team_line and any(not board_items.is_read_ask(item) for item in due.values()))
+    line = ask_line or team_line or board_push.card_push_text(data, card_ids + list(woken.values()) + results, link, results)
+    if ask_line or team_line:  # a result on another card waits for a line of its own
+        asked_on = {item["stream"] for item in data["items"] if item["id"] in asked}
+        marked = {item_id: card_id for item_id, card_id in marked.items() if card_id in asked_on or item_id not in due}
     if line:
         print(line)
     unpushed = {item["id"]: versions.get(item["id"]) for item in data["items"]
-                if item["id"] in item_ids and item.get("askedBy") == "team" and "pushedAt" in item and item["pushedAt"] is None}
+                if "pushedAt" in item and item["pushedAt"] is None and (item["id"] in marked or (item["id"] in item_ids and item.get("askedBy") == "team"))}
     if unpushed:
         stamp_pushed(connect(project), unpushed)
-    if ask_line and published:
+    if starts_reads and published:
         at = board_phone.iso_ms(utc_now())
         update_mirror_meta(connect(project), dict({"pushAt": at}, **({"polledAt": at} if session and session == pointer(project).get("session") else {})))
 

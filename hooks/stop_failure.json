@@ -1,0 +1,8 @@
+{
+  "description": "river-board: notes why a session's turn ended with an error of Claude's service, for the board's page. A file of its own, named in plugin.json: Claude Code 2.1.77 and older does not know the event StopFailure and drops the whole file that names it",
+  "hooks": {
+    "StopFailure": [
+      {"hooks": [{"type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/board/board_hooks.py\" failed --agent claude 2>/dev/null || python \"${CLAUDE_PLUGIN_ROOT}/skills/board/board_hooks.py\" failed --agent claude 2>/dev/null || true", "timeout": 10}]}
+    ]
+  }
+}

@@ -108,8 +108,9 @@ def note_hook(board_dir, seen, sid, event, agent_name, now):
 
 
 # The session record: {"<conversation id>": {"agent", "folder", "folderSession", "start", "prompt", "stop",
-# "names": {"<name>": {"since", "heard", "folder", "previous", "changedAt"}}}}. The hooks give the agent, the hook's
+# "names": {"<name>": {"since", "heard", "folder", "previous", "changedAt"}}, "stopped"}}. The hooks give the agent, the hook's
 # folder and that folder's session name (folderSession); each waiter gives its session name and its folder. A
+# `stopped` is there while its last turn ended with an error (board_stops). A
 # conversation id is stored only when it is letters, digits and dashes, since it is shown in a command to copy.
 
 def read_records(board_dir):
@@ -136,6 +137,7 @@ def note_sighting(records, sid, event, agent_name, folder, session, now):
     a hook older than the record). Changes `records` in place."""
     entry = records.setdefault(sid, {})
     entry["agent"], entry[event] = agent_name, stamp(now)
+    entry.pop("stopped", None)
     folder, session = plain_text(folder, FOLDER_MAX), plain_text(session, NAME_MAX)
     if folder:
         entry["folder"] = folder

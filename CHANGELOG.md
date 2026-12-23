@@ -6,6 +6,36 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.45.0 (2026-12-23)
+
+- The page says why a session stopped. When a turn of Claude Code ends with an error of its service, the session's chip and tab
+  say "stopped at 07:09", and a line under the tabs says why and what to do: "its sign-in has run out. Type /login in its
+  terminal". A usage limit shows when it resets. It goes away when the session is heard again, and the line has a Hide. Sessions
+  that are running at the update need /reload-plugins for it. It needs Claude Code 2.1.78 or later.
+- From three days before your Claude sign-in ends, the page says when. The board reads that one line of `claude auth status`
+  once a day, and nothing else of it.
+- One choice wherever a note to a teammate goes out: "I wait for an answer", with a card that follows the note until they answer
+  or mark it done, or "Just so you know (FYI)", where nothing waits. It replaces the boxes FYI and "Keep a tracking card". A
+  session's draft starts with its own choice, and you can change it before you press. The line after sending says which it was.
+- An answer to your FYI note comes to the card you sent it from. Before, it made a card of its own, or was dropped when the
+  teammate's board was older than 0.43.0.
+- A tracking card is in the same area as the card its note was sent from.
+- When a teammate replies twice before you look, the card shows both replies, oldest first. Before, the second took the place of
+  the first. Got it reads only what the page showed: a reply that comes just before your press stays.
+- Tell my phone when a run has something for me: a tick in a recurring card's schedule form. Each result is one push, "W63.6
+  result: <title>", also of the morning digest. It needs a Claude session that listens; without one it waits for up to 12 hours.
+- A session can no longer give a card a state the board does not know. It is told which one to use. A card that has one shows as
+  "unknown state".
+- Fixed: a note to Claude could be made twice by a double press, or by Enter and a click. Every Send on the page is off until the
+  board has answered, and the same press makes one note, one answer or one card, also when an answer was lost and you press again.
+  Without an answer for 20 seconds the button comes back, with your text and a line that says so.
+- Fixed: words typed into an ask's box while its answer was on the way were lost.
+- Fixed: while a card's title was renamed, its date stood over the card's right edge.
+- Fixed: the morning digest said "updated 12-22 17:42" for a card without news. It says what changed.
+- Fixed: a card made under another one pushed as "result" when it was done. Only a run's card is a result.
+- Fixed: `board.py snapshot` wrote "Claude" for every agent, and "You" for a teammate.
+- Fixed: `board.py check` cut the words it quotes at the first dot of a version number.
+
 ## 0.44.1 (2026-12-23)
 
 - Work you ask for in the chat reaches the board. When you write in the chat and the session acts on it, it puts the

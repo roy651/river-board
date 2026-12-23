@@ -94,7 +94,7 @@ class Board:
 
 def board_environment(test):
     home = Path(tempfile.mkdtemp(prefix="team-registry-"))
-    environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(home), "CLAUDE_PLUGIN_OPTION_CHECK_UPDATES": "false", "RIVER_BOARD_DIGEST_CARD": "off",
+    environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(home), "CLAUDE_PLUGIN_OPTION_CHECK_UPDATES": "false", "RIVER_BOARD_DIGEST_CARD": "off", "RIVER_BOARD_SIGN_IN_CHECK": "off",
                                                "RIVER_BOARD_TEAM_QUIET_SECONDS": "0.5", "RIVER_HUB_PING_SECONDS": "1"})
     environment.start()
     test.addCleanup(environment.stop)
@@ -812,7 +812,7 @@ class TeamPageTest(unittest.TestCase):
     def team_script(self):
         page = test_board.PAGE.read_text()
         names = ["whoName", "teamJoined", "teamCall", "underChoices", "underSelect", "teamItem", "isUnblockAsk", "teamControls", "takenNote",
-                 "cardTeamButtons", "sendForm", "moveForm", "hasNumber", "cardLabel", "telling", "pressId", "openPanel", "closePanel", "focusFirst"]
+                 "cardTeamButtons", "sendForm", "waitChoice", "sentWords", "memberName", "isNoteAnswer", "replyKeys", "moveForm", "hasNumber", "cardLabel", "telling", "pressId", "openPanel", "closePanel", "focusFirst"]
         return self.page_helpers(page) + "\n".join(test_board.page_function(name, page) for name in names) + """
 FakeNode.prototype.addEventListener = function (type, handler) { (this.on = this.on || {})[type] = handler; };
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
@@ -827,6 +827,8 @@ let team = { link: { state: "connected", memberId: "bob", name: "Bob" }, members
 function render() {}
 function fail(e) { calls.push(["fail", String(e)]); }
 function clearSendFailure() {}
+function sayBelow() {}
+applyZone("UTC");
 window = globalThis;
 window.board = { team: {}, moveUnder: async (card, parent) => { calls.push(["moveUnder", card, parent]); } };
 // A press carries an id of its own (test_page_0430.py checks it).
@@ -907,7 +909,7 @@ state.streams = [card, parent];
   result.readyAfterTyping = !button(form, "Send").disabled;
   result.pressed = find(form, n => n.tag === "button" && n["aria-pressed"] === "true").map(textOf);
   await button(form, "Send").on.click(); await tick();
-  sendingTo.w12 = { to: "all", text: "Heads up", fyi: true, track: false };
+  sendingTo.w12 = { to: "all", text: "Heads up", waits: false };
   await button(sendForm(card), "Send").on.click(); await tick();
   await button(row, "Move under...").on.click();
   movingUnder.w12.parent = "w20";
@@ -925,7 +927,7 @@ state.streams = [card, parent];
         self.assertTrue(result["disabledEmpty"])
         self.assertTrue(result["readyAfterTyping"])
         self.assertEqual(result["pressed"], ["Alice", "Cara"])
-        self.assertEqual(result["calls"], [["send", {"card": "w12", "to": ["alice", "cara"], "text": "Can you check this?", "fyi": False, "track": True}],
+        self.assertEqual(result["calls"], [["send", {"card": "w12", "to": ["alice", "cara"], "text": "Can you check this?", "fyi": False, "track": True, "expects": "answer"}],
                                            ["send", {"card": "w12", "to": "all", "text": "Heads up", "fyi": True, "track": False}],
                                            ["moveUnder", "w12", "w20"]])
         self.assertEqual(result["alone"], ["Move under..."])
@@ -956,7 +958,7 @@ const hint = (node) => find(node, n => n.tag === "span" && textOf(n) === "Write 
         result = self.run_page_code(script)
         self.assertEqual((result["track"], result["line"]), (["Got it"], "From Bob, on your note."))
         self.assertEqual((result["before"], result["afterReply"], result["afterAll"]), (0, 1, 1))
-        self.assertEqual(result["calls"], [["done", {"card": "track-n4"}]])  # the empty replies sent nothing
+        self.assertEqual(result["calls"], [["done", {"card": "track-n4", "seen": ["undefined bob"]}]])  # the empty replies sent nothing
 
     def test_move_under_leaves_out_the_current_parent_and_says_why_a_move_is_refused(self):
         script = self.team_script() + """
@@ -989,7 +991,7 @@ const boardTitle = () => "Board";
 let badge = null;
 Object.defineProperty(globalThis, "navigator", { value: { setAppBadge: async (n) => { badge = n; }, clearAppBadge: async () => { badge = 0; } }, configurable: true });
 function sessionStatus() { return { text: "", look: "", title: "" }; }
-function drawMirror() {} function drawLastChange() {} function fitHeader() {}
+function drawMirror() {} function drawLastChange() {} function fitHeader() {} function drawSessionLines() {}
 const pinsOn = false;
 const card = (id, state, team) => ({ id, no: 1, title: id, state, team });
 state.streams = [card("note-fyi", "incoming", { role: "recipient", fyi: true }), card("note-ask", "incoming", { role: "recipient", fyi: false }),

@@ -24,6 +24,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import board
+import board_cards
 import board_items
 import board_overview
 import board_share
@@ -156,9 +157,12 @@ def entry(card, reason):
 
 
 def own_part(digest):
-    """The digest without the Team section and every entry that may hold a teammate's words: what the phone page may show,
+    """The digest without the Team section and every entry that may hold a teammate's words: what the phone page may show, without
+    the lines quoted from a chat, which that page never holds either,
     since the copy leaves this machine (see mirror.copied_blocks)."""
-    sections = [dict(section, entries=[item for item in section["entries"] if not item.get("team")]) for section in digest["sections"] if section["key"] != "team"]
+    def own(item):
+        return dict(item, reason="a new line in its chat") if item.get("fromChat") else item
+    sections = [dict(section, entries=[own(item) for item in section["entries"] if not item.get("team")]) for section in digest["sections"] if section["key"] != "team"]
     return dict(digest, sections=[section for section in sections if section["entries"]])
 
 
@@ -187,7 +191,7 @@ def build(board_docs, now, since, meters=None, team=None):
             if not card.get("archived") and card["id"] not in left_out and card.get("parent") not in left_out and not board_share.is_run_result(card)]
     reads = {doc["id"]: doc.get("at") for doc in board_docs.get("reads", [])}
     sections = [
-        ("unread", "Since you last read", unread_entries(live, reads, board_docs.get("talk", []), zone)),
+        ("unread", "Since you last read", unread_entries(live, reads, board_docs.get("talk", []))),
         ("waiting", "Waiting on you", waiting_entries(live, board_docs.get("items", []), board_docs.get("talk", []), now)),
         ("today", "Today", today_entries(live, cards, now, since, zone)),
         ("stalled", "Stalled", stalled_entries(live, now)),
@@ -198,23 +202,39 @@ def build(board_docs, now, since, meters=None, team=None):
             "meters": meters_line(meters, zone)}
 
 
-def unread_entries(live, reads, talk, zone):
+def unread_entries(live, reads, talk):
     """Cards with news after their read mark (the later of the card's readAt and its reads document): an updatedAt
-    after it, or a transcript line of Claude's after it, as the page counts them (board.html `facts`)."""
+    after it, or a transcript line of Claude's after it, as the page counts them (board.html `facts`). Each says what changed:
+    the card's news, else the newest line in its chat, else its state."""
     newest_line = {}
     for line in talk:
         if line.get("who") == "claude" and line.get("at"):
-            newest_line[line.get("stream")] = max(newest_line.get(line.get("stream"), ""), str(line["at"]))
+            before = newest_line.get(line.get("stream"))
+            newest_line[line.get("stream")] = line if before is None or str(line["at"]) >= str(before["at"]) else before
     found = []
     for card in live:
         mark = max(str(card.get("readAt") or ""), str(reads.get(card["id"]) or ""))
-        updated = board.parse_time(card.get("updatedAt")) if card.get("updatedAt") else None
-        line_at = newest_line.get(card["id"], "")
-        if updated is not None and str(card["updatedAt"]) > mark:
-            found.append(entry(card, short(card.get("news")) or "updated " + shown(updated, zone)))
-        elif line_at > mark and board.parse_time(line_at) is not None:
-            found.append(entry(card, "a new line in its chat at " + shown(board.parse_time(line_at), zone)))
+        updated = board.parse_time(card.get("updatedAt")) is not None and str(card["updatedAt"]) > mark
+        line = newest_line.get(card["id"])
+        line = line if line and str(line["at"]) > mark and board.parse_time(line["at"]) is not None else None
+        if updated and short(card.get("news")):
+            found.append(entry(card, short(card["news"])))
+        elif line and short(line.get("text")):
+            found.append(dict(entry(card, short(line["text"])), fromChat=True))
+        elif updated or line:
+            found.append(entry(card, state_words(card)))
     return found
+
+
+def state_words(card):
+    """A card's state as the digest says it, with the card's own words for it."""
+    state = str(card.get("state") or "idle")
+    if state == "parked":
+        return "now parked" + (", waiting on " + short(card["waitingOn"]) if card.get("waitingOn") else "")
+    if state not in board_cards.STATES:
+        return "has a state the board does not know, " + short(state)
+    words = short(card.get({"running": "running", "blocked": "blocked", "idle": "next"}.get(state)))
+    return {"you": "now needs you", "idle": "now idle"}.get(state, "now " + state) + ((": next, " if state == "idle" else ": ") + words if words else "")
 
 
 def waiting_entries(live, items, talk, now):
@@ -560,7 +580,7 @@ def run_card(store, doc, due, now, meters, team_cache=None):
     written = board_overview.digest_blocks(board_overview.texts_of(overview), now) if ask_overview else []
     result = {"no": card["no"], "sub": sub, "parent": doc["id"], "title": TITLE + ", " + now.astimezone(zone).strftime("%Y-%m-%d"),
               "state": "you", "blocks": written + covers + render_blocks(digest), "copyBlocks": covers + render_blocks(own_part(digest)), "summary": summary(digest), "news": summary(digest),
-              "run": {"at": board.iso(now), "missed": missed}, "order": max((other.get("order") or 0 for other in streams), default=0) + 1,
+              "run": dict({"at": board.iso(now), "missed": missed}, **({} if digest["sections"] else {"quiet": True})), "order": max((other.get("order") or 0 for other in streams), default=0) + 1,
               "updatedAt": board.iso(now), "updated": board.iso(now)[5:16].replace("T", " ")}
     for field in ("owner", "area"):
         if card.get(field):

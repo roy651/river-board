@@ -132,15 +132,15 @@ finish({ before, unknown, after, again, off: off === undefined ? "as the team" :
         self.assertEqual((result["before"], result["unknown"]), (want, want))
         self.assertEqual(result["after"], dict(want, ticked=True, shown="a:" + OPS["id"]))
         self.assertEqual((result["again"], result["off"]), (True, "as the team"))
-        made = [body for name, body in result["calls"] if name == "add" and body and "title" in body and "no" in body]
+        made = [write["data"] for name, writes in result["calls"] if name == "batch" for write in writes if write["collection"] == "streams"]
         self.assertEqual([(one["title"], one.get("private")) for one in made], [("Mine", True), ("Next", None)])  # and not on the next card
 
     def test_a_kept_area_that_is_gone_is_not_sent_elsewhere_without_a_word(self):
         fixture = self.board([card("w1", 1, "idle")], meta=[{"id": "areas", "areas": [LAB]}])
         result = self.probe(fixture, self.KEPT % ("a:gone", "null") + """
 readDrafts(); render(); byId("nsSend").click(); await wait(50);
-const said = byId("nsFiles").textContent, first = calls.filter(c => c[0] === "add").length;
-byId("nsSend").click(); await wait(100); finish({ said, first, then: calls.filter(c => c[0] === "add").length > 0 });""")
+const said = byId("nsFiles").textContent, first = calls.filter(c => c[0] === "batch").length;
+byId("nsSend").click(); await wait(100); finish({ said, first, then: calls.filter(c => c[0] === "batch").length > 0 });""")
         self.assertEqual((result["said"], result["first"], result["then"]), ("The area you chose is gone. Look at the area, then send again.", 0, True))
 
     def test_a_new_card_is_in_sight_in_the_idle_group(self):

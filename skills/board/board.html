@@ -182,6 +182,9 @@ button.compactbtn.bad { color: var(--bad); border-color: var(--bad); }
 .counts { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .counts > span + span { margin-left: 18px; }
 .hint { font-size: 13px; color: var(--muted); }
+.waitchoice { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.sessionlines { display: flex; flex-direction: column; gap: 6px; }
+.sessionlines:empty { display: none; }
 h2 { font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
 section { min-width: 0; }
 .stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -307,7 +310,8 @@ button.famlink { border: 0; background: none; padding: 0; font: inherit; color: 
 button.famlink.st-idle, .underline button.famlink { color: var(--muted); }
 button.famlink:hover { text-decoration: underline; }
 .famlink .famno { font-family: var(--mono); }
-.stream-head { width: 100%; text-align: left; border: 0; background: none; cursor: pointer; padding: 12px 16px; display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: baseline; color: inherit; font: inherit; border-radius: 4px; }
+/* A button, but a div while its title is renamed: only a button counts its padding into the width by itself. */
+.stream-head { box-sizing: border-box; width: 100%; text-align: left; border: 0; background: none; cursor: pointer; padding: 12px 16px; display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: baseline; color: inherit; font: inherit; border-radius: 4px; }
 .stream-head:hover { background: var(--surface); border-color: transparent; }
 /* With "Order cards manually", a drag handle left of the state pill. */
 .stream-head.movable { grid-template-columns: auto auto 1fr auto; }
@@ -591,6 +595,8 @@ button.logtxt:hover { color: var(--accent); }
 .popmenu.up { top: auto; bottom: calc(100% + 4px); }
 .popmenu.panel { box-sizing: border-box; width: min(460px, 92vw); max-width: none; max-height: min(70vh, 520px); overflow: auto; padding: 12px; }
 .panel textarea { min-height: 72px; }
+/* An open menu or form lies over the card's own sticky title and tabs, which a short card has right above it. */
+.notebar:has(.popmenu:not([hidden])) { z-index: 4; }
 .popmenu > button { border: 0; text-align: left; padding: 6px 10px; white-space: nowrap; }
 .popmenu > button:hover, .popmenu > button:focus-visible { background: var(--surface); }
 .popmenu form { padding: 4px 6px; flex-wrap: nowrap; }
@@ -838,6 +844,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
   </div>
   </div>
   <div class="tabs sessiontabs" id="boardTabs" role="tablist" aria-label="Areas" hidden></div>
+  <div class="sessionlines" id="sessionLines" role="status"></div>
   <div class="err" id="err" hidden></div>
   <form class="newform" id="newForm" hidden>
     <label class="sub" for="nsTitle">New work stream</label>
@@ -914,17 +921,19 @@ const drafts = {};          // key -> { reply, choice, files }
 const editing = new Set();  // sent items the operator reopened
 // What was typed and not sent yet, kept in this window so that a reload does not lose it (KEPT_DRAFTS). Not what only holds
 // while the page is open: an upload under way, a call that waits.
-const KEPT_DRAFTS = "board-drafts", DRAFT_FIELDS = ["reply", "choice", "files", "note", "under", "place", "open", "proposal", "sentAs", "pressId"];
+const KEPT_DRAFTS = "board-drafts", DRAFT_FIELDS = ["reply", "choice", "files", "note", "waits", "under", "place", "open", "proposal", "sentAs", "pressId"];
 function keepDrafts() {
   const typed = {}, kept = (d) => Object.fromEntries(DRAFT_FIELDS.filter(k => d[k] !== undefined).map(k => [k, d[k]]));
-  for (const [key, d] of Object.entries(drafts)) if (!key.startsWith("blockedby:") && d && typeof d === "object" && (d.reply || d.choice || d.note !== undefined || d.open || (d.files || []).length)) typed[key] = kept(d);
+  for (const [key, d] of Object.entries(drafts)) if (!key.startsWith("blockedby:") && d && typeof d === "object" && (d.reply || d.choice || d.note !== undefined || d.waits !== undefined || d.open || (d.files || []).length)) typed[key] = kept(d);
   const notes = Object.fromEntries(Object.entries(sendingTo).filter(([, f]) => f.text.trim()).map(([key, f]) => [key, Object.assign({}, f, { sending: false })]));
   try { sessionStorage.setItem(KEPT_DRAFTS, JSON.stringify({ typed, notes, editing: [...editing], form: newFormKept() })); } catch (e) {}
 }
 function readDrafts() {
   try {
     const kept = JSON.parse(sessionStorage.getItem(KEPT_DRAFTS)) || {};
-    Object.assign(drafts, kept.typed); Object.assign(sendingTo, kept.notes); for (const id of kept.editing || []) editing.add(id);
+    Object.assign(drafts, kept.typed); Object.assign(sendingTo, kept.notes);
+    for (const f of Object.values(sendingTo)) if (f.waits === undefined) f.waits = !f.fyi;  // begun on a page before 0.45.0, with the two boxes
+    for (const id of kept.editing || []) editing.add(id);
     if (kept.form) fillNewForm(kept.form);
   } catch (e) {}
 }
@@ -970,7 +979,8 @@ function isBusy(session) {
 }
 function notListening(session) {
   if (!session || waits(session) || boardRuns(session)) return false;
-  if (!state.streams.some(s => !s.archived && cardSession(s) === session)) return false;
+  // A card that follows a teammate waits for the hub, not for its session.
+  if (!state.streams.some(s => !s.archived && cardSession(s) === session && !(s.team && s.team.role !== "recipient"))) return false;
   const since = session in leftAt ? leftAt[session] : pageOpenedAt;
   return Date.now() - since >= (isBusy(session) ? BUSY_AWAY_MS : NOT_LISTENING_AFTER_MS);
 }
@@ -1064,7 +1074,13 @@ function recordHover(name) {
   if (folder) parts.push("started in " + folder);
   return parts.filter(Boolean).join(" · ");
 }
-// The three marks shown without hovering, like "not listening", each { text, tip }. "two names": the conversation
+// Why a session stopped: its last turn ended with an error of its agent's service, { at, why, cure } from the board's server
+// (board_stops.py), until it is heard again. Null while it works.
+function stopOf(name) { const found = boardRuns(name) ? null : sessionRecord(name); return found && found.record.stopped || null; }
+function stopTime(stop) { return "stopped at " + showTime(stop.at, Date.now() - logTime(stop.at) < 43200000 ? "time" : "stamp"); }
+function stopWords(stop) { return stopTime(stop) + ": " + stop.why + ". " + stop.cure; }
+// The marks shown without hovering, like "not listening", each { text, tip }. "stopped at 07:09": see stopOf. "two names": the
+// conversation
 // behind this name also listened under another name, the two waiters heard within ten minutes of each other.
 // "changed": the conversation behind this name changed less than ten minutes ago, less than ten minutes after the
 // one before it was heard. "no hooks": its waiter has listened for more than ten minutes and none of the
@@ -1073,7 +1089,8 @@ function recordHover(name) {
 function sessionMarks(name) {
   const found = sessionRecord(name), marks = [];
   if (!found || !found.held) return marks;
-  const { id, record, held } = found, at = nameHeard(held), short = id.slice(0, 8);
+  const { id, record, held } = found, at = nameHeard(held), short = id.slice(0, 8), stop = stopOf(name);
+  if (stop) marks.push({ text: stopTime(stop), tip: "It " + stopWords(stop) });
   const others = Object.keys(record.names).filter(n => n !== name && Math.abs(nameHeard(record.names[n]) - at) < BUSY_AWAY_MS);
   if (others.length) marks.push({ text: "two names", tip: "Conversation " + short + " also listens as " + others.join(", ") + ": one conversation under two names. Each card's replies reach it under either name." });
   const before = held.previous ? sessionRecords()[held.previous] : null, changed = logTime(held.changedAt);
@@ -1090,7 +1107,7 @@ function sessionMarks(name) {
 }
 // The mark elements of sessionMarks, each with its reason as the tooltip. None on a session the board runs: they are a
 // waiter's, and an older conversation's may still be recorded under the name.
-function markSpans(name) { return (boardRuns(name) ? [] : sessionMarks(name)).map(m => { const mark = el("span", "deafmark", m.text); mark.title = m.tip; return mark; }); }
+function markSpans(name, without) { return (boardRuns(name) ? [] : sessionMarks(name)).filter(m => m.text !== without).map(m => { const mark = el("span", "deafmark", m.text); mark.title = m.tip; return mark; }); }
 // The i beside a session's tab and the header's chip: it opens the session's conversation.
 function infoButton(name) {
   const b = el("button", "infobtn", "i"); b.type = "button";
@@ -1792,10 +1809,11 @@ function said(who, text, cls, choice, files) {
   if (Array.isArray(files) && files.length) d.append(fileLinks(files));
   return d;
 }
-function logTalk(stream, item, kind, text, files) {
+// `press`: the id of the press that sent the text, so that the same press makes one line.
+function logTalk(stream, item, kind, text, files, press) {
   const withFiles = Array.isArray(files) && files.length > 0;
   if ((!text && !withFiles) || !stream) return;
-  state.db.collection("talk").add(Object.assign({ stream, item: item || "", who: "you", kind, text, at: new Date().toISOString() }, withFiles ? { files } : {})).catch(() => {});
+  state.db.collection("talk").add(Object.assign({ stream, item: item || "", who: "you", kind, text, at: new Date().toISOString() }, withFiles ? { files } : {}), press).catch(() => {});
 }
 // A reply's fields. `files` is written when there are some, or to clear those a changed reply took off.
 function replyPatch(d, item) {
@@ -1816,29 +1834,53 @@ function enterSends(box, send) {
 // A write that got no answer at all (fetch rejects with a TypeError: the server is down) says so. The message starts
 // with "The board", so the snapshot that follows the reconnect clears it. A refusal the server answered keeps its
 // own words until the next send goes through, or a reload.
-const SERVER_DOWN = "The board's server is not running. Your text is kept: open the board again in your session, then send it.";
+const SERVER_DOWN = "The board's server is not running. Your text is kept: open the board again in your session, then send it.", NO_ANSWER = "The board has not answered yet. Your text is kept: press again, it goes out once.";
 function fail(e) {
-  state.error = e instanceof TypeError ? SERVER_DOWN : "Could not save: " + (e && e.message || "unknown error") + ". Your text is still in the box.";
+  state.error = e instanceof TypeError ? SERVER_DOWN : e && e.noAnswer ? NO_ANSWER : "Could not save: " + (e && e.message || "unknown error") + ". Your text is still in the box.";
   render();
 }
 // A send that went through clears the banner a failed write left.
 function clearSendFailure() {
-  if (state.error !== SERVER_DOWN && !state.error.startsWith("Could not save: ")) return;
+  if (state.error !== SERVER_DOWN && state.error !== NO_ANSWER && !state.error.startsWith("Could not save: ")) return;
   state.error = ""; render();
 }
 
-async function sendItem(item, patch, button) {
+// The sends whose answer is not back yet, by what they send: an item's id, "ask:<card>", "repeat:<card>" or "new". One press
+// sends once: the card is drawn again when the board's own event comes, before the answer, so a button that was only
+// disabled would be back with the text still in the box.
+const sendingNow = new Set();
+async function sendOnce(key, send) {
+  if (sendingNow.has(key)) return;
+  sendingNow.add(key);
+  try { await send(); } finally { sendingNow.delete(key); render(); }
+}
+function sendItem(item, patch, button) { return sendOnce(item.id, () => sendAnswer(item, patch, button)); }
+async function sendAnswer(item, patch, button) {
+  const d = drafts[item.id] || {}, press = pressId(d, JSON.stringify(patch)), sentFiles = (d.files || []).slice();
   if (button) button.disabled = true;
+  // The box stays while the answer is on the way, whatever the board's event draws, and what is typed there meanwhile is kept:
+  // for the ask itself, to change the answer with, or, on an ask of an agent the board runs, in the card's own box.
+  const wasEditing = editing.has(item.id); if (!item.drive) editing.add(item.id);
+  const settle = () => {
+    const words = d.reply && d.reply !== patch.reply, more = (d.files || []).some(f => !sentFiles.includes(f));
+    if (words && item.drive) { const note = drafts["ask:" + item.stream] || (drafts["ask:" + item.stream] = { reply: "", files: [] }); note.reply = [note.reply, d.reply].filter(Boolean).join("\n"); }
+    if ((words || more) && !item.drive) { d.sentAs = null; return; }
+    delete drafts[item.id]; editing.delete(item.id);
+  };
   try {
     if (item.drive) {  // the board's server takes this answer, and writes its line in the chat itself
       await window.board.answer({ item: item.id, choice: patch.choice, reply: patch.reply });
-      delete drafts[item.id]; editing.delete(item.id); clearSendFailure();
+      settle(); clearSendFailure();
       return;
     }
     await state.db.doc("items/" + item.id).update(Object.assign({ status: "answered", repliedAt: new Date().toISOString() }, patch));
-    delete drafts[item.id]; editing.delete(item.id); clearSendFailure();
-    logTalk(item.stream, item.id, patch.choice === "done" ? "click" : "reply", [patch.choice, patch.reply].filter(Boolean).join("\n"), patch.files);
-  } catch (e) { fail(e); }
+    settle(); clearSendFailure();
+    logTalk(item.stream, item.id, patch.choice === "done" ? "click" : "reply", [patch.choice, patch.reply].filter(Boolean).join("\n"), patch.files, press);
+  } catch (e) {
+    // With no answer it can have arrived: the box stays open for the same press.
+    if (!wasEditing && !(e && e.noAnswer)) editing.delete(item.id);
+    fail(e);
+  }
 }
 
 // An item's readable id: its card's label, a letter for its kind and its number on the card, W20.10-D23 (see
@@ -1903,11 +1945,11 @@ function askedFold(item, key) {
 }
 
 // An ask that holds a note for a teammate: a `note` block and `to`, the id of a member on the roster. It can go out from here:
-// {member, at: the block's place, text}. Null for everyone else, whose note is copied as before.
+// {member, at: the block's place, text, waits: the choice its draft asks for}. Null for everyone else, whose note is copied as before.
 function heldNote(item) {
   if (!(window.board && window.board.team && window.board.team.sendItem) || !teamJoined() || item.drive || !item.to || !Array.isArray(item.blocks)) return null;
   const member = (team.members || []).find(m => m.id === item.to && m.id !== team.link.memberId), at = item.blocks.findIndex(b => b && b.t === "note");
-  return member && at >= 0 ? { member, at, text: String(item.blocks[at].v || "") } : null;
+  return member && at >= 0 ? { member, at, text: String(item.blocks[at].v || ""), waits: item.fyi !== true && item.expects !== "read" } : null;
 }
 // The note in a box, so that what the person edits there is what goes out, and the two buttons. The board's server sends it
 // once, whatever is pressed twice; no session can press them.
@@ -1915,29 +1957,35 @@ function heldNoteBox(item, held, d) {
   const box = el("div", "teamform"), text = el("textarea"); text.id = "note-" + item.id; text.value = d.note === undefined ? held.text : d.note;
   text.rows = Math.min(12, Math.max(4, text.value.split("\n").length + 1)); text.disabled = !!d.sending; text.setAttribute("aria-label", "The note to " + held.member.name);
   text.addEventListener("input", () => { d.note = text.value; });
+  const waits = () => d.waits === undefined ? held.waits : d.waits;
   const press = async (how) => {
     if (d.sending || !text.value.trim()) return;
-    const words = text.value;
+    const words = text.value, waiting = waits();
     if (how === "self") {
       try { await navigator.clipboard.writeText(words); }
       catch (e) { if (!d.copyFailed) { d.copyFailed = true; text.focus(); text.select(); sayBriefly("The browser did not let the page copy it: copy the selected text, then press again."); return; } }
     }
     d.sending = true; render();
     try {
-      const { sent } = await window.board.team.sendItem({ item: item.id, to: held.member.id, text: words, how });
+      const { sent } = await window.board.team.sendItem({ item: item.id, to: held.member.id, text: words, how, waits: waiting });
       delete drafts[item.id]; clearSendFailure();
       openFolds.add("closed-" + item.stream); expanded[item.stream] = true; openedStates.add("idle");
       sayBelow(sentWords(sent) + ".");
-    } catch (e) { d.note = words; fail(e); }
+    } catch (e) { d.note = words; d.waits = waiting; fail(e); }
     d.sending = false; render();
   };
   const button = (label, how, look) => { const b = el("button", look, label); b.id = "note" + how + "-" + item.id; b.disabled = !!d.sending; b.addEventListener("click", () => press(how)); return b; };
   const row = el("div", "row actions"); row.append(button("Send through the board", "board", "primary"), button("I send it myself", "self", null));
-  box.append(el("div", "sub", "The note to " + held.member.name), text, row);
+  const choice = waitChoice(item.id, { waits: waits(), changed: (on) => { d.waits = on; }, expects: item.expects, card: true });
+  box.append(el("div", "sub", "The note to " + held.member.name), text, choice, row);
   return box;
 }
-// "Sent to Avery at 14:42", from an item's `sent` {at, to, by, noteId}, and on the item a link to the tracking card.
-function sentWords(sent) { return (sent.by === "self" ? "You send it to " + sent.to + " yourself, since " : "Sent to " + sent.to + " at ") + showTime(sent.at, "time"); }
+// "Sent to Avery at 14:42, and you wait for an answer", from an item's `sent` {at, to, by, noteId, waits}, and on the item a link
+// to the tracking card. A note from before 0.45.0 has no `waits`: which of the two it was stays unsaid.
+function sentWords(sent) {
+  if (sent.by === "self") return "You send it to " + sent.to + " yourself, since " + showTime(sent.at, "time");
+  return "Sent to " + sent.to + " at " + showTime(sent.at, "time") + (sent.waits === true ? ", and you wait for an answer" : sent.waits === false ? " as an FYI: nothing waits" : "");
+}
 function sentLine(item) {
   const line = el("div", "wait", sentWords(item.sent) + "."), track = item.sent.noteId && state.streams.find(c => c.id === "track-" + item.sent.noteId);
   if (track) line.append(" ", familyLink(track, stateKey(track)));
@@ -1949,7 +1997,7 @@ function sentLine(item) {
 function isSettled(item) { return !["open", "answered"].includes(item.status); }
 // The one button of such an ask, at the lower edge of the window while its card is longer than that.
 function readRow(item) {
-  const read = el("button", "primary", "Read"), row = el("div", "row actions"), own = state.streams.find(s => s.id === item.stream); read.id = "read-" + item.id; read.disabled = !state.canWrite;
+  const read = el("button", "primary", "Read"), row = el("div", "row actions"), own = state.streams.find(s => s.id === item.stream); read.id = "read-" + item.id; read.disabled = !state.canWrite || sendingNow.has(item.id);
   read.addEventListener("click", () => { if (takenNote(own)) openTell(own, String(item.title || "").replace(/^Finished: /, "")); else sendItem(item, { choice: "Read", reply: "" }, read); });
   row.append(read);
   return row;
@@ -2010,11 +2058,11 @@ function renderItem(item) {
   if (!item.drive) { acceptFiles(ta, d, render); card.append(ta, pendingFiles(d, render)); }
   else if (item.kind === "question") card.append(ta);
   const row = el("div", "row actions");
-  const s = el("button", held ? null : "primary", held ? "Answer " + cardAgent(item.stream) : "Send"); s.disabled = d.uploading > 0;
+  const s = el("button", held ? null : "primary", held ? "Answer " + cardAgent(item.stream) : "Send"); s.disabled = d.uploading > 0 || sendingNow.has(item.id);
   s.addEventListener("click", () => { if (!d.uploading && (d.choice || d.reply.trim() || d.files.length)) return sendItem(item, replyPatch(d, item), s); });
   row.append(s);
   enterSends(ta, () => s.click());
-  if (item.kind === "action" && !item.drive) { const done = el("button", null, "Mark done"); done.disabled = d.uploading > 0; done.addEventListener("click", () => { if (!d.uploading) return sendItem(item, Object.assign(replyPatch(d, item), { choice: "done" }), done); }); row.append(done); }
+  if (item.kind === "action" && !item.drive) { const done = el("button", null, "Mark done"); done.disabled = d.uploading > 0 || sendingNow.has(item.id); done.addEventListener("click", () => { if (!d.uploading) return sendItem(item, Object.assign(replyPatch(d, item), { choice: "done" }), done); }); row.append(done); }
   card.append(row);
   return card;
 }
@@ -2028,7 +2076,7 @@ function fold(id, label, children) {
 function facts(s) {
   const mine = state.items.filter(i => i.stream === s.id);
   const asked = mine.filter(i => i.askedBy !== "you");
-  const open = asked.filter(i => i.status === "open" || editing.has(i.id));
+  const open = asked.filter(i => i.status === "open" || (editing.has(i.id) && i.status === "answered"));
   const sent = mine.filter(i => i.status === "answered" && !editing.has(i.id));
   const mark = state.reads.find(r => r.id === s.id);
   const readAt = [String(s.readAt || ""), String(mark && mark.at || "")].sort().pop();
@@ -2063,6 +2111,8 @@ function archiveOrder(a, b) { return rankOf(a) - rankOf(b) || (a.order || 0) - (
 // a state not in STATE_ORDER goes with idle) and a dimmer look for a parked, blocked or done card. A card with news or
 // an open ask, parked past its due time, or blocked past its nudge date, is not dimmed.
 function stateKey(s) { const st = String(s.state || "idle"); return STATE_ORDER.includes(st) ? st : "idle"; }
+// A state no version of the board wrote: a session made it up before the server refused such a write.
+function unknownState(s) { return !!s.state && !STATE_ORDER.includes(String(s.state)); }
 function dimmed(s, f) {
   if (f.unread || f.open.length) return false;
   if (s.state === "done") return true;
@@ -2523,10 +2573,19 @@ function scheduleFields(form, key, changed) {
   const tz = input("tz", "text", "Time zone", form.tz); tz.placeholder = "Europe/London";
   return row;
 }
+// Under a schedule, the tick that has each run's result pushed to the phone (`repeat.push`, see board_results.py), offered only
+// where the home session's agent can push.
+function pushTick(form, key) {
+  if (!phonePossible()) return [];
+  const label = el("label", "check"), tick = el("input"); tick.type = "checkbox"; tick.id = "sched-push-" + key; tick.checked = form.push === true;
+  tick.addEventListener("change", () => { form.push = tick.checked; });
+  label.append(tick, document.createTextNode(" Tell my phone when a run has something for me"));
+  return [label, el("div", "hint", "The home session sends it, so a Claude session has to listen: the board itself cannot push. Without one it waits, up to 12 hours.")];
+}
 // "Edit schedule": the form per card id, kept across re-renders as the reminder form is.
 const scheduling = {};
 function openSchedule(s) {
-  scheduling[s.id] = { every: s.repeat.every, hours: s.repeat.hours || 1, at: s.repeat.at || "09:00", day: Number.isInteger(s.repeat.day) ? s.repeat.day : 0, tz: s.repeat.tz || zone, error: "" };
+  scheduling[s.id] = { every: s.repeat.every, hours: s.repeat.hours || 1, at: s.repeat.at || "09:00", day: Number.isInteger(s.repeat.day) ? s.repeat.day : 0, tz: s.repeat.tz || zone, push: s.repeat.push === true, error: "" };
   expanded[s.id] = true; render();
 }
 function scheduleForm(s) {
@@ -2537,7 +2596,7 @@ function scheduleForm(s) {
   const cancel = el("button", null, "Cancel"); cancel.addEventListener("click", () => { delete scheduling[s.id]; render(); });
   const actions = el("div", "row"); actions.append(save, cancel);
   if (r.error) actions.append(el("span", "wait", "Not saved: " + r.error + "."));
-  form.append(scheduleFields(r, s.id, render), actions);
+  form.append(scheduleFields(r, s.id, render), ...pushTick(r, s.id), actions);
   return form;
 }
 // The person's note on a card, as the note box writes it: an answered item, which wakes the card's session, and the
@@ -2551,8 +2610,8 @@ function noteWrites(stream, text, at) {
 // run stopped without finishing, which Pause clears. Resume and
 // Edit schedule write the schedule and a note, which wakes the session to set the next due and park the card. Run
 // now gives the card a due five seconds ahead, which wakes the session as any due does.
-async function writeRecurring(id, writes) {
-  try { await state.db.batch(writes); clearSendFailure(); } catch (e) { fail(e); }
+function writeRecurring(id, writes) {
+  return sendOnce("repeat:" + id, async () => { try { await state.db.batch(writes); clearSendFailure(); } catch (e) { fail(e); } });
 }
 function pauseSchedule(s) {
   const at = new Date().toISOString(), card = Object.assign({ repeat: { paused: true } }, cardTouch(s, at));
@@ -2582,16 +2641,21 @@ async function saveSchedule(id) {
   const made = scheduleOf(r);
   if (made.error) { r.error = made.error; render(); return; }
   delete scheduling[id];
-  const at = new Date().toISOString();
+  const at = new Date().toISOString(), push = r.push !== (s.repeat.push === true) ? { push: r.push } : {};
+  // The tick alone is no new schedule: nobody wakes for it.
+  if ("push" in push && Object.keys(made.schedule).every(key => (s.repeat[key] === undefined ? null : s.repeat[key]) === made.schedule[key])) {
+    await writeRecurring(id, [{ op: "update", collection: "streams", doc_id: id, data: { repeat: push } }, talkAdd(id, "note", r.push ? "Your phone hears of its results." : "Your phone hears nothing of its results.", at)]);
+    render(); return;
+  }
   const text = "Schedule changed from the page to " + scheduleWords(made.schedule) + ": set the next run and park the card for it.";
   // A card the board's server runs gets a transcript line only: no note item, which would wake a session.
   const note = s.repeat.by === "server" ? [talkAdd(id, "note", "Schedule changed from the page to " + scheduleWords(made.schedule) + ".", at)] : noteWrites(id, text, at);
-  await writeRecurring(id, [{ op: "update", collection: "streams", doc_id: id, data: Object.assign({ repeat: made.schedule }, cardTouch(s, at)) }].concat(note));
+  await writeRecurring(id, [{ op: "update", collection: "streams", doc_id: id, data: Object.assign({ repeat: Object.assign({}, made.schedule, push) }, cardTouch(s, at)) }].concat(note));
 }
 // The buttons in a recurring card's note row: Pause or Resume, Run now (not while paused or while a run is under way
 // within its timeout), Edit schedule.
 function recurringButtons(s) {
-  const button = (label, act) => { const b = el("button", null, label); b.addEventListener("click", () => { b.disabled = true; act(s); }); return b; };
+  const button = (label, act) => { const b = el("button", null, label); b.disabled = sendingNow.has("repeat:" + s.id); b.addEventListener("click", () => { b.disabled = true; act(s); }); return b; };
   const shown = [s.repeat.paused ? button("Resume", resumeSchedule) : button("Pause", pauseSchedule)];
   if (!s.repeat.paused && !runUnderWay(s)) shown.push(button("Run now", runNow));
   if (!(s.id in scheduling)) shown.push(button("Edit schedule", openSchedule));
@@ -2648,14 +2712,21 @@ function noteBox(s, inTop) {
     const draft = drafts[dk] || (drafts[dk] = { reply: "", files: [] });
     ask.value = draft.reply; ask.addEventListener("input", () => { draft.reply = ask.value; });
     acceptFiles(ask, draft, render);
-    const b = el("button", null, "Send"); b.disabled = draft.uploading > 0;
-    b.addEventListener("click", async () => {
+    const b = el("button", null, "Send"); b.disabled = draft.uploading > 0 || sendingNow.has(dk);
+    b.addEventListener("click", () => {
       const text = ask.value.trim(); if (draft.uploading) return;
       if (!text) { if (draft.files.length) { draft.fileNote = "Write a line: it becomes the title."; render(); } return; }
       b.disabled = true;
-      const files = draft.files.length ? { files: draft.files } : {};
-      try { await state.db.collection("items").add(Object.assign({ stream: s.id, kind: "question", askedBy: "you", title: text.slice(0, 90), reply: text, status: "answered", order: Date.now(), repliedAt: new Date().toISOString() }, files)); delete drafts[dk]; clearSendFailure(); logTalk(s.id, "", "note", text, draft.files); }
-      catch (e) { fail(e); }
+      const sent = draft.files.slice(), files = sent.length ? { files: sent } : {}, press = pressId(draft, JSON.stringify([text, sent]));
+      return sendOnce(dk, async () => {
+        try {
+          const made = await state.db.collection("items").add(Object.assign({ stream: s.id, kind: "question", askedBy: "you", title: text.slice(0, 90), reply: text, status: "answered", order: Date.now(), repliedAt: new Date().toISOString() }, files), press);
+          // What was typed or attached while the note went out is another note.
+          const more = draft.files.filter(f => !sent.includes(f));
+          if (draft.reply.trim() === text && !more.length) delete drafts[dk]; else Object.assign(draft, { reply: draft.reply.trim() === text ? "" : draft.reply, files: more, sentAs: null });
+          clearSendFailure(); logTalk(s.id, "", "note", text, sent, press); if (made && made.again) sayBelow(SENT_ONCE);
+        } catch (e) { fail(e); }
+      });
     });
     enterSends(ask, () => b.click());
     row.append(ask, b);
@@ -2725,7 +2796,7 @@ let panel = null;
 const PANELS = { send: (s) => sendForm(s), under: (s) => moveForm(s), area: (s) => moveAreaForm(s), reopen: (s) => reopenForm(s) };
 function openPanel(s, kind) {
   panel = { id: s.id, kind, tab: tabOf(s) };
-  if (kind === "send" && !(s.id in sendingTo)) sendingTo[s.id] = { to: [], text: "", fyi: false, track: true };
+  if (kind === "send" && !(s.id in sendingTo)) sendingTo[s.id] = { to: [], text: "", waits: true };
   if (kind === "under") movingUnder[s.id] = { parent: "" };
   if (kind === "area") movingArea[s.id] = { to: "", subs: false };
   render();
@@ -2864,8 +2935,10 @@ function teamItem(item) {
   card.append(head);
   const from = item.by && item.by.name || "A teammate";
   const to = Array.isArray(t.to) && t.to.length ? t.to.map(m => m.id === (team && team.link && team.link.memberId) ? "you" : m.name).join(", ") : "you";
-  card.append(el("div", "wait", t.role === "answers" || t.role === "sender" ? "From " + from + ", on your note." : "From " + from + " to " + to + "."));
-  if (t.about) card.append(aboutLink(t.about));
+  const answer = isNoteAnswer(s, item) || t.role === "answers" || t.role === "sender", replies = item.replies || [];
+  const writers = [...new Set(replies.map(r => r.by && r.by.name).filter(Boolean))];
+  card.append(el("div", "wait", answer ? "From " + (writers.length ? writers.join(", ") : from) + ", on your note." : "From " + from + " to " + to + "."));
+  if (t.about && !isNoteAnswer(s, item)) card.append(aboutLink(t.about));
   if (item.blocks) card.append(renderBlocks(item.blocks, { stream: item.stream, item: item.id }));
   if (closed) { if (item.reply) card.append(said("You", item.reply)); return card; }
   if (state.canWrite) card.append(teamControls(s, item));
@@ -2873,12 +2946,17 @@ function teamItem(item) {
 }
 // The box and the buttons that answer a team note: on its open item, and in the note box once the person took it.
 // A reply with an empty box sends nothing and says so next to the buttons.
+// The replies an item shows, as the board's server names them (board_notes.reply_key): Got it reads these, and one that came
+// just before the press stays.
+function replyKeys(item) { return (item.replies || [item]).map(r => r === item ? r.at + " " + (r.by && r.by.id) : r.id); }
+// An answer to an FYI note the person sent from this card: the item's id names the note, not the card.
+function isNoteAnswer(s, item) { return item.id !== s.id && String(item.id || "").startsWith("reply-"); }
 function isUnblockAsk(item) { return item.status === "open" && String(item.id || "").startsWith("unblock-"); }
 function teamControls(s, item) {
-  const t = s.team || {}, incoming = s.state === "incoming", gotItOnly = !!item.fyi || t.role === "answers" || t.role === "sender", unblockAsk = isUnblockAsk(item);
-  const mayReply = t.role === "recipient" && !unblockAsk;
+  const t = s.team || {}, incoming = s.state === "incoming", gotItOnly = !!item.fyi || t.role === "answers" || t.role === "sender", unblockAsk = isUnblockAsk(item), noteAnswer = isNoteAnswer(s, item);
+  const mayReply = t.role === "recipient" && !unblockAsk && !noteAnswer;
   const box = el("div", "teamform");
-  const dk = "team:" + s.id, d = drafts[dk] || (drafts[dk] = { reply: "", under: t.about && t.about.mine && state.streams.some(c => c.id === t.about.card) ? t.about.card : "" });
+  const dk = "team:" + (noteAnswer ? item.id : s.id), d = drafts[dk] || (drafts[dk] = { reply: "", under: t.about && t.about.mine && state.streams.some(c => c.id === t.about.card) ? t.about.card : "" });
   const sender = t.from && t.from.name || "the sender";
   if (mayReply) {
     const ta = el("textarea"); ta.id = "teamtext-" + s.id; ta.value = d.reply; ta.setAttribute("aria-label", "Answer to " + sender);
@@ -2916,7 +2994,7 @@ function teamControls(s, item) {
     row.append(button("Unblock", () => call("unblock", {}), "primary"), button("Keep waiting", () => call("done", {})));
   } else if (gotItOnly) {
     // A reply typed and not sent would be gone with the card.
-    row.append(button("Got it", () => { if (mayReply && text()) { d.unsent = true; render(); } else call("done", {}); }, "primary"));
+    row.append(button("Got it", () => { if (mayReply && text()) { d.unsent = true; render(); } else call("done", noteAnswer ? { item: item.id, seen: replyKeys(item) } : mayReply ? {} : { seen: replyKeys(item) }, (answer) => { if (answer && answer.left) sayBelow(answer.left === 1 ? "One more reply came meanwhile. It is still here." : answer.left + " more replies came meanwhile. They are still here."); }); }, "primary"));
     if (mayReply) row.append(button("Reply to " + sender, () => reply(false)));
   } else {
     if (incoming) {
@@ -2973,7 +3051,7 @@ function tellForm(s) {
   const finish = (text) => {
     if (d.sending) return;
     d.sending = true; render();
-    window.board.team.done({ card: s.id, text }).then(() => { delete drafts[key]; delete drafts["team:" + s.id]; clearSendFailure(); render(); }, (e) => { d.sending = false; fail(e); });
+    window.board.team.done({ card: s.id, text, tell: true }).then(() => { delete drafts[key]; delete drafts["team:" + s.id]; clearSendFailure(); render(); }, (e) => { d.sending = false; fail(e); });
   };
   const send = el("button", "primary", "Send and done"), quiet = el("button", null, "Done without a word"), cancel = el("button", null, "Cancel");
   const ready = () => { send.disabled = !linked || !!d.sending || !d.reply.trim(); };
@@ -2991,7 +3069,26 @@ const SENT_ONCE = "This had gone out already, so it was not sent again.";
 function takenNote(s) {
   const t = s && s.team || {};
   if (t.role !== "recipient" || s.state === "incoming" || s.state === "done" || s.archived) return null;
-  return state.items.find(i => i.stream === s.id && i.askedBy === "team") || { stream: s.id, fyi: t.fyi };
+  return state.items.find(i => i.id === s.id && i.askedBy === "team") || { stream: s.id, fyi: t.fyi };
+}
+
+// What a note to teammates is, one choice wherever one goes out: the person waits for an answer (a blocked card follows the
+// note until then), or they only tell (FYI: nothing waits). `waits` is the choice shown, `changed` hears of another one.
+// `expects` "done": the note's draft waits until they mark it done, not only answer. `card`: it goes out from a card.
+function waitChoice(key, options) {
+  const { waits, changed, expects, card } = options;
+  const box = el("div", "waitchoice"), hint = el("div", "hint");
+  box.setAttribute("role", "radiogroup"); box.setAttribute("aria-label", "What the note is");
+  const say = (on) => { hint.textContent = on ? "A blocked card on your board follows the note until they " + (expects === "done" ? "mark it done." : "answer or mark it done.")
+    : "Nothing waits on your board. An answer still comes to " + (card ? "this card." : "your board, as a card of its own."); };
+  for (const [on, words] of [[true, "I wait for an answer"], [false, "Just so you know (FYI)"]]) {
+    const label = el("label", "check"), pick = el("input"); pick.type = "radio"; pick.name = "waits-" + key; pick.id = (on ? "waits-" : "fyi-") + key; pick.checked = waits === on;
+    pick.addEventListener("change", () => { say(on); changed(on); });
+    label.append(pick, document.createTextNode(" " + words)); box.append(label);
+  }
+  say(waits);
+  const all = el("div", "stack"); all.append(box, hint);
+  return all;
 }
 
 // Send to..., Move under... and Move to area..., entries of a card's Actions menu, each a form in the menu's panel (see
@@ -3105,13 +3202,7 @@ function sendForm(s) {
   if (!members.length) who.append(el("span", "wait", team && team.rosterError ? team.rosterError : "Nobody else on the team yet."));
   const ta = el("textarea"); ta.id = "sendtext-" + s.id; ta.value = f.text; ta.placeholder = "The note: what you need, or what they should know";
   ta.setAttribute("aria-label", "Note to the team");
-  const ticks = el("div", "row");
-  const tick = (label, key, changed) => {
-    const l = el("label", "check"), box = el("input"); box.type = "checkbox"; box.checked = f[key];
-    box.addEventListener("change", () => { f[key] = box.checked; if (changed) changed(); render(); });
-    l.append(box, document.createTextNode(" " + label)); return l;
-  };
-  ticks.append(tick("FYI, no answer expected", "fyi", () => { f.track = !f.fyi; }), tick("Keep a tracking card", "track"));
+  const choice = waitChoice(s.id, { waits: f.waits, changed: (on) => { f.waits = on; }, card: !f.about });
   const send = el("button", "primary", "Send");
   const ready = () => !f.sending && (f.to === "all" || f.to.length > 0) && f.text.trim() !== "";
   send.disabled = !ready();
@@ -3120,13 +3211,17 @@ function sendForm(s) {
   // A note about a teammate's card (from the Team page) is sent from no card of this board.
   const from = f.about ? { about: f.about } : { card: s.id }, done = () => { delete sendingTo[s.id]; if (panel && panel.id === s.id) closePanel(true); else render(); };
   send.addEventListener("click", () => {
-    const said = { to: f.to, text: f.text.trim(), fyi: f.fyi, track: f.track };
+    // These four name the press, as they did before 0.45.0: a note begun then and sent with no answer is still the same one.
+    const said = { to: f.to, text: f.text.trim(), fyi: !f.waits, track: f.waits }, waits = f.waits;
+    const names = f.to === "all" ? "everyone" : f.to.map(memberName).join(", ");
     f.sending = true;
-    teamCall("send", Object.assign(from, said, { clientId: pressId(f, JSON.stringify(said)) }), send).then((answer) => { done(); if (answer && answer.again) sayBelow(SENT_ONCE); }, () => { f.sending = false; render(); });
+    teamCall("send", Object.assign(from, said, waits ? { expects: "answer" } : {}, { clientId: pressId(f, JSON.stringify(said)) }), send).then((answer) => {
+      done(); sayBelow(answer && answer.again ? SENT_ONCE : sentWords({ to: names, at: Date.now(), waits }) + ".");
+    }, () => { f.sending = false; render(); });
   });
   const cancel = el("button", null, "Cancel"); cancel.addEventListener("click", done);
   const actions = el("div", "row"); actions.append(send, cancel);
-  form.append(who, ta, ticks, actions);
+  form.append(who, ta, choice, actions);
   return form;
 }
 // The id of one press: the same as long as what is sent is the same, so that the board and the hub know a repeat after a lost
@@ -3908,8 +4003,8 @@ function statePill(s, f, links) {
   const waiting = !asks && !sending && f.mine.some(i => i.status === "answered" && !unseen(i));
   const scheduled = !sending && !waiting && st === "parked" && isRecurring(s) && !s.archived;
   const finished = finishedUnread(s, f), by = !sending && !waiting && st === "blocked" ? blockerOf(s) : null;
-  const pillClass = sending ? "sending" : waiting ? "running" : scheduled ? "scheduled" : finished ? "finished" : st;
-  const pillText = sending ? "sent to " + cardAgent(s.id) : waiting ? "running" : scheduled ? "scheduled" : finished ? "finished, unread" : st === "you" ? "your move" : by ? "blocked by " + by.name : st;
+  const pillClass = sending ? "sending" : waiting ? "running" : scheduled ? "scheduled" : finished ? "finished" : stateKey(s);
+  const pillText = unknownState(s) && !sending && !waiting ? "unknown state " + st : sending ? "sent to " + cardAgent(s.id) : waiting ? "running" : scheduled ? "scheduled" : finished ? "finished, unread" : st === "you" ? "your move" : by ? "blocked by " + by.name : st;
   const pill = el(by && links ? "button" : "span", "pill " + pillClass, pillText);
   if (by && links) { pill.id = "blocker-" + s.id; pill.title = "Open " + by.name + (by.title ? " " + by.title : ""); pill.addEventListener("click", (ev) => { ev.stopPropagation(); by.open(); }); }
   if (waiting) pill.title = cardAgent(s.id) + " has read your reply and is working on it.";
@@ -4011,11 +4106,14 @@ function renderStream(s, inPane) {
   return card;
 }
 
-// The session chip, first match wins: "not listening" while the home session is marked so (see notListening), as its
+// The session chip, first match wins: "stopped at 07:09" while the home session is stopped (see stopOf); "not listening" while
+// the home session is marked so (see notListening), as its
 // cards' chips and its tab are; "running" while a card on the board runs, or while the home session works on a reply
 // it has read (an answered item on one of its cards, stamped seen and not closed yet); "listening" while the home
 // session's waiter is connected; "the board runs it" for one whose turns the board runs; else "away". `look` is the chip's class.
 function sessionStatus(streams, items) {
+  const stop = stopOf(listening.home);
+  if (stop) return { text: stopTime(stop), look: "notlistening", title: "It " + stopWords(stop) };
   if (notListening(listening.home)) return { text: "not listening", look: "notlistening", title: notListeningTip(listening.home) };
   const home = new Set(streams.filter(s => cardSession(s) === listening.home).map(s => s.id));
   const working = items.some(i => home.has(i.stream) && i.status === "answered" && !unseen(i));
@@ -4040,11 +4138,38 @@ function renderBar() {
   title.textContent = boardTitle(); title.title = boardTitle();
   const session = sessionStatus(state.streams, state.items), sessionChip = document.getElementById("listening");
   sessionChip.className = "sessionchip " + session.look; sessionChip.textContent = session.text; sessionChip.title = session.title || recordHover(listening.home);
-  document.getElementById("homeMarks").replaceChildren(...markSpans(listening.home));
+  document.getElementById("homeMarks").replaceChildren(...markSpans(listening.home, session.text));
   document.getElementById("homeInfo").hidden = !sessionRecord(listening.home);
+  drawSessionLines();
   drawMirror();
   drawLastChange();
   fitHeader();
+}
+
+// The lines under the tabs: each session that stopped, with why and what to do, and in the last days of the agent's sign-in
+// when it ends (`signIn` of the server's ping, see board_sign_in.py). The person can hide either: a stop until the session stops
+// again, the sign-in until it has another end.
+let signIn = null;
+const SIGN_IN_HIDDEN = "board-sign-in-hidden", STOPS_HIDDEN = "board-stops-hidden";
+function dayWords(day) { return new Date(day + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" }); }
+function signInChanged(found) { signIn = found || null; drawSessionLines(); }
+function drawSessionLines() {
+  let hidden = "", stopsHidden = {};
+  try { hidden = localStorage.getItem(SIGN_IN_HIDDEN) || ""; stopsHidden = JSON.parse(localStorage.getItem(STOPS_HIDDEN)) || {}; } catch (e) {}
+  const hideButton = (id, label, keep) => { const b = el("button", "small", "Hide"); b.type = "button"; b.id = id; b.setAttribute("aria-label", label); b.addEventListener("click", () => { keep(); drawSessionLines(); }); return b; };
+  const lines = sessionNames().map(name => [name, stopOf(name)]).filter(([name, stop]) => stop && stopsHidden[name] !== stop.at).map(([name, stop]) => {
+    const line = el("div", "row");
+    line.append(el("span", "err", "Session " + sessionChoiceLabel(name) + " " + stopWords(stop)), hideButton("stopHide-" + name, "Hide that session " + name + " stopped", () => keepChoice(STOPS_HIDDEN, JSON.stringify(Object.assign(stopsHidden, { [name]: stop.at })))));
+    return line;
+  });
+  if (signIn && hidden !== signIn.until) {
+    const when = signIn.from === signIn.until ? "on " + dayWords(signIn.until) : "between " + dayWords(signIn.from) + " and " + dayWords(signIn.until);
+    const line = el("div", "row"), hide = hideButton("signInHide", "Hide when the sign-in ends", () => keepChoice(SIGN_IN_HIDDEN, signIn.until));
+    line.append(el("span", "wait", "Your " + serverAgent().name + " sign-in ends " + when + ". Type /login in a session's terminal before that, or your sessions stop."), hide);
+    lines.push(line);
+  }
+  const box = document.getElementById("sessionLines"), words = (nodes) => nodes.map(n => n.textContent).join("\n");
+  if (words([...box.children]) !== words(lines)) box.replaceChildren(...lines);  // read aloud once, not at every drawing
 }
 
 // The card to keep in place: the card that holds the focus, else the card the person just clicked, else the first
@@ -4446,7 +4571,7 @@ function showVersion() {
   window.board.ping().then(p => {
     menuVersion.hidden = !p.version;
     menuVersion.textContent = p.version ? "river-board " + p.version : "";
-    showUpdate(p); explainersChanged(p.explain);
+    showUpdate(p); explainersChanged(p.explain); signInChanged(p.signIn);
   }).catch(() => {});
 }
 // The update dot, from the server's ping: {version} is the running server's, {installed} the newest river-board
@@ -4454,7 +4579,7 @@ function showVersion() {
 // Asked when the page opens, with the meters every 30 seconds, and when the menu opens.
 function checkInstalled() {
   if (!(window.board && window.board.ping)) return;
-  window.board.ping().then(p => { showUpdate(p); explainersChanged(p.explain); }).catch(() => {});
+  window.board.ping().then(p => { showUpdate(p); explainersChanged(p.explain); signInChanged(p.signIn); }).catch(() => {});
 }
 // True when version text `a` is above `b`, part by part as numbers. Text that is not a version is never above.
 function versionAbove(a, b) {
@@ -5597,7 +5722,7 @@ function drawTabs() {
     if (session in relabeling) return wrapped(tabLabelBox(session));
     if (session === closingTab) return wrapped(closeTabAsk(session));
     const { t, count } = tab(key, name, [sessionLabel(session) ? session : "", recordHover(session)].filter(Boolean).join(" · "));
-    if (notListening(session)) { const mark = el("span", "deafmark", "not listening"); mark.title = notListeningTip(session); t.append(mark); }
+    if (notListening(session) && !stopOf(session)) { const mark = el("span", "deafmark", "not listening"); mark.title = notListeningTip(session); t.append(mark); }
     if (boardRuns(session)) t.append(runMark());
     t.append(...markSpans(session));
     const wrap = wrapped(count());
@@ -5608,9 +5733,9 @@ function drawTabs() {
   };
   const areaTab = ({ key, session, entry, name }) => {
     if (areaChange && areaChange.id === entry.id) return wrapped(areaChangeForm(entry));
-    const who = sessionLabel(session) || session, how = waits(session) ? "listening" : boardRuns(session) ? RUNS_IT : notListening(session) ? "not listening" : "away";
+    const who = sessionLabel(session) || session, how = stopOf(session) ? stopTime(stopOf(session)) : waits(session) ? "listening" : boardRuns(session) ? RUNS_IT : notListening(session) ? "not listening" : "away";
     const { t, count } = tab(key, name, "Run by session " + who + ", " + how);
-    if (sessionNames().length > 1) t.append(el("span", "runby" + (waits(session) || boardRuns(session) ? " listens" : ""), who));
+    if (sessionNames().length > 1) t.append(el("span", "runby" + ((waits(session) || boardRuns(session)) && !stopOf(session) ? " listens" : ""), who));
     const wrap = wrapped(count());
     if (state.canWrite && window.board && window.board.changeAreas) wrap.append(...areaMenu(entry));
     return wrap;
@@ -5717,7 +5842,7 @@ function ownerChip(name) {
   const hover = recordHover(name), marks = markSpans(name);
   if (label || hover) chip.title = [label ? name : "", hover].filter(Boolean).join(" · ");
   if (marks.length) { chip.className += " notlistening"; chip.append(...marks); }
-  if (notListening(name)) { if (!marks.length) chip.className += " notlistening"; chip.title = notListeningTip(name); }
+  if (notListening(name) && !stopOf(name)) { if (!marks.length) chip.className += " notlistening"; chip.title = notListeningTip(name); }
   if (boardRuns(name)) chip.append(runMark());
   return chip;
 }
@@ -5874,7 +5999,7 @@ document.getElementById("nsCancel").addEventListener("click", () => { newForm.hi
 const newStreamDraft = { files: [] };
 function drawNewStreamFiles() {
   document.getElementById("nsFiles").replaceChildren(pendingFiles(newStreamDraft, drawNewStreamFiles));
-  document.getElementById("nsSend").disabled = newStreamDraft.uploading > 0;
+  document.getElementById("nsSend").disabled = newStreamDraft.uploading > 0 || sendingNow.has("new");
 }
 acceptFiles(document.getElementById("nsText"), newStreamDraft, drawNewStreamFiles);
 enterSends(document.getElementById("nsText"), () => document.getElementById("nsSend").click());
@@ -5900,7 +6025,7 @@ function drawNewRepeat() {
   attention.value = newRepeat.attention; attention.placeholder = "Worth your attention when: a new failure, a number past a limit";
   attention.setAttribute("aria-label", "What counts as worth your attention");
   attention.addEventListener("input", () => { newRepeat.attention = attention.value; });
-  box.replaceChildren(attention, scheduleFields(newRepeat.form, "new", drawNewRepeat));
+  box.replaceChildren(attention, scheduleFields(newRepeat.form, "new", drawNewRepeat), ...pushTick(newRepeat.form, "new"));
   if (newRepeat.error) box.append(el("span", "wait", "Not sent: " + newRepeat.error + "."));
 }
 document.getElementById("nsRepeat").addEventListener("change", (ev) => {
@@ -5915,36 +6040,50 @@ function newRecurringCard(title, text) {
   if (!attention) return { error: "write what counts as worth your attention" };
   const made = scheduleOf(newRepeat.form);
   if (made.error) return made;
-  const repeat = Object.assign(made.schedule, { instructions: text + "\n\nWorth my attention: " + attention, paused: false });
+  const repeat = Object.assign(made.schedule, { instructions: text + "\n\nWorth my attention: " + attention, paused: false }, newRepeat.form.push && phonePossible() ? { push: true } : {});
   const note = "New recurring card, " + scheduleWords(repeat) + ". At every run: " + text + "\n\nWorth my attention: " + attention + "\n\nSet its first run and park it for it.";
   return { card: { repeat, summary: "Recurring card opened by you. Waiting for " + agentName(newCardSession()) + " to set its first run." }, note };
 }
 // Writes a card opened from the form, with the next number, and the person's first note on it, which wakes the
 // session. A recurring card carries its schedule, and its note says what to set up. Gives the new card's id.
-async function sendNewStream(title, text, recurring, files) {
+// The card, the note and its line in the chat go in one batch, so a card is never there without its note.
+async function sendNewStream(title, text, recurring, files, press) {
   const at = new Date().toISOString();
   const no = await takeNumber();
   const fields = Object.assign({ no, title, state: "idle", createdBy: "you", order: 0.1, summary: "Opened by you. Waiting for " + agentName(newCardSession()) + " to pick it up.", updated: at.slice(5, 16).replace("T", " "), updatedAt: at, readAt: at }, recurring ? recurring.card : {}, newStreamPlace(), newStreamPrivacy());
-  const ref = await state.db.collection("streams").add(fields);
-  const note = recurring ? recurring.note : text;
-  await state.db.collection("items").add(Object.assign({ stream: ref.id, kind: "question", askedBy: "you", title: note.slice(0, 90), reply: note, status: "answered", order: Date.now(), repliedAt: at }, files.length ? { files } : {}));
-  logTalk(ref.id, "", "note", note, files);
-  return ref.id;
+  const note = recurring ? recurring.note : text, withFiles = files.length ? { files } : {};
+  const made = await state.db.batch([
+    { op: "add", collection: "streams", press, data: fields },
+    { op: "add", collection: "items", press, data: Object.assign({ stream: press, kind: "question", askedBy: "you", title: note.slice(0, 90), reply: note, status: "answered", order: Date.now(), repliedAt: at }, withFiles) },
+    { op: "add", collection: "talk", press, data: Object.assign({ stream: press, item: "", who: "you", kind: "note", text: note, at }, withFiles) }]);
+  return { id: press, again: !!(made && made.results && made.results[0] && made.results[0].again) };
 }
+// Everything the form's card is made of, but its number: a press with any of it changed is another card.
+function newCardSaid(title, text, recurring) { return JSON.stringify([title, text, newStreamDraft.files, recurring ? recurring.card.repeat : null, newStreamPlace(), newStreamPrivacy()]); }
+// A press that got no answer can have made its card. After a change in the form, the next press looks first: when the card is
+// there, the page shows it as it was sent, and the form stays with what was changed.
+async function madeWithoutAnswer(press) {
+  const before = newStreamDraft.unanswered;
+  if (!before || before === press) return false;
+  const there = (await state.db.doc("streams/" + before).get()).exists;
+  newStreamDraft.unanswered = null;
+  return there && before;
+}
+function showNewCard(id) { expanded[id] = true; tabs[id] = "updates"; openedStates.add("idle"); chooseCard(id); }
 // What the form holds, for a reload in this window (see keepDrafts), or null with nothing in it.
 const NEW_FORM_BOXES = ["nsTitle", "nsText", "nsArea"];
 function newFormKept() {
   const boxes = Object.fromEntries(NEW_FORM_BOXES.map(id => [id, document.getElementById(id).dataset.kept || document.getElementById(id).value]));
   if (!boxes.nsTitle && !boxes.nsText && !newRepeat.attention && !newStreamDraft.files.length) return null;
   const privateBox = document.getElementById("nsPrivate");
-  return { boxes, open: !newForm.hidden, files: newStreamDraft.files, repeat: newRepeat.on ? { attention: newRepeat.attention, form: newRepeat.form } : null,
+  return { boxes, open: !newForm.hidden, files: newStreamDraft.files, sentAs: newStreamDraft.sentAs, pressId: newStreamDraft.pressId, unanswered: newStreamDraft.unanswered, repeat: newRepeat.on ? { attention: newRepeat.attention, form: newRepeat.form } : null,
     private: privateBox.dataset.kept ? privateBox.dataset.kept === "true" : String(privateBox.checked) === privateBox.dataset.start ? null : privateBox.checked };
 }
 function fillNewForm(kept) {
   for (const id of NEW_FORM_BOXES) document.getElementById(id).value = kept.boxes[id] || "";
   document.getElementById("nsArea").dataset.kept = kept.boxes.nsArea || "";  // its choices are not drawn yet
   if (kept.private !== null) document.getElementById("nsPrivate").dataset.kept = String(kept.private);
-  newStreamDraft.files = kept.files || [];
+  Object.assign(newStreamDraft, { files: kept.files || [], sentAs: kept.sentAs, pressId: kept.pressId, unanswered: kept.unanswered });
   if (kept.repeat) { Object.assign(newRepeat, kept.repeat, { on: true }); document.getElementById("nsRepeat").checked = true; }
   newForm.hidden = !kept.open;
   drawNewRepeat(); drawNewStreamFiles();
@@ -5960,7 +6099,19 @@ function keptAreaGone() {
   return true;
 }
 document.getElementById("nsPrivate").addEventListener("change", (ev) => { delete ev.target.dataset.kept; });
-newForm.addEventListener("submit", async (ev) => {
+// The form as it stands, said as newCardSaid says it, or "" while it makes no card.
+function newCardNow() {
+  const title = document.getElementById("nsTitle").value.trim(), text = document.getElementById("nsText").value.trim(), recurring = newRepeat.on ? newRecurringCard(title, text) : null;
+  return title && text && !(recurring && recurring.error) ? newCardSaid(title, text, recurring) : "";
+}
+function clearNewForm() {
+  document.getElementById("nsTitle").value = ""; document.getElementById("nsText").value = ""; newForm.hidden = true;
+  const privateBox = document.getElementById("nsPrivate"); delete privateBox.dataset.kept; privateBox.checked = privateBox.dataset.start === "true";
+  delete document.getElementById("nsArea").dataset.kept;
+  if (newRepeat.on) { Object.assign(newRepeat, { on: false, attention: "", form: freshSchedule(), error: "" }); document.getElementById("nsRepeat").checked = false; drawNewRepeat(); }
+  newStreamDraft.files = []; newStreamDraft.fileNote = "";
+}
+newForm.addEventListener("submit", (ev) => {
   ev.preventDefault();
   const title = document.getElementById("nsTitle").value.trim(), text = document.getElementById("nsText").value.trim();
   if (newStreamDraft.uploading) return;
@@ -5971,17 +6122,24 @@ newForm.addEventListener("submit", async (ev) => {
   newRepeat.error = recurring && recurring.error || "";
   if (newRepeat.on) drawNewRepeat();
   if (newRepeat.error) return;
-  const btn = document.getElementById("nsSend"); btn.disabled = true;
-  try {
-    const id = await sendNewStream(title, text, recurring, newStreamDraft.files);
-    expanded[id] = true; tabs[id] = "updates"; openedStates.add("idle"); chooseCard(id);
-    document.getElementById("nsTitle").value = ""; document.getElementById("nsText").value = ""; newForm.hidden = true;
-    const privateBox = document.getElementById("nsPrivate"); delete privateBox.dataset.kept; privateBox.checked = privateBox.dataset.start === "true";
-    delete document.getElementById("nsArea").dataset.kept;
-    if (newRepeat.on) { Object.assign(newRepeat, { on: false, attention: "", form: freshSchedule(), error: "" }); document.getElementById("nsRepeat").checked = false; drawNewRepeat(); }
-    newStreamDraft.files = []; newStreamDraft.fileNote = ""; drawNewStreamFiles(); clearSendFailure(); keepDrafts();
-  } catch (e) { fail(e); }
-  btn.disabled = false;
+  const said = newCardSaid(title, text, recurring), press = pressId(newStreamDraft, said);
+  sendOnce("new", async () => {
+    drawNewStreamFiles();
+    try {
+      const earlier = await madeWithoutAnswer(press);
+      if (earlier) {
+        showNewCard(earlier); clearSendFailure();
+        sayBelow("The card was made at your first press, as the form was then. What you changed is still in the form: change the card, or press again for a second one.");
+        return;
+      }
+      const { id, again } = await sendNewStream(title, text, recurring, newStreamDraft.files, press);
+      newStreamDraft.unanswered = null; newStreamDraft.sentAs = null;
+      showNewCard(id); clearSendFailure();
+      if (again) sayBelow("The card was made already at your first press.");
+      if (newCardNow() !== said) return;  // typed on meanwhile: the form stays, for another card
+      clearNewForm(); keepDrafts();
+    } catch (e) { newStreamDraft.unanswered = press; keepDrafts(); fail(e); }
+  }).then(drawNewStreamFiles);
 });
 
 document.getElementById("collapseAll").addEventListener("click", () => { for (const s of state.streams) expanded[s.id] = false; render(); });
@@ -6716,7 +6874,7 @@ function teamCardView(member, name) {
   else if (waiting) box.append(waitOnForm(c));
   else if (state.canWrite) {
     const send = el("button", null, "Send to " + name + " about this..."); send.id = "teamSendAbout";
-    send.addEventListener("click", () => { sendingTo[key] = { to: [member], text: "", fyi: false, track: true, about: { member, card: c.id } }; render(); });
+    send.addEventListener("click", () => { sendingTo[key] = { to: [member], text: "", waits: true, about: { member, card: c.id } }; render(); });
     const row = el("div", "row"); row.append(send, ...trackButtons(member, c), ...waitOnButton(member, c), close); box.append(row);
   } else box.append(close);
   return box;

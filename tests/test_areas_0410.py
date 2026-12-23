@@ -314,7 +314,7 @@ finish(result);
         self.assertEqual(result["refused"], ["Not added: there is an area named New already.", False])
         self.assertEqual(result["escaped"], [True, "newStream"])
         self.assertEqual(result["card"], [False, "a:lab", ["home", "Ops (home)", "beta", "Lab (beta)"]])
-        added = [c[1] for c in result["calls"] if c[0] == "add" and "no" in c[1]]
+        added = [write["data"] for name, writes in result["calls"] if name == "batch" for write in writes if write["collection"] == "streams"]
         self.assertEqual([(c["title"], c["area"], c["owner"]) for c in added], [("Lab work", "Lab", "beta")])
         self.assertEqual(result["onAll"], "s:")
 
