@@ -177,7 +177,7 @@ class OverviewTurnTest(DriverTest):
         self.assertEqual(self.write({"request": 10, "requestedAt": after(0), "requestWindow": "today", "requestedBy": "page"}, page=True), 200)  # the page
         self.over(10)
 
-    PAID = {"runBob": True, "explainWith": "bob", "overviewInDigest": False}
+    PAID = {"bobWithoutAsking": True, "explainWith": "bob", "overviewInDigest": False}
 
     def settings_write(self, data=None, op="update", doc_id="settings", **more):
         write = dict({"op": op, "collection": "meta", "doc_id": doc_id}, **({} if data is None else {"data": data}))
@@ -191,7 +191,7 @@ class OverviewTurnTest(DriverTest):
 
     def test_a_session_cannot_update_a_setting_that_costs_money(self):
         self.paid_board()
-        for change in ({"runBob": False}, {"explainWith": "claude"}, {"overviewInDigest": True}, {"runBob": None}, {"pushNumbersOnly": False, "overviewInDigest": True}):
+        for change in ({"bobWithoutAsking": False}, {"explainWith": "claude"}, {"overviewInDigest": True}, {"bobWithoutAsking": None}, {"pushNumbersOnly": False, "overviewInDigest": True}):
             for sent in ({}, {"phone": True}):
                 status, answer = self.settings_write(change, **sent)
                 self.assertEqual(status, 403, change)
@@ -209,7 +209,7 @@ class OverviewTurnTest(DriverTest):
         self.assertEqual([self.settings_write(data, op="set")[0] for data in ({"pushNumbersOnly": False}, dict(self.PAID, overviewInDigest=True))], [403, 403])
         self.assertEqual(self.settings_write(dict(self.PAID, pushNumbersOnly=False), op="set")[0], 200)  # with them as they are
         self.put("meta", "settings", op="delete")
-        self.assertEqual(self.settings_write({"runBob": True}, op="set")[0], 403)  # on a board that has none yet
+        self.assertEqual(self.settings_write({"bobWithoutAsking": True}, op="set")[0], 403)  # on a board that has none yet
 
     def test_a_session_cannot_delete_the_settings_document(self):
         self.paid_board()
@@ -220,7 +220,7 @@ class OverviewTurnTest(DriverTest):
 
     def test_a_restored_snapshot_keeps_this_boards_values(self):
         self.paid_board()
-        saved = {"runBob": False, "explainWith": "claude", "overviewInDigest": True, "pushNumbersOnly": False, "pollHours": 3}
+        saved = {"bobWithoutAsking": False, "explainWith": "claude", "overviewInDigest": True, "pushNumbersOnly": False, "pollHours": 3}
         for op in ("set", "update"):
             self.assertEqual(self.settings_write(dict(saved), op=op, restore=True)[0], 200)
             self.assertEqual(self.settings(), dict(self.PAID, pushNumbersOnly=False, pollHours=3))
@@ -231,7 +231,7 @@ class OverviewTurnTest(DriverTest):
     def test_the_other_settings_and_the_person_are_not_refused(self):
         self.paid_board()
         self.assertEqual(self.settings_write({"pushNumbersOnly": False, "pollHours": 4, "turnsPerHour": 5})[0], 200)
-        self.assertEqual(self.settings_write({"explainWith": "claude", "overviewInDigest": True, "runBob": False}, page=True)[0], 200)
+        self.assertEqual(self.settings_write({"explainWith": "claude", "overviewInDigest": True, "bobWithoutAsking": False}, page=True)[0], 200)
         self.assertEqual((self.settings()["explainWith"], self.settings()["pollHours"]), ("claude", 4))
 
     def test_a_session_that_writes_one_itself_handles_the_request_as_before(self):

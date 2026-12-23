@@ -77,7 +77,7 @@ class Writer:
         if board_overview.number((doc.get("turn") or {}).get("request")) >= board_overview.number(doc.get("request")):
             return None  # it had its turn
         adapter = self.driver.adapter_of(self.store.home_session())
-        return adapter if adapter and hasattr(adapter, "closed_mode") and self.driver.is_on(adapter) else None
+        return adapter if adapter and hasattr(adapter, "closed_mode") and self.driver.can_run(adapter) else None
 
     def look(self):
         """Starts the turn when an overview is asked for."""

@@ -11,7 +11,7 @@ import unittest
 from test_board import CHROME
 from test_layout_0380 import card, probe_in_frame
 
-BOB = {"setting": "runBob", "name": "Bob"}
+BOB = {"agent": "bob", "name": "Bob"}
 RECORDS = {"b0b0b0b0-1": {"agent": "bob", "agentName": "IBM Bob", "folder": "/work/app", "folderSession": "bob", "prompt": "2026-12-01T09:00:00Z", "names": {},
                           "repliesThroughHooks": True, "resume": "", "shortName": "Bob", "drive": BOB}}
 NOTE = {"id": "n1", "stream": "w1", "kind": "question", "askedBy": "you", "title": "Look at it", "reply": "Look at it", "status": "answered", "order": 1, "repliedAt": "2026-12-01T10:00:00Z", "n": 1}
@@ -32,27 +32,23 @@ class DriverPageTest(unittest.TestCase):
     def fixture(self, on, note=NOTE, items=(), talk=(LINE,), drive=None, records=RECORDS, home="home", streams=None):
         """A board with W1 of session bob and W2 of the home session, both without a waiter."""
         return {"docs": {"streams": streams or [card("w1", 1, "idle", owner="bob"), card("w2", 2, "idle")], "items": [note, *items], "talk": list(talk),
-                         "meta": [{"id": "settings", "runBob": on}]},
-                "listening": {"sessions": [], "home": home, "records": records, "drive": drive or {}, "drivable": {"bob": BOB}}}
+                         "meta": []},
+                "listening": {"sessions": [], "home": home, "records": records, "drive": drive or {}, "drivable": {"bob": dict(BOB, problem="" if on else "Bob is too old", about="Each turn costs coins.")}}}
 
     def probe(self, fixture, script, width=1280):
         return probe_in_frame(self, width, fixture, SEE + script, ["--virtual-time-budget=90000"])
 
-    def test_switched_off_a_reply_says_when_bob_reads_it_and_offers_the_switch(self):
+    def test_a_reply_to_a_bob_the_board_cannot_run_says_when_it_reads_it_and_why(self):
         result = self.probe(self.fixture(False), """
 const talk = await chat(), row = talk.querySelector(".row");
 await wait(61000); render();
 const late = see();
-byId("cog").click();
-const box = byId("runBob"), menu = { shown: !byId("runBobRow").hidden, checked: box.checked };
-button(byId("talk-w1"), "Let the board run Bob").click(); await wait(30);
-box.click(); await wait(30);
-finish({ row: row.textContent, late, menu });
+openSessionInfo("bob");
+finish({ row: row.textContent, late, about: byId("sessionBody").textContent });
 """)
-        self.assertEqual(result["row"], "Bob reads this at its next prompt.Let the board run Bob")
+        self.assertEqual(result["row"], "Bob reads this at its next prompt. Bob is too old.")
         self.assertEqual((result["late"]["chip"], result["late"]["owner"]), ("not listening", ["bob", "home"]))
-        self.assertEqual(result["menu"], {"shown": True, "checked": False})
-        self.assertEqual([c[1] for c in result["calls"] if c[0] == "set meta/settings"], [{"runBob": True}] * 2)
+        self.assertTrue(result["about"].startswith("Bob reads your cards at its next prompt. Bob is too old."), result["about"])
 
     def test_switched_on_the_board_runs_it_in_place_of_not_listening(self):
         result = self.probe(self.fixture(True), """
@@ -62,13 +58,13 @@ state.items = [];  // a session with a reply not closed gets ten minutes before 
 await wait(61000); render();
 const late = see();
 tabs.w1 = "updates"; render();
-finish({ row, late, updates: byId("streams").querySelector(".face").textContent, checked: byId("runBob").checked });
+finish({ row, late, updates: byId("streams").querySelector(".face").textContent, about: (openSessionInfo("bob"), byId("sessionBody").textContent) });
 """)
         self.assertEqual(result["row"], "The board starts Bob.")
         self.assertEqual(result["late"]["owner"], ["bobthe board runs it", "home"])
         self.assertEqual((result["late"]["tabs"], result["late"]["deaf"]), (["All", "homenot listening", "bobthe board runs it"], 3))  # home's tab, chip and the header's
         self.assertIn("Session bob: the board runs it.", result["updates"])
-        self.assertTrue(result["checked"])
+        self.assertTrue(result["about"].startswith("Each turn costs coins."), result["about"])
 
     def test_a_home_session_the_board_runs_and_a_bob_no_conversation_is_known_of(self):
         result = self.probe(self.fixture(True, records={}, home="bob"), "await wait(61000); render(); finish(see());")
@@ -84,7 +80,7 @@ finish({ row, late, updates: byId("streams").querySelector(".face").textContent,
 
     def test_a_board_without_such_a_session_shows_none_of_it(self):
         fixture = self.fixture(False, streams=[card("w1", 1, "idle"), card("w2", 2, "idle")], records={})
-        result = self.probe(fixture, 'const talk = await chat(); byId("cog").click(); finish({ hidden: byId("runBobRow").hidden, status: talk.querySelector(".wait").textContent });')
+        result = self.probe(fixture, 'const talk = await chat(); byId("cog").click(); finish({ hidden: byId("bobAloneRow").hidden, status: talk.querySelector(".wait").textContent });')
         self.assertEqual((result["hidden"], result["status"]), (True, "Waiting for Claude's next turn"))
 
     def test_busy_signed_out_working_and_a_turns_cost(self):

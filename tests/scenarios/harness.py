@@ -86,7 +86,7 @@ class Box:
         CLAUDE_CODE_SESSION_ID, the IDE and messaging ports, ...): a scenario conversation is no child of that session.
         The sign-in variables stay. RIVER_BOARD_NO_METERS keeps the SessionStart hook off the person's status line."""
         env = {k: v for k, v in os.environ.items() if not k.startswith("RIVER_BOARD_") and not self.session_variable(k)}
-        env.update(RIVER_BOARD_HOME=str(self.home), RIVER_BOARD_NO_BROWSER="1", RIVER_BOARD_NO_METERS="1")
+        env.update(RIVER_BOARD_HOME=str(self.home), RIVER_BOARD_NO_BROWSER="1", RIVER_BOARD_NO_METERS="1", RIVER_BOARD_RUN_AGENTS="off")
         if sid:
             env["CLAUDE_CODE_SESSION_ID"] = sid
         return env

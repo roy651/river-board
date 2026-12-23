@@ -812,8 +812,8 @@ teammate. It is a conversation of its own, never a card's, in an empty temporary
 subagents, in a mode made for it that has no tools. A Bob that does not open that mode is not asked. The board rejects
 any request of that turn and ends Bob at the first tool call of any kind. Your own hooks for Bob run in it as in every
 turn; river-board's do nothing. The conversation is deleted however the turn ended, also after a timeout: when Bob had to be ended, a
-short new process of it does that, and what fails is tried again when the server starts (`closed` in `drive.json`). It costs coins, so "Let
-the board run Bob" has to be on: with it off the dialog offers the switch. The answer says who gave it and what it cost, a kept answer costs nothing, and each turn
+short new process of it does that, and what fails is tried again when the server starts (`closed` in `drive.json`). It costs coins, which
+the dialog says. The answer says who gave it and what it cost, a kept answer costs nothing, and each turn
 counts in the 20 an hour. It gives up after 90 seconds.
 
 ## Install as an app
@@ -1009,22 +1009,23 @@ What does not, or only in part:
 
 #### The board runs Bob
 
-The switches that cost money are yours alone: "Let the board run Bob", "Explain with" and "Overview in the morning digest". The
-server refuses a session's write to them, and a restored snapshot keeps the values this board has, so on a new board you set
-them again.
+**What you write on a card starts Bob. Each turn costs coins, about 0.1 for a small one, and Bob asks you only for what its own
+approval settings do not allow.** The i beside a Bob session's tab says so too.
 
-With "Let the board run Bob" ticked in the cog (`meta/settings.runBob`, off by default since each turn costs coins), the
-board's server runs Bob's turns itself (`board_driver.py`, over `bob acp`). It needs Bob Shell 2.2.0 or later. The same
-switch is a button under a reply on a Bob card while it is off.
+The board's server runs Bob's turns itself (`board_driver.py`, over `bob acp`), on every board with a Bob session. It needs Bob
+Shell 2.2.0 or later: the server looks at `bob --version` when it starts, and again every two minutes while Bob is older or
+missing. Until then Bob reads your cards at its next prompt, and the page says why. As long as a board whose home session is Bob
+has no card, the form for the first one is open.
 
-A board whose home session is a Bob the board can run asks once, above the cards: "Let the board run Bob?" Yes and Not now both set the
-switch, so the question does not come again. It is asked only when the server saw Bob Shell 2.2.0 or later (`bob --version`, looked at
-again every two minutes while it is older or missing). As long as such a board has no card, the form for the first one is open.
+The settings that cost money or let Bob work without asking are yours alone: "Bob works without asking (risky)", "Explain with" and
+"Overview in the morning digest". The server refuses a session's write to them, and a restored snapshot keeps the values this
+board has, so on a new board you set them again.
 
 - **What starts a turn**: only your own words or press. A reply or a note of yours on a card of a Bob session, or a card you move to it.
   What another session answers there, or moves there, waits for the next turn. A Bob card that was blocked by a card or an ask
   asks you when that is there, "W12 is finished. Go on with this card?": Go on starts the turn, Not now leaves it idle. The server waits
   3 seconds for more, then runs one turn for all that wait. A teammate's note, a due time and the digest start none.
+  A reply from before the update to the version that runs every Bob starts none either: it goes along with the next turn.
 - **A written overview** is a turn too when Bob is the home session: your press on "Write overview", or your tick "Overview
   in the morning digest", starts it. It is not a turn of your conversation: see "Written overview".
 - **The conversation** is the last one the session record has under the session's name, in its folder, else a new one in
@@ -1037,10 +1038,13 @@ again every two minutes while it is older or missing). As long as such a board h
   command or the path, its other arguments and Bob's own options, or a follow-up question. The answer goes back to Bob and
   starts no turn. A permission is given only when you press that button on that ask and say nothing else: with words beside
   it (the phone page of an older version has a box for them) nothing runs, and the ask opens again with your words. A
-  form that asks for more than one choice and one text is declined, with a line on the card. Bob never gets `--auto-approve`
-  or `--trust`: what Bob asks in the terminal, it asks here. What Bob does without asking you is its own setting: "Tool Auto-approval" in the
+  form that asks for more than one choice and one text is declined, with a line on the card. Bob never gets `--trust`, and
+  `--auto-approve` only with the switch below. What Bob does without asking you is its own setting: "Tool Auto-approval" in the
   IBM Bob app's Settings, or `approval` in `~/.bob/settings/settings.json` where there is no app. With much allowed there, it creates files and runs commands
   without asking, here as in the terminal. The board never adds an approval, and cannot stop what Bob allows itself.
+- **What ran without a question** is on the card: the line of a turn has "Bob ran 6 commands", which opens the list. It has the
+  commands alone, without their output, at most 200 characters of each and 100 of a turn. A command that looks as if it holds a
+  password or a token shows its first two words at most. The board cannot know every form. Files that Bob changed with its own tool are not in it.
 - **Files** of a reply: images go to Bob as images (at most 10 MB in one turn), and every file as its path.
 - **Who can answer**: the page, and the import of the phone page's replies. `board.py` refuses every write on such an ask,
   and so does the server's general write address, so a session cannot answer it, nor Bob its own. This keeps commands
@@ -1063,6 +1067,26 @@ again every two minutes while it is older or missing). As long as such a board h
   alone it goes on when the hour has room.
 - **Trust**: `bob acp` takes a folder with no trust decision as trusted for the session, and refuses one marked untrusted.
   So the hooks run there too.
+
+##### Bob works without asking (risky)
+
+The switch is in the cog of a board with a Bob session (`meta/settings.bobWithoutAsking`, off by default), and the page asks you
+before it goes on the first time. Bob then runs commands and changes files without a question. A command can reach everything you
+can reach on this machine, and the network. Bob can delete or damage things. What it may never do, set in its own deny list.
+
+- It counts from Bob's next turn. The board starts Bob with `--auto-approve`, and never presses Allow itself. Bob still asks
+  for what it finds risky or protected (`rm -rf`, its own settings folder, a path outside the project when that is not allowed),
+  and its follow-up questions come as before.
+- **On a card with a teammate's text the switch does not count.** That is a card with a teammate's note, also one you took over, a
+  reply or a line of theirs, a card that tracks or waits on a teammate's, a digest with a Team section, and a card under such a card.
+  The card above it does not count: what you write there runs without asking. On a card that counts, Bob is as it is without the switch, and its ask says "Bob asks here, since this card has a text from Alice". Replies on both kinds of card that wait
+  together get two turns.
+- **The limits.** Bob has one conversation, so what it remembers from an earlier turn can include a teammate's text. Nor does the
+  board follow a text that Bob or another session copied to another card.
+- **It guards against mistakes. It is not a lock.** A program that runs as you can read the server's token and switch it on.
+
+**For every agent**, a command that comes out of someone else's text needs your word for that command. Outside the turns above that
+is a rule in the skill, which the agent follows: what holds there is the agent's own permission settings.
 
 The board tells the Bob it starts which board it works for (`RIVER_BOARD_DRIVEN`), so its hooks and its `board.py`
 commands reach that board whatever board its folder has. No conversation is told to restart a waiter for a session the board
@@ -1432,7 +1456,7 @@ It stays on your board: teammates do not see it. When no answer came within 30 m
 home session is a Bob the board runs, the server writes it (`board_overview_turn.py`). It builds the same input itself and asks a
 Bob that can only answer, as Explain does: a conversation of its own, without tools, deleted afterwards, since the input holds
 teammates' texts. It checks the lines as `overview-save` does and saves them with what the turn cost. The turn counts in the 20
-an hour and needs "Let the board run Bob". It gives up after 3 minutes. When no overview came of it, the reason stands under the
+an hour. It gives up after 3 minutes. When no overview came of it, the reason stands under the
 button. A request gets one turn: neither a failure nor a restart of the server runs it again, only your next press does.
 
 Only the page asks for an overview, and the digest inside the server. The server refuses a write of a session to the request
@@ -1619,7 +1643,8 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `tests/test_areas_0410.py`, `tests/test_ask_ids_0410.py`, `tests/test_chat_0410.py` | Tests for areas, for the ids of asks and the digest's Read, and for the order of the lists, a card's part of a message and the overview's box |
 | `tests/test_waits_0430.py`, `tests/test_notes_0430.py`, `tests/test_page_0430.py` | Tests for cards that wait and finish, for notes on two boards and a hub, and for the page: the panel, the note an ask holds, and each area's place |
 | `tests/test_explain_0440.py`, `tests/test_overview_0440.py`, `tests/test_bob_alone_0440.py`, `tests/test_defects_0440.py` | Tests for a board with Bob alone: Explain and the overview through Bob, what the page says there, and the small defects 0.44.0 fixes |
-| `tests/test_install_0460.py`, `tests/test_first_card_0460.py` | Tests for the one line on scratch machines, and for a new board's page: the question and the first card |
+| `tests/test_install_0460.py`, `tests/test_first_card_0460.py` | Tests for the one line on scratch machines, and for a new board's page: the first card |
+| `tests/test_alone_0470.py` | Tests for "Bob works without asking": the cards on which it asks all the same, the ask's words, and the list of what ran |
 | `tests/check.py` | The unit suite, then the scenario tests a change touches (`--run` runs named ones) |
 | `tests/scenarios/` | Scenario tests: real Claude Code conversations on this checkout, on scratch boards (see its README) |
 | `tests/test_hub.py`, `tests/test_team.py` | Tests for the hub alone, and for moves and notes between two boards and a hub on loopback |

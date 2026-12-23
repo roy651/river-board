@@ -72,11 +72,11 @@ ASK_FUNCTIONS = ["hasNumber", "cardLabel", "askId", "askChip", "isFinishAsk", "i
 PAGE_CONSTS = ("const AREA_MAX", "const ALL_TABS", "let windowTab", "const ASK_LETTERS", "let shownTab")
 # What the drawings ask of the sessions the board runs, for page code that runs by function: none here. The whole page in
 # Chrome shows them (test_driver_page_0420.py).
-NO_DRIVE = """Object.assign(globalThis, { driveOf: () => null, boardRuns: () => false, driveStatus: () => null, driveView: () => ({ state: "", line: "", cards: [] }), showRunBob() {},
+NO_DRIVE = """Object.assign(globalThis, { driveOf: () => null, driveAbout: () => [], boardRuns: () => false, driveStatus: () => null, driveView: () => ({ state: "", line: "", cards: [] }), showBobAlone() {},
   agentName: () => "Claude", cardAgent: () => "Claude", lineAgent: () => "Claude", takesCard: () => "wakes" });
 // What 0.44.0's drawings ask about the agent that explains, the new card's form and a blocked card, where a test does not
 // bring the page's own.
-for (const [name, plain] of Object.entries({ explainCosts: () => "", drawExplainNote() {}, whoExplains: () => ({ key: "claude", name: "Claude", setting: null }), explainersChanged() {},
+for (const [name, plain] of Object.entries({ explainCosts: () => "", drawExplainNote() {}, whoExplains: () => ({ key: "claude", name: "Claude", costs: false }), explainersChanged() {},
   drawNewFormNames() {}, newCardSession: () => "home", newFormKept: () => null, keepDrafts() {}, showPhonePossible() {}, commandBox: () => null, blockedNote: () => null,
   movedUp: () => false, placeKey: (s) => stateKey(s), doingPill: () => [], holdPlaces() {}, cardsInView: () => [], letGo: () => false, leftFor: null, liveCardOf: () => "" }))
   if (!(name in globalThis)) globalThis[name] = plain;
@@ -128,7 +128,7 @@ class BoardTest(unittest.TestCase):
         # An empty home: no server or board.py a test starts reads the person's installed river-board (board.py
         # server_script would start a newer installed copy). Headless Chrome gets REAL_HOME back.
         empty_home = Path(tempfile.mkdtemp(prefix="board-test-home-"))
-        environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.board_home), "CLAUDE_PLUGIN_OPTION_CHECK_UPDATES": "false", "RIVER_BOARD_DIGEST_CARD": "off", "RIVER_BOARD_SIGN_IN_CHECK": "off", "RIVER_BOARD_RESULT_WAKE_SECONDS": "0",
+        environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.board_home), "CLAUDE_PLUGIN_OPTION_CHECK_UPDATES": "false", "RIVER_BOARD_DIGEST_CARD": "off", "RIVER_BOARD_SIGN_IN_CHECK": "off", "RIVER_BOARD_RESULT_WAKE_SECONDS": "0", "RIVER_BOARD_RUN_AGENTS": "off",
                                                    "CLAUDE_CODE_SESSION_ID": "", "HOME": str(empty_home)})
         environment.start()
         self.addCleanup(environment.stop)
@@ -952,7 +952,7 @@ const read = async () => (await (await realFetch(base + "/api/docs/meta/settings
         self.assertEqual(json.loads(self.cli("get", "meta", "settings").stdout)["data"], {"pushNumbersOnly": False, "other": 1})
         page = PAGE.read_text()
         self.assertIn('<label class="check"><input type="checkbox" id="pushNumbersOnly"> Phone push shows card numbers only</label>', page)
-        self.assertIn('if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showRunBob(); showPhoneSettings(); }', page)
+        self.assertIn('if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showBobAlone(); showPhoneSettings(); }', page)
 
     def test_page_phone_settings_round_trip(self):
         """The cog's push kinds, hours of reads and quiet hours write meta/settings and show the stored values."""

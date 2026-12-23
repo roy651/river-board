@@ -323,7 +323,7 @@ def explain_line(answer):
         return line("explain", "info", "nothing on PATH can explain",
                     "Explain needs Claude Code's claude command or IBM Bob's bob command. The rest of the board works without it.")
     if hasattr(one, "closed_mode"):
-        return line("explain", "ok", "Explain runs a turn of " + one.DISPLAY_NAME + " without tools, which costs coins, once the board may run " + one.SHORT_NAME)
+        return line("explain", "ok", "Explain runs a turn of " + one.DISPLAY_NAME + " without tools, which costs coins")
     return line("explain", "ok", "Explain runs " + one.explain_executable())
 
 

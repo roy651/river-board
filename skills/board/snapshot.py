@@ -115,7 +115,7 @@ def stream_to_md(stream, items, talk, agent_name):
         lines += ["### Transcript", ""]
         for line in said:
             teammate = str((line.get("by") or {}).get("name") or "Teammate")
-            who = agent_name(stream, line.get("sid")) if line.get("who") == "claude" else teammate if line.get("who") == "team" else "You"
+            who = agent_name(stream, line.get("sid")) if line.get("who") == "claude" else teammate if line.get("who") == "team" else "The board" if line.get("who") == "board" else "You"
             when = str(line.get("at", ""))[:16].replace("T", " ")
             lines.append("- " + when + " UTC, " + who + ", " + str(line.get("kind", "")) + ": " + str(line.get("text", "")))
         lines.append("")

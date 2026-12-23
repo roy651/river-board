@@ -34,7 +34,7 @@ import board_team
 from acp_client import AcpClient
 
 TESTS = Path(__file__).resolve().parent
-OUTSIDE = ("RIVER_BOARD_AGENT", "RIVER_BOARD_SESSION", "RIVER_BOARD_SESSION_ID", "BOB_SESSION", "CODEX_SESSION_ID", "CODEX_THREAD_ID")
+OUTSIDE = ("RIVER_BOARD_RUN_AGENTS", "RIVER_BOARD_AGENT", "RIVER_BOARD_SESSION", "RIVER_BOARD_SESSION_ID", "BOB_SESSION", "CODEX_SESSION_ID", "CODEX_THREAD_ID")
 COLOUR = {"mode": "form", "message": "Which colour do you like?", "_meta": {"bob/form": "followup"}, "requestedSchema": {"type": "object", "properties": {
     "answer": {"type": "string", "title": "Answer", "oneOf": [{"const": "r", "title": "red"}, {"const": "b", "title": "blue"}]},
     "other": {"type": "string", "title": "Or type your own answer"}}}}
@@ -45,7 +45,7 @@ def after(seconds):
 
 
 class DriverTest(BoardTest):
-    """A board with one card of session bob, W1 (`card`), one of the home session, W2, and the switch on."""
+    """A board with one card of session bob, W1 (`card`), one of the home session, W2, and a Bob the board can run."""
 
     SETTLE = 0.3
 
@@ -100,7 +100,9 @@ class DriverTest(BoardTest):
         return self.store.write([{"op": op, "collection": collection, "doc_id": doc_id, "data": data}])
 
     def switch(self, on, **more):
-        self.put("meta", "settings", runBob=on, **more)
+        """Whether the board can run Bob, as it finds when it looks at its version."""
+        self.store.driver.problems["bob"] = "" if on else "It is too old"
+        self.put("meta", "settings", **dict({"echo": on}, **more))
 
     def note(self, text, card="card", **more):
         """The person's note on a card, as the page writes it. Gives its item's id."""
@@ -240,7 +242,7 @@ class TurnTest(DriverTest):
             self.put("streams", "other", "update", title="Another title")
             self.stays(lambda: not steps, 1)
 
-    def test_nothing_starts_while_the_switch_is_off(self):
+    def test_nothing_starts_while_the_board_cannot_run_bob(self):
         self.switch(False)
         note = self.note("Anyone?")
         self.stays(lambda: not self.log())
@@ -833,7 +835,6 @@ class KilledServerTest(BoardTest):
         log = lambda: [json.loads(line)["what"] for line in (bob / "log.jsonl").read_text().splitlines()]
         server = self.start_server()
         self.write({"op": "set", "collection": "streams", "doc_id": "card", "data": {"title": "A card", "no": 1, "state": "idle", "owner": "bob"}},
-                   {"op": "set", "collection": "meta", "doc_id": "settings", "data": {"runBob": True}},
                    {"op": "add", "collection": "items", "data": {"stream": "card", "kind": "question", "askedBy": "you", "title": "Go", "reply": "Go", "status": "answered", "repliedAt": after(0)}})
         self.assertTrue(wait_until(lambda: "Bob asks: date -u" in items(), 15))
         server.kill()

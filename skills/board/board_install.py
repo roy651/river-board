@@ -16,7 +16,7 @@ write, asks once on the terminal, and then:
 --uninstall undoes the connections that run this copy, stops the boards' servers that run from it and removes it. A board
 is a folder in its project (.claude/board), and nothing here removes one.
 
-"Let the board run Bob" is not switched on here: the page asks the person.
+The board runs IBM Bob, and each turn costs coins: the plan says so before the question (the adapter's DRIVE_ABOUT).
 """
 
 import argparse
@@ -386,7 +386,7 @@ class Plan:
         self.writes = bool(self.connect or self.claude or (self.hooked and not self.kept) or self.place.new)
 
     def lines(self, home):
-        """What the person reads before the question: at most six lines."""
+        """What the person reads before the question: at most six lines, and one on what a turn of an agent the board runs costs."""
         lines = ["River Board " + named(COPY / SKILL.parents[1], self.commit) + ": a page on this machine with a card for each piece of work you give your agent.",
                  "Found: " + listed([one.shown for one in self.usable] + ["Python " + platform.python_version()]) + "."
                  + "".join(" " + one.update_words() for one in self.old) + "".join(" " + one.cannot_run + "." for one in self.usable if one.cannot_run)]
@@ -402,6 +402,7 @@ class Plan:
         if self.claude:
             lines.append("For Claude Code it runs Claude's own command: " + self.claude.adapter.INSTALL_COMMAND)
         lines.append(self.board_line(home))
+        lines += [one.adapter.DRIVE_ABOUT for one in self.usable if one.adapter.DRIVE_COMMAND and not one.cannot_run]
         return lines
 
     def board_line(self, home):
@@ -488,7 +489,7 @@ def show_board(plan, plugin, adapter):
     address, opened = open_board(plugin, plan.place, adapter, plan.args.no_open)
     print('The board "' + title + '" is ' + ("open in your browser: " if opened else "at ") + address)
     if new and adapter.DRIVE_COMMAND and not any(one.cannot_run for one in plan.usable if one.adapter is adapter):
-        print("Go on there: answer the question at the top, then write your first card. " + adapter.SHORT_NAME + " answers on it.")
+        print("Go on there: write your first card. " + adapter.SHORT_NAME + " answers on it.")
     elif new:
         print("Next, " + adapter.FIRST_STEPS + ".")
     print("To open it another time, run the same line in this folder" + (", or type " + adapter.BOARD_COMMAND + " in " + adapter.DISPLAY_NAME if adapter else "") + ". The line also updates River Board.")

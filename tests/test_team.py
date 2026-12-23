@@ -761,7 +761,7 @@ class NoteLinkTest(unittest.TestCase):
         time.sleep(0.01)
         with mock.patch.object(board_team, "hub_request", lambda *args, **kwargs: (409, {"error": "the note is closed"})):
             self.link.flush(self.link.team())
-        lines = [d["data"]["text"] for d in self.store.docs["talk"].values() if d["data"]["stream"] == "note-n5" and d["data"]["who"] == "you"]
+        lines = [d["data"]["text"] for d in self.store.docs["talk"].values() if d["data"]["stream"] == "note-n5" and d["data"]["who"] == "board"]
         self.assertEqual(lines, ["Not delivered: the hub refused a change for good (409): the note is closed"] * 3)
         self.assertGreater(self.card("note-n5")["updatedAt"], before)
         self.assertEqual(json.loads((self.board_dir / "outbox.json").read_text()), [])

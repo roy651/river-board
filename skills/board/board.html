@@ -532,8 +532,6 @@ textarea { font: inherit; width: 100%; max-width: 100%; box-sizing: border-box; 
   background-size: 10px 10px; background-repeat: no-repeat; background-position: right 2px bottom 2px; }
 input.line, select.line { font: inherit; width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
 input.line:focus-visible, select.line:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.drivequestion { border: 1px solid var(--accent); border-radius: 4px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
-.drivequestion[hidden] { display: none; }
 .firstcard { font-weight: 600; }
 .newform { border: 1px dashed var(--accent); border-radius: 4px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -818,8 +816,8 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
           <label class="check"><input type="checkbox" id="alertsShow"> Alerts</label>
           <label class="check"><input type="checkbox" id="echoReplies"> Echo my replies in the chat</label>
           <label class="check" title="On: each morning digest asks the session to write an overview, a model turn a day, and shows the latest one of the last 24 hours. Off: the digest calls no model."><input type="checkbox" id="overviewInDigest"> Overview in the morning digest</label>
-          <label class="check" id="runBobRow" hidden title="On: what you write on a card of an IBM Bob session starts a turn of Bob at once, and what Bob asks comes to the card. Each turn costs coins; the board stops at 20 an hour and asks. Off: Bob reads it at its next prompt."><input type="checkbox" id="runBob"> Let the board run Bob</label>
-          <div class="hint" id="runBobHint" hidden>What Bob does without asking you is its own setting: "Tool Auto-approval" in the IBM Bob app's Settings, or "approval" in ~/.bob/settings/settings.json where there is no app.</div>
+          <label class="check" id="bobAloneRow" hidden title="It counts from Bob's next turn. On a card with a text from a teammate, Bob asks as it does without the switch."><input type="checkbox" id="bobAlone"> Bob works without asking (risky)</label>
+          <div class="hint" id="bobAloneHint" hidden>Bob then runs commands and changes files without a question. A command can reach everything you can reach on this machine, and the network. Bob can delete or damage things. What it may never do, set in its own deny list.</div>
           <div class="sub" id="explainWithLabel" hidden>Explain with</div>
           <div class="opts" id="explainWith" role="group" aria-labelledby="explainWithLabel" hidden></div>
           <div class="hint" id="phoneNeedsClaude" hidden>The board on your phone, its pushes and the session meters need Claude Code as the home session.</div>
@@ -859,11 +857,6 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
   <div class="tabs sessiontabs" id="boardTabs" role="tablist" aria-label="Areas" hidden></div>
   <div class="sessionlines" id="sessionLines" role="status"></div>
   <div class="err" id="err" hidden></div>
-  <section class="drivequestion" id="driveQuestion" aria-labelledby="driveQuestionTitle" hidden>
-    <b id="driveQuestionTitle"></b>
-    <span id="driveQuestionText"></span>
-    <div class="row"><button type="button" class="primary" id="driveYes">Yes</button><button type="button" id="driveNotNow">Not now</button></div>
-  </section>
   <form class="newform" id="newForm" hidden>
     <label class="sub" for="nsTitle" id="nsHeading">New work stream</label>
     <input class="line" id="nsTitle" type="text" maxlength="90" placeholder="A short title that will stay">
@@ -1048,8 +1041,8 @@ function sessionRecord(name) {
   }
   return best;
 }
-// An agent that cannot wake by itself (IBM Bob), whose turns the board's server runs while its switch in meta/settings is
-// on (board_driver.py): {setting, name} of the agent behind a session name, or null.
+// An agent that cannot wake by itself (IBM Bob), whose turns the board's server runs when it can
+// (board_driver.py): {agent, name} of the agent behind a session name, or null.
 // The record of that conversation is the newest of all under the name, as board_driver.newest_record takes it: hooks of an
 // agent without a waiter count beside waiters, so an old waiter does not hide the Bob that works under its name now.
 function recordBehind(name) {
@@ -1064,7 +1057,9 @@ function driveOf(name) {
   const record = recordBehind(name);
   return record ? record.drive || null : (listening.drivable || {})[name] || null;
 }
-function boardRuns(name) { const drive = driveOf(name); return !!drive && !waits(name) && settingsDoc()[drive.setting] === true; }
+// What the server says of that agent: {agent, name, problem, about}. `problem` is why it cannot run it, "" when it can.
+function driveKnown(drive) { return Object.values(listening.drivable || {}).find(d => d && d.agent === drive.agent) || drive; }
+function boardRuns(name) { const drive = driveOf(name); return !!drive && !waits(name) && driveKnown(drive).problem === ""; }
 const RUNS_IT = "the board runs it";
 // What a session does with a card it is given, after its name: it wakes, but for an agent that has no waiter while the
 // board does not run it.
@@ -1074,41 +1069,8 @@ function noWaiter(session) { const record = recordBehind(session); return record
 function runMark() { const mark = el("span", "runmark", RUNS_IT); mark.title = "What you write on its cards starts a turn at once."; return mark; }
 // What a session the board runs is doing: {state, line, cards}, the line for those cards.
 function driveView(name) { return (listening.drive || {})[name] || { state: "", line: "", cards: [] }; }
-// The button that turns the switch on where it is missed. `done` runs once it is on.
-function driveSwitch(drive, done) {
-  const on = el("button", "small", "Let the board run " + drive.name); on.type = "button"; on.title = "Each turn costs coins. The switch is in the settings menu.";
-  on.addEventListener("click", async () => { on.disabled = true; try { await saveSettings({ [drive.setting]: true }); clearSendFailure(); if (done) done(); } catch (e) { on.disabled = false; fail(e); } });
-  return on;
-}
-// The question a board asks the person once, above the cards: may it run the agent of its home session? Only while the switch
-// was never set, and only when the board's server saw that it can run the agent there (`problem` of `drivable` is ""). Not now
-// sets the switch to off, so the question does not come again; the settings menu has the switch.
-function homeDrive() {
-  const drive = driveOf(listening.home);
-  return drive && !waits(listening.home) ? Object.values(listening.drivable || {}).find(d => d && d.setting === drive.setting) || drive : null;
-}
-function asksDriveQuestion() {
-  const drive = homeDrive();
-  return !!drive && drive.problem === "" && state.canWrite && !teamOn && state.loaded >= COLLECTIONS.length && settingsDoc()[drive.setting] === undefined;
-}
-function drawDriveQuestion() {
-  document.getElementById("driveQuestion").hidden = !asksDriveQuestion();
-  if (!asksDriveQuestion()) return;
-  const name = homeDrive().name;
-  document.getElementById("driveQuestionTitle").textContent = "Let the board run " + name + "?";
-  document.getElementById("driveQuestionText").textContent = "What you write on a card then starts " + name + ". Each turn costs coins, about 0.1 for a small one. " + name + " asks you only for what its own approval settings do not allow already.";
-}
-async function answerDriveQuestion(on) {
-  const buttons = [document.getElementById("driveYes"), document.getElementById("driveNotNow")], drive = homeDrive();
-  if (!drive) return;
-  buttons.forEach(b => { b.disabled = true; });
-  try {
-    await saveSettings({ [drive.setting]: on });
-    clearSendFailure();
-    if (!newForm.hidden) document.getElementById("nsTitle").focus();
-  } catch (e) { fail(e); }
-  buttons.forEach(b => { b.disabled = false; });
-}
+// The agent of the home session as the board's server knows it, with `problem`, "" when the board can run it, or null.
+function homeDrive() { const drive = driveOf(listening.home); return drive && !waits(listening.home) ? driveKnown(drive) : null; }
 // A board with no card yet whose home session the board can run: the first card is the person's, so the form is open, once,
 // and says what to do. Elsewhere the session adds the first cards.
 let firstCardOffered = false;
@@ -1120,12 +1082,12 @@ function offerFirstCard() {
   heading.className = first ? "firstcard" : "sub";
   if (first && !firstCardOffered) { firstCardOffered = true; newForm.hidden = false; }
 }
+function sentence(text) { return /[.!?]$/.test(text) ? text : text + "."; }
 function noCardsYet() {
   if (!awaitsFirstCard()) return "No work streams yet. " + agentName(listening.home) + " adds them after each milestone.";
   const drive = homeDrive(), start = newForm.hidden ? "No cards yet. The plus button in the header opens the form for the first one. " : "No cards yet. ";
-  if (asksDriveQuestion()) return start;
-  if (settingsDoc()[drive.setting] === true) return start + drive.name + " starts on a card as soon as you send it.";
-  return start + drive.name + " reads a card at its next prompt in this folder. " + (drive.problem ? drive.problem + "." : "With \u201cLet the board run " + drive.name + "\u201d in the settings menu it starts at once.");
+  if (boardRuns(listening.home)) return start + drive.name + " starts on a card as soon as you send it.";
+  return start + drive.name + " reads a card at its next prompt in this folder. " + (drive.problem ? sentence(drive.problem) : "");
 }
 // The status of a reply on a card of such an agent, as a row, or null for any other session and for a settled reply.
 function driveStatus(s, item) {
@@ -1135,10 +1097,12 @@ function driveStatus(s, item) {
   if (item.drive) { say("Sent to " + drive.name + "."); return row; }
   if (!unseen(item)) { say(drive.name + (driveView(session).state === "running" ? " is working on this." : " has read this.")); return row; }
   if (!boardRuns(session)) {
-    say(drive.name + " reads this at its next prompt.");
-    if (state.canWrite) row.append(driveSwitch(drive));
+    const problem = driveKnown(drive).problem;
+    say(drive.name + " reads this at its next prompt." + (problem ? " " + sentence(problem) : ""));
     return row;
   }
+  const since = driveKnown(drive).since;
+  if (since && !(logTime(item.repliedAt) > logTime(since))) { say(drive.name + " reads this with its next turn. It is from before the board ran " + drive.name + ", so it starts none."); return row; }
   const held = state.items.find(i => i.status === "open" && i.drive && i.drive.hold && i.drive.session === session), view = driveView(session);
   const heldOn = held && state.streams.find(x => x.id === held.stream);
   say(held ? "Waits for your answer: " + [askId(held, heldOn), held.title].filter(Boolean).join(" ") + "." : view.state === "busy" ? view.line + ". The board tries again." : view.state === "running" ? "Next, after what " + drive.name + " does now." : "The board starts " + drive.name + ".");
@@ -2195,6 +2159,8 @@ function renderItem(item) {
   const notes = !sent && !closed ? heldNotes(item) : null, unsentNote = notes && notes.some(note => !note.sent);
   if (notes) card.append(...blocksWithNotes(item, notes));
   else if (item.blocks && !closed) card.append(renderBlocks(item.blocks, { stream: item.stream, item: item.id }));
+  const permission = item.drive && item.drive.permission && !sent && !closed ? permissionNote(item) : null;
+  if (permission) card.append(permission);
   if (sent || closed) for (const record of item.sentNotes || (item.sent ? [item.sent] : [])) card.append(sentLine({ sent: record }));
   if (closed && askedFold(item, item.id)) card.append(askedFold(item, item.id));
   if (sent || closed) {
@@ -3111,7 +3077,7 @@ function cardAgent(id) { const s = state.streams.find(x => x.id === id); return 
 function lineAgent(t) { return (sessionRecords()[t.sid] || {}).shortName || cardAgent(t.stream); }
 // What a turn the board ran cost, in the agent's coins.
 function costWords(cost) { return "cost " + (cost < 0.01 ? "under 0.01" : cost.toFixed(2)); }
-function whoName(t) { return t.who === "claude" ? lineAgent(t) : t.who === "team" ? String(t.by && t.by.name || "Teammate") : "You"; }
+function whoName(t) { return t.who === "claude" ? lineAgent(t) : t.who === "team" ? String(t.by && t.by.name || "Teammate") : t.who === "board" ? "The board" : "You"; }
 // What the page knows of the team: the board server's link ({state, name, memberId, role, hub, ...}), the roster and
 // the overview, read by loadTeam in one call. The board's server answers from its copy of the hub's data, with
 // fetchedAt (its last good read of the hub) and hubOk. Null until the first answer, and on a page without the board's
@@ -3828,6 +3794,8 @@ function talkFace(s) {
     const parts = t.who !== "claude" ? splitChoice(t.text || "", item) : { choice: "", reply: t.text || "" };
     const txt = replyText(parts.choice, parts.reply);
     d.append(who, txt);
+    const ran = t.ran ? ranFold(t) : null;
+    if (ran) d.append(ran);
     if (Array.isArray(t.files) && t.files.length) d.append(fileLinks(t.files));
     // The person's line on an item carries what Claude had written there, since the item itself is settled by now.
     const asked = t.who !== "claude" ? askedFold(item, "talk-" + t.id) : null;
@@ -4386,7 +4354,7 @@ function renderBar() {
   const session = sessionStatus(state.streams, state.items), sessionChip = document.getElementById("listening");
   sessionChip.className = "sessionchip " + session.look; sessionChip.textContent = session.text; sessionChip.title = session.title || recordHover(listening.home);
   document.getElementById("homeMarks").replaceChildren(...markSpans(listening.home, session.text));
-  document.getElementById("homeInfo").hidden = !sessionRecord(listening.home);
+  document.getElementById("homeInfo").hidden = !sessionRecord(listening.home) && !driveAbout(listening.home).length;
   drawSessionLines();
   drawMirror();
   drawLastChange();
@@ -4691,7 +4659,6 @@ function render() {
     const anyLive = state.streams.some(x => !x.archived);
     if (!live.length && !state.error && !sb.children.length) sb.append(el("div", "empty", state.query ? "No card matches the search." : anyLive ? "No work streams in this area." : noCardsYet()));
   }
-  drawDriveQuestion();
   watchCardParts();
   keepBoxSizes();
   // What depends on the agents behind the board: the new card's form, the phone settings, what an explanation costs.
@@ -4815,7 +4782,7 @@ function showMenu(open) {
   // under the sticky header. The room is measured in window pixels and the height is set in the page's own, which
   // the Size zoom scales.
   if (open) menu.style.maxHeight = Math.max(160, (window.innerHeight - menu.getBoundingClientRect().top - 12) / pageZoom()) + "px";
-  if (open) { showVersion(); showRunBob(); }
+  if (open) { showVersion(); showBobAlone(); }
   if (!open) { titleForm.hidden = true; clocksForm.hidden = true; }
   // A closed menu forgets a time zone name that was typed but not applied.
   if (!open) { menuHint.textContent = ""; showTzChoice(); }
@@ -4942,10 +4909,17 @@ function openSessionInfo(name) {
   document.getElementById("sessionBody").replaceChildren(...sessionDetail(name));
   if (!sessionDialog.open) sessionDialog.showModal();
 }
+// What the person must know of a session whose agent the board runs: that a note starts it, what that costs, what it asks.
+function driveAbout(name) {
+  const drive = driveOf(name);
+  if (!drive || waits(name)) return [];
+  const { problem, about } = driveKnown(drive);
+  return [problem ? drive.name + " reads your cards at its next prompt. " + sentence(problem) : problem === "" ? about : ""].filter(Boolean).map(text => el("p", "hint", text));
+}
 function sessionDetail(name) {
-  const found = sessionRecord(name);
-  if (!found) return [el("div", "empty", "No conversation is recorded for this session yet.")];
-  const { id, record, held } = found, parts = [];
+  const found = sessionRecord(name), about = driveAbout(name);
+  if (!found) return [...about, el("div", "empty", "No conversation is recorded for this session yet.")];
+  const { id, record, held } = found, parts = about;
   const line = (label, value) => { const r = el("div", "row"); r.append(el("span", "sub", label), el("span", null, value)); return r; };
   parts.push(line("Conversation", id), line("Agent", record.agentName || record.agent || ""));
   if (record.folder) parts.push(line("Started in", record.folder));
@@ -5143,19 +5117,42 @@ overviewBox.addEventListener("change", async () => {
   catch (e) { menuHint.textContent = "Could not save: " + (e && e.message || "unknown error") + "."; showOverviewSetting(); }
   overviewBox.disabled = false;
 });
-// "Let the board run Bob" writes meta/settings.runBob, off when absent. The row shows once the board has a session of an
-// agent with this switch, as its home or with a card, or explains with it.
-const runBobBox = document.getElementById("runBob");
-function showRunBob() {
-  runBobBox.checked = settingsDoc().runBob === true;
-  document.getElementById("runBobRow").hidden = document.getElementById("runBobHint").hidden = !(runBobBox.checked || (whoExplains() || {}).setting === "runBob" || (homeDrive() || {}).setting === "runBob" || state.streams.some(s => (driveOf(cardSession(s)) || {}).setting === "runBob"));
+// "Bob works without asking" writes meta/settings.bobWithoutAsking, off when absent. The row shows on a board with a session of
+// IBM Bob, as its home or with a card. Absent also means that it was never switched on here: then the page asks first.
+const bobAloneBox = document.getElementById("bobAlone"), bobAloneHint = document.getElementById("bobAloneHint");
+const ALONE_LIMITS = "On a card with a text from a teammate, and on the cards under it, Bob asks as it does without the switch, but not on the card above it. What it remembers from an earlier turn can include such a text. The switch guards against mistakes. It is not a lock: a program that runs as you can switch it on too.";
+function showBobAlone() {
+  bobAloneBox.checked = settingsDoc().bobWithoutAsking === true;
+  document.getElementById("bobAloneRow").hidden = bobAloneHint.hidden = !(homeDrive() || state.streams.some(s => driveOf(cardSession(s))));
 }
-runBobBox.addEventListener("change", async () => {
-  runBobBox.disabled = true;
-  try { await saveSettings({ runBob: runBobBox.checked }); menuHint.textContent = "Saved."; }
-  catch (e) { menuHint.textContent = "Could not save: " + (e && e.message || "unknown error") + "."; showRunBob(); }
-  runBobBox.disabled = false;
+bobAloneBox.addEventListener("change", async () => {
+  if (bobAloneBox.checked && settingsDoc().bobWithoutAsking === undefined && !confirm("Let Bob work without asking?\n\n" + bobAloneHint.textContent + "\n\n" + ALONE_LIMITS)) { bobAloneBox.checked = false; return; }
+  bobAloneBox.disabled = true;
+  try { await saveSettings({ bobWithoutAsking: bobAloneBox.checked }); menuHint.textContent = "Saved."; }
+  catch (e) { menuHint.textContent = "Could not save: " + (e && e.message || "unknown error") + "."; showBobAlone(); }
+  bobAloneBox.disabled = false;
 });
+function openBobAlone() {
+  showMenu(true);
+  bobAloneBox.focus();  // which also scrolls the menu to it
+}
+// Under Bob's ask for a permission: why it asks here although it works without asking, or the way to be asked less. A card with
+// a teammate's text (drive.since) gets no such offer.
+function permissionNote(item) {
+  const alone = settingsDoc().bobWithoutAsking === true;
+  if (item.drive.since) return alone ? el("div", "wait", "Bob asks here, since " + item.drive.since + ".") : null;
+  if (alone || !state.canWrite) return null;
+  const row = el("div", "row"), open = el("button", "linkbtn", "Let Bob work without asking"); open.type = "button";
+  open.addEventListener("click", (ev) => { ev.stopPropagation(); openBobAlone(); });
+  row.append(el("span", "wait", "Tired of these questions?"), open);
+  return row;
+}
+// The commands a turn of Bob's ran without a question, on the turn's line in the Chat.
+function ranFold(t) {
+  if (!Array.isArray(t.ran.commands)) return null;
+  const more = t.ran.n - t.ran.commands.length, list = t.ran.commands.concat(more > 0 ? ["and " + more + " more"] : []);
+  return fold("ran-" + t.id, lineAgent(t) + " ran " + plural(t.ran.n, "command"), [codeBox({ t: "code", v: list.join("\n") })]);
+}
 pushBox.addEventListener("change", async () => {
   pushBox.disabled = true;
   try { await setPushNumbersOnly(pushBox.checked); menuHint.textContent = "Saved."; }
@@ -6041,7 +6038,7 @@ function drawTabs() {
     if (boardRuns(session)) t.append(runMark());
     t.append(...markSpans(session));
     const wrap = wrapped(count());
-    if (sessionRecord(session)) wrap.append(infoButton(session));
+    if (sessionRecord(session) || driveAbout(session).length) wrap.append(infoButton(session));
     if (session && state.canWrite) wrap.append(tabPencil(session));
     if (session && listening.home && session !== listening.home && state.canWrite) wrap.append(tabCloser(session));
     return wrap;
@@ -6310,8 +6307,7 @@ addMenu.addEventListener("keydown", menuKeys);
 document.addEventListener("click", (ev) => { if (!addMenu.hidden && !ev.target.closest("#addWrap")) showAddMenu(false); });
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !addMenu.hidden) { showAddMenu(false); addButton.focus(); } });
 document.getElementById("nsCancel").addEventListener("click", () => { newForm.hidden = true; render(); });
-document.getElementById("driveYes").addEventListener("click", () => answerDriveQuestion(true));
-document.getElementById("driveNotNow").addEventListener("click", () => answerDriveQuestion(false));
+
 // The form is drawn once, not by render(), so its files are drawn on their own.
 const newStreamDraft = { files: [] };
 function drawNewStreamFiles() {
@@ -6580,17 +6576,17 @@ pinSel.addEventListener("click", () => {
 // at a time), also one asked before the dialog was closed and opened again. A failed ask offers "Try again". Close or Escape closes the dialog and gives the focus back to the
 // question mark. An answer that arrives after the dialog closed or moved on is not shown, and a waiting ask is not sent.
 // The agents on this computer that can explain, from the server's ping (board_explain.for_page): {by, gone, installed: [{key,
-// name, setting}]}. `gone` names a chosen one that is not installed any more: then none explains until the person chooses. One with a `setting`, IBM Bob, runs a turn that costs coins and needs that switch on. Null until the ping
+// name, costs}]}. `gone` names a chosen one that is not installed any more: then none explains until the person chooses. One that `costs`, IBM Bob, runs a turn for it. Null until the ping
 // answers, and with an older server: then Claude explains, as before.
 let explainer = null;
-function whoExplains() { return explainer ? explainer.installed.find(one => one.key === explainer.by) || null : { key: "claude", name: "Claude", setting: null }; }
-function explainCosts() { const one = whoExplains(); return one && one.setting ? ". " + one.name + " runs a turn for it, which costs coins." : ""; }
+function whoExplains() { return explainer ? explainer.installed.find(one => one.key === explainer.by) || null : { key: "claude", name: "Claude", costs: false }; }
+function explainCosts() { const one = whoExplains(); return one && one.costs ? ". " + one.name + " runs a turn for it, which costs coins." : ""; }
 function explainersChanged(found) {
   const before = JSON.stringify(explainer);
   explainer = found && Array.isArray(found.installed) ? found : null;
   drawExplainWith();
   if (JSON.stringify(explainer) === before) return;
-  showRunBob(); drawExplainNote(); render();
+  drawExplainNote(); render();
 }
 // "Explain with" in the settings menu, where more than one is installed. It writes meta/settings.explainWith.
 function drawExplainWith() {
@@ -6598,7 +6594,7 @@ function drawExplainWith() {
   box.hidden = document.getElementById("explainWithLabel").hidden = found.length < 2 && !(explainer && explainer.gone && found.length);
   box.replaceChildren(...found.map(one => {
     const b = el("button", "opt", one.name); b.type = "button"; b.dataset.explainChoice = one.key; b.setAttribute("aria-pressed", String(one.key === explainer.by));
-    b.title = one.setting ? "Each explanation is a turn of " + one.name + ", which costs coins." : "";
+    b.title = one.costs ? "Each explanation is a turn of " + one.name + ", which costs coins." : "";
     b.addEventListener("click", () => chooseExplainer(one));
     return b;
   }));
@@ -6607,17 +6603,16 @@ async function chooseExplainer(one) {
   try { await saveSettings({ explainWith: one.key }); menuHint.textContent = "Saved."; explainersChanged(Object.assign({}, explainer, { by: one.key, gone: null })); }
   catch (e) { menuHint.textContent = "Could not save: " + (e && e.message || "unknown error") + "."; }
 }
-// Under the dialog's buttons: what an explanation costs, or what to switch on or install before one can be asked for.
+// Under the dialog's buttons: what an explanation costs, or what to install before one can be asked for.
 function drawExplainNote() {
-  const box = document.getElementById("explainNote"), one = whoExplains(), off = !!(one && one.setting) && settingsDoc()[one.setting] !== true;
-  for (const id of ["explainThis", "explainAsk"]) document.getElementById(id).disabled = !one || off;
-  box.hidden = !!one && !one.setting;
+  const box = document.getElementById("explainNote"), one = whoExplains();
+  for (const id of ["explainThis", "explainAsk"]) document.getElementById(id).disabled = !one;
+  box.hidden = !!one && !one.costs;
   const gone = !one && explainer && explainer.gone;
   box.replaceChildren(el("span", "hint", gone ? gone + ", which you chose to explain, was not found on this computer." : !one ? "Explain needs Claude Code's claude command or IBM Bob's bob command, and the board found neither on this computer."
-    : off ? "Explain runs a turn of " + one.name + ", which costs coins. First let the board run " + one.name + "." : one.name + " explains in a turn of its own, which costs coins. It has no tools in it."));
-  if (off && state.canWrite) box.append(driveSwitch(one));
+    : one.name + " explains in a turn of its own, which costs coins. It has no tools in it."));
   for (const other of gone && state.canWrite ? explainer.installed : []) {
-    const b = el("button", "small", "Explain with " + other.name); b.type = "button"; b.title = other.setting ? "Each explanation is a turn of " + other.name + ", which costs coins." : "";
+    const b = el("button", "small", "Explain with " + other.name); b.type = "button"; b.title = other.costs ? "Each explanation is a turn of " + other.name + ", which costs coins." : "";
     b.addEventListener("click", () => chooseExplainer(other)); box.append(b);
   }
 }
@@ -7377,8 +7372,8 @@ function insightsParts() {
 // leftOut}), with handled, the request's number. A press while no waiter is connected is raised too: the next waiter
 // serves it. A request with no answer after 30 minutes may be asked again. The window buttons switch between the two texts,
 // each kept until a new one of its window takes its place. When the board runs the home session (IBM Bob), its server has
-// the overview written in a turn without tools (board_overview_turn.py), which costs coins; with that switch off the button is
-// off too and the switch stands beside it. `turn.error` says why the last such turn gave none. The overview stays on this board. Its card labels are links:
+// the overview written in a turn without tools (board_overview_turn.py), which costs coins; while the board cannot run that
+// agent the button is off and the reason stands beside it. `turn.error` says why the last such turn gave none. The overview stays on this board. Its card labels are links:
 // "Avery's W12" a teammate's card, a bare W12 the person's own when they have it.
 const OVERVIEW_WINDOWS = [["today", "Today", "the last 24 hours"], ["7d", "7 days", "the last 7 days"]];
 const OVERVIEW_OPEN_MS = 12 * 3600000;  // the session does not act on an older request (board_overview.REQUEST_MAX_AGE)
@@ -7414,7 +7409,7 @@ async function requestOverview(button) {
 }
 // Who writes a requested overview, and when.
 function overviewWait(o, home, name, drive, taken) {
-  if (drive) return counter((o.turn || {}).request) >= counter(o.request) ? name + " is writing it." : !boardRuns(home) ? name + " writes it once the board may run it." : "The board starts " + name + ".";
+  if (drive) return counter((o.turn || {}).request) >= counter(o.request) ? name + " is writing it." : !boardRuns(home) ? name + " writes it once the board can run it." : "The board starts " + name + ".";
   if (taken || waits(home)) return name + " is writing it.";
   return noWaiter(home) ? "This button does not wake " + name + ": ask your session for the overview." : name + " writes it once the session listens.";
 }
@@ -7435,8 +7430,8 @@ function writtenOverview() {
   box.append(row);
   if (off) {
     const why = el("div", "row"); why.id = "overviewOff";
-    why.append(el("span", "wait", name + " writes it in a turn the board starts, which costs coins. First let the board run " + name + "."));
-    if (state.canWrite) why.append(driveSwitch(drive));
+    const problem = driveKnown(drive).problem;
+    why.append(el("span", "wait", name + " writes it in a turn the board starts, and the board cannot run " + name + " yet." + (problem ? " " + sentence(problem) : "")));
     box.append(why);
   }
   if (failed) { const said = el("div", "err", "No new overview. " + failed); said.id = "overviewFailed"; box.append(said); }
@@ -7664,7 +7659,7 @@ function start() {
   const watch = (name) => state.db.collection(name).onSnapshot(snap => {
     state[name] = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
     if (name === "items" || name === "streams") noticeNew(name);
-    if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showRunBob(); showPhoneSettings(); }
+    if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showBobAlone(); showPhoneSettings(); }
     const last = !seen.has(name) && state.loaded === COLLECTIONS.length - 1;
     if (!seen.has(name)) { seen.add(name); state.loaded++; }
     if (state.loaded >= COLLECTIONS.length) { clearTimeout(timer); if (state.error.startsWith("The board")) state.error = ""; }

@@ -1,0 +1,91 @@
+"""Bob works without asking (meta/settings bobWithoutAsking, board_driver.py): which cards hold a teammate's text, so that a turn on
+them asks all the same, and what the card says ran without a question.
+
+It is a guard among teammates who trust each other, against a command in a note that runs with no one looking. It is not a
+wall: what the agent remembers from an earlier turn, what it copied to another card and what it reads by itself are not
+looked at. There the rule in the skill's "Team" holds."""
+
+import re
+
+import board_share
+
+COMMAND_MAX = 200    # characters of a command on the card
+COMMANDS_MAX = 100   # commands listed of one turn
+
+
+def fields_of(value):
+    return value if isinstance(value, dict) else {}
+
+
+def name_of(member):
+    return str(fields_of(member).get("name") or "a teammate")
+
+
+def quotes_the_team(card):
+    """A digest with a Team section, which lists teammates' cards."""
+    blocks = card.get("blocks") if board_share.is_run_result(card) and isinstance(card.get("blocks"), list) else []
+    return any(fields_of(block).get("t") == "h" and str(fields_of(block).get("v")).startswith("Team (") for block in blocks)
+
+
+def teammates_texts(streams, items, talk):
+    """{card id: why the agent asks on it, after "since"} of the cards with a teammate's note, reply or line in the chat, those that
+    follow a teammate's card or a note to one, or wait on a teammate's card, digests with a Team section, and the cards under
+    such a card. The arguments are documents with their id beside their fields."""
+    cards, writers = {card["id"]: card for card in streams}, {}
+    for card in streams:
+        if card.get("team") is not None or fields_of(card.get("blockedBy")).get("member") or quotes_the_team(card):
+            writers[card["id"]] = name_of(fields_of(card.get("team")).get("from"))
+    for item in items:
+        if item.get("askedBy") == "team" and item.get("by"):
+            writers[item.get("stream")] = name_of(item["by"])
+    for line in talk:
+        if line.get("who") == "team":
+            writers[line.get("stream")] = name_of(line.get("by"))
+
+    found = {}
+    for card_id in cards:
+        above, seen = card_id, set()
+        while above in cards and above not in writers and above not in seen:
+            seen.add(above)
+            above = cards[above].get("parent")
+        if above in cards and above in writers:
+            found[card_id] = ("this card" if above == card_id else "the card above it") + " has a text from " + writers[above]
+    return found
+
+
+# What ran without a question.
+
+# What looks like a secret or a sign-in anywhere in a command. No list of forms is complete, so such a command is not shown at
+# all but for its first words. Every search is linear: it runs in the board's server, and a command can be very long.
+SECRET = re.compile(r"pass|pwd|pw\b|_pw|token|secret|key|credential|cookie|bearer|auth|log-?in|signature|\bsig\b|webhook|\bhooks?\.|netrc|unlock|<<|sudo\s+-\w*S", re.IGNORECASE)
+# A value given to a program: -e NAME=x, --set name=x, any header (-H), any -p but that of mkdir, and the query of an address.
+GIVEN = re.compile(r"\s(?:-e|--env|--set\S{0,40})[\s=]+\S{0,200}=|\s-H|\s-p|\?\S{0,200}=")
+MAKES_FOLDERS = re.compile(r"\bmkdir\s+-p\b")
+JUST_PWD = re.compile(r"(?:^|[;&|(]\s*)pwd\s*(?=$|[;&|)])")   # the command that prints the folder
+CLIENT = re.compile(r"\b(?:mongo\w*|maria\w*|mysql\w*|psql|pg_\w+|sqlcmd|redis-cli|ldap\w+|curl|wget|https?|xh|twine|un?zip|zip|7z\w*|openssl|gpg|sshpass|htpasswd|s?ftp|smbclient|docker|podman|oc|ibmcloud|rclone)\b")
+CLIENTS_FLAG = re.compile(r"\s(?:-[pPuUwWabkK]|--\S*user)")
+NOT_SHOWN = "(not shown, it may hold a secret)"
+SCANNED_MAX = 1000   # characters the token shapes of board_share are looked for in
+
+
+def may_hold_a_secret(command):
+    plain = MAKES_FOLDERS.sub("mkdir", JUST_PWD.sub("", command))
+    return bool(SECRET.search(plain) or GIVEN.search(plain) or CLIENT.search(plain) and CLIENTS_FLAG.search(plain)
+                or any("/" in word[:word.rfind("@") + 1] for word in plain.split()) or board_share.secrets_in(plain[:SCANNED_MAX]))
+
+
+def shown(command):
+    """The command in one line, cut, or its first two words when it may hold a secret: the program, and a second word only when
+    it reads as a subcommand, since in `echo x` or `TOKEN=x` the words are the secret. Before a pipe the program alone."""
+    if not may_hold_a_secret(command):
+        text = " ".join(command.split())
+        return text if len(text) <= COMMAND_MAX else text[:COMMAND_MAX - 1] + "…"
+    words = command.split(None, 2)[:2]
+    first = words[0] if words and re.fullmatch(r"[\w./-]{1,80}", words[0]) else ""
+    second = words[1] if first and len(words) > 1 and "|" not in command and first.rsplit("/", 1)[-1] not in ("echo", "printf", "yes") and re.fullmatch(r"[a-z][a-z-]{0,30}", words[1]) else ""
+    return " ".join(part for part in (first, second, NOT_SHOWN) if part)
+
+
+def ran(commands):
+    """The field `ran` of a turn's line on the card, {n, commands}, or {} when nothing ran."""
+    return {"ran": {"n": len(commands), "commands": [shown(command) for command in commands[:COMMANDS_MAX]]}} if commands else {}

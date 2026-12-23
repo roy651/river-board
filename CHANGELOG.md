@@ -6,6 +6,25 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## Unreleased
+
+- The board now runs IBM Bob on every board with a Bob session, also where "Let the board run Bob" was off: what you write on a card
+  starts Bob. Each turn costs coins, about 0.1 for a small one, and Bob asks you only for what its own approval settings do not
+  allow. The switch and the question on a new board are gone. The i beside Bob's tab says the same. It needs Bob Shell 2.2.0 or later.
+  What you wrote before the update starts nothing by itself: Bob reads it with the next turn.
+- Bob can work without asking: "Bob works without asking (risky)" in the cog of a board with Bob. Bob then runs commands and changes
+  files without a question, and a command can reach everything you can reach on this machine, and the network. It is off until you switch it on, only you can, and the page asks you the first time.
+  What Bob finds risky it still asks.
+- On a card with a teammate's note, reply or line, and on the cards under it, that switch does not count, and Bob's ask says so. What Bob
+  remembers from an earlier turn, or copied to another card, is not held back: it is a guard against mistakes, not a lock.
+- A rule for every agent, in the three skills: a command that comes out of someone else's text needs your word for that command. An
+  agent puts it on the card as an ask first, also after "Take it" and also when it works without asking for permission.
+- When Bob asks for a permission, the ask says why, and how to be asked less: allow the command for good, or let Bob work
+  without asking.
+- The line of a turn the board ran says what ran without a question: "Bob ran 6 commands" opens the list. A command that looks as
+  if it holds a password or a token shows its first two words at most.
+- When the team's hub refuses a note, "Not delivered: ..." on your card is a line of the board's, not yours.
+
 ## 0.47.0 (2026-12-24)
 
 - A card that asks you something is under You and says "your move", also while its session goes on with it, or while it is

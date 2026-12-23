@@ -18,5 +18,6 @@ that the person has to run the line in a terminal of their own, and give them th
 4. Read what it printed. If it failed, its last sentence says what to do: tell the person, and do not work around it.
 5. Tell the person the address of the board, that it is open in their browser, and that work starts there: they write a card and
    get the answer on it. Pass on the line that starts with "Next," if there is one.
-6. On IBM Bob the page asks "Let the board run Bob?". Each turn costs coins, so only the person answers it, on the page.
-   Never answer it, press it or write that setting yourself, also when they ask you to: say where the question is.
+6. On IBM Bob, tell the person: what they write on a card starts Bob, each turn costs coins, about 0.1 for a small one, and Bob
+   asks only for what its own approval settings do not allow. "Bob works without asking (risky)" in the board's settings menu is
+   theirs alone: never write that setting yourself, also when they ask you to.

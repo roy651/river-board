@@ -11,10 +11,11 @@ import unittest
 from test_board import CHROME
 from test_layout_0380 import card, probe_in_frame
 
-BOB = {"setting": "runBob", "name": "Bob"}
+BOB = {"agent": "bob", "name": "Bob"}
+OLD = "The board runs Bob from Bob Shell 2.2.0 on. To update Bob, in a terminal: npm install -g @ibm/bob@latest"
 RECORDS = {"b0b0b0b0-1": {"agent": "bob", "agentName": "IBM Bob", "folder": "/work/app", "folderSession": "bob", "prompt": "2026-12-01T09:00:00Z", "names": {},
                           "repliesThroughHooks": True, "resume": "", "shortName": "Bob", "drive": BOB}}
-INSTALLED = {"bob": {"key": "bob", "name": "Bob", "setting": "runBob"}, "claude": {"key": "claude", "name": "Claude", "setting": None}}
+INSTALLED = {"bob": {"key": "bob", "name": "Bob", "costs": True}, "claude": {"key": "claude", "name": "Claude", "costs": False}}
 SHOWN = """
 const words = () => { const seen = []; const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (walk.nextNode()) { const n = walk.currentNode, e = n.parentElement; if (e.closest("script, style, template")) continue; seen.push(n.textContent); }
@@ -28,8 +29,8 @@ class BobAlonePageTest(unittest.TestCase):
     def fixture(self, on=True, streams=None, home="bob", records=RECORDS, meta=(), items=(), ping=None, drive=None, agent=None):
         ping = dict({"version": "0.44.0", "installed": None, "published": None, "clone": None, "explain": {"by": "bob", "gone": None, "installed": [INSTALLED["bob"]]}}, **(ping or {}))
         return {"docs": {"streams": [card("w1", 1, "idle", owner="bob", blocks=[{"t": "p", "v": "The gate waits."}])] if streams is None else streams,
-                         "items": list(items), "talk": [], "meta": [{"id": "settings", "runBob": on}, *meta]}, "ping": ping,
-                "listening": {"sessions": [], "home": home, "records": records, "drive": drive or {}, "drivable": {"bob": BOB}, "agent": agent or {"name": "Bob", "repliesThroughHooks": True}}}
+                         "items": list(items), "talk": [], "meta": [{"id": "settings"}, *meta]}, "ping": ping,
+                "listening": {"sessions": [], "home": home, "records": records, "drive": drive or {}, "drivable": {"bob": dict(BOB, problem="" if on else OLD, about="Each turn costs coins.")}, "agent": agent or {"name": "Bob", "repliesThroughHooks": True}}}
 
     def probe(self, fixture, script, width=1280):
         ready = "window.board.version = '0.44.0'; window.board.ping = async () => (" + json.dumps(fixture["ping"]) + "); checkInstalled(); await wait(50); listeningChanged(" + json.dumps(fixture["listening"]) + ");\n"
@@ -50,7 +51,7 @@ finish({ named: words().filter(w => /claude|\\/board\\b|\\/plugin|reload-plugins
             hidden_phone = [w for w in result["named"] if w != result["needs"] and "claude.ai" not in w]
             self.assertEqual((hidden_phone, result["phone"]), ([], False), result)
             self.assertEqual((result["send"], result["repeat"]), ("Send to Bob", "New recurring card: Bob runs it at its first prompt after each due time"))
-        self.assertEqual(result["empty"], "No cards yet. Bob reads a card at its next prompt in this folder. With “Let the board run Bob” in the settings menu it starts at once.")
+        self.assertEqual(result["empty"], "No cards yet. Bob reads a card at its next prompt in this folder. " + OLD + ".")
         self.assertEqual(result["away"], "No session is listening. Replies are read at Bob's next turn.")
 
     def test_a_board_of_codex_with_no_conversation_yet_names_codex(self):
@@ -65,7 +66,7 @@ finish({ send: byId("nsSend").textContent, note: byId("explainNote").textContent
         fixture = self.fixture(on=False, streams=[card("w1", 1, "idle")], home="home", records={}, agent={"name": "Claude", "repliesThroughHooks": False}, ping={"explain": {"by": "claude", "installed": [INSTALLED["claude"]]}})
         result = self.probe(fixture, """openNewForm(); byId("cog").click(); await wait(50); openExplain("w1", "The gate waits.", "x");
 finish({ send: byId("nsSend").textContent, repeat: byId("nsRepeatWords").textContent, phone: byId("phoneSettings").hidden, needs: byId("phoneNeedsClaude").hidden,
-  note: byId("explainNote").hidden, off: byId("explainThis").disabled, choice: byId("explainWith").hidden, run: byId("runBobRow").hidden });""")
+  note: byId("explainNote").hidden, off: byId("explainThis").disabled, choice: byId("explainWith").hidden, run: byId("bobAloneRow").hidden });""")
         self.assertEqual(result, dict(result, send="Send to Claude", repeat="New recurring card: Claude runs it on a schedule", phone=False, needs=True, note=True, off=False, choice=True, run=True))
 
     def test_explain_says_what_it_costs_and_shows_the_cost(self):
@@ -79,26 +80,21 @@ finish({ hint, note, body: byId("explainBody").textContent, off: byId("explainAs
         self.assertEqual(result["note"], "Bob explains in a turn of its own, which costs coins. It has no tools in it.")
         self.assertEqual((result["body"], result["off"]), ("What this saysIt waits for the gate.Explained by Bob, cost 0.02.", False))
 
-    def test_switched_off_explain_and_the_overview_offer_the_switch(self):
+    def test_with_a_bob_the_board_cannot_run_the_overview_says_why(self):
         result = self.probe(self.fixture(on=False), """
-openExplain("w1", "The gate waits.", "x");
-const box = byId("explainNote"), explain = [box.textContent, byId("explainThis").disabled, byId("explainAsk").disabled];
-button(box, "Let the board run Bob").click(); await wait(30);
 const part = writtenOverview(), write = part.querySelector("#overviewWrite");
-finish({ explain, overview: part.querySelector("#overviewOff").textContent, off: write.disabled, title: write.title });""")
-        self.assertEqual(result["explain"], ["Explain runs a turn of Bob, which costs coins. First let the board run Bob.Let the board run Bob", True, True])
-        self.assertEqual([c[1] for c in result["calls"] if c[0] == "set meta/settings"], [{"runBob": True}])
-        self.assertEqual((result["overview"], result["off"]), ("Bob writes it in a turn the board starts, which costs coins. First let the board run Bob.Let the board run Bob", True))
+finish({ overview: part.querySelector("#overviewOff").textContent, off: write.disabled, title: write.title });""")
+        self.assertEqual((result["overview"], result["off"]), ("Bob writes it in a turn the board starts, and the board cannot run Bob yet. " + OLD + ".", True))
         self.assertIn("Ask Bob to write", result["title"])
 
     def test_the_choice_of_who_explains(self):
         both = {"by": "claude", "installed": [INSTALLED["claude"], INSTALLED["bob"]]}
         result = self.probe(self.fixture(streams=[card("w1", 1, "idle")], home="home", records={}, agent={"name": "Claude", "repliesThroughHooks": False}, ping={"explain": both}, on=False), """
 byId("cog").click(); await wait(50);
-const box = byId("explainWith"), before = [[...box.children].map(b => b.textContent + " " + b.getAttribute("aria-pressed")), byId("runBobRow").hidden, visible(box)];
+const box = byId("explainWith"), before = [[...box.children].map(b => b.textContent + " " + b.getAttribute("aria-pressed")), visible(box)];
 button(box, "Bob").click(); await wait(50);
-finish({ before, after: [[...box.children].map(b => b.textContent + " " + b.getAttribute("aria-pressed")), byId("runBobRow").hidden] });""")
-        self.assertEqual((result["before"], result["after"]), ([["Claude true", "Bob false"], True, True], [["Claude false", "Bob true"], False]))
+finish({ before, after: [[...box.children].map(b => b.textContent + " " + b.getAttribute("aria-pressed"))] });""")
+        self.assertEqual((result["before"], result["after"]), ([["Claude true", "Bob false"], True], [["Claude false", "Bob true"]]))
         self.assertEqual([c[1] for c in result["calls"] if c[0] == "set meta/settings"], [{"explainWith": "bob"}])
 
     def test_a_chosen_explainer_that_is_gone_is_said_and_the_other_offered(self):

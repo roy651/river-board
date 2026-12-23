@@ -432,7 +432,18 @@ def phone_push(project):
 # input and output. The plugin's hooks run there too. The shell of such a Bob has no BOB_SESSION, so the board names
 # the agent in RIVER_BOARD_AGENT.
 DRIVE_COMMAND = ["acp", "--log-level", "error"]
-DRIVE_SETTING = "runBob"            # the switch in meta/settings
+# What the person must know of it, for the installer, and with where the approvals are for the info of the session's tab.
+DRIVE_ABOUT = "What you write on a card starts Bob. Each turn costs coins, about 0.1 for a small one. Bob asks you only for what its own approval settings do not allow."
+DRIVE_INFO = DRIVE_ABOUT + " " + APPROVALS
+# With the option below Bob runs what its own check does not hold back: protected operations, risky commands, its own folder, outside the
+# workspace. The deny list holds too. Never --trust, which is about the folder.
+DRIVE_ALONE = ["--auto-approve"]
+DRIVE_ALONE_SETTING = "bobWithoutAsking"   # its switch in meta/settings
+# On the ask for a permission: why Bob asks, as far as the board can know it, and the way to allow a command for good. {here}
+# is the option that does it, when Bob offers one.
+DRIVE_WHY = "Bob asks for what its own approval settings do not allow, and for what it finds risky. The board does not read those settings, so it cannot say which part it is."
+DRIVE_WHY_ALONE = "Bob works without asking here. It still asks for what it finds risky or protected."
+DRIVE_ALLOW = "To allow a command for good: {here}add its first word in Bob's settings, Execute, Allowed commands. Every part of a chain needs its own entry."
 DRIVE_MIN_VERSION = (2, 2)          # 2.1 and older send no follow-up forms and were not tried
 DRIVE_UPDATE = "npm install -g @ibm/bob@latest"
 DRIVE_UPDATE_WORDS = "The board runs Bob from Bob Shell 2.2.0 on. To update Bob, in a terminal: " + DRIVE_UPDATE

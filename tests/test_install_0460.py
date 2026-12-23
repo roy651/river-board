@@ -174,10 +174,9 @@ class Machine:
         return json.loads(((project or self.project) / ".claude" / "board.json").read_text())
 
     def first_card(self):
-        """The person's yes to the question, and a card, as the page writes them."""
+        """A card, as the page writes it."""
         at = "2026-12-23T10:00:00Z"
         self.request("POST", "/api/write", {"page": True, "writes": [
-            {"op": "set", "collection": "meta", "doc_id": "settings", "data": {"runBob": True}},
             {"op": "set", "collection": "streams", "doc_id": "c1", "data": {"no": 1, "title": "A shop page", "state": "idle", "updatedAt": at}},
             {"op": "set", "collection": "items", "doc_id": "i1", "data": {"stream": "c1", "kind": "question", "askedBy": "you", "title": "Make a page", "reply": "Make a page",
                                                                          "status": "answered", "order": 1, "repliedAt": at}}]})
@@ -224,10 +223,10 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(code, 0, screen)
         commit = git(machine.github, "rev-parse", "HEAD")
         self.assertTrue(screen.strip().endswith("River Board " + VERSION + " (commit " + commit[:7] + ") is installed in ~/.river-board/app."), screen)
-        self.assertIn("Go on there: answer the question at the top, then write your first card. Bob answers on it.", screen)
+        self.assertIn("Go on there: write your first card. Bob answers on it.", screen)
         self.assertEqual(machine.pointer(), {"mode": "local", "title": "Dana's shop", "session": "bob"})
         self.assertEqual(machine.docs("meta")["board"]["title"], "Dana's shop")
-        self.assertNotIn("settings", machine.docs("meta"))  # whether the board runs Bob is the person's to say
+        self.assertIn("What you write on a card starts Bob. Each turn costs coins, about 0.1 for a small one.", screen.split("Go on? [Y/n]")[0])
         self.assertEqual(sorted(path.name for path in machine.app.parent.iterdir()), ["app", "boards"])
         command = json.loads(machine.hooks.read_text())["hooks"]["SessionStart"][0]["hooks"][0]["command"]
         self.assertIn(str(machine.app / "plugins" / "river-board" / "skills" / "board" / "board_hooks.py"), command)

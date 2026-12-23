@@ -218,7 +218,7 @@ STAND_IN = """
     presence,
     meters: () => call("GET", "/api/meters"),
     // {stream, text, again} -> {terms, summary, at, cached}. A failure throws with the message for the dialog.
-    explain: (body) => call("POST", "/api/explain", body),
+    explain: (body) => call("POST", "/api/explain", Object.assign({ page: true }, body)),
     // The turns that wrote lines on the card, for "Full text": [{id, sid, start, end, text, lines}].
     turns: async (stream) => (await call("GET", "/api/turns?stream=" + encodeURIComponent(stream))).turns,
     ping: () => call("GET", "/api/ping"),
@@ -1170,13 +1170,14 @@ class Store:
         """Tells every stream which sessions listen, the home session, the session record (records_for_page), what the
         sessions the board runs are doing (`drive`, board_driver.Driver.view), the agent this server was started by (`agent`),
         whose name an unrecorded session gets, and how it can run a session no conversation is recorded for, by its name
-        (`drivable`, with `problem`: why it cannot run that agent, "" when it can, null when it did not look)."""
+        (`drivable`, with `problem`: why it cannot run that agent, "" when it can, null when it did not look, `about`: what
+        the person must know of it, and `since`: replies from before it start no turn, Driver.starts_a_turn)."""
         own = agent.current()
         with self.lock:
             self.broadcast(event_text("listening", {"sessions": self.waiting_sessions(), "home": self.home_session(), "records": self.records_for_page(),
                                                     "agent": {"name": own.SHORT_NAME, "repliesThroughHooks": own.REPLIES_THROUGH_HOOKS},
                                                     "drive": self.driver.view() if self.driver else {},
-                                                    "drivable": {adapter.SESSION_NAME: dict(drive_fields(adapter), problem=self.driver.problems.get(adapter.NAME) if self.driver else None)
+                                                    "drivable": {adapter.SESSION_NAME: dict(drive_fields(adapter), problem=self.driver.problems.get(adapter.NAME) if self.driver else None, about=adapter.DRIVE_INFO, since=self.driver.since if self.driver else None)
                                                                  for adapter in board_driver.driven_adapters()}}))
 
     def waiting_sessions(self):
@@ -1417,7 +1418,7 @@ class Handler(BaseHTTPRequestHandler):
             # Runs on this request's own thread for as long as the agent takes; the server answers other
             # requests meanwhile.
             try:
-                self.send_json(200, board_explain.explain(self.server.store, body, self.server.explaining))
+                self.send_json(200, board_explain.explain(self.server.store, body, self.server.explaining, body.get("page") is True or self.headers.get("Origin") is not None))
             except board_explain.Failed as failure:
                 raise Refused(failure.status, str(failure))
         elif url.path == "/api/move-under":
@@ -1671,15 +1672,15 @@ class Handler(BaseHTTPRequestHandler):
 
 def resume_fields(sid, agent_name, folder):
     """`agentName`, `shortName` (how a card names it), `resume`, the command that opens the conversation again ("" when the conversation's agent has none
-    to give), `repliesThroughHooks`, true for an agent without a waiter, and `drive`, {setting, name} for an agent whose
-    turns the board can run (its switch in meta/settings and its short name), else null."""
+    to give), `repliesThroughHooks`, true for an agent without a waiter, and `drive`, {agent, name} for an agent whose
+    turns the board can run, else null."""
     adapter = agent.AGENTS.get(agent_name) or agent.current()
     return {"agentName": adapter.DISPLAY_NAME, "shortName": adapter.SHORT_NAME, "resume": adapter.resume_command(sid, folder), "repliesThroughHooks": adapter.REPLIES_THROUGH_HOOKS,
             "drive": drive_fields(adapter)}
 
 
 def drive_fields(adapter):
-    return {"setting": adapter.DRIVE_SETTING, "name": adapter.SHORT_NAME} if adapter.DRIVE_COMMAND else None
+    return {"agent": adapter.NAME, "name": adapter.SHORT_NAME} if adapter.DRIVE_COMMAND else None
 
 
 def write_server_file(path, port, token):

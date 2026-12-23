@@ -125,8 +125,8 @@ def ask(adapter, driver, task, role, prompt, seconds):
     """The agent's answer to `prompt` as (text, cost or None), or Failed. `role` is its system prompt and `task` names in the
     messages what the turn is for. The place it takes in the turns of the hour goes back when it was not asked."""
     name = adapter.SHORT_NAME
-    if not driver.is_on(adapter):
-        raise Failed(409, task + " runs a turn of " + name + ", which costs coins. First let the board run " + name + ", in the settings menu.")
+    if board_driver.switched_off():
+        raise Failed(409, "This board runs no agents: " + board_driver.OFF_VARIABLE + " is off.")
     slot = driver.take_slot()
     if slot is None:
         raise Failed(429, name + " ran " + str(driver.turns_an_hour()) + " turns in the last hour, the most the board starts by itself. Try again later.")

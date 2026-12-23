@@ -304,7 +304,7 @@ def is_driven(store, card):
     """Whether the board runs the turns of the card's session now."""
     driver, session = store.driver, card["data"].get("owner") or store.home_session()
     adapter = driver.adapter_of(session) if driver and session else None
-    return adapter is not None and driver.is_on(adapter)
+    return adapter is not None and driver.can_run(adapter)
 
 
 def go_on(batch, card, answer):

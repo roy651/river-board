@@ -34,7 +34,7 @@ class ExplainThroughBobTest(test_driver_0420.DriverTest):
         self.put("streams", "card", "update", summary="From a teammate.", blocks=[{"t": "p", "v": HOSTILE}])
 
     def explain(self, text=HOSTILE, **more):
-        return self.call("POST", "/api/explain", dict({"stream": "card", "text": text, "by": "bob"}, **more))
+        return self.call("POST", "/api/explain", dict({"stream": "card", "text": text, "by": "bob", "page": True}, **more))
 
     def says(self, *steps, **more):
         """What the next turn does: the fake counts the turns from the first."""
@@ -112,11 +112,14 @@ class ExplainThroughBobTest(test_driver_0420.DriverTest):
         self.assertEqual((status, answer["error"]), (502, "Bob did not open a conversation without tools, so the board asked nothing."))
         self.assertEqual((self.log("prompt"), self.started()), ([], 0))
 
-    def test_the_switch_and_the_hours_limit(self):
+    def test_a_session_cannot_spend_a_turn_on_it(self):
+        status, answer = self.explain(page=False)
+        self.assertEqual((status, answer["error"], self.log("arguments")), (403, "An explanation by Bob costs the person coins, so only they ask for it, on the page.", []))
+
+    def test_the_hours_limit_and_a_board_that_runs_no_agents(self):
         self.says({"say": json.dumps(ANSWER)})
-        self.switch(False)
-        status, answer = self.explain()
-        self.assertEqual((status, answer["error"]), (409, "Explain runs a turn of Bob, which costs coins. First let the board run Bob, in the settings menu."))
+        with mock.patch.dict(os.environ, {"RIVER_BOARD_RUN_AGENTS": "off"}):
+            self.assertEqual(self.explain()[0], 409)
         self.assertEqual(self.log("arguments"), [])
         self.switch(True, turnsPerHour=1)
         self.assertEqual(self.explain()[0], 200)
@@ -195,17 +198,16 @@ class ExplainThroughBobTest(test_driver_0420.DriverTest):
         report = lambda: {line["check"]: line for line in self.call("GET", "/api/doctor")[1]["lines"]}
         with mock.patch.dict(os.environ, {"RIVER_BOARD_AGENT": "bob"}):
             lines = report()
-            self.assertEqual(lines["explain"]["detail"], "Explain runs a turn of IBM Bob without tools, which costs coins, once the board may run Bob")
+            self.assertEqual(lines["explain"]["detail"], "Explain runs a turn of IBM Bob without tools, which costs coins")
             self.assertEqual((lines["approval"]["state"], lines["approval"]["detail"]), ("info", agent_bob.APPROVALS))
             self.install_claude()
             self.assertIn("Explain runs " + str(self.bob / "bin" / "claude"), report()["explain"]["detail"])
             self.switch(True, explainWith="bob")
             self.assertIn("a turn of IBM Bob", report()["explain"]["detail"])
-        self.assertIn('id="runBobHint" hidden>' + agent_bob.APPROVALS + "</div>", PAGE.read_text())  # the switch says the same
 
     def test_who_explains(self):
         ping = lambda: self.call("GET", "/api/ping")[1]["explain"]
-        bob, claude = {"key": "bob", "name": "Bob", "setting": "runBob"}, {"key": "claude", "name": "Claude", "setting": None}
+        bob, claude = {"key": "bob", "name": "Bob", "costs": True}, {"key": "claude", "name": "Claude", "costs": False}
         self.says({"say": json.dumps(ANSWER)})
         self.assertEqual(ping(), {"by": "bob", "gone": None, "installed": [bob]})
         self.install_claude()

@@ -36,12 +36,13 @@ no sudo and leaves your shell's files alone. To look first, end the line with `s
 Or tell Bob: "Install River Board: read https://raw.githubusercontent.com/roy651/cc-plugins/main/plugins/river-board/INSTALL.md
 and follow it."
 
-1. The page asks "Let the board run Bob?". Yes: what you write on a card starts Bob, with no terminal. Each turn costs coins,
-   about 0.1 for a small one. What Bob does without asking you is its own setting: "Tool Auto-approval" in the IBM Bob app's
-   Settings, or `approval` in `~/.bob/settings/settings.json` where there is no app.
-2. Write the first card: what Bob should do in this project. Bob answers on the card.
+Write the first card: what Bob should do in this project. Bob answers on the card, with no terminal.
 
-The board runs Bob from Bob Shell 2.2.0 on. With 2.0 or 2.1, or after Not now, Bob reads a card at your next prompt in a terminal:
+**What you write on a card starts Bob. Each turn costs coins, about 0.1 for a small one, and Bob asks you only for what its own
+approval settings do not allow.** You set those in "Tool Auto-approval" in the IBM Bob app's Settings, or `approval` in
+`~/.bob/settings/settings.json` where there is no app.
+
+The board runs Bob from Bob Shell 2.2.0 on. With 2.0 or 2.1, Bob reads a card at your next prompt in a terminal:
 start `bob` in the project's folder, trust the folder when Bob asks, and type `/river-board:board open`. More in
 [Bob](docs/reference.md#bob).
 
@@ -71,8 +72,8 @@ versions by itself. See [Updates](docs/reference.md#updates). What changed in ea
 ### Without Claude Code
 
 Missing on a machine with only Codex or Bob: the board on your phone with its pushes, and the session meters. On Codex alone
-also Explain, and a written overview is not started by its button: ask your session for one. With Bob both need "Let the
-board run Bob", since each is a turn that costs coins.
+also Explain, and a written overview is not started by its button: ask your session for one. With Bob each of
+the two is a turn that costs coins.
 
 ## Why
 
@@ -154,7 +155,7 @@ that owns the card.
 
 - **Claude Code, Codex and IBM Bob.** The board works with Claude Code, with OpenAI's Codex CLI and with IBM Bob.
   The one line connects the agents it finds, and `board.py doctor` says whether this session is wired up, one line
-  per check with its fix. The board can run Bob's turns itself, so a reply on a card gets an answer with no terminal.
+  per check with its fix. The board runs Bob's turns itself, so a reply on a card gets an answer with no terminal.
   See [Agents](docs/reference.md#agents) and, for Bob, [docs/agents/bob.md](docs/agents/bob.md).
 
 Also: a split view with the cards as a list beside the chosen card, an explanation of any block in plain words,
@@ -219,9 +220,7 @@ The full reference is in [docs/reference.md](docs/reference.md):
 - The page opens only on the machine that runs the session. Away from it, answer on the optional board on your
   phone. Its replies reach the board when the home session reads the page.
 - Claude cannot see the page, so layout problems are reported by you.
-- On IBM Bob, a reply reaches the session only with your next prompt in it, unless the board runs Bob ("Let the board
-  run Bob" in the cog, off by default since each turn costs coins; Bob Shell 2.2.0 or later). It then asks you only for what
-  its own approval settings do not allow already. In a terminal, Bob runs the
+- On IBM Bob older than Bob Shell 2.2.0, a reply reaches the session only with your next prompt in it. In a terminal, Bob runs the
   hooks only in a trusted folder, and skips them without a word elsewhere.
 - More in [Limits](docs/reference.md#limits).
 

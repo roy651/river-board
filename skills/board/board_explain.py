@@ -99,7 +99,7 @@ def card_text(card, talk, agent_name="Claude"):
     chat = sorted((t for t in talk if t.get("stream") == card.get("id")), key=lambda t: str(t.get("at")))[-CHAT_LINES:]
     lines += ["", "Last chat lines:"]
     for t in chat:
-        who = agent_name if t.get("who") == "claude" else "The person"
+        who = {"claude": agent_name, "team": "A teammate", "board": "The board"}.get(t.get("who"), "The person")
         lines.append(str(t.get("at") or "") + " " + who + ": " + str(t.get("text") or "")[:CHAT_LINE_MAX])
     return "\n".join(lines)[:CARD_MAX]
 
@@ -283,12 +283,12 @@ def choice(store, found):
 
 
 def for_page(store):
-    """What the page's Explain and its choice in the settings menu show: the installed ones, each with the switch it needs
-    in meta/settings, the one that explains, and the name of a chosen one that is gone."""
+    """What the page's Explain and its choice in the settings menu show: the installed ones, each with whether
+    it costs coins, the one that explains, and the name of a chosen one that is gone."""
     found = explainers()
     one, gone = choice(store, found)
     return {"by": one.NAME if one else None, "gone": gone.SHORT_NAME if gone else None,
-            "installed": [{"key": adapter.NAME, "name": adapter.SHORT_NAME, "setting": adapter.DRIVE_SETTING if hasattr(adapter, "closed_mode") else None} for adapter in found]}
+            "installed": [{"key": adapter.NAME, "name": adapter.SHORT_NAME, "costs": hasattr(adapter, "closed_mode")} for adapter in found]}
 
 
 def explainer_for(store, named):
@@ -306,11 +306,12 @@ def explainer_for(store, named):
     return adapter
 
 
-def explain(store, body, running):
+def explain(store, body, running, by_page=True):
     """The answer for {stream, text, block, question, again} as {terms, summary, at, cached}, with `question` when one
     was asked, and `by` and `cost` when another agent than Claude Code answered. `block` is the block a selected `text` comes
     from. `running` is the board's lock: one call at a time, a second is told to wait. The store's own lock is not held
-    while the agent answers, so the board keeps serving."""
+    while the agent answers, so the board keeps serving. A turn that costs coins needs the person's press on the page (`by_page`), as
+    the settings that cost money do."""
     stream, text, again = body.get("stream"), body.get("text"), body.get("again") is True
     if not isinstance(stream, str) or not isinstance(text, str) or not text.strip():
         raise Failed(400, "Explain needs the card's id and the text to explain.")
@@ -329,6 +330,8 @@ def explain(store, body, running):
     if kept and not again:
         return dict(kept["data"], cached=True)
     adapter = explainer_for(store, body.get("by"))
+    if hasattr(adapter, "closed_mode") and not by_page:
+        raise Failed(403, "An explanation by " + adapter.SHORT_NAME + " costs the person coins, so only they ask for it, on the page.")
     if not running.acquire(blocking=False):
         raise Failed(409, BUSY)
     try:

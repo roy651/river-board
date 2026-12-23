@@ -93,6 +93,7 @@ BACKOFF_FIRST, BACKOFF_MAX = 1, 60
 READ_TIMEOUT = 45          # the hub pings every 15 s: a stream silent this long is dead
 PRESENCE_SECONDS = 60      # how often the sender tells the hub a page is open, besides each change
 TEXT_MAX = 20000
+REFUSAL_MAX = 200          # characters of a hub's refusal on a card
 ID_LETTERS = string.ascii_lowercase + string.digits
 # How often the cache reads the roster and the overview: while a page shows the Team tab, and otherwise.
 POLL_TEAM_SECONDS = float(os.environ.get("RIVER_BOARD_TEAM_POLL_TEAM_SECONDS", 15))
@@ -750,9 +751,10 @@ class TeamLink:
 
     def refused(self, entry, why):
         """A change the hub refused for good shows on its card. A note from an ask: the ask is open again, and its tracking card
-        ends. Any other note: its tracking card says so, in place of what it waited on. A reply, a take, a done, or a note without a tracking card: the card it went from gets the line "Not
-        delivered: ..."."""
-        path, at = entry["path"], now_text()
+        ends. Any other note: its tracking card says so, in place of what it waited on. A reply, a take, a done, or a note without
+        a tracking card: the card it went from gets the board's own line "Not delivered: ...". The words are the hub's, so they are
+        cut, and never stand as the person's."""
+        path, at, why = entry["path"], now_text(), first_line(why, REFUSAL_MAX)
         with self.store.lock:
             asked = self.opened_again(entry["clientId"]) if path == "/api/send" else []
             if path == "/api/send" and self.store.get("streams", "track-" + entry["clientId"]):
@@ -764,7 +766,7 @@ class TeamLink:
             card_id = entry.get("card") if path == "/api/send" else "note-" + entry["body"]["noteId"] if path in ("/api/reply", "/api/take", "/api/done") else None
             if card_id and self.store.get("streams", card_id):
                 self.store.write([{"op": "update", "collection": "streams", "doc_id": card_id, "data": touched(at)},
-                                  talk(card_id, "you", "click", "Not delivered: " + why, at)] + asked)
+                                  talk(card_id, "board", "update", "Not delivered: " + why, at)] + asked)
 
     def queue(self, path, body, card=None):
         """Adds a change to the outbox. `card` is the card a refusal is told on, for a note without a tracking card."""

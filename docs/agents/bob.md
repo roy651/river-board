@@ -100,7 +100,7 @@ Known limits:
 | `bob acp` speaks the Agent Client Protocol: JSON-RPC messages, one per line, on stdin and stdout. It ends by itself, with exit code 0, when its input closes. | G, L |
 | The plugin's SessionStart, UserPromptSubmit and Stop hooks run there. What UserPromptSubmit prints reaches the model, and Stop runs before the prompt's answer comes. | L |
 | Its shell and its hooks have no `BOB_SESSION`. The board sets `RIVER_BOARD_AGENT=bob`, `RIVER_BOARD_SESSION` and `RIVER_BOARD_DRIVEN` (the board's folder) for them. | L, B |
-| `bob --version` prints the version, which the board's server reads to know whether it can run this Bob before it asks "Let the board run Bob?". The installer reads it too: older than 2.0 it installs nothing for Bob. | run by hand |
+| `bob --version` prints the version, which the board's server reads to know whether it can run this Bob. The installer reads it too: older than 2.0 it installs nothing for Bob. | run by hand |
 | `initialize` gives the version in `agentInfo.version`, on 2.0.7 and 2.1.0 too. Those say `bob/extensions` version 1 and send no follow-up forms. | L, run by hand |
 | `session/load` replays the conversation and ends with a `usage_update`; `session/resume` replays nothing and gives no cost. A conversation that is gone answers -32002. | L, B |
 | `usage_update.cost.amount` is what the conversation cost so far, over every process, with the currency `XXX`. A turn's cost is the difference. | L |
@@ -114,7 +114,15 @@ Known limits:
 | A follow-up question is `elicitation/create` with `_meta["bob/form"]` `followup`, a field `answer` with the choices and a text field `other`. The client has to say it takes forms. | G, L |
 | A folder with no trust decision is trusted for the session, and nothing is saved. One marked untrusted is refused. | G |
 
-The switch "Let the board run Bob" (`meta/settings.runBob`) is the person's alone, since each turn costs coins. So are "Explain
+| `bob acp --auto-approve` approves every tool call but those for which Bob requires a person: a command its check finds risky, one on the ask list, its own folder, outside the workspace when that is not allowed. It holds for the process. The deny list is checked before it. It has no effect in an untrusted folder. | B |
+| With it, `echo`, `mkdir ... && touch ... && ls`, `python3 -c ...` and a new file ran with no request. `rm -rf sub && ls -la` still asked, with "Allow once" and "Reject" and no "Always allow", and a follow-up question still came. | L, 2026-12-23 |
+| A command that runs goes from `pending` to `in_progress`, then to `completed`, or to `failed` when it exits with an error. One that was rejected goes from `pending` to `failed`. So the list of what ran takes those that were `in_progress`. | L, 2026-12-23 |
+| "Always allow" (`allow_always`) is not offered for what always needs a person, such as a risky command. | B, L |
+
+**What you write on a card starts Bob. Each turn costs coins, about 0.1 for a small one, and Bob asks you only for what its own approval
+settings do not allow.** The board runs every Bob it can, with no switch: `bob --version` has to say 2.2.0 or later.
+
+The switch "Bob works without asking (risky)" (`meta/settings.bobWithoutAsking`) is the person's alone. So are "Explain
 with" and "Overview in the morning digest". They are changed on the page, in the settings menu. The server refuses such a
 write from `board.py`, Bob's own included, and a restored snapshot keeps the board's present values. This keeps commands apart,
 not programs: one that runs as the person can read the server's token and post as the page does.
