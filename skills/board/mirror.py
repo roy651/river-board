@@ -49,7 +49,7 @@ OFF = {"off": True}
 MAX_OPS = 50
 # The version of mirror_page.html. Raise it with every change of the page: `board.py mirror` then says to republish
 # the page over its slug. A page published before 0.35.0 has none in meta/mirror.
-SHELL_VERSION = 9
+SHELL_VERSION = 10
 # A reply stays on the page this long after its ask left the copy.
 REPLY_KEPT = timedelta(days=1)
 
@@ -91,6 +91,12 @@ def group_of(card):
     return state if state in STATE_ORDER else "idle"
 
 
+def place_of(card, items):
+    """The state whose tab the card is in: `you` for any card with an open ask, as on the board. A teammate's answer does not
+    count here: the copy leaves it out, so there would be nothing to press."""
+    return "you" if board_items.moves_up(card, open_asks(card, items)) else group_of(card)
+
+
 def open_asks(card, items):
     """The card's open items that ask the person, in the session's order. Notes the person wrote are not asks, and a teammate's
     words stay on this machine."""
@@ -106,18 +112,18 @@ def copied_asks(card, items):
 
 
 def open_cards(board):
-    """(card, open asks) for every card that is not done and not archived, in the board's order of states. Within a
-    state, parked cards by due time (soonest first, those without a readable due last), other cards with an open ask
+    """(card, open asks) for every card that is not done and not archived, in the board's order of states, a card with an
+    open ask under `you`. Within a state, parked cards by due time (soonest first, those without a readable due last), other cards with an open ask
     first; then the card updated last; then the session's order. A team note's card (one with `team`: an incoming or
     taken note, a tracking card, a card of answers) is left out, since it holds teammates' words."""
     cards = [c for c in board["streams"] if not c.get("archived") and c.get("state") != "done" and "team" not in c]
 
     def place(card):
-        due = parse_time(card.get("due"))
-        in_group = (due is None, due.timestamp() if due else 0) if group_of(card) == "parked" else (not open_asks(card, board["items"]), 0)
+        due, group = parse_time(card.get("due")), place_of(card, board["items"])
+        in_group = (due is None, due.timestamp() if due else 0) if group == "parked" else (not open_asks(card, board["items"]), 0)
         updated = parse_time(card.get("updatedAt"))
         latest_first = -updated.timestamp() if updated else 0
-        return (STATE_ORDER.index(group_of(card)), in_group, latest_first, card.get("order") or 0)
+        return (STATE_ORDER.index(group), in_group, latest_first, card.get("order") or 0)
     return [(card, open_asks(card, board["items"])) for card in sorted(cards, key=place)]
 
 
@@ -215,10 +221,13 @@ def card_label(card):
     return "W" + str(number) + ("." + str(sub) if isinstance(sub, int) and not isinstance(sub, bool) else "")
 
 
-def card_doc(card, asks, server_cards=()):
-    """One open card as its database document. `server_cards`: the ids of the cards the board's server runs."""
+def card_doc(card, asks, server_cards=(), place=None):
+    """One open card as its database document. `server_cards`: the ids of the cards the board's server runs. `place`: the tab it
+    is in, when that is not its state's; what it does meanwhile then goes as `doing`, but for an idle card."""
     state = group_of(card)
-    doc = {"label": card_label(card), "title": text(card.get("title") or "Untitled card"), "state": state}
+    doc = {"label": card_label(card), "title": text(card.get("title") or "Untitled card"), "state": place or state}
+    if doc["state"] != state != "idle":
+        doc["doing"] = state
     if card.get("news"):
         doc["news"] = text(card["news"])
     if card.get("next"):
@@ -255,7 +264,7 @@ def wanted_docs(data_dir):
     board = read_data(data_dir)
     shown = [(card, copied_asks(card, board["items"])) for card, _ in open_cards(board)]
     server_cards = {card["id"] for card in board["streams"] if isinstance(card.get("repeat"), dict) and card["repeat"].get("by") == "server"}
-    docs = {"cards/" + doc_id(card): card_doc(card, asks, server_cards) for card, asks in shown}
+    docs = {"cards/" + doc_id(card): card_doc(card, asks, server_cards, place_of(card, board["items"])) for card, asks in shown}
     asks = sum(len(asks) for _, asks in shown)
     team_notes = sum(1 for card in board["streams"] if card.get("state") == "incoming" and not card.get("archived"))
     head = {"title": board_title(board), "order": [path.split("/", 1)[1] for path in docs], "cards": len(shown), "asks": asks,

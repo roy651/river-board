@@ -1282,7 +1282,7 @@ def status(board, session, home):
         parked = card.get("state") == "parked"
         if not (open_items or answered or stale or parked or is_recurring(card)):
             continue
-        line = card_name(card) + ": " + str(card.get("state") or "no state") + ", " + str(len(open_items)) + " open" + named_asks(open_items, card) + ", " + str(len(answered)) + " answered" + named_asks(answered, card)
+        line = card_name(card) + ": " + board_items.state_words(card, mine, "no state") + ", " + str(len(open_items)) + " open" + named_asks(open_items, card) + ", " + str(len(answered)) + " answered" + named_asks(answered, card)
         waiting = sum(1 for i in answered if unseen(i))
         if waiting:
             line += " (" + str(waiting) + " not read yet)"

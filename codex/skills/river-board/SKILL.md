@@ -589,7 +589,8 @@ change.
   other state (`claude`, `active`, `need`): Codex works on it is `running`, the person has to act is `you`. A card that has
   one from before keeps it until you write a known one, and `check` names it. A recurring card is `parked` between runs, `running` during one, and
   `idle` while paused; it is never `you`. The page shows a parked recurring card as "scheduled"; the state stays
-  `parked`.
+  `parked`. The page has a card with an open ask under You, whatever its `state`; still set `you` yourself when nothing but
+  the person's answer is needed.
 - `deadline` ("YYYY-MM-DD", a date, no time) and `area` (the name of the card's area, at most 40 characters, see
   "Areas") are optional card fields. Clear either with `null`. The page shows and edits them, and on a team they are
   shared with teammates. `check` (and every write) flags a deadline that is not a date and an area over 40

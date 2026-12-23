@@ -115,7 +115,10 @@ check off there.
   `board.py check` names a card whose transcript ran 5 or more of Claude's lines past them.
 - **Cards in groups by state**: Incoming, Needs you, Running, Blocked, Idle, Parked, Done, each a group with a band
   at its left that names the state, counts its cards (Needs you: those you have not answered) and folds or opens the group on a click. Idle and Parked start
-  folded, and what you fold is kept per viewer. A state with no card has no group. The board refuses any other state, and tells the
+  folded, and what you fold is kept per viewer. A state with no card has no group. A card with an open ask is
+  under Needs you whatever its state, says "your move", and shows what it does meanwhile in a small second pill ("running",
+  "blocked by W81"); after your answer it goes back once you click outside it. A card you type in stays where it is until you leave
+  it; one that only has the focus, until the page was not touched for a minute. The board refuses any other state, and tells the
   session what to use; a card that has one from before 0.45.0 shows under Idle as "unknown state <its state>". Within a group, news first, but
   parked cards by due time only, soonest first. The split view's list uses the same groups. When the order changes
   while you read, the card you look at stays in place. A card's left edge carries its state's colour. A sub-card
@@ -449,7 +452,7 @@ that its earlier versions still hold the card text of the old copies.
 
 ### Phone push
 
-When a turn leaves a new ask for you on a card that needs you, Claude Code pushes one notification to the Claude app
+When a turn leaves a new ask for you, also on a card that runs, is blocked or parked, Claude Code pushes one notification to the Claude app
 on your phone: "W35, W41 need you: <the first ask's title>", with the phone page's link while it is published. The
 session first refreshes the page so the new ask is on it, then pushes. The session that wrote the ask sends it, the
 home session or a joined one; `board.py push-text <item ids>` makes the line. Tick "Phone push shows card numbers only"

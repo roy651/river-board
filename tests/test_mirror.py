@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 from test_board import CHROME, NODE, REAL_HOME, BoardTest, page_function, utc_in
 
@@ -342,10 +343,10 @@ class PushTextTest(unittest.TestCase):
         self.assertEqual(board_push.push_text(board, ["i1", "i2"]), "W35, W41 need you: Deploy 8778 tonight?")
         self.assertEqual(board_push.push_text(board, ["i1", "i2", "i3"]), "W35, W41 need you: Earlier ask")
         self.assertEqual(board_push.push_text(self.board(settings={"pushNumbersOnly": True}), ["i1", "i2"]), "W35, W41 need you")
-        # Nothing for the person's own items, a card not waiting on the person, a closed item or an unknown id.
-        for ids in [["mine"], ["run"], ["shut"], ["nope"], []]:
+        # Nothing for the person's own items, a closed item or an unknown id.
+        for ids in [["mine"], ["shut"], ["nope"], []]:
             self.assertEqual(board_push.push_text(board, ids), "", ids)
-        self.assertEqual(board_push.push_text(board, ["mine", "run", "i1"]), "W41 needs you: Second card ask")
+        self.assertEqual(board_push.push_text(board, ["mine", "run", "i1"]), "W41, W7 need you: Second card ask")
 
     def test_under_200_characters(self):
         long_title = "word " * 80
@@ -666,6 +667,11 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
             ("items", "q1", {"stream": "two", "status": "open", "askedBy": "claude", "title": "First of two", "order": 1, "options": ["Yes", "No"]}),
             ("items", "q2", {"stream": "two", "status": "answered", "askedBy": "claude", "title": "Second of two", "order": 2, "options": ["Now", "Later"], "choice": "Now"}),
             ("items", "q3", {"stream": "nono", "status": "open", "askedBy": "claude", "title": "Ask on a card without a number", "options": ["Fine"]})])
+        # Each card in the tab of its own state, as an older copy has them, so that these tests find cards with an ask
+        # in three tabs. Where a card with an ask stands now is in test_your_move.py.
+        own_tabs = mock.patch.object(mirror, "place_of", lambda card, items: mirror.group_of(card))
+        own_tabs.start()
+        self.addCleanup(own_tabs.stop)
 
     def run_page(self, width):
         """Runs the page in a frame `width` pixels wide (headless Chrome's window is at least 500), with the database's

@@ -365,6 +365,13 @@ select.line.schedkind, input.line.schednum { width: auto; padding: 4px 8px; }
 /* "running" while Claude has read the reply and works on it has the look of the running pill: .pill.running above. */
 .pill.new { background: var(--accent); color: var(--bg); }
 .pill.finished { background: var(--ok-soft); color: var(--ok); }
+/* What a card under You does meanwhile, beside its "your move". */
+.pill.doing { font-size: 11px; padding: 0 7px; }
+/* One pill more on the head: the title keeps room, and the pills at the right go under each other. */
+@media (min-width: 521px) {
+  .stream-head:has(.pill.doing) { grid-template-columns: auto minmax(10em, 1fr) auto; }
+  .stream-head.movable:has(.pill.doing) { grid-template-columns: auto auto minmax(10em, 1fr) auto; }
+}
 button.pill { border: 0; font-family: var(--mono); font-size: 12px; cursor: pointer; }
 button.pill:hover { text-decoration: underline; }
 .stream-meta { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
@@ -954,6 +961,17 @@ const openFolds = new Set();
 let flipId = "";
 // A card just marked read keeps its place until the operator clicks outside it or opens another card.
 let heldRead = null;        // { id, rank, unread }
+// The cards that stay in the group they were drawn in, though their asks or their state would move them: card id -> group (see
+// holdPlaces). drawnIn: each card's group in the last drawing. drawnUp: the cards under You for their asks alone then. leftFor:
+// the card the person just went to ("" for none), until the next drawing; null when they went nowhere.
+const held = new Map();
+let drawnIn = new Map(), drawnUp = new Set(), leftFor = null;
+// Those held for the focus alone, which a person who walked away leaves behind: it holds a card only until the page was not
+// touched (a key, a press, the wheel, the mouse) for FOCUS_HOLDS_MS. Words not sent hold it longer.
+const FOCUS_HOLDS_MS = 60000, heldByFocus = new Set();
+let lastTouched = Date.now(), focusTimer = 0;
+for (const name of ["keydown", "pointerdown", "pointermove", "wheel"]) document.addEventListener(name, () => { lastTouched = Date.now(); }, { capture: true, passive: true });
+function isAway() { return Date.now() - lastTouched >= FOCUS_HOLDS_MS; }
 // The sessions whose waiter is connected to the board's server, and the home session, which owns the cards with no
 // owner. A reply wakes Claude at once only while the session that owns its card waits.
 let listening = { sessions: [], home: "" };
@@ -2043,7 +2061,7 @@ function sentWords(sent) {
 }
 function sentLine(item) {
   const line = el("div", "wait", sentWords(item.sent) + "."), track = item.sent.noteId && state.streams.find(c => c.id === "track-" + item.sent.noteId);
-  if (track) line.append(" ", familyLink(track, stateKey(track)));
+  if (track) line.append(" ", familyLink(track, placeKey(track)));
   if (track) line.lastChild.textContent = hasNumber(track) ? cardLabel(track) : track.title;
   return line;
 }
@@ -2152,10 +2170,10 @@ const STATE_ORDER = ["incoming", "you", "running", "blocked", "idle", "parked", 
 // due last; the "new" pill does not lift them. Other cards with the "new" pill first, then those that need the person,
 // then those with news, then the rest. Then the card updated last first, then the session's order.
 function streamOrder(a, b) {
-  const group = (s) => { const n = STATE_ORDER.indexOf(String(s.state || "idle")); return n < 0 ? STATE_ORDER.indexOf("idle") : n; };
+  const group = (s) => STATE_ORDER.indexOf(placeKey(s));
   const unread = (s) => (heldRead && heldRead.id === s.id ? heldRead.unread : facts(s).unread) ? 0 : 1;
   const due = (s) => { const t = logTime(s.due); return isFinite(t) ? t : Infinity; };
-  const inGroup = a.state === "parked" ? due(a) - due(b) : unread(a) - unread(b) || rankOf(a) - rankOf(b);  // Infinity - Infinity is NaN, which falls through
+  const inGroup = placeKey(a) === "parked" ? due(a) - due(b) : unread(a) - unread(b) || rankOf(a) - rankOf(b);  // Infinity - Infinity is NaN, which falls through
   const latestFirst = String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
   return group(a) - group(b) || inGroup || latestFirst || (a.order || 0) - (b.order || 0);
 }
@@ -2166,6 +2184,62 @@ function archiveOrder(a, b) { return rankOf(a) - rankOf(b) || (a.order || 0) - (
 // a state not in STATE_ORDER goes with idle) and a dimmer look for a parked, blocked or done card. A card with news or
 // an open ask, parked past its due time, or blocked past its nudge date, is not dimmed.
 function stateKey(s) { const st = String(s.state || "idle"); return STATE_ORDER.includes(st) ? st : "idle"; }
+// A card with an open ask is the person's move, also while it runs, is blocked, idle or parked: it stands under You and says "your
+// move". Its stored state stays as it is, and shows in a second pill (doingPill). board_items.moves_up is the same rule for the
+// phone page, the status and the snapshot.
+function movedUp(s, f) { return !s.archived && !["incoming", "you", "done"].includes(stateKey(s)) && (f || facts(s)).asked.some(i => i.status === "open"); }
+function ownPlace(s) { return movedUp(s) ? "you" : stateKey(s); }
+// The group a card stands in: its own, but for one that is held.
+function placeKey(s) { return held.get(s.id) || ownPlace(s); }
+// Words, a choice or a file on the card that were not sent yet.
+function unsent(s) {
+  const begun = (d) => !!d && !!(String(d.reply || "").trim() || d.choice || d.note !== undefined || (d.files || []).length);
+  const own = ["ask:", "team:", "tell:", "reopen:"].map(kind => kind + s.id), items = state.items.filter(i => i.stream === s.id).flatMap(i => [i.id, "team:" + i.id]);
+  return own.concat(items).some(key => begun(drafts[key])) || s.id in renaming || !!(sendingTo[s.id] && sendingTo[s.id].text.trim());
+}
+// Out of sight: the card's own group is folded, and there are words on it.
+function wouldHide(s) { return isFolded(ownPlace(s)) && unsent(s); }
+// Before a drawing: which cards stay where they were drawn. `inHand`: the card the person types in or has the focus in. It stays
+// when it comes to You, and when its last ask closes. `reading`: the open cards the person sees or pressed last. They stay under You when
+// their last ask closes. And no card with the focus or with words not sent goes into a folded group. A card held stays until the
+// person goes elsewhere (letGo). A change to done moves any card, but for the words.
+function holdPlaces(inHand, reading) {
+  const drawn = new Map(), up = new Set();
+  for (const s of state.streams.filter(x => !x.archived)) {
+    const own = ownPlace(s), was = drawnIn.get(s.id), done = own === "done", focused = s.id === inHand && (!isAway() || unsent(s));
+    if (movedUp(s)) up.add(s.id);
+    if (held.has(s.id)) { if (own === held.get(s.id) || own === "incoming" || (done && !wouldHide(s))) held.delete(s.id); }
+    else if (was && was !== own && was !== "incoming" && own !== "incoming") {
+      const answered = was === "you" && drawnUp.has(s.id) && (focused || reading.has(s.id));
+      const comes = focused && (own === "you" || isFolded(own));
+      if ((!done && (answered || comes)) || wouldHide(s)) {
+        held.set(s.id, was);
+        if (!answered || !reading.has(s.id)) heldByFocus.add(s.id);
+      }
+    }
+    drawn.set(s.id, placeKey(s));
+  }
+  for (const id of held.keys()) if (!drawn.has(id)) held.delete(id);
+  drawnIn = drawn; drawnUp = up; leftFor = null;
+  for (const id of heldByFocus) if (!held.has(id)) heldByFocus.delete(id);
+  watchFocusHolds();
+}
+function watchFocusHolds() {
+  clearTimeout(focusTimer);
+  if (heldByFocus.size) focusTimer = setTimeout(endFocusHolds, isAway() ? FOCUS_HOLDS_MS : lastTouched + FOCUS_HOLDS_MS - Date.now());
+}
+function endFocusHolds() {
+  const going = isAway() ? state.streams.filter(s => heldByFocus.has(s.id) && !unsent(s)) : [];
+  for (const s of going) held.delete(s.id);
+  if (going.length) render(); else watchFocusHolds();
+}
+// The person went to the card `id`, or to none: every other card takes its place at the next drawing. Whether one does.
+function letGo(id) {
+  const going = [...held.keys()].filter(x => x !== id && !state.streams.some(s => s.id === x && wouldHide(s)));
+  for (const x of going) held.delete(x);
+  leftFor = id;
+  return going.length > 0;
+}
 // A state no version of the board wrote: a session made it up before the server refused such a write.
 function unknownState(s) { return !!s.state && !STATE_ORDER.includes(String(s.state)); }
 function dimmed(s, f) {
@@ -2176,7 +2250,7 @@ function dimmed(s, f) {
   return !(isFinite(due) && due <= Date.now());
 }
 function frameClasses(s, f) {
-  return (f.open.length && !finishedUnread(s, f) ? " need" : f.unread ? " unread" : "") + " st-" + stateKey(s) + (dimmed(s, f) ? " dim" : "");
+  return (f.open.length && !finishedUnread(s, f) ? " need" : f.unread ? " unread" : "") + " st-" + placeKey(s) + (dimmed(s, f) ? " dim" : "");
 }
 // The tab whose cards render() draws, null for all: a parent's line names only children shown with it.
 let shownTab = null;
@@ -2204,7 +2278,7 @@ function childLine(s) {
 function parentLine(s) {
   const parent = s.parent && !s.run ? state.streams.find(p => p.id === s.parent) : null;
   if (!parent) return null;
-  const line = el("div", "familyline underline"), link = familyLink(parent, stateKey(parent));
+  const line = el("div", "familyline underline"), link = familyLink(parent, placeKey(parent));
   if (hasNumber(parent)) link.append(el("span", "famno", cardLabel(parent)), " ");
   link.append(parent.title || parent.id);
   line.append("Parent: ", link);
@@ -2226,14 +2300,14 @@ function revealCard(id) {
     const key = boardTabs().some(t => t.key === tabOf(c)) ? tabOf(c) : null;
     personActed(); keepPlace(); chooseTab(key); putCardsBack(key);  // the link's card then takes the place of the one kept there
   }
-  if (!c.archived) (state.query ? searchFolds.delete(stateKey(c)) : openedStates.add(stateKey(c)));
+  if (!c.archived) (state.query ? searchFolds.delete(placeKey(c)) : openedStates.add(placeKey(c)));
 }
 
 // Opens a card from a link as a log line does, and in split view shows its row in the list too.
 function openCard(c) { openFromLog(c); showRow(c.id); }
 
 // The board's groups, one per state, in this order: the state, the band's short label, the full name. Every live card
-// is in one, by stateKey. Incoming team notes come first: they wait for an answer.
+// is in one, by placeKey. Incoming team notes come first: they wait for an answer.
 const GROUPS = [["incoming", "In", "Incoming"], ["you", "You", "Needs you"], ["running", "Run", "Running"], ["blocked", "Blk", "Blocked"], ["idle", "Idle", "Idle"], ["parked", "Park", "Parked"], ["done", "Done", "Done"]];
 // The folded groups, this viewer's choice kept in this browser (board-folded-states, a list of states): Idle and
 // Parked until the person folds or opens one. While a search is on, every group starts open and the folds made then
@@ -2259,14 +2333,15 @@ function setFolded(st, folded) {
 // state without cards has no group. A group is its band, a button that folds it and opens it again, then its cards;
 // folded, the band alone.
 function drawGroups(cards, draw) {
-  const states = new Set(cards.map(stateKey));
+  const placeOf = new Map(cards.map(s => [s, placeKey(s)])), states = new Set(placeOf.values());
   onlyGroup = states.size === 1 ? [...states][0] : "";
-  return GROUPS.filter(([st]) => cards.some(s => stateKey(s) === st)).map(([st, short, name]) => {
-    const members = cards.filter(s => stateKey(s) === st), folded = isFolded(st);
+  return GROUPS.filter(([st]) => states.has(st)).map(([st, short, name]) => {
+    const members = cards.filter(s => placeOf.get(s) === st), folded = isFolded(st);
     const group = el("section", "stategroup st-" + st + (folded ? " folded" : "")); group.id = "group-" + st;
     const band = el("button", "groupband"); band.id = "band-" + st;
-    // An answered card stays in its group until its session moves it, and does not count as needing the person any more.
-    const answered = st === "you" ? members.filter(s => facts(s).answered).length : 0, count = members.length - answered;
+    // An answered card stays in its group until its session moves it, or, under You for its asks alone, until the person leaves it.
+    // It does not count as needing the person any more.
+    const answered = st === "you" ? members.filter(s => { const f = facts(s); return f.answered || (!f.open.length && stateKey(s) !== "you"); }).length : 0, count = members.length - answered;
     band.append(el("span", "bandlabel", short), el("span", "bandcount", count));
     const full = name + ", " + count + (count === 1 ? " card" : " cards") + (answered ? ", and " + answered + " answered" : "");
     band.title = full + (folded ? ". Open the group" : ". Fold the group"); band.setAttribute("aria-label", full); band.setAttribute("aria-expanded", String(!folded));
@@ -4047,10 +4122,12 @@ function cardTabs(s, f) {
 }
 // The pill in place of the stored state, first match wins: "sent to Claude" while a reply or a note on this card waits
 // for Claude to read it, then "running" while Claude has read one and not yet closed or reopened it (the session
-// chip's "running" test), then "scheduled" on a parked card that repeats and is not archived. The stored state still
-// decides the card's place. The same pill shows on the card's head and its row in the split view's list. A card its session
+// chip's "running" test), then "scheduled" on a parked card that repeats and is not archived. The card's place
+// goes by its stored state and its open asks (placeKey). The same pill shows on the card's head and its row in the split view's list. A card its session
 // finished says so until it is read. A card blocked by a card or an ask names it, on the head (`links`) as a link to it.
-function statePill(s, f, links) {
+// A card moved up for its open asks says "your move", and with `own` what it would say without them.
+function statePill(s, f, links, own) {
+  if (!own && movedUp(s, f)) return el("span", "pill you", "your move");
   const st = String(s.state || "idle");
   // An agent the board runs that asks something waits for the person, whatever else is sent or under way.
   const asks = st === "you" && f.open.some(i => i.drive);
@@ -4064,6 +4141,13 @@ function statePill(s, f, links) {
   if (by && links) { pill.id = "blocker-" + s.id; pill.title = "Open " + by.name + (by.title ? " " + by.title : ""); pill.addEventListener("click", (ev) => { ev.stopPropagation(); by.open(); }); }
   if (waiting) pill.title = cardAgent(s.id) + " has read your reply and is working on it.";
   return pill;
+}
+// The second, small pill of a card moved up for its asks: what it does meanwhile ("running", "blocked by W81"). An idle card has none.
+function doingPill(s, f, links) {
+  const pill = movedUp(s, f) ? statePill(s, f, links, true) : null;
+  if (!pill || pill.textContent === "idle") return [];
+  pill.classList.add("doing");
+  return [pill];
 }
 // The "needs you" and "new" pills on the card's head. A row in the split view's list shows neither: its "your move"
 // pill and its frame say both.
@@ -4107,7 +4191,7 @@ function renderStream(s, inPane) {
   const badges = el("span", "badges");
   // The session that owns this card, on every card when several sessions share the board.
   if (sessionNames().length >= 2) badges.append(ownerChip(cardSession(s)));
-  badges.append(...shareMarks(s), ...planMarks(s), ...newsPills(f), el("span", "stream-meta", stamp(s)));
+  badges.append(...shareMarks(s), ...planMarks(s), ...doingPill(s, f, true), ...newsPills(f), el("span", "stream-meta", stamp(s)));
   head.append(badges);
   markParked(s, head, title);
   if (s.team && s.team.track) head.append(trackingLine(s.team.track));
@@ -4252,6 +4336,11 @@ function readingAnchor() {
   const id = chooseAnchor(liveCardOf(document.activeElement), clicked, shown);
   const card = cards.find(c => c.dataset.stream === id);
   return card ? { id, top: card.getBoundingClientRect().top } : null;
+}
+// The cards of which any part is on the screen.
+function cardsInView() {
+  const top = headerBottom();
+  return liveCards().filter(c => { const r = c.getBoundingClientRect(); return r.bottom > top && r.top < window.innerHeight; }).map(c => c.dataset.stream);
 }
 function liveCards() { return [...document.getElementById("streams").querySelectorAll(".stream")]; }
 // How far to scroll so a card whose top moved from oldTop to newTop is back where it was. No card now: no scroll.
@@ -4468,6 +4557,8 @@ function render() {
   const pane = cardPane(), y = pane ? pane.scrollTop : window.scrollY;
   const reading = typedAt === null ? chatInView(pane) : null;
   const anchor = pane ? null : readingAnchor(); const orderBefore = liveCards().map(c => c.dataset.stream).join("\n");
+  const inHand = liveCardOf(document.activeElement), seen = splitShown() ? [chosenId] : cardsInView().concat(lastClick.id).filter(id => expanded[id] === true);
+  holdPlaces(leftFor === null || leftFor === inHand ? inHand : "", new Set(seen));
   drawView();
   drawTeam();
   drawPrivateChoice();
@@ -4528,7 +4619,7 @@ function render() {
 
 // While the person types on a card, the cards keep the order they are drawn in, so that a new line, which makes a card
 // news, does not move the box away. A card not drawn before comes first. The first drawing after they leave the box sorts
-// again. A card that changes state still changes its group. In split view the pane holds one card, which no order moves.
+// again. A card that changes state still changes its group, but for what holdPlaces keeps. In split view the pane holds one card, which no order moves.
 function heldOrder(cards, drawn) {
   const place = (s) => drawn.indexOf(s.id);
   return cards.slice().sort((a, b) => place(a) - place(b));
@@ -5386,7 +5477,7 @@ function moveInGroup(id, after) {
 }
 // The cards drawn in a card's group, open ones, in their order on the page.
 function groupShown(s) {
-  return liveCards().map(c => state.streams.find(x => x.id === c.dataset.stream)).filter(c => c && !c.archived && stateKey(c) === stateKey(s));
+  return liveCards().map(c => state.streams.find(x => x.id === c.dataset.stream)).filter(c => c && !c.archived && placeKey(c) === placeKey(s));
 }
 // The new order shows at once. A refused write puts the cards back and says so for a few seconds. When no order was
 // stored before, the cards' places are the automatic order, so manual order goes off again, box and stored choice.
@@ -5535,7 +5626,7 @@ function pickSelected(ids, chosen, before = []) {
   const at = before.indexOf(chosen), near = at < 0 ? [] : before.slice(at + 1).concat(before.slice(0, at).reverse());
   return near.find(id => ids.includes(id)) || ids[0] || "";
 }
-function chooseCard(id) { chosenId = id; keepChoice("board-split-selected", id); }
+function chooseCard(id) { letGo(id); chosenId = id; keepChoice("board-split-selected", id); }
 // Another card opens at its top, or at its newest line when it was left on Chat, as a card opened in the stacked view.
 function selectCard(id) {
   const changed = id !== chosenId;
@@ -5556,7 +5647,7 @@ function listRow(s) {
   if (s.state === "done" && !s.archived && state.canWrite) first.append(titleArchive(s));
   const hits = state.query && state.hits[s.id];
   if (hits) first.append(el("span", "hitcount", hits.length + (hits.length === 1 ? " match" : " matches")));
-  first.append(statePill(s, f));
+  first.append(statePill(s, f), ...doingPill(s, f));
   // Shown only when the list is narrow, where the pill is hidden: the card has an open ask.
   if (f.open.length) first.append(el("span", "rowdot"));
   row.append(first);
@@ -6212,13 +6303,15 @@ newForm.addEventListener("submit", (ev) => {
 document.getElementById("collapseAll").addEventListener("click", () => { for (const s of state.streams) expanded[s.id] = false; render(); });
 document.getElementById("expandAll").addEventListener("click", () => { for (const s of state.streams) if (!s.archived) expanded[s.id] = true; render(); });
 
-// A card held in place after "Mark read" takes its place in the order once the operator clicks outside it,
+// A card held in place after "Mark read", or by holdPlaces, takes its place in the order once the operator clicks outside it,
 // which includes opening another card. In split view the card's own row in the list counts as the card.
 document.addEventListener("click", (ev) => {
-  if (!heldRead) return;
+  if (!heldRead && !held.size) return;
   const card = ev.target.closest && ev.target.closest(".stream, .splitrow");
-  if (card && card.dataset.stream === heldRead.id) return;
-  heldRead = null; render();
+  const at = card ? card.dataset.stream : "";
+  const readGoes = !!heldRead && heldRead.id !== at;
+  if (readGoes) heldRead = null;
+  if ((held.size && letGo(at)) || readGoes) render();
 });
 
 // "Pin selection" shows while text inside one card is selected, for a viewer who can write.

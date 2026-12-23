@@ -31,13 +31,14 @@ def with_title(head, title, link, settings):
 
 
 def push_text(board, item_ids, link=""):
-    """The push for these items, or "" when none of them is an open ask of the session's on a card in state you."""
+    """The push for these items, or "" when none of them is an open ask of the session's on a card under You
+    (mirror.place_of: whatever its state, but done or archived)."""
     wanted = set(item_ids)
     asks = [item for item in board["items"]
             if item["id"] in wanted and item.get("status") == "open" and item.get("askedBy") != "you" and not board_items.is_read_ask(item)
             and not board_items.is_teammates(item)]
     cards = [card for card, _ in mirror.open_cards(board)
-             if card.get("state") == "you" and any(ask.get("stream") == card["id"] for ask in asks)]
+             if mirror.place_of(card, board["items"]) == "you" and any(ask.get("stream") == card["id"] for ask in asks)]
     if not cards:
         return ""
 

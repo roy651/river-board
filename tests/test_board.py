@@ -77,7 +77,8 @@ NO_DRIVE = """Object.assign(globalThis, { driveOf: () => null, boardRuns: () => 
 // What 0.44.0's drawings ask about the agent that explains, the new card's form and a blocked card, where a test does not
 // bring the page's own.
 for (const [name, plain] of Object.entries({ explainCosts: () => "", drawExplainNote() {}, whoExplains: () => ({ key: "claude", name: "Claude", setting: null }), explainersChanged() {},
-  drawNewFormNames() {}, newCardSession: () => "home", newFormKept: () => null, keepDrafts() {}, showPhonePossible() {}, commandBox: () => null, blockedNote: () => null }))
+  drawNewFormNames() {}, newCardSession: () => "home", newFormKept: () => null, keepDrafts() {}, showPhonePossible() {}, commandBox: () => null, blockedNote: () => null,
+  movedUp: () => false, placeKey: (s) => stateKey(s), doingPill: () => [], holdPlaces() {}, cardsInView: () => [], letGo: () => false, leftFor: null, liveCardOf: () => "" }))
   if (!(name in globalThis)) globalThis[name] = plain;
 // Nor of finished and waiting cards, notes to teammates, and where the person was (test_page_0430.py shows them).
 Object.assign(globalThis, { finishedUnread: () => false, blockerOf: () => null, waitersLines: () => [], noteArea: () => [], heldNote: () => null, canReopen: () => false, panel: null, checkPanel() {},
@@ -6780,7 +6781,7 @@ class JoinTest(BoardTest):
 
         side_status = self.cli_in(joining, "status").stdout
         self.assertIn("session side: 1 open cards", side_status)
-        self.assertIn("W1 Side card: idle, 1 open (W1-D1), 0 answered", side_status)
+        self.assertIn("W1 Side card: idle (the person's move), 1 open (W1-D1), 0 answered", side_status)
         self.assertNotIn("Home card", side_status)
         self.assertNotIn("Side card", self.cli("status").stdout)
 

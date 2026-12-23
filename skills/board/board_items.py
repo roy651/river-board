@@ -55,6 +55,18 @@ def is_teammates(item):
     return item.get("askedBy") == "team" and isinstance(item.get("by"), dict)
 
 
+def moves_up(card, items):
+    """Whether the card stands under You for its open asks alone: one that runs, is blocked, idle or parked and has an item
+    open for the person. The page's rule (board.html movedUp). The card's stored state does not change."""
+    return (not card.get("archived") and card.get("state") not in ("incoming", "you", "done")
+            and any(item.get("stream") == card["id"] and item.get("status") == "open" and item.get("askedBy") != "you" for item in items))
+
+
+def state_words(card, items, unknown):
+    """The card's stored state for a line of text, or `unknown` without one, and whether the page has it under You all the same."""
+    return str(card.get("state") or unknown) + (" (the person's move)" if moves_up(card, items) else "")
+
+
 def takes_a_button_only(item):
     """An ask of an agent the board runs (`drive`, see board_driver.py) that is no question: one of its options is the whole
     answer, so the page and the phone show no box for words."""

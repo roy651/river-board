@@ -6,7 +6,7 @@
 <meta name="claude:search" content="A private phone view of a work board: the open cards in tabs by state, each folding open to its news, next step, findings and the questions that wait for an answer. Each question has its options as buttons and a text box, and a reply is saved here for the session to read. One plain column on a white background, with small coloured state labels and a bar at the bottom for replies still waiting.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-/* Shell version 9: raise mirror.SHELL_VERSION with every change of this page, so the session republishes it.
+/* Shell version 10: raise mirror.SHELL_VERSION with every change of this page, so the session republishes it.
    The board's Slate colours, light and dark. The card text comes from the page's database. */
 :root { color-scheme: light dark; --bg: light-dark(#ffffff, #14161c); --ink: light-dark(#171a22, #e8eaf0); --muted: light-dark(#485062, #a9b0bf);
   --line: light-dark(#aab0bd, #4a5160); --soft: light-dark(#f3f4f7, #1f232c); --accent: light-dark(#3836c4, #a5a4ff);
@@ -44,6 +44,7 @@ button.primary { background: var(--accent); color: var(--bg); border-color: var(
 .state.running { background: var(--run-bg); color: var(--accent); }
 .state.you { background: var(--you-bg); color: var(--you); }
 .state.blocked { background: var(--bad-bg); color: var(--bad); }
+.state.doing { font-size: 12px; padding: 0 6px; }
 .headline { color: var(--accent); font-weight: 500; font-size: 15px; margin: 4px 0 0; }
 .badges { color: var(--muted); font-size: 14px; margin: 2px 0 0; }
 .muted { color: var(--muted); }
@@ -359,7 +360,7 @@ textarea { width: 100%; min-height: 72px; font: inherit; color: var(--ink); back
     head.type = "button"; head.dataset.fold = id; head.setAttribute("aria-expanded", String(open));
     const title = node("span", "cardtitle");
     if (card.label) title.append(node("span", "no", card.label));
-    title.append(node("span", "", card.title || ""), node("span", "state " + group, STATE_LABELS[group] || group), node("span", "fold", open ? "▴" : "▾"));
+    title.append(node("span", "", card.title || ""), node("span", "state " + group, STATE_LABELS[group] || group), ...(card.doing ? [node("span", "state doing " + card.doing, card.doing)] : []), node("span", "fold", open ? "▴" : "▾"));
     head.append(title);
     const line = card.news || card.waiting;
     if (line) head.append(node("p", "headline", line));

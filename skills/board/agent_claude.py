@@ -138,15 +138,34 @@ def published_source(marketplace):
         repo = GITHUB_URL.fullmatch(source["url"].strip()).group(1)
     else:
         return None
-    listing = read_json(Path(str(entry.get("installLocation"))) / ".claude-plugin" / "marketplace.json")
-    plugins = listing.get("plugins") if isinstance(listing, dict) else None
-    ours = next((p for p in plugins if isinstance(p, dict) and p.get("name") == "river-board"), None) if isinstance(plugins, list) else None
-    metadata = listing.get("metadata") if isinstance(listing, dict) else None
-    path = plugin_folder(ours.get("source") if ours else None, metadata.get("pluginRoot") if isinstance(metadata, dict) else None)
+    path = listed_folder(entry)
     if path is None:
         return None  # river-board from a source of its own, or not listed
     ref = source.get("ref") if isinstance(source.get("ref"), str) and source.get("ref") else "HEAD"
     return repo, ref, path
+
+
+def listed_folder(marketplace_entry):
+    """river-board's folder inside the marketplace, as the marketplace's own marketplace.json gives it, or None.
+    `marketplace_entry` is the marketplace's in known_marketplaces.json."""
+    listing = read_json(Path(str(marketplace_entry.get("installLocation"))) / ".claude-plugin" / "marketplace.json")
+    plugins = listing.get("plugins") if isinstance(listing, dict) else None
+    ours = next((p for p in plugins if isinstance(p, dict) and p.get("name") == "river-board"), None) if isinstance(plugins, list) else None
+    metadata = listing.get("metadata") if isinstance(listing, dict) else None
+    return plugin_folder(ours.get("source") if ours else None, metadata.get("pluginRoot") if isinstance(metadata, dict) else None)
+
+
+def loaded_version(marketplace, install):
+    """The version of river-board that Claude Code loads from this install. From a marketplace that is a folder on this machine
+    it loads the plugin in place, and the version in installed_plugins.json stays that of the day it was installed: the
+    folder's own plugin.json says it then."""
+    known = read_json(Path.home() / ".claude" / "plugins" / "known_marketplaces.json")
+    entry = known.get(marketplace) if isinstance(known, dict) else None
+    source = entry.get("source") if isinstance(entry, dict) else None
+    folder = listed_folder(entry) if isinstance(source, dict) and source.get("source") == "directory" else None
+    plugin = read_json(Path(entry["installLocation"]) / folder / ".claude-plugin" / "plugin.json") if folder is not None else None
+    version = plugin.get("version") if isinstance(plugin, dict) else None
+    return str(version or install.get("version") or "")
 
 
 def plugin_folder(source, plugin_root):
@@ -198,7 +217,7 @@ def hooks_check(project, hooks_script):
     if not found:
         return False, "river-board is not installed in Claude Code for " + str(project), "Run: " + INSTALL_COMMAND + " (then /reload-plugins in a running session)."
     market, entry = found[0]
-    return True, "river-board " + str(entry.get("version") or "") + " from " + market + " (" + str(entry.get("scope")) + " scope)", ""
+    return True, "river-board " + loaded_version(market, entry) + " from " + market + " (" + str(entry.get("scope")) + " scope)", ""
 
 
 # "Push when Claude decides" in /config: the agentPushNotifEnabled key, which any settings file may hold, the project's

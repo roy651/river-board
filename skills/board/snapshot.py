@@ -14,6 +14,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import board_items
+
 COLLECTIONS = ["meta", "streams", "items", "talk", "log", "reads", "pins"]
 # A document id as the board's database accepts it: one path segment, never "." or "..".
 DOC_ID = re.compile(r"^(?!\.\.?$)[A-Za-z0-9_\-.~:@+]{1,200}$")
@@ -93,7 +95,7 @@ def claude(card, sid=None):
 
 def stream_to_md(stream, items, talk, agent_name):
     lines = ["## " + str(stream.get("title") or stream["id"]), ""]
-    lines += ["State: " + str(stream.get("state", "")) + ". Updated: " + str(stream.get("updated", "")), ""]
+    lines += ["State: " + board_items.state_words(stream, items, "") + ". Updated: " + str(stream.get("updated", "")), ""]
     if stream.get("summary"):
         lines += [str(stream["summary"]), ""]
     for label, key in [("Running", "running"), ("Blocked on", "blocked"), ("Next", "next")]:

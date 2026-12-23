@@ -6,6 +6,19 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## Unreleased
+
+- A card that asks you something is under You and says "your move", also while its session goes on with it, or while it is
+  blocked, idle or parked. A small second pill says what it does meanwhile: "running", "blocked by W81" or "parked". It is the
+  same in the split view, the tabs, a search and on the phone. The card goes back to its place after your answer, once you click
+  outside it. A card you type in or have the focus in stays where it is until you leave it, or until the page was not
+  touched for a minute. None with words you did not send goes into a folded group. Before, such a card stood under Run with only the small "1 needs you". The phone page is published again at the
+  next copy.
+- A new ask on a card that runs, is blocked, idle or parked is pushed to your phone too. Before, only one on a card in state `you` was.
+- `board.py status` and the snapshot say "running (the person's move)" for such a card.
+- Fixed: `board.py doctor` named the version river-board had when it was installed, although a marketplace that is a folder on
+  your machine is loaded as it is now. It names the version in that folder.
+
 ## 0.46.0 (2026-12-23)
 
 - One line installs River Board for IBM Bob, Codex and Claude Code, and the same line updates it:

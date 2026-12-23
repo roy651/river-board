@@ -146,7 +146,7 @@ finish({ onBobs: await drop("a"), onPlain: await drop("p") });
         for owner, name in (("bob", "Bob"), ("cx", "Codex"), (None, "Claude")):
             streams = [card("w1", 1, "idle", owner=owner), card("w2", 2, "idle")]
             result = self.probe(self.fixture(False, items=items, talk=lines, records=dict(RECORDS, **codex), streams=streams), """
-const talk = await chat(), out = { box: byId("ask-w1").placeholder, who: [...talk.querySelectorAll(".claude .who b")].map(b => b.textContent), pill: document.querySelector('[data-stream="w1"] .pill').textContent };
+const talk = await chat(), out = { box: byId("ask-w1").placeholder, who: [...talk.querySelectorAll(".claude .who b")].map(b => b.textContent), pill: document.querySelector('[data-stream="w1"] .pill.doing').textContent };
 talk.querySelectorAll("details").forEach(d => { d.open = true; }); out.fold = talk.querySelector("details summary").textContent;
 tabs.w1 = "needs"; render(); await wait(30); out.needs = byId("src-w1-iopen").textContent;
 out.claude = document.querySelector("#streams .stream").textContent.includes("Claude");

@@ -468,7 +468,7 @@ chip too, but the joined session leaves `meta/mirror`, the page and its replies 
 ### The page's documents
 
 - `cards/<doc id>` (the id is a hash of the card's id), one per card on the page: `label` (`W35`, or `""`), `title`,
-  `state`, `news`, `next`, `waiting` (a parked card's wait and due time), `blocks` and `asks` (each with `ref`, a hash
+  `state` (`you` for a card with an open ask among its `asks`, and then `doing`, its own state), `news`, `next`, `waiting` (a parked card's wait and due time), `blocks` and `asks` (each with `ref`, a hash
   of the item's id, `rev` (title and options), `ans` (answer state), `status`, `title`, `recommend`, `blocks`, `files`
   as a count, and `options`).
 - `copy/board`: `title`, `copiedAt`, `order` (the card documents in the board's order), `cards`, `asks`, `pasteTo`
@@ -667,7 +667,7 @@ For any session on an agent that has a push tool: Claude Code's `PushNotificatio
 that created the asks sends the push, the home session or a joined one.
 
 - At the end of a turn that left one or more new open asks for the person (items you created in that turn with
-  `status` `open`, on cards in state `you`): first refresh the phone page (`board.py mirror`, sent and recorded, as
+  `status` `open`, whatever the state of their card, but done): first refresh the phone page (`board.py mirror`, sent and recorded, as
   "Board on the phone" says), then run `board.py push-text --session <your name> <their item ids>`, then call
   `PushNotification` once with the line it prints, as it is, however many asks. It reads `W35, W41 need you: <the
   first ask's title>` (`W35 needs you: ...` for one card), the cards in the board's order, under 200 characters, and
@@ -686,6 +686,7 @@ that created the asks sends the push, the home session or a joined one.
   item, given to `push-text` as a team note, pushes only as `unblocked`), run `board.py push-text --session <your name> --card <card id> ...` (the cards in the
   order you name them) and push the line it prints. It reads `W12 done: <title>`, `W30.4 result: <title>` or `W7 due:
   <title>` (or `W12 unblocked: <title>`), with the link while the page is published, and starts no reads. When it prints nothing, send no push.
+  Leave out a card whose new ask you push in the same turn.
 - No push for items the person created (`askedBy` `you`), for an ask that only changed, for progress, or in a turn
   that added no new ask.
 - Claude Code skips the push while the person is at the terminal, and sends it only when "Push when Claude decides"
@@ -809,7 +810,8 @@ change.
   other state (`claude`, `active`, `need`): Claude works on it is `running`, the person has to act is `you`. A card that has
   one from before keeps it until you write a known one, and `check` names it. A recurring card is `parked` between runs, `running` during one, and
   `idle` while paused; it is never `you`. The page shows a parked recurring card as "scheduled"; the state stays
-  `parked`.
+  `parked`. The page has a card with an open ask under You, whatever its `state`; still set `you` yourself when nothing but
+  the person's answer is needed.
 - `deadline` ("YYYY-MM-DD", a date, no time) and `area` (the name of the card's area, at most 40 characters, see
   "Areas") are optional card fields. Clear either with `null`. The page shows and edits them, and on a team they are
   shared with teammates. `check` (and every write) flags a deadline that is not a date and an area over 40
