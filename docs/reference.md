@@ -1045,6 +1045,14 @@ board has, so on a new board you set them again.
 - **What ran without a question** is on the card: the line of a turn has "Bob ran 6 commands", which opens the list. It has the
   commands alone, without their output, at most 200 characters of each and 100 of a turn. A command that looks as if it holds a
   password or a token shows its first two words at most. The board cannot know every form. Files that Bob changed with its own tool are not in it.
+- **A question does not hold up the rest.** Bob does one turn at a time, so while it waits for your answer on W87 and you write on
+  W73, the board ends that turn and Bob works on W73. The question stays open: "Bob waits here for your answer and works on W73
+  meanwhile". Your answer starts a turn that goes on where Bob stopped, and when Bob then asks for the very same thing, with the same
+  arguments, it gets your answer without asking you again, once. Anything else it asks. This costs one more turn. When one turn took
+  notes of several cards and Bob asks something, the notes of the other cards wait again and get the next turn. A turn in which Bob
+  works, not waits, is never ended. Nor is one when the hour's turns are used up, or when nothing else waits.
+- **A note withdraws a question.** A note on the card of the question closes it, "Withdrawn, you wrote a note", and Bob is told so.
+  It also takes back an answer you gave before, as long as Bob did not get to it.
 - **Files** of a reply: images go to Bob as images (at most 10 MB in one turn), and every file as its path.
 - **Who can answer**: the page, and the import of the phone page's replies. `board.py` refuses every write on such an ask,
   and so does the server's general write address, so a session cannot answer it, nor Bob its own. This keeps commands
@@ -1644,6 +1652,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `tests/test_waits_0430.py`, `tests/test_notes_0430.py`, `tests/test_page_0430.py` | Tests for cards that wait and finish, for notes on two boards and a hub, and for the page: the panel, the note an ask holds, and each area's place |
 | `tests/test_explain_0440.py`, `tests/test_overview_0440.py`, `tests/test_bob_alone_0440.py`, `tests/test_defects_0440.py` | Tests for a board with Bob alone: Explain and the overview through Bob, what the page says there, and the small defects 0.44.0 fixes |
 | `tests/test_install_0460.py`, `tests/test_first_card_0460.py` | Tests for the one line on scratch machines, and for a new board's page: the first card |
+| `tests/test_aside_0480.py` | Tests for a question of Bob's that does not hold up the rest: withdrawn, set aside, gone on with, over a restart, and a card finished in one turn |
 | `tests/test_alone_0470.py` | Tests for "Bob works without asking": the cards on which it asks all the same, the ask's words, and the list of what ran |
 | `tests/check.py` | The unit suite, then the scenario tests a change touches (`--run` runs named ones) |
 | `tests/scenarios/` | Scenario tests: real Claude Code conversations on this checkout, on scratch boards (see its README) |

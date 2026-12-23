@@ -367,7 +367,8 @@ def take_back(batch, target):
 
 def finish(store, body):
     """A session's card is finished, {card, text, sid}: it waits in state you with one ask, whose button Read makes it done.
-    A second finish of a card not read yet replaces the text."""
+    A second finish of a card not read yet replaces the text. The replies an agent the board runs answers in this turn
+    (Driver.answering) are closed with it: the board closes them only at the turn's end."""
     text = " ".join(str(body.get("text") or "").split())
     if not text or len(text) > RESULT_MAX:
         raise Refused(400, "text is the result in one line, 1 to " + str(RESULT_MAX) + " characters")
@@ -382,15 +383,18 @@ def finish(store, body):
         # What the person wrote, a note or words on an earlier Finished, is read and closed first.
         waiting += [doc for doc in store.docs["items"].values() if doc["data"].get("stream") == card["id"] and doc["data"].get("status") == "answered"
                     and (doc["data"].get("askedBy") == "you" or board_items.is_finish_ask(doc["data"]))]
+        now_answered = store.driver.answering(card["id"]) if store.driver else []
+        waiting = [doc for doc in waiting if doc["id"] not in now_answered]
         if waiting:
             raise Refused(409, name + " has asks or replies that are not closed (" + named(waiting, card) + "): close them first")
 
         at = now_text()
         ask = board_items.finish_ask(card["id"], text, at)
         old = next((doc for doc in store.docs["items"].values() if doc["data"].get("stream") == card["id"] and board_items.is_finish_ask(doc["data"]) and not is_settled(doc)), None)
+        closed = [{"op": "update", "collection": "items", "doc_id": item_id, "data": {"status": "closed"}} for item_id in now_answered if not old or item_id != old["id"]]
         results = store.write([{"op": "set", "collection": "items", "doc_id": old["id"], "data": ask} if old else {"op": "add", "collection": "items", "data": ask},
                                {"op": "set", "collection": "streams", "doc_id": card["id"], "data": dict(without_wait(data), state="you", news=ask["title"], **touched(at))},
-                               line(card["id"], "claude", "resume" if data.get("state") == "parked" else "ask", ask["title"], at, body.get("sid"))])
+                               line(card["id"], "claude", "resume" if data.get("state") == "parked" else "ask", ask["title"], at, body.get("sid"))] + closed)
     return {"card": card["id"], "item": results[0]["id"], "ask": results[0].get("ask"), "state": "you"}
 
 

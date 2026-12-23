@@ -316,9 +316,8 @@ class AskTest(DriverTest):
         self.plan([{"permit": "a"}], [{"say": "As you changed it."}])
         note = self.note("Do this")
         ask, _ = self.the_ask("Bob asks: a")
-        self.reply(note, text="No, do that")
-        self.answer(ask, "Reject")
-        self.closed(note)
+        self.reply(note, text="No, do that")  # which withdraws the question (test_aside_0480.py)
+        self.closed(note, ask)
         self.assertEqual(len(self.log("prompt")), 2)
         self.assertIn("No, do that", self.log("prompt")[1]["context"])
 

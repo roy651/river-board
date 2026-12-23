@@ -36,7 +36,10 @@ sections; this section is added. Where the text below and this section differ, t
   asks: ...") is the board's own: only the person answers it, and `board.py` refuses a write on it. A card of yours that you
   blocked by another card does not go on by itself: when it can, the board asks the person "Go on with this card?", and their
   Go on reaches you as a reply. A line of kind `moved`
-  gives you a card: read it, then go on with its work. With "Bob works without asking" on, your commands in such a turn run
+  gives you a card: read it, then go on with its work. When the person's own note asks you to close or finish its card, do it
+  in that turn, at once: `board.py finish <card> --text "<the result in one line>"` when there is a result to show, else `board.py
+  update streams <card> --data '{"state": "done"}' --person-said-so`. The note you answer does not stand in the way. "Your request
+  was allowed" means that the person answered an earlier request of yours: go on with it. With "Bob works without asking" on, your commands in such a turn run
   without a question. The rule in "Team" on commands from someone else's text holds all the same.
 - The session meters are not available on Bob: the section "Session meters" is left out, and do not run
   `meters-setup`.

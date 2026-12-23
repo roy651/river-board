@@ -1095,7 +1095,13 @@ function driveStatus(s, item) {
   if (!drive || waits(session) || !item || item.status !== "answered") return null;
   const row = el("div", "row"), say = (text) => row.append(el("span", "wait", text));
   if (item.drive) { say("Sent to " + drive.name + "."); return row; }
-  if (!unseen(item)) { say(drive.name + (driveView(session).state === "running" ? " is working on this." : " has read this.")); return row; }
+  // The card of the turn that runs now, when it is another one: Bob does one at a time.
+  const now = driveView(session), here = (now.cards || []).includes(s.id), other = now.state === "running" && !here ? state.streams.find(x => (now.cards || []).includes(x.id)) : null;
+  if (!unseen(item)) {
+    const question = here ? null : state.items.find(i => i.stream === s.id && i.status === "open" && i.drive && i.drive.aside);
+    say(question ? drive.name + " waits for your answer: " + [askId(question, s), question.title].filter(Boolean).join(" ") + "." : drive.name + (now.state === "running" && !other ? " is working on this." : " has read this."));
+    return row;
+  }
   if (!boardRuns(session)) {
     const problem = driveKnown(drive).problem;
     say(drive.name + " reads this at its next prompt." + (problem ? " " + sentence(problem) : ""));
@@ -1103,7 +1109,12 @@ function driveStatus(s, item) {
   }
   const since = driveKnown(drive).since;
   if (since && !(logTime(item.repliedAt) > logTime(since))) { say(drive.name + " reads this with its next turn. It is from before the board ran " + drive.name + ", so it starts none."); return row; }
-  const held = state.items.find(i => i.status === "open" && i.drive && i.drive.hold && i.drive.session === session), view = driveView(session);
+  const held = state.items.find(i => i.status === "open" && i.drive && i.drive.hold && i.drive.session === session), view = now;
+  if (other && !held) {
+    const link = familyLink(other, stateKey(other)); link.textContent = hasNumber(other) ? cardLabel(other) : other.title;
+    say("Waits: " + drive.name + " works on "); row.append(link);
+    return row;
+  }
   const heldOn = held && state.streams.find(x => x.id === held.stream);
   say(held ? "Waits for your answer: " + [askId(held, heldOn), held.title].filter(Boolean).join(" ") + "." : view.state === "busy" ? view.line + ". The board tries again." : view.state === "running" ? "Next, after what " + drive.name + " does now." : "The board starts " + drive.name + ".");
   return row;
@@ -2161,6 +2172,8 @@ function renderItem(item) {
   else if (item.blocks && !closed) card.append(renderBlocks(item.blocks, { stream: item.stream, item: item.id }));
   const permission = item.drive && item.drive.permission && !sent && !closed ? permissionNote(item) : null;
   if (permission) card.append(permission);
+  const aside = item.drive && item.drive.aside && !sent && !closed ? asideNote(item) : null;
+  if (aside) card.append(aside);
   if (sent || closed) for (const record of item.sentNotes || (item.sent ? [item.sent] : [])) card.append(sentLine({ sent: record }));
   if (closed && askedFold(item, item.id)) card.append(askedFold(item, item.id));
   if (sent || closed) {
@@ -5146,6 +5159,11 @@ function permissionNote(item) {
   open.addEventListener("click", (ev) => { ev.stopPropagation(); openBobAlone(); });
   row.append(el("span", "wait", "Tired of these questions?"), open);
   return row;
+}
+// Under a question Bob put aside for another card: that it still waits, and what Bob does meanwhile.
+function asideNote(item) {
+  const view = driveView(item.drive.session), other = view.state === "running" ? state.streams.find(s => (view.cards || []).includes(s.id)) : null;
+  return el("div", "wait", cardAgent(item.stream) + " waits here for your answer" + (other ? " and works on " + (hasNumber(other) ? cardLabel(other) : other.title) + " meanwhile" : "") + ".");
 }
 // The commands a turn of Bob's ran without a question, on the turn's line in the Chat.
 function ranFold(t) {

@@ -23,6 +23,11 @@ plugin.json has no heading here.
   without asking.
 - The line of a turn the board ran says what ran without a question: "Bob ran 6 commands" opens the list. A command that looks as
   if it holds a password or a token shows its first two words at most.
+- A question of Bob's no longer holds up everything else. Write a note on another card while Bob waits for your answer: Bob works on that
+  card first, the question stays open, and your answer makes it go on where it stopped, without asking the same thing again.
+- A note on the card of Bob's question withdraws the question. Bob is told so, and does what your note says.
+- "Mark this card done" on a Bob card works in one turn. Until now `finish` was refused because of the very note Bob was answering.
+- A note that waits says for what: "Waits: Bob works on W87", with a link.
 - When the team's hub refuses a note, "Not delivered: ..." on your card is a line of the board's, not yours.
 
 ## 0.47.0 (2026-12-24)
