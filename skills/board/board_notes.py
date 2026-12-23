@@ -1,7 +1,9 @@
 """The words of a tracking card: what the person's note to teammates waits for, and how it ended. Pure functions over the
 card's `team`: `to` [{id, name}], `status` {member id: {name, taken, answered, done, left, answer, endedAt}}, `fyi`, `all`,
 and `expects`, what ends the wait: "answer" (a reply is enough), "done" (they mark it done, also when absent) or "read"
-(they saw it: the note is an FYI)."""
+(they saw it: the note is an FYI). And what an ask's draft of a note says of its receivers, with what `check` finds on it."""
+
+import re
 
 EXPECTS = ("answer", "done", "read")
 ON_ITS_WAY = "On its way: the hub has not taken it yet"
@@ -66,6 +68,71 @@ def showing(replies):
         name, at = str((one.get("by") or {}).get("name") or "A teammate"), str(one.get("at") or "")
         blocks += [{"t": "h", "v": name + (", " + at[5:10] + " " + at[11:16] + " UTC" if len(at) >= 16 else "")}, {"t": "p", "v": one["text"]}]
     return dict(fields, blocks=blocks, title=str(len(replies)) + " replies from " + " and ".join([", ".join(who[:-1]), who[-1]] if who[1:] else who))
+
+
+def receivers(to, members, me):
+    """(the member ids a draft's `to` names, or "all"; the names in it that are not on the roster). `to` is an id, a list of
+    them, or "all"; a name counts too when one member has it. The person's own is no receiver. The page has the same rule
+    (board.html receiversOf)."""
+    named = [name.strip() for name in (to if isinstance(to, list) else [to]) if isinstance(name, str) and name.strip()]
+    if "all" in named:
+        return "all", []
+    found, strangers = [], []
+    for name in named:
+        called = [member["id"] for member in members if str(member.get("name") or "").lower() == name.lower()]
+        one = name if any(member["id"] == name for member in members) else called[0] if len(called) == 1 else None
+        if one is None:
+            strangers += [name] if members and name not in strangers else []
+        elif one != me and one not in found:
+            found.append(one)
+    return found, strangers
+
+
+def drafts_of(item):
+    """The notes an ask holds, its `note` blocks in order: {v, to, sent}. `to` is the block's own, else the ask's, and `sent` the
+    record of its going out (the ask's `sentNotes`, each with the `draft` it was made from), or None. A draft that was changed
+    since is another one. The page has the same rule (board.html notesOf)."""
+    records = item.get("sentNotes") if isinstance(item.get("sentNotes"), list) else []
+    found = []
+    for block in item.get("blocks") or []:
+        if isinstance(block, dict) and block.get("t") == "note":
+            draft = {"v": str(block.get("v") or ""), "to": block["to"] if block.get("to") is not None else item.get("to")}
+            found.append(dict(draft, sent=next((record for record in records if record.get("draft") == draft), None)))
+    return found
+
+
+def names_someone(to):
+    return any(isinstance(name, str) and name.strip() for name in (to if isinstance(to, list) else [to]))
+
+
+SEND_WORDS = re.compile(r"\bsend\b|\b(?:note|reply) (?:to|for)\b", re.IGNORECASE)
+WORDS_OF_A_LETTER = 10
+
+
+def reads_as_a_letter(text):
+    """Whether a code block holds words for a person and no commands: one of its first lines is a sentence, with a capital and at
+    least ten words, of which four in five are plain words."""
+    lines = [line.strip() for line in str(text or "").splitlines() if line.strip()]
+    for line in lines[:3]:
+        words = [word.strip(".,:;?!()\"'").replace("'", "").replace("\u2019", "").replace("-", "") for word in line.split()]
+        if line[0].isupper() and len(words) >= WORDS_OF_A_LETTER and sum(word.isalpha() for word in words) >= 0.8 * len(words):
+            return True
+    return False
+
+
+def draft_problem(item, on_team):
+    """What is wrong with the note an open ask holds, or "": no receiver, on a team, or a text to send that stands in a code
+    block. The second is judged by the title and the text, narrow on purpose: of the 269 asks with code and no note on a real
+    board it named 26, and each held a note."""
+    blocks = [block for block in item.get("blocks") or [] if isinstance(block, dict)]
+    drafts = drafts_of(item)
+    if drafts:
+        named = all(draft["sent"] or names_someone(draft["to"]) for draft in drafts)
+        return "" if named or not on_team else ("holds a note and names no receiver: write `to`, a member's id, a list of them, or \"all\". For someone who is not on the team, "
+                                               "write their name: the page then says so, with Copy")
+    if SEND_WORDS.search(str(item.get("title") or "")) and any(block.get("t") == "code" and reads_as_a_letter(block.get("v")) for block in blocks):
+        return "asks to send a text that stands in a code block: write it as a `note` block, with its receivers in `to`, so that it can go out from the page"
+    return ""
 
 
 def has_ended(entry, expects):

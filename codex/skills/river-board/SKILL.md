@@ -533,7 +533,8 @@ it reports the checks that need no judgement (missing or shared numbers, `lastNo
 with open items, a card waiting on the person with no open item, a parked card without its three fields, an
 overdue parked card, a parked card with an open ask or a reply from the person, a blocked card without `blocked`, with
 an open ask, or with no change for 7 days, an idle or running card whose words say it only waits, a long "Updates and findings" tab, blocks that
-fell 5 or more of Codex's transcript lines behind, an `updatedAt` in the future, a recurring card's run marked
+fell 5 or more of Codex's transcript lines behind, a `note` block without a receiver, a text to send that stands in a `code`
+block, an `updatedAt` in the future, a recurring card's run marked
 running past its timeout). The first two checks below stay with the session.
 
 - Before any report, in the chat or on the board, list the cards whose `updatedAt` is older than the last
@@ -564,7 +565,7 @@ change.
 | `meta` | `itemNumbers` | `last`: the highest item number each card gave. Written by the board's server only |
 | `meta` | `sessionLabels` | `labels`: session name to the label the person gave that session's tab on the page (1 to 20 characters). Written by the page only; a session never writes it. The server refuses any other shape |
 | `streams` | one per work stream, a short stable id | `no` (the card number, see "Card numbers"), `order`, `title`, `state`, `summary`, `news`, `running`, `blocked`, `next`, `blocks`, `updated`, `updatedAt`, `archived`, `onIce` (see "Cards on ice"), on a parked card `waitingOn`, `due`, `atDue`, `dueHandled` and `parkedBy` (see "Parked cards"), `unparkedAt` (stamped by the server when the card leaves parking), `titleBy` (`you` after the person renamed the card from the page), on a blocked card `blockedBy` (see "Blocked cards"), optional `deadline` and `area` (see below), and optional `readAt` (marks the card read up to that time) and `owner` (the name of the session that owns the card). A recurring card has `repeat`; a result card has `sub`, `parent` and `run` (see "Recurring cards") |
-| `items` | one per thing that needs the person | `n` (its number on the card, written by the server, see "Naming an ask"), `order`, `stream`, `kind`, `title`, `blocks`, `options`, `recommend`, `status`, `askedBy`, `answer`, `seenAt`, `updated` (short time text beside the title). The page writes `choice`, `reply`, `repliedAt`, and `files` (`{id, name, type, size}` per file attached to the reply; the file is `.claude/board/attachments/<id>`). An ask that holds a note for a teammate has `to` and optionally `expects`, and `sent` once it went out (see "Team"). An item with `finish` is a finished card's Read, written by `board.py finish`. An item with `drive` is an ask of an agent the board's server runs: only the person answers it and the server closes it. `board.py` refuses a write on it |
+| `items` | one per thing that needs the person | `n` (its number on the card, written by the server, see "Naming an ask"), `order`, `stream`, `kind`, `title`, `blocks`, `options`, `recommend`, `status`, `askedBy`, `answer`, `seenAt`, `updated` (short time text beside the title). The page writes `choice`, `reply`, `repliedAt`, and `files` (`{id, name, type, size}` per file attached to the reply; the file is `.claude/board/attachments/<id>`). An ask that holds a note for other people has `to` and optionally `expects`, and `sent` and `sentNotes` once it went out (see "Team"). An item with `finish` is a finished card's Read, written by `board.py finish`. An item with `drive` is an ask of an agent the board's server runs: only the person answers it and the server closes it. `board.py` refuses a write on it |
 | `talk` | one per line of a stream's transcript, which the page shows on the card's Chat tab | `stream`, `item`, `who` (`you`, `claude`, or `team` for a teammate's line, with `by`: `{id, name}`), `kind`, `text`, `at`, on the person's lines `files` as on the item, and `cost` on the line that ends a turn the board's server ran |
 | `log` | one per event that belongs to no card: the title or the countdowns changed, a snapshot restored, a card number repaired | `at`, `text` |
 | `reads` | one per stream, written by the page only | `at`: when the person last pressed "Mark read" |
@@ -603,7 +604,7 @@ change.
   "Parked cards"); `reply`, `click`, `note` (written by the page); `chat` (an exchange that happened in the chat,
   recorded by Codex).
 - A block is one of `{t: "p", v}`, `{t: "h", v}`, `{t: "list", v: [...]}`, `{t: "code", v, label}` (with a Copy
-  button), `{t: "note", v, label}` (a draft message to copy), `{t: "table", head: [...], rows: [[...]]}`. All
+  button), `{t: "note", v, label}` (a text for another person, see "Team"), `{t: "table", head: [...], rows: [[...]]}`. All
   text is plain text. The page also reads a table written as `{t: "table", v: [[header cells], [row cells], ...]}`,
   but write `head` and `rows`. A write prints a warning for a `p` block over 400 characters (split it into `h`, `p`
   and `list` blocks) and for a `talk` text or an item's `answer` over 600 characters with no line break.
@@ -661,7 +662,8 @@ write `sid` or `sidAt` yourself.
   block (three backticks on a line before and after) for a command meant to be copied. The page shows that
   structure, and a fenced block as a code box with a Copy button. It also shows `**bold**`, `#` to `####` headings,
   `|` tables with a `|---|` row under the head, and `[text](https://...)` links. Keep them short: the full report stays in the
-  chat. A draft note for a colleague never goes in a fenced block: it stays a `note` block.
+  chat. A text for another person (a note, a mail, a message, a comment) is always a `note` block on an ask, with `to`, never a
+  `code` block and never a fenced block: the page then sends it at the person's press, or copies it (see "Team").
 - An item states the decision or action so that it stands alone, puts the recommended option first in
   `recommend`, and carries the exact command or draft message in a block. Adding an item also adds a `talk` line
   of kind `ask`.
@@ -1062,13 +1064,18 @@ teammates, read-only. The person handles notes and teammates' cards on the page'
   as they are.
 - An FYI note of the person's has no tracking card. An answer to it comes to the card it was sent from, as an open item with
   `askedBy` "team" and Got it. It is a teammate's word to the person: leave it, and go on with the card.
-- A draft for someone on the roster goes to the person first, as an ask: an open item with the draft in a `note` block and
-  `to`, the member's id. Say what it is: `fyi: true` when nothing has to come back, `expects: "answer"` when you or the person
-  wait for an answer, `expects: "done"` when it takes them to finish something. The page shows the draft in a box with that
-  choice, "I wait for an answer" or "Just so you know (FYI)", which the person can change, "Send through the board" and "I
-  send it myself". The person's press sends the text as they left it, closes the ask and writes `sent` (`waits` says which
-  of the two it was); no session is
-  needed, and nothing you write on the item sends it. To send another note from the same ask, open it again with the new draft. For someone not on the roster leave `to` out: the draft is copied.
+- A draft for other people goes to the person first, as an ask of any kind (action, decision, question): an open item with the
+  draft in a `note` block and `to`: a member's id, a list of them, or `"all"`. For someone who is not on the team write their
+  name in `to`: the page says so beside it, with Copy. Say what it is: `fyi: true` when nothing has to come back, `expects: "answer"` when you or the person
+  wait for an answer, `expects: "done"` when it takes them to finish something. The page shows the draft in a box with the
+  receivers to tick, those of `to` ticked, and that choice, "I wait for an answer" or "Just so you know (FYI)", which the person can change, "Send through the board" and "I
+  send it myself". The person's press sends the text as they left it and writes `sent` (`waits` says which
+  of the two it was, `missed` who had left the team and did not get it); no session is
+  needed, and nothing you write on the item sends it. The press closes the ask, but one with `options` stays open for the
+  person's answer. An ask can hold several notes, each a `note` block with its own `to` on the block: each goes out alone, and
+  the ask closes with the last. One tracking card follows all receivers, and `sent.to` names them. To send
+  another note from the same ask, open it again with the new draft (`sentNotes` is the server's: leave it). Without `to` nobody is ticked and the person has to choose:
+  `check` names such an ask.
 - `board.py team send` sends at once, so run it only when the person said in words to send that note: `--to <id>,<id> |
   all --text <text> [--fyi] [--card <id>] [--no-track] [--title <short title>] [--expects answer|done|read]`. The tracking
   card goes under `--card` and is named `--title`. It ends at an answer, when it is marked done (the default), or once it is

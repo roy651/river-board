@@ -144,7 +144,7 @@ const sends = []; let refuse = true;
 window.board.team.sendItem = (body) => { sends.push(body); return new Promise((done, no) => setTimeout(() => refuse ? no(new Error("busy")) : done({ sent: { at: "2026-12-22T14:42:00Z", to: "Alice", by: body.how, noteId: "n9" } }), 100)); };
 byId("head-w1").click(); await wait(50);
 const ask = () => byId("src-w1-iask"), strange = byId("src-w1-istranger");
-const answers = button(ask(), "Answer Claude"), result = { second: [answers.className, byId("reply-ask").placeholder, ask().querySelectorAll("button.primary").length], buttons: buttons(ask()).slice(1), stranger: [buttons(strange).includes("Send through the board"), strange.querySelectorAll("textarea").length], text: byId("note-ask").value };
+const answers = button(ask(), "Answer Claude"), result = { second: [answers.className, byId("reply-ask").placeholder, ask().querySelectorAll("button.primary").length], buttons: buttons(ask()).slice(1), stranger: [button(strange, "Send through the board").disabled, strange.querySelectorAll("textarea").length], text: byId("note-ask").value };
 type(byId("note-ask"), "Edited here"); render(); result.kept = byId("note-ask").value;
 byId("noteboard-ask").click(); await wait(20); render(); byId("noteboard-ask").click();
 result.waiting = [byId("noteboard-ask").disabled, byId("noteself-ask").disabled]; await wait(200);
@@ -152,14 +152,14 @@ result.after = [byId("note-ask").value, byId("noteboard-ask").disabled];  // ref
 refuse = false; byId("noteboard-ask").click(); await wait(200);
 result.said = byId("movedText").textContent; result.undo = byId("movedUndo").hidden;
 const line = byId("src-w1-iold").querySelector(".wait"); result.line = line.textContent; line.querySelector(".famlink").click(); await wait(50); result.track = expanded["track-n9"] === true;
-finish(Object.assign(result, { sends }));
+finish(Object.assign(result, { sends: sends.map(({ draft, keepOpen, ...body }) => body) }));
 """
         result = self.probe(fixture, script)
-        self.assertEqual(result["buttons"], ["Send through the board", "I send it myself", "Skip it", "Answer Claude", "Mark done"])
-        self.assertEqual(result["second"], ["", "An answer to Claude about this, not to Alice", 1])
-        self.assertEqual((result["stranger"], result["text"], result["kept"]), ([False, 1], NOTE, "Edited here"))
+        self.assertEqual(result["buttons"], ["Everyone", "Alice", "Cara", "Send through the board", "I send it myself", "Skip it", "Answer Claude", "Mark done"])
+        self.assertEqual(result["second"], ["", "An answer to Claude about this. It does not go out with the note", 1])
+        self.assertEqual((result["stranger"], result["text"], result["kept"]), ([True, 2], NOTE, "Edited here"))
         self.assertEqual((result["waiting"], result["after"]), ([True, True], ["Edited here", False]))
-        self.assertEqual(result["sends"], [{"item": "ask", "to": "alice", "text": "Edited here", "how": "board", "waits": True}] * 2)
+        self.assertEqual(result["sends"], [{"item": "ask", "to": ["alice"], "text": "Edited here", "how": "board", "waits": True}] * 2)
         self.assertEqual((result["said"], result["undo"], result["line"], result["track"]), ("Sent to Alice at 14:42.", True, "Sent to Alice at 14:42. W1.1", True))
         self.assertEqual(self.small(fixture, script)["said"], "Sent to Alice at 14:42.")
 

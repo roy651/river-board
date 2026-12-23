@@ -812,7 +812,7 @@ class TeamPageTest(unittest.TestCase):
     def team_script(self):
         page = test_board.PAGE.read_text()
         names = ["whoName", "teamJoined", "teamCall", "underChoices", "underSelect", "teamItem", "isUnblockAsk", "teamControls", "takenNote",
-                 "cardTeamButtons", "sendForm", "waitChoice", "sentWords", "memberName", "isNoteAnswer", "replyKeys", "moveForm", "hasNumber", "cardLabel", "telling", "pressId", "openPanel", "closePanel", "focusFirst"]
+                 "cardTeamButtons", "sendForm", "receiverTicks", "namesOf", "reaches", "waitChoice", "sentWords", "memberName", "isNoteAnswer", "replyKeys", "moveForm", "hasNumber", "cardLabel", "telling", "pressId", "openPanel", "closePanel", "focusFirst"]
         return self.page_helpers(page) + "\n".join(test_board.page_function(name, page) for name in names) + """
 FakeNode.prototype.addEventListener = function (type, handler) { (this.on = this.on || {})[type] = handler; };
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };

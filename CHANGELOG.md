@@ -23,6 +23,16 @@ plugin.json has no heading here.
   phone, counts nowhere and is not shared with your team. The search finds it with "Include archived".
 - Write an idea in that drawer and press Enter: a card lies on ice, and no session hears of it.
 - Once a month the morning digest names the three cards longest on ice, with links, and asks "Keep or drop?".
+- Every note a session drafted can go out from its ask, also from a question or a decision, and to several teammates at once: tick who
+  gets it, or Everyone. One card follows the answers of all. Until now the box came only when the session had named one teammate.
+- An ask with several notes has a box for each. Until now only the first could go out.
+- Sending a note keeps your answer: an ask with options stays open for your choice, and so does one with an answer you have begun.
+  Until now it closed, and the option you had picked was lost.
+- When a session changes a draft you have worked on, the page says so, and nothing goes out that you did not see.
+- A note to several goes to the others when one of them has left the team, and the ask says who did not get it. When nobody is
+  left, the ask is open again.
+- A draft for somebody who is not on your team says so, with a Copy button.
+- `board.py check` tells a session when a drafted note names no receiver, and when a text to send stands in a code block.
 
 ## 0.46.0 (2026-12-23)
 

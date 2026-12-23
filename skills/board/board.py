@@ -1368,7 +1368,18 @@ def has_resume_line(card, talk):
     return False
 
 
-def check(board, session, home):
+def is_on_team(server):
+    """Whether the board is on a team, as its server says."""
+    return (checked(*request(server, "GET", "/api/ping")).get("team") or {}).get("state", "not joined") != "not joined"
+
+
+def note_findings(card, board, on_team):
+    """What `check` reports on the notes that the card's open asks hold for other people."""
+    asks = [item for item in board["items"] if item.get("stream") == card["id"] and item.get("status") == "open" and item.get("askedBy") not in ("you", "team")]
+    return [item_name(item, card) + " " + problem + "." for item, problem in ((item, board_notes.draft_problem(item, on_team)) for item in asks) if problem]
+
+
+def check(board, session, home, on_team=False):
     now = utc_now()
     findings = []
     numbers = {}
@@ -1388,7 +1399,7 @@ def check(board, session, home):
     for card in board["streams"]:
         if owns(card, session, home):
             findings += card_findings(card, board, now)
-            findings += long_block_findings(card, board)
+            findings += long_block_findings(card, board) + note_findings(card, board, on_team)
         entry = board_areas.out_of_step(card, board_entries(board), home)
         if entry and session in (entry["session"], card.get("owner") or home):
             findings.append(card_name(card) + " is in the area " + entry["name"] + ", which " + entry["session"] + " runs, but belongs to "
@@ -1643,8 +1654,8 @@ def print_write_findings(server, writes, results):
     try:
         board = read_board(server)
         cards = written_cards(writes, results, board)
-        now = utc_now()
-        findings = [line for card in board["streams"] if card["id"] in cards for line in card_findings(card, board, now)]
+        now, on_team = utc_now(), is_on_team(server)
+        findings = [line for card in board["streams"] if card["id"] in cards for line in card_findings(card, board, now) + note_findings(card, board, on_team)]
         # The person's own words, recorded as transcript lines, stay as they were written.
         long_text = [(entry, result, finding) for entry, result, finding in long_text
                      if entry.get("collection") != "talk" or stored_doc(entry, result, board).get("who") == "claude"]
@@ -3014,7 +3025,7 @@ def main():
         except ScheduleError as error:
             sys.exit(str(error))
     elif args.command == "check":
-        check(read_board(server), args.session or default_session, home)
+        check(read_board(server), args.session or default_session, home, is_on_team(server))
     elif args.command == "digest":
         import board_digest  # here, not at the top: board_digest imports this file
         board_docs, now = read_board(server), utc_now()

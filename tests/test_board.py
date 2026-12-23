@@ -81,7 +81,7 @@ for (const [name, plain] of Object.entries({ explainCosts: () => "", drawExplain
   movedUp: () => false, placeKey: (s) => stateKey(s), doingPill: () => [], holdPlaces() {}, cardsInView: () => [], letGo: () => false, leftFor: null, liveCardOf: () => "" }))
   if (!(name in globalThis)) globalThis[name] = plain;
 // Nor of finished and waiting cards, notes to teammates, and where the person was (test_page_0430.py shows them).
-Object.assign(globalThis, { finishedUnread: () => false, blockerOf: () => null, waitersLines: () => [], noteArea: () => [], heldNote: () => null, canReopen: () => false, panel: null, checkPanel() {},
+Object.assign(globalThis, { finishedUnread: () => false, blockerOf: () => null, waitersLines: () => [], noteArea: () => [], heldNotes: () => null, noteBegun: (d) => d.note !== undefined, canReopen: () => false, panel: null, checkPanel() {},
   onlyRead: () => null, comeBack() {}, settlePlace() {}, keepPlaceSoon() {}, goToTab: (key) => { chooseTab(key); render(); }, drawnTab: {}, listed: [],
   onIce: () => false, icedCards: () => [], canGoOnIce: () => false, drawIce() {}, openDrawer() { document.getElementById("archiveFold").open = true; }, sessionStorage: { getItem: () => null, setItem() {} } });
 """

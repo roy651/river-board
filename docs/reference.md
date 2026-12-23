@@ -1225,11 +1225,19 @@ Team view. The link may be `http` or `https`.
 - From the command line there is more: without `--fyi` and `--expects` the tracking card waits until everyone marked the note
   done, `--expects answer` ends it at the answer, `--expects read` sends an FYI with a tracking card that ends once it is read,
   and `--no-track` keeps none.
-- **A draft a session wrote for a teammate** comes to you as an ask with the text in a box. "Send through the board" sends it as
+- **A draft a session wrote for somebody** comes to you as an ask with the text in a box, whatever the ask's kind, and the
+  teammates to tick, Everyone first. Those the draft names (`to`: a member's id, a list of them, or "all") are ticked at first;
+  without a name nobody is. Someone it names who is not on the team is said beside the box, with Copy. "Send through the board" sends it as
   you left it, once, also when the hub is down at the time, and the ask then says "Sent to Avery at 14:42, and you wait for an
   answer" with a link to the tracking card. The choice starts as the session's draft has it (`fyi`, `expects`), and yours at
-  the press counts. "I send it myself" copies the text and closes the ask. Nothing a session writes on the ask sends it. It is
-  offered when the ask names a member on the roster (`to`); any other draft is copied as before.
+  the press counts. One tracking card follows all receivers. "I send it myself" copies the text, also for somebody
+  outside the team. Nothing a session writes on the ask sends it. On a board without a team a draft has only its Copy button.
+  - The ask closes once its note is out. One with options to choose from stays open for your choice, and so does one while an answer
+    you have begun stands below the note. An ask with several notes has a box for each, and closes with the last.
+  - When the session changes a draft you have worked on, your ticks go back to those of the new draft, your own words stay in the
+    box, and a line says so. A press on a draft that was changed a moment before sends nothing.
+  - Somebody who left the team meanwhile does not hold up the others: they get the note, and the ask says who did not. With
+    nobody left the ask is open again.
 - When a teammate sends you an FYI note about one of your cards (Send to on your card on the Team page), and exactly
   one open tracking card under that card waits on them, the note lands there as their reply instead of as a card of
   its own. A note that asks for an answer always gets its own card.

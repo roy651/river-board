@@ -143,13 +143,13 @@ byId("fyi-done").click(); type(byId("note-done"), "Only so you know"); render();
 byId("noteboard-done").click(); await wait(50); result.refused = [choice(ask("done")).picked, byId("note-done").value];  // the text and the choice stay
 refuse = false; byId("noteboard-done").click(); await wait(50); result.said = byId("movedText").textContent;
 result.lines = ["old", "told", "asked"].map(key => ask(key).querySelector(".wait").textContent);
-finish(Object.assign(result, { sends }));
+finish(Object.assign(result, { sends: sends.map(({ draft, keepOpen, ...body }) => body) }));
 """)
         until = "A blocked card on your board follows the note until they "
         self.assertEqual(result["preset"], {"plain": [True, until + "answer or mark it done."], "answer": [True, until + "answer or mark it done."], "done": [True, until + "mark it done."],
                                             "read": [False, "Nothing waits on your board. An answer still comes to this card."], "fyi": [False, "Nothing waits on your board. An answer still comes to this card."]})
         self.assertEqual((result["kept"], result["refused"]), ([False, True], [[False, True], "Only so you know"]))
-        self.assertEqual(result["sends"], [{"item": "done", "to": "alice", "text": "Only so you know", "how": "board", "waits": False}] * 2)
+        self.assertEqual(result["sends"], [{"item": "done", "to": ["alice"], "text": "Only so you know", "how": "board", "waits": False}] * 2)
         self.assertEqual(result["said"], "Sent to Alice at 14:42 as an FYI: nothing waits.")
         self.assertEqual(result["lines"], ["Sent to Alice at 14:42.", "Sent to Alice at 14:42 as an FYI: nothing waits.", "Sent to Alice at 14:42, and you wait for an answer."])
 
