@@ -4955,7 +4955,7 @@ document.getElementById("out").textContent = JSON.stringify(out);
 let dragging = false;
 state.loaded = COLLECTIONS.length; state.error = "";
 const noop = () => {};
-const readingAnchor = () => null, liveCards = () => [], drawView = noop, watchCardParts = noop, renderBar = noop, renderLog = noop, carryOldAreas = noop;
+const readingAnchor = () => null, liveCards = () => [], drawView = noop, watchCardParts = noop, renderBar = noop, renderLog = noop, carryOldAreas = noop, offerFirstCard = noop, drawDriveQuestion = noop;
 drawTabs = noop; drawAreaChoice = noop; chosenTab = () => null;
 const keepBoxSizes = noop, readBoxSizes = noop, placeOpenMenu = noop, keepJumpMark = noop, chatInView = () => null;
 foldedStates.clear();

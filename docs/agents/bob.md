@@ -12,7 +12,7 @@ turns of Bob Shell 2.2.0's `bob acp`. G = its guide.
 
 ## What river-board does on Bob
 
-Install: `python3 <plugin>/skills/board/board.py init --agent bob --yes`. It writes river-board's plugin folder,
+Install: the one line of the README, which runs `python3 <plugin>/skills/board/board.py init --agent bob --yes`. That writes river-board's plugin folder,
 `~/.bob/plugins/river-board/`: `plugin.json`, `hooks/hooks.json` (SessionStart, UserPromptSubmit, Stop, each
 `python3 "<board_hooks.py>" <start|prompt|stop> --agent bob`, timeout 10) and the skill `skills/board/SKILL.md` (a
 copy of `bob/skills/board/SKILL.md`, made by `bob/make_skill.py`). Bob loads the folder by itself, with no enable
@@ -100,6 +100,7 @@ Known limits:
 | `bob acp` speaks the Agent Client Protocol: JSON-RPC messages, one per line, on stdin and stdout. It ends by itself, with exit code 0, when its input closes. | G, L |
 | The plugin's SessionStart, UserPromptSubmit and Stop hooks run there. What UserPromptSubmit prints reaches the model, and Stop runs before the prompt's answer comes. | L |
 | Its shell and its hooks have no `BOB_SESSION`. The board sets `RIVER_BOARD_AGENT=bob`, `RIVER_BOARD_SESSION` and `RIVER_BOARD_DRIVEN` (the board's folder) for them. | L, B |
+| `bob --version` prints the version, which the board's server reads to know whether it can run this Bob before it asks "Let the board run Bob?". The installer reads it too: older than 2.0 it installs nothing for Bob. | run by hand |
 | `initialize` gives the version in `agentInfo.version`, on 2.0.7 and 2.1.0 too. Those say `bob/extensions` version 1 and send no follow-up forms. | L, run by hand |
 | `session/load` replays the conversation and ends with a `usage_update`; `session/resume` replays nothing and gives no cost. A conversation that is gone answers -32002. | L, B |
 | `usage_update.cost.amount` is what the conversation cost so far, over every process, with the currency `XXX`. A turn's cost is the difference. | L |

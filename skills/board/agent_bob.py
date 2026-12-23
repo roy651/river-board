@@ -28,12 +28,14 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import agent_claude
+import board_platform
 
 NAME = "bob"
 DISPLAY_NAME = "IBM Bob"
 SHORT_NAME = "Bob"
 RUNS_FROM_CLONE = True      # Bob lists no installs: init connects the clone it runs from
 BOARD_COMMAND = "/river-board:board open"   # what the person types to open a board
+FIRST_STEPS = "start bob in this folder, trust the folder when Bob asks, and type " + BOARD_COMMAND
 INSTALL_HINT = "Install IBM Bob's shell, 2.0 or later (npm install -g @ibm/bob gives the bob command), then run init again."
 REPLIES_THROUGH_HOOKS = True    # no waiter: Bob does not wake an idle session when a background command ends
 STOP_CONTINUES = False          # Bob ignores what a Stop hook prints and its exit code: a turn's end hands nothing over
@@ -47,7 +49,6 @@ SESSION_VARIABLE = "RIVER_BOARD_SESSION_ID"
 SESSION_NAME = "bob"               # the session name board.py works as in a Bob shell (board.agent_session)
 SESSIONS_FOLDER = "agent_sessions"
 SESSION_HOURS = 12               # a noted session id older than this is not used
-VERSION_SECONDS = 10
 
 
 def in_session():
@@ -241,7 +242,7 @@ HANDLER_KEYS = {"command": {"type", "command", "env", "timeout", "disabled"},
 
 
 def hook_command(hooks_script, event):
-    return "python3 " + json.dumps(str(hooks_script)) + " " + event + " --agent bob"
+    return "python3 " + board_platform.quoted_for_hooks(hooks_script) + " " + event + " --agent bob"
 
 
 def hooks_config(hooks_script):
@@ -351,15 +352,16 @@ def version_of(text):
     return (int(found.group(1)), int(found.group(2))) if found else None
 
 
+def version_text(executable):
+    import board_doctor
+    return board_doctor.agent_version(executable)
+
+
 def version_line():
     executable = cli_executable()
     if not executable:
         return None
-    try:
-        done = subprocess.run([executable, "--version"], capture_output=True, text=True, timeout=VERSION_SECONDS)
-        text = done.stdout.strip().splitlines()[0] if done.returncode == 0 and done.stdout.strip() else ""
-    except (OSError, subprocess.SubprocessError):
-        text = ""
+    text = version_text(executable)
     version = version_of(text)
     if version is None:
         return ("version", "info", "the version of " + executable + " is unknown", "river-board needs IBM Bob 2.0 or later.")
@@ -433,6 +435,7 @@ DRIVE_COMMAND = ["acp", "--log-level", "error"]
 DRIVE_SETTING = "runBob"            # the switch in meta/settings
 DRIVE_MIN_VERSION = (2, 2)          # 2.1 and older send no follow-up forms and were not tried
 DRIVE_UPDATE = "npm install -g @ibm/bob@latest"
+DRIVE_UPDATE_WORDS = "The board runs Bob from Bob Shell 2.2.0 on. To update Bob, in a terminal: " + DRIVE_UPDATE
 DRIVE_SIGN_IN = "bob"               # Bob asks to sign in when it starts signed out
 DRIVE_BUSY = re.compile(r"is currently running|is running in another window")   # Bob 2.2.0's two errors for it
 
@@ -441,6 +444,17 @@ def cli_executable():
     """The `bob` command's path, or None. A running Bob shows as `node` in ps (bob is a node script), so agent.py's
     process walk does not find it."""
     return shutil.which("bob")
+
+
+def drive_problem():
+    """Why the board cannot run the Bob on this machine, in words for the page, or "" when it can."""
+    executable = cli_executable()
+    if not executable:
+        return "The board does not find the bob command. " + INSTALL_HINT.split(", then")[0] + "."
+    version = version_of(version_text(executable))
+    if version is None:
+        return "The board could not read Bob's version. Look at what bob --version says in a terminal"
+    return DRIVE_UPDATE_WORDS if version < DRIVE_MIN_VERSION else ""
 
 
 # A turn in which Bob can only answer (board_closed.py), for Explain and the written overview: a teammate can have written

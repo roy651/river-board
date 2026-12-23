@@ -54,6 +54,7 @@ BUSY_GIVE_UP_SECONDS = 1800
 TURNS_AN_HOUR = 20            # meta/settings turnsPerHour gives another number
 START_SECONDS = 60            # for the agent to start, and to open a conversation
 SILENT_SECONDS = 1800         # a turn with no word from the agent and no ask open for this long has hung
+AGENT_LOOK_SECONDS = 120
 TICK_SECONDS = 0.25           # how often a turn looks at what the agent sent and what the person answered
 IMAGES_MAX = 10 * 1024 * 1024  # bytes of images sent with a prompt; the rest go as paths, which the hook always gives
 PROTOCOL = 1
@@ -202,6 +203,7 @@ class Session:
         self.spent = None            # what the conversation had cost at the end of its last turn here
         self.ended = ""              # when this process's last turn ended
         self.busy_since = None
+        self.turning = False         # from a turn's start to its end
         self.retry_at = 0            # not before this moment, while the agent is busy elsewhere
         self.view = {"state": "waiting", "line": "", "cards": []}
 
@@ -300,7 +302,7 @@ class Session:
         elif why == "hooks":
             item = {"kind": "action", "title": "Install river-board's hooks for " + name, "blocks": [
                 said(name + " ran without river-board's hooks, so it did not get what you wrote. Run this, then choose " + RETRY + "."),
-                command("python3 " + json.dumps(str(Path(__file__).with_name("board.py"))) + " init --agent " + adapter.NAME + " --yes"), said(adapter.HOOKS_TRUST_HINT)]}
+                command("python3 " + board_platform.quoted_for_hooks(Path(__file__).with_name("board.py")) + " init --agent " + adapter.NAME + " --yes"), said(adapter.HOOKS_TRUST_HINT)]}
         elif why == "limit":
             limit = self.driver.turns_an_hour()
             room = datetime.now(timezone.utc) + timedelta(seconds=self.seconds_to_room())
@@ -454,7 +456,7 @@ class Session:
     def turn(self, waiting, slot):
         """Runs one turn for the waiting replies. Gives the seconds to wait after it, as step does. The slot of the hourly
         limit goes back when the agent did not begin."""
-        turn = None
+        turn, self.turning = None, True
         try:
             self.connect()
             turn = Turn(self.sid, waiting)
@@ -483,6 +485,7 @@ class Session:
             else:
                 self.hold(waiting, "failed", self.adapter.SHORT_NAME + " stopped twice before it finished: " + str(error) + ".")
         finally:
+            self.turning = False
             if not (turn and turn.begun):
                 self.driver.release_slot(slot)
         return None
@@ -773,9 +776,11 @@ class Driver:
         import board_closed  # both import this file
         import board_overview_turn
         self.closed_turns, self.overview = board_closed, board_overview_turn.Writer(self)
+        self.problems = {}            # agent name -> why the board cannot run it, "" when it can (look_at_the_agent)
 
     def start(self):
         threading.Thread(target=self.run, daemon=True).start()
+        threading.Thread(target=self.look_at_the_agent, daemon=True).start()
         threading.Thread(target=self.closed_turns.clean_up, args=(self, list(self.kept["closed"])), daemon=True).start()
 
     def run(self):
@@ -791,6 +796,20 @@ class Driver:
                 print("The board did not look for turns to run: " + repr(error), file=sys.stderr, flush=True)
             self.changed.wait()
             self.changed.clear()
+
+    def look_at_the_agent(self):
+        """Whether the home session's agent is one the board can run, for the question the page asks on a new board. Looked at
+        again while it is not: the person may update the agent."""
+        while True:
+            home = self.store.home_session()
+            adapter = self.adapter_of(home) if home else None
+            problem = adapter.drive_problem() if adapter else None
+            if adapter and self.problems.get(adapter.NAME) != problem:
+                self.problems[adapter.NAME] = problem
+                self.store.announce_listening()
+            if problem == "":
+                return
+            time.sleep(AGENT_LOOK_SECONDS)
 
     def look(self):
         """Wakes the thread of each session with something to do: a reply that waits while the switch is on, or an ask of
@@ -843,6 +862,11 @@ class Driver:
 
     def view(self):
         return {name: session.view for name, session in list(self.sessions.items())}
+
+    def working(self):
+        """Whether an agent works for the board now, from the prompt on, so that ending the server would cut it off."""
+        with self.store.lock:
+            return bool(self.overview.writing) or any(session.turning for session in self.sessions.values())
 
     def busy(self):
         """Whether the server must stay up although no page is open: a turn runs, or one waits for a busy agent."""

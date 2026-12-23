@@ -261,7 +261,7 @@ what the hooks hand you.
   cards not yet stamped end it at once, so stamp first. A waiter that runs while the session acts catches the next
   reply, and the board page shows the session as listening.
 - After a plugin upgrade, run `board.py init --agent bob --yes` again, so the plugin folder has the new hooks and
-  this skill.
+  this skill. The one line that installs river-board (`install.sh`) does both.
 - Only the main session handles what the hooks hand over, not a subagent.
 - There is no waiter, so its exit codes do not apply; the refusals in the next bullet apply to every board.py command.
 - It ends with exit code 1 and "No board here or in a parent folder" when no folder from the shell's folder up holds

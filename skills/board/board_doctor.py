@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import agent
+import board_git
 import board_platform
 from board_hooks import SESSION_ID
 
@@ -44,7 +45,7 @@ HOOKS_SCRIPT = Path(__file__).resolve().with_name("board_hooks.py")
 BOARD_SCRIPT = Path(__file__).resolve().with_name("board.py")
 LABELS = {"agent": "agent", "hooks": "hooks installed", "start": "session-start hook", "stop": "end-of-turn hook",
           "server": "board server", "waiter": "waiter", "explain": "Explain command", "push": "phone push",
-          "board": "conversation's board", "version": "agent version", "trust": "folder trust", "approval": "approvals", "skills": "other skills"}
+          "board": "conversation's board", "version": "agent version", "trust": "folder trust", "approval": "approvals", "skills": "other skills", "git": "board in git"}
 
 
 def line(check, state, detail, fix=""):
@@ -208,16 +209,20 @@ def busy_sessions(cards, items, home):
 
 # The checks.
 
+def agent_version(executable):
+    """The first line the agent's command prints for --version, or ""."""
+    try:
+        done = subprocess.run([executable, "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=VERSION_SECONDS)
+        return (done.stdout.strip() or done.stderr.strip()).splitlines()[0] if done.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError, IndexError):
+        return ""
+
+
 def agent_line(adapter):
     executable = adapter.cli_executable()
     if not executable:
         return line("agent", "problem", adapter.DISPLAY_NAME + ": the " + adapter.NAME + " command is not on PATH", adapter.INSTALL_HINT)
-    try:
-        done = subprocess.run([executable, "--version"], capture_output=True, text=True, timeout=VERSION_SECONDS)
-        version = (done.stdout.strip() or done.stderr.strip()).splitlines()[0] if done.returncode == 0 else ""
-    except (OSError, subprocess.SubprocessError, IndexError):
-        version = ""
-    return line("agent", "ok", adapter.DISPLAY_NAME + " " + (version or "(version unknown)") + " at " + executable)
+    return line("agent", "ok", adapter.DISPLAY_NAME + " " + (agent_version(executable) or "(version unknown)") + " at " + executable)
 
 
 def hooks_line(adapter, project):
@@ -344,6 +349,8 @@ def report(adapter, project, has_board, answer, seen, session, sid, version, now
     more = more_lines(adapter, project)
     lines = [agent_line(adapter), hooks_line(adapter, project)] + more
     untrusted = next((found["fix"] for found in more if found["check"] == "trust" and found["state"] != "ok"), "")
+    kept_in_git = board_git.tracked_line(project)
+    lines += [line("git", *kept_in_git)] if kept_in_git else []
     if not has_board:
         fix = "Open a board in this project: " + adapter.BOARD_COMMAND + " in " + adapter.DISPLAY_NAME + "."
         return lines + [line(check, "problem", "no board in this folder or a parent", fix) for check in ("start", "stop", "server")] + [explain_line(answer), push_line(adapter, project)]

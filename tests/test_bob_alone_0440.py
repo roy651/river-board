@@ -50,7 +50,7 @@ finish({ named: words().filter(w => /claude|\\/board\\b|\\/plugin|reload-plugins
             hidden_phone = [w for w in result["named"] if w != result["needs"] and "claude.ai" not in w]
             self.assertEqual((hidden_phone, result["phone"]), ([], False), result)
             self.assertEqual((result["send"], result["repeat"]), ("Send to Bob", "New recurring card: Bob runs it at its first prompt after each due time"))
-        self.assertEqual(result["empty"], "No work streams yet. Bob adds them after each milestone.")
+        self.assertEqual(result["empty"], "No cards yet. Bob reads a card at its next prompt in this folder. With “Let the board run Bob” in the settings menu it starts at once.")
         self.assertEqual(result["away"], "No session is listening. Replies are read at Bob's next turn.")
 
     def test_a_board_of_codex_with_no_conversation_yet_names_codex(self):

@@ -7,6 +7,7 @@ kernel32 go through kernel32() and last_error(), so tests can put stand-ins in t
 """
 
 import ctypes
+import json
 import os
 import re
 import subprocess
@@ -252,6 +253,22 @@ def terminate(pid):
 
 
 # The page and files.
+
+def quoted_for_hooks(path):
+    """A path as a hook's command has it: in double quotes, with what a POSIX shell reads inside them escaped. Letters outside
+    ASCII stay as they are, since the shell does not read JSON's \\u escapes."""
+    text = json.dumps(str(path), ensure_ascii=False)
+    return text if windows() else text.replace("$", "\\$").replace("`", "\\`")
+
+
+def path_in_hook(text):
+    """The path back from between the quotes, also as written before 0.46.0, with \\u escapes."""
+    plain = text.replace("\\$", "$").replace("\\`", "`")
+    try:
+        return json.loads('"' + plain + '"')
+    except ValueError:
+        return plain
+
 
 def open_in_browser(url):
     if sys.platform == "darwin":

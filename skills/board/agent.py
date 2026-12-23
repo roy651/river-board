@@ -13,12 +13,13 @@ Bob's adapter has three names the others lack, asked for only where present: not
 session id, which its shell does not have), more_checks (doctor's lines for Bob only) and SESSION_NAME (the session
 name board.py works as in a Bob shell, see board.agent_session). Claude Code's has stop_failure and stop_words (why a turn failed,
 board_stops.py) and sign_in_ends (board_sign_in.py). An adapter whose DRIVE_COMMAND is not None has the other
-DRIVE_ names too: how the board runs that agent's turns (board_driver.py). One with closed_mode can answer in
+DRIVE_ names too, and drive_problem: how the board runs that agent's turns (board_driver.py). One with closed_mode can answer in
 a turn without tools (board_closed.py), and has CLOSED_COMMAND, CLOSED_WITHOUT, closed_place and closed_text beside it.
 """
 
 import os
 import sys
+from pathlib import Path
 
 import agent_bob
 import agent_claude
@@ -49,6 +50,17 @@ def by_shell():
     if not agent_claude.in_session():
         return agent_codex
     return agent_codex if nearest_agent() == agent_codex.NAME else agent_claude
+
+
+def shared_folder(adapter=None):
+    """The folder of what a machine has once, whichever agent runs a session: the list of boards and the update check's
+    files. It is .river-board in the home folder where that has the list, or where an agent other than Claude Code (`adapter`, or the one of this shell) starts it.
+    Every machine that has the list in Claude Code's folder already (the adapters' river_board_folder) keeps it there."""
+    adapter = adapter or current()
+    old, new = adapter.river_board_folder(), Path.home() / ".river-board"
+    if (new / "boards").is_dir() or (adapter is not agent_claude and not (old / "boards").is_dir()):
+        return new
+    return old
 
 
 def current():

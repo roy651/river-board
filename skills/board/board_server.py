@@ -9,7 +9,7 @@ free, and an open page reconnects by itself. Every document is one file, <projec
 {"id", "data", "version"}. The server is the only writer. A write with a stale `if_version` is refused.
 
 At every start it also lists the board in the user's registry of boards, boards/ in the agent's river-board folder
-(agent_claude.river_board_folder) or in $RIVER_BOARD_HOME when that is set, so a session in another folder can find
+(agent.shared_folder) or in $RIVER_BOARD_HOME when that is set, so a session in another folder can find
 it and join it.
 
 The page and board.py read the documents over HTTP and get every change on one event stream. The server ends by
@@ -45,6 +45,7 @@ import board_areas
 import board_doctor
 import board_driver
 import board_explain
+import board_git
 import board_hooks
 import board_items
 import board_overview
@@ -493,7 +494,7 @@ def highest_install(project):
 def published_and_clone(project):
     """What the update check kept of the newest published river-board ({version, changelog} or None), and, for an agent that
     runs it from a git clone, {folder, version, commands}: the clone, the version in it now, and the two commands that
-    update it. Else None."""
+    update it, or the one line that installed it (board_updates.install_line). Else None."""
     adapter = agent.current()
     install = highest_install(project)
     if install or not adapter.RUNS_FROM_CLONE:
@@ -503,8 +504,11 @@ def published_and_clone(project):
         return None, None
     folder, base = found
     script = PLUGIN_ROOT / "skills" / "board" / "board.py"
-    return board_updates.published_at(base), {"folder": folder, "version": plugin_version(), "commands": [
-        "git -C " + shlex.quote(folder) + " pull", "python3 " + shlex.quote(str(script)) + " init --agent " + adapter.NAME + " --yes"]}
+    if board_updates.install_record(PLUGIN_ROOT).get("source") == board_updates.SOURCE:
+        commands = [board_updates.install_line(Path(folder), project, adapter.NAME)]
+    else:
+        commands = ["git -C " + shlex.quote(folder) + " pull", "python3 " + shlex.quote(str(script)) + " init --agent " + adapter.NAME + " --yes"]
+    return board_updates.published_at(base), {"folder": folder, "version": plugin_version(), "commands": commands}
 
 
 def changelog(project, published):
@@ -1156,13 +1160,14 @@ class Store:
         """Tells every stream which sessions listen, the home session, the session record (records_for_page), what the
         sessions the board runs are doing (`drive`, board_driver.Driver.view), the agent this server was started by (`agent`),
         whose name an unrecorded session gets, and how it can run a session no conversation is recorded for, by its name
-        (`drivable`)."""
+        (`drivable`, with `problem`: why it cannot run that agent, "" when it can, null when it did not look)."""
         own = agent.current()
         with self.lock:
             self.broadcast(event_text("listening", {"sessions": self.waiting_sessions(), "home": self.home_session(), "records": self.records_for_page(),
                                                     "agent": {"name": own.SHORT_NAME, "repliesThroughHooks": own.REPLIES_THROUGH_HOOKS},
                                                     "drive": self.driver.view() if self.driver else {},
-                                                    "drivable": {adapter.SESSION_NAME: drive_fields(adapter) for adapter in board_driver.driven_adapters()}}))
+                                                    "drivable": {adapter.SESSION_NAME: dict(drive_fields(adapter), problem=self.driver.problems.get(adapter.NAME) if self.driver else None)
+                                                                 for adapter in board_driver.driven_adapters()}}))
 
     def waiting_sessions(self):
         with self.lock:
@@ -1289,12 +1294,12 @@ class Handler(BaseHTTPRequestHandler):
             published, clone = published_and_clone(self.server.project)
             # `active`: whether a board page is in use (presence); `heard`: when each session's waiter was last connected;
             # `busy`: the sessions with a running card or a reply not closed, for doctor's "not listening" rule; `driven`:
-            # those whose turns the board runs, which have no waiter to restart (board_hooks.lost_waiter); `explain`: which
-            # agents can explain, and the one that does (board_explain.for_page); `signIn`: {from, until} when the agent's sign-in
+            # those whose turns the board runs, which have no waiter to restart (board_hooks.lost_waiter); `working`: whether one of
+            # them is in a turn now, for the installer; `explain`: which agents can explain, and the one that does (board_explain.for_page); `signIn`: {from, until} when the agent's sign-in
             # ends soon (board_sign_in).
             self.send_json(200, {"pages": store.count("page"), "waiters": store.count("waiter"), "sessions": store.waiting_sessions(),
                                  "active": store.page_in_use(), "heard": store.heard(), "busy": store.busy_sessions(),
-                                 "driven": store.driver.driven_names() if store.driver else [],
+                                 "driven": store.driver.driven_names() if store.driver else [], "working": bool(store.driver and store.driver.working()),
                                  "version": self.server.version, "board": str(PAGE.resolve().with_name("board.py")),
                                  "installed": install[1]["version"] if install else None,
                                  "published": published["version"] if published else None, "clone": clone, "team": self.server.team.info(),
@@ -1674,7 +1679,7 @@ def write_server_file(path, port, token):
 def registry_dir():
     """The user's registry of boards: one file per board, so that `board.py boards` in another folder finds them."""
     base = os.environ.get("RIVER_BOARD_HOME")
-    return (Path(base) if base else agent.current().river_board_folder()) / "boards"
+    return (Path(base) if base else agent.shared_folder()) / "boards"
 
 
 def registry_file(project):
@@ -1804,11 +1809,13 @@ def main():
     project = Path(args.project).resolve()
     board_dir = project / ".claude" / "board"
     board_dir.mkdir(parents=True, exist_ok=True)
+    new = not (board_dir / "data").exists()
     # One server per project: the lock is held for the server's whole life.
     lock = open(board_dir / "server.lock", "w")
     if not board_platform.lock_exclusive(lock):
         sys.exit("A board server already runs for this project.")
 
+    board_git.keep_out(project, new)
     server_file = board_dir / "server.json"
     port, token = previous_address(server_file)
     try:

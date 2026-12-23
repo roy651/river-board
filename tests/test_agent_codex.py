@@ -42,11 +42,11 @@ CONTRACT = ["NAME", "DISPLAY_NAME", "INSTALL_HINT", "REPLIES_THROUGH_HOOKS", "ST
             "project_dir", "plugin_option", "river_board_folder", "settings_path", "project_settings_paths", "installs",
             "published_source", "hook_session", "turn_from_hook", "hook_output", "hooks_check", "cli_executable",
             "explain_executable", "explain_command", "explain_environment", "phone_push", "PUSH_TOOL",
-            "background_commands", "stop_block", "resume_context", "typed_turn", "SHORT_NAME", "DRIVE_COMMAND", "RUNS_FROM_CLONE", "BOARD_COMMAND"]
+            "background_commands", "stop_block", "resume_context", "typed_turn", "SHORT_NAME", "DRIVE_COMMAND", "RUNS_FROM_CLONE", "BOARD_COMMAND", "FIRST_STEPS"]
 # Asked of an adapter only where it has them (agent.py names them): SESSION_NAME and what goes with DRIVE_COMMAND, of an
 # agent whose turns the board runs; the closed turn, of one that can explain in it; HOOKS_TRUST_HINT, of one whose replies come
-# through the hooks; the status line, of Claude Code.
-ASKED_WHERE_PRESENT = {"stop_failure", "sign_in_ends", "SESSION_NAME", "SESSION_VARIABLE", "HOOKS_TRUST_HINT", "CLOSED_COMMAND", "CLOSED_WITHOUT", "closed_mode", "closed_place", "closed_text", "STATUS_LINE_SCRIPT", "STATUS_LINE_COMMAND"}
+# through the hooks; the status line and the plugin's install command, of Claude Code; the oldest version, of Bob.
+ASKED_WHERE_PRESENT = {"stop_failure", "sign_in_ends", "SESSION_NAME", "MIN_VERSION", "drive_problem", "INSTALL_COMMAND", "SESSION_VARIABLE", "HOOKS_TRUST_HINT", "CLOSED_COMMAND", "CLOSED_WITHOUT", "closed_mode", "closed_place", "closed_text", "STATUS_LINE_SCRIPT", "STATUS_LINE_COMMAND"}
 
 
 def fixture(name, project):

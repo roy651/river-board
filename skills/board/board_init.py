@@ -26,12 +26,14 @@ for.
 import difflib
 import json
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
 
 import agent
 import board_doctor
+import board_platform
 
 AGENTS = agent.AGENTS
 agent_claude, agent_codex, agent_bob = AGENTS["claude"], AGENTS["codex"], AGENTS["bob"]
@@ -90,6 +92,35 @@ def chosen(found, given):
     except EOFError:
         return []
     return found if answer == "all" else [answer] if answer in found else []
+
+
+COPY_NAMED = re.compile(r'(?:"((?:[^"\\]|\\.)*)|\s(/\S*))/skills/board/board_hooks\.py')   # river-board's folder in a hook's command
+
+
+def copy_in_use(name):
+    """The folder of the river-board copy whose hooks the agent runs now, or None. Not for Claude Code, whose plugin system
+    knows it."""
+    path = agent_bob.plugin_folder() / "hooks" / "hooks.json" if name == "bob" else agent_codex.hooks_path()
+    config = agent_claude.read_json(path)
+    events = config.get("hooks") if isinstance(config, dict) else None
+    for groups in events.values() if isinstance(events, dict) else []:
+        for group in groups if isinstance(groups, list) else []:
+            for handler in group.get("hooks") or [] if isinstance(group, dict) else []:
+                found = COPY_NAMED.search(handler["command"]) if AGENTS[name].is_ours(handler) else None
+                if found:
+                    return Path(board_platform.path_in_hook(found.group(1) or found.group(2)))
+    return None
+
+
+def places(name):
+    """What init writes for the agent, for the installer's list."""
+    return [agent_bob.plugin_folder()] if name == "bob" else [agent_codex.hooks_path(), agent_codex.skills_folder() / agent_codex.SKILL_NAME, undo_folder()]
+
+
+def put_file(path, data):
+    """The person's own file, whole at every moment: written beside it and renamed onto it. A link stays a link."""
+    import board
+    board.replace_file(path.resolve(), data)
 
 
 # Claude Code.
@@ -169,7 +200,7 @@ def connect_codex(yes):
     (keep / "undo.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     if before != after:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(after)
+        put_file(path, after)
     if link_needed:
         link.parent.mkdir(parents=True, exist_ok=True)
         link.unlink(missing_ok=True)
@@ -215,7 +246,7 @@ def undo_codex(yes):
     if after is None:
         path.unlink(missing_ok=True)
     elif after != now:
-        path.write_bytes(after)
+        put_file(path, after)
     if owned_link:
         link.unlink()
         if link_before:

@@ -4,7 +4,10 @@ Everything the board does, in detail. For what it is and a quick start, see the 
 
 ## Quick install
 
-In a shell: `claude plugin install river-board --marketplace roy651/cc-plugins`. In a session:
+In a terminal, in your project's folder: `curl -fsSL https://raw.githubusercontent.com/roy651/cc-plugins/main/plugins/river-board/install.sh | sh`. It works for IBM Bob, Codex
+and Claude Code, and the same line updates. What it does, its options and the steps by hand are in [Install](#install).
+
+For Claude Code alone, in a shell: `claude plugin install river-board --marketplace roy651/cc-plugins`. In a session:
 `/plugin install river-board --marketplace roy651/cc-plugins`. Either adds the marketplace when it is not added yet.
 A session that was already running then needs `/reload-plugins`. A new session needs nothing.
 
@@ -31,7 +34,7 @@ from the GitHub repository of the marketplace you installed it from, as Claude C
 `~/.claude/plugins/known_marketplaces.json` (`raw.githubusercontent.com/<owner>/<repo>/<ref or default
 branch>/<river-board's folder>/`). It sends nothing else, gives up after 5 seconds, says nothing on a failure and tries
 again an hour later (a day later after an HTTP 4xx answer, such as a private repository), and keeps the answer in
-`~/.claude/river-board/published.json`, one entry per marketplace address. A marketplace in a local folder
+`published.json` of the shared folder (see [Files](#files)), one entry per marketplace address. A marketplace in a local folder
 has no published version, so there is no check. The plugin option **Check GitHub daily for a newer river-board**
 (`check_updates`, on by default; `/plugin`, the Installed tab, river-board, Configure options) turns it off. The
 plugin's session start hook passes the option on to the server, so a change takes effect from the next session start.
@@ -40,7 +43,9 @@ plugin's session start hook passes the option on to the server, so a change take
 (`remote.origin.url`, when the clone holds the marketplace), at the same address, as often, and with the same silence on
 a failure. The dot says a newer version is published and gives the two commands, with a copy button in What's new:
 `git -C <clone> pull` and `python3 <board.py> init --agent <agent> --yes`. After the pull it gives the second one until the
-server runs the new version. Nothing is pulled by itself. An empty file `~/.claude/river-board/check_updates_off` turns the
+server runs the new version. Nothing is pulled by itself. For the folder `install.sh` keeps (`~/.river-board/app`) the dot gives
+one line in place of the two: the one that installed it, with this board's folder in front and `--agent` for the board's agent, so
+that an update connects no other. An empty file `check_updates_off` in the shared folder (see [Files](#files)) turns the
 check off there.
 
 ## Quick start
@@ -171,7 +176,7 @@ the session, when a reply waits or a parked card comes due on one of that sessio
 under its own name: the server refuses a second waiter under a name that already listens.
 
 A session in another folder can work on the same board. Every server lists its board in
-`~/.claude/river-board/boards/` (folder, title and home session, no address or token). When `/board` runs in a
+`boards/` of the shared folder (see [Files](#files)) (folder, title and home session, no address or token). When `/board` runs in a
 folder with no board and other boards exist, the session lists them and asks whether to open a new board here or
 join one. On join, `board.py join` writes `.claude/board.json` in that folder with `"mode": "joined"`, the board's
 folder and the session's name, and every `board.py` command there works on the joined board. The data stays in the
@@ -263,8 +268,81 @@ shows in the browser's history and in a downloaded file's "where from" details. 
 
 ## Install
 
-See [Quick install](#quick-install), and for [Codex](#codex) and [Bob](#bob) their own steps, also in the
-[README](../README.md#quick-start). The command is still `/board` (full form `/river-board:board`).
+The one line, in your project's folder:
+
+```
+curl -fsSL https://raw.githubusercontent.com/roy651/cc-plugins/main/plugins/river-board/install.sh | sh
+```
+
+`install.sh` finds `python3`, fetches River Board into a temporary folder and starts `board_install.py` from it, which says in at
+most six lines what it found and what it will write, and asks once. Then:
+
+- Its files go to `~/.river-board/app`: a shallow git clone, or GitHub's archive where git is missing. The folder is renamed into
+  place whole. `.river-board-install.json` in it notes the source, the commit and the files.
+- **IBM Bob and Codex** are connected from there, as `board.py init` does it (see [init](#init)). Hooks that run another copy of River
+  Board, such as a clone of yours, are named in those lines and move at your yes. The other copy stays as it is.
+- **Claude Code** installs its own plugin, with its own command, when it has none yet. With Claude Code alone nothing goes to
+  `~/.river-board`.
+- **The board.** A folder with a board, a joined one, or one inside a folder with a board opens that. Any other gets a board:
+  `.claude/board.json` with the folder's name as the title and the agent's name as the home session. With several agents it asks
+  which one the board is for. In the home folder and in `/` it only installs. The board stays out of git (see
+  [The board and git](#the-board-and-git)).
+- **What it writes elsewhere**: this machine's list of boards, in `~/.river-board/boards` (in `~/.claude/river-board/boards` where that
+  list is already), and for Codex what `init --undo` needs, in `~/.codex/river-board-init`.
+
+The same line again updates. When there is nothing to write it asks nothing and opens the board. A folder with changes of your own
+(a file, a commit, a stash) is left as it is, and the installer says so and stops. What you pulled with git is no such change.
+An update restarts this folder's board. When the board runs a turn of Bob at that moment, the installer says so and offers to wait;
+with `--yes` it waits up to 10 minutes. A Bob the board runs cannot install or uninstall: it would end the board and itself, so the
+installer refuses and names the line for your own terminal.
+
+git gets 60 seconds and never asks for a password or a key; then GitHub's archive is tried. A web page in place of the archive, as a
+proxy or a sign-in page sends it, is recognized and said.
+
+| Option, after `sh -s --` | What it does |
+|---|---|
+| `--dry-run` | Says what it would do, and changes nothing |
+| `--yes` | Does not ask. Without a terminal to ask on, the installer does nothing unless this is given |
+| `--agent bob\|codex\|claude` | Only this agent, in place of every one found |
+| `--folder <path>` | The project to open a board for, in place of the folder you are in |
+| `--no-open` | Does not open the browser |
+| `--commit <id>` | Installs only when this commit is what comes. An agent gives the one its dry run showed you |
+| `--app <path>` | Another place for River Board's files. Give it at every update too |
+| `--uninstall` | For all agents, so not with `--agent`. Asks, then takes out the hooks and skills that run this copy (`init --undo`), stops the boards' servers that run from it, and removes the folder. Boards and their data stay. Claude Code's plugin stays too, and the command that removes it is shown |
+
+`RIVER_BOARD_SOURCE` names another repository, such as a fork. The page for agents, [INSTALL.md](../INSTALL.md), has the same steps with
+`--dry-run` first and your yes before `--yes`.
+
+### The board and git
+
+A board holds your cards and `server.json`, whose token lets a program write to the board. So the board's server puts `*` in
+`.claude/board/.gitignore` when it starts, for every board of which git tracks nothing: new ones, also those opened with `/board
+open` or `board.py`, and older ones at their next start. For a new board it also adds `.claude/board.json` to the repository's
+`.git/info/exclude`, which is yours alone and not committed. Your own `.gitignore` files are not touched.
+
+A board that git tracks already stays as it is. `board.py doctor` then says how many files that are, whether `server.json` is among
+them, and the command that takes them out of git and leaves them on your disk. The token stays in the old commits: delete
+`server.json` once the board's server has stopped, and the next one makes a new token. To keep a board in git on purpose, add its files
+with `git add -f` and take the `*` out of `.claude/board/.gitignore`.
+
+### Install by hand
+
+For Codex or Bob without the one line, clone the repository to a folder that stays, since the hooks run from there:
+
+```
+git clone https://github.com/roy651/cc-plugins ~/cc-plugins
+python3 ~/cc-plugins/plugins/river-board/skills/board/board.py init --agent bob
+python3 ~/cc-plugins/plugins/river-board/skills/board/board.py init --agent bob --yes
+```
+
+The first `init` shows what it would write, the second writes it. For Codex the name is `codex`. Then:
+
+- **Bob** (Bob Shell 2.0 or later): start `bob` in the project's folder, trust the folder when Bob asks, and type
+  `/river-board:board open`.
+- **Codex**: start a new session in the project's folder, type `/hooks` and trust the three hooks, and type `$river-board open`.
+
+To update: `git -C ~/cc-plugins pull`, then the last `init` command again. The command in a session is still `/board` (full form
+`/river-board:board`) on Claude Code.
 
 ## Use
 
@@ -786,7 +864,7 @@ Each module covers:
 
 - the session id a session's shell commands carry (stamped on the agent's talk lines as `sid`, and sent by the waiter);
 - the project folder and the plugin options the hooks receive;
-- river-board's own folder, `~/.claude/river-board`, on Codex and Bob too, so the registry of boards is one per
+- river-board's own folder, `~/.claude/river-board`, or `~/.river-board` where Codex or Bob came first (see [Files](#files)), so the registry of boards is one per
   machine, and the settings files and the status line command and script the meters use. `RIVER_BOARD_HOME` moves only
   the registry of boards (`boards/`), the update check's `published.json` and `check_updates_off`; `meters-setup` and
   `statusline.py` always use the module's folder;
@@ -821,9 +899,9 @@ else depends on an agent.
 What river-board relies on about Codex, each fact with its source and the Codex version it describes, is in
 [docs/agents/codex.md](agents/codex.md). None of it was checked against a running Codex yet.
 
-Without Claude Code, clone the repository first (`git clone https://github.com/roy651/cc-plugins ~/cc-plugins`), to a folder that
-stays: the hooks and the skill's link point into it. The scripts folder is then
-`~/cc-plugins/plugins/river-board/skills/board`. Set it up with `python3 <the board's scripts folder>/board.py init --agent codex`: it shows the change as a diff,
+The one line sets it up (see [Install](#install)). The scripts folder is then
+`~/.river-board/app/plugins/river-board/skills/board`: the hooks and the skill's link point into it. By hand:
+`python3 <the board's scripts folder>/board.py init --agent codex`: it shows the change as a diff,
 and with `--yes` adds river-board's three hooks to Codex's hooks file (`~/.codex/hooks.json`, or `$CODEX_HOME/hooks.json`)
 and links the Codex skill (`codex/skills/river-board`) into `~/.agents/skills/river-board`. Then, in Codex, type
 `/hooks` and trust the three hooks: Codex runs a hook only once it is trusted. `codex/hooks.json` shows the same hooks,
@@ -860,8 +938,8 @@ What river-board relies on about IBM Bob, each fact with its source, is in [docs
 was read from Bob Shell 2.1.0 (not the IDE, not `bob run`) and one recorded Bob session, and for the board running Bob
 from Bob Shell 2.2.0 and live turns.
 
-Without Claude Code, clone the repository first (`git clone https://github.com/roy651/cc-plugins ~/cc-plugins`), to a folder that
-stays: the hooks point into it. The scripts folder is then `~/cc-plugins/plugins/river-board/skills/board`. Set it up with
+The one line sets it up (see [Install](#install)). The scripts folder is then
+`~/.river-board/app/plugins/river-board/skills/board`: the hooks point into it. By hand:
 `python3 <the board's scripts folder>/board.py init --agent bob --yes` (Bob Shell 2.0 or later, the
 `bob` command). It writes river-board's plugin folder, `~/.bob/plugins/river-board/`: `plugin.json`,
 `hooks/hooks.json` (SessionStart, UserPromptSubmit and Stop, each `python3 "<board_hooks.py>" <start|prompt|stop>
@@ -914,6 +992,10 @@ them again.
 With "Let the board run Bob" ticked in the cog (`meta/settings.runBob`, off by default since each turn costs coins), the
 board's server runs Bob's turns itself (`board_driver.py`, over `bob acp`). It needs Bob Shell 2.2.0 or later. The same
 switch is a button under a reply on a Bob card while it is off.
+
+A board whose home session is a Bob the board can run asks once, above the cards: "Let the board run Bob?" Yes and Not now both set the
+switch, so the question does not come again. It is asked only when the server saw Bob Shell 2.2.0 or later (`bob --version`, looked at
+again every two minutes while it is older or missing). As long as such a board has no card, the form for the first one is open.
 
 - **What starts a turn**: only your own words or press. A reply or a note of yours on a card of a Bob session, or a card you move to it.
   What another session answers there, or moves there, waits for the next turn. A Bob card that was blocked by a card or an ask
@@ -1449,6 +1531,9 @@ seen.
 
 ## Files
 
+The shared folder has what a machine has once: the list of boards (`boards/`) and the update check's `published.json`. It is
+`~/.claude/river-board`, or `~/.river-board` on a machine where Codex or Bob opened the first board and Claude Code had none.
+
 | File | What it is |
 |---|---|
 | `skills/board/SKILL.md` | The protocol Claude follows: the data model, how to write a card, how to read replies |
@@ -1478,7 +1563,9 @@ seen.
 | `skills/board/board_results.py` | The phone push of a recurring card's result: which result waits for it, and until when |
 | `skills/board/board_updates.py` | The daily check of the published version, and the changelog's reader for What's new |
 | `skills/board/agent.py`, `skills/board/agent_claude.py`, `skills/board/agent_codex.py`, `skills/board/agent_bob.py` | The agent adapters: everything that depends on Claude Code, Codex or Bob (see Agents) |
+| `skills/board/board_git.py` | Keeps a board out of the project's git repository, and doctor's line about one that is in it |
 | `skills/board/board_doctor.py`, `skills/board/board_init.py` | `board.py doctor` and the session record, and `board.py init` (see Agents) |
+| `install.sh`, `skills/board/board_install.py`, `INSTALL.md` | The one line that installs, updates and uninstalls, and the page an agent follows to do it (see Install) |
 | `codex/` | For Codex: the skill made from the Claude Code skill, its preface and maker, and the hooks example |
 | `docs/agents/codex.md` | What river-board relies on about Codex, with sources |
 | `bob/` | For IBM Bob: the plugin folder's template, the skill made from the Claude Code skill, its preface and maker |
@@ -1500,6 +1587,7 @@ seen.
 | `tests/test_areas_0410.py`, `tests/test_ask_ids_0410.py`, `tests/test_chat_0410.py` | Tests for areas, for the ids of asks and the digest's Read, and for the order of the lists, a card's part of a message and the overview's box |
 | `tests/test_waits_0430.py`, `tests/test_notes_0430.py`, `tests/test_page_0430.py` | Tests for cards that wait and finish, for notes on two boards and a hub, and for the page: the panel, the note an ask holds, and each area's place |
 | `tests/test_explain_0440.py`, `tests/test_overview_0440.py`, `tests/test_bob_alone_0440.py`, `tests/test_defects_0440.py` | Tests for a board with Bob alone: Explain and the overview through Bob, what the page says there, and the small defects 0.44.0 fixes |
+| `tests/test_install_0460.py`, `tests/test_first_card_0460.py` | Tests for the one line on scratch machines, and for a new board's page: the question and the first card |
 | `tests/check.py` | The unit suite, then the scenario tests a change touches (`--run` runs named ones) |
 | `tests/scenarios/` | Scenario tests: real Claude Code conversations on this checkout, on scratch boards (see its README) |
 | `tests/test_hub.py`, `tests/test_team.py` | Tests for the hub alone, and for moves and notes between two boards and a hub on loopback |

@@ -511,6 +511,15 @@ class BobInitTest(unittest.TestCase):
         self.assertEqual(sorted(path.name for path in (self.home / ".bob").iterdir()), ["plugins"])
         self.assertIn("A Bob session that is already open picks it up after a restart.", printed.getvalue())
 
+    def test_a_version_that_cannot_be_read_is_not_taken_as_good(self):
+        folder = temporary(self, "board-fakebin-")
+        for script, said in (("exit 1", "could not read Bob's version"), ("echo 2.1.0", "from Bob Shell 2.2.0 on"), ("echo 2.2.0", "")):
+            (folder / "bob").write_text("#!/bin/sh\n" + script + "\n")
+            (folder / "bob").chmod(0o755)
+            with mock.patch.dict(os.environ, {"PATH": str(folder)}):
+                problem = agent_bob.drive_problem()
+            self.assertTrue(said in problem and bool(said) == bool(problem), problem)
+
     def test_nothing_installed_names_bob(self):
         done = self.init(commands=())
         self.assertEqual(done.returncode, 1)

@@ -1,0 +1,89 @@
+#!/bin/sh
+# Installs or updates River Board for the coding agents on this machine: IBM Bob, Codex, Claude Code.
+# In your project's folder:
+#
+#   curl -fsSL https://raw.githubusercontent.com/roy651/cc-plugins/main/plugins/river-board/install.sh | sh
+#
+# Options go behind "sh -s --", for example:  ... | sh -s -- --dry-run
+#
+#   --dry-run         say what it would do, and change nothing
+#   --yes             do not ask
+#   --agent <name>    only this one: bob, codex or claude
+#   --folder <path>   the project to open a board for, in place of this folder
+#   --no-open         do not open the browser
+#   --commit <id>     install only when this is the commit that comes, as a dry run showed it
+#   --app <path>      where River Board's files go, in place of ~/.river-board/app
+#   --uninstall       take River Board out again. Your boards stay.
+#
+# This script finds python3 and fetches River Board into a temporary folder. The rest is in
+# skills/board/board_install.py: it says what it will write, and asks before it writes anything.
+# No sudo, no change to your shell's files, nothing sent anywhere.
+
+set -eu
+
+source=${RIVER_BOARD_SOURCE:-https://github.com/roy651/cc-plugins}
+patience=${RIVER_BOARD_PATIENCE:-60} # seconds for git, before the archive is tried
+installer=plugins/river-board/skills/board/board_install.py
+
+stop() {
+  printf '%s\n' "$1" >&2
+  exit 1
+}
+
+# On a Mac without Apple's command line tools, /usr/bin/git and /usr/bin/python3 only open a window that offers the tools.
+works() {
+  found=$(command -v "$1") || return 1
+  case "$(uname -s) $found" in
+    "Darwin /usr/bin/"*) xcode-select -p >/dev/null 2>&1 ;;
+  esac
+}
+
+# within <seconds> <command>: ends a command that takes longer.
+within() {
+  python3 -c 'import subprocess, sys
+try:
+    sys.exit(subprocess.run(sys.argv[2:], timeout=float(sys.argv[1])).returncode)
+except subprocess.TimeoutExpired:
+    sys.exit("no answer within " + sys.argv[1] + " seconds")' "$@"
+}
+
+# git asks nothing: no password, no window of a password store, and no ssh question where a setting turns GitHub's address to ssh.
+fetch_with_git() {
+  works git &&
+    GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=15' \
+      within "$patience" git -c credential.helper= clone --quiet --depth 1 "$source" "$temporary/copy" 2>"$temporary/error"
+}
+
+fetch_archive() {
+  rm -rf "$temporary/copy"
+  mkdir "$temporary/copy"
+  curl -fsSL --connect-timeout 15 --max-time 300 "$source/archive/HEAD.tar.gz" -o "$temporary/copy.tar.gz" 2>"$temporary/error" || return 1
+  if head -c 500 "$temporary/copy.tar.gz" | LC_ALL=C grep -aqiE '<(!doctype|html)'; then
+    echo "a web page came in its place, as a proxy or a sign-in page sends it" >"$temporary/error"
+    return 1
+  fi
+  tar -xzf "$temporary/copy.tar.gz" -C "$temporary/copy" --strip-components 1 2>"$temporary/error"
+}
+
+main() {
+  works python3 ||
+    stop "River Board needs python3, and it is not on this machine. Install it from https://www.python.org/downloads, then run this line again."
+  python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' ||
+    stop "River Board needs Python 3.9 or later, and python3 here is $(python3 --version 2>&1). Install a newer one from https://www.python.org/downloads, then run this line again."
+
+  temporary=$(mktemp -d "${TMPDIR:-/tmp}/river-board.XXXXXX")
+  trap 'rm -rf "$temporary"' EXIT
+  trap 'exit 130' HUP INT TERM
+
+  echo "Fetching River Board to look at what is needed..."
+  fetch_with_git || fetch_archive ||
+    stop "River Board could not be fetched from $source ($(tail -n 1 "$temporary/error")). Check the connection, then run this line again."
+  [ -f "$temporary/copy/$installer" ] ||
+    stop "What came from $source is not River Board with an installer. Try again later."
+
+  python3 -B "$temporary/copy/$installer" --archive "$temporary/copy.tar.gz" "$@"
+}
+
+# A download that breaks off runs nothing: the shell reads to the closing brace first. The script itself is on the standard
+# input, so nothing it starts may read there.
+{ main "$@" </dev/null; }

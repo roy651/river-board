@@ -5,8 +5,8 @@ from publishes them on GitHub: the repository, ref and folder the agent adapter 
 (agent_claude.published_source). That is the only address asked, with a plain GET that sends nothing about the board or the person, and a short
 timeout. A marketplace in a local folder publishes nothing, so there is no check. An agent that runs river-board from a git clone
 (the adapter's RUNS_FROM_CLONE: Codex and IBM Bob) has no marketplace: there the clone's own GitHub repository is asked, the
-same way. Nothing is ever pulled: the page shows the two commands. The answer is kept in
-published.json in the river-board folder (the agent's, or $RIVER_BOARD_HOME), one entry per address, so
+same way. Nothing is ever pulled: the page shows the two commands, or install.sh's one line for the folder it keeps. The answer is kept in
+published.json in the river-board folder (agent.shared_folder, or $RIVER_BOARD_HOME), one entry per address, so
 boards installed from different marketplaces keep their own. A failure keeps what was kept and says nothing. It is
 tried again after an hour, or after a day when GitHub answered 4xx (a wrong path or a private repository).
 
@@ -18,6 +18,7 @@ import functools
 import json
 import os
 import re
+import shlex
 import subprocess
 import tempfile
 import threading
@@ -39,6 +40,9 @@ RETRY_AFTER_REFUSAL = timedelta(days=1)  # after an HTTP 4xx answer
 MANIFEST_MAX = 64 * 1024
 CHANGELOG_MAX = 256 * 1024
 GIT_SECONDS = 5
+SOURCE = "https://github.com/roy651/cc-plugins"
+INSTALL_LINE = "curl -fsSL " + RAW_HOST + "/roy651/cc-plugins/main/plugins/river-board/install.sh | sh"
+INSTALL_RECORD = ".river-board-install.json"   # in the folder install.sh keeps: its source, commit and files (board_install.py)
 VERSION = re.compile(r"\d+(\.\d+)*")
 
 refreshing = threading.Lock()  # one check at a time
@@ -46,7 +50,7 @@ refreshing = threading.Lock()  # one check at a time
 
 def folder():
     base = os.environ.get("RIVER_BOARD_HOME")
-    return Path(base) if base else agent.current().river_board_folder()
+    return Path(base) if base else agent.shared_folder()
 
 
 def option_off():
@@ -91,15 +95,33 @@ def published_base(marketplace):
     return "/".join(part for part in [RAW_HOST, repo, ref, path] if part) + "/"
 
 
+def install_record(plugin_root):
+    """What install.sh noted in the folder it keeps, when `plugin_root` is in one, else {}."""
+    record = read_json(Path(plugin_root).resolve().parent.parent / INSTALL_RECORD)
+    return record if isinstance(record, dict) else {}
+
+
+def install_line(folder, project, agent_name):
+    """The line that updates the folder install.sh keeps, and moves this project's board to the new version. It names the
+    board's agent, so that an update connects no other one."""
+    place = "" if folder == Path.home() / ".river-board" / "app" else " --app " + shlex.quote(str(folder))
+    return "cd " + shlex.quote(str(project)) + " && " + INSTALL_LINE + " -s -- --agent " + agent_name + place
+
+
 @functools.lru_cache(maxsize=None)
 def clone_of(plugin_root):
     """(the git clone's folder, the address of river-board's folder in its GitHub repository as published_base gives it) for
-    a plugin folder that is part of a clone of its marketplace, or None. Read once per process: a clone does not move."""
+    a plugin folder that is part of a clone of its marketplace, or None. A folder install.sh made where git is missing has
+    its repository in its record. Read once per process: a clone does not move."""
     def git(*arguments):
         done = subprocess.run(["git", "-C", str(plugin_root), *arguments], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=GIT_SECONDS)
         return done.stdout.strip() if done.returncode == 0 else ""
+    source = install_record(plugin_root).get("source")
     try:
-        clone, origin = git("rev-parse", "--show-toplevel"), agent.GITHUB_URL.fullmatch(git("config", "--get", "remote.origin.url"))
+        if isinstance(source, str):
+            clone, origin = str(Path(plugin_root).resolve().parent.parent), agent.GITHUB_URL.fullmatch(source)
+        else:
+            clone, origin = git("rev-parse", "--show-toplevel"), agent.GITHUB_URL.fullmatch(git("config", "--get", "remote.origin.url"))
     except (OSError, subprocess.SubprocessError):
         return None
     if not clone or not origin or not (Path(clone) / ".claude-plugin" / "marketplace.json").is_file():

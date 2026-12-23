@@ -6,6 +6,29 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.46.0 (2026-12-23)
+
+- One line installs River Board for IBM Bob, Codex and Claude Code, and the same line updates it:
+  `curl -fsSL https://raw.githubusercontent.com/roy651/cc-plugins/main/plugins/river-board/install.sh | sh`. It says what it will write and asks once.
+  Then the board of the folder you are in opens in your browser. Options to look first, to answer for one agent and to take it out
+  again are in the reference, under Install.
+- Or tell Bob: "Install River Board: read https://raw.githubusercontent.com/roy651/cc-plugins/main/plugins/river-board/INSTALL.md and
+  follow it." Bob shows you what would be written and waits for your yes.
+- A new board of an IBM Bob it can run asks once, at the top: "Let the board run Bob?" Not now ends the question, and the settings menu
+  keeps the switch. A board you have already asks once too, when you never set the switch.
+- A new board of such a Bob has the form for the first card open, and says what to write.
+- The form for a new card says which box is still empty. Until now Send did nothing then, without a word.
+- Hooks of Bob or Codex that run another copy of River Board, such as a clone, move to the new one only after the installer has named
+  that copy. Your clone stays. If you keep updating by hand, nothing changes for you.
+- A board stays out of your git repository. Until now `git add -A` took the cards and `server.json`, which holds the token to write to
+  the board. Boards that git tracks nothing of are hidden from it at their next start. When yours is in git already, nothing changes,
+  and `board.py doctor` says how to take it out.
+- An update or an uninstall while the board runs Bob says so and offers to wait.
+- Fixed: the hooks of Bob and Codex did not run from a folder with letters such as é, or a `$`, in its path. The installer or
+  `board.py init --agent <agent> --yes` writes them anew.
+- Codex's hooks file is replaced whole, so a power cut cannot leave half of it.
+- The update dot gives that one line on a board installed with it.
+
 ## 0.45.0 (2026-12-23)
 
 - The page says why a session stopped. When a turn of Claude Code ends with an error of its service, the session's chip and tab

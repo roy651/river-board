@@ -524,6 +524,9 @@ textarea { font: inherit; width: 100%; max-width: 100%; box-sizing: border-box; 
   background-size: 10px 10px; background-repeat: no-repeat; background-position: right 2px bottom 2px; }
 input.line, select.line { font: inherit; width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
 input.line:focus-visible, select.line:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.drivequestion { border: 1px solid var(--accent); border-radius: 4px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.drivequestion[hidden] { display: none; }
+.firstcard { font-weight: 600; }
 .newform { border: 1px dashed var(--accent); border-radius: 4px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .item { border-left: 3px solid var(--warn); padding: 2px 0 2px 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -846,8 +849,13 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
   <div class="tabs sessiontabs" id="boardTabs" role="tablist" aria-label="Areas" hidden></div>
   <div class="sessionlines" id="sessionLines" role="status"></div>
   <div class="err" id="err" hidden></div>
+  <section class="drivequestion" id="driveQuestion" aria-labelledby="driveQuestionTitle" hidden>
+    <b id="driveQuestionTitle"></b>
+    <span id="driveQuestionText"></span>
+    <div class="row"><button type="button" class="primary" id="driveYes">Yes</button><button type="button" id="driveNotNow">Not now</button></div>
+  </section>
   <form class="newform" id="newForm" hidden>
-    <label class="sub" for="nsTitle">New work stream</label>
+    <label class="sub" for="nsTitle" id="nsHeading">New work stream</label>
     <input class="line" id="nsTitle" type="text" maxlength="90" placeholder="A short title that will stay">
     <label class="check" id="nsPrivateRow" hidden title="Teammates do not see a private card, nor the cards under it. The check for secrets before sharing catches known shapes only."><input type="checkbox" id="nsPrivate"> Private: teammates do not see it</label>
     <div class="stack" id="nsAreaRow" hidden>
@@ -1044,6 +1052,53 @@ function driveSwitch(drive, done) {
   const on = el("button", "small", "Let the board run " + drive.name); on.type = "button"; on.title = "Each turn costs coins. The switch is in the settings menu.";
   on.addEventListener("click", async () => { on.disabled = true; try { await saveSettings({ [drive.setting]: true }); clearSendFailure(); if (done) done(); } catch (e) { on.disabled = false; fail(e); } });
   return on;
+}
+// The question a board asks the person once, above the cards: may it run the agent of its home session? Only while the switch
+// was never set, and only when the board's server saw that it can run the agent there (`problem` of `drivable` is ""). Not now
+// sets the switch to off, so the question does not come again; the settings menu has the switch.
+function homeDrive() {
+  const drive = driveOf(listening.home);
+  return drive && !waits(listening.home) ? Object.values(listening.drivable || {}).find(d => d && d.setting === drive.setting) || drive : null;
+}
+function asksDriveQuestion() {
+  const drive = homeDrive();
+  return !!drive && drive.problem === "" && state.canWrite && !teamOn && state.loaded >= COLLECTIONS.length && settingsDoc()[drive.setting] === undefined;
+}
+function drawDriveQuestion() {
+  document.getElementById("driveQuestion").hidden = !asksDriveQuestion();
+  if (!asksDriveQuestion()) return;
+  const name = homeDrive().name;
+  document.getElementById("driveQuestionTitle").textContent = "Let the board run " + name + "?";
+  document.getElementById("driveQuestionText").textContent = "What you write on a card then starts " + name + ". Each turn costs coins, about 0.1 for a small one. " + name + " asks you only for what its own approval settings do not allow already.";
+}
+async function answerDriveQuestion(on) {
+  const buttons = [document.getElementById("driveYes"), document.getElementById("driveNotNow")], drive = homeDrive();
+  if (!drive) return;
+  buttons.forEach(b => { b.disabled = true; });
+  try {
+    await saveSettings({ [drive.setting]: on });
+    clearSendFailure();
+    if (!newForm.hidden) document.getElementById("nsTitle").focus();
+  } catch (e) { fail(e); }
+  buttons.forEach(b => { b.disabled = false; });
+}
+// A board with no card yet whose home session the board can run: the first card is the person's, so the form is open, once,
+// and says what to do. Elsewhere the session adds the first cards.
+let firstCardOffered = false;
+function awaitsFirstCard() { return !!homeDrive() && state.canWrite && !teamOn && state.loaded >= COLLECTIONS.length && !state.streams.length; }
+function offerFirstCard() {
+  const first = awaitsFirstCard();
+  const heading = document.getElementById("nsHeading");
+  heading.textContent = first ? "Write your first card: what should " + homeDrive().name + " do in this project?" : "New work stream";
+  heading.className = first ? "firstcard" : "sub";
+  if (first && !firstCardOffered) { firstCardOffered = true; newForm.hidden = false; }
+}
+function noCardsYet() {
+  if (!awaitsFirstCard()) return "No work streams yet. " + agentName(listening.home) + " adds them after each milestone.";
+  const drive = homeDrive(), start = newForm.hidden ? "No cards yet. The plus button in the header opens the form for the first one. " : "No cards yet. ";
+  if (asksDriveQuestion()) return start;
+  if (settingsDoc()[drive.setting] === true) return start + drive.name + " starts on a card as soon as you send it.";
+  return start + drive.name + " reads a card at its next prompt in this folder. " + (drive.problem ? drive.problem + "." : "With \u201cLet the board run " + drive.name + "\u201d in the settings menu it starts at once.");
 }
 // The status of a reply on a card of such an agent, as a row, or null for any other session and for a settled reply.
 function driveStatus(s, item) {
@@ -4416,6 +4471,7 @@ function render() {
   drawView();
   drawTeam();
   drawPrivateChoice();
+  offerFirstCard();
   const err = document.getElementById("err"); err.hidden = !state.error; err.textContent = state.error;
   const sb = document.getElementById("streams");
   let fellBack = false;
@@ -4433,8 +4489,9 @@ function render() {
     document.getElementById("archiveSum").textContent = "Archive (" + old.length + ")";
     document.getElementById("archive").replaceChildren(...(split ? [] : old.map(s => renderStream(s))));
     const anyLive = state.streams.some(x => !x.archived);
-    if (!live.length && !state.error && !sb.children.length) sb.append(el("div", "empty", state.query ? "No card matches the search." : anyLive ? "No work streams in this area." : "No work streams yet. " + agentName(listening.home) + " adds them after each milestone."));
+    if (!live.length && !state.error && !sb.children.length) sb.append(el("div", "empty", state.query ? "No card matches the search." : anyLive ? "No work streams in this area." : noCardsYet()));
   }
+  drawDriveQuestion();
   watchCardParts();
   keepBoxSizes();
   // What depends on the agents behind the board: the new card's form, the phone settings, what an explanation costs.
@@ -4595,16 +4652,17 @@ function versionAbove(a, b) {
 // served by (reload the page), Claude Code installed a newer one than the server runs (reload the sessions), or the
 // marketplace publishes a newer one than is installed (update). `tip` shows on hover, `more` in What's new.
 // A board that runs from a git clone (Codex, IBM Bob) has no installed version: `clone` is {folder, version, commands}, and
-// the two commands update it.
+// the two commands update it, or the one line that installed it.
 function cloneState(p) {
-  const clone = p.clone, [pull, connect] = clone.commands;
+  const clone = p.clone, commands = clone.commands, connect = commands[commands.length - 1];
   if (versionAbove(p.published, clone.version)) {
-    const tip = "river-board " + p.published + " is published. To update, run in a terminal: " + pull + ", then " + connect;
-    return { kind: "published", version: p.published, tip, more: "river-board " + p.published + " is published, and this board runs " + p.version + ". To update, run these two in a terminal.", commands: clone.commands };
+    const tip = "river-board " + p.published + " is published. To update, run in a terminal: " + commands.join(", then ");
+    return { kind: "published", version: p.published, tip, more: "river-board " + p.published + " is published, and this board runs " + p.version + ". To update, run " + (commands.length > 1 ? "these two" : "this line") + " in a terminal.", commands };
   }
   if (versionAbove(clone.version, p.version)) {
-    const tip = "river-board " + clone.version + " is in your clone: run " + connect;
-    return { kind: "sessions", version: clone.version, tip, more: "river-board " + clone.version + " is in your clone and this board's server runs " + p.version + ". Run this in a terminal. The server moves to the new version at the next board command.", commands: [connect] };
+    const where = commands.length > 1 ? "in your clone" : "installed";
+    const tip = "river-board " + clone.version + " is " + where + ": run " + connect;
+    return { kind: "sessions", version: clone.version, tip, more: "river-board " + clone.version + " is " + where + " and this board's server runs " + p.version + ". Run this in a terminal. The server moves to the new version at the next board command.", commands: [connect] };
   }
   return null;
 }
@@ -4886,11 +4944,11 @@ overviewBox.addEventListener("change", async () => {
   overviewBox.disabled = false;
 });
 // "Let the board run Bob" writes meta/settings.runBob, off when absent. The row shows once the board has a session of an
-// agent with this switch, or explains with it.
+// agent with this switch, as its home or with a card, or explains with it.
 const runBobBox = document.getElementById("runBob");
 function showRunBob() {
   runBobBox.checked = settingsDoc().runBob === true;
-  document.getElementById("runBobRow").hidden = document.getElementById("runBobHint").hidden = !(runBobBox.checked || (whoExplains() || {}).setting === "runBob" || state.streams.some(s => (driveOf(cardSession(s)) || {}).setting === "runBob"));
+  document.getElementById("runBobRow").hidden = document.getElementById("runBobHint").hidden = !(runBobBox.checked || (whoExplains() || {}).setting === "runBob" || (homeDrive() || {}).setting === "runBob" || state.streams.some(s => (driveOf(cardSession(s)) || {}).setting === "runBob"));
 }
 runBobBox.addEventListener("change", async () => {
   runBobBox.disabled = true;
@@ -5994,7 +6052,9 @@ areaForm.addEventListener("submit", async (ev) => {
 addMenu.addEventListener("keydown", menuKeys);
 document.addEventListener("click", (ev) => { if (!addMenu.hidden && !ev.target.closest("#addWrap")) showAddMenu(false); });
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !addMenu.hidden) { showAddMenu(false); addButton.focus(); } });
-document.getElementById("nsCancel").addEventListener("click", () => { newForm.hidden = true; });
+document.getElementById("nsCancel").addEventListener("click", () => { newForm.hidden = true; render(); });
+document.getElementById("driveYes").addEventListener("click", () => answerDriveQuestion(true));
+document.getElementById("driveNotNow").addEventListener("click", () => answerDriveQuestion(false));
 // The form is drawn once, not by render(), so its files are drawn on their own.
 const newStreamDraft = { files: [] };
 function drawNewStreamFiles() {
@@ -6050,7 +6110,9 @@ function newRecurringCard(title, text) {
 async function sendNewStream(title, text, recurring, files, press) {
   const at = new Date().toISOString();
   const no = await takeNumber();
-  const fields = Object.assign({ no, title, state: "idle", createdBy: "you", order: 0.1, summary: "Opened by you. Waiting for " + agentName(newCardSession()) + " to pick it up.", updated: at.slice(5, 16).replace("T", " "), updatedAt: at, readAt: at }, recurring ? recurring.card : {}, newStreamPlace(), newStreamPrivacy());
+  // An agent the board runs answers on the card and leaves its summary, so that one does not say what it waits for.
+  const summary = boardRuns(newCardSession()) ? "Opened by you." : "Opened by you. Waiting for " + agentName(newCardSession()) + " to pick it up.";
+  const fields = Object.assign({ no, title, state: "idle", createdBy: "you", order: 0.1, summary, updated: at.slice(5, 16).replace("T", " "), updatedAt: at, readAt: at }, recurring ? recurring.card : {}, newStreamPlace(), newStreamPrivacy());
   const note = recurring ? recurring.note : text, withFiles = files.length ? { files } : {};
   const made = await state.db.batch([
     { op: "add", collection: "streams", press, data: fields },
@@ -6116,7 +6178,12 @@ newForm.addEventListener("submit", (ev) => {
   const title = document.getElementById("nsTitle").value.trim(), text = document.getElementById("nsText").value.trim();
   if (newStreamDraft.uploading) return;
   if (!text && newStreamDraft.files.length) { newStreamDraft.fileNote = "Write a line: it becomes the title."; drawNewStreamFiles(); return; }
-  if (!title || !text || !state.db) return;
+  if (!state.db) return;
+  if (!title || !text) {
+    newStreamDraft.fileNote = title ? "Write what you want done, then send." : "Give the card a short title, then send."; drawNewStreamFiles();
+    document.getElementById(title ? "nsText" : "nsTitle").focus();
+    return;
+  }
   if (keptAreaGone()) return;
   const recurring = newRepeat.on ? newRecurringCard(title, text) : null;
   newRepeat.error = recurring && recurring.error || "";

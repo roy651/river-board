@@ -379,6 +379,23 @@ class InitTest(unittest.TestCase):
         self.assertIn("doctor for Claude Code:", done.stdout)
         self.assertEqual(self.files(), {})
 
+    def test_codexs_hooks_file_is_replaced_whole_and_a_link_stays_one(self):
+        kept = self.home / "dotfiles.json"
+        kept.write_text('{"hooks": {}}')
+        kept.chmod(0o600)
+        path = self.home / ".codex" / "hooks.json"
+        path.parent.mkdir()
+        path.symlink_to(kept)
+        reader = open(kept)  # opened before: a file overwritten in place would change under it
+        self.addCleanup(reader.close)
+        self.assertEqual(self.init("--yes", commands=("codex",)).returncode, 0)
+        self.assertIn("board_hooks.py", kept.read_text())
+        self.assertEqual((reader.read(), path.is_symlink(), kept.stat().st_mode & 0o777), ('{"hooks": {}}', True, 0o600))
+        with open(kept) as before:
+            self.assertEqual(self.init("--undo", "--yes", commands=("codex",)).returncode, 0)
+            self.assertIn("board_hooks.py", before.read())
+        self.assertEqual((kept.read_text(), path.is_symlink()), ('{"hooks": {}}', True))
+
     def test_codex_only_shows_the_diff_writes_with_yes_and_undoes_to_nothing(self):
         shown = self.init(commands=["codex"])
         self.assertEqual(shown.returncode, 0, shown.stderr)

@@ -111,6 +111,9 @@ def turn(sid, prompt):
         if "board" in step:  # what Bob's shell runs
             done = subprocess.run([sys.executable, str(SKILL / "board.py"), *step["board"]], capture_output=True, text=True)
             log("board", code=done.returncode, error=done.stderr)
+        if "shell" in step:  # a command in Bob's shell, whose output is what Bob says
+            said = subprocess.run(["/bin/sh", "-c", step["shell"]], capture_output=True, text=True).stdout.strip()
+            update(sid, sessionUpdate="agent_message_chunk", content={"type": "text", "text": said})
         if "until" in step:
             while not (HOME / step["until"]).exists():
                 time.sleep(0.05)

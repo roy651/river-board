@@ -54,7 +54,7 @@ what the hooks hand you."""),
     ("""- After a plugin upgrade, stop the running waiter and start a new one: a waiter started by an older version does
   not know due times.""",
      """- After a plugin upgrade, run `board.py init --agent bob --yes` again, so the plugin folder has the new hooks and
-  this skill."""),
+  this skill. The one line that installs river-board (`install.sh`) does both."""),
     ("- Run one waiter per session at a time. Only the main session runs it, not a subagent.",
      "- Only the main session handles what the hooks hand over, not a subagent."),
     ("""- It ends with exit code 2 and says so when the session's process is gone. If it ends with any other error, say so

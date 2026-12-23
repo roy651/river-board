@@ -20,83 +20,53 @@
 
 ## Quick start
 
-One agent is enough: [Claude Code](#claude-code), [Codex](#codex) or [IBM Bob](#ibm-bob). Each needs `python3` and a
-browser on the same machine.
+Paste this line in a terminal, in your project's folder:
 
-### Claude Code
+```
+curl -fsSL https://raw.githubusercontent.com/roy651/cc-plugins/main/plugins/river-board/install.sh | sh
+```
 
-1. Install, in a shell:
-
-   ```
-   claude plugin install river-board --marketplace roy651/cc-plugins
-   ```
-
-   A session that was already running loads it with `/reload-plugins`. A new session needs nothing.
-
-2. Open the board. In a Claude Code session in your project folder, type `/board open` (full form
-   `/river-board:board`). The session offers the work streams it would put on the board and opens the page in your
-   browser.
-
-3. Answer on the page. Pick an option or write a reply, and press Send. While the header says "listening", your
-   reply wakes the session with nothing typed in the chat.
-
-Updates: turn on auto-update once (`/plugin`, the Marketplaces tab, `cc-plugins`), and Claude Code installs new
-versions by itself. See [Updates](docs/reference.md#updates). What changed in each version: [CHANGELOG.md](CHANGELOG.md).
-
-### Codex
-
-1. Install. Clone the repository to a folder that stays, since Codex runs the board from there:
-
-   ```
-   git clone https://github.com/roy651/cc-plugins ~/cc-plugins
-   ```
-
-2. Connect. The first command shows what it would change, the second does it:
-
-   ```
-   python3 ~/cc-plugins/plugins/river-board/skills/board/board.py init --agent codex
-   python3 ~/cc-plugins/plugins/river-board/skills/board/board.py init --agent codex --yes
-   ```
-
-   Then start a new Codex session in your project folder, type `/hooks` and trust river-board's three hooks.
-
-3. Open the board: type `$river-board open`. The session offers the work streams it would put on it and
-   opens the page in your browser.
-
-4. Answer the first card: pick an option or write a reply, and press Send. Codex reads it when its turn ends, or with your
-   next prompt when it sits idle.
-
-To update, when the dot by the settings button says so: `git -C ~/cc-plugins pull`, then the last `init` command again. More
-in [Codex](docs/reference.md#codex).
+It finds [IBM Bob](#ibm-bob), [Codex](#codex) and [Claude Code](#claude-code), says what it will write, and asks once. Then the board
+of this folder opens in your browser. The same line again updates River Board. It needs `python3` (3.9 or later) on macOS or Linux, uses
+no sudo and leaves your shell's files alone. To look first, end the line with `sh -s -- --dry-run`. To take it out, with
+`sh -s -- --uninstall`: your boards stay. A board stays out of your git repository. More in [Install](docs/reference.md#install), also the steps by hand.
 
 ### IBM Bob
 
-1. Install. Clone the repository to a folder that stays, since Bob runs the board from there:
+Or tell Bob: "Install River Board: read https://raw.githubusercontent.com/roy651/cc-plugins/main/plugins/river-board/INSTALL.md
+and follow it."
 
-   ```
-   git clone https://github.com/roy651/cc-plugins ~/cc-plugins
-   ```
+1. The page asks "Let the board run Bob?". Yes: what you write on a card starts Bob, with no terminal. Each turn costs coins,
+   about 0.1 for a small one. What Bob does without asking you is its own setting: "Tool Auto-approval" in the IBM Bob app's
+   Settings, or `approval` in `~/.bob/settings/settings.json` where there is no app.
+2. Write the first card: what Bob should do in this project. Bob answers on the card.
 
-2. Connect. The first command shows what it would write, the second does it. It needs Bob Shell 2.0 or later:
+The board runs Bob from Bob Shell 2.2.0 on. With 2.0 or 2.1, or after Not now, Bob reads a card at your next prompt in a terminal:
+start `bob` in the project's folder, trust the folder when Bob asks, and type `/river-board:board open`. More in
+[Bob](docs/reference.md#bob).
 
-   ```
-   python3 ~/cc-plugins/plugins/river-board/skills/board/board.py init --agent bob
-   python3 ~/cc-plugins/plugins/river-board/skills/board/board.py init --agent bob --yes
-   ```
+### Codex
 
-   Then start `bob` in your project folder, and trust the folder when Bob asks: it runs river-board's hooks only in
-   folders you trust.
+Start a new Codex session in your project's folder, type `/hooks` and trust river-board's three hooks, then type
+`$river-board open`. The session offers the work streams it would put on the board. Pick an option on a card or write a reply,
+and press Send. Codex reads it when its turn ends, or with your next prompt when it sits idle. More in
+[Codex](docs/reference.md#codex).
 
-3. Open the board: type `/river-board:board open`. The session offers the work streams it would put on it and opens the page
-   in your browser.
+### Claude Code
 
-4. Answer the first card: pick an option or write a reply, and press Send. Bob reads it with your next prompt. To have it
-   answered at once, press "Let the board run Bob" under the reply (Bob Shell 2.2.0 or later). Each turn costs coins. What Bob
-   does without asking you is its own setting: "Tool Auto-approval" in the IBM Bob app's Settings, or `approval` in
-   `~/.bob/settings/settings.json` where there is no app.
+The line above runs Claude Code's own install. You can run it yourself:
 
-To update, when the dot by the settings button says so: `git -C ~/cc-plugins pull`, then the last `init` command again. More
-in [Bob](docs/reference.md#bob).
+```
+claude plugin install river-board --marketplace roy651/cc-plugins
+```
+
+A session that was already running loads it with `/reload-plugins`. A new session needs nothing. Then, in a session in your
+project's folder, type `/board open` (full form `/river-board:board`). The session offers the work streams it would put on the
+board and opens the page. Pick an option or write a reply, and press Send: while the header says "listening", your reply wakes the
+session with nothing typed in the chat.
+
+Updates: turn on auto-update once (`/plugin`, the Marketplaces tab, `cc-plugins`), and Claude Code installs new
+versions by itself. See [Updates](docs/reference.md#updates). What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ### Without Claude Code
 
@@ -183,7 +153,7 @@ that owns the card.
   [Board on the phone](docs/reference.md#board-on-the-phone).
 
 - **Claude Code, Codex and IBM Bob.** The board works with Claude Code, with OpenAI's Codex CLI and with IBM Bob.
-  `board.py init` connects the agents it finds, and `board.py doctor` says whether this session is wired up, one line
+  The one line connects the agents it finds, and `board.py doctor` says whether this session is wired up, one line
   per check with its fix. The board can run Bob's turns itself, so a reply on a card gets an answer with no terminal.
   See [Agents](docs/reference.md#agents) and, for Bob, [docs/agents/bob.md](docs/agents/bob.md).
 
@@ -220,7 +190,7 @@ flowchart LR
 
 The full reference is in [docs/reference.md](docs/reference.md):
 
-- [Quick install](docs/reference.md#quick-install) and [Updates](docs/reference.md#updates)
+- [Install](docs/reference.md#install), also by hand, and [Updates](docs/reference.md#updates)
 - [Quick start](docs/reference.md#quick-start), every way in, as a table
 - [What you get](docs/reference.md#what-you-get), every feature
 - [How it works](docs/reference.md#how-it-works) and [Use](docs/reference.md#use)
