@@ -111,6 +111,7 @@ class DigestBuildTest(unittest.TestCase):
     def test_every_section_full_stays_under_checks_limit(self):
         many = lambda key: [{"id": key + str(n), "card": "W" + str(n), "title": "Card " + str(n), "reason": "a reason"} for n in range(12)]
         digest = {"board": "Full", "at": "2026-12-18T07:00:00Z", "since": "2026-12-17T07:00:00Z", "zone": "UTC", "meters": "context 50%",
+                  "ice": {"text": "Longest on ice: W1 Card 1 (since 2026-09-01). Keep or drop?", "cards": ["one"]},
                   "sections": [{"key": key, "title": key, "entries": many(key)} for key in ("unread", "waiting", "today", "stalled")]}
         blocks = board_digest.render_blocks(digest)
         self.assertLessEqual(board.block_lines(blocks), board.BLOCK_LINES_MAX)

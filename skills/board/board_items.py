@@ -9,7 +9,7 @@ so an item follows its card's label, and a change of kind changes the letter onl
 
 import re
 
-from board_cards import label_of, whole
+from board_cards import is_on_ice, label_of, whole
 
 LETTERS = {"decision": "D", "action": "A", "question": "Q"}  # any other kind shows without a letter: W12-5
 COUNTERS = "itemNumbers"  # the document in `meta`
@@ -63,7 +63,10 @@ def moves_up(card, items):
 
 
 def state_words(card, items, unknown):
-    """The card's stored state for a line of text, or `unknown` without one, and whether the page has it under You all the same."""
+    """The card's stored state for a line of text, or `unknown` without one, and whether the page has it under You all the same.
+    A card on ice says that instead."""
+    if is_on_ice(card):
+        return "on ice since " + card["onIce"][:10]
     return str(card.get("state") or unknown) + (" (the person's move)" if moves_up(card, items) else "")
 
 

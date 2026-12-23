@@ -128,6 +128,7 @@ check off there.
   opened group is not kept). A recurring card's result keeps its "From W57 <title>, run ..." line.
 - **Alerts**: a chime when a new item needs you while the tab is not in front, and a rising three-tone chime when a
   team note comes in, also with the tab in front ("Alerts" in the cog, per viewer).
+- **An ice box** for cards with no date and ideas for later, in a drawer above the archive (see [Cards on ice](#cards-on-ice)).
 - **An archive** for finished streams, and **a log**: every card's transcript in one timeline, one short line each,
   folded until you open it, and off in the cog if you do not use it.
 - **A settings menu** (the cog in the header): change the title or the countdowns, choose whether Claude echoes
@@ -544,7 +545,7 @@ then "Claude is working on this", and nothing once it is closed.
 
 **The Actions menu** beside Send holds the card's other actions: Remind me, Pause or Resume, Run now and Edit schedule
 on a recurring card, Send to..., Move under..., Move to area..., Blocked by... or Unblock, Deadline...,
-and Move to archive or Bring back to the board. The menu opens upward near the bottom of the window. Esc or a click
+Put on ice or Take off ice, and Move to archive or Bring back to the board. The menu opens upward near the bottom of the window. Esc or a click
 outside closes it, and Arrow Up and Arrow Down move through it, Arrow Down also from the button.
 
 **The note box** sits at the bottom of the card, on the Chat side above the lines, and keeps what you typed when you switch sides. Drag
@@ -621,6 +622,26 @@ morning digest works the same way: it opens on the digest. No session can press 
 "Open again..." in the Actions menu of a done or archived card puts it back to idle and out of the archive. What you type with
 it goes to the card's session as a note and wakes it; without a text nobody wakes. "Bring back to the board" only takes a
 card out of the archive, in the state it has.
+
+## Cards on ice
+
+"Put on ice" in the Actions menu of an idle or a parked card takes it off the board without a date. It lies in the drawer "On ice"
+at the bottom, above the archive, and stays there until you take it off: "Take off ice" brings it back as idle, with all its
+text, and "Move to archive" drops it. A parked card loses its due time and what it waited on; a line in its chat keeps both. The entry is not
+there on a card that runs, is blocked or has an open ask, nor on a recurring card, which has Pause. A card with a reply its session has
+not dealt with, or one that another card waits on, is refused, with the reason.
+
+The drawer has a line for an idea: write it, press Enter, and a card lies on ice, in the area of the tab you are on. No session
+wakes for it and none gets a note.
+
+A card on ice is quiet. It wakes no session, is pushed to no phone, counts nowhere, and is not on the phone page, in the
+digest's lists or in a written overview. Teammates do not see it: the hub drops it as it drops an archived card, and Insights keep
+counting what it did until then. The board's search finds it with "Include archived". A session leaves it alone unless you say so. In the first
+morning digest of a month one line names the three cards longest on ice, each a link, and asks "Keep or drop?". It comes again the next
+morning until you have read a digest with it.
+
+In the data it is an archived card with one more field, `onIce`, the time. A board or a hub from before this field shows and treats it
+as any archived card.
 
 ## Recurring cards
 
@@ -1250,7 +1271,7 @@ What teammates see of a card: its label, title, state, summary, news, next, runn
 note block, a draft of a message, shows as "(a draft message, kept on the owner's board)"), a parked card's due time
 and what it waits on, how many asks are open ("2 asks wait on Avery"), the decisions taken (title, chosen option,
 time, the last 20), and its deadline, area and the teammate's card it is blocked by. Never its items, replies, files,
-chat, pins or reads. Never shared: archived cards (archiving removes a card from the hub), team note cards (also once
+chat, pins or reads. Never shared: archived cards and cards on ice (archiving removes a card from the hub), team note cards (also once
 taken), the morning digest card and its results, and every card under a private card, a team note card or the digest
 card. A digest result stays home even when it is moved out of the digest card. Done cards are shared until archived.
 

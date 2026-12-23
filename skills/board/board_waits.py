@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import board_items
-from board_cards import Refused, label_of, recurring
+from board_cards import Refused, is_on_ice, label_of, recurring
 
 SESSION = "session"  # blockedBy.by of a card a session blocked
 PARK_FIELDS = ("waitingOn", "due", "atDue", "dueHandled", "parkedBy")
@@ -94,6 +94,12 @@ def without_wait(data):
     return {key: value for key, value in data.items() if key not in WAIT_FIELDS}
 
 
+def wait_ended(data):
+    """The fields of an update that takes the card's wait off. For a write that leaves the rest of the card alone, since one
+    that names a number and a parent is refused when the parent is gone."""
+    return {key: None for key in WAIT_FIELDS if key in data}
+
+
 # Blocked by a card or an ask.
 
 def target_of(store, text):
@@ -155,7 +161,7 @@ def block(store, body):
         if ask and is_settled(ask):
             raise Refused(409, label + " is closed already")
         if other["data"].get("archived"):
-            raise Refused(409, name_of(other) + " is archived")
+            raise Refused(409, name_of(other) + " is " + ("on ice" if is_on_ice(other["data"]) else "archived"))
         if recurring(other) and not ask:
             raise Refused(409, name_of(other) + " runs on a schedule and is never finished: name one of its asks, or park this card")
         if other["data"].get("state") == "done" if ask else is_finished(other, store.docs["items"].values()):
@@ -390,7 +396,8 @@ def finish(store, body):
 
 def reopen(store, body, page=True):
     """A done or archived card goes back to idle and out of the archive, {card, text, sid}. The person's text goes to the card's
-    session as a note, which wakes it; without a text no session wakes. On a teammate's note nothing goes to the sender."""
+    session as a note, which wakes it; without a text no session wakes. On a teammate's note nothing goes to the sender. A card
+    on ice comes off it in the same way."""
     text = body["text"].strip() if isinstance(body.get("text"), str) else ""
     if len(text) > TEXT_MAX:
         raise Refused(400, "text is at most " + str(TEXT_MAX) + " characters")
@@ -402,12 +409,13 @@ def reopen(store, body, page=True):
         if data.get("state") != "done" and not data.get("archived"):
             raise Refused(409, name + " is neither done nor archived")
         at = now_text()
-        fields = dict(without_wait(data), state="idle", archived=False, **touched(at))
+        fields = dict(wait_ended(data), state="idle", archived=False, **touched(at))
         if page:
             fields["readAt"] = at  # the person's own act is no news to them
         kind = "resume" if data.get("state") == "parked" else "click" if page else "update"
-        writes = [{"op": "set", "collection": "streams", "doc_id": card["id"], "data": fields},
-                  line(card["id"], "you" if page else "claude", kind, "Opened again." if page else "Opened again, as you asked.", at, body.get("sid"))]
+        said = "Taken off ice" if is_on_ice(data) else "Opened again"
+        writes = [{"op": "update", "collection": "streams", "doc_id": card["id"], "data": fields},
+                  line(card["id"], "you" if page else "claude", kind, said + ("." if page else ", as you asked."), at, body.get("sid"))]
         if text:
             note = {"stream": card["id"], "kind": "question", "askedBy": "you", "title": text[:90], "reply": text, "status": "answered", "order": order_now(), "repliedAt": at}
             writes += [{"op": "add", "collection": "items", "data": note}, line(card["id"], "you", "note", text, at)]

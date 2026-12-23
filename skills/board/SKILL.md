@@ -38,7 +38,7 @@ writes them by hand. It needs `python3` and a browser on this machine. The page 
 | `new-card <id> <title> [--area <name>] [--owner <name>] [--parent <id>]` | Makes a card with the next card number, in this session's own area, or in the area `--area` names, whose session then owns it (see "Areas"). With `--parent`, a result card numbered under that card (`W<n>.<k>`, see "Card numbers"), in the parent's area and owned by its session unless `--area` or `--owner` says otherwise. Prints `{id, no}`, with `sub` for a result card. |
 | `next-due <id>` | For a recurring card (see "Recurring cards"): `{stream, due, missed, duringRun, running}`: the next run strictly after now (ISO UTC), the runs that fell between the card's `due` and now, the runs that fell due since the run marked running started (by the schedule as it is now), and `null`, `"alive"` or `"dead"` for a run marked running. Refuses a card without `repeat`, and a zone this machine does not know. |
 | `check [--session <name>]` | The checks of "Before a report" that need no judgement. |
-| `digest [--since <ISO>] [--format md\|json]` | The board's digest, no model involved: cards not read since their last update, open asks oldest first, what is due or runs today, stalled cards, on a team a Team part, the meters. `--since` defaults to the last morning digest, else 24 hours ago. |
+| `digest [--since <ISO>] [--format md\|json]` | The board's digest, no model involved: cards not read since their last update, open asks oldest first, what is due or runs today, stalled cards, on a team a Team part, once a month the cards longest on ice, the meters. `--since` defaults to the last morning digest, else 24 hours ago. |
 | `snapshot` | Writes `open.md`, `archived.md` and `snapshot.json` (see "Snapshot"). |
 | `restore <snapshot.json>` | Loads a snapshot into a board that has no cards and no items. |
 | `mirror [--off] [--slug <slug>] [--record <file> ...]` | Plans the database writes of the phone page and prints the plan: `ops`, `cards`, `asks`, `changed`, `slug`, `shellVersion`, `read`, and `republish`, `newPage` or `migrate` when the page is older (see "Board on the phone"). `--off` plans the switched-off page; `--record` stores what `db_write` returned, or what `db_list` found. Reads the data files, starts no server, writes nothing to claude.ai. |
@@ -784,7 +784,7 @@ change.
 | `meta` | `areas` | `areas`: a list of `{id, name, session}`, one per area besides the sessions' own, in the order of the tabs (see "Areas"). The page writes it; the server refuses an empty or doubled name, one over 40 characters, and an entry without a session |
 | `meta` | `itemNumbers` | `last`: the highest item number each card gave. Written by the board's server only |
 | `meta` | `sessionLabels` | `labels`: session name to the label the person gave that session's tab on the page (1 to 20 characters). Written by the page only; a session never writes it. The server refuses any other shape |
-| `streams` | one per work stream, a short stable id | `no` (the card number, see "Card numbers"), `order`, `title`, `state`, `summary`, `news`, `running`, `blocked`, `next`, `blocks`, `updated`, `updatedAt`, `archived`, on a parked card `waitingOn`, `due`, `atDue`, `dueHandled` and `parkedBy` (see "Parked cards"), `unparkedAt` (stamped by the server when the card leaves parking), `titleBy` (`you` after the person renamed the card from the page), on a blocked card `blockedBy` (see "Blocked cards"), optional `deadline` and `area` (see below), and optional `readAt` (marks the card read up to that time) and `owner` (the name of the session that owns the card). A recurring card has `repeat`; a result card has `sub`, `parent` and `run` (see "Recurring cards") |
+| `streams` | one per work stream, a short stable id | `no` (the card number, see "Card numbers"), `order`, `title`, `state`, `summary`, `news`, `running`, `blocked`, `next`, `blocks`, `updated`, `updatedAt`, `archived`, `onIce` (see "Cards on ice"), on a parked card `waitingOn`, `due`, `atDue`, `dueHandled` and `parkedBy` (see "Parked cards"), `unparkedAt` (stamped by the server when the card leaves parking), `titleBy` (`you` after the person renamed the card from the page), on a blocked card `blockedBy` (see "Blocked cards"), optional `deadline` and `area` (see below), and optional `readAt` (marks the card read up to that time) and `owner` (the name of the session that owns the card). A recurring card has `repeat`; a result card has `sub`, `parent` and `run` (see "Recurring cards") |
 | `items` | one per thing that needs the person | `n` (its number on the card, written by the server, see "Naming an ask"), `order`, `stream`, `kind`, `title`, `blocks`, `options`, `recommend`, `status`, `askedBy`, `answer`, `seenAt`, `updated` (short time text beside the title). The page writes `choice`, `reply`, `repliedAt`, and `files` (`{id, name, type, size}` per file attached to the reply; the file is `.claude/board/attachments/<id>`). An ask that holds a note for a teammate has `to` and optionally `expects`, and `sent` once it went out (see "Team"). An item with `finish` is a finished card's Read, written by `board.py finish`. An item with `drive` is an ask of an agent the board's server runs: only the person answers it and the server closes it. `board.py` refuses a write on it |
 | `talk` | one per line of a stream's transcript, which the page shows on the card's Chat tab | `stream`, `item`, `who` (`you`, `claude`, or `team` for a teammate's line, with `by`: `{id, name}`), `kind`, `text`, `at`, on the person's lines `files` as on the item, and `cost` on the line that ends a turn the board's server ran |
 | `log` | one per event that belongs to no card: the title or the countdowns changed, a snapshot restored, a card number repaired | `at`, `text` |
@@ -919,6 +919,18 @@ You never set a card to `done`: the person does.
   `you`, for that ask.
 - The person opens a done or archived card again from its Actions menu: it is `idle`, and what they typed with it reaches you
   as a note. `board.py reopen <card>` does it for you, only when the person said so.
+
+## Cards on ice
+
+The person can put an idle or a parked card on ice (Actions menu), or write an idea there. Such a card has `archived: true` and
+`onIce`, the time it went there: no date, no wake-up, no push, in no count, not on the phone page, not shared with the team. The
+page keeps these cards in a drawer above the archive.
+
+- Never put a card there on your own. When the person says so: `board.py ice <card>`. It refuses a card that runs, is blocked,
+  has an open ask or a reply you did not close, one that another card waits on, a recurring card and a team card.
+- Do not work on a card on ice, do not ask anything on it, and do not bring it up, unless the person says so. When they do,
+  `board.py reopen <card>` takes it off the ice: it is idle, with all its text. A note the person writes on it is answered as any note.
+- Once a month the morning digest names the three cards longest on ice and asks "Keep or drop?". That is for the person alone.
 
 ## Reading replies
 

@@ -82,7 +82,8 @@ for (const [name, plain] of Object.entries({ explainCosts: () => "", drawExplain
   if (!(name in globalThis)) globalThis[name] = plain;
 // Nor of finished and waiting cards, notes to teammates, and where the person was (test_page_0430.py shows them).
 Object.assign(globalThis, { finishedUnread: () => false, blockerOf: () => null, waitersLines: () => [], noteArea: () => [], heldNote: () => null, canReopen: () => false, panel: null, checkPanel() {},
-  onlyRead: () => null, comeBack() {}, settlePlace() {}, keepPlaceSoon() {}, goToTab: (key) => { chooseTab(key); render(); }, drawnTab: {}, listed: [], sessionStorage: { getItem: () => null, setItem() {} } });
+  onlyRead: () => null, comeBack() {}, settlePlace() {}, keepPlaceSoon() {}, goToTab: (key) => { chooseTab(key); render(); }, drawnTab: {}, listed: [],
+  onIce: () => false, icedCards: () => [], canGoOnIce: () => false, drawIce() {}, openDrawer() { document.getElementById("archiveFold").open = true; }, sessionStorage: { getItem: () => null, setItem() {} } });
 """
 LISTENING_CONSTS = ("const NOT_LISTENING_AFTER_MS", "const BUSY_AWAY_MS", "const pageOpenedAt", "const leftAt")
 
@@ -4515,9 +4516,9 @@ FakeNode.prototype.prepend = function (...n) { const kept = this.children; this.
 const stored = {};
 globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); } };
 // The pane scrolls the chosen card (#splitPane, here the same node as #streams); the Log goes at the list's end.
-const list = new FakeNode("nav"), pane = new FakeNode("div"), archiveFold = { open: false }, logSec = new FakeNode("section");
+const list = new FakeNode("nav"), pane = new FakeNode("div"), archiveFold = { open: false }, logSec = new FakeNode("section"), iceSec = new FakeNode("section"), iceFold = { open: false };
 list.scrollTop = 0; pane.scrollTop = 0;
-document.getElementById = (id) => ({ splitList: list, streams: pane, splitPane: pane, archiveFold, logSec })[id];
+document.getElementById = (id) => ({ splitList: list, streams: pane, splitPane: pane, archiveFold, logSec, iceSec, iceFold })[id];
 document.documentElement = { dataset: { view: "split" } };
 let chosenId = "";
 const newest = []; function showNewest(id) { newest.push(id); }
@@ -4964,7 +4965,7 @@ foldedStates.clear();
 const liveOrder = (cards) => cards.slice(), splitShown = () => true;
 const fixed = { err: new FakeNode("div"), archiveSec: new FakeNode("section"), archiveSum: new FakeNode("summary"), archive: new FakeNode("div") };
 const find = (n, id) => { if (n.id === id) return n; for (const c of n.children) if (c instanceof FakeNode) { const f = find(c, id); if (f) return f; } return null; };
-document.getElementById = (id) => ({ splitList: list, streams: pane, splitPane: pane, archiveFold, logSec })[id] || fixed[id] || find(list, id) || find(pane, id);
+document.getElementById = (id) => ({ splitList: list, streams: pane, splitPane: pane, archiveFold, logSec, iceSec, iceFold })[id] || fixed[id] || find(list, id) || find(pane, id);
 FakeNode.prototype.closest = function (selector) { for (let n = this; n; n = n.parent) if ("#" + n.id === selector) return n; return null; };
 list.id = "splitList";
 // The browser scrolls a focused row into view: here that moves the list to its top, unless asked not to scroll.
@@ -4999,7 +5000,7 @@ const stored = {};
 globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); } };
 const nodes = {}, emptied = [];
 const node = (id) => {
-  if (!nodes[id]) { const n = { hidden: false, title: "", attrs: {}, on: false, id }; n.setAttribute = (k, v) => { n.attrs[k] = v; }; n.classList = { toggle: (c, force) => { n.on = force; } }; n.after = (x) => { x.previousElementSibling = n; }; n.replaceChildren = () => { emptied.push(id); }; nodes[id] = n; }
+  if (!nodes[id]) { const n = { hidden: false, title: "", attrs: {}, on: false, id }; n.setAttribute = (k, v) => { n.attrs[k] = v; }; n.classList = { toggle: (c, force) => { n.on = force; } }; n.after = (x) => { x.previousElementSibling = n; }; n.before = () => {}; n.replaceChildren = () => { emptied.push(id); }; nodes[id] = n; }
   return nodes[id];
 };
 globalThis.document = { getElementById: node, documentElement: { dataset: {} } };
@@ -5041,7 +5042,7 @@ console.log(JSON.stringify({ start, split, narrow, back, reload, unknown, emptie
         self.assertIn("fitHeader(); followSplitFit(); showMenu(true);", page)
         self.assertIn(':root[data-view="split"] .wrap, :root[data-behind="split"] .wrap { max-width: none; }', page)
         self.assertIn("clamp(56px, var(--list-w, calc(100% / 3)), 50%)", page)
-        self.assertIn("if (split) fellBack = drawSplit(live, old); else sb.replaceChildren(...drawGroups(live, s => renderStream(s)));", page)
+        self.assertIn("if (split) fellBack = drawSplit(live, old, iced);\n    else { sb.replaceChildren(...drawGroups(live, s => renderStream(s)));", page)
         # map() passes the index second, which renderStream would take for inPane.
         self.assertNotIn("map(renderStream)", page)
         self.assertIn('const card = ev.target.closest && ev.target.closest(".stream, .splitrow");', page)

@@ -10,6 +10,7 @@ A digest has these sections, in this order, each left out when empty:
   Stalled               running cards with no update for a day; blocked or parked cards waiting more than 3 days
   Team                  on a team only: the person's cards with a deadline overdue or within 3 days, then teammates'
                         cards that changed since the last digest, newest first, from the board's team cache
+  On ice                once a month, one line: the three cards longest on ice, "keep or drop?"
   Meters                one line, when a meters file exists
 With "Overview in the morning digest" on (meta/settings.overviewInDigest), each run also asks the home session for a
 written overview, and the card starts with the latest one of the last 24 hours (board_overview.py). The digest itself
@@ -25,6 +26,7 @@ from pathlib import Path
 
 import board
 import board_cards
+import board_ice
 import board_items
 import board_overview
 import board_share
@@ -43,6 +45,7 @@ TEAM_BLOCK_ENTRIES_MAX = 3  # the same when the digest has a Team section: with 
 TEAM_DEADLINES_MAX = 2    # deadline lines in the Team section on the card, so teammates' moves still show
 DEADLINE_SOON = timedelta(days=3)
 CLOCK_SLACK = timedelta(hours=1)  # a short time text up to this far ahead of now still counts as today's
+ICE_TITLE_MAX = 50
 RUN_LINES_MAX = 20
 TITLE = "Morning digest"
 
@@ -163,7 +166,7 @@ def own_part(digest):
     def own(item):
         return dict(item, reason="a new line in its chat") if item.get("fromChat") else item
     sections = [dict(section, entries=[own(item) for item in section["entries"] if not item.get("team")]) for section in digest["sections"] if section["key"] != "team"]
-    return dict(digest, sections=[section for section in sections if section["entries"]])
+    return dict(digest, ice=None, sections=[section for section in sections if section["entries"]])  # a card on ice is not on that page
 
 
 def default_since(board_docs, now):
@@ -199,7 +202,25 @@ def build(board_docs, now, since, meters=None, team=None):
     ]
     return {"board": str(meta.get("title") or ""), "at": board.iso(now), "since": board.iso(since), "zone": zone_name,
             "sections": [{"key": key, "title": title, "entries": entries} for key, title, entries in sections if entries],
-            "meters": meters_line(meters, zone)}
+            "ice": ice_line(cards, board_docs.get("items", []), ours, now, zone), "meters": meters_line(meters, zone)}
+
+
+def ice_line(cards, items, ours, now, zone):
+    """In the first digest of a month, {text, cards}: the line about the cards longest on ice and their ids, else None. While no
+    digest with the line was read this month, the next one has it again, since a new digest closes the one before. A digest card
+    that never ran has no month before this one, so it does not ask."""
+    last = board.parse_time(ours["repeat"].get("lastRunAt")) if ours and ours["repeat"].get("lastRunAt") else None
+    found = board_ice.longest(cards)
+    if not found or last is None:
+        return None
+    month = lambda moment: moment.astimezone(zone).strftime("%Y-%m")
+    if month(last) == month(now):
+        asked = {card["id"] for card in cards if card.get("parent") == ours["id"] and board_share.is_run_result(card)
+                 and month(board.parse_time(card["run"].get("at")) or now) == month(now) and any(block.get("cards") for block in card.get("blocks") or [])}
+        if not asked or any(item.get("stream") in asked and item.get("choice") for item in items):
+            return None
+    names = [(board.card_label(card) + " " + board_share.cut_text(card.get("title") or card["id"], ICE_TITLE_MAX)).strip() + " (since " + card["onIce"][:10] + ")" for card in found]
+    return {"text": "Longest on ice: " + ", ".join(names) + ". Keep or drop?", "cards": [card["id"] for card in found]}
 
 
 def unread_entries(live, reads, talk):
@@ -374,6 +395,8 @@ def render_md(digest):
     for section in digest["sections"]:
         lines += ["", "## " + section["title"] + " (" + str(len(section["entries"])) + ")"]
         lines += ["- " + entry_line(item) for item in section["entries"]]
+    if digest.get("ice"):
+        lines += ["", "## On ice", digest["ice"]["text"]]
     if digest["meters"]:
         lines += ["", "## Meters", digest["meters"]]
     if not digest["sections"]:
@@ -400,6 +423,8 @@ def render_blocks(digest):
             blocks.append({"t": "list", "v": [entry_line(item) for item in kept]})
         if more > 0:
             blocks.append({"t": "p", "v": "... and " + str(more) + " more."})
+    if digest.get("ice"):
+        blocks.append({"t": "p", "v": digest["ice"]["text"], "cards": digest["ice"]["cards"]})  # the page links them
     if digest["meters"]:
         blocks.append({"t": "p", "v": "Meters: " + digest["meters"]})
     if not digest["sections"]:

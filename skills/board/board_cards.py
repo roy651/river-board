@@ -28,6 +28,11 @@ def whole(value):
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def is_on_ice(data):
+    """A card in the ice box (board_ice.py): archived, with the time it went there."""
+    return data.get("archived") is True and isinstance(data.get("onIce"), str)
+
+
 def recurring(doc):
     """A card's repeat when it is a recurring card, else None."""
     return doc["data"].get("repeat") if isinstance(doc["data"].get("repeat"), dict) else None

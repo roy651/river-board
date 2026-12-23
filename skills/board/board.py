@@ -40,7 +40,8 @@ Usage: python3 board.py [--project <folder>] <command> ...
   finish <card> --text <text>   the card's work is done: it asks the person with one button, Read, which makes it done.
                                 No other command of a session sets a card to done, but for set, update and batch with
                                 --person-said-so, when the person asked in the chat to close the card
-  reopen <card>                 opens a done or archived card again (idle), when the person said so
+  reopen <card>                 opens a done or archived card again (idle), or takes one off ice, when the person said so
+  ice <card>                    puts an idle or a parked card on ice, when the person said so
   next-due <id>                 for a recurring card: {"stream", "due" (the next run strictly after now, ISO UTC),
                                 "missed" (runs that fell between the card's due and now), "duringRun" (runs that fell
                                 due since the run marked running started), "running" (null, "alive" or "dead": a run
@@ -174,7 +175,7 @@ import board_updates
 import board_waits
 import mirror
 import snapshot
-from board_cards import Refused, last_sub_write, move_out_writes, move_under_writes, next_sub, state_problem
+from board_cards import Refused, is_on_ice, last_sub_write, move_out_writes, move_under_writes, next_sub, state_problem
 from board_server import ATTACHMENT_NAME, highest_install, parkable, plugin_version, registry_dir
 
 try:
@@ -1297,7 +1298,9 @@ def status(board, session, home):
     quiet = len(live) - len(lines)
     unnumbered = [c["id"] for c in board["streams"] if not has_number(c)]
 
-    head = ["Board '" + str(meta_board(board).get("title") or "") + "', session " + str(session) + ": " + str(len(live)) + " open cards, " + str(len(owned) - len(live)) + " archived."]
+    iced = sum(1 for card in owned if is_on_ice(card))
+    head = ["Board '" + str(meta_board(board).get("title") or "") + "', session " + str(session) + ": " + str(len(live)) + " open cards, " + str(len(owned) - len(live) - iced) + " archived"
+            + (", " + str(iced) + " on ice" if iced else "") + "."]
     areas = [entry["name"] for entry in board_entries(board) if entry["session"] == session]
     if areas:
         head.append("Areas of this session, besides its own: " + ", ".join(areas) + ".")
@@ -2621,6 +2624,7 @@ def parse_arguments():
     finish.add_argument("card")
     finish.add_argument("--text", required=True)
     commands.add_parser("reopen").add_argument("card")
+    commands.add_parser("ice").add_argument("card")
     commands.add_parser("wait").add_argument("--session", required=True)
     commands.add_parser("status").add_argument("--session")
     card = commands.add_parser("new-card")
@@ -2979,11 +2983,13 @@ def main():
             print(json.dumps(result))
         print_corrected(corrected)
         print_write_findings(server, writes, results)
-    elif args.command in ("block", "unblock", "finish", "reopen"):
+    elif args.command in ("block", "unblock", "finish", "reopen", "ice"):
         body = {key: getattr(args, key) for key in ("card", "by", "note", "text") if getattr(args, key, None) is not None}
         body["sid"] = agent.current().session_id()
-        if args.command == "reopen":
+        if args.command in ("reopen", "ice"):
             body["by"] = "session"
+        if args.command == "ice":
+            body["action"] = "put"
         print(json.dumps(checked(*request(server, "POST", "/api/" + args.command, body)), ensure_ascii=False))
     elif args.command == "status":
         status(read_board(server), args.session or default_session, home)

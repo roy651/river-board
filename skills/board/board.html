@@ -309,6 +309,7 @@ input.line.plandate { width: auto; padding: 2px 8px; }
 button.famlink { border: 0; background: none; padding: 0; font: inherit; color: var(--state-c, var(--muted)); text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.famlink.st-idle, .underline button.famlink { color: var(--muted); }
 button.famlink:hover { text-decoration: underline; }
+.blocks p button.famlink { color: var(--accent); }
 .famlink .famno { font-family: var(--mono); }
 /* A button, but a div while its title is renamed: only a button counts its padding into the width by itself. */
 .stream-head { box-sizing: border-box; width: 100%; text-align: left; border: 0; background: none; cursor: pointer; padding: 12px 16px; display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: baseline; color: inherit; font: inherit; border-radius: 4px; }
@@ -559,6 +560,7 @@ code.inline { font-family: var(--mono); font-size: 12.5px; color: light-dark(#a3
 .wait { font-size: 13px; color: var(--muted); }
 details.fold > summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 details.fold > .stack { margin-top: 10px; }
+#iceForm { margin-top: 10px; max-width: 76ch; }
 .newbox { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; border-radius: 0 4px 4px 0; }
 .newbox ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; max-width: 76ch; }
 .newbox p { margin: 0; max-width: 76ch; }
@@ -886,6 +888,11 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
   <section id="teamSec" hidden>
     <h2>Team</h2>
     <div class="stack" id="teamBody"></div>
+  </section>
+  <section id="iceSec" hidden>
+    <details class="fold" id="iceFold"><summary id="iceSum">On ice</summary>
+      <form id="iceForm"><input class="line" id="iceIdea" type="text" maxlength="2000" autocomplete="off" placeholder="An idea for later. Enter puts it on ice" aria-label="An idea for later"></form>
+      <div class="stack" id="ice"></div></details>
   </section>
   <section id="archiveSec" hidden>
     <details class="fold" id="archiveFold"><summary id="archiveSum">Archive</summary><div class="stack" id="archive"></div></details>
@@ -1734,6 +1741,19 @@ function splitChoice(text, item) {
   const [first, ...rest] = String(text).split("\n");
   return item && (item.options || []).concat("done").includes(first) ? { choice: first, reply: rest.join("\n") } : { choice: "", reply: String(text) };
 }
+// A line that names cards of this board (`cards`, their ids in the line's order), such as the digest's about the ice box: the
+// number of each that is still on the board is a link to it.
+function cardLine(b) {
+  const line = el("p"); let rest = String(b.v || "");
+  for (const card of b.cards.map(id => state.streams.find(s => s.id === id)).filter(s => s && hasNumber(s))) {
+    const label = cardLabel(card), at = rest.indexOf(label + " ");
+    if (at < 0) continue;
+    const link = familyLink(card, placeKey(card)); link.append(label);
+    line.append(rest.slice(0, at), link); rest = rest.slice(at + label.length);
+  }
+  line.append(rest);
+  return line;
+}
 // owner: { stream, item } when the blocks belong to a card or an item, so each block gets a pin control.
 function renderBlocks(blocks, owner) {
   const box = el("div", "blocks");
@@ -1741,7 +1761,8 @@ function renderBlocks(blocks, owner) {
     if (!b || typeof b !== "object") return;
     let node = null;
     // A paragraph written with line breaks keeps its lines, lists and fences, as a reply or an answer does.
-    if (b.t === "p" && String(b.v == null ? "" : b.v).includes("\n")) { node = el("div", "ptext"); node.append(structured(b.v)); }
+    if (b.t === "p" && Array.isArray(b.cards)) node = cardLine(b);
+    else if (b.t === "p" && String(b.v == null ? "" : b.v).includes("\n")) { node = el("div", "ptext"); node.append(structured(b.v)); }
     else if (b.t === "p") node = rich("p", null, b.v);
     else if (b.t === "h") node = rich("h4", null, b.v);
     else if (b.t === "list") { node = el("ul"); for (const x of b.v || []) node.append(rich("li", null, x)); }
@@ -1990,7 +2011,7 @@ function jumpToAsk(item) {
   if (teamOn) showTeamPage(false);
   revealCard(s.id);
   expanded[s.id] = true; chooseCard(s.id);
-  if (s.archived) document.getElementById("archiveFold").open = true;
+  if (s.archived) openDrawer(s);
   goToSource(s, line ? { talk: line.id } : { item: item.id }, "jumpmark");
   showRow(s.id);
 }
@@ -2869,6 +2890,7 @@ function noteBox(s, inTop) {
     if (stale) { delete reminding[s.id]; setTimeout(() => sayNotSaved(stale), 0); }
     if (s.id in reminding) bar.append(remindForm(s));
     if (!s.archived) actions.push(...cardTeamButtons(s));
+    if (canGoOnIce(s)) actions.push(iceButton(s));
     if (planShown(s)) actions.push(...planButtons(s));
     if (planShown(s) && planOpen[s.id]) bar.append(planForm(s));
     if (drafts["blockedby:" + s.id]) bar.append(blockedByForm(s, drafts["blockedby:" + s.id]));
@@ -2876,7 +2898,8 @@ function noteBox(s, inTop) {
     if (taken) bar.append(telling(s) ? tellForm(s) : teamControls(s, taken));
     bar.append(row, pendingFiles(draft, render));
   }
-  if (s.archived || s.state === "done") {
+  if (onIce(s)) actions.push(...offIceButtons(s));
+  else if (s.archived || s.state === "done") {
     const a = el("button", null, s.archived ? "Bring back to the board" : "Move to archive");
     a.addEventListener("click", async () => { a.disabled = true; try { await state.db.doc("streams/" + s.id).update({ archived: !s.archived }); clearSendFailure(); } catch (e) { fail(e); } });
     actions.push(a);
@@ -3819,7 +3842,7 @@ function chatTop(card, pane) {
 // The entries in view, each {id, top}, of a chat scrolled down past its newest line, or null: a new line comes in above them,
 // so render() puts the first of them that is still there back where it was. With the newest line in view, a new one shows.
 function chatInView(pane) {
-  for (const box of document.querySelectorAll("#streams .talk, #archive .talk")) {
+  for (const box of document.querySelectorAll("#streams .talk, #ice .talk, #archive .talk")) {
     const top = chatTop(box.closest(".stream"), pane), bottom = cardsBottom(pane);
     if (!box.firstElementChild || box.firstElementChild.getBoundingClientRect().top >= top - 1) continue;
     const seen = [...box.children].map(e => ({ id: e.id, rect: e.getBoundingClientRect() })).filter(e => e.id && e.rect.bottom > top && e.rect.top < bottom);
@@ -4136,7 +4159,7 @@ function statePill(s, f, links, own) {
   const scheduled = !sending && !waiting && st === "parked" && isRecurring(s) && !s.archived;
   const finished = finishedUnread(s, f), by = !sending && !waiting && st === "blocked" ? blockerOf(s) : null;
   const pillClass = sending ? "sending" : waiting ? "running" : scheduled ? "scheduled" : finished ? "finished" : stateKey(s);
-  const pillText = unknownState(s) && !sending && !waiting ? "unknown state " + st : sending ? "sent to " + cardAgent(s.id) : waiting ? "running" : scheduled ? "scheduled" : finished ? "finished, unread" : st === "you" ? "your move" : by ? "blocked by " + by.name : st;
+  const pillText = unknownState(s) && !sending && !waiting ? "unknown state " + st : sending ? "sent to " + cardAgent(s.id) : waiting ? "running" : scheduled ? "scheduled" : finished ? "finished, unread" : st === "you" ? "your move" : by ? "blocked by " + by.name : onIce(s) ? "on ice" : st;
   const pill = el(by && links ? "button" : "span", "pill " + pillClass, pillText);
   if (by && links) { pill.id = "blocker-" + s.id; pill.title = "Open " + by.name + (by.title ? " " + by.title : ""); pill.addEventListener("click", (ev) => { ev.stopPropagation(); by.open(); }); }
   if (waiting) pill.title = cardAgent(s.id) + " has read your reply and is working on it.";
@@ -4487,8 +4510,8 @@ function jumpToMatch(s, hit) {
   showRow(s.id);
 }
 // While a search is on, the board shows the matching cards, in its own order and groups. Done cards show when they
-// match. With "Include archived" the archive's matches follow the open ones in their state's group; the archive itself
-// is not shown.
+// match. With "Include archived" the archive's matches, and those on ice, follow the open ones in their state's group; the
+// archive itself and the ice box are not shown.
 function searchCards(live, old) {
   const itemsOf = {}, talkOf = {};
   for (const i of state.items) (itemsOf[i.stream] = itemsOf[i.stream] || []).push(i);
@@ -4571,11 +4594,12 @@ function render() {
     const tab = shownTab = chosenTab();
     let live = liveOrder(state.streams.filter(x => !x.archived)).filter(x => inTab(x, tab));
     if (typedAt !== null && !pane) live = heldOrder(live, orderBefore.split("\n"));
-    let old = state.streams.filter(x => x.archived && inTab(x, tab)).sort(archiveOrder);
-    if (state.query) ({ live, old } = searchCards(live, old));
+    let old = state.streams.filter(x => x.archived && !onIce(x) && inTab(x, tab)).sort(archiveOrder), iced = icedCards(tab);
+    if (state.query) { ({ live, old } = searchCards(live, old.concat(iced))); iced = []; }
     // In split view the archive's rows are in the list, and #streams, the pane, holds the chosen card alone.
     const split = splitShown();
-    if (split) fellBack = drawSplit(live, old); else sb.replaceChildren(...drawGroups(live, s => renderStream(s)));
+    if (split) fellBack = drawSplit(live, old, iced);
+    else { sb.replaceChildren(...drawGroups(live, s => renderStream(s))); drawIce(iced, s => renderStream(s)); }
     document.getElementById("archiveSec").hidden = split || !old.length || teamOn;
     document.getElementById("archiveSum").textContent = "Archive (" + old.length + ")";
     document.getElementById("archive").replaceChildren(...(split ? [] : old.map(s => renderStream(s))));
@@ -5252,7 +5276,7 @@ function logEntries() {
 function openFromLog(s) {
   revealCard(s.id);
   expanded[s.id] = true; chooseCard(s.id);
-  if (s.archived) document.getElementById("archiveFold").open = true;
+  if (s.archived) openDrawer(s);
   render();
   // In split view the pane kept the scroll of the card it showed before: the new card starts at its top.
   if (cardPane()) showChosen(s.id);
@@ -5602,10 +5626,10 @@ function drawView() {
   if (split) document.documentElement.dataset.view = "split"; else delete document.documentElement.dataset.view;
   // The Team page keeps the width the board has behind it.
   if (teamOn && viewChoice === "split" && splitFits()) document.documentElement.dataset.behind = "split"; else delete document.documentElement.dataset.behind;
-  // drawSplit puts the Log at the end of the list; the stacked view has it after the archive, and empties the hidden
+  // drawSplit puts the ice box and the Log at the end of the list; the stacked view has them around the archive, and empties the hidden
   // list, whose groups have the ids of the stacked view's.
   const archiveSec = document.getElementById("archiveSec"), logSec = document.getElementById("logSec");
-  if (!split && logSec.previousElementSibling !== archiveSec) { archiveSec.after(logSec); document.getElementById("splitList").replaceChildren(); }
+  if (!split && logSec.previousElementSibling !== archiveSec) { archiveSec.after(logSec); archiveSec.before(document.getElementById("iceSec")); document.getElementById("splitList").replaceChildren(); }
 }
 function setView(view) { viewChoice = view; keepChoice("board-view", view); render(); }
 document.getElementById("viewToggle").addEventListener("click", () => setView(viewChoice === "split" ? "stacked" : "split"));
@@ -5666,14 +5690,16 @@ function listRow(s) {
 // The list and the pane, drawn again on every render. The list keeps its scroll position. The archive fold in the
 // list opens and closes with the stacked view's archive fold; the Log follows it. Returns whether the chosen card
 // fell back to another.
-function drawSplit(live, old) {
+function drawSplit(live, old, iced = []) {
   const list = document.getElementById("splitList"), archiveFold = document.getElementById("archiveFold");
   const before = chosenId;
-  const ids = live.concat(archiveFold.open ? old : []).map(s => s.id);
+  const ids = live.concat(document.getElementById("iceFold").open ? iced : [], archiveFold.open ? old : []).map(s => s.id);
   chosenId = pickSelected(ids, chosenId, listed);
   listed = ids;
   const scrolled = list.scrollTop;
   const rows = drawGroups(live, listRow);
+  drawIce(iced, listRow);
+  rows.push(document.getElementById("iceSec"));
   if (old.length) {
     const fold = el("details", "fold"); fold.open = archiveFold.open;
     const stack = el("div", "stack"); stack.append(...old.map(listRow));
@@ -5684,9 +5710,64 @@ function drawSplit(live, old) {
   rows.push(document.getElementById("logSec"));
   list.replaceChildren(...rows);
   list.scrollTop = scrolled;
-  const chosen = live.concat(old).find(s => s.id === chosenId);
+  const chosen = live.concat(iced, old).find(s => s.id === chosenId);
   document.getElementById("streams").replaceChildren(...(chosen ? [renderStream(chosen, true)] : []));
   return chosenId !== before;
+}
+// The ice box: a drawer above the archive's with the cards put aside without a date, and a line for an idea that needs no session
+// yet. A card on ice is archived (board_ice.py says why), so what leaves an archived card alone leaves it alone too.
+const ICE_IDEA = "ice:idea";  // the draft of the idea's line, kept as every draft is
+function onIce(s) { return s.archived === true && typeof s.onIce === "string"; }
+function openDrawer(s) { document.getElementById(onIce(s) ? "iceFold" : "archiveFold").open = true; }
+function iceRoute() { return !!(window.board && window.board.ice) && state.canWrite; }
+function icedCards(tab) { return state.streams.filter(s => onIce(s) && inTab(s, tab)).sort((a, b) => b.onIce.localeCompare(a.onIce)); }
+function drawIce(iced, draw) {
+  document.getElementById("iceSec").hidden = teamOn || !!state.query || !(iced.length || iceRoute());
+  document.getElementById("iceSum").textContent = "On ice" + (iced.length ? " " + iced.length : "");
+  document.getElementById("iceForm").hidden = !iceRoute();
+  const line = document.getElementById("iceIdea"), idea = (drafts[ICE_IDEA] || { reply: "" }).reply;
+  if (line.value !== idea) line.value = idea;
+  document.getElementById("ice").replaceChildren(...iced.map(draw));
+}
+// The split view's list follows the rows shown, so it is drawn again when the drawer opens or closes.
+document.getElementById("iceFold").addEventListener("toggle", () => { if (splitShown()) render(); });
+document.getElementById("iceIdea").addEventListener("input", (ev) => { (drafts[ICE_IDEA] || (drafts[ICE_IDEA] = {})).reply = ev.target.value; });
+document.getElementById("iceForm").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const draft = drafts[ICE_IDEA], text = draft ? draft.reply.trim() : "";
+  if (!text) return;
+  // The idea lies where the person wrote it: in the area of the tab shown, else in the home session's own.
+  const tab = boardTabs().find(t => t.key === shownTab), place = !tab ? {} : Object.assign({}, tab.session !== listening.home ? { owner: tab.session } : {}, tab.entry ? { area: tab.entry.name } : {});
+  sendOnce(ICE_IDEA, async () => {
+    try {
+      await window.board.ice(Object.assign({ action: "add", text, press: pressId(draft, JSON.stringify([text, place])) }, place));
+      if (draft.reply.trim() === text) delete drafts[ICE_IDEA];  // else the next idea is being typed
+      clearSendFailure();
+    } catch (e) { fail(e); }
+  });
+});
+// Put on ice is offered on an idle or a parked card without an open ask, not on a recurring one, which has Pause. The board's
+// server decides, and says why not.
+function canGoOnIce(s) {
+  return iceRoute() && !s.archived && ["idle", "parked"].includes(stateKey(s)) && !isRecurring(s) && (!s.team || s.team.role === "recipient") && !facts(s).open.length;
+}
+function iceCall(s, said, call) {
+  return () => sendOnce("ice:" + s.id, async () => {
+    try { await call(); clearSendFailure(); sayBelow((hasNumber(s) ? cardLabel(s) : s.title || s.id) + " " + said); }
+    catch (e) { if (e instanceof TypeError || e && e.noAnswer) fail(e); else sayNotSaved(e && e.message || "the board's server refused"); }
+  });
+}
+function iceButton(s) {
+  const b = el("button", null, "Put on ice"); b.title = "Off the board, with no date. It lies in the drawer at the bottom until you take it off.";
+  b.addEventListener("click", iceCall(s, "is on ice, in the drawer at the bottom.", () => window.board.ice({ action: "put", card: s.id })));
+  return b;
+}
+function offIceButtons(s) {
+  if (!iceRoute()) return [];
+  const off = el("button", null, "Take off ice"), drop = el("button", null, "Move to archive");
+  off.addEventListener("click", iceCall(s, "is off the ice, and idle.", () => window.board.reopen({ card: s.id, text: "" }).then(() => { openedStates.add("idle"); })));
+  drop.addEventListener("click", iceCall(s, "is in the archive.", () => state.db.doc("streams/" + s.id).update({ onIce: null })));
+  return [off, drop];
 }
 // Scrolls the list, and only the list, just enough to show a card's row.
 function showRow(id) {

@@ -47,6 +47,7 @@ import board_driver
 import board_explain
 import board_git
 import board_hooks
+import board_ice
 import board_items
 import board_overview
 import board_platform
@@ -58,7 +59,7 @@ import board_updates
 import board_waits
 import board_work
 from board_areas import move_area_writes
-from board_cards import Refused, move_out_writes, move_session_writes, move_under_writes, state_problem, whole
+from board_cards import Refused, is_on_ice, move_out_writes, move_session_writes, move_under_writes, state_problem, whole
 from snapshot import COLLECTIONS as SNAPSHOT_COLLECTIONS, DOC_ID
 
 # The server also keeps three collections that stay on this machine and off every generic channel: `turns` (the text of
@@ -109,7 +110,7 @@ STAND_IN = """
 
   // What a person's press waits for ends after WAIT_MS without an answer, so that their button comes back. A press has an id,
   // so the same one again writes nothing twice. Explain, and what asks the hub first, may take longer.
-  const WAIT_MS = 20000, SENDS = ["write", "answer", "reopen", "acquire", "team/send", "team/send-item", "team/reply", "team/take", "team/done"].map(name => "/api/" + name);
+  const WAIT_MS = 20000, SENDS = ["write", "answer", "reopen", "ice", "acquire", "team/send", "team/send-item", "team/reply", "team/take", "team/done"].map(name => "/api/" + name);
   async function ask(path, options) {
     if (!SENDS.includes(path) && !path.startsWith("/api/docs/")) return fetch(path, options);
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), WAIT_MS);
@@ -279,6 +280,9 @@ STAND_IN = """
     moveOut: (card) => call("POST", "/api/move-out", { card }),
     // Open again on a done or archived card, {card, text}: idle, and a text wakes the card's session.
     reopen: (body) => call("POST", "/api/reopen", body),
+    // The ice box (board_ice.py): {action: "put", card}, or {action: "add", text, owner, area, press} for an idea. Take off
+    // ice is `reopen` without a text.
+    ice: (body) => call("POST", "/api/ice", body),
     // Uploads a pasted or dropped file as it is, and gives back {id, name, type, size}. The server checks its size.
     async attach(file) {
       const headers = { "Content-Type": file.type || "application/octet-stream", "X-File-Name": encodeURIComponent(file.name || ""), "X-Board-Token": TOKEN };
@@ -878,6 +882,12 @@ class Store:
         # without a `resume` transcript line. A restore keeps the snapshot's stamp.
         if collection == "streams" and not restore and current and current["data"].get("state") == "parked" and data.get("state") != "parked":
             data = dict(data, unparkedAt=datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"))
+        # Only an archived card is on ice. One that comes back to the board, by whatever write, is off it, so that a later
+        # archiving puts it in the archive, also when an older board brought it back and left the field.
+        if collection == "streams" and not restore and "onIce" in data:
+            was = current is not None and is_on_ice(current["data"])
+            if not is_on_ice(data) or not (was or "onIce" in write["data"]):
+                data = {key: value for key, value in data.items() if key != "onIce"}
         version = (current["version"] if current else 0) + 1
         return collection, doc_id, {"id": doc_id, "data": data, "version": version}
 
@@ -1385,6 +1395,9 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/reopen":
             # Open again on the page, or board.py reopen (`by` "session").
             self.send_json(200, board_waits.reopen(self.server.store, body, page=body.get("by") != "session"))
+        elif url.path == "/api/ice":
+            # Put on ice and the drawer's line for an idea, or board.py ice (`by` "session").
+            self.send_json(200, board_ice.act(self.server.store, body, page=body.get("by") != "session"))
         elif url.path == "/api/acquire":
             ttl = body.get("ttl_ms")
             if not isinstance(ttl, (int, float)):

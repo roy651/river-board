@@ -18,6 +18,11 @@ plugin.json has no heading here.
 - `board.py status` and the snapshot say "running (the person's move)" for such a card.
 - Fixed: `board.py doctor` named the version river-board had when it was installed, although a marketplace that is a folder on
   your machine is loaded as it is now. It names the version in that folder.
+- An ice box for what has no date. "Put on ice" in the Actions menu of an idle or a parked card takes it off the board, into a drawer at
+  the bottom, "On ice 7". "Take off ice" brings it back as idle, with all its text. A card on ice wakes no session, is pushed to no
+  phone, counts nowhere and is not shared with your team. The search finds it with "Include archived".
+- Write an idea in that drawer and press Enter: a card lies on ice, and no session hears of it.
+- Once a month the morning digest names the three cards longest on ice, with links, and asks "Keep or drop?".
 
 ## 0.46.0 (2026-12-23)
 

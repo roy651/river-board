@@ -24,7 +24,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 import board_share
-from board_cards import Refused, label_of, whole
+from board_cards import Refused, is_on_ice, label_of, whole
 
 WINDOWS = {"today": timedelta(days=1), "7d": timedelta(days=7)}  # today is the last 24 hours, so a morning has something to say
 WINDOW_WORDS = {"today": "the last 24 hours", "7d": "the last 7 days"}
@@ -136,7 +136,7 @@ def ask_titles(items):
 
 def own_cards(board, since, home, work):
     """[(has open asks, when, entry, its talk lines in the window)] of the person's cards that changed in the window: an
-    update of the card, or a talk line on it. The digest card and its results are left out."""
+    update of the card, or a talk line on it. The digest card and its results are left out, and cards on ice."""
     asks, talk = {}, {}
     for item in board["items"]:
         if item.get("status") == "open" and item.get("askedBy") != "you":
@@ -147,7 +147,7 @@ def own_cards(board, since, home, work):
             talk.setdefault(line.get("stream"), []).append((at, line))
     found = []
     for card in board["streams"]:
-        if board_share.is_server_card(card) or board_share.is_run_result(card):
+        if board_share.is_server_card(card) or board_share.is_run_result(card) or is_on_ice(card):
             continue
         lines = talk.get(card["id"], [])
         times = [moment for moment in [moment_of(card.get("updatedAt"))] + [at for at, _ in lines] if moment is not None and moment >= since]
