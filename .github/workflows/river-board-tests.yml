@@ -33,9 +33,20 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
-      # The page loads this font from the web and the tests do not. Text in another font has other widths.
+      # The page loads this font from the web and the tests do not. Text in another font has other widths. The files come
+      # from the font's own repository: Ubuntu's package is 26 MB and at times took minutes.
       - name: The page's font
-        run: sudo apt-get install --yes --no-install-recommends fonts-ibm-plex
+        run: |
+          mkdir -p ~/.local/share/fonts && cd ~/.local/share/fonts
+          for file in mono/fonts/complete/ttf/IBMPlexMono-{Medium,Regular} sans/fonts/complete/ttf/IBMPlexSans-{Medium,Regular,SemiBold}; do
+            curl --fail --silent --show-error --retry 5 --max-time 30 --remote-name "https://raw.githubusercontent.com/IBM/plex/$COMMIT/packages/plex-$file.ttf"
+          done
+          echo "$SHA256  -" > /tmp/fonts.sha256
+          cat *.ttf | sha256sum --check /tmp/fonts.sha256
+          fc-cache && fc-match "IBM Plex Sans" | grep IBMPlexSans
+        env:
+          COMMIT: 73100777cf169aeaf7a71a2648dbc936d1defbaf
+          SHA256: efbc491eb34192e05d59d6e0706f9d1c358b61fbe065f04747aaa2a1e0f83c88
 
       # Without one of these the tests that need it would be skipped, and the run would still pass.
       - name: Chrome, node and git are here
