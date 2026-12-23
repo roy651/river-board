@@ -606,11 +606,21 @@ owns a card neither done nor archived, or runs an area (a closed tab archives it
 area cannot be closed, so a closed session is left alone). The command is `board.py --project <board's folder> wait
 --session <name>`, so it works from any folder.
 
+When that check has nothing to say, the Stop hook checks that a chat exchange reached the board. It keeps the
+conversation working, once, with `river-board: you answered a message the person typed and wrote nothing on the board.
+...` when all of these hold: the turn was not already continued by a Stop hook; the prompt that started the turn has
+the origin `human` in the transcript (a task notification, such as a waiter's end, does not count, and a prompt with
+no origin is left alone); the turn wrote text and the server's answer to that text says the session wrote no
+transcript line through `board.py` since the turn began; and the conversation's waiter listened on the board under a
+name no other conversation took after it. The session then writes a `chat` line on the card the message belongs to,
+or ends the turn when none fits or it asked which one. A turn the waiter check kept working is not reminded as well:
+its continuation ends with the turn marked as already continued.
+
 The SessionStart hook, after a resume or a compaction (the `source` of its input), gives a conversation whose waiter
 listened on the board its board line, for a name the Stop hook's check counts (the home session, an open card or an
 area): the board's title and folder, the session name and the same command, and that exit 1 and exit 5 are not
 retried. A fresh start (`startup`, `clear`, `fork`) gets nothing. The line
-is read from disk, so it comes with the server down too. On Codex and Bob these two do nothing: they have no waiter.
+is read from disk, so it comes with the server down too. On Codex and Bob these three do nothing: they have no waiter.
 
 Turns stay on your machine, in `.claude/board/data/turns/`, in files only your user can read. They never go out on
 the page's live updates, the generic write and read routes, the phone page on claude.ai or snapshots; the page

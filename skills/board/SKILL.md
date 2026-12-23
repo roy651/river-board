@@ -233,6 +233,10 @@ folder as a background command (the Bash tool with `run_in_background`). `<name>
   ended while you went on working (a server restart, `/reload-plugins`). Start it with that command, in the
   background, then end the turn. The hook says it once per turn end, and only for the home session, a session that
   owns a card neither done nor archived, or a session that runs an area.
+- At the end of a turn that answered a message the person typed and wrote no `talk` line, the Stop hook may keep you
+  working with `river-board: you answered a message the person typed and wrote nothing on the board. ...`. Write the
+  `chat` line as "Division of labour with the chat" says, or end the turn when no card fits or you asked which one.
+  It says it once per turn.
 - After a resume or a compaction, your context may hold a line `river-board: this conversation works on the board
   <title> (<folder>) as session <name>. ...`, with the command that starts your waiter. When no waiter is among your
   background tasks, run that command in the background before anything else; its exit codes are the ones this
@@ -1317,6 +1321,13 @@ Routine board work leaves the main model:
 ## Division of labour with the chat
 
 - The board holds state, decisions and their history. Chat holds new requests and short notices.
+- Work asked in the chat goes on a card too. When the person writes in the chat and you act on it, find the card it
+  belongs to: the card a `W<n>` in the message names, when it is yours (another session's card is not yours to write
+  on: say in one line whose it is); else a card of yours whose topic, files or open items match; else ask in one line
+  which card, or open one with `board.py new-card`. Before you reply, write a `talk` line of kind
+  `chat` on that card with the gist (what was asked, what you did, the numbers), and refresh the card's `summary`,
+  `news`, `next`, blocks and items as for a reply on the board. A message about nothing on the board (a greeting, a
+  question about the board itself) needs no line.
 - After a milestone, update the stream's card instead of writing a long chat report, and say in one or two chat
   sentences what changed and where.
 - When a new item needs the person, push as "Phone push" says. Never notify for routine progress.

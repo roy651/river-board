@@ -334,6 +334,22 @@ def turn_of(lines_last_first, last_message):
     return start, text
 
 
+def typed_turn(hook):
+    """True when the person typed the prompt of the turn that just ended (its record's origin is human), False when
+    Claude Code sent it (a task notification, such as a waiter's end), None when the transcript does not say."""
+    for line in lines_from_end(hook.get("transcript_path")):
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict) or record.get("isSidechain") or not is_prompt(record):
+            continue
+        origin = record.get("origin")
+        kind = origin.get("kind") if isinstance(origin, dict) else None
+        return None if kind is None else kind == "human"
+    return None
+
+
 # Explain (board_explain.py) asks Claude through the `claude` command.
 
 EXPLAIN_MODEL = "haiku"
