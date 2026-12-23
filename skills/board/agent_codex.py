@@ -181,6 +181,11 @@ def resume_context(hook, text):
     return ""
 
 
+def typed_turn(hook):
+    """None: the chat reminder at a turn end is Claude Code's only (see board_hooks.chat_check)."""
+    return None
+
+
 # The hooks `board.py init` installs, in hooks.json's documented format. The commands name this plugin's
 # board_hooks.py by its absolute path, and pass --agent codex, since a hook's environment has no Codex session id.
 

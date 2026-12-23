@@ -223,6 +223,11 @@ def resume_context(hook, text):
     return ""
 
 
+def typed_turn(hook):
+    """None: the chat reminder at a turn end is Claude Code's only (see board_hooks.chat_check)."""
+    return None
+
+
 # The plugin folder init writes. Its hooks file has Bob's settings shape, {"hooks": {Event: [group]}}; Bob checks it
 # strictly, and one unknown event or key makes it skip every hook in the file.
 

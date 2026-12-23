@@ -6,6 +6,14 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.44.1 (2026-12-23)
+
+- Work you ask for in the chat reaches the board. When you write in the chat and the session acts on it, it puts the
+  gist on the card it belongs to (the card you name, else the one that matches, else it asks or opens one) and
+  refreshes that card, as it does for a reply on the board.
+- On Claude Code, a turn that answered your message and wrote nothing on the board is reminded once by the Stop hook
+  to do so. A turn a waiter or another task started is not.
+
 ## 0.44.0 (2026-12-23)
 
 - Explain works without Claude Code: IBM Bob explains (Bob Shell 2.2.0 or later). It runs one turn in a conversation of its

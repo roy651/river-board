@@ -24,8 +24,9 @@ adapter's STOP_CONTINUES: Codex), stop hands the replies waiting when one of the
 before (by any of its hooks: HANDED_FILE beside the data remembers what each session was handed) and the turn was not
 already continued by it. So a reply the session leaves open blocks its Stop hook once, not every turn. Elsewhere (Bob)
 stop only keeps the turn's text, and the replies wait for the next prompt. On Claude Code, which has a waiter, stop
-tells a conversation whose waiter ended to start it again (waiter_check), and start gives a resumed or compacted
-conversation its board line (board_line); otherwise they print nothing. --agent
+tells a conversation whose waiter ended to start it again (waiter_check), or else reminds it once to put a message the
+person typed on its card (chat_check), and start gives a resumed or compacted conversation its board line (board_line);
+otherwise they print nothing. --agent
 names the adapter for a hook whose environment does not tell (Codex's hooks.json passes --agent codex, Bob's plugin
 --agent bob).
 
@@ -408,13 +409,15 @@ def stop(hook):
     if not server:
         return ""
     start_time, text = adapter.turn_from_hook(hook)
+    kept = None
     if text.strip():
         now = datetime.now(timezone.utc).isoformat()
-        board.request(server, "POST", "/api/turn", {"sid": sid, "start": second_of(start_time) or second_of(now), "text": cut(text)}, timeout=HOOK_SECONDS)
+        status, answer = board.request(server, "POST", "/api/turn", {"sid": sid, "start": second_of(start_time) or second_of(now), "text": cut(text)}, timeout=HOOK_SECONDS)
+        kept = answer.get("kept") if status == 200 and isinstance(answer, dict) else None
     # After a turn too: only /api/seen carries the folder and its session (see the module docstring).
     seen(server, sid, "stop", hook_folder, session)
     if not adapter.REPLIES_THROUGH_HOOKS:
-        return waiter_check(adapter, hook, sid, server, folder)
+        return waiter_check(adapter, hook, sid, server, folder) or chat_check(adapter, hook, sid, folder, kept)
     if not adapter.STOP_CONTINUES or hook.get("stop_hook_active") is True:
         return ""
     return adapter.hook_output("stop", replies_text(server, folder, session, sid, only_new=True))
@@ -453,6 +456,24 @@ def waiter_check(adapter, hook, sid, server, folder):
     title = board.pointer(folder).get("title") or folder.name
     return adapter.stop_block("river-board: your waiter for session " + name + " on " + title + " is not running, so "
                               "replies on its cards wait unread. Start it in the background: " + waiter_command(folder, name))
+
+
+CHAT_REMINDER = ("river-board: you answered a message the person typed and wrote nothing on the board. Put its gist (what "
+                 "was asked, what you did, the numbers) on the card it belongs to, as a talk line of kind chat, and refresh "
+                 "that card's summary, news and next, as the board skill's \"Division of labour with the chat\" says. When "
+                 "no card fits, or you asked which card, end the turn.")
+
+
+def chat_check(adapter, hook, sid, folder, kept):
+    """At a turn end on Claude Code: when the person typed the turn's prompt (the adapter's typed_turn), the turn wrote
+    no transcript line on the board (`kept`, the server's answer to /api/turn, is False) and the conversation works on
+    this board (held_names), the adapter's stop_block with CHAT_REMINDER. A turn with no text sends no /api/turn and is
+    not reminded. Never when this turn was already continued by a Stop hook, so the conversation is told once."""
+    if kept is not False or hook.get("stop_hook_active") is True:
+        return ""
+    if adapter.typed_turn(hook) is not True or not held_names(folder, sid):
+        return ""
+    return adapter.stop_block(CHAT_REMINDER)
 
 
 def run(event, hook, said):
