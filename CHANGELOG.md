@@ -6,7 +6,7 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
-## Unreleased
+## 0.47.0 (2026-12-24)
 
 - A card that asks you something is under You and says "your move", also while its session goes on with it, or while it is
   blocked, idle or parked. A small second pill says what it does meanwhile: "running", "blocked by W81" or "parked". It is the
