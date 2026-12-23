@@ -183,8 +183,9 @@ class TurnTest(AloneTest):
     def test_a_reply_from_before_the_update_waits_for_the_next_turn_and_starts_none(self):
         def update(**settings):
             """The first start of this version, on a board with a reply that waited."""
-            self.stop_board(self.server)
             path = self.project / ".claude" / "board" / "drive.json"
+            self.assertTrue(wait_until(path.exists, 5))  # written by the driver's thread, soon after the start
+            self.stop_board(self.server)
             path.write_text(json.dumps({key: value for key, value in json.loads(path.read_text()).items() if key != "since"}))
             self.store.docs["meta"].clear()
             self.put("meta", "settings", **settings)
