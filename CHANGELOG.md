@@ -27,6 +27,8 @@ plugin.json has no heading here.
 - Fixed: the hooks of Bob and Codex did not run from a folder with letters such as é, or a `$`, in its path. The installer or
   `board.py init --agent <agent> --yes` writes them anew.
 - Codex's hooks file is replaced whole, so a power cut cannot leave half of it.
+- Fixed: a card you ticked public could stay hidden from your team until the next connection, when the team's default was
+  switched at the same moment.
 - The update dot gives that one line on a board installed with it.
 
 ## 0.45.0 (2026-12-23)

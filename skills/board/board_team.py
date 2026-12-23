@@ -839,11 +839,10 @@ class TeamLink:
         if status == 401:
             self.mark_removed(401)
             return None
-        if status != 200:
-            self.reconcile_due = True
-        if status == 413:
+        if status == 413:  # the hub took nothing, and send_cards handles it: no reason to compare again
             raise BodyTooLarge(str(answer.get("error")))
         if status != 200:
+            self.reconcile_due = True
             self.error = "the hub refused the cards (" + str(status) + "): " + str(answer.get("error"))
             raise OSError(self.error)
         return answer
@@ -938,13 +937,19 @@ class TeamLink:
                 return
             with self.share_lock:
                 marked, self.dirty = self.dirty, {}
+            if full:
+                self.reconcile_due = False  # before the compare, so that a request made while it runs stays
+            reconciled = False
             try:
-                self.send_cards(team, full, marked)
+                reconciled = self.send_cards(team, full, marked)
             except Exception:
                 with self.share_lock:
                     for card_id, at in marked.items():
                         self.dirty.setdefault(card_id, at)
                 raise
+            finally:
+                if full and not reconciled:
+                    self.reconcile_due = True
 
     def read_hub_fields(self, team):
         """The optional form keys the hub takes, from its hello, read before the full compare of every (re)connect. A
@@ -956,6 +961,7 @@ class TeamLink:
         self.hub_fields = known.intersection(field for field in fields if isinstance(field, str)) if isinstance(fields, list) else set()
 
     def send_cards(self, team, full, marked):
+        """Sends the marked cards, or compares every card (`full`). True when the hub took a full compare as complete."""
         on_hub = set()  # on a full compare: every card the hub holds, also one it lists with no hash (see river_hub)
         if full:
             status, answer = hub_request(team["hub"], team["token"], "GET", "/api/cards/mine")
@@ -1051,9 +1057,7 @@ class TeamLink:
                     current.pop(card_id, None)
             private_write(self.board_dir / SHARED_FILE, current)
             self.queue_removals([card_id for card_id, _ in puts if card_id in self.dirty])
-        if full:
-            if self.post_cards(team, {"reconciled": True}) is not None:
-                self.reconcile_due = False
+        return full and self.post_cards(team, {"reconciled": True}) is not None
 
     # The sharing question and the team's default.
 
