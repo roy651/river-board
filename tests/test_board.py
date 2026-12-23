@@ -1633,8 +1633,9 @@ console.log(JSON.stringify({
         script = self.structure_script() + """
 applyZone("UTC");
 const run = (text) => rendered(structured(text));
-// Milliseconds to draw one line of about 50 KB.
-const timed = (line) => { const start = Date.now(); structured(line); return Date.now() - start; };
+// Milliseconds to draw one line of about 50 KB, the best of three: a busy machine slows one draw, a slow page slows each.
+const drawn = (line) => { const start = Date.now(); structured(line); return Date.now() - start; };
+const timed = (line) => Math.min(drawn(line), drawn(line), drawn(line));
 console.log(JSON.stringify({
   kwargs: run("f(**kwargs) and g(**opts)"),
   inUrl: run("https://example.com/a**b**c"),
