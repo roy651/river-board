@@ -536,10 +536,11 @@ class HubWorkTest(HubTest):
         self.assertEqual(self.work()[0]["commits"], 1)
 
     def test_a_change_of_the_counts_is_no_change_of_the_card(self):
-        self.put(self.alice, shared("w1", state="running", work=COUNTS))
+        card = shared("w1", state="running", work=COUNTS)
+        self.put(self.alice, card)
         before = self.hub.call("GET", "/api/insights?weeks=2", token=self.mona)[1]
         moved = [entry["effectiveAt"] for entry in self.server.hub.cards["alice"].values()]
-        self.put(self.alice, shared("w1", state="running", work=dict(COUNTS, commits=9)))
+        self.put(self.alice, dict(card, work=dict(COUNTS, commits=9)))  # its counts alone, not the time in it
         after = self.hub.call("GET", "/api/insights?weeks=2", token=self.mona)[1]
         self.assertEqual(after["team"]["perWeek"], before["team"]["perWeek"])
         self.assertEqual([entry["effectiveAt"] for entry in self.server.hub.cards["alice"].values()], moved)

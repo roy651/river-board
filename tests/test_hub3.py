@@ -60,7 +60,8 @@ class CardEventTest(HubTest):
     def setUp(self):
         super().setUp()
         self.cara = self.hub.member("Cara")[1]
-        self.put(self.alice, shared("w1"))  # the first reconcile: `cards`, no `card`
+        self.w1 = shared("w1")
+        self.put(self.alice, self.w1)  # the first reconcile: `cards`, no `card`
 
     def test_changed_put_goes_to_every_viewer_not_the_owner(self):
         answer = self.put(self.alice, shared("w1", news="changed"))
@@ -71,7 +72,7 @@ class CardEventTest(HubTest):
         self.assertEqual(self.events("alice", "card", "cards"), [])
 
     def test_unchanged_put_sends_nothing(self):
-        self.put(self.alice, shared("w1"))
+        self.put(self.alice, self.w1)  # the same form: a new one has the time of now
         self.assertEqual(self.events("bob", "card"), [])
 
     def test_drop_sends_removed(self):
