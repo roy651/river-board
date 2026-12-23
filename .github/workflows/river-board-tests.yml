@@ -1,0 +1,49 @@
+name: river-board tests
+
+on:
+  push:
+    branches: ["work/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a branch or a pull request stops the run of the push before it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Python ${{ matrix.python }}, part ${{ matrix.part }} of 3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.14"]
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # a test runs the skill folder of an older commit
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      # The page loads this font from the web and the tests do not. Text in another font has other widths.
+      - name: The page's font
+        run: sudo apt-get install --yes --no-install-recommends fonts-ibm-plex
+
+      # Without one of these the tests that need it would be skipped, and the run would still pass.
+      - name: Chrome, node and git are here
+        run: |
+          google-chrome --version
+          node --version
+          git --version
+
+      - name: Tests
+        working-directory: plugins/river-board
+        run: python tests/run_parallel.py --shard ${{ matrix.part }}/3

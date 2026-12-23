@@ -106,6 +106,8 @@ class SharingTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: seen(bob, "alice") == ["w4"], SYNC), seen(bob, "alice"))
         write(alice, "w4", blocks=[{"t": "code", "v": "export GH=" + GITHUB_TOKEN}])
         self.assertTrue(wait_until(lambda: seen(bob, "alice") == [], 5))
+        # Alice's board writes the mark once the hub has answered, so Bob may see the card go a moment before.
+        self.assertTrue(wait_until(lambda: link(alice)["marks"]["w4"]["status"] == "held", 5), link(alice)["marks"])
         mark = link(alice)["marks"]["w4"]
         self.assertEqual((mark["status"], mark["reason"], [f["approvable"] for f in mark["findings"]]), ("held", "looks like a GitHub token in a code block", [True]))
         time.sleep(1)
@@ -120,6 +122,7 @@ class SharingTest(unittest.TestCase):
         other = "ghp_" + "Q7x2Lm9Pz4" * 3 + "Rt0Abc"
         write(alice, "w4", blocks=[{"t": "code", "v": "export GH=" + GITHUB_TOKEN}, {"t": "code", "v": "export GH2=" + other}])
         self.assertTrue(wait_until(lambda: seen(bob, "alice") == [], SYNC), seen(bob, "alice"))
+        self.assertTrue(wait_until(lambda: link(alice)["marks"]["w4"]["status"] == "held", 5), link(alice)["marks"])
         self.assertEqual(len(link(alice)["marks"]["w4"]["findings"]), 1)
         write(alice, "w4", blocks=[{"t": "code", "v": "export GH=" + GITHUB_TOKEN}])
         self.assertTrue(wait_until(lambda: seen(bob, "alice") == ["w4"], SYNC), seen(bob, "alice"))
@@ -239,7 +242,8 @@ class SharingTest(unittest.TestCase):
         self.hub.restart()
         self.assertTrue(wait_until(lambda: not (bob.board_dir / "team.json").exists(), 70))
         self.assertFalse((self.hub.data / "cards" / "bob").exists())
-        self.assertFalse((bob.board_dir / "team_shared.json").exists())
+        # The board deletes its team files one after the other, team.json first.
+        self.assertTrue(wait_until(lambda: not (bob.board_dir / "team_shared.json").exists(), 5))
         # Alice's board drops Bob once its copy of the roster catches up: the leave reaches it as events or at the
         # next roster poll, so wait for it rather than expect it at once.
         self.assertTrue(wait_until(lambda: alice.call("GET", "/api/team/cards?member=bob")[0] == 404, 70))

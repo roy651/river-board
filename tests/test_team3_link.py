@@ -346,7 +346,9 @@ class ServerRoutesTest(unittest.TestCase):
         alice = Board(self, "Alice")
         team_files(alice.board_dir, hub.url)
         alice.start()
-        self.assertTrue(wait_until(lambda: hub.count("/api/card", member="bob", id="w12") == 1, 10), hub.requests)
+        # The hub counts the request before the board has the answer, so wait for the card on the board itself.
+        self.assertTrue(wait_until(lambda: alice.call("GET", "/api/team/card?member=bob&id=w12")[0] == 200, 10), hub.requests)
+        self.assertEqual(hub.count("/api/card", member="bob", id="w12"), 1)
         status, answer = alice.call("POST", "/api/team/track", {"member": "bob", "card": "w12", "filter": {"kind": "state"}})
         self.assertEqual((status, answer), (200, {"card": "track-card-bob-w12"}))
         self.assertEqual(alice.card("track-card-bob-w12")["blocked"], "Tracking Bob's W12 (state changes)")

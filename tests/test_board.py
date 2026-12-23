@@ -4585,7 +4585,9 @@ document.getElementById("out").textContent = JSON.stringify({
   pen: look(document.getElementById("pen")), head: look(document.getElementById("headArchive")),
   rows: [...document.querySelectorAll(".splitlist")].map(list => look(list.querySelector(".titlearchive"))) });
 </script>"""
-        result = self.chrome_probe('<!doctype html><html data-theme="light"><head><meta charset="utf-8">' + style + '</head><body>' + head + lists + '<pre id="out"></pre>' + probe + '</body></html>')
+        # A machine with no mouse matches "hover: none", where the page shows the pencil at all times: this is a page with a mouse.
+        mouse = "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"
+        result = self.chrome_probe('<!doctype html><html data-theme="light"><head><meta charset="utf-8">' + style + '</head><body>' + head + lists + '<pre id="out"></pre>' + probe + '</body></html>', mouse)
         # In the row's flex line the button is laid out as a flex item ("flex").
         self.assertEqual(result, {"pen": ["0", "inline-flex"], "head": ["1", "inline-flex"], "rows": [["1", "flex"], ["1", "none"]]})
 
