@@ -160,6 +160,7 @@ header.top.wrapall .headright { flex: 0 1 auto; min-width: 0; }
 .meter.stale { --mc: var(--muted); }
 .metersoff { color: var(--muted); cursor: help; }
 #metersHint { white-space: pre-line; }
+#phoneSettings { display: contents; }
 /* The compact button, left of the context meter: neutral below 40 percent, warn from 40, bad from 70. */
 .compact { position: relative; display: inline-flex; align-items: center; }
 /* The ready, hold or not-listening explanation: a popup under the button, shown while it is hovered or has the
@@ -320,6 +321,7 @@ button.famlink:hover { text-decoration: underline; }
 /* The pencil after a card's title: hidden until the head is hovered or the pencil has the keyboard focus, always
    shown where there is no hover (touch screens). The box it opens takes the title's place. */
 .titlepen { display: inline-flex; vertical-align: middle; border: 0; background: none; padding: 2px 4px; margin-left: 4px; color: var(--muted); opacity: 0; }
+.titletail { white-space: nowrap; }
 .titlepen svg { width: 14px; height: 14px; }
 .stream-head:hover .titlepen, .titlepen:focus-visible { opacity: 1; }
 .titlepen:hover { color: var(--fg); }
@@ -798,7 +800,11 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
           <label class="check"><input type="checkbox" id="echoReplies"> Echo my replies in the chat</label>
           <label class="check" title="On: each morning digest asks the session to write an overview, a model turn a day, and shows the latest one of the last 24 hours. Off: the digest calls no model."><input type="checkbox" id="overviewInDigest"> Overview in the morning digest</label>
           <label class="check" id="runBobRow" hidden title="On: what you write on a card of an IBM Bob session starts a turn of Bob at once, and what Bob asks comes to the card. Each turn costs coins; the board stops at 20 an hour and asks. Off: Bob reads it at its next prompt."><input type="checkbox" id="runBob"> Let the board run Bob</label>
-          <div class="hint" id="runBobHint" hidden>Bob asks you only for what its own approval settings do not allow already.</div>
+          <div class="hint" id="runBobHint" hidden>What Bob does without asking you is its own setting: "Tool Auto-approval" in the IBM Bob app's Settings, or "approval" in ~/.bob/settings/settings.json where there is no app.</div>
+          <div class="sub" id="explainWithLabel" hidden>Explain with</div>
+          <div class="opts" id="explainWith" role="group" aria-labelledby="explainWithLabel" hidden></div>
+          <div class="hint" id="phoneNeedsClaude" hidden>The board on your phone, its pushes and the session meters need Claude Code as the home session.</div>
+          <div id="phoneSettings">
           <label class="check"><input type="checkbox" id="mirrorWanted"> Board on my phone (private claude.ai page)</label>
           <div class="hint">Claude keeps a private page on claude.ai with the open cards, where you can answer asks. It reads the page after a push, every minute at first, then less often. Clearing the box deletes the page's card text and replies. A reply sent from the phone after that stays on the page until you tick the box again: Claude then takes it as a late note and deletes it.</div>
           <div class="hint" id="mirrorHint" hidden></div>
@@ -811,6 +817,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
           <input class="line" id="pollHours" type="number" min="1" max="24" step="1" inputmode="numeric">
           <label class="check"><input type="checkbox" id="quietOn"> Quiet hours: no hourly reads at night</label>
           <div class="row" id="quietRow" hidden><input class="line" id="quietFrom" type="time" aria-label="Quiet hours from"> to <input class="line" id="quietTo" type="time" aria-label="Quiet hours to"></div>
+          </div>
           <div class="hint" id="metersHint" hidden></div>
           <div class="hint" id="menuHint"></div>
           <div class="row"><button type="button" id="installApp" hidden>Install as an app</button></div>
@@ -840,7 +847,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
       <label class="sub" for="nsArea">Area</label>
       <select class="line" id="nsArea"></select>
     </div>
-    <label class="check"><input type="checkbox" id="nsRepeat"> New recurring card: Claude runs it on a schedule</label>
+    <label class="check"><input type="checkbox" id="nsRepeat"> <span id="nsRepeatWords">New recurring card: Claude runs it on a schedule</span></label>
     <textarea id="nsText" placeholder="What you want done, what you already know, and what you want back"></textarea>
     <div class="stack" id="nsRepeatFields" hidden></div>
     <div id="nsFiles"></div>
@@ -869,10 +876,11 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
     <blockquote class="explainof" id="explainOf"></blockquote>
     <div class="dialogbody stack" id="explainBody"></div>
     <div class="row explainask"><button type="button" class="primary" id="explainThis">Explain this</button><input class="line" id="explainQuestion" type="text" maxlength="300" placeholder="Or ask your question about this" aria-label="Ask your question about this"><button type="button" id="explainAsk">Ask</button><button type="button" id="explainClose">Cancel</button></div>
+    <div class="row" id="explainNote" hidden></div>
   </dialog>
   <dialog class="explain" id="newsDialog" aria-labelledby="newsTitle">
     <h3 id="newsTitle">What's new</h3>
-    <div class="hint" id="newsNotice" hidden></div>
+    <div class="stack" id="newsNotice" hidden></div>
     <div class="dialogbody stack" id="newsBody"></div>
     <div class="row"><button type="button" id="newsClose">Close</button></div>
   </dialog>
@@ -911,12 +919,13 @@ function keepDrafts() {
   const typed = {}, kept = (d) => Object.fromEntries(DRAFT_FIELDS.filter(k => d[k] !== undefined).map(k => [k, d[k]]));
   for (const [key, d] of Object.entries(drafts)) if (!key.startsWith("blockedby:") && d && typeof d === "object" && (d.reply || d.choice || d.note !== undefined || d.open || (d.files || []).length)) typed[key] = kept(d);
   const notes = Object.fromEntries(Object.entries(sendingTo).filter(([, f]) => f.text.trim()).map(([key, f]) => [key, Object.assign({}, f, { sending: false })]));
-  try { sessionStorage.setItem(KEPT_DRAFTS, JSON.stringify({ typed, notes, editing: [...editing] })); } catch (e) {}
+  try { sessionStorage.setItem(KEPT_DRAFTS, JSON.stringify({ typed, notes, editing: [...editing], form: newFormKept() })); } catch (e) {}
 }
 function readDrafts() {
   try {
     const kept = JSON.parse(sessionStorage.getItem(KEPT_DRAFTS)) || {};
     Object.assign(drafts, kept.typed); Object.assign(sendingTo, kept.notes); for (const id of kept.editing || []) editing.add(id);
+    if (kept.form) fillNewForm(kept.form);
   } catch (e) {}
 }
 let draftTimer = 0;
@@ -950,6 +959,7 @@ function listeningChanged(now) {
   // The moments a session that just left would get the mark, idle or busy.
   setTimeout(render, NOT_LISTENING_AFTER_MS);
   setTimeout(render, BUSY_AWAY_MS);
+  drawMeters();
   render();
   comeBack();
 }
@@ -1013,13 +1023,18 @@ function boardRuns(name) { const drive = driveOf(name); return !!drive && !waits
 const RUNS_IT = "the board runs it";
 // What a session does with a card it is given, after its name: it wakes, but for an agent that has no waiter while the
 // board does not run it.
-function takesCard(session) {
-  const record = recordBehind(session), noWaiter = record ? record.repliesThroughHooks : !!driveOf(session);
-  return waits(session) || boardRuns(session) || !noWaiter ? "wakes" : "reads it at its next prompt";
-}
+function takesCard(session) { return waits(session) || boardRuns(session) || !noWaiter(session) ? "wakes" : "reads it at its next prompt"; }
+// True for a session of an agent that no waiter wakes: only a prompt, the person's or the board's, starts its turn.
+function noWaiter(session) { const record = recordBehind(session); return record ? record.repliesThroughHooks === true : !!driveOf(session) || serverAgent().repliesThroughHooks; }
 function runMark() { const mark = el("span", "runmark", RUNS_IT); mark.title = "What you write on its cards starts a turn at once."; return mark; }
 // What a session the board runs is doing: {state, line, cards}, the line for those cards.
 function driveView(name) { return (listening.drive || {})[name] || { state: "", line: "", cards: [] }; }
+// The button that turns the switch on where it is missed. `done` runs once it is on.
+function driveSwitch(drive, done) {
+  const on = el("button", "small", "Let the board run " + drive.name); on.type = "button"; on.title = "Each turn costs coins. The switch is in the settings menu.";
+  on.addEventListener("click", async () => { on.disabled = true; try { await saveSettings({ [drive.setting]: true }); clearSendFailure(); if (done) done(); } catch (e) { on.disabled = false; fail(e); } });
+  return on;
+}
 // The status of a reply on a card of such an agent, as a row, or null for any other session and for a settled reply.
 function driveStatus(s, item) {
   const session = cardSession(s), drive = driveOf(session);
@@ -1029,11 +1044,7 @@ function driveStatus(s, item) {
   if (!unseen(item)) { say(drive.name + (driveView(session).state === "running" ? " is working on this." : " has read this.")); return row; }
   if (!boardRuns(session)) {
     say(drive.name + " reads this at its next prompt.");
-    if (state.canWrite) {
-      const on = el("button", "small", "Let the board run " + drive.name); on.title = "Each turn costs coins. The switch is in the settings menu.";
-      on.addEventListener("click", async () => { on.disabled = true; try { await saveSettings({ [drive.setting]: true }); clearSendFailure(); } catch (e) { fail(e); } });
-      row.append(on);
-    }
+    if (state.canWrite) row.append(driveSwitch(drive));
     return row;
   }
   const held = state.items.find(i => i.status === "open" && i.drive && i.drive.hold && i.drive.session === session), view = driveView(session);
@@ -1351,8 +1362,8 @@ function compactButton(ctx) {
 function drawMeters() {
   const box = document.getElementById("meters"); box.replaceChildren();
   const m = meters, now = Date.now();
-  const off = !!m && typeof m === "object" && !Object.keys(m).length;
-  const hint = document.getElementById("metersHint"); hint.textContent = setupLine(); hint.hidden = !off;
+  const off = !!m && typeof m === "object" && !Object.keys(m).length && agentName(listening.home) === "Claude";  // the others have none
+  const hint = document.getElementById("metersHint"); hint.textContent = off ? setupLine() : ""; hint.hidden = !off;
   if (off) { const o = el("span", "metersoff", "Meters off"); o.title = setupLine(); box.append(o); return; }
   if (!m || typeof m !== "object") return;
   // The compact button only beside a context number that is not stale.
@@ -1698,7 +1709,7 @@ function pinnable(node, stream, source, text) {
   // asks about the selection, with the block as context; the press keeps the selection.
   if (state.canWrite && window.board && window.board.explain) {
     const ask = el("button", "askbtn", "?"); ask.id = "ask-" + wrap.id;
-    ask.setAttribute("aria-label", "Explain this"); ask.title = "Explain this"; ask.setAttribute("aria-haspopup", "dialog");
+    ask.setAttribute("aria-label", "Explain this"); ask.title = "Explain this" + explainCosts(); ask.setAttribute("aria-haspopup", "dialog");
     ask.addEventListener("mousedown", (ev) => ev.preventDefault());
     ask.addEventListener("click", () => {
       const selected = selectedInBlock();
@@ -1805,7 +1816,7 @@ function enterSends(box, send) {
 // A write that got no answer at all (fetch rejects with a TypeError: the server is down) says so. The message starts
 // with "The board", so the snapshot that follows the reconnect clears it. A refusal the server answered keeps its
 // own words until the next send goes through, or a reload.
-const SERVER_DOWN = "The board's server is not running. Your text is kept; send it again after /board in the session.";
+const SERVER_DOWN = "The board's server is not running. Your text is kept: open the board again in your session, then send it.";
 function fail(e) {
   state.error = e instanceof TypeError ? SERVER_DOWN : "Could not save: " + (e && e.message || "unknown error") + ". Your text is still in the box.";
   render();
@@ -2026,7 +2037,9 @@ function facts(s) {
   const lines = (state.talk || []).filter(t => t.stream === s.id && t.who === "claude" && t.at).map(t => String(t.at));
   const newest = [String(s.updatedAt || ""), ...lines].sort().pop();
   const unread = !!newest && newest > readAt;
-  return { mine, asked, open, sent, unread, readAt, newest, rank: open.length ? 0 : unread ? 1 : 2 };
+  // A card whose asks all have an answer its session did not take up yet keeps the place it had when they were open.
+  const answered = !open.length && asked.some(i => i.status === "answered");
+  return { mine, asked, open, sent, unread, readAt, newest, answered, rank: open.length || answered ? 0 : unread ? 1 : 2 };
 }
 function rankOf(s) { return heldRead && heldRead.id === s.id ? heldRead.rank : facts(s).rank; }
 // Cards on the board go by state in this order. A card without a state, or with another one, goes with idle. An
@@ -2127,24 +2140,30 @@ function storedFolds() {
 const foldedStates = new Set(storedFolds()), searchFolds = new Set();
 // openedStates: the folded groups a link opened to show its card, until the person folds them or the page is loaded again.
 const openedStates = new Set();
-function isFolded(st) { return state.query ? searchFolds.has(st) : foldedStates.has(st) && !openedStates.has(st); }
+// foldedAlone: the only group with cards shows open, or the board would look empty, unless the person folded it here.
+let onlyGroup = "", foldedAlone = "";
+function isFolded(st) { return state.query ? searchFolds.has(st) : foldedStates.has(st) && !openedStates.has(st) && (onlyGroup !== st || foldedAlone === st); }
 function setFolded(st, folded) {
   const folds = state.query ? searchFolds : foldedStates;
   if (folded) folds.add(st); else folds.delete(st);
   if (state.query) return;
-  openedStates.delete(st);
+  openedStates.delete(st); foldedAlone = folded ? st : "";
   keepChoice("board-folded-states", JSON.stringify([...foldedStates]));
 }
 // The cards in their groups, each drawn by `draw` (a card, or a row of the split view's list), in the order given. A
 // state without cards has no group. A group is its band, a button that folds it and opens it again, then its cards;
 // folded, the band alone.
 function drawGroups(cards, draw) {
+  const states = new Set(cards.map(stateKey));
+  onlyGroup = states.size === 1 ? [...states][0] : "";
   return GROUPS.filter(([st]) => cards.some(s => stateKey(s) === st)).map(([st, short, name]) => {
     const members = cards.filter(s => stateKey(s) === st), folded = isFolded(st);
     const group = el("section", "stategroup st-" + st + (folded ? " folded" : "")); group.id = "group-" + st;
     const band = el("button", "groupband"); band.id = "band-" + st;
-    band.append(el("span", "bandlabel", short), el("span", "bandcount", members.length));
-    const full = name + ", " + members.length + (members.length === 1 ? " card" : " cards");
+    // An answered card stays in its group until its session moves it, and does not count as needing the person any more.
+    const answered = st === "you" ? members.filter(s => facts(s).answered).length : 0, count = members.length - answered;
+    band.append(el("span", "bandlabel", short), el("span", "bandcount", count));
+    const full = name + ", " + count + (count === 1 ? " card" : " cards") + (answered ? ", and " + answered + " answered" : "");
     band.title = full + (folded ? ". Open the group" : ". Fold the group"); band.setAttribute("aria-label", full); band.setAttribute("aria-expanded", String(!folded));
     band.addEventListener("click", () => { setFolded(st, !folded); render(); });
     group.append(band);
@@ -2777,14 +2796,17 @@ function keepBoxSizes() {
 
 // Team notes (see board_team.py). A teammate's line in the chat is a talk line with who "team" and by {id, name}.
 // How the page names the agent of a session: Claude, Codex or Bob, from the conversation behind it. A session no
-// conversation is recorded for is Claude's, unless its name is another agent's own.
+// conversation is recorded for is that of the agent the board's server was started by, unless its name is another agent's own.
+function serverAgent() { return listening.agent || { name: "Claude", repliesThroughHooks: false }; }
 function agentName(session) {
   const record = recordBehind(session);
-  return record ? record.shortName || "Claude" : ((listening.drivable || {})[session] || {}).name || "Claude";
+  return record ? record.shortName || "Claude" : ((listening.drivable || {})[session] || {}).name || serverAgent().name;
 }
-function cardAgent(id) { const s = state.streams.find(x => x.id === id); return s ? agentName(cardSession(s)) : "Claude"; }
+function cardAgent(id) { const s = state.streams.find(x => x.id === id); return s ? agentName(cardSession(s)) : serverAgent().name; }
 // Who wrote an agent's line: the agent of the conversation it carries, since a card can change sessions, else the card's.
 function lineAgent(t) { return (sessionRecords()[t.sid] || {}).shortName || cardAgent(t.stream); }
+// What a turn the board ran cost, in the agent's coins.
+function costWords(cost) { return "cost " + (cost < 0.01 ? "under 0.01" : cost.toFixed(2)); }
 function whoName(t) { return t.who === "claude" ? lineAgent(t) : t.who === "team" ? String(t.by && t.by.name || "Teammate") : "You"; }
 // What the page knows of the team: the board server's link ({state, name, memberId, role, hub, ...}), the roster and
 // the overview, read by loadTeam in one call. The board's server answers from its copy of the hub's data, with
@@ -3467,7 +3489,7 @@ function talkFace(s) {
     const item = t.item ? state.items.find(i => i.id === t.item) : null;
     const d = el("div", "said" + (t.who === "claude" ? " claude" : t.who === "team" ? " team" : "") + (t.kind === "resume" ? " resume" : ""));
     const who = el("div", "who"); who.append(el("b", null, whoName(t)));
-    who.append(document.createTextNode(" · " + showTime(t.at, "stamp") + " " + zoneLabel(logTime(t.at)) + " · " + (kinds[t.kind] || t.kind || "") + (typeof t.cost === "number" ? " · cost " + (t.cost < 0.01 ? "under 0.01" : t.cost.toFixed(2)) : "") + (t.times > 1 ? " · came " + t.times + " times, shown once" : "")), ...askChip(t.who === "you" ? lineItem(t) : item).flatMap(chip => [" ", chip]));
+    who.append(document.createTextNode(" · " + showTime(t.at, "stamp") + " " + zoneLabel(logTime(t.at)) + " · " + (kinds[t.kind] || t.kind || "") + (typeof t.cost === "number" ? " · " + costWords(t.cost) : "") + (t.times > 1 ? " · came " + t.times + " times, shown once" : "")), ...askChip(t.who === "you" ? lineItem(t) : item).flatMap(chip => [" ", chip]));
     if (item && t.who !== "claude") who.append(" on: ");
     if (item && t.who !== "claude") who.append(zoneTimes(item.title || ""));
     const parts = t.who !== "claude" ? splitChoice(t.text || "", item) : { choice: "", reply: t.text || "" };
@@ -3918,11 +3940,15 @@ function renderStream(s, inPane) {
   if (s.formerNo) { const was = el("span", "wasno", "was " + s.formerNo); was.title = "Moved under another card; it was " + s.formerNo; title.append(was); }
   if (editingTitle) title.append(titleBox(s));
   else {
-    title.append(document.createTextNode(s.title || s.id));
+    // The title's last word and the buttons after it stay on one line, so that no button wraps alone.
+    const words = String(s.title || s.id), last = words.slice(words.lastIndexOf(" ") + 1), tail = el("span", "titletail");
+    const kept = last.length <= 20 ? last : "";
+    title.append(document.createTextNode(words.slice(0, words.length - kept.length)), tail);
+    tail.append(kept);
     // The archive button goes first: it is always shown, and the pencil keeps its place, hidden until hover, after it.
-    if (s.state === "done" && !s.archived && state.canWrite) title.append(titleArchive(s));
-    if (!s.archived && state.canWrite && sharingShown() && !neverShared(s)) title.append(titleLock(s));
-    if (!s.archived && state.canWrite) title.append(titlePencil(s));
+    if (s.state === "done" && !s.archived && state.canWrite) tail.append(titleArchive(s));
+    if (!s.archived && state.canWrite && sharingShown() && !neverShared(s)) tail.append(titleLock(s));
+    if (!s.archived && state.canWrite) tail.append(titlePencil(s));
   }
   const under = parentLine(s);
   if (under) head.append(under);
@@ -3996,7 +4022,7 @@ function sessionStatus(streams, items) {
   if (working || streams.some(s => !s.archived && s.state === "running")) return { text: "running", look: "running", title: "" };
   if (waits(listening.home)) return { text: "listening", look: "listening", title: "" };
   if (boardRuns(listening.home)) return { text: RUNS_IT, look: "listening", title: runMark().title };
-  return { text: "away", look: "away", title: "No session is listening. Replies are read at Claude's next turn." };
+  return { text: "away", look: "away", title: "No session is listening. Replies are read at " + agentName(listening.home) + "'s next turn." };
 }
 // The title row: the title, with its full text as the tooltip since a short row cuts it, the chip with the number
 // of items that need the person, which the browser tab's title and the installed app's badge show too, hidden at 0,
@@ -4282,10 +4308,12 @@ function render() {
     document.getElementById("archiveSum").textContent = "Archive (" + old.length + ")";
     document.getElementById("archive").replaceChildren(...(split ? [] : old.map(s => renderStream(s))));
     const anyLive = state.streams.some(x => !x.archived);
-    if (!live.length && !state.error && !sb.children.length) sb.append(el("div", "empty", state.query ? "No card matches the search." : anyLive ? "No work streams in this area." : "No work streams yet. Claude adds them after each milestone."));
+    if (!live.length && !state.error && !sb.children.length) sb.append(el("div", "empty", state.query ? "No card matches the search." : anyLive ? "No work streams in this area." : "No work streams yet. " + agentName(listening.home) + " adds them after each milestone."));
   }
   watchCardParts();
   keepBoxSizes();
+  // What depends on the agents behind the board: the new card's form, the phone settings, what an explanation costs.
+  drawNewFormNames(); showPhonePossible(); drawExplainNote();
   drawTabs();
   renderBar();
   drawAreaChoice();
@@ -4325,7 +4353,8 @@ function heldOrder(cards, drawn) {
 }
 
 // A reply Claude has not read yet: Claude stamps seenAt on an item when it reads the reply.
-// Times are compared as times, since the page writes milliseconds and the session does not.
+// Times are compared as times, and strictly: a session stamps the repliedAt it read, so an answer changed after that, also
+// within the same second, is new again.
 function unseen(i) {
   if (i.status !== "answered") return false;
   const seen = logTime(i.seenAt), replied = logTime(i.repliedAt);
@@ -4417,7 +4446,7 @@ function showVersion() {
   window.board.ping().then(p => {
     menuVersion.hidden = !p.version;
     menuVersion.textContent = p.version ? "river-board " + p.version : "";
-    showUpdate(p);
+    showUpdate(p); explainersChanged(p.explain);
   }).catch(() => {});
 }
 // The update dot, from the server's ping: {version} is the running server's, {installed} the newest river-board
@@ -4425,7 +4454,7 @@ function showVersion() {
 // Asked when the page opens, with the meters every 30 seconds, and when the menu opens.
 function checkInstalled() {
   if (!(window.board && window.board.ping)) return;
-  window.board.ping().then(showUpdate).catch(() => {});
+  window.board.ping().then(p => { showUpdate(p); explainersChanged(p.explain); }).catch(() => {});
 }
 // True when version text `a` is above `b`, part by part as numbers. Text that is not a version is never above.
 function versionAbove(a, b) {
@@ -4440,11 +4469,26 @@ function versionAbove(a, b) {
 // The dot's state, the most urgent of three, or null: the server runs a newer version than the one this page was
 // served by (reload the page), Claude Code installed a newer one than the server runs (reload the sessions), or the
 // marketplace publishes a newer one than is installed (update). `tip` shows on hover, `more` in What's new.
+// A board that runs from a git clone (Codex, IBM Bob) has no installed version: `clone` is {folder, version, commands}, and
+// the two commands update it.
+function cloneState(p) {
+  const clone = p.clone, [pull, connect] = clone.commands;
+  if (versionAbove(p.published, clone.version)) {
+    const tip = "river-board " + p.published + " is published. To update, run in a terminal: " + pull + ", then " + connect;
+    return { kind: "published", version: p.published, tip, more: "river-board " + p.published + " is published, and this board runs " + p.version + ". To update, run these two in a terminal.", commands: clone.commands };
+  }
+  if (versionAbove(clone.version, p.version)) {
+    const tip = "river-board " + clone.version + " is in your clone: run " + connect;
+    return { kind: "sessions", version: clone.version, tip, more: "river-board " + clone.version + " is in your clone and this board's server runs " + p.version + ". Run this in a terminal. The server moves to the new version at the next board command.", commands: [connect] };
+  }
+  return null;
+}
 function updateState(p, pageVersion) {
   if (versionAbove(p.version, pageVersion)) {
     const tip = "river-board " + p.version + " is running: reload this page";
     return { kind: "page", version: p.version, tip, more: tip + ". This page still runs " + pageVersion + "." };
   }
+  if (p.clone) return cloneState(p);
   if (versionAbove(p.installed, p.version)) {
     return { kind: "sessions", version: p.installed, tip: "river-board " + p.installed + " is installed: type /reload-plugins in your sessions",
              more: "river-board " + p.installed + " is installed and this board's server runs " + p.version + ". Type /reload-plugins in each running session. The board's server moves to the new version at the next board command. If this board runs from a checkout of the plugin, pull it." };
@@ -4468,13 +4512,14 @@ function showUpdate(p) {
   dot.setAttribute("aria-label", updateShown.tip + ". Opens What's new.");
   document.getElementById("updateTip").textContent = updateShown.tip;
 }
+function commandBox(command) { const box = el("div", "codebox"); box.append(el("pre", null, command), copyButton(command)); return box; }
 // What's new: the changelog the board's server sends, newest first, each version with its date and its lines, the
 // versions above the one this page runs marked New. With the dot showing, its full text comes first.
 const newsDialog = document.getElementById("newsDialog");
 async function openNews() {
   const notice = document.getElementById("newsNotice"), body = document.getElementById("newsBody");
   notice.hidden = !updateShown;
-  notice.textContent = updateShown ? updateShown.more : "";
+  notice.replaceChildren(...(updateShown ? [el("div", "hint", updateShown.more), ...(updateShown.commands || []).map(commandBox)] : []));
   if (updateShown) {
     keepChoice(UPDATE_SEEN, updateShown.kind + " " + updateShown.version);
     document.getElementById("updateDot").classList.remove("pulse");
@@ -4576,7 +4621,7 @@ function drawDoctor(report) {
       row.append(resume);
       table.append(row);
     }
-    parts.push(el("h4", null, "Sessions"), el("div", "hint", "The home session comes first: it reads the phone page and pushes team notes."), table);
+    parts.push(el("h4", null, "Sessions"), el("div", "hint", "The home session comes first" + (agentName(listening.home) === "Claude" ? ": it reads the phone page and pushes team notes." : ".")), table);
   } else {
     parts.push(el("div", "empty", "No session's hooks or waiter have reached this board's server yet."));
   }
@@ -4716,11 +4761,11 @@ overviewBox.addEventListener("change", async () => {
   overviewBox.disabled = false;
 });
 // "Let the board run Bob" writes meta/settings.runBob, off when absent. The row shows once the board has a session of an
-// agent with this switch.
+// agent with this switch, or explains with it.
 const runBobBox = document.getElementById("runBob");
 function showRunBob() {
   runBobBox.checked = settingsDoc().runBob === true;
-  document.getElementById("runBobRow").hidden = document.getElementById("runBobHint").hidden = !(runBobBox.checked || state.streams.some(s => (driveOf(cardSession(s)) || {}).setting === "runBob"));
+  document.getElementById("runBobRow").hidden = document.getElementById("runBobHint").hidden = !(runBobBox.checked || (whoExplains() || {}).setting === "runBob" || state.streams.some(s => (driveOf(cardSession(s)) || {}).setting === "runBob"));
 }
 runBobBox.addEventListener("change", async () => {
   runBobBox.disabled = true;
@@ -4745,6 +4790,12 @@ const quietRow = document.getElementById("quietRow"), quietFrom = document.getEl
 async function saveSettings(fields) {
   const ref = state.db.doc("meta/settings");
   if ((await ref.get()).exists) await ref.update(fields); else await ref.set(fields);
+}
+// Only a Claude Code home session has the phone page, its pushes and the meters. A page asked for before stays in reach.
+function phonePossible() { return agentName(listening.home) === "Claude" || mirrorDoc().wanted === true; }
+function showPhonePossible() {
+  const possible = phonePossible();
+  document.getElementById("phoneSettings").hidden = !possible; document.getElementById("phoneNeedsClaude").hidden = possible;
 }
 function showPhoneSettings() {
   const s = settingsDoc(), kinds = s.pushKinds && typeof s.pushKinds === "object" ? s.pushKinds : {};
@@ -5078,12 +5129,13 @@ function sessionNames() {
 function drawAreaChoice() {
   const tabs = boardTabs(), row = document.getElementById("nsAreaRow"), select = document.getElementById("nsArea");
   const shown = tabs.map(t => t.key + "\t" + placeWords(t)).join("\n");
-  if (select.dataset.names === shown) return;
+  if (select.dataset.names === shown && !select.dataset.kept) return;
   select.dataset.names = shown;
-  const chosen = select.value;
+  const chosen = select.dataset.kept || select.value;
   row.hidden = !tabs.length;
   select.replaceChildren(...tabs.map(t => { const o = el("option", null, placeWords(t)); o.value = t.key; return o; }));
   select.value = tabs.some(t => t.key === chosen) ? chosen : HOME_TAB;
+  if (select.value === chosen) delete select.dataset.kept;
 }
 // An area in a list: its name, and the session that runs it when there are several.
 function placeWords(place) { return place.entry ? place.name + (sessionNames().length > 1 ? " (" + (sessionLabel(place.session) || place.session) + ")" : "") : sessionChoiceLabel(place.session) || "home session"; }
@@ -5092,17 +5144,19 @@ function placeWords(place) { return place.entry ? place.name + (sessionNames().l
 function drawPrivateChoice() {
   const row = document.getElementById("nsPrivateRow"), box = document.getElementById("nsPrivate");
   const shown = sharingShown(), start = shown && team.link.visibility === "private";
-  if (row.hidden === !shown && box.dataset.start === String(start)) return;
-  row.hidden = !shown; box.dataset.start = String(start); box.checked = start;
+  if (row.hidden === !shown && box.dataset.start === String(start) && !box.dataset.kept) return;
+  row.hidden = !shown; box.dataset.start = String(start); box.checked = shown && box.dataset.kept ? box.dataset.kept === "true" : start;
+  if (shown) delete box.dataset.kept;
 }
 function newStreamPrivacy() {
   const row = document.getElementById("nsPrivateRow"), box = document.getElementById("nsPrivate");
+  if (box.dataset.kept) return { private: box.dataset.kept === "true" };  // from before a reload, and not drawn yet
   if (row.hidden || String(box.checked) === box.dataset.start) return {};
   return { private: box.checked };
 }
 // The owner and area a new card gets: none for the home session's own area or when the form offers no choice.
 function newStreamPlace() {
-  const place = boardTabs().find(t => t.key === document.getElementById("nsArea").value);
+  const select = document.getElementById("nsArea"), place = boardTabs().find(t => t.key === (select.dataset.kept || select.value));
   if (!place) return {};
   return Object.assign({}, place.session !== listening.home ? { owner: place.session } : {}, place.entry ? { area: place.entry.name } : {});
 }
@@ -5307,7 +5361,7 @@ function selectCard(id) {
 }
 function showChosen(id) { const pane = cardPane(); if (pane) pane.scrollTop = 0; if (tabs[id] === "talk") showNewest(id); }
 // A row of the list: the number, the title (cut) and the pills of the card's head but "new"; the summary, one line;
-// what comes next, the parked or recurring line when there is one, else the card's next step, with the last change
+// what comes next, the parked, blocked or recurring line when there is one, else the card's next step, with the last change
 // at the right. Its tooltip gives the title, the summary and what comes next whole, one to a line.
 function listRow(s) {
   const f = facts(s);
@@ -5325,8 +5379,8 @@ function listRow(s) {
   row.append(first);
   const summary = s.summary ? timed("span", "rowtext", s.summary) : null;
   if (summary) row.append(summary);
-  const last = el("span", "rowline"), parked = parkedNote(s), repeats = recurringNote(s);
-  const next = parked ? el("span", "rowtext" + (parked.overdue ? " overdue" : ""), parked.text)
+  const last = el("span", "rowline"), parked = parkedNote(s) || blockedNote(s), repeats = recurringNote(s);
+  const next = parked ? el("span", "rowtext" + (parked.overdue ? " overdue" : ""), parked.text.split("\n").join(" "))
     : repeats ? el("span", "rowtext", repeats)
     : s.next ? timed("span", "rowtext", s.next) : el("span", "rowtext");
   last.append(next, el("span", "stream-meta", stamp(s)));
@@ -5761,6 +5815,7 @@ const newForm = document.getElementById("newForm");
 function openNewForm() {
   newForm.hidden = false;
   document.getElementById("nsArea").value = chosenTab() || HOME_TAB;
+  drawNewFormNames();
   document.getElementById("nsTitle").focus();
 }
 // + opens a menu: New card opens the form, New area asks a name and the session that runs it, the chosen tab's session
@@ -5827,10 +5882,18 @@ enterSends(document.getElementById("nsText"), () => document.getElementById("nsS
 // the person's attention and the schedule's fields.
 const newRepeat = { on: false, attention: "", form: freshSchedule(), error: "" };
 const NS_TEXT_ONCE = "What you want done, what you already know, and what you want back";
-const NS_TEXT_REPEAT = "What Claude does at every run";
+// Who gets the card the form makes: the session of the area chosen in it.
+function newCardSession() { return newStreamPlace().owner || listening.home; }
+function drawNewFormNames() {
+  const session = newCardSession(), name = agentName(session);
+  document.getElementById("nsRepeatWords").textContent = "New recurring card: " + name + " runs it " + (noWaiter(session) ? "at its first prompt after each due time" : "on a schedule");
+  document.getElementById("nsSend").textContent = "Send to " + name;
+  document.getElementById("nsText").placeholder = newRepeat.on ? "What " + name + " does at every run" : NS_TEXT_ONCE;
+}
+document.getElementById("nsArea").addEventListener("change", (ev) => { delete ev.target.dataset.kept; drawNewFormNames(); });
 function drawNewRepeat() {
   const box = document.getElementById("nsRepeatFields");
-  document.getElementById("nsText").placeholder = newRepeat.on ? NS_TEXT_REPEAT : NS_TEXT_ONCE;
+  drawNewFormNames();
   box.hidden = !newRepeat.on;
   if (!newRepeat.on) { box.replaceChildren(); return; }
   const attention = el("input", "line"); attention.id = "nsAttention"; attention.type = "text"; attention.maxLength = 200;
@@ -5854,26 +5917,56 @@ function newRecurringCard(title, text) {
   if (made.error) return made;
   const repeat = Object.assign(made.schedule, { instructions: text + "\n\nWorth my attention: " + attention, paused: false });
   const note = "New recurring card, " + scheduleWords(repeat) + ". At every run: " + text + "\n\nWorth my attention: " + attention + "\n\nSet its first run and park it for it.";
-  return { card: { repeat, summary: "Recurring card opened by you. Waiting for Claude to set its first run." }, note };
+  return { card: { repeat, summary: "Recurring card opened by you. Waiting for " + agentName(newCardSession()) + " to set its first run." }, note };
 }
 // Writes a card opened from the form, with the next number, and the person's first note on it, which wakes the
 // session. A recurring card carries its schedule, and its note says what to set up. Gives the new card's id.
 async function sendNewStream(title, text, recurring, files) {
   const at = new Date().toISOString();
   const no = await takeNumber();
-  const fields = Object.assign({ no, title, state: "idle", createdBy: "you", order: 0.1, summary: "Opened by you. Waiting for Claude to pick it up.", updated: at.slice(5, 16).replace("T", " "), updatedAt: at, readAt: at }, recurring ? recurring.card : {}, newStreamPlace(), newStreamPrivacy());
+  const fields = Object.assign({ no, title, state: "idle", createdBy: "you", order: 0.1, summary: "Opened by you. Waiting for " + agentName(newCardSession()) + " to pick it up.", updated: at.slice(5, 16).replace("T", " "), updatedAt: at, readAt: at }, recurring ? recurring.card : {}, newStreamPlace(), newStreamPrivacy());
   const ref = await state.db.collection("streams").add(fields);
   const note = recurring ? recurring.note : text;
   await state.db.collection("items").add(Object.assign({ stream: ref.id, kind: "question", askedBy: "you", title: note.slice(0, 90), reply: note, status: "answered", order: Date.now(), repliedAt: at }, files.length ? { files } : {}));
   logTalk(ref.id, "", "note", note, files);
   return ref.id;
 }
+// What the form holds, for a reload in this window (see keepDrafts), or null with nothing in it.
+const NEW_FORM_BOXES = ["nsTitle", "nsText", "nsArea"];
+function newFormKept() {
+  const boxes = Object.fromEntries(NEW_FORM_BOXES.map(id => [id, document.getElementById(id).dataset.kept || document.getElementById(id).value]));
+  if (!boxes.nsTitle && !boxes.nsText && !newRepeat.attention && !newStreamDraft.files.length) return null;
+  const privateBox = document.getElementById("nsPrivate");
+  return { boxes, open: !newForm.hidden, files: newStreamDraft.files, repeat: newRepeat.on ? { attention: newRepeat.attention, form: newRepeat.form } : null,
+    private: privateBox.dataset.kept ? privateBox.dataset.kept === "true" : String(privateBox.checked) === privateBox.dataset.start ? null : privateBox.checked };
+}
+function fillNewForm(kept) {
+  for (const id of NEW_FORM_BOXES) document.getElementById(id).value = kept.boxes[id] || "";
+  document.getElementById("nsArea").dataset.kept = kept.boxes.nsArea || "";  // its choices are not drawn yet
+  if (kept.private !== null) document.getElementById("nsPrivate").dataset.kept = String(kept.private);
+  newStreamDraft.files = kept.files || [];
+  if (kept.repeat) { Object.assign(newRepeat, kept.repeat, { on: true }); document.getElementById("nsRepeat").checked = true; }
+  newForm.hidden = !kept.open;
+  drawNewRepeat(); drawNewStreamFiles();
+}
+// After a reload the form's area is known before the board's areas are. One that is not among them is not sent elsewhere
+// without a word: true, with a line under the form.
+function keptAreaGone() {
+  const select = document.getElementById("nsArea"), kept = select.dataset.kept;
+  if (!kept || boardTabs().some(t => t.key === kept)) return false;
+  const loaded = state.loaded >= COLLECTIONS.length && !!listening.home;
+  if (loaded) { delete select.dataset.kept; delete select.dataset.names; drawAreaChoice(); drawNewFormNames(); }
+  newStreamDraft.fileNote = loaded ? "The area you chose is gone. Look at the area, then send again." : "The board is still loading. Send again in a moment."; drawNewStreamFiles();
+  return true;
+}
+document.getElementById("nsPrivate").addEventListener("change", (ev) => { delete ev.target.dataset.kept; });
 newForm.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const title = document.getElementById("nsTitle").value.trim(), text = document.getElementById("nsText").value.trim();
   if (newStreamDraft.uploading) return;
   if (!text && newStreamDraft.files.length) { newStreamDraft.fileNote = "Write a line: it becomes the title."; drawNewStreamFiles(); return; }
   if (!title || !text || !state.db) return;
+  if (keptAreaGone()) return;
   const recurring = newRepeat.on ? newRecurringCard(title, text) : null;
   newRepeat.error = recurring && recurring.error || "";
   if (newRepeat.on) drawNewRepeat();
@@ -5881,11 +5974,12 @@ newForm.addEventListener("submit", async (ev) => {
   const btn = document.getElementById("nsSend"); btn.disabled = true;
   try {
     const id = await sendNewStream(title, text, recurring, newStreamDraft.files);
-    expanded[id] = true; tabs[id] = "updates"; chooseCard(id);
+    expanded[id] = true; tabs[id] = "updates"; openedStates.add("idle"); chooseCard(id);
     document.getElementById("nsTitle").value = ""; document.getElementById("nsText").value = ""; newForm.hidden = true;
-    const privateBox = document.getElementById("nsPrivate"); privateBox.checked = privateBox.dataset.start === "true";
+    const privateBox = document.getElementById("nsPrivate"); delete privateBox.dataset.kept; privateBox.checked = privateBox.dataset.start === "true";
+    delete document.getElementById("nsArea").dataset.kept;
     if (newRepeat.on) { Object.assign(newRepeat, { on: false, attention: "", form: freshSchedule(), error: "" }); document.getElementById("nsRepeat").checked = false; drawNewRepeat(); }
-    newStreamDraft.files = []; newStreamDraft.fileNote = ""; drawNewStreamFiles(); clearSendFailure();
+    newStreamDraft.files = []; newStreamDraft.fileNote = ""; drawNewStreamFiles(); clearSendFailure(); keepDrafts();
   } catch (e) { fail(e); }
   btn.disabled = false;
 });
@@ -5995,12 +6089,54 @@ pinSel.addEventListener("click", () => {
 
 // Explain. The question mark beside a block or a chat line, or beside a selection inside one, opens the dialog with
 // the text quoted at the top and asks nothing yet: "Explain this" asks what it says, the box asks the person's own
-// question about it, and Cancel closes. The board's server asks Claude (see board_explain.py), with the block as
+// question about it, and Cancel closes. The board's server asks the agent that explains (see `explainer`), with the block as
 // context for a selection. Each ask adds its own entry under the quote: what the piece says, or the question, then the
 // terms a reader may not know in a fold whose open or closed state is kept in this browser. A kept answer comes at
 // once. The box stays usable while an answer loads: a second ask waits for the one before it (the server answers one
 // at a time), also one asked before the dialog was closed and opened again. A failed ask offers "Try again". Close or Escape closes the dialog and gives the focus back to the
 // question mark. An answer that arrives after the dialog closed or moved on is not shown, and a waiting ask is not sent.
+// The agents on this computer that can explain, from the server's ping (board_explain.for_page): {by, gone, installed: [{key,
+// name, setting}]}. `gone` names a chosen one that is not installed any more: then none explains until the person chooses. One with a `setting`, IBM Bob, runs a turn that costs coins and needs that switch on. Null until the ping
+// answers, and with an older server: then Claude explains, as before.
+let explainer = null;
+function whoExplains() { return explainer ? explainer.installed.find(one => one.key === explainer.by) || null : { key: "claude", name: "Claude", setting: null }; }
+function explainCosts() { const one = whoExplains(); return one && one.setting ? ". " + one.name + " runs a turn for it, which costs coins." : ""; }
+function explainersChanged(found) {
+  const before = JSON.stringify(explainer);
+  explainer = found && Array.isArray(found.installed) ? found : null;
+  drawExplainWith();
+  if (JSON.stringify(explainer) === before) return;
+  showRunBob(); drawExplainNote(); render();
+}
+// "Explain with" in the settings menu, where more than one is installed. It writes meta/settings.explainWith.
+function drawExplainWith() {
+  const box = document.getElementById("explainWith"), found = explainer ? explainer.installed : [];
+  box.hidden = document.getElementById("explainWithLabel").hidden = found.length < 2 && !(explainer && explainer.gone && found.length);
+  box.replaceChildren(...found.map(one => {
+    const b = el("button", "opt", one.name); b.type = "button"; b.dataset.explainChoice = one.key; b.setAttribute("aria-pressed", String(one.key === explainer.by));
+    b.title = one.setting ? "Each explanation is a turn of " + one.name + ", which costs coins." : "";
+    b.addEventListener("click", () => chooseExplainer(one));
+    return b;
+  }));
+}
+async function chooseExplainer(one) {
+  try { await saveSettings({ explainWith: one.key }); menuHint.textContent = "Saved."; explainersChanged(Object.assign({}, explainer, { by: one.key, gone: null })); }
+  catch (e) { menuHint.textContent = "Could not save: " + (e && e.message || "unknown error") + "."; }
+}
+// Under the dialog's buttons: what an explanation costs, or what to switch on or install before one can be asked for.
+function drawExplainNote() {
+  const box = document.getElementById("explainNote"), one = whoExplains(), off = !!(one && one.setting) && settingsDoc()[one.setting] !== true;
+  for (const id of ["explainThis", "explainAsk"]) document.getElementById(id).disabled = !one || off;
+  box.hidden = !!one && !one.setting;
+  const gone = !one && explainer && explainer.gone;
+  box.replaceChildren(el("span", "hint", gone ? gone + ", which you chose to explain, was not found on this computer." : !one ? "Explain needs Claude Code's claude command or IBM Bob's bob command, and the board found neither on this computer."
+    : off ? "Explain runs a turn of " + one.name + ", which costs coins. First let the board run " + one.name + "." : one.name + " explains in a turn of its own, which costs coins. It has no tools in it."));
+  if (off && state.canWrite) box.append(driveSwitch(one));
+  for (const other of gone && state.canWrite ? explainer.installed : []) {
+    const b = el("button", "small", "Explain with " + other.name); b.type = "button"; b.title = other.setting ? "Each explanation is a turn of " + other.name + ", which costs coins." : "";
+    b.addEventListener("click", () => chooseExplainer(other)); box.append(b);
+  }
+}
 const explainDialog = document.getElementById("explainDialog");
 let explaining = null;  // { stream, text, block, buttonId } while the dialog is open
 let explainQueue = Promise.resolve();  // the asks of this page, one after another
@@ -6008,7 +6144,7 @@ let explainTermsOpen = storedOn("board-explain-terms");
 function drawExplain(entry, view) {
   const label = view.question ? el("p", "explainq", view.question) : el("div", "sub", "What this says");
   if (view.waiting) { entry.replaceChildren(label, el("div", "wait", "Waiting for an earlier question to finish…")); return; }
-  if (view.loading) { entry.replaceChildren(label, el("div", "wait", "Asking Claude…")); return; }
+  if (view.loading) { entry.replaceChildren(label, el("div", "wait", "Asking " + (whoExplains() || { name: "" }).name + "…")); return; }
   if (view.error) {
     const again = el("button", null, "Try again"); again.addEventListener("click", view.retry);
     const row = el("div", "row"); row.append(again);
@@ -6026,7 +6162,8 @@ function drawExplain(entry, view) {
     fold.append(el("summary", null, "Terms (" + terms.length + ")"), list);
     parts.push(fold);
   }
-  if (answer.cached) parts.push(el("div", "hint", "Explained at " + showTime(answer.at, "stamp") + " " + zoneLabel(logTime(answer.at)) + "."));
+  const by = answer.by ? " by " + answer.by + (typeof answer.cost === "number" ? ", " + costWords(answer.cost) : "") : "";
+  if (answer.cached || by) parts.push(el("div", "hint", "Explained" + (answer.cached ? " at " + showTime(answer.at, "stamp") + " " + zoneLabel(logTime(answer.at)) : "") + by + "."));
   entry.replaceChildren(...parts);
 }
 // Adds an entry for one ask, with the person's question when there is one, and sends it once the asks before it end.
@@ -6043,7 +6180,7 @@ function askExplain(question) {
     const body = document.getElementById("explainBody");
     body.scrollTop = body.scrollHeight;
     try {
-      const answer = await window.board.explain(Object.assign({ stream: asked.stream, text: asked.text }, asked.block ? { block: asked.block } : {}, question ? { question } : {}));
+      const answer = await window.board.explain(Object.assign({ stream: asked.stream, text: asked.text, by: (whoExplains() || {}).key }, asked.block ? { block: asked.block } : {}, question ? { question } : {}));
       if (explaining === asked) drawExplain(entry, { answer });
     } catch (e) {
       if (explaining === asked) drawExplain(entry, { error: e && e.message || "The board's server did not answer.", question, retry: () => { explainQueue = explainQueue.then(send).catch(() => {}); } });
@@ -6064,6 +6201,7 @@ function openExplain(stream, text, buttonId, block) {
   document.getElementById("explainBody").replaceChildren();
   document.getElementById("explainQuestion").value = "";
   document.getElementById("explainClose").textContent = "Cancel";
+  drawExplainNote();
   if (!explainDialog.open) explainDialog.showModal();
   document.getElementById("explainThis").focus();
 }
@@ -6754,7 +6892,9 @@ function insightsParts() {
 // session writes the lines and board.py overview-save stores them under `saved`, per window ({text, at, by, cards,
 // leftOut}), with handled, the request's number. A press while no waiter is connected is raised too: the next waiter
 // serves it. A request with no answer after 30 minutes may be asked again. The window buttons switch between the two texts,
-// each kept until a new one of its window takes its place. The overview stays on this board. Its card labels are links:
+// each kept until a new one of its window takes its place. When the board runs the home session (IBM Bob), its server has
+// the overview written in a turn without tools (board_overview_turn.py), which costs coins; with that switch off the button is
+// off too and the switch stands beside it. `turn.error` says why the last such turn gave none. The overview stays on this board. Its card labels are links:
 // "Avery's W12" a teammate's card, a bare W12 the person's own when they have it.
 const OVERVIEW_WINDOWS = [["today", "Today", "the last 24 hours"], ["7d", "7 days", "the last 7 days"]];
 const OVERVIEW_OPEN_MS = 12 * 3600000;  // the session does not act on an older request (board_overview.REQUEST_MAX_AGE)
@@ -6788,6 +6928,12 @@ async function requestOverview(button) {
     clearSendFailure();
   } catch (e) { button.disabled = false; fail(e); }
 }
+// Who writes a requested overview, and when.
+function overviewWait(o, home, name, drive, taken) {
+  if (drive) return counter((o.turn || {}).request) >= counter(o.request) ? name + " is writing it." : !boardRuns(home) ? name + " writes it once the board may run it." : "The board starts " + name + ".";
+  if (taken || waits(home)) return name + " is writing it.";
+  return noWaiter(home) ? "This button does not wake " + name + ": ask your session for the overview." : name + " writes it once the session listens.";
+}
 function writtenOverview() {
   const o = overviewDoc(), now = Date.now(), pending = overviewPending(o, now), box = el("div", "written"); box.id = "writtenOverview";
   const shown = overviewOf(o, written.window), over = OVERVIEW_WINDOWS.find(w => w[0] === written.window)[2];
@@ -6797,21 +6943,29 @@ function writtenOverview() {
     b.addEventListener("click", () => { written.window = value; render(); });
     row.append(b);
   }
-  const ask = el("button", "primary", pending ? "Writing…" : shown ? "Write again" : "Write overview"); ask.id = "overviewWrite"; ask.disabled = pending || !state.canWrite;
-  ask.title = "Ask Claude to write what the team works on, what moved, what is stuck and who waits. It takes one model turn.";
+  const home = listening.home, name = agentName(home), drive = waits(home) ? null : driveOf(home), off = !!drive && !boardRuns(home), failed = o.turn && o.turn.error && counter(o.turn.request) === counter(o.request) ? String(o.turn.error) : "";
+  const ask = el("button", "primary", pending ? "Writing…" : shown ? "Write again" : "Write overview"); ask.id = "overviewWrite"; ask.disabled = pending || !state.canWrite || off;
+  ask.title = "Ask " + name + " to write what the team works on, what moved, what is stuck and who waits. It takes one model turn" + (drive ? ", which costs coins." : ".");
   ask.addEventListener("click", () => requestOverview(ask));
   row.append(ask);
   box.append(row);
+  if (off) {
+    const why = el("div", "row"); why.id = "overviewOff";
+    why.append(el("span", "wait", name + " writes it in a turn the board starts, which costs coins. First let the board run " + name + "."));
+    if (state.canWrite) why.append(driveSwitch(drive));
+    box.append(why);
+  }
+  if (failed) { const said = el("div", "err", "No new overview. " + failed); said.id = "overviewFailed"; box.append(said); }
   // A request asked while no session listens waits for the next waiter, longer than the button does.
   const taken = counter((o.input || {}).request) >= counter(o.request), waiting = !pending && !taken && counter(o.request) > counter(o.handled) && now - logTime(o.requestedAt) < OVERVIEW_OPEN_MS;
   if (pending || waiting) {
     const asked = (OVERVIEW_WINDOWS.find(w => w[0] === o.requestWindow) || OVERVIEW_WINDOWS[0]);
-    box.append(el("div", "wait", "Asked at " + shortStamp(logTime(o.requestedAt)) + (asked[0] === written.window ? "" : ", over " + asked[2]) + ". " + (taken || waits(listening.home) ? "Claude is writing it." : "Claude writes it once the session listens.")));
+    box.append(el("div", "wait", "Asked at " + shortStamp(logTime(o.requestedAt)) + (asked[0] === written.window ? "" : ", over " + asked[2]) + ". " + overviewWait(o, home, name, drive, taken)));
   }
   const heading = el("h4", "texthead", over.replace(/^the l/, "L")); heading.id = "overviewHead"; box.append(heading);
   if (!shown) { box.append(el("div", "hint", "No overview of " + over + " yet.")); return box; }
   const from = Number.isInteger(shown.cards) ? ", from " + plural(shown.cards, "card") + (shown.leftOut ? " (" + shown.leftOut + " left out)" : "") : "", changed = changedSince(shown.at);
-  const source = el("div", "wait", "Written " + shortStamp(logTime(shown.at)) + (shown.by ? " by " + shown.by : "") + from + ", " + (changed ? plural(changed, "card") + " changed since" : "no card changed since") + "."); source.id = "overviewSource";
+  const source = el("div", "wait", "Written " + shortStamp(logTime(shown.at)) + (shown.by ? " by " + shown.by : "") + from + (typeof shown.cost === "number" ? ", " + costWords(shown.cost) : "") + ", " + (changed ? plural(changed, "card") + " changed since" : "no card changed since") + "."); source.id = "overviewSource";
   box.append(source);
   const list = el("ul"); list.id = "overviewText";
   for (const line of shown.text.split("\n").map(l => l.trim()).filter(Boolean)) { const li = el("li"); li.append(linkLabels(line.replace(/^[-*•]\s+/, ""))); list.append(li); }
@@ -6847,7 +7001,7 @@ function insightsTables(x) {
   const at = logTime(teamView.insightsAt || x.asOf), t = x.team || {}, weeks = x.weeks || [];
   const sum = (perWeek, key) => (perWeek || []).reduce((n, w) => n + (w[key] || 0), 0);
   const parts = [el("div", "wait", isFinite(at) ? "As of " + shortStamp(at) + ", over " + weeks.length + " weeks." : "")];
-  parts.push(el("div", "sub", "Team"), el("div", "hint", "Median days to done " + (fmt(t.medianDaysToDone) || "none") + ". " + (t.running || 0) + " running, " + (t.stale || 0) + " stale, "
+  parts.push(el("div", "sub", "Team"), el("div", "hint", (t.medianDaysToDone == null ? "No card finished yet. " : "Median days to done " + fmt(t.medianDaysToDone) + ". ") + (t.running || 0) + " running, " + (t.stale || 0) + " stale, "
     + (t.openAsks || 0) + " open asks. Deadlines: " + ((t.deadlines || {}).overdue || 0) + " overdue, " + ((t.deadlines || {}).next14 || 0) + " in the next 14 days."
     + (t.work ? " Work: " + (workText(t.work) || "no commits or reviews") + "." : "")));
   parts.push(plainTable("insightsWeeks", ["Week of", "Opened", "Moved", "Done"], weeks.map((w, n) => { const p = (t.perWeek || [])[n] || {}; return [w, p.opened || 0, p.moved || 0, p.done || 0]; })));
@@ -7021,7 +7175,7 @@ setInterval(() => { if (teamOn || !team || sharingShown()) loadTeam(); }, 15000)
 setInterval(() => { if (!teamOn && !sharingShown()) loadTeam(); }, 60000);
 
 function start() {
-  const timer = setTimeout(() => { if (state.loaded < COLLECTIONS.length) { state.error = "The board's store did not answer. Reload the page, or run /board in the session."; render(); } }, 10000);
+  const timer = setTimeout(() => { if (state.loaded < COLLECTIONS.length) { state.error = "The board's store did not answer. Reload the page, or open the board again in your session."; render(); } }, 10000);
   const seen = new Set();
   const watch = (name) => state.db.collection(name).onSnapshot(snap => {
     state[name] = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
@@ -7057,7 +7211,7 @@ readDrafts();
 (async () => {
   const use = window.claude && window.claude.use;
   state.db = use ? await window.claude.use("db") : null;
-  if (!state.db) { state.error = "This view cannot reach the board's store. Open it from the address /board gives."; state.loaded = COLLECTIONS.length; render(); return; }
+  if (!state.db) { state.error = "This view cannot reach the board's store. Open it from the address your session gives."; state.loaded = COLLECTIONS.length; render(); return; }
   start();
   // Pin controls show unless the platform says this viewer cannot write. No answer keeps them, and a refused write decides.
   window.claude.use("user").then(async (user) => {

@@ -272,7 +272,7 @@ def replies_text(server, folder, session, sid, only_new=False):
                 "message of the turn on their cards: write it for the person, and do not run board.py for any of that. A line "
                 "of kind moved gives you that card: read it with board.py get streams <stream>, then go on with its work.\n" + waiting)
     return ("river-board: something waits on the board for session " + str(session) + ". Handle it as the board skill's "
-            "\"Reading replies\" says, and stamp seenAt on each reply you read.\n" + waiting)
+            "\"Reading replies\" says, and stamp seenAt on each reply you read, with its own repliedAt.\n" + waiting)
 
 
 def note_session(adapter, folder, hook):

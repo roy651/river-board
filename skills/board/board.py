@@ -205,7 +205,6 @@ FUTURE_MARGIN = timedelta(minutes=2)  # a session time further ahead of the cloc
 RUN_TIMEOUT_MIN = timedelta(hours=1)
 RUN_TIMEOUT_MAX = timedelta(hours=6)
 DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]  # repeat.day 0 to 6
-NO_BOARD = "No board here or in a parent folder. Open one with /board, or join one."
 SESSION_VARIABLE = "RIVER_BOARD_SESSION"  # in a Bob shell, the session name board.py works as (see agent_session)
 NOT_ITS_BOARD = 5         # the exit code of a command whose folder finds a board this conversation is not recorded on
 
@@ -548,8 +547,9 @@ def owns(card, session, home):
 
 
 def unseen(item):
-    """A reply Claude has not read yet: Claude stamps seenAt when it reads one. Times are compared as times, since
-    the page writes milliseconds and the session does not."""
+    """A reply Claude has not read yet: Claude stamps seenAt when it reads one. Times are compared as times,
+    and strictly: a session stamps the repliedAt it read, so an answer changed after that, also within the same second, is new
+    again."""
     if item.get("status") != "answered":
         return False
     seen, replied = parse_time(item.get("seenAt")), parse_time(item.get("repliedAt"))
@@ -1083,7 +1083,7 @@ def wait_once(server, session, home, processes, connected=None):
 
 def wait(given, session):
     """Waits from the folder the command was run in, or the one --project names (`given`). The pointer is looked up
-    again at every pass, and a join resolved again: a waiter whose pointer is gone exits with NO_BOARD, and one whose
+    again at every pass, and a join resolved again: a waiter whose pointer is gone exits with no_board, and one whose
     home board is gone exits with the reason. Neither starts a server in its folder. A waiter whose folder has no
     pointer takes the board the session record gives at its first pass only, and keeps it as if --project named it.
     After its first connect it prints, once, the board it listens on (listening_line)."""
@@ -1779,12 +1779,17 @@ def work_command(server, args):
     print(json.dumps(checked(*request(server, "POST", "/api/work/" + args.work_command, body, timeout=600)), ensure_ascii=False))
 
 
+def overview_input(docs, project, window, now, home, work):
+    """What the overview is written from, with the team's cards from the cache beside the board's data."""
+    team = None if removed_from_team(project) else team_cache_file(project)
+    return board_overview.build_input(docs, window, now, home, team, work)
+
+
 def print_overview_input(server, project, window, home):
     """Prints the overview's input, and marks the request as being written, so the waiter does not wake for it again."""
     board, now = read_board(server), utc_now()
     work = checked(*request(server, "GET", "/api/work"))["work"]
-    team = None if removed_from_team(project) else team_cache_file(project)
-    answer = board_overview.build_input(board, window, now, home, team, work)
+    answer = overview_input(board, project, window, now, home, work)
     write(server, [board_overview.input_write(board_overview.overview_doc(board["meta"]), answer, now)])
     print(board_overview.text_of(answer))
 
@@ -2678,16 +2683,20 @@ def find_project(start):
     return None
 
 
+def no_board():
+    return "No board here or in a parent folder. Open one with " + agent.current().BOARD_COMMAND + ", or join one."
+
+
 def board_project(given):
     """The folder with the board's pointer: the folder --project names, else the nearest one from the current folder
-    up. Exits with NO_BOARD when that folder has no pointer, before anything is started or written."""
+    up. Exits with no_board when that folder has no pointer, before anything is started or written."""
     if given is not None:
         project = Path(given).resolve()
         found = project if (project / ".claude" / "board.json").is_file() else None
     else:
         found = find_project(Path.cwd())
     if found is None:
-        sys.exit(NO_BOARD)
+        sys.exit(no_board())
     return found
 
 
@@ -2747,14 +2756,14 @@ def command_board(given, listening=False, use_record=True):
     board does not record the conversation, while another board does, ends the command with NOT_ITS_BOARD and the
     --project command for each ("listen" for a waiter, `listening`). A folder with no pointer works on the one board
     that records it, said once on stderr (stdout carries the command's JSON), with the conversation's name there as
-    the default session when it has one name; several are listed, and none is NO_BOARD. Without `use_record` (a
-    waiter's later passes) a folder with no pointer is NO_BOARD. Ends before anything is started or written."""
+    the default session when it has one name; several are listed, and none is no_board. Without `use_record` (a
+    waiter's later passes) a folder with no pointer is no_board. Ends before anything is started or written."""
     conversation = agent.current().session_id() if given is None else ""
     if not conversation:
         return board_folder(board_project(given))
     found = find_project(Path.cwd())
     if found is None and not use_record:
-        sys.exit(NO_BOARD)
+        sys.exit(no_board())
     recorded = recorded_boards(conversation)
     if found is None and len(recorded) == 1:
         if not told_no_pointer:
@@ -2770,7 +2779,7 @@ def command_board(given, listening=False, use_record=True):
         print("\n".join(lines), file=sys.stderr)
         sys.exit(1)
     if found is None:
-        sys.exit(NO_BOARD)
+        sys.exit(no_board())
     project, session = board_folder(found)
     if (recorded and not any(same_folder(project, entry["project"]) for entry in recorded)
             and recorded_names(board_dir(project), conversation) is None):
@@ -2789,16 +2798,22 @@ def print_sessions(server, home):
     home session first."""
     rows = [row for row in checked(*request(server, "GET", "/api/sessions"))["rows"] if row["latest"]]
     if home and not any(row["home"] for row in rows):
-        print(home + " (the home session: it reads the phone page) · no conversation recorded yet")
+        print(home + home_words(agent.current().NAME) + " · no conversation recorded yet")
     for row in rows:
         print(session_line(row))
+
+
+def home_words(agent_name):
+    """Only an agent with a waiter reads the phone page."""
+    adapter = agent.AGENTS.get(agent_name) or agent.current()
+    return " (the home session)" if adapter.REPLIES_THROUGH_HOOKS else " (the home session: it reads the phone page)"
 
 
 def session_line(row):
     def stamp(text):
         moment = parse_time(text)
         return moment.astimezone(timezone.utc).strftime("%m-%d %H:%M") + " UTC" if moment else "never"
-    name = (row["name"] or "(no name)") + (" (the home session: it reads the phone page)" if row["home"] else "")
+    name = (row["name"] or "(no name)") + (home_words(row["agent"]) if row["home"] else "")
     if row.get("listening"):
         state = "listening"
     elif row.get("heard"):

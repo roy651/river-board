@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 from datetime import datetime, timedelta, timezone
@@ -31,6 +32,8 @@ import agent_claude
 NAME = "bob"
 DISPLAY_NAME = "IBM Bob"
 SHORT_NAME = "Bob"
+RUNS_FROM_CLONE = True      # Bob lists no installs: init connects the clone it runs from
+BOARD_COMMAND = "/river-board:board open"   # what the person types to open a board
 INSTALL_HINT = "Install IBM Bob's shell, 2.0 or later (npm install -g @ibm/bob gives the bob command), then run init again."
 REPLIES_THROUGH_HOOKS = True    # no waiter: Bob does not wake an idle session when a background command ends
 STOP_CONTINUES = False          # Bob ignores what a Stop hook prints and its exit code: a turn's end hands nothing over
@@ -400,9 +403,14 @@ def skills_line():
             "init --undo --agent codex --yes takes the Codex skill out.")
 
 
+# The person's own approvals decide what Bob asks: river-board says where they are, and never reads them.
+APPROVALS = ("What Bob does without asking you is its own setting: \"Tool Auto-approval\" in the IBM Bob app's Settings, or "
+             "\"approval\" in ~/.bob/settings/settings.json where there is no app.")
+
+
 def more_checks(project):
     """Doctor's lines that only Bob has, as (check, state, detail, fix)."""
-    return [found for found in (version_line(), trust_line(project), skills_line()) if found]
+    return [found for found in (version_line(), trust_line(project), ("approval", "info", APPROVALS, ""), skills_line()) if found]
 
 
 # Bob has no tool that pushes to the person's phone.
@@ -430,8 +438,40 @@ def cli_executable():
     return shutil.which("bob")
 
 
-# Explain: Bob's headless mode is not wired up, so a Bob board explains with Claude Code's `claude` command when it
-# is installed, and says it is not found otherwise.
+# A turn in which Bob can only answer (board_closed.py), for Explain and the written overview: a teammate can have written
+# the text it gets. A permission request is no protection there: Bob reads files, and does what the person allowed in its
+# settings, without one. So the turn runs in a mode made for it, with no tool groups, in its own folder: Bob then offers the
+# model none of its own tools that do something, refuses one it calls all the same, and has none to leave the mode. It
+# refuses a conversation in a mode it does not know, so a Bob that did not read the mode is not asked.
+# A package can bring a tool without a group, which the mode would let through: against that stands that the board ends Bob
+# at the first tool call. Extensions of others load only with the variable below. IBM's premium packages load by what the
+# person's account has, whatever the environment.
+CLOSED_COMMAND = DRIVE_COMMAND + ["--disable-mcp", "--disable-subagents"]
+CLOSED_WITHOUT = {"BOB_EXTENSIONS"}   # lets Bob load extensions of others
+SKILL_NAMED = re.compile(r"\$(?=[a-z])")
+
+
+def closed_mode(folder, role):
+    """Writes the mode into the turn's folder and gives its id, new each time so that no mode of the person has it. The
+    file is JSON, which YAML reads."""
+    mode = "river-board-closed-" + secrets.token_hex(6)
+    path = Path(folder) / ".bob" / "custom_modes.yaml"
+    path.parent.mkdir()
+    path.write_text(json.dumps({"customModes": [{"slug": mode, "name": "River Board", "roleDefinition": role, "groups": []}]}), encoding="utf-8")
+    return mode
+
+
+def closed_place(mode):
+    """What `session/new` takes to open the conversation in that mode."""
+    return {"_meta": {"bob/mode": mode}}
+
+
+def closed_text(text):
+    """The prompt with a mark no one sees after each "$" before a small letter: Bob puts a skill named as $name in a prompt."""
+    return SKILL_NAMED.sub("$\u200b", text)
+
+
+# Explain through Claude Code's `claude` command, when that is what explains.
 
 explain_executable = agent_claude.explain_executable
 explain_command = agent_claude.explain_command

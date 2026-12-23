@@ -24,8 +24,10 @@ added. Where the text below and this section differ, this section wins.
   `the read-only copy needs Claude Code`, so the request closes, and tell the person it needs a Claude Code session.
   The section "Board on the phone" is left out of this skill.
 - Codex has no tool that pushes to the person's phone: the section "Phone push" is left out of this skill.
-- Explain on the page runs Claude Code's `claude` command when it is installed; on a machine with Codex only it says
-  the command is not found.
+- Explain on the page runs Claude Code's `claude` command, or a turn of IBM Bob, when one of them is installed; on a
+  machine with Codex only it says that neither was found.
+- The page's "Write overview" button does not wake a Codex session: write one when the person asks you to, as "Written
+  overview" says.
 - `python3 <the board's scripts folder>/board.py doctor` says whether the hooks are installed and firing; `board.py
   init --agent codex` installs them.
 

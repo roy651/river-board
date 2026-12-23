@@ -1,6 +1,7 @@
-"""Explain: a plain explanation of one block or chat line of a card, asked of Claude by the board's server.
+"""Explain: a plain explanation of one block or chat line of a card, asked by the board's server of Claude Code or, where
+the person chose it or Claude Code is not installed, of an agent whose turns the board can run (IBM Bob).
 
-The server starts one `claude` process in print mode on the person's own Claude Code login, on a small fast model, in
+For Claude Code the server starts one `claude` process in print mode on the person's own Claude Code login, on a small fast model, in
 safe mode (no plugins, hooks, skills, MCP servers or CLAUDE.md), with no tools and no saved session, from an empty
 temporary folder. It sends the clicked text (or the text selected in a block, with that block), the person's question
 about it when there is one, the card's title, state,
@@ -8,6 +9,10 @@ summary and blocks, and its last chat lines, marked as material to explain. The 
 to 5 terms with a meaning of one sentence of at most 20 words each, and a summary of at most about 100 words, which
 answers the question when one was asked. Answers are kept in the collection `explains`, keyed by the card, the clicked
 text, the question and the block, so asking the same again is instant; `again` replaces a kept one. The newest 200 are kept.
+
+The other agent answers in a closed turn, in which it can only answer (board_closed.py), since a teammate can have
+written the text. That turn costs the person coins, and the answer says how much. Nothing is asked of another agent than
+the one the dialog named (`by` in the request).
 """
 
 import hashlib
@@ -20,8 +25,10 @@ import tempfile
 from datetime import datetime, timezone
 
 import agent
+import board_closed
 import board_platform
 import snapshot
+from board_closed import Failed
 from board_hooks import NO_TURNS_VARIABLE
 
 TIMEOUT_SECONDS = 45
@@ -35,6 +42,7 @@ KEPT_TEXT_MAX = 300       # characters of the clicked text and of the question k
 QUESTION_MAX = 300        # characters of the person's question, after trimming
 TERM_MAX, MEANING_MAX, SUMMARY_MAX = 80, 200, 850   # characters of an answer's parts shown at most
 DRAIN_SECONDS = 5         # after a timeout, how long to wait for the ended call's output to close
+CLOSED_TURN_SECONDS = 90  # for a turn of the other agent
 REASON_MAX = 200          # characters of what Claude Code said shown with a failure
 SYSTEM_PROMPT_FILE = "system-prompt.txt"   # written in the call's temporary folder, which is its working folder
 
@@ -61,17 +69,16 @@ SCHEMA = {
     "required": ["terms", "summary"],
 }
 
+CLOSED_TURN_PROMPT = SYSTEM_PROMPT + """
+You have no tools in this conversation and need none. The JSON schema is below. Your whole reply is one JSON object of that shape, with no text before or after it and no code fence.
+""" + json.dumps(SCHEMA)
+
+NOTHING_INSTALLED = "Explain needs Claude Code's claude command or IBM Bob's bob command, and the board found neither on this computer."
 NOT_FOUND = "The claude command was not found on this computer, so the board cannot ask Claude. Install Claude Code, then try again."
 NOT_LOGGED_IN = "Claude Code is not logged in on this computer. Run claude in a terminal and log in, then try again."
 TIMED_OUT = "Claude did not answer within " + str(TIMEOUT_SECONDS) + " seconds. Try again."
 UNREADABLE = "Claude's answer could not be read. Try again."
-BUSY = "Claude is explaining something else on this board. Try again when that is done."
-
-
-class Failed(Exception):
-    def __init__(self, status, message):
-        super().__init__(message)
-        self.status = status
+BUSY = "Something else is being explained on this board. Try again when that is done."
 
 
 def key_of(stream, text, question="", block=""):
@@ -85,14 +92,14 @@ def key_of(stream, text, question="", block=""):
     return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:32]
 
 
-def card_text(card, talk):
-    """The card as plain text: title, state, summary, blocks, then its last chat lines, oldest first."""
+def card_text(card, talk, agent_name="Claude"):
+    """The card as plain text: title, state, summary, blocks, then its last chat lines, oldest first, the agent's under its name."""
     lines = ["Title: " + str(card.get("title") or ""), "State: " + str(card.get("state") or ""), "Summary: " + str(card.get("summary") or ""), "", "Updates and findings:"]
     lines += snapshot.blocks_to_md(card.get("blocks"))
     chat = sorted((t for t in talk if t.get("stream") == card.get("id")), key=lambda t: str(t.get("at")))[-CHAT_LINES:]
     lines += ["", "Last chat lines:"]
     for t in chat:
-        who = "Claude" if t.get("who") == "claude" else "The person"
+        who = agent_name if t.get("who") == "claude" else "The person"
         lines.append(str(t.get("at") or "") + " " + who + ": " + str(t.get("text") or "")[:CHAT_LINE_MAX])
     return "\n".join(lines)[:CARD_MAX]
 
@@ -174,9 +181,13 @@ def answer_of(stdout, stderr, code):
         if result.get("subtype") not in (None, "", "success"):
             raise Failed(502, "Claude's answer could not be read (" + str(result["subtype"])[:REASON_MAX] + "). Try again.")
         raise Failed(502, UNREADABLE)
-    kept = [{"term": clip(t["term"], TERM_MAX), "meaning": clip(t["meaning"], MEANING_MAX)} for t in answer["terms"]
+    return cut_answer(answer["terms"], answer["summary"])
+
+
+def cut_answer(terms, summary):
+    kept = [{"term": clip(t["term"], TERM_MAX), "meaning": clip(t["meaning"], MEANING_MAX)} for t in terms
             if isinstance(t, dict) and isinstance(t.get("term"), str) and isinstance(t.get("meaning"), str)]
-    return {"terms": kept[:TERMS_MAX], "summary": clip(answer["summary"], SUMMARY_MAX)}
+    return {"terms": kept[:TERMS_MAX], "summary": clip(summary, SUMMARY_MAX)}
 
 
 def clip(text, most):
@@ -226,11 +237,80 @@ def ask_claude(prompt):
     return answer_of(stdout, stderr, code)
 
 
+# Through an agent whose turns the board can run.
+
+def ask_agent(adapter, driver, prompt):
+    """Its answer from a closed turn (board_closed.py), with who gave it and the cost."""
+    text, cost = board_closed.ask(adapter, driver, "Explain", CLOSED_TURN_PROMPT, prompt, CLOSED_TURN_SECONDS)
+    return dict(answer_in_words(text, adapter.SHORT_NAME), by=adapter.SHORT_NAME, **({"cost": round(cost, 4)} if cost is not None else {}))
+
+
+def answer_in_words(text, name):
+    """The terms and summary from the JSON object in the agent's message. A message with no such object is the summary."""
+    try:
+        answer = json.loads(text[text.index("{"):text.rindex("}") + 1])
+    except ValueError:
+        answer = None
+    if isinstance(answer, dict) and isinstance(answer.get("summary"), str):
+        return cut_answer(answer["terms"] if isinstance(answer.get("terms"), list) else [], answer["summary"])
+    if not text.strip() or text.strip().startswith(("{", "`")):
+        raise Failed(502, name + "'s answer could not be read. Try again.")
+    return cut_answer([], text.strip())
+
+
+# Who explains.
+
+SETTING = "explainWith"   # in meta/settings: the name of an adapter
+
+
+def explainers():
+    """The adapters of the agents on this computer that can explain, Claude Code first: its call has no tools either and
+    costs no coins."""
+    claude = agent.AGENTS["claude"]
+    return ([claude] if claude.explain_executable() else []) + [adapter for adapter in agent.AGENTS.values()
+                                                                 if hasattr(adapter, "closed_mode") and adapter.cli_executable()]
+
+
+def choice(store, found):
+    """(the adapter that explains, None), or (None, the one the person chose in the settings menu) when that is not installed
+    any more: no other takes its place by itself, since one costs coins and the other not. Without a choice it is the first
+    installed, or (None, None)."""
+    settings = store.get("meta", "settings")
+    wanted = agent.AGENTS.get(str(settings["data"].get(SETTING))) if settings else None
+    if wanted is None:
+        return found[0] if found else None, None
+    return (wanted, None) if wanted in found else (None, wanted)
+
+
+def for_page(store):
+    """What the page's Explain and its choice in the settings menu show: the installed ones, each with the switch it needs
+    in meta/settings, the one that explains, and the name of a chosen one that is gone."""
+    found = explainers()
+    one, gone = choice(store, found)
+    return {"by": one.NAME if one else None, "gone": gone.SHORT_NAME if gone else None,
+            "installed": [{"key": adapter.NAME, "name": adapter.SHORT_NAME, "setting": adapter.DRIVE_SETTING if hasattr(adapter, "closed_mode") else None} for adapter in found]}
+
+
+def explainer_for(store, named):
+    """The adapter that explains now, or Failed. `named` is the one the page's dialog named, None from a page of before
+    0.44.0, which knew Claude alone."""
+    found = explainers()
+    adapter, gone = choice(store, found)
+    if gone:
+        others = " or ".join(one.SHORT_NAME for one in found)
+        raise Failed(409, gone.SHORT_NAME + ", which you chose to explain, was not found on this computer." + (" Choose " + others + " under \"Explain with\" in the settings menu." if others else ""))
+    if adapter is None:
+        raise Failed(502, NOTHING_INSTALLED)
+    if (named or agent.AGENTS["claude"].NAME) != adapter.NAME:
+        raise Failed(409, "Explain now runs through " + adapter.SHORT_NAME + ", which this page did not say. Reload the page, then ask again.")
+    return adapter
+
+
 def explain(store, body, running):
     """The answer for {stream, text, block, question, again} as {terms, summary, at, cached}, with `question` when one
-    was asked. `block` is the block a selected `text` comes from. `running` is the board's lock: one call at
-    a time, a second is told to wait. The store's own lock is not held while Claude answers, so the board keeps
-    serving."""
+    was asked, and `by` and `cost` when another agent than Claude Code answered. `block` is the block a selected `text` comes
+    from. `running` is the board's lock: one call at a time, a second is told to wait. The store's own lock is not held
+    while the agent answers, so the board keeps serving."""
     stream, text, again = body.get("stream"), body.get("text"), body.get("again") is True
     if not isinstance(stream, str) or not isinstance(text, str) or not text.strip():
         raise Failed(400, "Explain needs the card's id and the text to explain.")
@@ -248,11 +328,13 @@ def explain(store, body, running):
     kept = store.get("explains", doc_id)
     if kept and not again:
         return dict(kept["data"], cached=True)
+    adapter = explainer_for(store, body.get("by"))
     if not running.acquire(blocking=False):
         raise Failed(409, BUSY)
     try:
         talk = [dict(doc["data"], id=doc["id"]) for doc in store.listing("talk")]
-        answer = ask_claude(prompt_text(text, card_text(dict(card["data"], id=stream), talk), question, block))
+        prompt = prompt_text(text, card_text(dict(card["data"], id=stream), talk, adapter.SHORT_NAME), question, block)
+        answer = ask_agent(adapter, store.driver, prompt) if hasattr(adapter, "closed_mode") else ask_claude(prompt)
     finally:
         running.release()
     at = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")

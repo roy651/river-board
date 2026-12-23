@@ -23,6 +23,10 @@ Session per session name, each with its own thread, talks to the agent over acp_
 drive.json beside the data keeps what a restart needs: when the last hour's turns started, the turns under way, and the
 replies of a turn cut off, so that a second one asks. This module takes the store and the adapters; Bob's own words are in
 agent_bob.py.
+
+A turn that must not be able to act, for Explain and the written overview, is not run here but in board_closed.py. The driver
+keeps what those need over a restart, starts the overview's (board_overview_turn.py) when it looks for turns, and ends
+their processes with its own.
 """
 
 import base64
@@ -721,6 +725,28 @@ def check_writes(store, writes, phone=False, restore=False):
             raise Refused(403, "items/" + str(write.get("doc_id")) + " is an ask of an agent the board runs: only the person answers it, on the page or the phone page")
 
 
+def check_settings(store, writes, restore=False):
+    """Refuses a write that is not the person's on the settings that cost money or choose who is paid: the switch of each agent
+    the board can run, who explains, and the overview in the morning digest. Only the page writes those, from its settings
+    menu. A restored snapshot keeps this board's present values. The ids are compared without case, since a deleted
+    "Settings" shares its file on a Mac. The caller holds the store's lock."""
+    persons = [adapter.DRIVE_SETTING for adapter in driven_adapters()] + ["explainWith", "overviewInDigest"]
+    for write in writes:
+        if write.get("collection") != "meta" or str(write.get("doc_id")).lower() != "settings":
+            continue
+        held = (store.get("meta", "settings") or {"data": {}})["data"]
+        data = write.get("data") if isinstance(write.get("data"), dict) else {}
+        if restore and write.get("op") != "delete":
+            others = {key: value for key, value in data.items() if key not in persons}
+            write["data"] = dict(others, **{key: held[key] for key in persons if key in held})
+            continue
+        after = {} if write.get("op") == "delete" else data if write.get("op") == "set" else dict(held, **data)
+        changed = [key for key in persons if after.get(key) != held.get(key)]
+        if changed:
+            raise Refused(403, "meta/settings: " + ", ".join(changed) + " can cost the person money, so only the person changes it, on the page in the settings menu "
+                          "(the cog): \"Let the board run Bob\", \"Explain with\", \"Overview in the morning digest\"")
+
+
 def cost_in(message):
     """What the conversation cost so far, from the agent's usage update, or None."""
     update = (message.get("params") or {}).get("update")
@@ -741,15 +767,21 @@ class Driver:
             kept = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             kept = {}
-        self.kept = {"started": [], "turns": {}, "again": []}
+        self.kept = {"started": [], "turns": {}, "again": [], "closed": []}
         self.kept.update({key: kept[key] for key, empty in self.kept.items() if isinstance(kept, dict) and isinstance(kept.get(key), type(empty))})
+
+        import board_closed  # both import this file
+        import board_overview_turn
+        self.closed_turns, self.overview = board_closed, board_overview_turn.Writer(self)
 
     def start(self):
         threading.Thread(target=self.run, daemon=True).start()
+        threading.Thread(target=self.closed_turns.clean_up, args=(self, list(self.kept["closed"])), daemon=True).start()
 
     def run(self):
         try:
             self.recover()
+            self.overview.recover()
         except Exception as error:
             print("The turns cut off by the last stop were not taken up: " + repr(error), file=sys.stderr, flush=True)
         while True:
@@ -762,7 +794,8 @@ class Driver:
 
     def look(self):
         """Wakes the thread of each session with something to do: a reply that waits while the switch is on, or an ask of
-        the agent."""
+        the agent. And starts the overview the person asked for."""
+        self.overview.look()
         for name, asked in self.names_with_work().items():
             adapter = self.adapter_of(name)
             if adapter is None or not (asked or self.is_on(adapter)):
@@ -814,7 +847,7 @@ class Driver:
     def busy(self):
         """Whether the server must stay up although no page is open: a turn runs, or one waits for a busy agent."""
         with self.store.lock:
-            return any(session.view["state"] in ("running", "busy") for session in self.sessions.values())
+            return self.overview.writing or any(session.view["state"] in ("running", "busy") for session in self.sessions.values())
 
     # The session record.
 
@@ -919,6 +952,17 @@ class Driver:
                 self.kept["turns"][name]["tool"] = title
                 self.save()
 
+    def note_closed(self, adapter, sid):
+        """A conversation of a closed turn, to delete: kept until forget_closed, so that a stopped server's is not left."""
+        with self.store.lock:
+            self.kept["closed"].append({"agent": adapter.NAME, "sid": sid})
+            self.save()
+
+    def forget_closed(self, sid):
+        with self.store.lock:
+            self.kept["closed"] = [left for left in self.kept["closed"] if left.get("sid") != sid]
+            self.save()
+
     def end_turn(self, name):
         """Drops the turn and gives its cards a state, unless the agent set one itself: the person's move with an ask
         open on it, else idle, or the state from before when that was another than the two a turn changes."""
@@ -976,7 +1020,7 @@ class Driver:
 
     def stop(self):
         """Ends the agents' processes, for the server's own end: all are told first, then waited for together."""
-        clients = [client for client in [session.client for session in list(self.sessions.values())] if client]
+        clients = [client for client in [session.client for session in list(self.sessions.values())] if client] + list(self.closed_turns.clients)
         for client in clients:
             client.close()
         deadline = time.monotonic() + STOP_SECONDS

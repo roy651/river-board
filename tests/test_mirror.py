@@ -931,13 +931,22 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
   // Drawn again: its one ask has a reply, so the card moved from Needs you to Sent.
   out.writes = window.writes.length; out.tabs = texts("#tabs button").slice(0, 2); out.boxGone = !document.body.contains(box);
   out.focus = document.activeElement.tagName;
+  // It emptied Needs you, so the page follows the card to Sent. The person's own choice of an empty tab stays.
+  out.follows = texts("#tabs button[aria-pressed=true]"); out.cards = document.querySelectorAll("#cards [data-fold], #cards .card").length > 0;
+  document.querySelector("#tabs [data-tab=you]").click(); feed("cards"); await tick();
+  out.stays = texts("#tabs button[aria-pressed=true]");
+  document.querySelector("#tabs [data-tab=sent]").click(); await tick();
+  // A refused reply is back under Needs you, and so is the page, with what went wrong.
+  window.writes[0].reject({ code: "invalid_argument", message: "too big" }); await tick();
+  out.refused = [texts("#tabs button[aria-pressed=true]"), document.getElementById("cards").textContent.includes("Could not save: too big.")];
   document.querySelector("#tabs [data-tab=running]").click(); await tick();
   out.tab = texts("#tabs button[aria-pressed=true]");
   parent.postMessage(JSON.stringify(out), "*");
 })();
 </script>"""
         result = self.run_framed(self.STAND_IN, probe.replace("FIXTURE", self.fixture([])).replace("REF", json.dumps(board_phone.ref("open1"))), 760)
-        self.assertEqual(result, {"sameBox": True, "writes": 1, "tabs": ["Needs you 0", "Sent 1"], "boxGone": True, "focus": "BODY", "tab": ["Running 1"]})
+        self.assertEqual(result, {"sameBox": True, "writes": 1, "tabs": ["Needs you 0", "Sent 1"], "boxGone": True, "focus": "BODY", "tab": ["Running 1"],
+                                  "follows": ["Sent 1"], "cards": True, "stays": ["Needs you 0"], "refused": [["Needs you 1"], True]})
 
     @unittest.skipUnless(CHROME, "needs Chrome to run the page")
     def test_page_says_at_once_when_the_database_is_refused_and_keeps_a_read_error(self):

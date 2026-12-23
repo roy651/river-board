@@ -19,6 +19,7 @@ from test_team_w2_link import LinkCase as LinkW2Case
 
 import board_team  # noqa: E402  (test_team3_link put the skill's folder on the path)
 
+SAME = "2026-12-01T10:00:00Z"   # a card's updatedAt is part of its hash
 WORK = {"commits": 4, "added": 612, "removed": 140, "reviews": 2, "tests": "919 OK"}
 
 
@@ -34,7 +35,7 @@ class RolesFixture(HubTest):
         super().put(self.alice)  # the first reconcile; the puts below are changes, not a full upload
         super().put(self.bob)
         self.put(self.bob, shared("b1", label="W1", title="Bob's"))
-        self.put(self.alice, shared("w1", label="W1", state="blocked", blocked="Waiting on Bob", blockedBy={"member": "bob", "card": "b1"}, work=WORK))
+        self.put(self.alice, shared("w1", label="W1", state="blocked", blocked="Waiting on Bob", blockedBy={"member": "bob", "card": "b1"}, work=WORK, updatedAt=SAME))
 
     def put(self, token, *cards, **extra):
         return super().put(token, *cards, reconciled=False, **extra)
@@ -74,7 +75,7 @@ class WhoSeesWhatTest(RolesFixture):
     def test_the_roster_tells_managers_only_that_counts_changed(self):
         changed = lambda token: {m["id"]: m["changedAt"] for m in self.get("/api/members", token)["members"]}["alice"]
         with mock.patch.object(river_hub, "now_text", lambda: "2030-01-01T00:00:00Z"):
-            self.put(self.alice, shared("w1", label="W1", state="blocked", blocked="Waiting on Bob", blockedBy={"member": "bob", "card": "b1"}, work=dict(WORK, commits=5)))
+            self.put(self.alice, shared("w1", label="W1", state="blocked", blocked="Waiting on Bob", blockedBy={"member": "bob", "card": "b1"}, work=dict(WORK, commits=5), updatedAt=SAME))
         self.assertEqual(changed(self.mona), "2030-01-01T00:00:00Z")
         self.assertLess(changed(self.bob), "2030-01-01T00:00:00Z")
         with mock.patch.object(river_hub, "now_text", lambda: "2031-01-01T00:00:00Z"):
@@ -93,13 +94,14 @@ class WhoSeesWhatTest(RolesFixture):
         """Every GET route a member may call, and the member's stored events, searched for the counts."""
         self.hub.call("POST", "/api/track", {"member": "alice", "card": "w1", "target": "t1", "filter": {"kind": "any"}}, token=self.bob)
         self.put(self.alice, shared("w1", label="W1", news="moved", work=dict(WORK, commits=5, added=777)))
+        self.assertIn('"added": 777', json.dumps(self.get("/api/cards?member=alice", self.mona)))  # as a manager's answer has it
         since = "2026-01-01T00:00:00Z"
         for token, member_id in ((self.bob, "bob"), (self.adam, "adam")):
             answers = [self.get(path, token) for path in ("/api/me", "/api/members", "/api/cards?member=alice", "/api/card?member=alice&id=w1",
                                                           "/api/overview?since=" + since, "/api/tracks", "/api/cards/mine")]
             text = json.dumps(answers) + (self.hub.data / "events" / (member_id + ".jsonl")).read_text()
             self.assertIn("moved", text)  # the search reads real answers
-            for secret in ('"work"', "777", "919 OK"):
+            for secret in ('"work"', '"added": 777', "919 OK"):
                 self.assertNotIn(secret, text)
 
     def test_a_change_of_the_counts_alone_is_told_to_managers_only(self):
@@ -110,7 +112,7 @@ class WhoSeesWhatTest(RolesFixture):
         hash_before = self.get("/api/cards?member=alice", self.bob)["cards"][0]["hash"]
         self.hub.call("POST", "/api/track", {"member": "alice", "card": "w1", "target": "t1", "filter": {"kind": "any"}}, token=self.bob)
         lines = len(self.changes("alice"))
-        form = shared("w1", label="W1", state="blocked", blocked="Waiting on Bob", blockedBy={"member": "bob", "card": "b1"}, work=dict(WORK, commits=5))
+        form = shared("w1", label="W1", state="blocked", blocked="Waiting on Bob", blockedBy={"member": "bob", "card": "b1"}, work=dict(WORK, commits=5), updatedAt=SAME)
         stored = self.put(self.alice, form)["hashes"]["w1"]
         self.assertEqual({member_id: len(cards(member_id)) - n for member_id, n in before.items()}, {"bob": 0, "adam": 0, "mona": 1, "roy": 1})
         self.assertEqual(self.tracked("bob"), [])

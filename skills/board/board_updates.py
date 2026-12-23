@@ -3,7 +3,9 @@
 Once a day the board's server reads river-board's plugin.json and CHANGELOG.md as the marketplace it was installed
 from publishes them on GitHub: the repository, ref and folder the agent adapter finds for that marketplace
 (agent_claude.published_source). That is the only address asked, with a plain GET that sends nothing about the board or the person, and a short
-timeout. A marketplace in a local folder publishes nothing, so there is no check. The answer is kept in
+timeout. A marketplace in a local folder publishes nothing, so there is no check. An agent that runs river-board from a git clone
+(the adapter's RUNS_FROM_CLONE: Codex and IBM Bob) has no marketplace: there the clone's own GitHub repository is asked, the
+same way. Nothing is ever pulled: the page shows the two commands. The answer is kept in
 published.json in the river-board folder (the agent's, or $RIVER_BOARD_HOME), one entry per address, so
 boards installed from different marketplaces keep their own. A failure keeps what was kept and says nothing. It is
 tried again after an hour, or after a day when GitHub answered 4xx (a wrong path or a private repository).
@@ -12,9 +14,11 @@ The plugin option `check_updates` turns the check off. The agent gives the optio
 board's server, so the SessionStart hook records an off choice as the file check_updates_off in the same folder.
 """
 
+import functools
 import json
 import os
 import re
+import subprocess
 import tempfile
 import threading
 import urllib.error
@@ -34,6 +38,7 @@ RETRY_AFTER = timedelta(hours=1)        # after a network failure
 RETRY_AFTER_REFUSAL = timedelta(days=1)  # after an HTTP 4xx answer
 MANIFEST_MAX = 64 * 1024
 CHANGELOG_MAX = 256 * 1024
+GIT_SECONDS = 5
 VERSION = re.compile(r"\d+(\.\d+)*")
 
 refreshing = threading.Lock()  # one check at a time
@@ -84,6 +89,23 @@ def published_base(marketplace):
         return None
     repo, ref, path = source
     return "/".join(part for part in [RAW_HOST, repo, ref, path] if part) + "/"
+
+
+@functools.lru_cache(maxsize=None)
+def clone_of(plugin_root):
+    """(the git clone's folder, the address of river-board's folder in its GitHub repository as published_base gives it) for
+    a plugin folder that is part of a clone of its marketplace, or None. Read once per process: a clone does not move."""
+    def git(*arguments):
+        done = subprocess.run(["git", "-C", str(plugin_root), *arguments], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=GIT_SECONDS)
+        return done.stdout.strip() if done.returncode == 0 else ""
+    try:
+        clone, origin = git("rev-parse", "--show-toplevel"), agent.GITHUB_URL.fullmatch(git("config", "--get", "remote.origin.url"))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not clone or not origin or not (Path(clone) / ".claude-plugin" / "marketplace.json").is_file():
+        return None
+    path = Path(plugin_root).resolve().relative_to(Path(clone).resolve()).as_posix()
+    return clone, "/".join(part for part in [RAW_HOST, origin.group(1), "HEAD", path if path != "." else ""] if part) + "/"
 
 
 def fetch(url, most):
@@ -167,10 +189,12 @@ def published(marketplace, wait=False):
     on GitHub, or nothing was kept yet. When the kept answer is a day old, and any retry time has passed, a new check
     starts on a thread of its own, so the ping that asked does not wait for GitHub; its answer shows at the next ping.
     `wait` waits for it, for the tests."""
-    if not checks_on() or not marketplace:
-        return None
-    base = published_base(marketplace)
-    if base is None:
+    return published_at(published_base(marketplace), wait) if checks_on() and marketplace else None
+
+
+def published_at(base, wait=False):
+    """published() for an address, None for no address or with the check off."""
+    if base is None or not checks_on():
         return None
     kept = kept_entry(base)
     stale = kept is None or older_than(kept.get("checkedAt"), CHECK_EVERY)
@@ -180,7 +204,7 @@ def published(marketplace, wait=False):
         thread.start()
         if wait:
             thread.join()
-            return published(marketplace)
+            return published_at(base)
     return {"version": kept.get("version"), "changelog": kept.get("changelog")} if kept else None
 
 

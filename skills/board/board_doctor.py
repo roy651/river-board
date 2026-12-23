@@ -44,7 +44,7 @@ HOOKS_SCRIPT = Path(__file__).resolve().with_name("board_hooks.py")
 BOARD_SCRIPT = Path(__file__).resolve().with_name("board.py")
 LABELS = {"agent": "agent", "hooks": "hooks installed", "start": "session-start hook", "stop": "end-of-turn hook",
           "server": "board server", "waiter": "waiter", "explain": "Explain command", "push": "phone push",
-          "board": "conversation's board", "version": "agent version", "trust": "folder trust", "skills": "other skills"}
+          "board": "conversation's board", "version": "agent version", "trust": "folder trust", "approval": "approvals", "skills": "other skills"}
 
 
 def line(check, state, detail, fix=""):
@@ -306,12 +306,18 @@ def waiter_line(adapter, answer, session, now=None):
                 "In the session, start python3 " + str(BOARD_SCRIPT) + " wait --session " + str(session or "<name>") + " as a background command (the skill's Wake-up).")
 
 
-def explain_line(adapter):
-    executable = adapter.explain_executable()
-    if executable:
-        return line("explain", "ok", "Explain runs " + executable)
-    return line("explain", "info", "the claude command Explain runs is not on PATH",
-                "Explain needs Claude Code's claude command" + (" (" + adapter.DISPLAY_NAME + "'s headless mode is not wired up yet)" if adapter.REPLIES_THROUGH_HOOKS else "") + ". The rest of the board works without it.")
+def explain_line(answer):
+    """Who explains: the one the board's server says when it answers, which knows the person's choice, else the first
+    installed."""
+    import board_explain  # it imports the driver, which imports this file
+    found, told = board_explain.explainers(), (answer or {}).get("explain") or {}
+    one = next((adapter for adapter in found if adapter.NAME == told.get("by")), found[0] if found else None)
+    if one is None:
+        return line("explain", "info", "nothing on PATH can explain",
+                    "Explain needs Claude Code's claude command or IBM Bob's bob command. The rest of the board works without it.")
+    if hasattr(one, "closed_mode"):
+        return line("explain", "ok", "Explain runs a turn of " + one.DISPLAY_NAME + " without tools, which costs coins, once the board may run " + one.SHORT_NAME)
+    return line("explain", "ok", "Explain runs " + one.explain_executable())
 
 
 def more_lines(adapter, project):
@@ -337,12 +343,12 @@ def report(adapter, project, has_board, answer, seen, session, sid, version, now
     lines = [agent_line(adapter), hooks_line(adapter, project)] + more
     untrusted = next((found["fix"] for found in more if found["check"] == "trust" and found["state"] != "ok"), "")
     if not has_board:
-        fix = "Open a board in this project: /board in Claude Code, $river-board in Codex, /river-board:board in IBM Bob."
-        return lines + [line(check, "problem", "no board in this folder or a parent", fix) for check in ("start", "stop", "server")] + [explain_line(adapter), push_line(adapter, project)]
+        fix = "Open a board in this project: " + adapter.BOARD_COMMAND + " in " + adapter.DISPLAY_NAME + "."
+        return lines + [line(check, "problem", "no board in this folder or a parent", fix) for check in ("start", "stop", "server")] + [explain_line(answer), push_line(adapter, project)]
     answers = answer is not None
     return lines + [seen_line(adapter, "start", seen, sid, now, answers, untrusted, by_agent),
                     seen_line(adapter, "stop", seen, sid, now, answers, untrusted, by_agent),
-                    server_line(answer, version), waiter_line(adapter, answer, session, now), explain_line(adapter), push_line(adapter, project)]
+                    server_line(answer, version), waiter_line(adapter, answer, session, now), explain_line(answer), push_line(adapter, project)]
 
 
 def session_report(adapter, seen, listening, names, records=None, home="", waiter_ids=None, now=None):

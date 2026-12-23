@@ -6,7 +6,7 @@
 <meta name="claude:search" content="A private phone view of a work board: the open cards in tabs by state, each folding open to its news, next step, findings and the questions that wait for an answer. Each question has its options as buttons and a text box, and a reply is saved here for the session to read. One plain column on a white background, with small coloured state labels and a bar at the bottom for replies still waiting.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-/* Shell version 8: raise mirror.SHELL_VERSION with every change of this page, so the session republishes it.
+/* Shell version 9: raise mirror.SHELL_VERSION with every change of this page, so the session republishes it.
    The board's Slate colours, light and dark. The card text comes from the page's database. */
 :root { color-scheme: light dark; --bg: light-dark(#ffffff, #14161c); --ink: light-dark(#171a22, #e8eaf0); --muted: light-dark(#485062, #a9b0bf);
   --line: light-dark(#aab0bd, #4a5160); --soft: light-dark(#f3f4f7, #1f232c); --accent: light-dark(#3836c4, #a5a4ff);
@@ -108,7 +108,7 @@ textarea { width: 100%; min-height: 72px; font: inherit; color: var(--ink); back
   // when the draft is first edited and kept until its write is acknowledged, so a second tap or a retry writes the same
   // document. noting: the cards whose note box is open.
   const drafts = {}, opened = {}, noting = new Set();
-  let tab = null, renderLater = false, sent = new Set();
+  let tab = null, renderLater = false, sent = new Set(), replied = false;
   // The replies copied from Send now on this phone: they say so until the session receives them, and leave the bar
   // while a read is scheduled (offBar). They stay waiting in the database, so that read takes one never pasted.
   let copied = new Set(), inBlock = [];
@@ -407,6 +407,9 @@ textarea { width: 100%; min-height: 72px; font: inherit; color: var(--ink); back
     for (const { id, card } of list) counts[groupOf(id, card)] = (counts[groupOf(id, card)] || 0) + 1;
     // Opens on Needs you when it has cards, else All, once the cards are in. The choice then stays while the page is open.
     if (!tab && list.length) tab = counts.you ? "you" : "all";
+    // A reply that empties Needs you goes along to Sent, where its card now is.
+    if (replied && tab === "you" && !counts.you && counts.sent) tab = "sent";
+    replied = false;
     const tabs = $("tabs");
     tabs.replaceChildren();
     for (const key of Object.keys(GROUPS).concat("all")) {
@@ -498,6 +501,7 @@ textarea { width: 100%; min-height: 72px; font: inherit; color: var(--ink); back
   function sendReply(ref) {
     const draft = drafts[ref], found = findAsk(ref);
     if (!draft || draft.saving || !found || !(draft.choice || draft.text.trim())) return;
+    replied = true;
     save(ref, { item: ref, card: found.id, rev: found.ask.rev || "", ans: found.ask.ans || "", choice: draft.choice, text: draft.text.slice(0, MAX_TEXT),
                 at: new Date(now()).toISOString(), status: "waiting" });
   }
@@ -528,6 +532,7 @@ textarea { width: 100%; min-height: 72px; font: inherit; color: var(--ink); back
         if (refused && refused.code === "unavailable" && attempt === 1) continue;
         clearTimeout(slow);
         Object.assign(draft, { saving: false, slow: false, error: "Could not save: " + (refused && refused.message || "refused") + ". Your " + (doc.kind === "note" ? "note" : "reply") + " is still here." });
+        if (tab === "sent" && doc.kind !== "note") tab = "you";  // where the reply and its error stand again
         draw();
         return;
       }

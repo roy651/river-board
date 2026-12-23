@@ -23,7 +23,7 @@ again after a plugin update: doctor says when the copy is stale. Bob runs the ho
 What works: the SessionStart hook hands the board's status and waiting replies to the session, the UserPromptSubmit
 hook hands waiting replies with each prompt, and the Stop hook keeps the turn's text (the last assistant message) on
 the board. In Bob the skill is `river-board:board` (`/river-board:board`). Explain uses Claude Code's `claude` when
-it is installed.
+it is installed, else a Bob without tools (see "A turn in which Bob can only answer").
 
 Known limits:
 
@@ -108,14 +108,44 @@ Known limits:
 | Signed out, `session/new` answers -32000 "Authentication required". | L |
 | A tool call is told of as `tool_call` with the status `pending`, before its permission request, then as `tool_call_update` with `in_progress` and `completed`. The board counts a tool as started from `in_progress` on, or once you allowed it. | L |
 | When a follow-up form comes back with a choice and other text, Bob's tool gives the model the text only. So the board puts the choice in the text too. | B |
-| Bob asks only for what its own approval settings do not allow already (its `approval` key in `~/.bob/settings/settings.json`, shared with the Bob IDE; river-board never reads that file). With them open it creates files and runs commands with no request, so none reaches the board. | reported from use, 2026-12-22 |
+| Bob asks only for what its own approval settings do not allow already (its `approval` key in `~/.bob/settings/settings.json`, "Tool Auto-approval" in the IBM Bob app's Settings; river-board never reads that file). With them open it creates files and runs commands with no request, so none reaches the board. | reported from use, 2026-12-22 |
 | `session/request_permission` has `toolCall` (`title`, `rawInput.command` for a shell command) and `options` with `optionId`, `name` and `kind`. Some commands, such as `echo`, need no permission. | L |
 | A follow-up question is `elicitation/create` with `_meta["bob/form"]` `followup`, a field `answer` with the choices and a text field `other`. The client has to say it takes forms. | G, L |
 | A folder with no trust decision is trusted for the session, and nothing is saved. One marked untrusted is refused. | G |
+
+The switch "Let the board run Bob" (`meta/settings.runBob`) is the person's alone, since each turn costs coins. So are "Explain
+with" and "Overview in the morning digest". They are changed on the page, in the settings menu. The server refuses such a
+write from `board.py`, Bob's own included, and a restored snapshot keeps the board's present values. This keeps commands apart,
+not programs: one that runs as the person can read the server's token and post as the page does.
+
+## A turn in which Bob can only answer (Bob Shell 2.2.0)
+
+Explain and the written overview give Bob texts that teammates wrote, so the turn must not be able to act. Asking the person is no protection: Bob
+runs read-only tools, and what its settings approve, without asking.
+
+| Fact | Source |
+|---|---|
+| A workspace's `.bob/custom_modes.yaml` adds modes. One with `groups: []` gets none of the grouped tools, which are all that read, write, run, browse or start something. Without a group are the follow-up question, registered only for a client that takes forms, and three helpers that find and run MCP tools among those the mode allows: none here, and MCP is off. | B |
+| A package can bring a tool without a group, which such a mode lets through. Extensions of others load only with `BOB_EXTENSIONS=true`, which the board leaves out of the turn's environment. IBM's premium packages (for i, Java, Z and more) and the free ones load by what the account has, whatever the environment. What stands against their tools is that the board ends Bob at the first tool call: a tool that needs no approval can have begun by then. No such package was tried. | B |
+| A tool the model calls that the mode does not allow is refused (`not_allowed_in_mode`) before it runs. `switch_mode` is in the group `mode`, so such a mode cannot be left. | B |
+| `session/new` with `_meta["bob/mode"]` opens the conversation in that mode, and answers -32602 "Unknown mode" for one it did not read. | G, L |
+| Told to read a file, write one and run a command, Bob in such a mode called no tool and said it had none. The same order in its own mode `ask` started a read. | L, 2026-12-22 |
+| A prompt that holds `$name` of a skill gets that skill's text put in front. The board breaks such names in the text. | B |
+| `session/delete` takes the conversation out of Bob's list. It first stops a prompt that runs there, needs no sign-in, and answers the same for an id that is not there. The board deletes the conversation however the turn ended: gone on with later, it would be in a mode with tools. | L, B |
+| Bob adds no limit of its own to the length of a prompt; the model's context is the limit. The largest overview input is 40 000 bytes. Not tried with a real Bob. | B |
+| An explanation took 5 seconds and cost 0.018. | L |
+
+## The sign-in
+
+| Fact | Source |
+|---|---|
+| The sign-in is one secret in Bob's own encrypted store, under `~/.bob/settings`, its key in the keychain. Bob checks when it expires at each start, and when it needs a token. | B |
+| An expired one is renewed when it has a refresh token. With none (an SSO session without one), or when the server refuses it, Bob deletes the sign-in, and says "Authentication required" from then on. So the first start after it ran out finds it gone, whoever started it. | B |
+| A renewed sign-in is saved before Bob goes on. A process killed between the server's answer and that save could lose it, since the old refresh token may be spent. A second Bob that finds its token refused looks in the store for one the other just saved. | B |
+| So the board does not kill a Bob that starts or works: it closes its input, on which Bob ends by itself within 0.05 s. It kills one only at a tool call in a closed turn, or when Bob does not end within 3 seconds. | L |
 
 ## Not used (so not relied on)
 
 - Waking an idle Bob session: Bob does not push the end of a background command. The board starts a turn instead.
 - A turn's full text beyond the last message: it is in `~/.bob/db/bob.db`, which river-board does not read. Neither
   does it read `~/.bob/settings.json*`, `~/.bob/settings/*` or `~/.bob/google_accounts.json`.
-- Bob's headless mode for Explain: not wired up, so a Bob board explains with Claude Code's `claude` command.

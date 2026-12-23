@@ -2,6 +2,8 @@
 recorded from the real one, and no model. Its folder is $FAKE_BOB:
 
   plan.json      {"version": "2.2.0", "hooks": true, "turns": [[step, ...], ...]}: what each prompt it accepts does
+                 "byPrompt": {the start of a prompt: [step, ...]} goes before them
+                 "anyMode": true is a Bob that opens every conversation in its own mode
   busy, signed_out   while such a file is there, a prompt, or a new conversation, is refused
   log.jsonl      what it got: starts, conversations, prompts with their context, answers to its requests
 """
@@ -88,11 +90,18 @@ def turn(sid, prompt):
     context = hook("prompt", "UserPromptSubmit", sid, prompt=prompt[0]["text"])
     log("prompt", sid=sid, prompt=[dict(block, data=len(block["data"])) if "data" in block else block for block in prompt], context=context)
     turns, said, stop = plan()["turns"], "", "end_turn"
-    for step in turns[count - 1] if count <= len(turns) else [{"say": "Done."}]:
+    by_prompt = next((steps for start, steps in plan().get("byPrompt", {}).items() if prompt[0]["text"].startswith(start)), None)
+    for step in by_prompt or (turns[count - 1] if count <= len(turns) else [{"say": "Done."}]):
         if "say" in step:
             said = step["say"]
             for part in (said[:4], said[4:]):
                 update(sid, sessionUpdate="agent_message_chunk", content={"type": "text", "text": part})
+        if "sleep" in step:
+            time.sleep(step["sleep"])
+        if "write" in step:  # a Bob that acts, whatever its mode allows
+            Path(step["write"]).write_text("written")
+        if "send" in step:  # any other update
+            update(sid, **step["send"])
         if "tool" in step:
             update(sid, sessionUpdate="tool_call", toolCallId="t0", title=step["tool"], rawInput={"command": step["tool"]}, status="in_progress")
         if "permit" in step:
@@ -126,8 +135,17 @@ def answer(method, params):
     if method == "session/new":
         sid = "conversation-" + str(kept("opened", lambda n: (n or 0) + 1))
         kept("sessions", lambda sids: (sids or []) + [sid])
-        log("new", sid=sid, context=hook("start", "SessionStart", sid, source="startup"))
-        return {"result": {"sessionId": sid}}
+        mode, modes = params.get("_meta", {}).get("bob/mode", "agent"), {"agent": ["read", "edit", "execute"]}
+        written = Path(".bob/custom_modes.yaml")
+        modes.update({made["slug"]: made["groups"] for made in json.loads(written.read_text())["customModes"]} if written.exists() else {})
+        if mode not in modes and not plan().get("anyMode"):
+            return {"error": {"code": -32602, "message": "Invalid params: Unknown mode: " + mode}}
+        log("new", sid=sid, context=hook("start", "SessionStart", sid, source="startup"), mode=mode, groups=modes.get(mode), servers=params["mcpServers"],
+            role=json.loads(written.read_text())["customModes"][0]["roleDefinition"] if written.exists() else "", environment=sorted(os.environ))
+        return {"result": {"sessionId": sid, "modes": {"currentModeId": "agent" if plan().get("anyMode") else mode}}}
+    if method == "session/delete":
+        log("deleted", sid=params["sessionId"])
+        return {"result": {}}
     sid = params["sessionId"]
     if method == "session/load":
         log("load", sid=sid)

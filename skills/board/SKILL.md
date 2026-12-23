@@ -730,7 +730,8 @@ It is never a routine sync, never a merge into a board in use, and it runs only 
 2. Run `board.py restore <path>`. It refuses a board that has a card or an item. If it refuses, stop and tell the
    person why. Never delete cards or items to make it pass.
 3. It writes every document in one batch, all or nothing, then prints per collection the count on the board beside
-   the snapshot's. Check that they match.
+   the snapshot's. Check that they match. "Let the board run Bob", "Explain with" and "Overview in the morning digest" do
+   not come from the snapshot: when it had one on, tell the person to set it again in the cog.
 4. Write a `log` line saying which snapshot was restored. If the restored title differs from the pointer, the board
    wins: fix the pointer.
 
@@ -766,9 +767,9 @@ change.
 |---|---|---|
 | `meta` | `board` | `title`, `clocks`: up to four `{label, utcHour}` shown as countdowns in the header (see "Countdowns"), `lastNo`: the last card number given (see "Card numbers"), and `echoReplies`: `true` or `false`, set by the person in the cog (see "Reading replies") |
 | `meta` | `compact` | `request` (a counter, one up per press) and `requestedAt`, written by the page's Compact button; `handled` (the request number answered), `handledAt`, `ctxAtReady`, `state` (`ready` or `hold`) and `note`, written by the home session (see "Compact request") |
-| `meta` | `overview` | `request` (a counter), `requestedAt`, `requestWindow` (`today` or `7d`) and `requestedBy` (`page` or `digest`), written by the page or the digest; `input`, written by `board.py overview-input`; `handled`, and `saved`, the latest overview of each window (`{today, 7d}`, each `{text, at, by, cards, leftOut}`), written by `board.py overview-save` (see "Written overview") |
+| `meta` | `overview` | `request` (a counter), `requestedAt`, `requestWindow` (`today` or `7d`) and `requestedBy` (`page` or `digest`), written by the page or the digest; `input`, written by `board.py overview-input`; `handled`, and `saved`, the latest overview of each window (`{today, 7d}`, each `{text, at, by, cards, leftOut}`, and `cost` when the board ran the turn), written by `board.py overview-save` (see "Written overview") |
 | `meta` | `mirror` | `wanted` (`true` or `false`) and `wantedAt`, written by the page's cog; `state` (`published` or `off`), `format` (`db` for a page whose card text is in its database), `url`, `slug`, `version`, `publishedAt` (the time of the copy), `handledWanted` (the `wanted` value last acted on), `handledAt`, when the copy failed `error`, and `orphanSlug` and `orphanUrl` for an earlier page that could not be wiped, `shellVersion` (the page's shell), `pasteTo` (optional: the session the Send now panel names), and the read schedule's `pushAt` (the last ask push, written by `push-text`), `polledAt` (the last read), `pollHandled` (the last slot the waiter woke for, written by the waiter), `pollNote` (the note of the last `copy/poll` recorded, written by `--record`) and `pollError` (`{reason, at}` of the last failed read), `readRefused` (set while the page is shared and its replies are not read), written by the home session (see "Board on the phone") |
-| `meta` | `settings` | Written by the page's cog: `pushNumbersOnly` (`true` or `false`) and `pushKinds` (`{asks: true, done, results, due}`, see "Phone push"), `overviewInDigest` (`true` or `false`, see "Written overview"), `runBob` (`true` or `false`: the board's server runs the turns of IBM Bob's sessions), `pollHours` (1 to 24, default 8) and `quietHours` (`{from, to, zone}` or absent, see "Board on the phone") |
+| `meta` | `settings` | Written by the page's cog: `pushNumbersOnly` (`true` or `false`) and `pushKinds` (`{asks: true, done, results, due}`, see "Phone push"), `overviewInDigest` (`true` or `false`, see "Written overview"), `runBob` (`true` or `false`: the board's server runs the turns of IBM Bob's sessions), `explainWith` (`claude` or `bob`: who answers the page's Explain, the first one installed when absent), `pollHours` (1 to 24, default 8) and `quietHours` (`{from, to, zone}` or absent, see "Board on the phone"). `runBob`, `explainWith` and `overviewInDigest` are the person's alone, since they cost money: the server refuses your write, so tell the person where the cog has them |
 | `meta` | `order` | `ids`: card ids, top first, the person's manual order of the cards ("Order cards manually" in the cog). Written by the page only; a session never writes it. The server refuses any other field |
 | `meta` | `areas` | `areas`: a list of `{id, name, session}`, one per area besides the sessions' own, in the order of the tabs (see "Areas"). The page writes it; the server refuses an empty or doubled name, one over 40 characters, and an entry without a session |
 | `meta` | `itemNumbers` | `last`: the highest item number each card gave. Written by the board's server only |
@@ -782,7 +783,8 @@ change.
 
 - Every `at`, in every collection, is an ISO time in UTC, for example `2026-12-06T17:33:00Z`. The page puts a line
   whose `at` it cannot read under "No time" at the end of the log.
-- Always write times as ISO UTC (`at`, `updatedAt`, `seenAt`, `handledAt`), never a local time. Each viewer picks a
+- Always write times as ISO UTC (`at`, `updatedAt`, `handledAt`), never a local time (`seenAt` is the reply's `repliedAt`, see
+  "Reading replies"). Each viewer picks a
   time zone in the cog and the page converts for them. In the chat and in card text, keep saying UTC.
 - In card and item text, write a time as `HH:MM UTC`, with `MM-DD` before it when the day matters, so the page can
   show it in the viewer's zone. A range is written `HH:MM to HH:MM UTC`; other shapes stay as written on the page.
@@ -915,8 +917,9 @@ and Claude's own check. So:
 - At every wake-up while a board is open (a message, an agent's report, a finished background task, the waiter),
   query `items` where `status == "answered"` (`board.py query items status=answered`), and once more before ending
   the turn.
-- For each reply found, first stamp `seenAt` with the current UTC time, pinned with the item's version as
-  `if_version` (the waiter prints it, `board.py get items <id>` gives it otherwise). If the stamp is refused, the
+- For each reply found, first stamp `seenAt` with the reply's own `repliedAt`, copied as you read it, pinned with the item's
+  version as `if_version` (the waiter prints both, `board.py get items <id>` gives them otherwise). Do not stamp the time
+  of the clock: in whole seconds it can lie before the reply, which then stays unread. If the stamp is refused, the
   person changed the reply in between: read the item again and stamp the new version. The page then shows "Claude
   has read this".
 - A reply can carry files the person pasted or dropped into the box (`files` on the item, each `{id, name, type,
@@ -1155,6 +1158,7 @@ The page sends Claude no requests. In the cog the person can:
 - tick "Let the board run Bob", shown on a board with an IBM Bob session, which the page writes as
   `meta/settings.runBob`: the board's server then runs that session's turns, and needs nothing from this one. Bob asks the
   person only for what its own approval settings do not allow already;
+- choose under "Explain with" who answers the page's Explain, which the page writes as `meta/settings.explainWith`;
 - tick "Phone push shows card numbers only", which the page writes as `meta/settings.pushNumbersOnly` (see "Phone
   push");
 - tick "Order cards manually", and move cards, which the page writes as `meta/order`. That document is the page's:

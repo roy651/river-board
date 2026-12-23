@@ -29,6 +29,7 @@ import os
 import queue
 import re
 import secrets
+import shlex
 import signal
 import string
 import sys
@@ -46,6 +47,7 @@ import board_driver
 import board_explain
 import board_hooks
 import board_items
+import board_overview
 import board_platform
 import board_team
 import board_updates
@@ -151,9 +153,9 @@ STAND_IN = """
   events.addEventListener("open", () => { if (presentAt && Date.now() - presentAt < 60000) presence(true); });
   // The stream reconnects by itself. Until it does, no session counts as listening.
   events.onerror = () => {
-    listening = { sessions: [], home: listening.home };
+    listening = { sessions: [], home: listening.home, agent: listening.agent, drivable: listening.drivable };
     for (const callback of listeningListeners) callback(listening);
-    const error = new Error("lost the connection to the board's server. Run /board in the session to start it again");
+    const error = new Error("lost the connection to the board's server. Open the board again in your session to start it");
     for (const callback of errorListeners) callback(error);
   };
 
@@ -469,6 +471,23 @@ def highest_install(project):
     `installPath` when the agent wrote one."""
     reaching = [(market, entry) for market, entry in agent.current().installs(project) if version_key(entry.get("version")) is not None]
     return max(reaching, key=lambda install: version_key(install[1]["version"]), default=None)
+
+
+def published_and_clone(project):
+    """What the update check kept of the newest published river-board ({version, changelog} or None), and, for an agent that
+    runs it from a git clone, {folder, version, commands}: the clone, the version in it now, and the two commands that
+    update it. Else None."""
+    adapter = agent.current()
+    install = highest_install(project)
+    if install or not adapter.RUNS_FROM_CLONE:
+        return board_updates.published(install[0]) if install else None, None
+    found = board_updates.clone_of(PLUGIN_ROOT)
+    if found is None:
+        return None, None
+    folder, base = found
+    script = PLUGIN_ROOT / "skills" / "board" / "board.py"
+    return board_updates.published_at(base), {"folder": folder, "version": plugin_version(), "commands": [
+        "git -C " + shlex.quote(folder) + " pull", "python3 " + shlex.quote(str(script)) + " init --agent " + adapter.NAME + " --yes"]}
 
 
 def changelog(project, published):
@@ -884,7 +903,8 @@ class Store:
         """board_doctor's lines for the home session, as the server sees them, and the sessions whose hooks it saw."""
         adapter = agent.current()
         answer = {"version": version, "pages": self.count("page"), "sessions": self.waiting_sessions(), "heard": self.heard(),
-                  "busy": self.busy_sessions(), "driven": self.driver.driven_names() if self.driver else []}
+                  "busy": self.busy_sessions(), "driven": self.driver.driven_names() if self.driver else [],
+                  "explain": board_explain.for_page(self)}
         with self.lock:
             seen = json.loads(json.dumps(self.hooks_seen))
         return {"agent": adapter.DISPLAY_NAME,
@@ -1063,10 +1083,13 @@ class Store:
 
     def announce_listening(self):
         """Tells every stream which sessions listen, the home session, the session record (records_for_page), what the
-        sessions the board runs are doing (`drive`, board_driver.Driver.view), and how it can run a session no conversation
-        is recorded for, by its name (`drivable`)."""
+        sessions the board runs are doing (`drive`, board_driver.Driver.view), the agent this server was started by (`agent`),
+        whose name an unrecorded session gets, and how it can run a session no conversation is recorded for, by its name
+        (`drivable`)."""
+        own = agent.current()
         with self.lock:
             self.broadcast(event_text("listening", {"sessions": self.waiting_sessions(), "home": self.home_session(), "records": self.records_for_page(),
+                                                    "agent": {"name": own.SHORT_NAME, "repliesThroughHooks": own.REPLIES_THROUGH_HOOKS},
                                                     "drive": self.driver.view() if self.driver else {},
                                                     "drivable": {adapter.SESSION_NAME: drive_fields(adapter) for adapter in board_driver.driven_adapters()}}))
 
@@ -1190,21 +1213,22 @@ class Handler(BaseHTTPRequestHandler):
             # `board` is this plugin's board.py, for the page's "Run once: python3 <board.py> meters-setup".
             # `installed` is the newest river-board Claude Code has installed, and `published` the newest its
             # marketplace publishes (see board_updates), for the page's update dot when either is above `version`, the
-            # version of this running server.
+            # version of this running server. `clone`: see published_and_clone.
             install = highest_install(self.server.project)
-            published = board_updates.published(install[0]) if install else None
+            published, clone = published_and_clone(self.server.project)
             # `active`: whether a board page is in use (presence); `heard`: when each session's waiter was last connected;
             # `busy`: the sessions with a running card or a reply not closed, for doctor's "not listening" rule; `driven`:
-            # those whose turns the board runs, which have no waiter to restart (board_hooks.lost_waiter).
+            # those whose turns the board runs, which have no waiter to restart (board_hooks.lost_waiter); `explain`: which
+            # agents can explain, and the one that does (board_explain.for_page).
             self.send_json(200, {"pages": store.count("page"), "waiters": store.count("waiter"), "sessions": store.waiting_sessions(),
                                  "active": store.page_in_use(), "heard": store.heard(), "busy": store.busy_sessions(),
                                  "driven": store.driver.driven_names() if store.driver else [],
                                  "version": self.server.version, "board": str(PAGE.resolve().with_name("board.py")),
                                  "installed": install[1]["version"] if install else None,
-                                 "published": published["version"] if published else None, "team": self.server.team.info()})
+                                 "published": published["version"] if published else None, "clone": clone, "team": self.server.team.info(),
+                                 "explain": board_explain.for_page(store)})
         elif url.path == "/api/changelog":
-            install = highest_install(self.server.project)
-            self.send_json(200, {"entries": changelog(self.server.project, board_updates.published(install[0]) if install else None)})
+            self.send_json(200, {"entries": changelog(self.server.project, published_and_clone(self.server.project)[0])})
         elif url.path == "/api/team":
             # The link's state, and from the team cache (never waiting on the hub) the roster, today's overview,
             # fetchedAt (the last good hub read), hubOk and the team's areas. rosterError is why the last hub read failed
@@ -1265,6 +1289,10 @@ class Handler(BaseHTTPRequestHandler):
                 # A browser names the page's address in Origin, which board.py never sends: so a page opened before an update,
                 # which does not say `page`, counts as the person too.
                 person = body.get("page") is True or body.get("phone") is True or self.headers.get("Origin") is not None
+                # The import of the phone page's replies writes none of what these two keep for the person.
+                if restore or not person or body.get("phone") is True:
+                    board_overview.check_writes(store, writes, restore)
+                    board_driver.check_settings(store, writes, restore)
                 if not restore:
                     board_waits.check_done(store, writes, body.get("personSaidSo") is True)
                     board_waits.note_writer(store, writes, person)
@@ -1296,7 +1324,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.store.note_hook(body.get("sid"), body.get("event"), body.get("agent"), body.get("folder"), body.get("session"))
             self.send_json(200, {"noted": True})
         elif url.path == "/api/explain":
-            # Runs on this request's own thread for up to board_explain.TIMEOUT_SECONDS; the server answers other
+            # Runs on this request's own thread for as long as the agent takes; the server answers other
             # requests meanwhile.
             try:
                 self.send_json(200, board_explain.explain(self.server.store, body, self.server.explaining))

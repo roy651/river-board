@@ -22,6 +22,8 @@ import board_platform
 NAME = "claude"
 DISPLAY_NAME = "Claude Code"
 SHORT_NAME = "Claude"     # how the page names it on a card
+RUNS_FROM_CLONE = False     # Claude Code installs river-board and lists it (installs)
+BOARD_COMMAND = "/board"   # what the person types to open a board
 INSTALL_HINT = "Install Claude Code (see https://code.claude.com), then run init again."
 INSTALL_COMMAND = "claude plugin install river-board --marketplace roy651/cc-plugins"
 # The board's waiter wakes a Claude Code session when a reply waits: the hooks hand nothing back.

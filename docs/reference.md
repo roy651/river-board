@@ -36,6 +36,13 @@ has no published version, so there is no check. The plugin option **Check GitHub
 (`check_updates`, on by default; `/plugin`, the Installed tab, river-board, Configure options) turns it off. The
 plugin's session start hook passes the option on to the server, so a change takes effect from the next session start.
 
+**A board that runs from a git clone** (Codex, Bob) has the dot too. The server asks the clone's own GitHub repository
+(`remote.origin.url`, when the clone holds the marketplace), at the same address, as often, and with the same silence on
+a failure. The dot says a newer version is published and gives the two commands, with a copy button in What's new:
+`git -C <clone> pull` and `python3 <board.py> init --agent <agent> --yes`. After the pull it gives the second one until the
+server runs the new version. Nothing is pulled by itself. An empty file `~/.claude/river-board/check_updates_off` turns the
+check off there.
+
 ## Quick start
 
 | You want | What to do | What happens |
@@ -102,7 +109,7 @@ plugin's session start hook passes the option on to the server, so a change take
 - **Findings that stay current**: the server stamps when a card's Updates and findings were last written, and
   `board.py check` names a card whose transcript ran 5 or more of Claude's lines past them.
 - **Cards in groups by state**: Incoming, Needs you, Running, Blocked, Idle, Parked, Done, each a group with a band
-  at its left that names the state, counts its cards and folds or opens the group on a click. Idle and Parked start
+  at its left that names the state, counts its cards (Needs you: those you have not answered) and folds or opens the group on a click. Idle and Parked start
   folded, and what you fold is kept per viewer. A state with no card has no group. Within a group, news first, but
   parked cards by due time only, soonest first. The split view's list uses the same groups. When the order changes
   while you read, the card you look at stays in place. A card's left edge carries its state's colour. A sub-card
@@ -639,7 +646,11 @@ hold the answer. Each ask adds its answer under the ones before, and the dialog 
 then goes. Each answer is kept by its question. When a call fails, **Try again** repeats it. Escape, Cancel or Close
 closes the dialog, and a question still waiting is not sent.
 
-The board's server asks Claude by running `claude -p` on your own Claude Code login, on the Haiku model, in safe mode
+**Who explains**: Claude Code when it is installed, else IBM Bob. With both, "Explain with" in the settings menu chooses
+(`meta/settings.explainWith`). When the chosen one is not installed any more, the dialog says so and offers the other: the
+board asks no other agent than the one the dialog named. With neither, the dialog says so.
+
+Claude: the board's server runs `claude -p` on your own Claude Code login, on the Haiku model, in safe mode
 (no plugins, hooks, skills, MCP servers or CLAUDE.md), with no tools and no saved session, from an empty temporary
 folder. Only a short list of the server's environment variables reaches it: the user name (the macOS keychain finds the
 login by it), the home and profile folders, `PATH`,
@@ -655,6 +666,15 @@ logged in, too slow, or answers something that cannot be read. Answers are cut a
 meaning and 850 for the summary. The newest 200 answers are kept in the collection `explains`, on your machine
 only, in files only your user can read; only the server writes them. The phone page on claude.ai has no
 question marks.
+
+IBM Bob (Bob Shell 2.2.0 or later): the server runs one turn of `bob acp` that cannot act, since the text can come from a
+teammate. It is a conversation of its own, never a card's, in an empty temporary folder, with no MCP servers and no
+subagents, in a mode made for it that has no tools. A Bob that does not open that mode is not asked. The board rejects
+any request of that turn and ends Bob at the first tool call of any kind. Your own hooks for Bob run in it as in every
+turn; river-board's do nothing. The conversation is deleted however the turn ended, also after a timeout: when Bob had to be ended, a
+short new process of it does that, and what fails is tried again when the server starts (`closed` in `drive.json`). It costs coins, so "Let
+the board run Bob" has to be on: with it off the dialog offers the switch. The answer says who gave it and what it cost, a kept answer costs nothing, and each turn
+counts in the 20 an hour. It gives up after 90 seconds.
 
 ## Install as an app
 
@@ -734,7 +754,9 @@ Each module covers:
   `statusline.py` always use the module's folder;
 - the installs and marketplaces the update dot and What's new read;
 - the hooks' input, the transcript the turn's full text comes from, and what the hooks print back to the agent;
-- the `claude` command Explain runs: its arguments, its environment and its model;
+- the `claude` command Explain runs: its arguments, its environment and its model; and on Bob the closed turn of Explain
+  (`CLOSED_COMMAND`, `CLOSED_WITHOUT`, `closed_mode`, `closed_place`, `closed_text`);
+- whether river-board runs from a git clone (`RUNS_FROM_CLONE`), and what opens a board (`BOARD_COMMAND`);
 - what `doctor` checks for the agent (its command, the plugin or hooks installed) and what `init` installs.
 
 How replies reach the session is two attributes of each module: `REPLIES_THROUGH_HOOKS` (the hooks hand them over,
@@ -779,17 +801,17 @@ What works on Codex:
   board's status, the scripts folder and the replies waiting.
 - The full text of a turn, from the Stop hook's input and Codex's rollout file (or the hook's last message alone when
   the rollout cannot be read).
-- Explain, with Claude Code's `claude` command when it is installed on the machine.
+- Explain, when Claude Code's `claude` command or IBM Bob is installed on the machine.
+- The update dot, from the clone's repository (see "Updates").
 
 What does not:
 
 - The session meters: Codex's status line is a list of built-in items and runs no command. `meters-setup` says so.
-- The update dot and What's new marks: Codex keeps no list of installed plugins river-board can read.
+- The button "Write overview": it wakes no Codex session. Ask your session for an overview.
 - Waking an idle session: no agent but Claude Code documents a wake when a background command ends, so a reply sent
   while a Codex session sits idle waits for its next prompt or turn end.
 - The board on the phone and moving a claude.ai board here: they need claude.ai's artifact tools. A Codex session
   answers a mirror request with `error` "the read-only copy needs Claude Code", which closes it.
-- The page labels the agent's lines "Claude": Codex writes `"who": "claude"` too, the role's name in the data.
 
 The Codex skill is made from the Claude Code skill by `codex/make_skill.py`, which changes only the agent's name and
 tool names and adds the section in `codex/skill_preface.md`; a test fails when the made file is out of date.
@@ -816,7 +838,8 @@ What works on Bob:
 - The SessionStart hook hands the board's status and the waiting replies to the session, the UserPromptSubmit hook
   hands the waiting replies with each prompt, and the Stop hook keeps the turn's text (the last assistant message)
   on the board.
-- Explain, with Claude Code's `claude` command when it is installed on the machine.
+- Explain, through Claude Code when it is installed, else through Bob itself (see "Explain").
+- The update dot, from the clone's repository (see "Updates").
 
 What does not, or only in part:
 
@@ -846,6 +869,10 @@ What does not, or only in part:
 
 #### The board runs Bob
 
+The switches that cost money are yours alone: "Let the board run Bob", "Explain with" and "Overview in the morning digest". The
+server refuses a session's write to them, and a restored snapshot keeps the values this board has, so on a new board you set
+them again.
+
 With "Let the board run Bob" ticked in the cog (`meta/settings.runBob`, off by default since each turn costs coins), the
 board's server runs Bob's turns itself (`board_driver.py`, over `bob acp`). It needs Bob Shell 2.2.0 or later. The same
 switch is a button under a reply on a Bob card while it is off.
@@ -854,6 +881,8 @@ switch is a button under a reply on a Bob card while it is off.
   What another session answers there, or moves there, waits for the next turn. A Bob card that was blocked by a card or an ask
   asks you when that is there, "W12 is finished. Go on with this card?": Go on starts the turn, Not now leaves it idle. The server waits
   3 seconds for more, then runs one turn for all that wait. A teammate's note, a due time and the digest start none.
+- **A written overview** is a turn too when Bob is the home session: your press on "Write overview", or your tick "Overview
+  in the morning digest", starts it. It is not a turn of your conversation: see "Written overview".
 - **The conversation** is the last one the session record has under the session's name, in its folder, else a new one in
   the board's folder. So Bob goes on where you left it in the terminal. A terminal that has the conversation open does not
   show the board's turns until you resume it (`bob --resume`). Bob's process closes after 10 minutes without work.
@@ -865,8 +894,8 @@ switch is a button under a reply on a Bob card while it is off.
   starts no turn. A permission is given only when you press that button on that ask and say nothing else: with words beside
   it (the phone page of an older version has a box for them) nothing runs, and the ask opens again with your words. A
   form that asks for more than one choice and one text is declined, with a line on the card. Bob never gets `--auto-approve`
-  or `--trust`: what Bob asks in the terminal, it asks here. Bob asks you only for what its own approval settings do not allow
-  already (the approval settings Bob keeps for the shell and the Bob IDE): with them open, it creates files and runs commands
+  or `--trust`: what Bob asks in the terminal, it asks here. What Bob does without asking you is its own setting: "Tool Auto-approval" in the
+  IBM Bob app's Settings, or `approval` in `~/.bob/settings/settings.json` where there is no app. With much allowed there, it creates files and runs commands
   without asking, here as in the terminal. The board never adds an approval, and cannot stop what Bob allows itself.
 - **Files** of a reply: images go to Bob as images (at most 10 MB in one turn), and every file as its path.
 - **Who can answer**: the page, and the import of the phone page's replies. `board.py` refuses every write on such an ask,
@@ -930,15 +959,15 @@ check, `ok`, `problem`, `info` or `n/a`, with the fix under each problem, and ex
 - waiter: listening for this session (Claude Code only; `n/a` on Codex and Bob). A waiter heard less than a minute
   ago, ten while its session has a running card or a reply not closed, is restarting after a wake (`info`): the page's
   rule for "not listening";
-- Explain command: the `claude` command Explain runs (`info` when it is missing);
+- Explain command: who explains, the `claude` command or a turn of Bob (`info` when neither is there);
 - phone push, for information only (never a problem): Claude Code's "Push when Claude decides" in `/config`
   (`agentPushNotifEnabled`), on or off as the project's `.claude/settings.local.json`, its `.claude/settings.json`,
   `~/.claude/settings.json` or, from older versions, `~/.claude.json` sets it, in that order. Set in none of them,
   Claude Code uses the value saved to your account, which no file holds, and the line says unknown. Managed settings are
   not read. Phone pushes need it on. `n/a` on Codex and Bob.
 
-On Bob, doctor adds three lines: agent version (`bob --version`, 2.0 or later), folder trust and other skills (see
-"Bob").
+On Bob, doctor adds four lines: agent version (`bob --version`, 2.0 or later), folder trust, approvals (where you set
+what Bob does without asking; doctor does not read it) and other skills (see "Bob").
 
 The settings menu's Connection check shows the same, as the board's server sees it (the home session, with any agent's hooks counted), and the
 Sessions table from the session record: one row per session name and conversation, the home session first, with the
@@ -1234,7 +1263,15 @@ asks your board's home session, which spends one turn on it. While no session li
 for the next one. The box keeps the latest overview of each window, and the two buttons switch between them. Each stays
 until a new one of its window takes its place, with the time it was written, "from N cards" and how many cards changed
 since. A label in it (W12, or Avery's W12) opens the card.
-It stays on your board: teammates do not see it. When no answer came within 30 minutes you can press again.
+It stays on your board: teammates do not see it. When no answer came within 30 minutes you can press again. On a board whose
+home session is a Bob the board runs, the server writes it (`board_overview_turn.py`). It builds the same input itself and asks a
+Bob that can only answer, as Explain does: a conversation of its own, without tools, deleted afterwards, since the input holds
+teammates' texts. It checks the lines as `overview-save` does and saves them with what the turn cost. The turn counts in the 20
+an hour and needs "Let the board run Bob". It gives up after 3 minutes. When no overview came of it, the reason stands under the
+button. A request gets one turn: neither a failure nor a restart of the server runs it again, only your next press does.
+
+Only the page asks for an overview, and the digest inside the server. The server refuses a write of a session to the request
+in `meta/overview`, and a restored snapshot brings the texts without an open request.
 
 Claude writes from the cards that changed in the window: at most 60 cards, 600 characters a field and 40 000 bytes in
 all. Cards with open asks stay first, then the most recent; the line says how many were left out. Of teammates' cards
@@ -1379,7 +1416,9 @@ seen.
 | `skills/board/board_push.py` | The lines of the phone push (`board.py push-text`) |
 | `skills/board/board_hooks.py`, `hooks/hooks.json` | The hooks: the Stop hook that sends each turn's full text to the board's server, and the session start; on Codex and Bob they also hand replies to the session |
 | `skills/board/board_driver.py`, `skills/board/acp_client.py` | The board running Bob's turns, and the client of the Agent Client Protocol it uses |
-| `skills/board/board_explain.py` | Explain: the prompt, the `claude -p` call and the kept answers |
+| `skills/board/board_explain.py` | Explain: the prompt, who explains, the `claude -p` call and the kept answers |
+| `skills/board/board_closed.py` | A turn of an agent the board can run in which it can only answer, for Explain and the overview |
+| `skills/board/board_overview_turn.py` | The written overview of a board whose home session the board runs |
 | `skills/board/board_updates.py` | The daily check of the published version, and the changelog's reader for What's new |
 | `skills/board/agent.py`, `skills/board/agent_claude.py`, `skills/board/agent_codex.py`, `skills/board/agent_bob.py` | The agent adapters: everything that depends on Claude Code, Codex or Bob (see Agents) |
 | `skills/board/board_doctor.py`, `skills/board/board_init.py` | `board.py doctor` and the session record, and `board.py init` (see Agents) |
@@ -1403,6 +1442,7 @@ seen.
 | `tests/test_wave2_0410.py` | Tests for the server a command starts (the newer of this code and the installed copy), the hooks finding the board through the session record, the Stop hook's waiter check, the board line at a resume or a compaction, and the "no hooks" mark |
 | `tests/test_areas_0410.py`, `tests/test_ask_ids_0410.py`, `tests/test_chat_0410.py` | Tests for areas, for the ids of asks and the digest's Read, and for the order of the lists, a card's part of a message and the overview's box |
 | `tests/test_waits_0430.py`, `tests/test_notes_0430.py`, `tests/test_page_0430.py` | Tests for cards that wait and finish, for notes on two boards and a hub, and for the page: the panel, the note an ask holds, and each area's place |
+| `tests/test_explain_0440.py`, `tests/test_overview_0440.py`, `tests/test_bob_alone_0440.py`, `tests/test_defects_0440.py` | Tests for a board with Bob alone: Explain and the overview through Bob, what the page says there, and the small defects 0.44.0 fixes |
 | `tests/check.py` | The unit suite, then the scenario tests a change touches (`--run` runs named ones) |
 | `tests/scenarios/` | Scenario tests: real Claude Code conversations on this checkout, on scratch boards (see its README) |
 | `tests/test_hub.py`, `tests/test_team.py` | Tests for the hub alone, and for moves and notes between two boards and a hub on loopback |

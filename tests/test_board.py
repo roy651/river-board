@@ -74,6 +74,11 @@ PAGE_CONSTS = ("const AREA_MAX", "const ALL_TABS", "let windowTab", "const ASK_L
 # Chrome shows them (test_driver_page_0420.py).
 NO_DRIVE = """Object.assign(globalThis, { driveOf: () => null, boardRuns: () => false, driveStatus: () => null, driveView: () => ({ state: "", line: "", cards: [] }), showRunBob() {},
   agentName: () => "Claude", cardAgent: () => "Claude", lineAgent: () => "Claude", takesCard: () => "wakes" });
+// What 0.44.0's drawings ask about the agent that explains, the new card's form and a blocked card, where a test does not
+// bring the page's own.
+for (const [name, plain] of Object.entries({ explainCosts: () => "", drawExplainNote() {}, whoExplains: () => ({ key: "claude", name: "Claude", setting: null }), explainersChanged() {},
+  drawNewFormNames() {}, newCardSession: () => "home", newFormKept: () => null, keepDrafts() {}, showPhonePossible() {}, commandBox: () => null, blockedNote: () => null }))
+  if (!(name in globalThis)) globalThis[name] = plain;
 // Nor of finished and waiting cards, notes to teammates, and where the person was (test_page_0430.py shows them).
 Object.assign(globalThis, { finishedUnread: () => false, blockerOf: () => null, waitersLines: () => [], noteArea: () => [], heldNote: () => null, canReopen: () => false, panel: null, checkPanel() {},
   onlyRead: () => null, comeBack() {}, settlePlace() {}, keepPlaceSoon() {}, goToTab: (key) => { chooseTab(key); render(); }, drawnTab: {}, listed: [], sessionStorage: { getItem: () => null, setItem() {} } });
@@ -117,6 +122,7 @@ class BoardTest(unittest.TestCase):
         # No conversation id: a suite run from a Claude Code session would otherwise send that session's id, and
         # board.py's check of the session record could refuse a command (the tests of the record set their own).
         self.board_home = Path(tempfile.mkdtemp(prefix="board-registry-"))
+        (self.board_home / "check_updates_off").write_text("off\n")  # for the agents without plugin options
         # An empty home: no server or board.py a test starts reads the person's installed river-board (board.py
         # server_script would start a newer installed copy). Headless Chrome gets REAL_HOME back.
         empty_home = Path(tempfile.mkdtemp(prefix="board-test-home-"))
@@ -797,7 +803,7 @@ class PageTest(BoardTest):
         for gone in ["sendToClaude", "canSendToClaude", 'id="tell"', "tellSoon", "snapNow"]:
             self.assertNotIn(gone, page)
         self.assertIn('id="echoReplies"', page)
-        self.assertIn("No session is listening. Replies are read at Claude's next turn.", page)
+        self.assertIn("No session is listening. Replies are read at ", page)
 
     def test_page_data_actions(self):
         self.start_server()
@@ -851,9 +857,9 @@ globalThis.EventSource = class { constructor() { sources.last = this; } addEvent
         self.start_server()
         script = self.NODE_PRELUDE + page_function("logTime") + "\n" + page_function("unseen") + """
 const item = { status: "answered", repliedAt: "2026-12-07T10:00:05.300Z", seenAt: "2026-12-07T10:00:05Z" };
-console.log(JSON.stringify([unseen(item), unseen(Object.assign({}, item, { seenAt: "2026-12-07T10:00:06Z" }))]));
+console.log(JSON.stringify([item.seenAt, "2026-12-07T10:00:06Z", item.repliedAt, "2026-12-07T10:00:05.299Z"].map(seenAt => unseen(Object.assign({}, item, { seenAt })))));
 """
-        self.assertEqual(self.run_node(script), [True, False])
+        self.assertEqual(self.run_node(script), [True, False, False, True])
 
     def test_page_card_number_is_pinned(self):
         self.start_server()
@@ -1959,7 +1965,7 @@ const off = draw({});
 console.log(JSON.stringify({ before, fresh, oldQuotas, oldContext, noContext, off, quoted: shellQuote("/Users/a b/it's/board.py") }));
 """
         result = self.run_page_code(script)
-        self.assertEqual(result["before"], {"shown": [], "hint": [True, "Type /river-board:board meters in the session\nOr run once in a terminal: python3 <the plugin's skills/board/board.py> meters-setup"]})
+        self.assertEqual(result["before"], {"shown": [], "hint": [True, ""]})
         # No age text in the row: the age is only in each meter's tooltip.
         self.assertEqual([c[:2] for c in result["fresh"]["shown"]], [["span", "compact"], ["span", "meter ctx"], ["span", "meter h5 high"], ["span", "meter d7"]])
         self.assertEqual(result["fresh"]["shown"][1][3], "Context window: 45% used, read 10 min ago")
@@ -3088,7 +3094,7 @@ const open = (typed) => { const pen = find("a", n => n.className === "titlepen")
                          {k: v for k, v in before.items() if k not in ("title", "updatedAt", "updated", "readAt")})
         # A card with unread news keeps it: no readAt in that write.
         self.assertEqual(result["unreadKept"], [True, True, True])
-        self.assertEqual(result["hostile"], ["<img src=x onerror=1>", ["span", "<img src=x onerror=1>", "button"]])
+        self.assertEqual(result["hostile"], ["<img src=x onerror=1>", ["span", "<img src=x ", "span"]])
         self.assertEqual(result["writes"], [[["update", "streams", "a", ["readAt", "title", "titleBy", "updated", "updatedAt"]]],
                                             [["update", "streams", "a", ["title", "titleBy", "updated", "updatedAt"]]]])
         self.assertIn(".stream-head:hover .titlepen, .titlepen:focus-visible { opacity: 1; }", page)
@@ -4085,9 +4091,9 @@ const entries = () => nodes.explainBody.children.map(e => e.children.map(c => c.
         self.assertEqual(result["retried"][1], ["p.explainq:Why one flake?", "p.:Because one flake is enough."])
         self.assertEqual(result["afterClose"], {"sent": 4, "last": [["p.explainq:A third?", "div.wait:Asking Claude…"], ["p.explainq:A fourth?", "div.wait:Waiting for an earlier question to finish…"]]})
         self.assertEqual(result["reopened"], {"quote": "one flake", "entries": [], "close": "Cancel"})
-        base = {"stream": "a", "text": "The canary veto trips on one flake."}
+        base = {"stream": "a", "text": "The canary veto trips on one flake.", "by": "claude"}  # whom the dialog named
         self.assertEqual(result["sent"], [base, dict(base, question="Why one flake?"), dict(base, question="Why one flake?"), dict(base, question="A third?"),
-                                          {"stream": "a", "text": "one flake", "block": "The canary veto trips on one flake."}])
+                                          {"stream": "a", "text": "one flake", "block": "The canary veto trips on one flake.", "by": "claude"}])
         self.assertNotIn("Ask again", page)
         self.assertIn('placeholder="Or ask your question about this"', page)
         self.assertIn('id="explainQuestion" type="text" maxlength="300"', page)
@@ -4400,7 +4406,7 @@ const button = (node, label) => all(node).find(n => n.tag === "button" && textOf
 const item = { id: "i1", stream: "s1" };
 const reply = () => sendItem(item, { choice: "", reply: "hi" });
 const note = async () => { drafts["ask:s1"] = { reply: "a note", files: [] }; await button(noteBox({ id: "s1", title: "S" }), "Send").handlers.click(); };
-const lost = new Error("lost the connection to the board's server. Run /board in the session to start it again");
+const lost = new Error("lost the connection to the board's server. Open the board again in your session to start it");
 const disconnect = () => { for (const callback of streamErrors) callback(lost); };
 const snapshot = () => { for (const callback of snapshots) callback({ docs: [] }); };
 (async () => {
@@ -4420,9 +4426,9 @@ const snapshot = () => { for (const callback of snapshots) callback({ docs: [] }
 })();
 """
         result = self.run_page_code(script)
-        down = "The board's server is not running. Your text is kept; send it again after /board in the session."
+        down = "The board's server is not running. Your text is kept: open the board again in your session, then send it."
         refused = "Could not save: no document items/i1 to update. Your text is still in the box."
-        lost = "The board's store reported: lost the connection to the board's server. Run /board in the session to start it again"
+        lost = "The board's store reported: lost the connection to the board's server. Open the board again in your session to start it"
         # No answer at all: the server is down. A later send that goes through clears it.
         self.assertEqual((result["down"], result["afterSend"]), (down, ""))
         # The stream's errors while the server stays down leave the text in place; the snapshot after the reconnect clears it.
@@ -4440,7 +4446,7 @@ const state = { error: "" };
 function render() {}
 const after = (banner) => { state.error = banner; clearSendFailure(); return state.error; };
 const others = [
-  "The board's store reported: lost the connection to the board's server. Run /board in the session to start it again",
+  "The board's store reported: lost the connection to the board's server. Open the board again in your session to start it",
   "The board's store reported: an error",
   "The board's store did not answer. Reload the page, or run /board in the session.",
   "Not saved: the card is done.",
@@ -5426,7 +5432,7 @@ applyZone("Asia/Jerusalem");
 const newRepeat = { on: true, attention: "", form: freshSchedule(), error: "" };
 drawNewRepeat();
 const box = nodes.nsRepeatFields;
-const drawn = { hidden: box.hidden, placeholder: nodes.nsText.placeholder, fields: all(box).filter(n => ["select", "input"].includes(n.tag)).map(n => [n.id, String(n.value)]) };
+const drawn = { hidden: box.hidden, fields: all(box).filter(n => ["select", "input"].includes(n.tag)).map(n => [n.id, String(n.value)]) };
 const noAttention = newRecurringCard("Nightly", "Read the suite.");
 newRepeat.attention = "a new failure";
 const made = newRecurringCard("Nightly", "Read the suite.");
@@ -5437,11 +5443,11 @@ const hourly = newRecurringCard("Nightly", "Read the suite.");
 // The zone is stored as Intl spells it; an offset is refused.
 const zones = ["utc", "europe/london", "+05:00", "Mars/Olympus"].map(tz => { const made = scheduleOf({ every: "daily", at: "09:00", tz }); return made.error || made.schedule.tz; });
 newRepeat.on = false; drawNewRepeat();
-console.log(JSON.stringify({ drawn, noAttention, made, badHours, zones, hourly: hourly.card.repeat, off: [box.hidden, box.children.length, nodes.nsText.placeholder] }));
+console.log(JSON.stringify({ drawn, noAttention, made, badHours, zones, hourly: hourly.card.repeat, off: [box.hidden, box.children.length] }));
 """
         result = self.run_page_code(script)
         # Daily at 09:00 in the zone the viewer chose, with the line on what is worth attention first.
-        self.assertEqual(result["drawn"], {"hidden": False, "placeholder": "What Claude does at every run",
+        self.assertEqual(result["drawn"], {"hidden": False,
                                            "fields": [["nsAttention", ""], ["sched-every-new", "daily"], ["sched-at-new", "09:00"], ["sched-tz-new", "Asia/Jerusalem"]]})
         self.assertEqual(result["noAttention"], {"error": "write what counts as worth your attention"})
         self.assertEqual(result["made"]["card"], {"repeat": {"every": "daily", "hours": None, "at": "09:00", "day": None, "tz": "Asia/Jerusalem",
@@ -5453,11 +5459,11 @@ console.log(JSON.stringify({ drawn, noAttention, made, badHours, zones, hourly: 
         self.assertEqual(result["zones"], ["UTC", "Europe/London", refused, refused])
         self.assertEqual(result["hourly"], {"every": "hours", "hours": 6, "at": None, "day": None, "tz": "UTC",
                                             "instructions": "Read the suite.\n\nWorth my attention: a new failure", "paused": False})
-        self.assertEqual(result["off"], [True, 0, "What you want done, what you already know, and what you want back"])
+        self.assertEqual(result["off"], [True, 0])
         # The form's submit writes these fields into the new card and the note as its first item.
         self.assertIn("recurring ? recurring.card : {}, newStreamPlace(), newStreamPrivacy());", page)
         self.assertIn("const note = recurring ? recurring.note : text;", page)
-        self.assertIn('<label class="check"><input type="checkbox" id="nsRepeat"> New recurring card: Claude runs it on a schedule</label>', page)
+        self.assertIn('<label class="check"><input type="checkbox" id="nsRepeat"> <span id="nsRepeatWords">New recurring card: Claude runs it on a schedule</span></label>', page)
 
 
 class CliTest(BoardTest):
@@ -6133,6 +6139,8 @@ class CliTest(BoardTest):
         item = {"status": "answered", "repliedAt": "2026-12-07T10:00:05.300Z", "seenAt": "2026-12-07T10:00:05Z"}
         self.assertTrue(board.unseen(item))
         self.assertFalse(board.unseen(dict(item, seenAt="2026-12-07T10:00:06Z")))
+        self.assertFalse(board.unseen(dict(item, seenAt=item["repliedAt"])))  # what a session stamps
+        self.assertTrue(board.unseen(dict(item, seenAt=item["repliedAt"], repliedAt="2026-12-07T10:00:05.301Z")))
 
     def test_query_matches_a_number_like_string(self):
         self.start_server()

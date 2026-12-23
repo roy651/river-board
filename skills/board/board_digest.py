@@ -213,7 +213,7 @@ def unread_entries(live, reads, talk, zone):
         if updated is not None and str(card["updatedAt"]) > mark:
             found.append(entry(card, short(card.get("news")) or "updated " + shown(updated, zone)))
         elif line_at > mark and board.parse_time(line_at) is not None:
-            found.append(entry(card, "Claude wrote at " + shown(board.parse_time(line_at), zone)))
+            found.append(entry(card, "a new line in its chat at " + shown(board.parse_time(line_at), zone)))
     return found
 
 

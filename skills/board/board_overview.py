@@ -1,7 +1,8 @@
 """The written overview: what the team works on, in 5 to 10 lines that the home session writes on request.
 
 The page's "Write overview" button, or the morning digest when the person turned that on, raises the counter `request`
-in meta/overview. The home session's waiter wakes on it. The session reads `board.py overview-input`, one capped JSON
+in meta/overview. The home session's waiter wakes on it, or the server writes it through an agent it can run
+(board_overview_turn.py). The session reads `board.py overview-input`, one capped JSON
 of the cards that moved, writes the lines, and stores them with `board.py overview-save`. meta/overview holds:
 
   request, requestedAt, requestWindow, requestedBy   the last request; requestedBy is "page" or "digest"
@@ -9,9 +10,11 @@ of the cards that moved, writes the lines, and stores them with `board.py overvi
                                                      that overview serves it, else the digest asks after it
   input     {request, window, cards, leftOut, at, tries}   the last overview-input: that request is being written;
                                                      tries counts the inputs read for it
+  turn      {request, at, error}                     the last request the server gave a turn itself, and why no overview
+                                                     came of it (board_overview_turn.py)
   handled                                            the number of the request the last save answered
-  saved     {window: {text, at, by, cards, leftOut}}   the latest overview of each window; a new one replaces only its
-                                                     own. Before 0.41.0 the document held one, in text, window, at, by,
+  saved     {window: {text, at, by, cards, leftOut}}   the latest overview of each window, with `cost` when the board ran the
+                                                     agent for it; a new one replaces only its own. Before 0.41.0 the document held one, in text, window, at, by,
                                                      cards and leftOut: texts_of reads it as that window's
 
 No model is called here: this module builds the input and the writes, for board.py and board_digest.py.
@@ -21,7 +24,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 import board_share
-from board_cards import label_of, whole
+from board_cards import Refused, label_of, whole
 
 WINDOWS = {"today": timedelta(days=1), "7d": timedelta(days=7)}  # today is the last 24 hours, so a morning has something to say
 WINDOW_WORDS = {"today": "the last 24 hours", "7d": "the last 7 days"}
@@ -222,6 +225,28 @@ def input_write(doc, answer, now):
     return meta_write(doc, {"input": taken})
 
 
+REQUEST_FIELDS = ("request", "requestedAt", "requestedBy", "requestWindow", "digestWaits", "turn")
+
+
+def check_writes(store, writes, restore=False):
+    """Refuses a write of a session (of anything but the page) that asks for an overview: only the person does, since the
+    board may run a paid turn for it, or the digest inside the server. A session marks a request as being written
+    (`input`), saves the text and marks it handled, which its own commands do. A restored request counts as handled. The
+    caller holds the store's lock."""
+    for write in writes:
+        if write.get("collection") != "meta" or str(write.get("doc_id")).lower() != "overview":
+            continue
+        held, data = overview_doc([dict((store.get("meta", "overview") or {"data": {}})["data"], id="overview")]), write.get("data")
+        data = data if isinstance(data, dict) else {}
+        if restore:
+            write["data"] = dict(data, handled=max(number(data.get("handled")), number(data.get("request")), number(held.get("request"))), digestWaits=None)
+            continue
+        after = {} if write.get("op") == "delete" else data if write.get("op") == "set" else dict(held, **data)
+        changed = [field for field in REQUEST_FIELDS if after.get(field) != held.get(field) and not (field == "digestWaits" and after.get(field) is None)]
+        if changed or number(after.get("handled")) < number(held.get("handled")):
+            raise Refused(403, "meta/overview: only the person asks for an overview, on the page (" + ", ".join(changed or ["handled"]) + ")")
+
+
 def meta_write(doc, data):
     return {"op": "update" if doc else "set", "collection": "meta", "doc_id": "overview", "data": data}
 
@@ -236,14 +261,17 @@ def text_problem(text):
     return None
 
 
-def save_writes(board, text, by, now):
-    """The writes that store an overview and mark its request handled. One the digest asked for, or waited for, also
-    goes on that morning's digest card. Refused (None) before any overview-input."""
+def save_writes(board, text, by, now, cost=None):
+    """The writes that store an overview, with what its turn cost when the board ran it, and mark its request handled. One
+    the digest asked for, or waited for, also goes on that morning's digest card. Refused (None) before any overview-input."""
     doc = overview_doc(board["meta"])
     taken = doc.get("input")
     if not isinstance(taken, dict):
         return None
-    texts = dict(texts_of(doc), **{taken["window"]: {"text": text.strip(), "at": iso(now), "by": by, "cards": taken["cards"], "leftOut": taken["leftOut"]}})
+    before = texts_of(doc)
+    # An update merges, so the cost of the text it replaces has to go.
+    price = {"cost": cost} if cost is not None or (before.get(taken["window"]) or {}).get("cost") is not None else {}
+    texts = dict(before, **{taken["window"]: dict({"text": text.strip(), "at": iso(now), "by": by, "cards": taken["cards"], "leftOut": taken["leftOut"]}, **price)})
     old_fields = {key: None for key in ("text", "window", "at", "by", "cards", "leftOut") if doc.get(key) is not None}
     writes = [meta_write(doc, dict(old_fields, saved=texts, handled=taken["request"], digestWaits=None))]
     for_digest = doc.get("requestedBy") == "digest" or doc.get("digestWaits")

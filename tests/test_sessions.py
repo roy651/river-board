@@ -600,7 +600,7 @@ class BoardCheckTest(RecordTestBase):
         self.assertIn("To run it on this one: python3 " + str(CLI) + " --project " + str(joined) + " status", done.stderr)
 
     def test_a_waiter_whose_pointer_goes_ends_with_no_board(self):
-        """The session record is read at the waiter's first pass only: a pointer gone later is NO_BOARD, as in 0.35.4."""
+        """The session record is read at the waiter's first pass only: a pointer gone later is no_board, as in 0.35.4."""
         self.start_server()
         self.addCleanup(self.stop_server_in, self.project)
         _, connection = self.waiter_stream("alpha", ALPHA_ID, folder=str(self.project))
@@ -617,7 +617,7 @@ class BoardCheckTest(RecordTestBase):
         self.stop_server_in(self.project)
         self.assertTrue(wait_until(lambda: waiter.poll() is not None, 30))
         output = self.end(waiter)
-        self.assertEqual((waiter.returncode, output[1].strip()), (1, board.NO_BOARD), output)
+        self.assertEqual((waiter.returncode, output[1].strip()), (1, board.no_board()), output)
         self.assertFalse((other / ".claude" / "board" / "server.json").exists())
 
     def test_a_plain_wait_below_a_board_its_waiter_listened_on_passes(self):
@@ -705,7 +705,7 @@ class BoardCheckTest(RecordTestBase):
         self.assertIn("alpha on Test: python3 " + str(CLI) + " --project " + str(self.project.resolve()) + " get meta board", done.stderr)
         self.assertIn("beta on Other: python3 " + str(CLI) + " --project " + str(other) + " get meta board", done.stderr)
         nobody = self.run_cli(["get", "meta", "board"], sibling, conversation=OTHER_ID)
-        self.assertEqual((nobody.returncode, nobody.stderr.strip()), (1, board.NO_BOARD))
+        self.assertEqual((nobody.returncode, nobody.stderr.strip()), (1, board.no_board()))
 
     def test_doctor_names_the_conversations_board(self):
         self.start_server()

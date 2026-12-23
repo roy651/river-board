@@ -12,7 +12,8 @@ A name river-board does not know gets one warning on stderr per process, and the
 Bob's adapter has three names the others lack, asked for only where present: note_session (the hooks note Bob's
 session id, which its shell does not have), more_checks (doctor's lines for Bob only) and SESSION_NAME (the session
 name board.py works as in a Bob shell, see board.agent_session). An adapter whose DRIVE_COMMAND is not None has the other
-DRIVE_ names too: how the board runs that agent's turns (board_driver.py).
+DRIVE_ names too: how the board runs that agent's turns (board_driver.py). One with closed_mode can answer in
+a turn without tools (board_closed.py), and has CLOSED_COMMAND, CLOSED_WITHOUT, closed_place and closed_text beside it.
 """
 
 import os
@@ -25,6 +26,7 @@ import board_platform
 
 AGENTS = {"claude": agent_claude, "codex": agent_codex, "bob": agent_bob}
 VARIABLE = "RIVER_BOARD_AGENT"
+GITHUB_URL = agent_claude.GITHUB_URL   # a git remote on GitHub, for any agent
 warned = False
 nearest = []   # the nearest agent process's name, once looked up
 

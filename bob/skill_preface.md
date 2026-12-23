@@ -45,8 +45,8 @@ sections; this section is added. Where the text below and this section differ, t
   `the read-only copy needs Claude Code`, so the request closes, and tell the person it needs a Claude Code session.
   The section "Board on the phone" is left out of this skill.
 - Bob has no tool that pushes to the person's phone: the section "Phone push" is left out of this skill.
-- Explain on the page runs Claude Code's `claude` command when it is installed; on a machine without it the page says
-  the command is not found.
+- Explain and the "Write overview" button on the page are no work of yours: the board asks a Bob of its own without tools
+  (or Claude Code's `claude` command, for Explain). When the person asks you for an overview, do as "Written overview" says.
 - Bob runs the plugin's hooks only in folders the person trusted. `python3 <the board's scripts folder>/board.py
   doctor` says whether the plugin is installed, the folder trusted and the hooks firing; `board.py init --agent bob`
   installs the plugin.

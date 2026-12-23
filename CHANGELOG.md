@@ -6,6 +6,32 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.44.0 (2026-12-23)
+
+- Explain works without Claude Code: IBM Bob explains (Bob Shell 2.2.0 or later). It runs one turn in a conversation of its
+  own, in a mode with no tools, so a text from a teammate cannot make it do anything. It costs coins, about 0.02, which the
+  dialog says, and counts in the 20 turns an hour. With both installed, "Explain with" in the settings menu chooses. When the
+  chosen one is not installed any more, the dialog says so and offers the other: none takes its place by itself.
+- "Write overview", and the overview in the morning digest, work on a board whose home session is a Bob the board runs. Your
+  press or your tick starts one turn without tools, outside your own conversation. What went wrong stands at the button, and
+  no turn is run again by itself. A session cannot ask for an overview, only you can.
+- The settings that cost money are yours alone: a session cannot change "Let the board run Bob", "Explain with" or "Overview in
+  the morning digest", and a restored snapshot keeps the values your board has.
+- A board that runs from a git clone (Codex, Bob) shows the update dot too, with the two commands that update it. Nothing is
+  pulled by itself.
+- The page names the agent you work with everywhere: the new card's form, the empty board, the session chip, the messages
+  when the server is down. What only Claude Code has, the phone page, its pushes and the meters, is not offered on others.
+- `board.py doctor` and the switch "Let the board run Bob" say where you set what Bob does without asking.
+- Fixed: after your answer a card dropped to the end of Needs you. It keeps its place until its session takes it up, and
+  the group's number counts the cards that still need you.
+- Fixed: the pill stayed at "sent to Claude" when the session read a reply within its second. Sessions now stamp the time of
+  the reply they read, so a reply you change within the same second is still read.
+- Fixed: a new card disappeared in the folded Idle group. The group opens for it, and when it is the only one with cards.
+- Fixed: the lock could wrap alone onto a line under a title.
+- The list's row of a blocked card says on whom or what it waits. The phone page goes along to Sent when your reply empties
+  Needs you. The New work stream form keeps its text, its area and
+  its Private tick over a reload. Insights says when no card finished yet.
+
 ## 0.43.0 (2026-12-22)
 
 - You finish the cards. When its work is done, a session puts the result on the card with one button, Read, and your press

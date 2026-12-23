@@ -23,6 +23,7 @@ from test_board import CLI, PLUGIN_VERSION, SKILL, BoardTest
 
 sys.path.insert(0, str(SKILL))
 import agent_claude  # noqa: E402
+import board_server  # noqa: E402
 import board_updates  # noqa: E402
 
 OPTION = "CLAUDE_PLUGIN_OPTION_CHECK_UPDATES"
@@ -91,6 +92,7 @@ class UpdateCheckTest(BoardTest):
         environment.start()
         self.addCleanup(environment.stop)
         os.environ.pop(OPTION, None)  # the check is on, as by default
+        (self.board_home / board_updates.OFF_FILE).unlink()
         self.github = FakeGitHub()
         self.addCleanup(self.github.stop)
         host = mock.patch.object(board_updates, "RAW_HOST", self.github.host)
@@ -120,6 +122,49 @@ class UpdateCheckTest(BoardTest):
 
     def ago(self, **delta):
         return board_updates.stamp(datetime.now(timezone.utc) - timedelta(**delta))
+
+    def clone(self, origin, listed=True):
+        """A git clone of the marketplace with river-board in it. Gives river-board's folder."""
+        clone = Path(tempfile.mkdtemp(prefix="board clone-")).resolve()
+        plugin = clone / "plugins" / "river-board"
+        (plugin / ".claude-plugin").mkdir(parents=True)
+        (plugin / ".claude-plugin" / "plugin.json").write_text(json.dumps({"version": "0.44.0"}))
+        if listed:
+            (clone / ".claude-plugin").mkdir()
+            (clone / ".claude-plugin" / "marketplace.json").write_text("{}")
+        subprocess.run(["git", "init", "-q", str(clone)], check=True)
+        subprocess.run(["git", "-C", str(clone), "config", "remote.origin.url", origin], check=True)
+        return plugin
+
+    def test_a_clone_asks_its_own_repository_and_the_page_gets_the_two_commands(self):
+        for origin in ("https://github.com/owner/repo.git", "https://name:not-a-token@github.com/owner/repo", "git@github.com:owner/repo.git"):
+            plugin = self.clone(origin)
+            self.assertEqual(board_updates.clone_of(plugin), (str(plugin.parents[1]), self.github.host + "/owner/repo/HEAD/plugins/river-board/"))
+        self.github.publish("0.99.0")
+        with mock.patch.object(board_server, "PLUGIN_ROOT", plugin):
+            for name in ("bob", "codex"):
+                with mock.patch.dict(os.environ, {"RIVER_BOARD_AGENT": name}):
+                    board_updates.published_at(board_updates.clone_of(plugin)[1], wait=True)
+                    published, found = board_server.published_and_clone(self.project)
+                    self.assertEqual((published["version"], found["version"], found["folder"]), ("0.99.0", "0.44.0", str(plugin.parents[1])))
+                    self.assertEqual(found["commands"], ["git -C '" + str(plugin.parents[1]) + "' pull",
+                                                         "python3 '" + str(plugin / "skills" / "board" / "board.py") + "' init --agent " + name + " --yes"])
+            self.assertEqual(len(self.github.asked), 2)  # plugin.json and the changelog, once a day for both agents
+            # Claude Code has its own list of installs: a checkout of the plugin it runs from is not asked about.
+            with mock.patch.dict(os.environ, {"RIVER_BOARD_AGENT": "claude"}):
+                self.assertEqual(board_server.published_and_clone(self.project), (None, None))
+            (self.board_home / board_updates.OFF_FILE).write_text("off\n")
+            with mock.patch.dict(os.environ, {"RIVER_BOARD_AGENT": "bob"}):
+                self.assertIsNone(board_server.published_and_clone(self.project)[0])
+
+    def test_a_folder_that_is_no_clone_of_a_marketplace_on_github_is_not_asked_about(self):
+        loose = Path(tempfile.mkdtemp(prefix="board-loose-")) / "plugins" / "river-board"
+        loose.mkdir(parents=True)
+        for plugin in (self.clone("https://gitlab.com/owner/repo.git"), self.clone("https://github.com/owner/repo.git", listed=False), loose):
+            self.assertIsNone(board_updates.clone_of(plugin))
+        plugin = self.clone("https://github.com/owner/other.git")
+        with mock.patch.dict(os.environ, {"PATH": "/nowhere"}):  # no git
+            self.assertIsNone(board_updates.clone_of(plugin))
 
     def test_the_address_comes_from_the_marketplace_as_claude_code_knows_it(self):
         self.marketplace({"source": "github", "repo": "owner/repo"})

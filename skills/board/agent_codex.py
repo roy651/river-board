@@ -17,6 +17,8 @@ import agent_claude
 NAME = "codex"
 DISPLAY_NAME = "Codex"
 SHORT_NAME = "Codex"
+RUNS_FROM_CLONE = True      # no plugin system: init connects the clone it runs from
+BOARD_COMMAND = "$river-board open"   # what the person types to open a board
 INSTALL_HINT = "Install the Codex CLI (see https://developers.openai.com/codex), then run init again."
 # Codex documents no way to wake an idle session when a background command ends, so the board's waiter is not used.
 # The Stop hook hands waiting replies back as the next prompt, and the UserPromptSubmit hook adds them as context.

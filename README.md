@@ -66,7 +66,8 @@ versions by itself. See [Updates](docs/reference.md#updates). What changed in ea
 4. Answer the first card: pick an option or write a reply, and press Send. Codex reads it when its turn ends, or with your
    next prompt when it sits idle.
 
-To update: `git -C ~/cc-plugins pull`, then the last `init` command again. More in [Codex](docs/reference.md#codex).
+To update, when the dot by the settings button says so: `git -C ~/cc-plugins pull`, then the last `init` command again. More
+in [Codex](docs/reference.md#codex).
 
 ### IBM Bob
 
@@ -90,16 +91,18 @@ To update: `git -C ~/cc-plugins pull`, then the last `init` command again. More 
    in your browser.
 
 4. Answer the first card: pick an option or write a reply, and press Send. Bob reads it with your next prompt. To have it
-   answered at once, press "Let the board run Bob" under the reply (Bob Shell 2.2.0 or later). Each turn costs coins. Bob asks
-   you only for what its own approval settings do not allow already.
+   answered at once, press "Let the board run Bob" under the reply (Bob Shell 2.2.0 or later). Each turn costs coins. What Bob
+   does without asking you is its own setting: "Tool Auto-approval" in the IBM Bob app's Settings, or `approval` in
+   `~/.bob/settings/settings.json` where there is no app.
 
-To update: `git -C ~/cc-plugins pull`, then the last `init` command again. More in [Bob](docs/reference.md#bob).
+To update, when the dot by the settings button says so: `git -C ~/cc-plugins pull`, then the last `init` command again. More
+in [Bob](docs/reference.md#bob).
 
 ### Without Claude Code
 
-On a machine with only Codex or Bob these are missing: Explain, which runs the `claude` command, the board on your phone and
-its pushes, the session meters, and the update dot. A written overview is not started by its button, which wakes a Claude Code
-session: ask your session for one. Everything else works.
+Missing on a machine with only Codex or Bob: the board on your phone with its pushes, and the session meters. On Codex alone
+also Explain, and a written overview is not started by its button: ask your session for one. With Bob both need "Let the
+board run Bob", since each is a turn that costs coins.
 
 ## Why
 
@@ -234,7 +237,7 @@ The full reference is in [docs/reference.md](docs/reference.md):
 
 ## Requirements
 
-- Claude Code, or OpenAI's Codex CLI. Codex has no session meters, update dot or board on the phone, and a reply
+- Claude Code, or OpenAI's Codex CLI. Codex has no session meters or board on the phone, and a reply
   sent while a Codex session sits idle waits for its next prompt or turn end. See [Codex](docs/reference.md#codex).
 - Or IBM Bob (Bob Shell 2.0 or later). Bob has no session meters, phone push or board on the phone, and runs
   river-board's hooks only in folders you trusted. See [Bob](docs/reference.md#bob).
