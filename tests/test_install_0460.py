@@ -175,7 +175,7 @@ class Machine:
 
     def first_card(self):
         """A card, as the page writes it."""
-        at = "2026-12-23T10:00:00Z"
+        at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 1))  # a reply from before the board's first start starts no turn
         self.request("POST", "/api/write", {"page": True, "writes": [
             {"op": "set", "collection": "streams", "doc_id": "c1", "data": {"no": 1, "title": "A shop page", "state": "idle", "updatedAt": at}},
             {"op": "set", "collection": "items", "doc_id": "i1", "data": {"stream": "c1", "kind": "question", "askedBy": "you", "title": "Make a page", "reply": "Make a page",
