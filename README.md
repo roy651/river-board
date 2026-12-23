@@ -218,7 +218,7 @@ The full reference is in [docs/reference.md](docs/reference.md):
 ## Limits
 
 - The page opens only on the machine that runs the session. Away from it, answer on the optional board on your
-  phone. Its replies reach the board when the home session reads the page.
+  phone. Its replies reach the board when a small Claude session of its own reads the page.
 - Claude cannot see the page, so layout problems are reported by you.
 - On IBM Bob older than Bob Shell 2.2.0, a reply reaches the session only with your next prompt in it. In a terminal, Bob runs the
   hooks only in a trusted folder, and skips them without a word elsewhere.

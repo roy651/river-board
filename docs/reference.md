@@ -381,8 +381,10 @@ that changed the board's content (`board.py mirror` plans the writes, and keeps 
 `.claude/board/mirror/state.json`). The page's database rules let only you, its owner, read or write it.
 
 What leaves the Mac: only that text. No transcript, closed item, log, pin, done or archived card, team note, card id,
-token, server address or attached file (an ask with files says how many). The session reads the text for secrets
-before each write and sends nothing when it finds one.
+token, server address or attached file (an ask with files says how many). `board.py mirror` leaves out a line or block that
+seems to hold a key, token or password, and the page says "(left out, it looks like a secret)" in its place. An option of an ask
+is never changed: the session rewords it before it sends anything. The session also reads the text for secrets before
+each write and sends nothing when it finds one.
 
 Answering from the phone: tap an option, add words if you like (up to 4,000 characters), and tap Reply. The reply
 shows "Saving", then "Waiting for the session", then "Received HH:MM" once the session took it. Offline, it says "Not
@@ -410,14 +412,29 @@ their words). One sound at most per change, team note first, and none for what w
 phone plays sound only after a tap, so the first tap after opening the page turns it on. The page cannot sound
 while it is closed: pushes then come from the session.
 
-When the session reads the page: after each push for new asks, every minute for 10 minutes, every 10 minutes to the
-hour, then hourly up to the hours set in the cog (8 by default). In the cog you can turn on quiet hours, which drop
+Who reads the page: a small Claude session of its own, on Claude Haiku, named "<your board> phone". You see it in
+`claude agents`. It only reads. A reply it finds goes onto your board, and the session of that card wakes for it, so your
+home session is woken when there is an answer and not for each look. The home session starts it when an ask is open. It
+ends after 60 reads or 12 hours, or when no ask was on the page for 30 minutes, until the next ask. It runs without your settings,
+plugins and CLAUDE.md files and may call only the two reading tools and one command of the board. Claude Code also lets it read
+files in the board's folder, as it lets every session; all else is refused without a question to you. The words of a reply are kept from it. It cannot write to the page:
+Claude Code refuses it that, also with the write on its list of allowed calls. So a reply is on your board at once, and
+the phone says "Received" after the home session's next turn. `board.py phone-helper status` says how it does, `board.py
+phone-helper stop` ends it, and `board.py doctor` has a line for it. When you stop it, there or in `claude agents`, no other is
+started for 6 hours. At most 3 are started in an hour and 12 in a day.
+
+When none runs, or none can (no `claude` on PATH, a Claude Code too old for `claude --bg`, Windows), the home session reads the page,
+less often: after 2, 5 and 10 minutes, then as below, and never within 3 minutes of a prompt you type in its terminal.
+
+When it reads the page: after each push for new asks, every minute for 10 minutes, every 10 minutes to the
+hour, then hourly for as long as an ask is open (the home session: up to the hours set in the cog, 8 by default). In the cog you can turn on quiet hours, which drop
 the hourly reads inside them. No reads while you use the board page at the Mac (a touch in the last minute): the page
 then says "Reads wait while the board is open at the Mac. The next one comes soon after you leave it.", and once you
 leave it the session reads once within about a minute (unless it read in the last minute) and the reads go on. No
 reads while no ask is open, or after the last hourly read. The page shows when it was last read ("just now", "5 min
 ago", or the time once it is an hour old) and how often it reads and until when ("Reads every 1 min until 20:30.",
-"Reads every 10 min until 21:22.", "Reads hourly until 04:22."), since a read lands up to a minute after its time.
+"Reads every 10 min until 21:22.", "Reads hourly until 04:22."), since a read lands up to a minute after its time. While the small
+session reads, the page says so without a time, since only the home session writes on it.
 When a read is more than 3 minutes late, the line turns amber: the session may be busy, at
 the Mac, or gone. Then tap "Send now" on the bar at the bottom: a panel opens in its place with your waiting replies
 as one block of text to copy and paste into the session through Remote Control in the Claude app, and Copy and Close
@@ -428,10 +445,11 @@ phone remembers that. They still wait on the page, so that read takes any you ne
 scheduled now." A new chat on claude.ai cannot reach the board. The session also reads the page at the end of a turn when a read is due, and at most hourly outside the read
 times while an ask is open.
 
-Each read runs in a small helper agent on Claude Haiku, so the main session's context grows by one line a read. A
+A read by the home session runs in a small subagent on Claude Haiku, so its context grows by one line a read. A
 read that fails (the VPN down, signed out of claude.ai, a list of replies it cannot read) is noted on the "published" chip's tooltip, and the session
-tries again at the next read time. When the page is shared with anyone, the session reads no reply, says so, and stops the reads until the page is
-private again.
+tries again at the next read time. When the page is shared with anyone, nobody reads a reply, and the reads stop until the page is
+private again, which is looked at once an hour. The chip, `board.py phone-helper status` and the doctor say so, a line stands in the log, and
+your home session tells you once.
 
 You can also answer by typing to the session through Remote Control in the Claude app, for example `W35 A` (`W36 2 A`
 on a card with several asks). Note that Remote Control shows the whole session in the Claude app, not only the board.
@@ -1616,6 +1634,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/snapshot.py` | Writes the md files, and the snapshot of a claude.ai board when one is moved here |
 | `skills/board/mirror.py`, `skills/board/mirror_page.html` | The phone page on claude.ai: what goes into the page's database and the plan of writes, and the page that shows it and takes replies |
 | `skills/board/board_phone.py` | The phone page's read schedule, the import of its replies, and the Send now block |
+| `skills/board/board_phone_helper.py` | The small Claude session that reads the phone page: `board.py phone-helper`, its hooks and its waiter |
 | `skills/board/board_push.py` | The lines of the phone push (`board.py push-text`) |
 | `skills/board/board_hooks.py`, `hooks/hooks.json`, `hooks/stop_failure.json` | The hooks: the Stop hook that sends each turn's full text to the board's server, the session start, and, in a file of its own that Claude Code before 2.1.78 leaves out, the note of why a turn failed; on Codex and Bob they also hand replies to the session |
 | `skills/board/board_driver.py`, `skills/board/acp_client.py` | The board running Bob's turns, and the client of the Agent Client Protocol it uses |
@@ -1638,6 +1657,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/sw.js`, `offline.html`, `icon*` | For the installed app: the service worker, the page shown when the server is not running, the icons |
 | `tests/test_board.py` | Tests for the server and `board.py`: `python3 -m unittest discover -s tests` |
 | `tests/test_mirror.py` | Tests for the phone page and `board.py mirror` |
+| `tests/test_phone_helper.py` | Tests for the small session that reads the phone page, with a fake `claude` |
 | `tests/test_phone.py` | Tests for the read schedule, the import of replies, presence and the read wake |
 | `tests/test_turns.py`, `tests/test_explain.py` | Tests for the full text of a turn and for Explain |
 | `tests/test_updates.py` | Tests for the update check, What's new's changelog route and the changelog's headings |
@@ -1664,10 +1684,11 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 - The page cannot be previewed by Claude, so layout problems are reported by you.
 - The page opens only on the machine that runs the session. From a phone or another device you use the optional
   phone page on claude.ai, or type to the session.
-- The phone page refreshes only at the end of the home session's turns and at its reads. Cards a joined session
+- The phone page refreshes only at the end of the home session's turns and at its own reads, not at those of the small session. Cards a joined session
   writes, and changes made in the cog, reach it at the home session's next turn or read. Replies reach the board only
   when the home session reads the page (or you paste Send now's block): with the session gone, they wait on the page.
-- Typing to the session at the terminal does not pause the phone reads; only touching the board page does.
+- Typing to the session at the terminal pauses the phone reads it makes itself, not those of the small session; touching the
+  board page pauses both.
 - Desktop notifications from the page depend on the browser allowing them. The chime does not.
 - Each board keeps one hub connection.
 - Joining a board from another folder works only for the same user on the same machine. The list shows every board

@@ -44,7 +44,8 @@ def hm(moment):
 
 
 def timed_reads(copy, settings=None, open_asks=True, until=None):
-    """Runs the schedule with a fake clock: each read happens at its slot and sets polledAt. Returns the read times."""
+    """Runs the schedule with a fake clock: each read happens at its slot and sets polledAt. Returns the read times. The
+    helper's schedule has no end while an ask is open, so it needs `until`."""
     copy, reads = dict(copy), []
     while True:
         last = board_phone.parse_time(copy.get("polledAt") or "") or PUSH
@@ -56,10 +57,11 @@ def timed_reads(copy, settings=None, open_asks=True, until=None):
 
 
 class ScheduleTest(unittest.TestCase):
-    """Step 1: the timelines of the design's 4.7 and 4.8, and the pauses."""
+    """Step 1: the timelines of the design's 4.7 and 4.8, and the pauses, while the helper reads (test_phone_helper.py has the
+    home session's own, slower one)."""
 
     def pushed(self, **extra):
-        return dict(dict(ON, pushAt=board_phone.iso_ms(PUSH), polledAt=board_phone.iso_ms(PUSH)), **extra)
+        return dict(dict(ON, helperId="0a1b2c3d", helperListening=True, pushAt=board_phone.iso_ms(PUSH), polledAt=board_phone.iso_ms(PUSH)), **extra)
 
     def next_at(self, copy, now, active=False, open_asks=True, settings=None):
         return board_phone.next_poll(copy, settings or {}, now, active, open_asks)
@@ -99,16 +101,16 @@ class ScheduleTest(unittest.TestCase):
         self.assertTrue(board_phone.turn_read_due(copy, {}, at("11:30"), False, True))  # hourly, so a read can find it private
 
     def test_push_at_10_with_no_reply(self):
-        reads, note, _ = timed_reads(self.pushed())
+        reads, _, _ = timed_reads(self.pushed(), until=at("21:59"))
         self.assertEqual([hm(r) for r in reads],
                          ["10:01", "10:02", "10:03", "10:04", "10:05", "10:06", "10:07", "10:08", "10:09", "10:10",
                           "10:20", "10:30", "10:40", "10:50", "11:00",
-                          "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00"])
-        self.assertEqual(len(reads), 22)
-        self.assertEqual(note, "Reads stopped at 18:00 UTC, 8 h after the last push.")
-        # Quiet hours 22:00 to 07:00 change nothing: every slot falls before 22:00.
+                          "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00",
+                          "19:00", "20:00", "21:00"])  # and on every hour, while the ask is open
+        # Quiet hours 22:00 to 07:00 put off the reads that fall inside them.
         quiet = {"quietHours": {"from": "22:00", "to": "07:00", "zone": "UTC"}}
-        self.assertEqual(timed_reads(self.pushed(), quiet)[0], reads)
+        later = timed_reads(self.pushed(), quiet, until=at("08:30", day=21))[0]
+        self.assertEqual(later, reads + [at("07:00", day=21), at("08:00", day=21)])
 
     def test_a_failed_read_waits_for_the_next_slot(self):
         copy = self.pushed(polledAt=board_phone.iso_ms(at("10:04")))
@@ -139,12 +141,13 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual(board_phone.next_poll(dict(ON), {}, at("10:07"), False, True), (None, "Reads start after Claude's next push."))
         self.assertEqual(board_phone.next_poll(pushed, {}, at("10:07"), False, False), (None, "No ask is open."))
         self.assertEqual(board_phone.next_poll(pushed, {}, at("10:07"), True, True), (None, "Reads wait while the board is open at the Mac. The next one comes soon after you leave it."))
-        # Past the cap: pollHours 2 ends at 12:00.
+        # Past the cap the home session, without the helper, stops: pollHours 2 ends at 12:00.
+        pushed = dict(pushed, helperId="")
         reads, note, _ = timed_reads(pushed, {"pollHours": 2})
         self.assertEqual(hm(reads[-1]), "12:00")
         self.assertEqual(note, "Reads stopped at 12:00 UTC, 2 h after the last push.")
         # Slots missed while no session ran: read late inside the window, not once it closed.
-        self.assertEqual(board_phone.next_poll(pushed, {}, at("17:30"), False, True)[0], at("10:01"))
+        self.assertEqual(board_phone.next_poll(pushed, {}, at("17:30"), False, True)[0], at("10:02"))
         self.assertIsNone(board_phone.next_poll(pushed, {}, at("18:06"), False, True)[0])
 
     def test_the_cadence_of_each_tier_and_the_window_end(self):
@@ -915,7 +918,7 @@ class WaiterReadTest(BoardTest):
         self.assertEqual(self.call("POST", "/api/presence", {"page": page, "active": active})[0], 200)
 
     def test_the_home_waiter_ends_at_a_due_slot_once_and_writes_poll_handled(self):
-        self.schedule(65)
+        self.schedule(125)
         other = self.start_waiter("other")
         home = self.start_waiter("home", ends_at_once=True)
         output, _ = home.communicate(timeout=10)
@@ -933,7 +936,7 @@ class WaiterReadTest(BoardTest):
 
     def test_no_read_while_the_page_is_in_use_then_at_once(self):
         self.presence(True)
-        self.schedule(65)
+        self.schedule(125)
         waiter = self.start_waiter("home")
         time.sleep(1.5)
         self.assertIsNone(waiter.poll(), "the waiter read while the board page was in use")

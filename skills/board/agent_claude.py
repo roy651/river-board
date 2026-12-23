@@ -253,6 +253,12 @@ def hook_session(hook):
     return str(hook.get("session_id") or ""), Path(project_dir() or hook.get("cwd") or ".")
 
 
+def person_typed(hook):
+    """Whether the person wrote the prompt of a UserPromptSubmit hook's input. Claude Code sends the end of a background
+    command, such as a waiter's, as a prompt too."""
+    return not str(hook.get("prompt") or "").lstrip().startswith("<task-notification>")
+
+
 def turn_from_hook(hook):
     """The start time of the turn that just ended (None when its prompt is not found) and the text Claude wrote in it,
     from the transcript the Stop hook's input names."""

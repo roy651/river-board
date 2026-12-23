@@ -823,14 +823,14 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
           <div class="hint" id="phoneNeedsClaude" hidden>The board on your phone, its pushes and the session meters need Claude Code as the home session.</div>
           <div id="phoneSettings">
           <label class="check"><input type="checkbox" id="mirrorWanted"> Board on my phone (private claude.ai page)</label>
-          <div class="hint">Claude keeps a private page on claude.ai with the open cards, where you can answer asks. It reads the page after a push, every minute at first, then less often. Clearing the box deletes the page's card text and replies. A reply sent from the phone after that stays on the page until you tick the box again: Claude then takes it as a late note and deletes it.</div>
+          <div class="hint">Claude keeps a private page on claude.ai with the open cards, where you can answer asks. A small Claude session of its own reads it. You see it in <code>claude agents</code>. It reads after a push, every minute at first, then less often. Clearing the box deletes the page's card text and replies. A reply sent from the phone after that stays on the page until you tick the box again: Claude then takes it as a late note and deletes it.</div>
           <div class="hint" id="mirrorHint" hidden></div>
           <label class="check"><input type="checkbox" id="pushNumbersOnly"> Phone push shows card numbers only</label>
           <div class="sub">Phone push, besides new asks</div>
           <label class="check"><input type="checkbox" data-push-kind="done"> Cards done</label>
           <label class="check"><input type="checkbox" data-push-kind="results"> Results of recurring cards</label>
           <label class="check"><input type="checkbox" data-push-kind="due"> Parked cards coming due</label>
-          <label class="sub" for="pollHours">Hours of phone page reads after a push</label>
+          <label class="sub" for="pollHours">Hours of phone page reads after a push, when Claude's home session reads</label>
           <input class="line" id="pollHours" type="number" min="1" max="24" step="1" inputmode="numeric">
           <label class="check"><input type="checkbox" id="quietOn"> Quiet hours: no hourly reads at night</label>
           <div class="row" id="quietRow" hidden><input class="line" id="quietFrom" type="time" aria-label="Quiet hours from"> to <input class="line" id="quietTo" type="time" aria-label="Quiet hours to"></div>
@@ -5071,17 +5071,30 @@ echoBox.addEventListener("change", async () => {
 // publishes the page and writes state, url, slug, version, publishedAt, handledWanted and handledAt, and the read
 // times (see the skill's "Board on the phone"). The chip beside the title reads "published", a link to the page, once
 // the session published it, "publishing" until then, and "not published" when the session could not publish (its
-// error as the tooltip). A read of the page that failed shows in the published chip's tooltip. No chip while the box
-// is clear. Only an https address becomes a link.
+// error as the tooltip). The published chip's tooltip says when the page was last read and by whom (phoneReader), and why
+// the last read failed. No chip while the box is clear. Only an https address becomes a link.
 const mirrorBox = document.getElementById("mirrorWanted");
 let mirrorRefused = false;  // the last change found no listening home session
 function mirrorDoc() { return (state.meta || []).find(m => m.id === "mirror") || {}; }
+// Whether the small session that reads the phone page is alive, as board_phone.helper_alive has it, and its last read.
+const HELPER_AWAY = 3 * 60000;
+function phoneReader(m) {
+  const lately = [m.helperStartedAt, m.helperHeard].some(at => at && Date.now() - logTime(at) < HELPER_AWAY);
+  const alive = Boolean(m.helperId) && !m.helperWhy && (m.helperListening === true || lately);
+  const last = m.polledAt ? " It was last read at " + showTime(logTime(m.polledAt), "time") + "." : " It was not read yet.";
+  if (m.readRefused) return " The page is shared, so no reply is read. Make it private on claude.ai.";
+  if (alive) return " A small Claude session reads it." + last;
+  const starts = hours => (Array.isArray(m.helperStarts) ? m.helperStarts : []).filter(at => Date.now() - logTime(at) < hours * 3600000).length;
+  const brake = starts(1) >= 3 ? "3 were started within an hour" : starts(24) >= 12 ? "12 were started within a day" : "";
+  const why = (m.helperWhy ? " " + String(m.helperWhy) : "") + (brake ? " " + brake + ", so no new one for now." : "");
+  return " No small session reads it now." + why + " The home session reads it, less often." + last;
+}
 function mirrorView(m) {
   if (!m || m.wanted !== true) return null;
   if (m.state === "published" && typeof m.url === "string" && m.url.startsWith("https://")) {
     const at = logTime(m.publishedAt);
     const failed = m.pollError && typeof m.pollError === "object" && m.pollError.reason ? " The last read failed at " + showTime(logTime(m.pollError.at), "time") + ": " + String(m.pollError.reason) + "." : "";
-    return { text: "published", cls: "mirrorchip published", href: m.url, title: "Board on the phone, as of " + showTime(at, "time") + " " + zoneLabel(at) + "." + failed + " Click to open." };
+    return { text: m.readRefused ? "shared, not read" : "published", cls: "mirrorchip published", href: m.url, title: "Board on the phone, as of " + showTime(at, "time") + " " + zoneLabel(at) + "." + phoneReader(m) + failed + " Click to open." };
   }
   if (m.state === "off" && m.handledWanted === true && m.error) return { text: "not published", cls: "mirrorchip", href: "", title: String(m.error) };
   return { text: "publishing", cls: "mirrorchip", href: "", title: "" };

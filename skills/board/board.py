@@ -64,6 +64,11 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 a read of the phone page by the home session: imports the replies db_query listed
                                 (and the lines of a pasted Send now block), writes meta/mirror.polledAt, and prints
                                 the plan that marks them received and writes copy/poll, then one line of counts
+  wait --phone                  the waiter of the helper, the small Claude session that reads the phone page: imports its
+                                last read, then ends when the next one is due (see board_phone_helper.py)
+  phone-helper start | status | stop
+                                starts that session with `claude --bg`, unless one runs, says how it does, or ends it
+                                (`hook` is for its own hooks)
   mirror --session <home> --poll-error <reason>
                                 notes a read of the phone page that failed, in meta/mirror.pollError
   push-text [--session <name>] [--card <id> ...] <item id> ...
@@ -167,6 +172,7 @@ import board_items
 import board_notes
 import board_overview
 import board_phone
+import board_phone_helper
 import board_platform
 import board_push
 import board_results
@@ -207,6 +213,7 @@ FUTURE_MARGIN = timedelta(minutes=2)  # a session time further ahead of the cloc
 RUN_TIMEOUT_MIN = timedelta(hours=1)
 RUN_TIMEOUT_MAX = timedelta(hours=6)
 DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]  # repeat.day 0 to 6
+TYPING_HOLD = timedelta(minutes=3)       # after a prompt the person typed, the home session is not woken to read the phone page
 SESSION_VARIABLE = "RIVER_BOARD_SESSION"  # in a Bob shell, the session name board.py works as (see agent_session)
 NOT_ITS_BOARD = 5         # the exit code of a command whose folder finds a board this conversation is not recorded on
 
@@ -888,13 +895,15 @@ def due_cards(board, session, home, now):
 
 
 def phone_state(board):
-    """(meta/mirror, meta/settings, whether the copy shows an ask) once the waiter holds the board and the phone page is
-    on, else None."""
+    """(meta/mirror, meta/settings, whether the copy shows an ask) once the waiter holds the board, the phone page is on
+    and no helper reads it (board_phone_helper.py), else None."""
     if not all(collection in board for collection in ("meta", "streams", "items")):
         return None
     meta = {m["id"]: m for m in board["meta"]}
     copy = meta.get("mirror") or {}
     if not board_phone.box_on(copy):  # the default: no phone work at all on a board without the page
+        return None
+    if board_phone.helper_alive(copy, utc_now()):
         return None
     return copy, meta.get("settings") or {}, mirror.has_copied_ask(board)
 
@@ -909,14 +918,23 @@ def next_phone_read(board, session, home, active):
     return board_phone.next_poll(copy, settings, utc_now(), active, has_ask)[0]
 
 
-def read_timeout(board, session, home, active=False):
+def typed_until(folder):
+    """Until when the person counts as typing in this conversation's terminal: TYPING_HOLD after its last prompt, which the
+    prompt hook noted in the session record of the board whose data folder is `folder`. None when they do not."""
+    typed = parse_time((board_doctor.read_records(folder).get(agent.current().session_id()) or {}).get("prompt") or "")
+    return typed + TYPING_HOLD if typed is not None and utc_now() < typed + TYPING_HOLD else None
+
+
+def read_timeout(board, session, home, active=False, held_until=None):
     """How long the next read of the stream may wait: STREAM_TIMEOUT, or less when a parked card falls due sooner, a
-    read of the phone page is due sooner, or a run's result has waited long enough for its push."""
+    read of the phone page is due sooner or may go on (`held_until`), or a run's result has waited long enough for its push."""
     now = utc_now()
     coming = [wake_time(card) for card in board.get("streams", []) if owns(card, session, home) and wake_time(card) is not None and wake_time(card) > now]
     read_at = next_phone_read(board, session, home, active)
     if read_at is not None and read_at > now:
         coming.append(read_at)
+    if held_until is not None:
+        coming.append(held_until)
     results = [board_results.made_at(item) + board_results.WAKE_AFTER for _, item in results_coming(board, session, home)]
     coming += [wake_at for wake_at in results if wake_at > now]
     if not coming:
@@ -985,6 +1003,13 @@ def mirror_request(board, session, home):
     return copy
 
 
+def shared_page(board, session, home):
+    """True when the phone page is shared, so that no reply on it is read, and the home session was not told yet
+    (meta/mirror.refusedTold)."""
+    copy = next((m for m in board["meta"] if m["id"] == "mirror"), {})
+    return session == home and board_phone.box_on(copy) and bool(copy.get("readRefused")) and copy.get("refusedTold") is not True
+
+
 def wake_reasons(board, session, home, versions):
     """(board, replies, due cards, compact request, mirror request, versions) when a reply waits, a parked card is
     due, a compact is requested or the read-only copy was switched on or off, else None."""
@@ -996,8 +1021,8 @@ def wake_reasons(board, session, home, versions):
 
 
 def waiter_wake(board, session, home, versions, read=None):
-    """What ends the waiter: wake_reasons with the new team notes and runs' results, the phone read and the overview request added, (board,
-    replies, due cards, compact request, mirror request, versions, notes, read, overview), else None. `read` is the
+    """What ends the waiter: wake_reasons with the new team notes and runs' results, the phone read, the overview request and whether the
+    phone page is shared added, (board, replies, due cards, compact request, mirror request, versions, notes, read, overview, shared), else None. `read` is the
     slot of a phone read due now, or None. Only the waiter wakes for these: team notes and results for their phone push, phone
     reads, and an overview, which the page asks for only while the home session's waiter is connected. The Codex hooks
     (board_hooks.py) use wake_reasons alone."""
@@ -1005,9 +1030,10 @@ def waiter_wake(board, session, home, versions, read=None):
         return None
     woken, notes = wake_reasons(board, session, home, versions), new_team_notes(board, session, home) + new_results(board, session, home)
     overview = board_overview.open_request(board["meta"], utc_now()) if session == home else None
+    shared = shared_page(board, session, home)
     if woken:
-        return woken + (notes, read, overview)
-    return (board, [], [], None, None, versions, notes, read, overview) if notes or read or overview else None
+        return woken + (notes, read, overview, shared)
+    return (board, [], [], None, None, versions, notes, read, overview, shared) if notes or read or overview or shared else None
 
 
 def due_read(board, session, home, active, flipped_at):
@@ -1044,11 +1070,12 @@ class TabClosed(Exception):
     """The person closed this session's tab on the board: the server sent `tabclosed`."""
 
 
-def wait_once(server, session, home, processes, connected=None):
+def wait_once(server, session, home, processes, connected=None, typed=lambda: None):
     """Follows the event stream. Returns what waiter_wake gives when the waiter ends, or None when the session is
     gone. Each read is bounded by the next due time, so a card falls due, or a phone read, with no event from the
     server. `presence` events say whether the board page is in use: unknown until the first one, which the server
-    sends at once, and inactive when none comes. `connected` is called once the server accepted the stream."""
+    sends at once, and inactive when none comes. `connected` is called once the server accepted the stream. `typed` says
+    until when the person counts as typing in the session's terminal (typed_until): the home session reads no phone page then."""
     connection = http.client.HTTPConnection("127.0.0.1", server["port"], timeout=STREAM_TIMEOUT)
     # The session's agent id, when its shell has one, tells the server which status line file holds this
     # session's context window, and with the waiter's folder it goes into the session record.
@@ -1070,14 +1097,21 @@ def wait_once(server, session, home, processes, connected=None):
         connected()
     board, versions = {}, {}
     active, flipped_at = None, None
+
+    def held_until():
+        return typed() if session == home and phone_state(board) is not None else None
+
+    def read_now():
+        return None if held_until() is not None else due_read(board, session, home, active is True, flipped_at)
     events = stream_events(response)
     try:
         while True:
-            sock.settimeout(read_timeout(board, session, home, active is True))
+            held = held_until()
+            sock.settimeout(read_timeout(board, session, home, active is True or held is not None, held))
             try:
                 name, payload = next(events)
             except (TimeoutError, socket.timeout):  # one class from Python 3.10, two before
-                woken = waiter_wake(board, session, home, versions, due_read(board, session, home, active is True, flipped_at))
+                woken = waiter_wake(board, session, home, versions, read_now())
                 if woken:
                     return woken
                 raise  # no line within STREAM_TIMEOUT: the caller reconnects
@@ -1094,7 +1128,7 @@ def wait_once(server, session, home, processes, connected=None):
                     flipped_at = utc_now()
                 if was is True and not active and went_out_of_use(board, session, home):
                     flipped_at = utc_now()
-            woken = waiter_wake(board, session, home, versions, due_read(board, session, home, active is True, flipped_at))
+            woken = waiter_wake(board, session, home, versions, read_now())
             if woken:
                 return woken
     finally:
@@ -1125,7 +1159,7 @@ def wait(given, session):
                 print(line, flush=True)
         server = connect(project)
         try:
-            result = wait_once(server, session, home, processes, say_where)
+            result = wait_once(server, session, home, processes, say_where, lambda: typed_until(board_dir(project)))
         except NameTaken:
             refused_since = refused_since or time.monotonic()
             if not alive(processes):
@@ -1149,12 +1183,23 @@ def wait(given, session):
         if result is None:
             print("The session that started this waiter is gone. Nothing to read.")
             sys.exit(2)
-        board, replies, due, compact, copy, versions, notes, read, overview = result
+        board, replies, due, compact, copy, versions, notes, read, overview, shared = result
+        if shared:
+            update_mirror_meta(server, {"refusedTold": True})
         if read is not None:
             mark_read_handled(server, read)
         print_wake(meta_board(board), replies, due, compact, copy, versions, board_dir(project) / "attachments", notes,
-                   (phone_state(board)[0].get("slug") if read is not None else None, read), overview)
+                   phone_read(project, board, read), overview, shared)
         return
+
+
+def phone_read(project, board, slot):
+    """What print_wake says of a phone read due at `slot`: the page's slug, the slot, and the command that starts the helper
+    in the home session's place, when one may start. (None, None, None) without a read."""
+    if slot is None:
+        return None, None, None
+    copy = next((m for m in board["meta"] if m["id"] == "mirror"), {})
+    return copy.get("slug"), slot, board_phone_helper.command(project, "phone-helper", "start") if board_phone.helper_may_start(copy, utc_now()) else None
 
 
 def listening_line(project, session):
@@ -1183,11 +1228,12 @@ def reply_files(item, attachments):
             for f in files if isinstance(f, dict) and isinstance(f.get("id"), str) and ATTACHMENT_NAME.fullmatch(f["id"])]
 
 
+HELPER_TODO = "Run the command in helper instead of reading the page yourself: it starts a small session that reads it from now on."
 # What a session does with a result, in full, since the one that is woken can have read an older skill.
 RESULT_TODO = "The person asked to hear of this on their phone. Send the line this prints with PushNotification, as it is, and nothing when it prints none: board.py push-text "
 
 
-def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(), read=(None, None), overview=None):
+def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(), read=(None, None, None), overview=None, shared=False):
     echo = "on" if meta.get("echoReplies") is True else "off"
     counts = []
     going_on = sum(1 for _, item in replies if item.get("kind") == board_waits.UNBLOCKED)
@@ -1217,12 +1263,16 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
         counts.append(str(len(notes)) + (" team note waits for its phone push." if len(notes) == 1 else " team notes wait for their phone push."))
     if results:
         counts.append(str(len(results)) + (" result of a recurring card waits for its phone push." if len(results) == 1 else " results of recurring cards wait for their phone push."))
-    slug, slot = read
+    slug, slot, helper = read
     if slot is not None:
         counts.append("A phone read is due.")
+    if shared:
+        counts.append("The phone page is shared.")
     print(" ".join(counts) + " echoReplies: " + echo + ".")
     if slot is not None:
-        print(json.dumps({"poll": True, "slug": slug, "slot": board_phone.iso_exact(slot)}))
+        print(json.dumps(dict({"poll": True, "slug": slug, "slot": board_phone.iso_exact(slot)}, **({"helper": helper, "todo": HELPER_TODO} if helper else {}))))
+    if shared:
+        print(json.dumps({"shared": True, "todo": "Tell the person once: the phone page is shared, so no reply on it is read. " + board_phone_helper.SHARED_FIX}))
     if compact:
         print(json.dumps({"compact": True, "request": compact.get("request"), "requestedAt": compact.get("requestedAt")}))
     if overview:
@@ -1930,10 +1980,19 @@ def poll_doc(copy, settings, has_ask, active):
     """copy/poll as the page shows it: the session's last read, its next timed read with how often reads come and until
     when (board_phone.cadence), and why there is none."""
     shown = dict(copy, state="published")  # computed for a page that is being written, so the box counts as on
-    when, note = board_phone.next_poll(shown, settings, utc_now(), active, has_ask)
+    helper = board_phone.helper_alive(copy, utc_now())
+    # The helper cannot write here, so while it lives this says what is true for all of its reads, whatever the moment: also
+    # that the board is in use now. Its nextPollAt, which the page shows nowhere, is late only once the helper is over.
+    when, note = board_phone.next_poll(shown, settings, utc_now(), active and not helper, has_ask)
+    if when is not None and helper:
+        started = board_phone.parse_time(copy.get("helperStartedAt") or "")
+        over = board_phone.iso_ms(started + board_phone_helper.HOURS_MAX) if started else None
+        note = ("A helper reads every 1 to 10 minutes in the hour after a push, then every 60 minutes. A reply reaches the board then, "
+                "and shows here as received after Claude's next turn.")
+        return {"polledAt": copy.get("polledAt"), "nextPollAt": over, "every": None, "until": None, "note": note}
     if when is None:
         return {"polledAt": copy.get("polledAt"), "nextPollAt": None, "every": None, "until": None, "note": note}
-    every, until = board_phone.cadence(board_phone.parse_time(copy["pushAt"]), settings, when)
+    every, until = board_phone.cadence(board_phone.parse_time(copy["pushAt"]), settings, when, helper)
     return {"polledAt": copy.get("polledAt"), "nextPollAt": board_phone.iso_ms(when), "every": every, "until": board_phone.iso_ms(until), "note": ""}
 
 
@@ -1948,7 +2007,9 @@ def write_mirror(project, off, records, slug):
     """Prints the plan of database writes that brings the phone page up to the board's data files (see mirror.py), or
     with off to the switched-off page, and keeps it in .claude/board/mirror/state.json, for that page's slug, until the
     session records what db_write returned. A plan for no slug (no page yet) is printed and not kept. It also says
-    whether a turn read of the page is due (`read`, see board_phone.turn_read_due) and whether the page's shell is
+    whether a turn read of the page is due (`read`, see board_phone.turn_read_due; never while the helper reads it), the
+    command that starts the helper (`helper`) when an ask is open and none runs, the cards kept back because their text
+    seems to hold a secret (`withheld`), and whether the page's shell is
     older than the plugin's: `republish` for a page of 0.35.0 or later, `newPage` for one from before, on and off
     alike (the person deletes that page: it is never written again, and a new page takes its place)."""
     data_dir, copy, slug, old_page, path, pages, state = mirror_state(project, slug)
@@ -1970,6 +2031,9 @@ def write_mirror(project, off, records, slug):
                 raise ValueError("Give db_write results or db_list listings, not both.")
             if listings:
                 mirror.record_listings(state, listings)
+                replies = [doc for listing in listings if listing["collection"] == "replies" for doc in listing["docs"]]
+                if any(listing["collection"] == "replies" for listing in listings):
+                    board_phone_helper.forget_marks(project, slug, replies)
             else:
                 written = []
                 for result in given:
@@ -1991,12 +2055,20 @@ def write_mirror(project, off, records, slug):
     board = mirror.read_data(data_dir)
     settings = next((m for m in board["meta"] if m["id"] == "settings"), {})
     now, active, has_ask = utc_now(), page_active(project), mirror.has_copied_ask(board)
+    if off and slug == copy.get("slug"):
+        board_phone_helper.stop_with_the_page(project, copy)
     mirror.age_replies(state["docs"], mirror.copied_refs(data_dir), now)
     poll = None if off else {"data": poll_doc(copy, settings, has_ask, active), "always": False}
-    ops, cards, asks = mirror.plan(data_dir, state["docs"], now, off, poll)
+    marks = [] if off else board_phone_helper.marks_to_send(project, slug, state["docs"])
+    ops, cards, asks = mirror.plan(data_dir, state["docs"], now, off, poll, marks)
     extra = {"slug": slug, "shellVersion": mirror.SHELL_VERSION, **({"migrate": True} if old_page and not off else {})}
     if not off:
-        extra["read"] = board_phone.turn_read_due(copy, settings, now, active, has_ask)
+        extra["read"] = board_phone.turn_read_due(copy, settings, now, active, has_ask) and not board_phone.helper_alive(copy, now)
+        if has_ask and board_phone.helper_may_start(copy, now):
+            extra["helper"] = board_phone_helper.command(project, "phone-helper", "start")
+        withheld = mirror.withheld(ops)
+        if withheld:
+            extra["withheld"] = withheld
     if shell is not None and shell < mirror.SHELL_VERSION and not off:
         extra["republish"] = True
     plans = print_plans(ops, cards, asks, extra)
@@ -2039,12 +2111,13 @@ def import_reply(server, reply, now):
     return None
 
 
-def read_page(project, slug, session, replies, paste, read_mode, off, poll_error):
+def read_page(project, slug, session, replies, paste, read_mode, off, poll_error, helper=False):
     """A read of the phone page by the home session (see the skill's "Board on the phone"): imports the replies db_query
     listed (`replies`, a file or "none") and the lines of a pasted block, writes meta/mirror.polledAt, and prints the
     plan that marks the listed replies received and writes copy/poll; then one line of counts. With off, or while the
     box is off, it imports every waiting reply and plans only the switched-off page, deleting the listed replies it
-    imported. With poll_error it only notes a failed read."""
+    imported. With poll_error it only notes a failed read. `helper`: the helper's read, which plans nothing, since only
+    the home session writes to the page: it keeps the marks for that session's next plan."""
     home = pointer(project).get("session")
     if session != home:
         sys.exit("Only the home session (" + str(home) + ") reads the phone page; this is " + session + ". Nothing was written.")
@@ -2069,16 +2142,22 @@ def read_page(project, slug, session, replies, paste, read_mode, off, poll_error
         update_mirror_meta(server, {"pollError": {"reason": "the replies file could not be read: " + str(error), "at": board_phone.iso_ms(now)}})
         sys.exit("The replies file could not be read (" + str(error) + "): nothing was imported. Save db_query's text exactly as it came back and read again.")
     pasted, unread = board_phone.parse_block(Path(paste).read_text(encoding="utf-8")) if paste else ([], [])
-    batch, later = board_phone.order_replies([r for r in listed if r["data"].get("status") == "waiting"], pasted)
+    on_board = board_phone.known_replies(board_with_versions(server)[0]) if listed or pasted else {}
+    batch, later = board_phone.order_replies([r for r in listed if r["data"].get("status") == "waiting"], pasted, on_board)
     if off_plan:  # every waiting reply is read before the page is wiped
         batch, later = batch + later, []
-    if batch and read_mode != "owner":
+    if off:
+        board_phone_helper.stop_with_the_page(project, copy)
+    if (batch or helper) and read_mode != "owner":
         if read_mode is None:
             sys.exit("Replies wait: give the page's read mode from get_artifact as --read-mode. Nothing was written.")
         if off:
             sys.exit("The phone page is shared (read mode " + read_mode + "): its replies are not read. Wipe it with the bare "
                      "board.py mirror --off, and tell the person the waiting replies were not read. Nothing was written.")
-        update_mirror_meta(server, {"error": board_phone.SHARED_NOTE, "readRefused": board_phone.SHARED_NOTE})
+        if not copy.get("readRefused"):
+            write(server, [{"op": "add", "collection": "log", "data": {"at": board_phone.iso_ms(now), "text": "The phone page is shared, so no reply on it is read. " + board_phone_helper.SHARED_FIX}}])
+        # The helper cannot tell the person: the home session's waiter wakes for it, once.
+        update_mirror_meta(server, dict({"error": board_phone.SHARED_NOTE, "readRefused": board_phone.SHARED_NOTE}, **({} if helper else {"refusedTold": True})))
         copy = dict(copy, readRefused=board_phone.SHARED_NOTE)
         batch, later, pasted, unread = [], [], [], []
         refused = "The phone page is shared (read mode " + read_mode + "): no reply was imported, and reads stop until it is private again. Tell the person."
@@ -2087,7 +2166,7 @@ def read_page(project, slug, session, replies, paste, read_mode, off, poll_error
 
     counts, marks, said, kept = {}, [], [], set()
     for reply in batch:
-        outcome = import_reply(server, reply, now)
+        outcome = "known:" + on_board[reply["id"]] if reply["id"] in on_board else import_reply(server, reply, now)
         if outcome == "ambiguous":
             kept.add(reply["id"])
             if reply["data"].get("kind") == "note":
@@ -2110,8 +2189,15 @@ def read_page(project, slug, session, replies, paste, read_mode, off, poll_error
 
     fields = {"polledAt": board_phone.iso_ms(now), "pollError": None}
     if read_mode == "owner" and copy.get("readRefused"):
-        fields.update(readRefused=None, error=None)
+        fields.update(readRefused=None, error=None, refusedTold=None)
     update_mirror_meta(server, fields)
+    counted = ("Replies: " + ", ".join(str(counts.get(name, 0)) + " " + name for name in
+                                       ["recorded", "late", "changed", "superseded", "unpassed", "unknown", "invalid", "note", "already known"]) + "."
+               + (" " + str(len(later)) + " more wait for the next read." if later else ""))
+    if helper:
+        board_phone_helper.keep_marks(project, slug, marks)
+        print("\n".join([counted] + ([refused] if refused else []) + said))
+        return
     board = board_with_versions(server)[0]
     copy = next((m for m in board["meta"] if m["id"] == "mirror"), {})
     settings = next((m for m in board["meta"] if m["id"] == "settings"), {})
@@ -2125,9 +2211,7 @@ def read_page(project, slug, session, replies, paste, read_mode, off, poll_error
     ops, cards, asks = mirror.plan(data_dir, state["docs"], now, off_plan, poll, marks)
     state["pending"] = print_plans(ops, cards, asks, {"slug": slug, "shellVersion": mirror.SHELL_VERSION})
     save_state(path, pages, slug, state)
-    names = ["recorded", "late", "changed", "superseded", "unpassed", "unknown", "invalid", "note", "already known"]
-    print("Replies: " + ", ".join(str(counts.get(name, 0)) + " " + name for name in names) + "."
-          + (" " + str(len(later)) + " more wait for the next read." if later else ""))
+    print(counted)
     if box_off and not off:
         print("The phone box is off: no card text was planned for the page, only its switched-off state.")
     for line in ([refused] if refused else []) + said + ["A pasted line did not read: " + line for line in unread]:
@@ -2636,7 +2720,10 @@ def parse_arguments():
     finish.add_argument("--text", required=True)
     commands.add_parser("reopen").add_argument("card")
     commands.add_parser("ice").add_argument("card")
-    commands.add_parser("wait").add_argument("--session", required=True)
+    waiting = commands.add_parser("wait").add_mutually_exclusive_group(required=True)
+    waiting.add_argument("--session")
+    waiting.add_argument("--phone", action="store_true")  # the helper's waiter, see board_phone_helper.py
+    commands.add_parser("phone-helper").add_argument("action", choices=["start", "status", "stop", "hook"])
     commands.add_parser("status").add_argument("--session")
     card = commands.add_parser("new-card")
     card.add_argument("doc_id")
@@ -2925,6 +3012,13 @@ def main():
     if args.command == "join":
         join(project, args.folder, args.session)
         return
+    if args.command == "phone-helper" or (args.command == "wait" and args.phone):
+        project = board_folder(board_project(args.project))[0]
+        if args.command == "wait":
+            sys.exit(board_phone_helper.wait_phone(project))
+        if agent.current().NAME != "claude":
+            sys.exit("Only Claude Code has the tools that read the phone page.")
+        sys.exit({"start": board_phone_helper.start, "status": board_phone_helper.status, "stop": board_phone_helper.stop, "hook": board_phone_helper.hook}[args.action](project))
     if args.command == "wait":
         wait(args.project, args.session)
         return

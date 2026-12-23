@@ -2158,9 +2158,9 @@ console.log(JSON.stringify({ defaults, kept, bad, refused, storedAfterRefused: s
         """The page's two header rows with the stand-in document grown by what they use: elements found by id and
         moved between parents, a class list, storage, and the board state the need-you count reads."""
         page = PAGE.read_text()
-        consts = [line for line in page.splitlines() if line.startswith(("const FIT_STEPS", "const NOBODY_LISTENS", "let mirrorRefused", "let drawnAt") + LISTENING_CONSTS)]
+        consts = [line for line in page.splitlines() if line.startswith(("const FIT_STEPS", "const NOBODY_LISTENS", "let mirrorRefused", "let drawnAt", "const HELPER_AWAY") + LISTENING_CONSTS)]
         names = ["pad", "nextUtc", "untilUtc", "boardMeta", "boardTitle", "lastChange", "drawLastChange", "tick", "cameDue", "placeTools", "fitHeader", "facts",
-                 "unseen", "sessionStatus", "cardSession", "renderBar", "waits", "isBusy", "notListening", "notListeningTip", "setAlerts", "mirrorDoc", "mirrorView", "drawMirror"] + RECORD_FUNCTIONS
+                 "unseen", "sessionStatus", "cardSession", "renderBar", "waits", "isBusy", "notListening", "notListeningTip", "setAlerts", "mirrorDoc", "phoneReader", "mirrorView", "drawMirror"] + RECORD_FUNCTIONS
         return self.page_helpers(page) + """
 globalThis.window = globalThis;
 function placeSearchRow() {}
@@ -3240,11 +3240,12 @@ mirrorRefused = true; run(published, []); result.hintWhileAway = [nodes.mirrorHi
 console.log(JSON.stringify(result));
 """
         result = self.run_page_code(script)
+        nobody = " No small session reads it now. The home session reads it, less often. It was not read yet."
         self.assertEqual(result["none"][0], True)
         self.assertEqual(result["publishing"], [False, "mirrorchip", "publishing", "", "", ""])
-        self.assertEqual(result["published"], [False, "mirrorchip published", "published", "Board on the phone, as of 09:05 UTC. Click to open.",
+        self.assertEqual(result["published"], [False, "mirrorchip published", "published", "Board on the phone, as of 09:05 UTC." + nobody + " Click to open.",
                                                "https://claude.ai/artifact/abc", "_blank"])
-        self.assertEqual(result["failedRead"][3], "Board on the phone, as of 09:05 UTC. The last read failed at 09:06: the VPN is down. Click to open.")
+        self.assertEqual(result["failedRead"][3], "Board on the phone, as of 09:05 UTC." + nobody + " The last read failed at 09:06: the VPN is down. Click to open.")
         self.assertEqual(result["wantedFalse"][0], True)
         self.assertEqual(result["notHttps"], [False, "mirrorchip", "publishing", "", "", ""])
         self.assertEqual(result["refusedPublish"], [False, "mirrorchip", "not published", "no publishing tool in this session", "", ""])

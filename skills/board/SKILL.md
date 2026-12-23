@@ -458,12 +458,33 @@ writes a new document `replies/r<12 characters>` once per draft and shows it as 
 when you are online" (an offline write waits in the browser and lands when the page is next open), "Waiting for the
 session", then "Received HH:MM" with the outcome. Every card on the page also has a "Note to Claude" button under its
 asks, which unfolds a text box with Send: a note to that card's session, text only (at most 4,000 characters), shown
-on the card as replies are. The home session reads the page on a schedule and imports each reply onto the local
+on the card as replies are. A small session of its own, the helper (below), reads the page on a schedule, or the home session
+when none runs, and imports each reply onto the local
 board as the person's answer, and each note as the person's note on its card. The page is private to the person's claude.ai account, and the session
 cannot change who sees it. Its database rules let only the artifact's owner read or write.
 
 Only the home session acts on it, and only its waiter wakes for it. A joined session's page shows the box and the
 chip too, but the joined session leaves `meta/mirror`, the page and its replies to the home session.
+
+### The helper
+
+`board.py phone-helper start` starts a background Claude session on the haiku model, named `<board> phone`, which reads the
+page and does nothing else; the person sees it in `claude agents`. A reply it finds goes onto the board, and the waiter of
+the card's session wakes for it as for any answer. So while it runs no waiter ends for a read, and you never read the page.
+It is no session of the board: no cards, no tab.
+
+- Start it when a command gives you the line to do so: the `helper` of `board.py mirror`'s plan at the end of a turn, or of a
+  read wake. Run that line as it is. It starts none while one is alive. When it fails it says why, and you read the page
+  yourself (below) until a command gives you the line again.
+- No line comes for an hour after a helper that never read the page, for 6 hours after the person stopped one in `claude agents`,
+  for a day where none can run (no `claude` command, Windows, an older Claude Code), and after 3 starts in an hour or 12 in a day.
+- While an ask is on the page it reads at least every hour, also long after a push. It ends when no ask was on the page for 30
+  minutes, and after 60 reads or 12 hours, so that it stays small. The next one starts with the next ask that needs it.
+- It cannot write to the page: Claude Code refuses it `db_write`, also when the call is on its list of allowed ones. You still
+  write the page at the end of your turns, and that plan carries the marks (`received`) of the replies the helper took. Until
+  then such a reply is on the board and still says "Waiting" on the phone.
+- `board.py phone-helper status` says how it does, `board.py phone-helper stop` ends it. `board.py mirror --off` ends it too. Never
+  stop another session.
 
 ### The page's documents
 
@@ -492,7 +513,11 @@ ago).
   `meta/mirror.slug`): `ops` (db_write's ops as they are, with `ifVersion` on a document the page already holds),
   `cards`, `asks`, `changed`, `slug`, `shellVersion` (this plugin's shell), `read` (true when a turn read is due,
   below), and when the page's shell is older: `republish` `true` (a page of 0.35.0 or later) or `newPage` `true` with
-  no ops (a page from before 0.35.0, see step 3), or `migrate` `true` (an old HTML copy, below). Past 50 ops it prints
+  no ops (a page from before 0.35.0, see step 3), or `migrate` `true` (an old HTML copy, below). `helper` is the command
+  that starts the helper, when an ask is open and none runs: run it. `withheld` lists the cards with a text that seems to hold
+  a secret: the plan has "(left out, it looks like a secret)" in place of that line or block, so send it, and tell the person
+  which card. An entry with `inOption` names an option of an ask, which is not changed: send nothing, write the secret out of the
+  option, then plan again. Past 50 ops it prints
   a JSON list of plans: send them in order, one `db_write` and one `--record` each, 2 seconds apart. It refuses, with a
   non-zero exit and nothing written, a folder that has no board.
 - `board.py mirror --off [--slug <slug>]` plans `copy/board` `{"off": true}` first, then deleting every card, poll and
@@ -512,7 +537,8 @@ can be a missing document or the rules refusing: never guess which, relist.
 
 - `The mirror is requested.` (`wanted` is true, `handledWanted` is not):
   1. Run `board.py mirror`. A plan with `cards` 0 while the board has open cards is not sent: handle it as a refusal.
-  2. Never put a token, key or secret on the page. Read the plan's card text for one. If a card's text holds one, send
+  2. Never put a token, key or secret on the page. The command leaves out lines with one of the common forms (`withheld`).
+     Read the plan's card text for any other. If a card's text holds one, send
      nothing and handle it as a refusal, with an `error` that names the card.
   3. The page. With `migrate` true, move the old HTML copy (below) and go to step 4. With `newPage` true, the stored
      `slug` is a page from before 0.35.0, which the person deletes: never write to it or republish over it, treat it
@@ -555,11 +581,13 @@ can be a missing document or the rules refusing: never guess which, relist.
 
 ### Reading the page
 
-The home session reads the page in three cases: the waiter's read wake, a turn read, and a pasted block.
+While the helper runs it reads the page, and the home session only a pasted block. Without one the home session reads it in
+three cases: the waiter's read wake, a turn read, and a pasted block.
 
 - Schedule. `meta/mirror.pushAt` (written by `board.py push-text`, see "Phone push") starts it: reads every minute to
   10 minutes after the push, every 10 minutes to 60 minutes, then every hour to `meta/settings.pollHours` hours
-  (default 8). Hourly reads inside `meta/settings.quietHours` (`{from, to, zone}`) are dropped. No reads while the box
+  (default 8). That is the helper's schedule. Without it your waiter wakes you after 2, 5 and 10 minutes, then as above, and
+  not while the person types in your terminal (within 3 minutes of their last prompt). Hourly reads inside `meta/settings.quietHours` (`{from, to, zone}`) are dropped. No reads while the box
   is off, before the first push, while no ask is on the page, or after the last slot. While the person uses the board
   page at the Mac (the page tells the server), reads wait; when they stop, the missed slots make one read. Inside a
   read window, the page coming into use makes one read at once unless the last read is under 5 minutes old, and going
@@ -567,7 +595,8 @@ The home session reads the page in three cases: the waiter's read wake, a turn r
   `--record`) unless the last read is under a minute old, so the phone page stops saying so soon after the person
   leaves the Mac.
 - Read wake. The waiter ends with `A phone read is due.` and `{"poll": true, "slug", "slot"}`, having written
-  `meta/mirror.pollHandled` itself so it does not wake again for that slot. Start the reader (below), then start the
+  `meta/mirror.pollHandled` itself so it does not wake again for that slot. With a `helper` in the line, run it and read
+  nothing: the helper reads at once. Without, start the reader (below), then start the
   waiter again.
 - Turn read. When `board.py mirror` at the end of a home turn prints `read` true, read the page then. It is true only
   when a slot is due, or, outside the schedule while an ask is open, when the last read is more than an hour old.
@@ -575,7 +604,7 @@ The home session reads the page in three cases: the waiter's read wake, a turn r
   page's Send now panel. The home session saves it as it is to a file in its scratch space and reads with `--paste
   <file>`. A joined session does not import it: it says in one line to paste it into the home session, and names it.
 
-A read, run in a subagent on the haiku model (the reader), so the main session's context grows by one line:
+A read by the home session, run in a subagent on the haiku model (the reader), so the main session's context grows by one line:
 
 1. `db_query` the page's `replies` with `where` `{"status": "waiting"}` and `limit` 1000, and save the tool's text to
    a file exactly as it came back: the summary line and the document lines, never reshaped into other JSON. When it
@@ -591,7 +620,8 @@ A read, run in a subagent on the haiku model (the reader), so the main session's
 4. Send the plan with `db_write` and `--record` the result, as above.
 5. Report that line, and the lines after it, in one short answer. When the read mode is not `owner`, the command
    imports nothing, sets `meta/mirror.error` and `readRefused` ("The Board copy is shared, replies are not read."),
-   and its plan stops the schedule (`copy/poll` with no next read and that note): send the plan and tell the person.
+   and its plan stops the schedule (`copy/poll` with no next read and that note): send the plan and tell the person. When the
+   helper finds it shared, your waiter ends once with `The phone page is shared.` and a line with a `todo`: do what it says.
    No timed read runs until a read with read mode `owner` lifts it; a turn read still comes at most hourly.
 6. While the box is off, a read (a pasted block, say) records the replies on the board and plans only the
    switched-off page: no card text goes back to claude.ai.
@@ -657,8 +687,8 @@ box again (step 6 above).
   answer does not name an ask on a card that has several, ask which one. Record the answer on the board as theirs (on
   the item: `choice`, `reply`, `repliedAt`, `status` `answered`; and a `talk` line of kind `chat`), then act as
   "Reading replies" says.
-- Limit: the cards refresh only at the end of the home session's turns and at its reads. Cards a joined session
-  writes reach the page at the next read, which a joined session's ask push brings forward to within a minute.
+- Limit: the cards refresh only at the end of the home session's turns, and at its own reads. The helper's reads do not
+  refresh them, so cards a joined session writes reach the page at the home session's next turn.
 
 ## Phone push
 

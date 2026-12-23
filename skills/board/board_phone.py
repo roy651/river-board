@@ -1,8 +1,10 @@
 """The board on the phone: when the home session reads the private claude.ai page (the schedule), and what a reply
 written on that page does to the board (the import). See the skill's "Board on the phone".
 
-The schedule. After a push for new asks (meta/mirror.pushAt) the session reads the page every minute for 10 minutes,
-every 10 minutes up to the hour, then every hour up to meta/settings.pollHours (8 by default): 22 reads. Quiet hours
+The schedule. A small session of its own, the helper (board_phone_helper.py), reads the page while it is alive
+(helper_alive): after a push for new asks (meta/mirror.pushAt) every minute for 10 minutes, every 10 minutes up to the
+hour, then every hour for as long as an ask is open. Without it the home session reads, whose
+turns cost far more: after 2, 5 and 10 minutes, then as above, up to meta/settings.pollHours (8 by default). Quiet hours
 (meta/settings.quietHours, off by default) drop the hourly reads inside them. No timed read while the box is off,
 before the first push, when no ask is open on the copy, past the last hour, or while the board page is in use at the
 Mac. The next read is the first slot after the later of the last read (polledAt) and the last slot the waiter woke for
@@ -38,6 +40,9 @@ TURN_READ_AFTER = timedelta(minutes=60)  # outside a read window, a turn reads w
 # A slot missed while no waiter ran is read late, but not once the window closed more than this long ago.
 LATE_READ_GRACE = timedelta(minutes=5)
 FLIP_READ_AFTER = timedelta(minutes=5)  # the board page coming into use reads only when the last read is this old
+HELPER_AWAY = timedelta(minutes=3)      # the helper counts as alive this long after its start or since its waiter was heard
+HELPER_EVERY = timedelta(hours=1)       # outside the slots after a push, the helper reads this often while an ask is open
+HELPER_STARTS = ((3, timedelta(hours=1), "an hour"), (12, timedelta(days=1), "a day"))  # no more starts than this
 FLIP_OUT_READ_AFTER = timedelta(minutes=1)  # and going out of use, while the page says reads wait, when it is this old
 SHARED_NOTE = "The Board copy is shared, replies are not read."
 WAIT_NOTE = "Reads wait while the board is open at the Mac. The next one comes soon after you leave it."
@@ -109,6 +114,41 @@ def ans(item):
     return short_hash([item.get("status"), item.get("choice"), item.get("reply"), item.get("repliedAt")], 8)
 
 
+# The helper, as meta/mirror says it (board_phone_helper.py writes the helper* fields, the server helperListening).
+
+def helper_alive(mirror, now):
+    """Whether the helper reads the page: its waiter is connected, or it started or was heard within HELPER_AWAY (its
+    waiter is away while it reads). Not once it ended or was stopped, which leaves the reason in helperWhy."""
+    if not mirror.get("helperId") or mirror.get("helperWhy"):
+        return False
+    times = [parse_time(mirror.get(key) or "") for key in ("helperStartedAt", "helperHeard")]
+    return mirror.get("helperListening") is True or any(at is not None and now - at < HELPER_AWAY for at in times)
+
+
+def helper_starts(mirror, now):
+    """When helpers were started within the last day."""
+    kept = mirror.get("helperStarts") if isinstance(mirror.get("helperStarts"), list) else []
+    return [at for at in map(parse_time, kept) if at is not None and now - at < timedelta(days=1)]
+
+
+def helper_brake(mirror, now):
+    """Why no other helper is started for now although nothing else speaks against it, or "": too many were started."""
+    starts = helper_starts(mirror, now)
+    for most, span, words in HELPER_STARTS:
+        if sum(1 for at in starts if now - at < span) >= most:
+            return str(most) + " were started within " + words + ", so no new one for now."
+    return ""
+
+
+def helper_may_start(mirror, now):
+    """Whether the home session is told to start a helper: none is alive, no hold is on (helperHold: a start that never read,
+    one the person stopped, a machine where none can run), and not too many were started."""
+    if not box_on(mirror) or helper_alive(mirror, now) or helper_brake(mirror, now):
+        return False
+    hold = parse_time(mirror.get("helperHold") or "")
+    return hold is None or now >= hold
+
+
 # The schedule.
 
 def poll_hours(settings):
@@ -135,13 +175,23 @@ def in_quiet_hours(moment, settings):
     return local >= start or local < end
 
 
-def slots(push_at, settings):
-    """The timed reads after a push for new asks, in order: every minute to +10 min, every 10 minutes to +60 min,
-    then every hour to pollHours, the hourly ones inside quiet hours left out."""
-    minutes = [push_at + timedelta(minutes=m) for m in range(1, 11)]
+def slots(push_at, settings, helper=True):
+    """The timed reads after a push for new asks, in order: every minute to +10 min (without the helper only at 2, 5 and
+    10), every 10 minutes to +60 min, then every hour to pollHours, the hourly ones inside quiet hours left out."""
+    minutes = [push_at + timedelta(minutes=m) for m in (range(1, 11) if helper else (2, 5, 10))]
     tens = [push_at + timedelta(minutes=m) for m in range(20, 61, 10)]
     hours = [push_at + timedelta(hours=h) for h in range(2, poll_hours(settings) + 1)]
     return minutes + tens + [slot for slot in hours if not in_quiet_hours(slot, settings)]
+
+
+def hourly_read(last, settings):
+    """The helper's next read an hour after `last`, or once the quiet hours it falls in are over."""
+    when = last + HELPER_EVERY
+    for _ in range(24 * 60):
+        if not in_quiet_hours(when, settings):
+            break
+        when += timedelta(minutes=1)
+    return when
 
 
 def box_on(mirror):
@@ -155,12 +205,13 @@ def window_end(push_at, settings):
 def next_poll(mirror, settings, now, active, open_asks):
     """(the next timed read, or None, and the note the page shows when it is None). `mirror` is meta/mirror,
     `settings` meta/settings, `active` whether the board page is in use, `open_asks` whether the copy holds an open or
-    answered ask. A read due at once comes as a time in the past. Once the window closed (LATE_READ_GRACE after its
+    answered ask. A read due at once comes as a time in the past. The helper reads on every hour while an ask is open. Without it, once the window closed (LATE_READ_GRACE after its
     last hour), none, even for slots missed while no session ran."""
     push_at = parse_time(mirror.get("pushAt")) if mirror.get("pushAt") else None
     if not box_on(mirror):
         return None, "This copy is switched off."
-    if push_at is None:
+    helper = helper_alive(mirror, now)
+    if push_at is None and not helper:
         return None, "Reads start after Claude's next push."
     if not open_asks:
         return None, "No ask is open."
@@ -168,26 +219,31 @@ def next_poll(mirror, settings, now, active, open_asks):
         return None, str(mirror["readRefused"])
     if active:
         return None, WAIT_NOTE
+    done = [moment for moment in (parse_time(mirror.get("polledAt") or ""), parse_time(mirror.get("pollHandled") or "")) if moment]
+    last = max(done) if done else None
+    if helper:
+        if last is None or (push_at is not None and push_at > last):
+            return push_at or now, ""
+        coming = [slot for slot in slots(push_at, settings) if slot > last] if push_at is not None else []
+        return min(coming + [hourly_read(last, settings)]), ""
     end = window_end(push_at, settings)
     stopped = "Reads stopped at " + end.strftime("%H:%M") + " UTC, " + str(poll_hours(settings)) + " h after the last push."
     if now > end + LATE_READ_GRACE:
         return None, stopped
-    done = [moment for moment in (parse_time(mirror.get("polledAt") or ""), parse_time(mirror.get("pollHandled") or "")) if moment]
-    last = max(done) if done else None
     if last is None or push_at > last:
         return push_at, ""
-    for slot in slots(push_at, settings):
+    for slot in slots(push_at, settings, False):
         if slot > last:
             return slot, ""
     return None, stopped
 
 
-def cadence(push_at, settings, slot):
-    """(how often the reads come, the time that tier ends) for a slot of the push at `push_at`: "1 min" to 10 minutes
-    after the push, "10 min" to the hour, then "1 h" to the window's end. The page shows this, not the next slot's
+def cadence(push_at, settings, slot, helper=True):
+    """(how often the reads come, the time that tier ends) for a slot of the push at `push_at`: "1 min" (without the
+    helper "5 min") to 10 minutes after the push, "10 min" to the hour, then "1 h" to the window's end. The page shows this, not the next slot's
     time, since a read lands up to a minute after its slot and the shown time was always about to pass."""
     if slot <= push_at + timedelta(minutes=10):
-        return "1 min", push_at + timedelta(minutes=10)
+        return "1 min" if helper else "5 min", push_at + timedelta(minutes=10)
     if slot <= push_at + timedelta(minutes=60):
         return "10 min", push_at + timedelta(minutes=60)
     return "1 h", window_end(push_at, settings)
@@ -199,8 +255,9 @@ def due_slot(mirror, settings, now, active, open_asks):
     first, _ = next_poll(mirror, settings, now, active, open_asks)
     if first is None or first > now:
         return None
-    push_at = parse_time(mirror["pushAt"])
-    return max(slot for slot in [push_at] + slots(push_at, settings) if first <= slot <= now)
+    push_at = parse_time(mirror.get("pushAt") or "")
+    passed = [push_at] + slots(push_at, settings, helper_alive(mirror, now)) if push_at is not None else []
+    return max([slot for slot in passed if first <= slot <= now], default=now)
 
 
 def flip_read_due(mirror, settings, now, open_asks):
@@ -501,13 +558,15 @@ def decide(reply, board, versions, now):
     return {"outcome": "recorded", "writes": writes, "item": item}
 
 
-def order_replies(listed, pasted):
+def order_replies(listed, pasted, known=()):
     """The replies to import, in the server's order (updatedAt, then id), at most MAX_REPLIES: every listed reply, and
-    each pasted line whose id the listing does not hold (its write may not have landed), after them."""
+    each pasted line whose id the listing does not hold (its write may not have landed), after them. Those the board
+    knows (`known`, ids) come first and do not count: the page lists them until they are marked."""
     ids = {reply["id"] for reply in listed}
     ordered = sorted(listed, key=lambda reply: (reply["updatedAt"], reply["id"]))
     ordered += [reply for reply in pasted if reply["id"] not in ids]
-    return ordered[:MAX_REPLIES], ordered[MAX_REPLIES:]
+    old, new = [reply for reply in ordered if reply["id"] in known], [reply for reply in ordered if reply["id"] not in known]
+    return old + new[:MAX_REPLIES], new[MAX_REPLIES:]
 
 
 def mark_ref(reply):

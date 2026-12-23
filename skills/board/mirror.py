@@ -8,7 +8,7 @@ What leaves the Mac is card text only: open cards (not done, not archived, no te
 what a parked card waits on and its due time, their findings blocks, and their open and answered asks with the
 recommendation, the blocks, the options and the readable id (W12-D3). No token, no server address, no document id of a
 card or an item, no transcript, no closed item, and no attached file (only their number). A paragraph that is only an
-absolute path goes as its last two parts.
+absolute path goes as its last two parts. A line or block that seems to hold a secret stays here: the copy says so in its place.
 
 A morning digest goes without what it says of teammates and without the written overview (copied_blocks).
 
@@ -32,6 +32,7 @@ from datetime import datetime, timedelta, timezone
 
 import board_items
 import board_phone
+import board_share
 from snapshot import COLLECTIONS
 
 # The board's order of states (board.html's STATE_ORDER), done left out. A card without a state, or with another
@@ -246,6 +247,78 @@ def doc_id(card):
     return "c" + hashlib.sha256(str(card["id"]).encode("utf-8")).hexdigest()[:20]
 
 
+LEFT_OUT = "(left out, it looks like a secret)"
+# Fields of a card's document that are not its text, and the options, which stay whole: the person answers with them.
+NOT_TEXT = {"label", "state", "doing", "status", "ref", "rev", "ans", "id", "t", "options"}
+
+
+def text_places(value, top=True):
+    """(container, key) of every text in a card's document, in reading order, but for NOT_TEXT. A block's label is a text."""
+    if isinstance(value, dict):
+        keys = [key for key in value if key not in NOT_TEXT or (key == "label" and not top)]
+    else:
+        keys = range(len(value))
+    places = []
+    for key in keys:
+        if isinstance(value[key], str):
+            places.append((value, key))
+        elif isinstance(value[key], (dict, list)):
+            places += text_places(value[key], top=False)
+    return places
+
+
+def without_secret_lines(text, own_tokens):
+    """The text with each line that seems to hold a secret left out, or all of it when the secret runs over several lines, as
+    a private key does."""
+    kinds = [kind for kind, _ in board_share.secrets_in(text, own_tokens)]
+    if not kinds:
+        return text, []
+    kept = "\n".join(LEFT_OUT if board_share.secret_in(line, own_tokens) else line for line in text.split("\n"))
+    return LEFT_OUT if "a private key" in kinds or board_share.secret_in(kept, own_tokens) else kept, kinds
+
+
+def without_secret(doc, own_tokens):
+    """The card's document without what seems to be a secret in it (board_share.SECRET_RULES). `withheld` then names the kind.
+    An option is never changed, since the person answers with it: `inOption` says that one holds a secret, so that the session
+    sends nothing before it changed the ask."""
+    found = []
+    for block in doc["blocks"] + [block for ask in doc["asks"] for block in ask["blocks"]]:
+        places = text_places(block, top=False)
+        if "a private key" in [kind for container, key in places for kind, _ in board_share.secrets_in(container[key], own_tokens)]:
+            found.append("a private key")  # its lines can be the items of a list
+            for container, key in places:
+                container[key] = LEFT_OUT
+    places = text_places(doc)
+    for container, key in places:
+        container[key], kinds = without_secret_lines(container[key], own_tokens)
+        found += kinds
+    for (container, key), (after, after_key) in zip(places, places[1:]):  # "The token:" and the value in the next block
+        kind = board_share.secret_in(container[key] + "\n" + after[after_key], own_tokens)
+        if kind:
+            container[key] = after[after_key] = LEFT_OUT
+            found.append(kind)
+    in_options = board_share.secret_in("\n".join(option for ask in doc["asks"] for option in ask.get("options") or []), own_tokens)
+    if found or in_options:
+        doc["withheld"] = (found + [in_options])[0]
+    if in_options:
+        doc["inOption"] = True
+    return doc
+
+
+def board_token(data_dir):
+    """This board's own token, which no page may show."""
+    try:
+        return [json.loads((data_dir.parent / "server.json").read_text(encoding="utf-8"))["token"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def withheld(ops):
+    """[{card, holds}] for the cards of these writes that seem to hold a secret, with `inOption` where an ask's option does."""
+    return [dict({"card": op["data"]["label"] or "a card without a number", "holds": op["data"]["withheld"]}, **({"inOption": True} if op["data"].get("inOption") else {}))
+            for op in ops if op["op"] == "set" and "withheld" in op["data"]]
+
+
 def digest(data):
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
@@ -264,7 +337,8 @@ def wanted_docs(data_dir):
     board = read_data(data_dir)
     shown = [(card, copied_asks(card, board["items"])) for card, _ in open_cards(board)]
     server_cards = {card["id"] for card in board["streams"] if isinstance(card.get("repeat"), dict) and card["repeat"].get("by") == "server"}
-    docs = {"cards/" + doc_id(card): card_doc(card, asks, server_cards, place_of(card, board["items"])) for card, asks in shown}
+    own_tokens = board_token(data_dir)
+    docs = {"cards/" + doc_id(card): without_secret(card_doc(card, asks, server_cards, place_of(card, board["items"])), own_tokens) for card, asks in shown}
     asks = sum(len(asks) for _, asks in shown)
     team_notes = sum(1 for card in board["streams"] if card.get("state") == "incoming" and not card.get("archived"))
     head = {"title": board_title(board), "order": [path.split("/", 1)[1] for path in docs], "cards": len(shown), "asks": asks,

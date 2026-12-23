@@ -241,9 +241,12 @@ def optional_fields(card):
 # character before it, and a minimum length, so short ids and prose pass. No entropy rule: boards are full of git
 # SHAs and ids. A value after a key, token, secret or password name counts only when it has the shape of a secret
 # (`looks_random`): at least 12 characters, two of lower case, upper case and digits, and not words or numbers
-# joined by - . _ or /. A bare IBM Cloud key (44 token characters, no prefix) is caught only as an assignment.
+# joined by - . _ or /. After "password:" or "password is" 8 characters are enough (`looks_like_password`). A bare IBM
+# Cloud key (44 token characters, no prefix) is caught only as an assignment.
 
 BEFORE = r"(?<![A-Za-z0-9_-])"
+# The key of a cache or of a repeated request is no secret: cache_key=9f8e..., "idempotency key: run-20...".
+NO_CACHE_KEY = r"(?<!cache[ _-])(?<!idempotency[ _-])(?![A-Za-z0-9_-]*(?:cache|idempotency)[_-]?key[\"']?\s*[=:])"
 # (name, pattern, the group whose value must look random or None). Findings of the kinds in NEVER_APPROVED cannot be
 # shared anyway: they would give teammates a way into this board or the hub.
 SECRET_RULES = [
@@ -265,7 +268,8 @@ SECRET_RULES = [
     ("a Basic auth header", re.compile(r"(?<![A-Za-z0-9])Basic\s+([A-Za-z0-9+/]{16,}={0,2})(?![A-Za-z0-9+/=])"), "basic"),
     ("credentials in an address", re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s/@:]+:(?!\d{1,5}@)[^\s/@]+@|https?://[A-Za-z0-9_-]{20,}@"), None),
     ("an invite link", re.compile(r"/join/[A-Za-z0-9_-]{24,}"), None),
-    ("a key or password", re.compile(r"(?i)(?<![A-Za-z0-9])[A-Za-z0-9_-]*(?:key|token|secret|password|passwd|pwd)[\"']?\s*[=:]\s*[\"']?([^\s\"',;]+)"), 1),
+    ("a key or password", re.compile(r"(?i)(?<![A-Za-z0-9])" + NO_CACHE_KEY + r"[A-Za-z0-9_-]*(?:key|token|secret|password|passwd|pwd)[\"']?\s*[=:]\s*[\"']?([^\s\"',;]+)"), 1),
+    ("a key or password", re.compile(r"(?i)(?<![A-Za-z0-9])(?:password|passwd)[\"']?(?:\s*[=:]\s*|\s+is:?\s+)[\"']?([^\s\"',;]{8,})"), "password"),
 ]
 NEVER_APPROVED = {"this board's own token", "a river token", "an invite link"}
 PLACEHOLDER = re.compile(r"(?i)^(?:<.*>|\$\{.*\}|x+|\*+|changeme[A-Za-z0-9_.-]*|example[A-Za-z0-9_.-]*)$|^(?-i:\$[A-Z_][A-Z0-9_]*)$|\.\.\.")
@@ -287,6 +291,17 @@ def looks_random(value):
         return False  # words and numbers joined, such as rotated-2026-11-18 or llm-gateway.ai-models
     classes = sum(1 for pattern in ("[a-z]", "[A-Z]", "[0-9]") if re.search(pattern, value))
     return classes >= 2
+
+
+def looks_like_password(value):
+    """True for a word of 8 characters or more that has a letter and a digit or a sign, and is not words and numbers joined."""
+    value = value.strip("\"'`,;).!?")
+    if len(value) < 8 or is_placeholder(value):
+        return False
+    parts = [part for part in re.split(r"[-._/:]", value) if part]
+    if len(parts) >= 2 and all(WORD.fullmatch(part) for part in parts):
+        return False
+    return bool(re.search(r"[A-Za-z]", value) and re.search(r"[^A-Za-z._/:-]", value))
 
 
 def basic_credentials(value):
@@ -311,7 +326,10 @@ def secrets_in(text, own_tokens=()):
                 continue
             if isinstance(check, int) and not looks_random(match.group(check)):
                 continue
-            found.append((name, match.group(0)))
+            if check == "password" and not looks_like_password(match.group(1)):
+                continue
+            if (name, match.group(0)) not in found:  # two rules can find the same words
+                found.append((name, match.group(0)))
     for token in own_tokens:
         if isinstance(token, str) and len(token) >= OWN_TOKEN_MIN and token in text:
             found.append(("this board's own token", token))

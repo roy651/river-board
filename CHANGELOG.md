@@ -29,6 +29,19 @@ plugin.json has no heading here.
 - "Mark this card done" on a Bob card works in one turn. Until now `finish` was refused because of the very note Bob was answering.
 - A note that waits says for what: "Waits: Bob works on W87", with a link.
 - When the team's hub refuses a note, "Not delivered: ..." on your card is a line of the board's, not yours.
+- The board on your phone costs far less. A small Claude session of its own, on Haiku, reads the page, and your home session is
+  woken only when there is an answer. Until now it was woken up to ten times in the ten minutes after each new ask, and each
+  time took its whole conversation along. You see the small one in `claude agents`, as "<your board> phone". While an ask is open it reads
+  at least every hour, also long after the push. It ends after 60 reads, 12 hours, or half an hour without an ask, until the next ask.
+- It cannot write to the page. A reply is on your board at once, and the phone says "Received" after the home session's next turn.
+- When it cannot run, the home session reads the page as before, less often, and not while you type in its terminal.
+- The tooltip of the "published" chip says who read the page last and when, or why not. `board.py doctor` has a line for it.
+- When you stop it in `claude agents`, no other is started for 6 hours. At most 3 are started in an hour and 12 in a day.
+- A phone page that is shared, so that no reply on it is read, says so: on the chip, in `board.py doctor`, in the log, and your home
+  session tells you once.
+- A line that seems to hold a key, a token or a password is not copied to the phone. The page says so in its place.
+- The check for secrets, also before a card is shared with a team, now finds "password: ..." and "password is ..." from 8 characters,
+  and no longer takes a cache_key or an idempotency_key for one.
 
 ## 0.47.0 (2026-12-24)
 

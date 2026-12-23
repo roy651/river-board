@@ -44,7 +44,7 @@ VERSION_SECONDS = 10
 HOOKS_SCRIPT = Path(__file__).resolve().with_name("board_hooks.py")
 BOARD_SCRIPT = Path(__file__).resolve().with_name("board.py")
 LABELS = {"agent": "agent", "hooks": "hooks installed", "start": "session-start hook", "stop": "end-of-turn hook",
-          "server": "board server", "waiter": "waiter", "explain": "Explain command", "push": "phone push",
+          "server": "board server", "waiter": "waiter", "explain": "Explain command", "push": "phone push", "phone": "phone page",
           "board": "conversation's board", "version": "agent version", "trust": "folder trust", "approval": "approvals", "skills": "other skills", "git": "board in git"}
 
 
@@ -342,6 +342,13 @@ def push_line(adapter, project):
     return line("push", "info", state + " (" + where + ")")
 
 
+def phone_lines(answer):
+    """Whether the small session that reads the phone page runs, while such a page is published: information only, but for a
+    page that is shared, whose replies nobody reads."""
+    found = (answer or {}).get("phone")
+    return [line("phone", "problem" if found.get("fix") else "ok" if found["running"] else "info", found["detail"], found.get("fix", ""))] if found else []
+
+
 def report(adapter, project, has_board, answer, seen, session, sid, version, now=None, by_agent=False):
     """The doctor's lines for this project, session name and agent session id. `answer` is the server's ping answer,
     None when it does not answer; `seen` the server's hook sightings, of this adapter's agent only with by_agent."""
@@ -357,7 +364,7 @@ def report(adapter, project, has_board, answer, seen, session, sid, version, now
     answers = answer is not None
     return lines + [seen_line(adapter, "start", seen, sid, now, answers, untrusted, by_agent),
                     seen_line(adapter, "stop", seen, sid, now, answers, untrusted, by_agent),
-                    server_line(answer, version), waiter_line(adapter, answer, session, now), explain_line(answer), push_line(adapter, project)]
+                    server_line(answer, version), waiter_line(adapter, answer, session, now), explain_line(answer), push_line(adapter, project)] + phone_lines(answer)
 
 
 def session_report(adapter, seen, listening, names, records=None, home="", waiter_ids=None, now=None):

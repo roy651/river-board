@@ -14,7 +14,8 @@ session record (server_of): the turns of a conversation started in a sibling wor
 
 start, when a session starts, and prompt, when the person sends a prompt: they tell the server the hook ran (POST
 /api/seen), for `board.py doctor`, with the hook's folder and that folder's session name, for the session record
-(see board_doctor). stop sends /api/seen too, after /api/turn when there was text: /api/turn carries neither the
+(see board_doctor). On Claude Code the time of the last prompt also keeps the home session's waiter from waking it for the
+phone page while the person types (board.typed_until). stop sends /api/seen too, after /api/turn when there was text: /api/turn carries neither the
 folder nor the session, since an older server refuses a turn with other fields.
 
 On an agent whose replies come through the hooks (the adapter's REPLIES_THROUGH_HOOKS: Codex and IBM Bob, which have
@@ -532,11 +533,17 @@ def chat_check(adapter, hook, sid, folder, kept):
     return adapter.stop_block(CHAT_REMINDER)
 
 
+def is_no_prompt(event, hook):
+    """True for a prompt the person did not write, on an agent that sends others as prompts too (the adapter's person_typed)."""
+    import agent
+    return event == "prompt" and not getattr(agent.current(), "person_typed", lambda _: True)(hook)
+
+
 def run(event, hook, said):
     """Runs the event's hook and keeps what it prints for the agent in said[0], then sends the sightings of the other
     boards that record the conversation (sight_recorded_boards). They come after said[0] is set, so a slow server
     there cannot cost the session what the hook prints: main prints it at HOOK_SECONDS whatever is still running."""
-    if os.environ.get(NO_TURNS_VARIABLE):
+    if os.environ.get(NO_TURNS_VARIABLE) or is_no_prompt(event, hook):
         return
     try:
         if event == "failed":

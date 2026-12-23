@@ -50,6 +50,7 @@ import board_hooks
 import board_ice
 import board_items
 import board_overview
+import board_phone_helper
 import board_platform
 import board_results
 import board_sign_in
@@ -986,7 +987,7 @@ class Store:
         adapter = agent.current()
         answer = {"version": version, "pages": self.count("page"), "sessions": self.waiting_sessions(), "heard": self.heard(),
                   "busy": self.busy_sessions(), "driven": self.driver.driven_names() if self.driver else [],
-                  "explain": board_explain.for_page(self)}
+                  "explain": board_explain.for_page(self), "phone": self.phone_view()}
         with self.lock:
             seen = json.loads(json.dumps(self.hooks_seen))
         return {"agent": adapter.DISPLAY_NAME,
@@ -1053,6 +1054,8 @@ class Store:
         with self.lock:
             if role == "waiter" and session in self.waiting_sessions():
                 raise Refused(409, "a session named " + json.dumps(session) + " already listens on this board")
+            if role == "phone" and self.count("phone"):
+                raise Refused(409, "a session reads the phone page already")
             if role == "waiter" and board_hooks.SESSION_ID.match(claude_id) and session:
                 previous = self.claude_ids.get(session)
                 board_doctor.note_waiter(self.records, claude_id, session, folder, previous, agent.current().NAME, datetime.now(timezone.utc))
@@ -1072,7 +1075,7 @@ class Store:
             if role == "waiter" and self.end_marks.pop(session, 0) > time.monotonic():
                 stream.put(event_text("tabclosed", {}))
             # A waiter learns at once whether the board page is in use, so a reconnected waiter knows it.
-            if role == "waiter":
+            if role in ("waiter", "phone"):
                 stream.put(event_text("presence", {"active": self.in_use}))
             for name in SNAPSHOT_COLLECTIONS:
                 stream.put(event_text("docs", {"collection": name, "docs": self.listing(name)}))
@@ -1080,6 +1083,7 @@ class Store:
                 stream.put(self.work_event())
             self.streams.append((role, session, stream))
             self.announce_listening()
+            self.note_phone_helper()
         return stream
 
     def close_stream(self, stream):
@@ -1092,6 +1096,7 @@ class Store:
                         board_doctor.write_records(self.data_dir.parent, self.records, set(self.waiter_ids.values()))
             self.streams = [entry for entry in self.streams if entry[2] is not stream]
             self.announce_listening()
+            self.note_phone_helper()
             if not self.streams:
                 self.quiet_since = time.monotonic()
 
@@ -1111,6 +1116,20 @@ class Store:
             if not found:
                 self.end_marks[session] = time.monotonic() + END_MARK_SECONDS
             return bool(found)
+
+    def note_phone_helper(self):
+        """Keeps on meta/mirror whether the helper's waiter is connected and when that changed (board_phone.helper_alive),
+        so the pages and the home session's waiter hear of it. Also run by the presence timer, for a server that ended with
+        one connected."""
+        with self.lock:
+            doc, listening = self.docs["meta"].get("mirror"), self.count("phone") > 0
+            if doc and bool(doc["data"].get("helperListening")) != listening:
+                self.write([{"op": "update", "collection": "meta", "doc_id": "mirror", "data": {"helperListening": listening, "helperHeard": now_iso()}}])
+
+    def phone_view(self):
+        """board_phone_helper.view of the phone page's helper, for the doctor."""
+        doc = self.get("meta", "mirror")
+        return board_phone_helper.view(doc["data"], datetime.now(timezone.utc)) if doc else None
 
     def heard(self):
         """{session: when its waiter was last heard}: now for a waiter connected, else the newest of the session
@@ -1149,9 +1168,10 @@ class Store:
             return any(until > now for until in self.presence.values())
 
     def check_presence(self):
-        """Drops expired pages and, when "any page in use" flipped, tells every waiter. Run on each change and every
+        """Notes whether the phone helper listens, drops expired pages and, when "any page in use" flipped, tells every waiter. Run on each change and every
         PING_SECONDS by a timer, so an expiry reaches the waiters within 10 seconds."""
         with self.lock:
+            self.note_phone_helper()
             now = time.monotonic()
             self.presence = {page: until for page, until in self.presence.items() if until > now}
             in_use = bool(self.presence)
@@ -1160,7 +1180,7 @@ class Store:
             self.in_use = in_use
             text = event_text("presence", {"active": in_use})
             for role, _, stream in self.streams:
-                if role == "waiter":
+                if role in ("waiter", "phone"):
                     stream.put(text)
 
     def work_event(self):
@@ -1294,7 +1314,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_app_file(url.path)
         elif url.path == "/events":
             query = parse_qs(url.query)
-            role = "waiter" if query.get("role") == ["waiter"] else "page"
+            role = query["role"][0] if query.get("role") in (["waiter"], ["phone"]) else "page"  # phone: board_phone_helper's waiter
             self.send_events(role, query.get("session", [""])[0], query.get("claude_session", [""])[0], query.get("folder", [None])[0], query.get("started", [None])[0])
         elif url.path == "/api/ping":
             # `board` is this plugin's board.py, for the page's "Run once: python3 <board.py> meters-setup".
@@ -1307,14 +1327,15 @@ class Handler(BaseHTTPRequestHandler):
             # `busy`: the sessions with a running card or a reply not closed, for doctor's "not listening" rule; `driven`:
             # those whose turns the board runs, which have no waiter to restart (board_hooks.lost_waiter); `working`: whether one of
             # them is in a turn now, for the installer; `explain`: which agents can explain, and the one that does (board_explain.for_page); `signIn`: {from, until} when the agent's sign-in
-            # ends soon (board_sign_in).
+            # ends soon (board_sign_in); `phone`: how the phone page's helper does, for doctor.
             self.send_json(200, {"pages": store.count("page"), "waiters": store.count("waiter"), "sessions": store.waiting_sessions(),
                                  "active": store.page_in_use(), "heard": store.heard(), "busy": store.busy_sessions(),
                                  "driven": store.driver.driven_names() if store.driver else [], "working": bool(store.driver and store.driver.working()),
                                  "version": self.server.version, "board": str(PAGE.resolve().with_name("board.py")),
                                  "installed": install[1]["version"] if install else None,
                                  "published": published["version"] if published else None, "clone": clone, "team": self.server.team.info(),
-                                 "explain": board_explain.for_page(store), "signIn": board_sign_in.reminder() if store.count("page") else None})
+                                 "explain": board_explain.for_page(store), "signIn": board_sign_in.reminder() if store.count("page") else None,
+                                 "phone": store.phone_view()})
         elif url.path == "/api/changelog":
             self.send_json(200, {"entries": changelog(self.server.project, published_and_clone(self.server.project)[0])})
         elif url.path == "/api/team":
