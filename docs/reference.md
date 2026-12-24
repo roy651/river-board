@@ -1613,8 +1613,8 @@ The page says before you leave what stops, what stays and how many cards end. On
 - When you join the next team, the cards you ticked public before are not shared with it until you answer the question how to share.
 
 A board before 0.48.0 that changes its team keeps such notes. An answer it sends to one: from 0.45.0 the board names the note, and the hub
-refuses it with a sentence. A board of 0.44 or older does not name it, and the answer goes to the member of the new team who has that id. Update a
-board before it changes its team.
+refuses it with a sentence. A board of 0.44 or older does not name it, and the answer goes to the member of the new team who has that id. A
+session's draft keeps its receivers there too, and is ticked for the people of the new team with those ids. Update a board before it changes its team.
 
 ### Upgrading the hub
 
@@ -1785,6 +1785,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `tests/scenarios/` | Scenario tests: real Claude Code conversations on this checkout, on scratch boards (see its README) |
 | `tests/test_hub.py`, `tests/test_team.py` | Tests for the hub alone, and for moves and notes between two boards and a hub on loopback |
 | `tests/test_hub_teams.py`, `tests/test_teams_board.py`, `tests/fixtures/hub_0450/` | Tests for several teams on one server: that none sees another, the move of a 0.45.0 data folder, opening and closing teams, leaving one, and the page |
+| `tests/test_team_change_0480.py` | Tests for what a change of team does to notes drafted for several people, to a card on ice and to the phone copy |
 | `tests/test_agent_guard.py` | Fails when a file other than the adapters names Claude Code, Codex or Bob |
 
 ## Limits

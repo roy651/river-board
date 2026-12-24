@@ -171,7 +171,7 @@ class SendTest(test_notes_0430.NotesTest):
         """The member leaves before the sender's outbox goes, and the hub starts with it gone."""
         removed = self.hub.command("remove", member_id)
         self.assertEqual(removed.returncode, 0, removed.stderr)
-        self.hub.process = subprocess.Popen([sys.executable, str(HUB), "serve", "--data", str(self.hub.data), "--port", str(port), "--host", "127.0.0.1"], stdout=subprocess.DEVNULL)
+        self.hub.process = subprocess.Popen([sys.executable, str(HUB), "serve", "--data", str(self.hub.root), "--port", str(port), "--host", "127.0.0.1"], stdout=subprocess.DEVNULL)
 
     def test_one_who_left_does_not_stop_the_note_for_the_rest(self):
         alice, bob, cara = self.three()
