@@ -173,7 +173,7 @@ FALSE_POSITIVES = [
     "Run http://team-hub:8790/api/members to check.", "eyJ alone is fine", "AKIA is a prefix",
     # Measured on review: each of these must pass.
     "task s" + "k-20261218-gaia-l3-run", "the s" + "k-proj-island-collector-v2 id", "MAX_TOKEN=128000000000", "CACHE_KEY=trace-ids-per-tenant",
-    "UPSTREAM_KEY=llm-gateway.ai-models", "api_key: " + "rotated-2026-11-18-by-Avery", PASS_WORD + ": in-the-1Password-vault-entry",
+    "UPSTREAM_KEY=my-gateway.ai-models", "api_key: " + "rotated-2026-11-18-by-Alice", PASS_WORD + ": in-the-1Password-vault-entry",
     "Basic internationalization/localization", "postgres://island" + ":5432@db",
 ]
 

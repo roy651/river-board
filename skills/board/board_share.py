@@ -288,7 +288,7 @@ def looks_random(value):
         return False
     parts = [part for part in re.split(r"[-._/:]", value) if part]
     if len(parts) >= 2 and all(WORD.fullmatch(part) for part in parts):
-        return False  # words and numbers joined, such as rotated-2026-11-18 or llm-gateway.ai-models
+        return False  # words and numbers joined, such as rotated-2026-11-18 or my-gateway.ai-models
     classes = sum(1 for pattern in ("[a-z]", "[A-Z]", "[0-9]") if re.search(pattern, value))
     return classes >= 2
 
