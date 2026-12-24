@@ -32,6 +32,36 @@ def iso_utc(moment):
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def moment_of(value):
+    """An ISO time, or epoch seconds as the status line has them, as a datetime, or None."""
+    try:
+        if number(value) is not None:
+            return datetime.fromtimestamp(value, timezone.utc)
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, ValueError, OverflowError, OSError):
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def read_draw(path):
+    """(when, {ctx, h5, h5reset, d7, d7reset}) of one meters file, a figure that is no number as None, or None."""
+    try:
+        draw = json.loads(Path(path).read_text(encoding="utf-8"))
+        at = moment_of(draw.get("at"))
+    except (OSError, ValueError, AttributeError):
+        return None
+    if at is None:
+        return None
+    return at, dict({key: number(draw.get(key)) for key in ("ctx", "h5", "d7")}, h5reset=moment_of(draw.get("h5reset")), d7reset=moment_of(draw.get("d7reset")))
+
+
+def draws(board_dir):
+    """read_draw of each session's file in this board folder, and of the older meters.json."""
+    board_dir = Path(board_dir)
+    found = [read_draw(path) for path in sorted((board_dir / "meters").glob("*.json")) + [board_dir / "meters.json"]]
+    return [draw for draw in found if draw]
+
+
 def feed(status):
     """Writes one draw's meters to the project's board. Returns the file written, or None when the project has no
     board or the draw names no session."""
@@ -42,13 +72,17 @@ def feed(status):
     if not isinstance(project, str) or not project or not (Path(project) / ".claude" / "board.json").is_file():
         return None
 
-    reset = number(field(status, "rate_limits", "five_hour", "resets_at"))
+    resets = [number(field(status, "rate_limits", window, "resets_at")) for window in ("five_hour", "seven_day")]
+    h5reset, d7reset = (None if reset is None else iso_utc(datetime.fromtimestamp(reset, timezone.utc)) for reset in resets)
+    model = field(status, "model", "display_name")
     meters = {
         "session": session,
         "ctx": number(field(status, "context_window", "used_percentage")),
         "h5": number(field(status, "rate_limits", "five_hour", "used_percentage")),
-        "h5reset": None if reset is None else iso_utc(datetime.fromtimestamp(reset, timezone.utc)),
+        "h5reset": h5reset,
         "d7": number(field(status, "rate_limits", "seven_day", "used_percentage")),
+        "d7reset": d7reset,
+        "model": model if isinstance(model, str) else None,
         "at": iso_utc(datetime.now(timezone.utc)),
     }
 

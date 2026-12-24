@@ -21,7 +21,8 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 them; the home session's waiter
                                 also ends for a requested overview, for each new team note not pushed yet (an open
                                 item askedBy team with pushedAt null), and when a read of the phone page is due (see board_phone.py), for
-                                which it writes meta/mirror.pollHandled
+                                which it writes meta/mirror.pollHandled, and once for each limit about to be used up, where the
+                                person ticked that for the phone (board_usage.py)
   status [--session <name>]     open and answered items per owned card, parked cards with their due time, stale
                                 cards, cards without a number
   new-card <id> <title> [--area <name>] [--owner <name>] [--parent <id>]
@@ -77,6 +78,8 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 page's link, or nothing; stamps pushedAt on the team notes among them, so the waiter
                                 does not wake for them again, and meta/mirror.pushAt for an ask push while the page
                                 is published (and polledAt, run by the home session)
+  push-text --quota <agent>:<window>
+                                the one line for a limit about to be used up, or nothing where the person did not tick it
   restore <snapshot.json>       loads a snapshot into a board that has no cards and no items
   meters-setup [--undo] [--yes] [--hook]
                                 makes the status line feed the board's meters (see "Session meters" in the skill);
@@ -178,6 +181,7 @@ import board_push
 import board_results
 import board_share
 import board_updates
+import board_usage
 import board_waits
 import mirror
 import snapshot
@@ -1026,19 +1030,20 @@ def wake_reasons(board, session, home, versions):
 
 
 def waiter_wake(board, session, home, versions, read=None):
-    """What ends the waiter: wake_reasons with the new team notes and runs' results, the phone read, the overview request and whether the
-    phone page is shared added, (board, replies, due cards, compact request, mirror request, versions, notes, read, overview, shared), else None. `read` is the
+    """What ends the waiter: wake_reasons with the new team notes and runs' results, the phone read, the overview request, whether the
+    phone page is shared and the limits about to be used up added, (board, replies, due cards, compact request, mirror request, versions, notes, read, overview, shared, quota), else None. `read` is the
     slot of a phone read due now, or None. Only the waiter wakes for these: team notes and results for their phone push, phone
     reads, and an overview, which the page asks for only while the home session's waiter is connected. The Codex hooks
     (board_hooks.py) use wake_reasons alone."""
     if not all(collection in board for collection in ("meta", "streams", "items")):
         return None
     woken, notes = wake_reasons(board, session, home, versions), new_team_notes(board, session, home) + new_results(board, session, home)
+    quota = board_usage.to_tell(board["meta"]) if session == home else []
     overview = board_overview.open_request(board["meta"], utc_now()) if session == home else None
     shared = shared_page(board, session, home)
     if woken:
-        return woken + (notes, read, overview, shared)
-    return (board, [], [], None, None, versions, notes, read, overview, shared) if notes or read or overview or shared else None
+        return woken + (notes, read, overview, shared, quota)
+    return (board, [], [], None, None, versions, notes, read, overview, shared, quota) if notes or read or overview or shared or quota else None
 
 
 def due_read(board, session, home, active, flipped_at):
@@ -1188,13 +1193,15 @@ def wait(given, session):
         if result is None:
             print("The session that started this waiter is gone. Nothing to read.")
             sys.exit(2)
-        board, replies, due, compact, copy, versions, notes, read, overview, shared = result
+        board, replies, due, compact, copy, versions, notes, read, overview, shared, quota = result
         if shared:
             update_mirror_meta(server, {"refusedTold": True})
+        if quota:
+            write(server, [board_usage.told_write(board["meta"], quota)])
         if read is not None:
             mark_read_handled(server, read)
         print_wake(meta_board(board), replies, due, compact, copy, versions, board_dir(project) / "attachments", notes,
-                   phone_read(project, board, read), overview, shared)
+                   phone_read(project, board, read), overview, shared, quota)
         return
 
 
@@ -1238,7 +1245,10 @@ HELPER_TODO = "Run the command in helper instead of reading the page yourself: i
 RESULT_TODO = "The person asked to hear of this on their phone. Send the line this prints with PushNotification, as it is, and nothing when it prints none: board.py push-text "
 
 
-def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(), read=(None, None, None), overview=None, shared=False):
+QUOTA_TODO = "The person asked to hear of this on their phone, and nothing else is to do. Send the line this prints with PushNotification, as it is, and nothing when it prints none: board.py push-text --quota "
+
+
+def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(), read=(None, None, None), overview=None, shared=False, quota=()):
     echo = "on" if meta.get("echoReplies") is True else "off"
     counts = []
     going_on = sum(1 for _, item in replies if item.get("kind") == board_waits.UNBLOCKED)
@@ -1273,11 +1283,16 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
         counts.append("A phone read is due.")
     if shared:
         counts.append("The phone page is shared.")
+    if quota:
+        counts.append("A limit is about to be used up.")
     print(" ".join(counts) + " echoReplies: " + echo + ".")
     if slot is not None:
         print(json.dumps(dict({"poll": True, "slug": slug, "slot": board_phone.iso_exact(slot)}, **({"helper": helper, "todo": HELPER_TODO} if helper else {}))))
     if shared:
         print(json.dumps({"shared": True, "todo": "Tell the person once: the phone page is shared, so no reply on it is read. " + board_phone_helper.SHARED_FIX}))
+    for warned in quota:
+        print(json.dumps({"quota": True, "agent": warned["name"], "window": warned["label"], "usedUp": warned["usedUp"], "resets": warned["resets"],
+                          "todo": QUOTA_TODO + warned["agent"] + ":" + warned["id"]}))
     if compact:
         print(json.dumps({"compact": True, "request": compact.get("request"), "requestedAt": compact.get("requestedAt")}))
     if overview:
@@ -2764,6 +2779,7 @@ def parse_arguments():
     push.add_argument("item_ids", nargs="*")
     push.add_argument("--card", action="append", default=[])
     push.add_argument("--session")
+    push.add_argument("--quota", metavar="AGENT:WINDOW")
     commands.add_parser("restore").add_argument("file")
     setup = commands.add_parser("meters-setup")
     setup.add_argument("--undo", action="store_true")
@@ -3048,6 +3064,12 @@ def main():
         return
     if args.command == "mirror":
         write_mirror(project, args.off, args.record, args.slug)
+        return
+    if args.command == "push-text" and args.quota:
+        import board_digest
+        line = board_usage.push_line(mirror.read_data(board_dir(project) / "data")["meta"], args.quota, board_digest.zone_of(board_digest.machine_zone()) or timezone.utc)
+        if line:
+            print(line)
         return
     if args.command == "push-text":
         print_push_text(project, args.item_ids, args.card, args.session or named)

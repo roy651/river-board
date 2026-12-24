@@ -25,6 +25,7 @@ import os
 import re
 import shlex
 import shutil
+import subprocess
 from pathlib import Path
 
 import agent_claude
@@ -293,6 +294,41 @@ def drive_problem():
     if version is None:
         return "The board could not read Antigravity's version. Look at what agy --version says in a terminal"
     return DRIVE_UPDATE_WORDS if version < DRIVE_MIN_VERSION else ""
+
+
+# What the board's usage panel asks (board_usage.py).
+
+LIMITS_NOTE = "your Google account's quota"
+LIMITS_TIMEOUT = 10
+WINDOWS = {"5h": 300, "weekly": 10080}     # a window's name in the answer: how many minutes it has
+
+
+def usage_limits(folder):
+    """How much of the account's quota is used, one entry per group of models and window, as agent_claude.usage_limits gives it,
+    with the group's first word as `group`. None when agy does not say. It starts a short process, without a model turn."""
+    executable = cli_executable()
+    if not executable:
+        return None
+    environment = {name: value for name, value in os.environ.items() if not name.startswith(DRIVE_HIDES)}
+    try:
+        done = subprocess.run([executable, "usage", "--json"], cwd=str(folder), env=environment, stdin=subprocess.DEVNULL, capture_output=True, timeout=LIMITS_TIMEOUT)
+        return limits_in(json.loads(done.stdout)) if done.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def limits_in(answer):
+    """The limits in the answer of `agy usage --json`. Its remaining_fraction is what is left, not what is used."""
+    found = []
+    for group in answer["command"]["data"]["groups"]:
+        buckets = [bucket for bucket in group["buckets"] if bucket.get("window") in WINDOWS and isinstance(bucket.get("remaining_fraction"), (int, float))]
+        for bucket in sorted(buckets, key=lambda bucket: WINDOWS[bucket["window"]]):
+            found.append({"name": bucket["id"], "group": group["name"].split(" ")[0], "minutes": WINDOWS[bucket["window"]],
+                          "usedPercent": 100 * (1 - bucket["remaining_fraction"]), "resetsAt": bucket.get("reset_time")})
+    return found or None
+
+
+LIMITS = usage_limits
 
 
 # Explain, through Claude Code's `claude` command where it is installed.

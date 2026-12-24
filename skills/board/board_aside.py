@@ -230,6 +230,7 @@ def end_aside(session, turn, call, questions):
         elif first in driver.kept["aside"] and turn.tokens:
             driver.kept["aside"][first]["tokens"] = turn.tokens
             driver.save()
+    driver.note_cost(session.adapter, turn.sid, turn.cost - session.spent if turn.cost is not None and session.spent is not None else None)
     session.spent, session.ended = turn.cost if turn.cost is not None else session.spent, board_doctor.stamp(datetime.now(timezone.utc))
     session.show("waiting")
 

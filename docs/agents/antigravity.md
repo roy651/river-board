@@ -42,6 +42,7 @@ The board says the first of these in four places: the installer, the connection 
 | "Antigravity works without asking (risky)" rests on that: the conversation stays in `default`, and the board answers each request with the option of the kind `allow_once` (`board_allow.py`). Its own mode `auto` was not tried, and what it lets through is Google's to change. | L for the request and the answer |
 | The kinds of tool seen in a request: `execute`, with the command, and `edit` and `read`, with the file in `locations`. The board also allows `delete`, `move`, `search` and `fetch` of the protocol, and asks about any other kind. | L, and the protocol's schema |
 | A command is in `rawInput.CommandLine`, beside `WaitMsBeforeAsync` and `toolSummary`. | L |
+| `agy usage --json` gives, for each group of models, a bucket for the `5h` and the `weekly` window with `remaining_fraction`, what is left of it, and `reset_time` where some is used. It takes no model turn. The usage panel reads it. | L |
 | After Deny the prompt ends with `end_turn` and no text, and no Stop hook runs. A prompt that says so makes it go on. | L |
 | A question is `elicitation/create`. The message is "The agent has a question."; the question is the title of the field `q1`, and `q1_other` takes words. Several questions are `q1`, `q2`, ... in one form. It reads both the choice and the words. | L |
 | The prompt's result has `usage.totalTokens`, with what came from the cache. There is no price. A small first turn takes about 20,000. | L |

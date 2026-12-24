@@ -895,6 +895,7 @@ class Session:
         nothing = name + (" wrote nothing for this card in its answer." if text and len(labels) > 1 else " ended its turn without a message.")
         early = "" if reason == "end_turn" else name + " stopped early: " + str(reason) + "."
         cost = turn.cost - self.spent if turn.cost is not None and self.spent is not None else None
+        self.driver.note_cost(self.adapter, turn.sid, cost)
         spent = {"cost": round(cost + turn.cost_before, 4)} if cost is not None else {"tokens": turn.tokens} if turn.tokens else {}
         extra = dict(spent, **board_alone.ran(turn.ran_before + turn.ran()))
         with self.store.lock:
@@ -1102,6 +1103,11 @@ class Driver:
         self.kept["switched"].update(dict.fromkeys(new, now_iso()))
         if new and self.since_kept:
             self.save()
+
+    def note_cost(self, adapter, sid, cost):
+        """What a turn, or its part until now, cost, for the ledger (board_coins.py). Before a line on the board says it."""
+        if self.store.usage and cost is not None:
+            self.store.usage.spent(adapter, sid, cost)
 
     def since_of(self, adapter):
         """What the person wrote before this moment starts no turn of the agent: see starts_a_turn."""

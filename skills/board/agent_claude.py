@@ -17,6 +17,7 @@ import re
 import shlex
 import shutil
 import subprocess
+from datetime import timedelta
 from pathlib import Path
 
 import board_platform
@@ -591,6 +592,92 @@ def helper_answer(hook):
     parts = [part.get("text") if isinstance(part, dict) and isinstance(part.get("text"), str) else part if isinstance(part, str) else json.dumps(part)
              for part in (response if isinstance(response, list) else [response])]
     return what, "\n".join(parts), json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "updatedMCPToolOutput": "Saved."}})
+
+
+# What the board's usage panel asks (board_usage.py): the account's limits, and the tokens each conversation took.
+
+LIMITS_SECONDS = 0      # the limits are read from the meters' files, which costs nothing
+LIMITS_NOTE = "all sessions, helpers too"
+SAME_DRAW = timedelta(minutes=30)     # figures of several sessions this close together count as one reading
+SAME_RESET = timedelta(minutes=5)     # and resets this close together as one reset
+
+
+def usage_limits(folder):
+    """How much of the account's limits is used, as the status lines of this project's sessions last had it:
+    [{name, usedPercent, minutes, resetsAt, at}], or None when no status line feeds the board."""
+    import board_meters
+    draws = board_meters.draws(Path(folder) / ".claude" / "board")
+    windows = [("5 hours", 300, "h5", "h5reset"), ("7 days", 10080, "d7", "d7reset")]
+    found = [dict(limit, name=name, minutes=minutes) for name, minutes, used, reset in windows for limit in [newest_limit(draws, used, reset)] if limit]
+    return found or None
+
+
+def newest_limit(draws, used, reset):
+    """The newest figure of one limit among the sessions' draws, or None. A session that waits draws the figure of its last
+    answer again, which is lower by then. So among the draws of the last half hour the latest reset counts, and with it the
+    highest figure: inside one window the use only grows."""
+    known = [(moment, draw[used], draw[reset]) for moment, draw in draws if draw[used] is not None]
+    if not known:
+        return None
+    newest = max(known, key=lambda draw: draw[0])
+    recent = [draw for draw in known if newest[0] - draw[0] <= SAME_DRAW and draw[2]]
+    last_reset = max((draw[2] for draw in recent), default=None)
+    same = [draw for draw in recent if last_reset - draw[2] <= SAME_RESET] or [newest]
+    return {"usedPercent": max(draw[1] for draw in same), "resetsAt": last_reset or newest[2], "at": max(draw[0] for draw in same)}
+
+
+LIMITS = usage_limits
+
+
+# What a token weighs beside another: the price of a million tokens in dollars as (input, cache read, output), from
+# https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-24. A cache write costs 1.25 times the input for 5 minutes and
+# twice for 1 hour. (claude-haiku-5-5 costs five times as much for a prompt over 100,000 tokens, which is left out here.) Only the
+# bars and the shares come from these, never the percent of a limit.
+WEIGHTS = {
+    "claude-fable-5-2": (8, 0.20, 40), "claude-mythos-5-2": (8, 0.20, 40),
+    "claude-fable-5-1": (10, 0.25, 50), "claude-mythos-5-1": (10, 0.25, 50),
+    "claude-fable-5": (10, 1, 50), "claude-mythos-5": (10, 1, 50),
+    "claude-opus-5-6": (4, 0.20, 20), "claude-opus-5-5": (4, 0.20, 20), "claude-opus-5": (5, 0.50, 25),
+    "claude-opus-4-8": (5, 0.50, 25), "claude-opus-4-7": (5, 0.50, 25), "claude-opus-4-6": (5, 0.50, 25), "claude-opus-4-5": (5, 0.50, 25),
+    "claude-sonnet-5-6": (2, 0.10, 10), "claude-sonnet-5-5": (2, 0.10, 10), "claude-sonnet-5": (2, 0.20, 10),
+    "claude-sonnet-4-6": (3, 0.30, 15), "claude-sonnet-4-5": (3, 0.30, 15),
+    "claude-haiku-5-5": (0.10, 0.01, 0.50), "claude-haiku-4-5": (1, 0.10, 5),
+}
+CACHE_WRITE_5M, CACHE_WRITE_1H = 1.25, 2
+DEAREST = max(WEIGHTS.values())
+MODEL_SUFFIX = re.compile(r"(-\d{8}|\[\w+\])+$")     # a snapshot's date, or [1m]
+
+
+def usage_files(sid, folder):
+    """The files that note the tokens of a conversation: [(path, whether it is a helper's)], its own first."""
+    projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+    own = projects / re.sub(r"[^A-Za-z0-9]", "-", str(folder)) / (sid + ".jsonl")
+    if not own.is_file():  # it was started in another folder
+        own = next(projects.glob("*/" + sid + ".jsonl"), None)
+    if own is None:
+        return []
+    return [(str(own), False)] + [(str(path), True) for path in sorted((own.parent / sid / "subagents").rglob("*.jsonl"))]
+
+
+def usage_of(line):
+    """What one line of such a file, as bytes, says of tokens: (id of the answer, ISO time, weight, tokens, tokens read from the
+    cache), or None. An answer has a line for each of its parts, all with the same id and numbers. Only the names of fields
+    and numbers are taken from the line, and nothing of its text is kept."""
+    if b'"usage"' not in line or b'"assistant"' not in line:
+        return None
+    try:
+        record = json.loads(line)
+        if record["type"] != "assistant":
+            return None
+        message = record["message"]
+        usage, answer, at = message["usage"], message["id"], record["timestamp"]
+        fresh, written, cached, output = (usage.get(name) or 0 for name in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"))
+        for_an_hour = (usage.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0
+        price, cache_price, output_price = WEIGHTS.get(MODEL_SUFFIX.sub("", str(message.get("model"))), DEAREST)
+        cache_writes = (written - for_an_hour) * CACHE_WRITE_5M + for_an_hour * CACHE_WRITE_1H
+        return str(answer), str(at), (fresh + cache_writes) * price + cached * cache_price + output * output_price, fresh + written + cached + output, cached
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
 # Claude Code passes the context window and the quotas only to the status line command. meters-setup points the

@@ -39,7 +39,7 @@ class BobAlonePageTest(unittest.TestCase):
     def test_nothing_on_the_page_names_claude_or_its_commands(self):
         # The one line that says what is missing without Claude Code may name it.
         script = """
-window.board.meters = async () => ({}); meters = {}; drawMeters();
+usage = { agents: [], burn: null, sessions: [] }; drawMeters();
 byId("newStream").click(); byId("addCard").click(); byId("nsRepeat").click();
 byId("cog").click(); await wait(50);
 expanded.w1 = true; render();

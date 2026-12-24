@@ -64,8 +64,11 @@ finish(look);
 
     def test_nothing_on_the_page_calls_it_not_listening_or_away(self):
         """Also beside a fresh context number, whose Compact button asks a waiter."""
-        look = self.look("bob", script='meters = { ctx: 50, ctxAt: new Date().toISOString() }; drawMeters(); look.meters = byId("meters").textContent; const compact = document.querySelector(".compactbtn"); if (compact) compact.click();')
-        self.assertIn("50", look["meters"])
+        look = self.look("bob", script='''
+const at = new Date().toISOString(), limit = { id: "5h", label: "5 hours", used: 50, even: null, resets: null, forecast: { state: "unknown", at: null }, at, amount: null };
+usage = { agents: [{ agent: "claude", name: "Claude", note: "", limits: [limit] }], burn: null, sessions: [{ name: "bob", agent: "bob", home: true, context: 50, contextAt: at, now: null, today: null, coins: 1, helpers: null, compact: true }] };
+showUsage(true); look.meters = byId("usagePanel").textContent; const compact = document.querySelector(".compactbtn"); if (compact) compact.click();''')
+        self.assertIn("50%", look["meters"])
         self.assertIn("bob", look["page"])
         for words in ("not listening", "away", "no session is listening", RUNS_IT):
             self.assertNotIn(words, look["page"].lower())
