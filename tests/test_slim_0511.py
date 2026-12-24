@@ -80,6 +80,13 @@ class RenewedScriptsTest(test_board.BoardTest):
         board.renew_scripts()
         self.assertTrue(self.old())
         (self.folder / board.DECLINED).unlink()
+        (self.folder / board.SCRIPTS_VERSION).write_text("99.0.0")     # an older plugin leaves the scripts of a newer one
+        board.renew_scripts()
+        self.assertTrue(self.old())
+        (self.folder / board.SCRIPTS_VERSION).write_text("0.1.0")
+        board.renew_scripts()
+        self.assertEqual((self.renewed(), (self.folder / board.SCRIPTS_VERSION).read_text()), (True, board.plugin_version()))
+        self.make_old()
         self.settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "my-own-line"}}))
         board.renew_scripts()
         self.assertTrue(self.old())
@@ -106,8 +113,10 @@ finish({ kept: %s.map(one => { usage = one; return usageStrip(false).filter(p =>
             ([self.limit("5h", 60, 90)], [self.limit("5h", 20, 50, "used_up", at=5)], [begun]),  # the worse level before the fuller one
             ([self.limit("5h", 80, 90, read=40)], [busy], [begun]),                              # an old figure after a fresh one
             ([self.limit("5h", 80, 90, read=40)], [], [begun]),                                  # but one in use before 0 percent
-            ([self.limit("5h", 0, 3), self.limit("7d", 12, 90)], [], []))                        # within one agent too
-        self.assertEqual(kept, [["Claude: 95%"], ["Codex: 20%"], ["Codex: 41%"], ["Claude: 80%"], ["Claude: 12%"]])
+            ([self.limit("5h", 0, 3), self.limit("7d", 12, 90)], [], []),                        # within one agent too
+            ([self.limit("5h", 3, 1), self.limit("7d", 95, 97)], [busy], [begun]),               # a little over the pace of a new window is not the fullest
+            ([self.limit("5h", 3, 1)], [busy], [begun]))
+        self.assertEqual(kept, [["Claude: 95%"], ["Codex: 20%"], ["Codex: 41%"], ["Claude: 80%"], ["Claude: 12%"], ["Claude: 95%"], ["Codex: 41%"]])
 
 
 AGENTS = (("claude", "Claude", "Cl"), ("codex", "Codex", "Cx"), ("antigravity", "Antigravity", "An"), ("bob", "Bob", "Bo"))
@@ -230,6 +239,16 @@ finish(out);
         for name, row in (("second", "second"), ("redrawn", "second"), ("narrow", "second"), ("titleNarrow", "title"), ("title", "title"), ("back", "second")):
             self.assertEqual(result[name], dict(same, row=row), name)
         self.assertEqual((result["over"], result["overTitle"]), (True, [False, True]))
+
+    def test_the_magnifier_is_back_after_a_search_with_a_redraw(self):
+        result = self.probe(700, """
+const box = byId("boardSearch"), look = () => [bar.classList.contains("nosearch"), bar.classList.contains("searching"), document.activeElement === box, seen(byId("searchOpen"))];
+draw({ clocks: true }); await wait(30); const before = look();
+key(document.body, "/"); await wait(30); draw({ clocks: true }); await wait(30); const open = look();
+box.blur(); await wait(30);
+finish({ before, open, after: look() });
+""")
+        self.assertEqual((result["before"], result["open"][:3], result["after"]), ([True, False, False, True], [True, True, True], [True, False, False, True]))
 
     def test_the_home_session_s_i_is_on_its_tab_when_there_are_tabs(self):
         records = {"s-1": {"agent": "claude", "agentName": "Claude Code", "shortName": "Claude", "folder": "/work/app", "names": {"home": {"since": "2026-12-01T09:00:00Z", "heard": "2026-12-01T09:00:00Z"}}}}

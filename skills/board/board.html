@@ -187,7 +187,7 @@ header.top.wrapall, header.top.wrapall .headright { flex-wrap: wrap; }
 .clock svg { width: 14px; height: 14px; }
 .counts b { color: var(--fg); font-weight: 500; }
 /* The usage strip in the title row (see drawMeters): one button that opens the usage panel. For each agent two
-   letters and its tightest limit, then the last hours' pace. On a short row the pace goes (.nocurve), the bars are shorter (.signs), only the
+   letters and its fullest limit, then the last hours' pace. On a short row the pace goes (.nocurve), the bars are shorter (.signs), only the
    fullest agent stays (.noml), then an icon (.nousage). */
 .meters { display: flex; flex: none; }
 .meters[hidden] { display: none; }
@@ -1539,7 +1539,7 @@ function fitHeader() {
   const bar = document.getElementById("bar"), counts = document.getElementById("counts"), row = toolsRow(), shown8em = 8 * parseFloat(getComputedStyle(title).fontSize);
   const fits = () => top.scrollWidth <= top.clientWidth && (title.scrollWidth <= title.clientWidth || title.clientWidth >= shown8em);
   const typing = document.activeElement === box;
-  top.classList.remove(...FIT_STEPS); bar.classList.remove("nosearch"); title.style.minWidth = "";
+  top.classList.remove(...FIT_STEPS); bar.classList.remove("nosearch"); row.classList.remove("searching"); title.style.minWidth = "";  // an open box lies over the row, so it would not be measured
   top.classList.add("fitting"); bar.classList.add("fitting");
   for (const step of FIT_STEPS) { if (fits()) break; if (step !== "nosearch" || row === top) top.classList.add(step); }
   if (row === bar && (counts.scrollWidth > counts.clientWidth || bar.scrollWidth > bar.clientWidth)) bar.classList.add("nosearch");
@@ -1559,7 +1559,7 @@ function placeSearchRow() {
   row.style.justifyContent = at.width ? "" : "flex-end";
 }
 // The usage of all agents, from the board's server (/api/usage, see board_usage.py) at load and every 30 seconds: {agents: [{agent,
-// name, note, limits}], burn, sessions, reading}. The strip in the title row shows each agent's tightest limit and opens the panel
+// name, note, limits}], burn, sessions, reading}. The strip in the title row shows each agent's fullest limit and opens the panel
 // with the rest. A limit's colour goes by its pace: green while its use is under an even pace or lasts until the reset, amber
 // over an even pace, red when it will be used up before, or above 95 percent. Figures older than 30 minutes are greyed out with their age.
 const METERS_STALE_MS = 30 * 60000, USAGE_READING_MS = 2000, USAGE_CURVE_HOURS = 6;
@@ -1653,17 +1653,11 @@ function limitLevel(limit, now) {
 }
 // Whether a limit shows more than 0 percent.
 function isUsed(limit) { return Math.round(limit.used) > 0; }
-// The limit furthest over an even pace, and among equals the fullest. Without a reset the end of the window counts as now.
-// One at 0 percent, over an even pace only as its window just began, comes after every one in use.
-function tightestLimit(limits) {
-  const over = l => l.used - (typeof l.even === "number" ? l.even : 100);
-  return limits.filter(l => typeof l.used === "number").sort((a, b) => isUsed(b) - isUsed(a) || over(b) - over(a) || b.used - a.used)[0] || null;
-}
-// Of the agents' tightest limits the one a short row keeps: one in use, then the worst level, then the most used.
-const LEVELS_BY_WEIGHT = ["bad", "warn", "ok", "stale"];
+// The one limit an agent shows in the strip, and among the agents' the one a short row keeps: one in use, then one that will not last,
+// then the most used, an old figure last. Not by the pace: a window that just began is soon over an even pace, at 1 percent.
 function fullestLimit(limits, now) {
-  const weight = l => LEVELS_BY_WEIGHT.indexOf(limitLevel(l, now));
-  return limits.slice().sort((a, b) => isUsed(b) - isUsed(a) || weight(a) - weight(b) || b.used - a.used)[0] || null;
+  const weight = l => ["bad", "", "stale"].indexOf(limitLevel(l, now).replace(/warn|ok/, ""));
+  return limits.filter(l => typeof l.used === "number").sort((a, b) => isUsed(b) - isUsed(a) || weight(a) - weight(b) || b.used - a.used)[0] || null;
 }
 function shortNumber(n) { return n >= 999500 ? (n / 1e6).toFixed(1) + "M" : n >= 1000 ? Math.round(n / 1000) + "k" : String(Math.round(n)); }
 function coinWords(n) { return String(Math.round(n * 100) / 100); }
@@ -1715,11 +1709,11 @@ function drawMeters() {
 // The strip's parts, each {node, words}. All but the fullest agent are `more`, which a short row leaves out. An agent's two
 // letters come from its adapter. The strip's words name it in full.
 function usageStrip(off) {
-  const now = Date.now(), parts = [], fullest = fullestLimit(usage.agents.map(a => tightestLimit(a.limits)).filter(Boolean), now);
+  const now = Date.now(), parts = [], fullest = fullestLimit(usage.agents.flatMap(a => a.limits), now);
   if (off) parts.push({ node: el("span", "metersoff", "Meters off"), words: "Meters off: the panel says how to turn them on" });
   for (const a of usage.agents) {
     const letters = el("span", "agentbox", a.letters || a.name.slice(0, 2));
-    const limit = tightestLimit(a.limits), today = a.limits.find(l => l.id === "today" && l.amount);
+    const limit = fullestLimit(a.limits, now), today = a.limits.find(l => l.id === "today" && l.amount);
     if (limit) {
       const level = limitLevel(limit, now), node = el("span", "usage-" + level + (limit === fullest ? "" : " more"));
       node.append(letters, useBar(limit.used, level), el("b", null, Math.round(limit.used) + "%"));

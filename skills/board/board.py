@@ -2509,6 +2509,7 @@ def install_scripts(folder, adapter=None):
     folder.mkdir(parents=True, exist_ok=True)
     replace_file(folder / "board_meters.py", (HERE / "board_meters.py").read_bytes())
     replace_file(folder / "statusline.py", (adapter or agent.current()).STATUS_LINE_SCRIPT.encode("utf-8"))
+    replace_file(folder / SCRIPTS_VERSION, (plugin_version() or "").encode("utf-8"))
 
 
 @contextlib.contextmanager
@@ -2677,6 +2678,7 @@ def meters_setup(project, undo, yes):
 
 OPTION = "feed_meters"
 DECLINED = "declined"
+SCRIPTS_VERSION = "scripts_version"   # the plugin version that wrote the two copied scripts
 DECLINED_NOTE = "The plugin's install option will not set the meters up again. To turn them back on: /river-board:board meters"
 HOOK_FAILED = "hook_failed"
 LOCK_SECONDS = 5
@@ -2712,6 +2714,16 @@ def failure_is_new(folder, reason):
     return True
 
 
+def newer_scripts_there(folder):
+    """True when a newer plugin wrote the copies: a session that did not reload its plugin still runs the older one."""
+    try:
+        theirs = version_tuple((folder / SCRIPTS_VERSION).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    mine = version_tuple(plugin_version())
+    return theirs is not None and mine is not None and theirs > mine
+
+
 def renew_scripts():
     """Replaces the two copied scripts when they are not this plugin's, for `start` and for a server that starts: after an
     update with /reload-plugins no session starts, so the hook below does not run. Like the hook only where the meters are
@@ -2723,7 +2735,7 @@ def renew_scripts():
     folder = adapter.river_board_folder()
     try:
         current = json.loads(adapter.settings_path().read_text(encoding="utf-8")).get("statusLine")
-        if is_ours(current) and not (folder / DECLINED).exists() and copies_differ(folder, adapter):
+        if is_ours(current) and not (folder / DECLINED).exists() and copies_differ(folder, adapter) and not newer_scripts_there(folder):
             install_scripts(folder, adapter)
     except (OSError, ValueError, AttributeError):
         pass
