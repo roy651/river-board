@@ -6633,6 +6633,7 @@ class JoinTest(BoardTest):
 
     def test_server_lists_its_board_in_the_registry(self):
         self.start_server()
+        self.assertTrue(wait_until(self.registry_files, 5))  # the server lists itself after it wrote server.json
         files = self.registry_files()
         self.assertEqual(len(files), 1)
         entry = json.loads(files[0].read_text())
@@ -6648,6 +6649,7 @@ class JoinTest(BoardTest):
         gone = self.local_board("Gone", "gone-home")
         board_server.register(gone, gone / ".claude" / "board.json")
         (gone / ".claude" / "board.json").unlink()
+        self.assertTrue(wait_until(lambda: len(self.registry_files()) == 3, 5))
         # Title and session are read from the pointer, not from the registry entry.
         (resting / ".claude" / "board.json").write_text(json.dumps({"mode": "local", "title": "Resting, renamed", "session": "rest-home"}))
         self.assertEqual(len(self.registry_files()), 3)

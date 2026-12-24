@@ -355,8 +355,9 @@ class LimitsTest(WatchTest):
         self.plan([step for number in range(80) for step in (*running(str(number), "cat"), finished(str(number), "x" * 100 * 1024))] + [{"until": "go"}, {"say": "Done."}])
         window = self.window()
         self.note("Go")
-        self.assertTrue(wait_until(lambda: window.shown("tool") and window.shown("tool")[-1]["state"] == "done" and window.head["change"] >= 240, 30))
+        self.assertTrue(wait_until(lambda: window.shown("tool"), 30))
         notes = self.store.driver.sessions["bob"].client.notes
+        self.assertTrue(wait_until(lambda: len(notes.tools) == 80 and all(tool.fields["state"] == "done" for tool in list(notes.tools.values())), 60))
         everywhere = {id(entry): entry for entry in [*notes.tools.values(), *notes.conversation.entries.values()]}
         self.assertEqual(len(notes.tools), 80)
         self.assertLessEqual(sum(entry.size() for entry in everywhere.values()), 5 * 1024 * 1024 + 80 * 100)

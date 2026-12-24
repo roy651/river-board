@@ -117,7 +117,9 @@ class AllowTest(AloneTest):
         self.write("Go")
         (_, item), = self.open_asks()
         self.assertIn("after it had started: make. That may have run", item["blocks"][0]["v"])
-        self.assertEqual([line["ran"]["commands"] for line in self.lines("agy") if "ran" in line], [["make"]])
+        ran = lambda: [line["ran"]["commands"] for line in self.lines("agy") if "ran" in line]
+        self.assertTrue(wait_until(ran, 10))  # the line follows the ask, once the agent's process has ended
+        self.assertEqual(ran(), [["make"]])
 
     def test_the_window_says_that_the_board_answered(self):
         self.script([{"permit": "ls"}, {"permit": "odd", "request": {"options": [ALWAYS, DENY]}}, {"say": "Done."}])
