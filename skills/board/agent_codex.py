@@ -10,6 +10,7 @@ Every fact used here is in docs/agents/codex.md with its source, and with what a
 
 import json
 import os
+import re
 import shlex
 import shutil
 from pathlib import Path
@@ -25,16 +26,19 @@ BOARD_COMMAND = "$river-board open"   # what the person types to open a board
 FIRST_STEPS = ('start codex in this folder, press Enter at "Folder access", choose "Trust all and continue" at "Hooks need review" '
                "(river-board has three hooks), and type " + BOARD_COMMAND)
 INSTALL_HINT = "Install the Codex CLI (see https://developers.openai.com/codex), then run init again."
-# Codex documents no way to wake an idle session when a background command ends, so the board's waiter is not used.
-# The Stop hook hands waiting replies back as the next prompt, and
+# Codex documents no way to wake an idle session when a background command ends, so the board's waiter is not used: the board
+# runs a turn itself (DRIVE_COMMAND). In a session the person types in, the Stop hook hands waiting replies back as the next prompt, and
 # the UserPromptSubmit hook adds them as context.
 REPLIES_THROUGH_HOOKS = True
 STOP_CONTINUES = True    # a Stop hook's {"decision": "block"} continues the session with the replies
-DRIVE_COMMAND = None     # the board does not run this agent's turns (board_driver.py)
 HOOKS_TRUST_HINT = 'Codex asks at its start: "Hooks need review". If you passed that by, type /hooks in Codex and press t to trust them.'
 METERS_UNAVAILABLE = ("The board's meters are not available on Codex: its status line is a list of built-in items and "
                       "runs no command, so nothing can feed the board. Everything else works without them.")
 SKILL_NAME = "river-board"
+SESSION_NAME = "codex"             # the session name board.py works as in a Codex shell (board.agent_session)
+WAS_THE_HOME_SESSION = True         # until 0.50.0 it had no name of its own: see board.was_home
+SESSION_VARIABLE = "RIVER_BOARD_SESSION_ID"
+SHELL_REACHES_BOARD = False        # the sandbox, see SANDBOX_WAYS: in a turn the board runs, no word of ours names a command of the board
 # Said where the sandbox is met. The board changes neither: both give Codex's commands more than they have.
 SANDBOX_WAYS = ("Two ways, and you choose: let Codex run board.py outside its sandbox when it asks, or start it with "
                 "codex -c sandbox_workspace_write.network_access=true, which opens the whole network to every command of that session.")
@@ -353,6 +357,112 @@ def more_checks(project):
     """Doctor's lines that only Codex has, as (check, state, detail, fix)."""
     sandbox = ("sandbox", "info", "in a session you type in, Codex's sandbox keeps board.py from the board's server. " + SANDBOX_WAYS, "")
     return [found for found in (trust_line(project), sandbox) if found]
+
+
+# The board can run Codex's turns itself (board_driver.py), over the app server Codex has for programs. app_server_client.py makes of its
+# messages what the driver knows. The conversation belongs to one program at a time: Codex refuses a second one.
+
+DRIVE_COMMAND = ["app-server"]
+DRIVE_HANDS_OVER = True             # the replies come with the prompt, so no hook has to be trusted for that (board_handover.py)
+DRIVE_HAD_SWITCH = True             # until 0.50.0 the board did not run it: see board_driver.Driver.since_of
+DRIVE_WARNING = ""
+APPROVALS = ("Codex works in its sandbox: there it changes files in this folder and runs commands without a question. It asks you for what the sandbox does not allow, "
+             "such as the network or a file elsewhere. Its own settings can change the sandbox and what it asks.")
+DRIVE_ABOUT = "What you write on a card starts Codex. Each turn uses up some of your plan's limits. " + APPROVALS
+DRIVE_INFO = DRIVE_ABOUT
+DRIVE_SPENDS = "uses up some of your plan's limits"
+DRIVE_ALONE = []                    # no option of its own: "never ask" would refuse what the sandbox does not allow, and "no sandbox" is more than was asked for
+DRIVE_ALONE_SETTING = "codexWithoutAsking"   # its switch in meta/settings
+DRIVE_ALONE_BOARD_ALLOWS = True     # the board answers each request with the option that allows it once (board_allow.py)
+DRIVE_FOR_THE_PAGE = {"alone": DRIVE_ALONE_SETTING, "overview": False}
+DRIVE_WHY = "Codex asks for what its sandbox does not allow, such as the network or a file outside this folder."
+DRIVE_WHY_ALONE = ("Codex works without asking here. The board still asks you about a request it does not know whole, about what you did not allow before, "
+                   "and for the rest of a turn in which you said no.")
+DRIVE_ALLOW = ""                    # what its "always" lets through later is not plain, so the board does not offer it
+DRIVE_FOLDER_QUESTION = ("Codex does not know this folder yet. With your yes it changes files in it and runs commands in its sandbox, reads the folder's own Codex settings, "
+                         "and may note the folder as trusted. Nothing was started.")
+DRIVE_MODE = None
+DRIVE_FORM_FIELDS = True            # each question is a field of the form, with the question as its title
+DRIVE_ENDS_WITH_TURN = True         # so that the person can open the conversation in a terminal
+DRIVE_DENIED = None                 # it goes on by itself after a Deny
+DRIVE_HIDES = ("CODEX_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SANDBOX")   # of a session that the board's server may have been started from
+DRIVE_MIN_VERSION = (0, 180)        # the oldest one tried
+DRIVE_UPDATE = "codex update"
+DRIVE_UPDATE_WORDS = "The board runs Codex from 0.180 on, the oldest version it was tried with. To update it, in a terminal: " + DRIVE_UPDATE
+DRIVE_SIGN_IN = "codex login"
+DRIVE_BUSY = re.compile(r"already has an active writer")
+DRIVE_BUSY_LINE = "Codex's conversation is open in another window. Close it there"
+DRIVE_BUSY_HOLD = ("Codex's conversation is open in another window", "It has been open there for {minutes} minutes, so what you wrote still waits. Codex lets only one "
+                   "window work with a conversation. Close it there, then choose Try again.")
+
+
+def drive_client():
+    import app_server_client
+    return app_server_client.AppServerClient
+
+
+def version_of(text):
+    found = re.search(r"(\d+)\.(\d+)", text or "")
+    return (int(found.group(1)), int(found.group(2))) if found else None
+
+
+def drive_problem():
+    """Why the board cannot run the Codex on this machine, in words for the page, or "" when it can."""
+    import board_doctor
+    executable = cli_executable()
+    if not executable:
+        return "The board does not find the codex command. " + INSTALL_HINT.split(", then")[0] + "."
+    version = version_of(board_doctor.agent_version(executable))
+    if version is None:
+        return "The board could not read Codex's version. Look at what codex --version says in a terminal"
+    return DRIVE_UPDATE_WORDS if version < DRIVE_MIN_VERSION else ""
+
+
+def handed_text(output):
+    """The text in what a hook printed for Codex (hook_output), or ""."""
+    said = json.loads(output) if output.strip() else {}
+    return str((said.get("hookSpecificOutput") or {}).get("additionalContext") or "")
+
+
+def repositories_of(folder):
+    """The folder, and the git checkouts it is in, for a worktree also the one it belongs to: a trust noted for one of these counts."""
+    folder = Path(folder).resolve()
+    places = [folder]
+    for place in [folder, *folder.parents]:
+        git = place / ".git"
+        if not git.exists():
+            continue
+        places.append(place)
+        if git.is_file():
+            named = git.read_text(encoding="utf-8", errors="replace").partition("gitdir:")[2].strip()
+            shared = (place / named).resolve().parent.parent if named else None  # <repository>/.git/worktrees/<name>
+            if shared is not None and shared.name == ".git":
+                places.append(shared.parent)
+        break
+    return places
+
+
+def folder_place(client, folder, allowed):
+    """What a conversation in this folder is opened with, beside the folder, or None when the person has to be asked first: a
+    conversation that may write notes the folder as trusted in Codex's settings, without a question. `allowed` is their yes on the
+    board. Where Codex has a decision for the folder, or a sandbox in its settings, that holds."""
+    config = client.call("config/read", {"cwd": str(folder)}, 30).get("config") or {}
+    projects = config.get("projects") if isinstance(config.get("projects"), dict) else {}
+    decided = {str(Path(path).resolve()) for path, entry in projects.items() if isinstance(entry, dict) and entry.get("trust_level")}
+    if any(str(place) in decided for place in repositories_of(folder)):
+        return {}
+    if not allowed:
+        return None
+    return {} if config.get("sandbox_mode") else {"sandbox": "workspace-write"}
+
+
+def rate_limits(folder):
+    """How much of the plan's limits is used: [{name, usedPercent, minutes, resetsAt}], the short window first, or None when Codex does
+    not say, as for an API key. For the meters. It starts a short process, so not for a loop of seconds."""
+    answer = ask_codex("account/rateLimits/read", {}, folder)
+    limits = (answer or {}).get("rateLimits") or {}
+    windows = [(name, limits[name]) for name in ("primary", "secondary") if isinstance(limits.get(name), dict)]
+    return [{"name": name, "usedPercent": window.get("usedPercent"), "minutes": window.get("windowDurationMins"), "resetsAt": window.get("resetsAt")} for name, window in windows] or None
 
 
 # Codex has no tool that pushes to the person's phone, so the skill's "Phone push" is skipped there.

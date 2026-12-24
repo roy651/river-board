@@ -46,7 +46,7 @@ CONTRACT = ["NAME", "DISPLAY_NAME", "INSTALL_HINT", "REPLIES_THROUGH_HOOKS", "ST
 # Asked of an adapter only where it has them (agent.py names them): SESSION_NAME and what goes with DRIVE_COMMAND, of an
 # agent whose turns the board runs; the closed turn, of one that can explain in it; HOOKS_TRUST_HINT, of one whose replies come
 # through the hooks; the status line and the plugin's install command, of Claude Code; the oldest version, of Bob.
-ASKED_WHERE_PRESENT = {"stop_failure", "sign_in_ends", "SESSION_NAME", "MIN_VERSION", "drive_problem", "init_command", "hooks_missing", "conversation_file", "is_river_board_plugin", "plugin_folder", "plugin_files", "PLUGIN_NAME", "PROCESS_NAME", "INSTALL_COMMAND", "SESSION_VARIABLE", "HOOKS_TRUST_HINT", "CLOSED_COMMAND", "CLOSED_WITHOUT", "closed_mode", "closed_place", "closed_text", "STATUS_LINE_SCRIPT", "STATUS_LINE_COMMAND",
+ASKED_WHERE_PRESENT = {"stop_failure", "sign_in_ends", "SESSION_NAME", "MIN_VERSION", "drive_problem", "init_command", "hooks_missing", "conversation_file", "drive_client", "folder_place", "handed_text", "is_river_board_plugin", "plugin_folder", "plugin_files", "PLUGIN_NAME", "PROCESS_NAME", "INSTALL_COMMAND", "SESSION_VARIABLE", "HOOKS_TRUST_HINT", "CLOSED_COMMAND", "CLOSED_WITHOUT", "closed_mode", "closed_place", "closed_text", "STATUS_LINE_SCRIPT", "STATUS_LINE_COMMAND",
                        # of an agent that can have a phone helper (board_phone_helper.with_helpers)
                        "HELPER_LIST", "helper_start", "helper_cannot_run", "helper_was_stopped", "helper_take_away"}
 
@@ -225,7 +225,7 @@ class StatusOnCodexTest(BoardTest):
         done = subprocess.run([sys.executable, str(CLI), "--project", str(self.project), "status"], capture_output=True, text=True, timeout=60, env=environment)
         self.adopt_server()
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertTrue(done.stdout.startswith("Board '', session home: 0 open cards"), done.stdout)
+        self.assertTrue(done.stdout.startswith("Board '', session codex: 0 open cards"), done.stdout)
 
     def test_meters_setup_says_it_is_not_available(self):
         home = Path(tempfile.mkdtemp(prefix="board-codex-home-"))
@@ -248,10 +248,10 @@ class CodexHooksTest(BoardTest):
         return json.loads(done.stdout) if done.stdout.strip() else None
 
     def seed(self):
-        """A card owned by the home session with a reply waiting, and a line this Codex session wrote during the
+        """A card of the session codex with a reply waiting, and a line this Codex session wrote during the
         rollout's second turn."""
         start = datetime(2026, 12, 15, 10, 5, 3, tzinfo=timezone.utc)
-        self.write({"op": "set", "collection": "streams", "doc_id": "w1", "data": {"title": "Check", "state": "you", "no": 1, "owner": "home"}},
+        self.write({"op": "set", "collection": "streams", "doc_id": "w1", "data": {"title": "Check", "state": "you", "no": 1, "owner": "codex"}},
                    {"op": "set", "collection": "items", "doc_id": "i1", "data": {"stream": "w1", "kind": "ask", "title": "Ship it?", "status": "answered",
                                                                               "askedBy": "claude", "reply": "Yes, ship it.", "repliedAt": "2026-12-15T10:06:00Z"}},
                    {"op": "set", "collection": "talk", "doc_id": "t1", "data": {"stream": "w1", "who": "claude", "kind": "update", "text": "Checking.",
@@ -264,7 +264,7 @@ class CodexHooksTest(BoardTest):
         # Codex continues the session with the reply as the next prompt.
         self.assertEqual(answer["decision"], "block")
         self.assertIn('"reply": "Yes, ship it."', answer["reason"])
-        self.assertTrue(answer["reason"].startswith("river-board: something waits on the board for session home."))
+        self.assertTrue(answer["reason"].startswith("river-board: something waits on the board for session codex."))
         [turn] = self.call("GET", "/api/turns?stream=w1")[1]["turns"]
         self.assertEqual((turn["sid"], turn["start"], turn["text"], turn["lines"]),
                          (SID, "2026-12-15T10:05:00Z", "Running the check now.\n\nThe check is green.", ["t1"]))
@@ -281,7 +281,7 @@ class CodexHooksTest(BoardTest):
         started = self.run_hook("start", fixture("session_start.json", self.project))["hookSpecificOutput"]
         self.assertEqual(started["hookEventName"], "SessionStart")
         self.assertIn("The board's scripts folder is " + str(SKILL), started["additionalContext"])
-        self.assertIn("Board '', session home: 1 open cards", started["additionalContext"])
+        self.assertIn("Board '', session codex: 1 open cards", started["additionalContext"])
         self.assertIn('"reply": "Yes, ship it."', started["additionalContext"])
         # Once the reply is read (seenAt stamped), nothing waits and the hooks print nothing.
         self.write({"op": "update", "collection": "items", "doc_id": "i1", "data": {"seenAt": "2026-12-15T10:07:00Z"}})
@@ -320,6 +320,7 @@ class CodexHooksTest(BoardTest):
         self.assertIn("hooks_handed.json", (board_dir / ".gitignore").read_text().splitlines())
 
     def test_a_mirror_request_closes_once_the_codex_skill_answers_it(self):
+        (self.project / ".claude" / "board.json").write_text(json.dumps({"mode": "local", "title": "Test", "session": "codex"}))
         self.start_server()
         self.write({"op": "set", "collection": "meta", "doc_id": "mirror", "data": {"wanted": True, "wantedAt": "2026-12-15T10:06:00Z"}})
         stop = fixture("stop_hook.json", self.project)

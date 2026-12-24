@@ -1,4 +1,4 @@
-"""The board runs an agent that cannot wake by itself (IBM Bob, Antigravity): when the person answers on a card of such a session,
+"""The board runs an agent that cannot wake by itself (IBM Bob, Antigravity, Codex): when the person answers on a card of such a session,
 the board's server starts one turn of it, and its permission requests and questions come to the card as asks.
 
 It runs every such agent it can (look_at_agents: the command is there, and new enough). One
@@ -24,12 +24,15 @@ Session per session name, each with its own thread, talks to the agent over acp_
   (DRIVE_ALONE_BOARD_ALLOWS) goes on asking, and in such a turn the board itself allows each request once (board_allow.py).
 - An agent that loses a turn when two programs have its conversation open (the adapter's conversation_file) gets no turn while
   another one has it, and its process ends with each turn. One whose turn ends without a word at a Deny gets one more prompt.
+- An agent with a protocol of its own has a client that speaks the usual one to this module (the adapter's drive_client). One whose
+  hooks the person has to trust first gets the replies in the prompt (board_handover.py). One that would take a folder for trusted by itself starts there only
+  once the person said so (folder_place).
 - What stops the board (signed out, too old, busy for long, too many turns, a failure) is an open item too, a hold:
   nothing runs for the session until the person chooses its first option. A turn that ends early is run again once by
   itself, but not after the agent had started a tool: that is a hold.
 
-drive.json beside the data keeps what a restart needs: when the last hour's turns started, the turns under way, and the
-replies of a turn cut off, so that a second one asks. This module takes the store and the adapters; Bob's own words are in
+drive.json beside the data keeps what a restart needs: when the last hour's turns started, the turns under way, the
+replies of a turn cut off, so that a second one asks, and the folders the person let an agent work in. This module takes the store and the adapters; Bob's own words are in
 agent_bob.py.
 
 A turn that must not be able to act, for Explain and the written overview, is not run here but in board_closed.py. The driver
@@ -51,6 +54,7 @@ import agent
 import board_alone
 import board_doctor
 import board_forms
+import board_handover
 import board_hooks
 import board_parts
 import board_platform
@@ -134,6 +138,9 @@ def request_blocks(call):
         others = [part for part in call.get("content") or [] if isinstance(part, dict) and part.get("type") == "diff"]
     first = command_of(call) or "\n".join(paths)
     blocks = [{"t": "code", "v": first}] if first else []
+    if not wanted:
+        blocks += [{"t": "code", "v": part["content"]["text"], "label": "What it would do"} for part in call.get("content") or []
+                   if isinstance(part, dict) and isinstance(part.get("content"), dict) and part["content"].get("text")]
     if others:
         blocks.append({"t": "code", "v": json.dumps(others, indent=2, ensure_ascii=False), "label": "Its other arguments"})
     return blocks or [{"t": "p", "v": "It does not say what it would run."}]
@@ -152,7 +159,8 @@ def permission_ask(params, call, adapter, alone=False, teammates=False):
             runs.add(shown)
         if option.get("kind") == "allow_always":
             always = shown + " here, or "
-    blocks = request_blocks(call) + [{"t": "p", "v": adapter.DRIVE_WHY_ALONE if alone else adapter.DRIVE_WHY}]
+    said = [{"t": "p", "v": name + " says: " + one_line(params["reason"], 600)}] if isinstance(params.get("reason"), str) else []
+    blocks = request_blocks(call) + said + [{"t": "p", "v": adapter.DRIVE_WHY_ALONE if alone else adapter.DRIVE_WHY}]
     if adapter.DRIVE_ALLOW and not alone and not teammates and command_of(call):
         blocks.append({"t": "p", "v": adapter.DRIVE_ALLOW.format(here=always)})
     blocks.append({"t": "p", "v": "To say more to " + name + ", write a note on the card."})
@@ -237,6 +245,7 @@ class Turn:
         self.cost = None             # what the conversation cost so far
         self.tokens = 0              # what its prompts took, of an agent that counts tokens and no cost
         self.denied = ""             # what the person said no to last, until the agent was told in words
+        self.question_line = ""      # the chat line of its last question that waits for nothing (put_questions)
 
     def ran(self):
         """What ran without a question to the person: each command, and {"did": words} for what else the board allowed by itself."""
@@ -267,6 +276,8 @@ class Session:
         self.alone = False           # whether that process runs without asking
         self.spent = None            # what the conversation had cost at the end of its last turn here
         self.ended = ""              # when this process's last turn ended
+        self.is_new = False          # the conversation has no turn yet
+        self.environment = None      # of the agent's process, for the hooks the board runs itself (board_handover.py)
         self.busy_since = None
         self.turning = False         # from a turn's start to its end
         self.now = None              # the Turn whose prompt runs
@@ -387,6 +398,9 @@ class Session:
             item = {"kind": "action", "title": "Install river-board's hooks for " + name, "blocks": [
                 said(name + (" has no river-board hooks in this project" if reason else " ran without river-board's hooks") + ", so it did not get what you wrote. Run this, then choose " + RETRY + "."),
                 command(init_command(adapter, reason or self.driver.conversation(self.name)[1])), said(adapter.HOOKS_TRUST_HINT)]}
+        elif why == "folder":
+            item = {"kind": "decision", "title": "May " + name + " work in this folder?", "options": ["Yes, trust this folder", LEAVE], "blocks": [
+                command(reason), said(adapter.DRIVE_FOLDER_QUESTION)]}
         elif why == "limit":
             limit = self.driver.turns_an_hour()
             room = datetime.now(timezone.utc) + timedelta(seconds=self.seconds_to_room())
@@ -400,7 +414,7 @@ class Session:
         item.setdefault("options", [RETRY])
         self.busy_since = None
         self.show("held")
-        self.put_ask(waiting[0][0]["id"], item, {"hold": why, "about": [board_hooks.reply_key(reply) for _, reply in waiting]})
+        self.put_ask(waiting[0][0]["id"], item, dict({"hold": why, "about": [board_hooks.reply_key(reply) for _, reply in waiting]}, **({"folder": reason} if why == "folder" else {})))
 
     def hold_ends(self, held, waiting):
         """Closes the hold when the person chose one of its options, or when nothing needs it any more. False while it stands.
@@ -412,6 +426,8 @@ class Session:
             if choice == data["options"][0]:
                 if why == "limit":
                     self.driver.forget_turns()
+                if why == "folder":
+                    self.driver.let_work_in(self.adapter, data["drive"].get("folder"))
                 if words:
                     self.store.write([{"op": "add", "collection": "items", "data": {
                         "stream": data["stream"], "kind": "question", "askedBy": "you", "title": words[:90], "reply": words, "status": "answered",
@@ -505,7 +521,7 @@ class Session:
         if self.client and not self.client.gone and sid == self.sid and alone == self.alone and prompted <= self.ended:
             return
         self.disconnect()
-        self.alone = alone
+        self.alone, self.is_new = alone, False
         executable = self.adapter.cli_executable()
         if not executable:
             raise Hold("missing")
@@ -516,13 +532,16 @@ class Session:
         environment.pop(board_hooks.ALONE_VARIABLE, None)
         if alone:
             environment[board_hooks.ALONE_VARIABLE] = "1"
-        self.client = board_watch.Watched(self, [executable] + self.adapter.DRIVE_COMMAND + (self.adapter.DRIVE_ALONE if alone else []), folder, environment)
+        self.environment = dict(environment)
+        if getattr(self.adapter, "DRIVE_HANDS_OVER", False):
+            environment[board_hooks.NO_TURNS_VARIABLE] = "1"  # the board hands the replies over: the agent's own hooks do nothing
+        self.client = board_watch.watched(self, [executable] + self.adapter.DRIVE_COMMAND + (self.adapter.DRIVE_ALONE if alone else []), folder, environment)
         started = self.client.call("initialize", {"protocolVersion": PROTOCOL, "clientInfo": {"name": "river-board", "version": "1"},
                                                   "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False, "elicitation": {"form": {}}}}, START_SECONDS)
         version = (started.get("agentInfo") or {}).get("version")
         if (version_tuple(version) or (0, 0)) < self.adapter.DRIVE_MIN_VERSION:
             raise Hold("update", str(version or "older"))
-        self.spent, place = None, {"cwd": folder, "mcpServers": []}
+        self.spent, place = None, dict({"cwd": folder, "mcpServers": []}, **self.place_in(folder))
         if sid:
             try:
                 # Not session/resume, which says nothing of what the conversation cost so far.
@@ -534,10 +553,20 @@ class Session:
                 sid = None
         if not sid:
             sid = self.client.call("session/new", place, START_SECONDS).get("sessionId")
-            self.spent = 0
+            self.spent, self.is_new = 0, True
         if self.adapter.DRIVE_MODE:
             self.client.call("session/set_mode", {"sessionId": sid, "modeId": self.adapter.DRIVE_MODE}, START_SECONDS)
         self.sid = sid
+
+    def place_in(self, folder):
+        """What a conversation in this folder is opened with, of an agent that would take a folder for trusted by itself. In one it does not
+        know, the person is asked first, once."""
+        if not hasattr(self.adapter, "folder_place"):
+            return {}
+        place = self.adapter.folder_place(self.client, folder, self.driver.may_work_in(self.adapter, folder))
+        if place is None:
+            raise Hold("folder", folder)
+        return place
 
     def open_elsewhere(self, sid):
         """Whether a program other than ours has the conversation open, with an agent that does not refuse that."""
@@ -625,6 +654,7 @@ class Session:
         words = "" if turn.resumed else PROMPT_AGAIN if self.driver.is_again(turn.waiting) else PROMPT
         about = board_parts.rule(list(self.labels([turn.card] + [card["id"] for card, _ in turn.waiting]).values()))
         prompt = [{"type": "text", "text": " ".join(part for part in (words, board_aside.prompt(self, turn), about) if part)}] + self.images(turn.waiting)
+        prompt += board_handover.blocks(self, turn, prompt[0]["text"])
         self.now, heard = turn, time.monotonic()
         call = self.client.begin("session/prompt", {"sessionId": turn.sid, "prompt": prompt})
         looked = heard
@@ -731,6 +761,8 @@ class Session:
             turn.words = []
         elif kind == "agent_message_chunk" and isinstance(update.get("content"), dict):
             turn.words.append(str(update["content"].get("text") or ""))
+        elif kind == "questions":
+            self.put_questions(turn, update["questions"])
         cost = cost_in(message)
         turn.cost = turn.cost if cost is None else cost
 
@@ -747,6 +779,19 @@ class Session:
         if call_id not in turn.started and call_id not in turn.refused:
             turn.started[call_id] = one_line(call.get("title") or "a tool", 120)
             self.driver.note_tool(self.name, first_of(turn.started))
+
+    def put_questions(self, turn, questions):
+        """Questions for which the agent does not wait: open questions on the card, as it would write them there itself. The answer is a
+        reply like any other and starts the next turn."""
+        self.begin(turn)
+        for question in questions:
+            now, item_id, turn.question_line = now_iso(), self.store.new_id("items"), self.store.new_id("talk")
+            title = one_line(question["title"], 120)
+            item = {"stream": turn.card, "kind": "question", "askedBy": "claude", "status": "open", "at": now, "order": int(time.time() * 1000), "title": title,
+                    "options": question["options"], "blocks": [{"t": "p", "v": question["title"]}] if title != question["title"] else []}
+            self.store.write([{"op": "set", "collection": "items", "doc_id": item_id, "data": item},
+                              {"op": "set", "collection": "talk", "doc_id": turn.question_line, "data": {"stream": turn.card, "item": item_id, "who": "claude", "kind": "ask", "text": title, "at": now}},
+                              {"op": "update", "collection": "streams", "doc_id": turn.card, "data": touched(now)}])
 
     def not_started(self, turn, call_id):
         """An agent can tell of a tool as running just before it asks for it. While it asks, that tool did not run, so a stop now
@@ -902,6 +947,8 @@ class Session:
             for doc in sorted(self.store.listing("talk"), key=lambda doc: str(doc["data"].get("sidAt") or "")):
                 if doc["data"].get("sid") == turn.sid and str(doc["data"].get("sidAt") or "") >= turn.start:
                     written[doc["data"].get("stream")] = doc["id"]  # the last one of each card
+            if turn.question_line and not text and not early:
+                written.setdefault(turn.card, turn.question_line)  # its question is all it had to say
             given = [(item_id, (self.store.get("items", item_id) or {"data": {}})["data"]) for _, item_id in turn.replies]
             writes = [{"op": "update", "collection": "items", "doc_id": item_id, "data": {"status": "closed"}} for item_id, item in given
                       if item.get("status") == "answered" and not board.unseen(item)]
@@ -1011,7 +1058,7 @@ def check_settings(store, writes, restore=False):
         changed = [key for key in persons if after.get(key) != held.get(key)]
         if changed:
             raise Refused(403, "meta/settings: " + ", ".join(changed) + " can cost the person money or let an agent work without asking, so only the person changes it, on the page in "
-                          "the settings menu (the cog): \"Bob works without asking (risky)\", \"Antigravity works without asking (risky)\", \"Explain with\", \"Overview in the morning digest\"")
+                          "the settings menu (the cog): \"Bob works without asking (risky)\", \"Antigravity works without asking (risky)\", \"Codex works without asking (risky)\", \"Explain with\", \"Overview in the morning digest\"")
 
 
 def first_of(started):
@@ -1060,7 +1107,7 @@ class Driver:
             kept = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             kept = {}
-        self.kept = {"started": [], "turns": {}, "again": [], "closed": [], "aside": {}, "tell": {}, "done": {}, "switched": {}, "tabbed": [], "refused": {}, "careful": {}}
+        self.kept = {"started": [], "turns": {}, "again": [], "closed": [], "aside": {}, "tell": {}, "done": {}, "switched": {}, "tabbed": [], "refused": {}, "careful": {}, "folders": {}}
         self.kept.update({key: kept[key] for key, empty in self.kept.items() if isinstance(kept, dict) and isinstance(kept.get(key), type(empty))})
 
         import board_closed  # they import this file
@@ -1217,6 +1264,17 @@ class Driver:
         texts = self.teammates_texts()
         free = [(card, item) for card, item in waiting if card["id"] not in texts]
         return (free, True) if free else (waiting, False)
+
+    def may_work_in(self, adapter, folder):
+        """Whether the person let the agent work in this folder, on the board."""
+        return str(folder) in (self.kept["folders"].get(adapter.NAME) or [])
+
+    def let_work_in(self, adapter, folder):
+        with self.store.lock:
+            folders = self.kept["folders"].setdefault(adapter.NAME, [])
+            if folder and folder not in folders:
+                folders.append(folder)
+                self.save()
 
     def view(self):
         return {name: session.view for name, session in list(self.sessions.items())}

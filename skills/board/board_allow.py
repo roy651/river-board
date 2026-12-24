@@ -1,5 +1,5 @@
 """The board's own Allow, for an agent that works without asking but has no way of its own to do so (the adapter's
-DRIVE_ALONE_BOARD_ALLOWS: Antigravity, whose switch is meta/settings antigravityWithoutAsking).
+DRIVE_ALONE_BOARD_ALLOWS: Antigravity and Codex, whose switches are meta/settings antigravityWithoutAsking and codexWithoutAsking).
 
 Such an agent stays in the mode that asks. In a turn that runs without asking (board_driver.Driver.share) the board answers
 each of its permission requests with the option that allows it once, at once. So every request passes through here. What was
@@ -24,7 +24,7 @@ import board_aside
 import board_close
 import board_driver
 
-REQUEST_KEYS = {"sessionId", "toolCall", "options"}
+REQUEST_KEYS = {"sessionId", "toolCall", "options", "reason"}   # the last: why the agent wants it, in its own words, which the person sees
 CALL_KEYS = {"sessionUpdate", "toolCallId", "name", "args", "title", "kind", "status", "content", "locations", "rawInput", "rawOutput"}
 CALL_KINDS = ("execute", "edit", "delete", "move", "read", "search", "fetch")   # not "other" or "switch_mode": it could be anything
 OPTION_KINDS = ("allow_once", "allow_always", "reject_once", "reject_always")

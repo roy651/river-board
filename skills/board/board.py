@@ -488,7 +488,16 @@ def agent_session(folder):
     if here.get("mode") == "joined":
         return here.get("session")
     given = (os.environ.get(SESSION_VARIABLE) or "").strip()
+    if not given and getattr(adapter, "WAS_THE_HOME_SESSION", False) and was_home(folder, adapter, here.get("session")):
+        return here.get("session")
     return given or own
+
+
+def was_home(folder, adapter, home):
+    """Whether a conversation of this agent worked here as the home session, as an agent did before it had a name of its own. It keeps
+    that one, else the cards it has there would lose it."""
+    records = board_doctor.read_records(board_dir(Path(folder))).values()
+    return bool(home) and any(entry.get("agent") == adapter.NAME and entry.get("folderSession") == home for entry in records)
 
 
 # Other boards of this user, and joining one.

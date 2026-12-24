@@ -855,6 +855,8 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
             <div class="menuask" id="bobAloneAsk" role="alertdialog" aria-labelledby="bobAloneAskTitle" aria-describedby="bobAloneAskText" hidden><b id="bobAloneAskTitle">Let Bob work without asking?</b><div id="bobAloneAskText"></div><div class="row"><button type="button" id="bobAloneOn">Turn on</button><button type="button" id="bobAloneCancel">Cancel</button></div></div>
             <div class="menuitem" id="antigravityAloneRow" hidden><label class="check"><input type="checkbox" id="antigravityAlone"> Antigravity works without asking (risky)</label><button type="button" class="infobtn" aria-label="About: Antigravity works without asking (risky)" aria-describedby="antigravityAloneTip" aria-expanded="false">i</button><span class="menutip" role="tooltip" id="antigravityAloneTip"><span id="antigravityAloneHint">Antigravity then runs commands and changes files without a question: the board allows each of its requests at once. A command can reach everything you can reach on this machine, and the network. Antigravity can delete or damage things.</span> It counts from Antigravity's next turn. Turned off, it asks from its next request on. On a card with a text from a teammate, Antigravity asks as it does without the switch.</span></div>
             <div class="menuask" id="antigravityAloneAsk" role="alertdialog" aria-labelledby="antigravityAloneAskTitle" aria-describedby="antigravityAloneAskText" hidden><b id="antigravityAloneAskTitle">Let Antigravity work without asking?</b><div id="antigravityAloneAskText"></div><div class="row"><button type="button" id="antigravityAloneOn">Turn on</button><button type="button" id="antigravityAloneCancel">Cancel</button></div></div>
+            <div class="menuitem" id="codexAloneRow" hidden><label class="check"><input type="checkbox" id="codexAlone"> Codex works without asking (risky)</label><button type="button" class="infobtn" aria-label="About: Codex works without asking (risky)" aria-describedby="codexAloneTip" aria-expanded="false">i</button><span class="menutip" role="tooltip" id="codexAloneTip"><span id="codexAloneHint">Codex then also does what its sandbox does not allow, without a question: the board allows each of its requests at once. A command can reach everything you can reach on this machine, and the network. Codex can delete or damage things.</span> It counts from Codex's next turn. Turned off, it asks from its next request on. On a card with a text from a teammate, Codex asks as it does without the switch.</span></div>
+            <div class="menuask" id="codexAloneAsk" role="alertdialog" aria-labelledby="codexAloneAskTitle" aria-describedby="codexAloneAskText" hidden><b id="codexAloneAskTitle">Let Codex work without asking?</b><div id="codexAloneAskText"></div><div class="row"><button type="button" id="codexAloneOn">Turn on</button><button type="button" id="codexAloneCancel">Cancel</button></div></div>
             <div class="menuitem"><label class="check"><input type="checkbox" id="overviewInDigest"> Overview in the morning digest</label><button type="button" class="infobtn" aria-label="About: Overview in the morning digest" aria-describedby="overviewInDigestTip" aria-expanded="false">i</button><span class="menutip" role="tooltip" id="overviewInDigestTip">On: each morning digest asks the session to write an overview, a model turn a day, and shows the latest one of the last 24 hours. Off: the digest calls no model.</span></div>
             <label class="check"><input type="checkbox" id="echoReplies"> Echo my replies in the chat</label>
             <div class="menurow"><span id="explainWithLabel" hidden>Explain with</span><div class="opts" id="explainWith" role="group" aria-labelledby="explainWithLabel" hidden></div></div>
@@ -5090,8 +5092,8 @@ function showMenuTip(button) { for (const b of menu.querySelectorAll(".infobtn")
 menu.addEventListener("click", (ev) => { const b = ev.target.closest(".infobtn"); showMenuTip(b && b.getAttribute("aria-expanded") !== "true" ? b : null); });
 function showMenu(open) {
   menu.hidden = !open; cog.setAttribute("aria-expanded", String(open));
-  if (open) { fitMenu(); showVersion(); showBobAlone(); showAntigravityAlone(); }
-  if (!open) { titleForm.hidden = true; clocksForm.hidden = true; askBobAlone(false); askAntigravityAlone(false); showMenuTip(null); }
+  if (open) { fitMenu(); showVersion(); showBobAlone(); showAntigravityAlone(); showCodexAlone(); }
+  if (!open) { titleForm.hidden = true; clocksForm.hidden = true; askBobAlone(false); askAntigravityAlone(false); askCodexAlone(false); showMenuTip(null); }
   // A closed menu forgets a time zone name that was typed but not applied.
   if (!open) { menuHint.textContent = ""; showTzChoice(); }
 }
@@ -5565,7 +5567,7 @@ document.getElementById("bobAloneCancel").addEventListener("click", () => { askB
 function aloneSetting(drive) { return drive.alone || "bobWithoutAsking"; }
 function openAlone(setting) {
   showMenu(true);
-  ({ bobWithoutAsking: bobAloneBox, antigravityWithoutAsking: antigravityAloneBox })[setting].focus();  // which also scrolls the menu to it
+  ({ bobWithoutAsking: bobAloneBox, antigravityWithoutAsking: antigravityAloneBox, codexWithoutAsking: codexAloneBox })[setting].focus();  // which also scrolls the menu to it
 }
 // Under an agent's ask for a permission: why it asks here although it works without asking, or the way to be asked less. A card with
 // a teammate's text (drive.since) gets no such offer.
@@ -5617,6 +5619,31 @@ antigravityAloneBox.addEventListener("change", () => {
 });
 document.getElementById("antigravityAloneOn").addEventListener("click", async () => { askAntigravityAlone(false); await setAntigravityAlone(true); antigravityAloneBox.focus(); });
 document.getElementById("antigravityAloneCancel").addEventListener("click", () => { askAntigravityAlone(false); antigravityAloneBox.focus(); });
+
+// "Codex works without asking" writes meta/settings.codexWithoutAsking, off when absent, and shows on a board with a session of Codex, as
+// the two switches above do for their agents.
+const codexAloneBox = document.getElementById("codexAlone"), codexAloneAsk = document.getElementById("codexAloneAsk");
+document.getElementById("codexAloneAskText").append(el("p", null, document.getElementById("codexAloneHint").textContent), el("p", null, ALONE_LIMITS.replace("Bob", "Codex")));
+function showCodexAlone() {
+  codexAloneBox.checked = settingsDoc().codexWithoutAsking === true;
+  document.getElementById("codexAloneRow").hidden = !aloneIsHere("codexWithoutAsking");
+}
+function askCodexAlone(on) {
+  codexAloneAsk.hidden = !on;
+  if (on) document.getElementById("codexAloneCancel").focus();
+}
+async function setCodexAlone(on) {
+  codexAloneBox.disabled = true;
+  try { await saveSettings({ codexWithoutAsking: on }); codexAloneBox.checked = on; menuHint.textContent = "Saved."; }
+  catch (e) { menuHint.textContent = "Could not save: " + (e && e.message || "unknown error") + "."; showCodexAlone(); }
+  codexAloneBox.disabled = false;
+}
+codexAloneBox.addEventListener("change", () => {
+  if (!codexAloneBox.checked) { askCodexAlone(false); setCodexAlone(false); return; }
+  codexAloneBox.checked = false; askCodexAlone(true);
+});
+document.getElementById("codexAloneOn").addEventListener("click", async () => { askCodexAlone(false); await setCodexAlone(true); codexAloneBox.focus(); });
+document.getElementById("codexAloneCancel").addEventListener("click", () => { askCodexAlone(false); codexAloneBox.focus(); });
 
 // The commands a turn ran without a question, and what else the board allowed by itself, on the turn's line in the Chat.
 function ranFold(t) {
@@ -8278,7 +8305,7 @@ function start() {
   const watch = (name) => state.db.collection(name).onSnapshot(snap => {
     state[name] = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
     if (name === "items" || name === "streams") noticeNew(name);
-    if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showBobAlone(); showAntigravityAlone(); showPhoneSettings(); }
+    if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showBobAlone(); showAntigravityAlone(); showCodexAlone(); showPhoneSettings(); }
     const last = !seen.has(name) && state.loaded === COLLECTIONS.length - 1;
     if (!seen.has(name)) { seen.add(name); state.loaded++; }
     if (state.loaded >= COLLECTIONS.length) dropSettledChoices();

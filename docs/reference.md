@@ -139,7 +139,7 @@ check off there.
 - **An ice box** for cards with no date and ideas for later, in a drawer above the archive (see [Cards on ice](#cards-on-ice)).
 - **An archive** for finished streams, and **a log**: every card's transcript in one timeline, one short line each,
   folded until you open it, and off in the cog if you do not use it.
-- **A settings menu** (the cog in the header), in two columns, or one on a small window. **Agents**: Bob works without asking and Antigravity works without asking,
+- **A settings menu** (the cog in the header), in two columns, or one on a small window. **Agents**: Bob works without asking, Antigravity works without asking and Codex works without asking,
   Overview in the morning digest, Echo my replies in the chat (each of them off by default) and Explain with. **Phone**: the board on
   your phone, its pushes and its reads. **Look**: theme, colours, size and width, for your own view. **Board**: title, countdowns, time
   zone, Order cards manually, Alerts, Show pins, Show the log, Keep the header in view. The i beside a setting says what it means. At
@@ -356,8 +356,8 @@ The first `init` shows what it would write, the second writes it. For Codex the 
 
 - **Bob** (Bob Shell 2.0 or later): start `bob` in the project's folder, trust the folder when Bob asks, and type
   `/river-board:board open`.
-- **Codex**: start it in the project's folder with `codex -c sandbox_workspace_write.network_access=true`, since its sandbox blocks the board's
-  address otherwise (see [Codex](#codex)). Trust the folder and the three hooks when Codex asks, and type `$river-board open`.
+- **Codex**: open the board and write a card for the session `codex`. To work with it in a terminal, start `codex` in the project's folder,
+  trust the folder and the three hooks when it asks, and type `$river-board open`. Its sandbox needs a decision of yours there (see [Codex](#codex)).
 
 To update: `git -C ~/river-board pull`, then the last `init` command again. The command in a session is still `/board` (full form
 `/river-board:board`) on Claude Code.
@@ -952,7 +952,7 @@ Each module covers:
 
 How replies reach the session is two attributes of each module: `REPLIES_THROUGH_HOOKS` (the hooks hand them over,
 no waiter) and `STOP_CONTINUES` (the Stop hook continues the session with them: Claude Code no, since it uses the
-waiter, Codex and Antigravity yes, Bob no). `DRIVE_COMMAND` is how the board starts an agent to run its turns itself, None but for Bob and Antigravity,
+waiter, Codex and Antigravity yes, Bob no). `DRIVE_COMMAND` is how the board starts an agent to run its turns itself, None but for Bob, Antigravity and Codex,
 whose modules then have the other `DRIVE_` names (the oldest version, the texts). The agents with hooks also have `HOOKS_TRUST_HINT`, the fix doctor gives when the hooks
 are not seen. Bob's module has two names the others lack, asked for only where present: `note_session` (the hooks
 note Bob's session id, which its shell does not have) and `more_checks` (doctor's lines for Bob only).
@@ -972,13 +972,18 @@ else depends on an agent.
 ### Codex
 
 What river-board relies on about Codex, each fact with its source and the Codex version it describes, is in
-[docs/agents/codex.md](agents/codex.md). Codex 0.180.0 was tried on 2026-12-24 with hooks made for the try: the hooks' events, inputs and
-answers work as described. River Board's own hooks and skill have not run in a Codex session yet.
+[docs/agents/codex.md](agents/codex.md). Tried with Codex 0.180.0 on a Mac: the board's own turns, and the hooks' events, inputs and answers with
+hooks made for the try. River Board's own hooks and skill have not run in a Codex session a person types in yet.
 
-**The sandbox.** Codex's sandbox (`workspace-write`) blocks connecting to 127.0.0.1, where the board's server listens. So `board.py` in a Codex
-session says "The board server did not start", also while it runs, and the session cannot use the board. It can when you start it with
-`codex -c sandbox_workspace_write.network_access=true`. That opens the whole network to every command of that session, not only
-the board's address. We are working on a better way. The hooks run outside the sandbox and are not blocked.
+**The sandbox.** Codex runs commands in a sandbox (`workspace-write` in a folder you trust), which blocks connecting to 127.0.0.1, where the
+board's server listens. The turns the board runs do not need that: the board hands Codex your words and takes its answer. In a session you
+type in, `board.py` says that the sandbox keeps it from the board. There are two ways, and the board changes neither by itself:
+
+- Let Codex run `board.py` outside its sandbox when it asks. Only that command leaves it, and Codex can ask again for the next one.
+- Start it with `codex -c sandbox_workspace_write.network_access=true`. That opens the whole network to every command of that session, not only
+  the board's address.
+
+The hooks run outside the sandbox and are not blocked.
 
 The one line sets it up (see [Install](#install)). The scripts folder is then
 `~/.river-board/app/plugins/river-board/skills/board`: the hooks and the skill's link point into it. By hand:
@@ -986,8 +991,8 @@ The one line sets it up (see [Install](#install)). The scripts folder is then
 and with `--yes` adds river-board's three hooks to Codex's hooks file (`~/.codex/hooks.json`, or `$CODEX_HOME/hooks.json`)
 and links the Codex skill (`codex/skills/river-board`) into `~/.agents/skills/river-board`. Codex runs a hook only once it is trusted, and asks by itself at its next start:
 "Folder access" for a folder it does not know, then "Hooks need review", where you look at the three hooks and trust them. `/hooks` shows
-the same list to who skipped it. After an update that changes a hook's command, Codex asks again. `codex/hooks.json` shows the same hooks,
-for adding them by hand. Start the board with `$river-board`.
+the same list to who skipped it, and `doctor` asks Codex whether you trust them. After an update that changes a hook's command, Codex asks again. `codex/hooks.json` shows the same hooks,
+for adding them by hand. Start the board with `$river-board`. `board.py` works as the session `codex` there.
 
 What works on Codex:
 
@@ -1006,13 +1011,44 @@ What does not:
 
 - The session meters: Codex's status line is a list of built-in items and runs no command. `meters-setup` says so.
 - The button "Write overview": it wakes no Codex session. Ask your session for an overview.
-- Waking an idle session: no agent but Claude Code documents a wake when a background command ends, so a reply sent
-  while a Codex session sits idle waits for its next prompt or turn end.
+- Waking the session in your terminal while it sits idle. The board does not write into that window: once you close it, the board runs the turn
+  itself, in the same conversation.
 - The board on the phone and moving a claude.ai board here: they need claude.ai's artifact tools. A Codex session
   answers a mirror request with `error` "the read-only copy needs Claude Code", which closes it.
 
 The Codex skill is made from the Claude Code skill by `codex/make_skill.py`, which changes only the agent's name and
 tool names and adds the section in `codex/skill_preface.md`; a test fails when the made file is out of date.
+
+#### The board runs Codex
+
+It works as with Bob ("The board runs Bob"), from Codex 0.180 on: what you write on a card of the session `codex` starts it, and each turn uses up
+some of your plan's limits. The i beside its tab says so. What you wrote before the update that brought this starts nothing: it goes along with
+your next note. The board talks to `codex app-server`, the interface Codex has for programs, with your own sign-in and settings, and reads none of them itself.
+This is different from Bob:
+
+- **The folder.** In a folder Codex has no decision for, the board asks you on the card: "May Codex work in this folder?". Until your yes no conversation
+  and no turn starts. The board notes the yes (`drive.json`), and Codex notes a git repository, or a folder with settings of its own for Codex, as trusted in
+  its settings. A folder you trusted in Codex needs no yes.
+- **The sandbox is Codex's own.** In it Codex changes files of the project and runs commands without a question, and the turn's line lists the commands. It
+  asks for what the sandbox does not allow. What your Codex settings say about the sandbox and about asking holds.
+- **You answer, not a model.** By itself Codex 0.180 lets a model of its own answer such requests ("auto review"). In a turn of the board they come to you.
+- **Allow once or Deny.** Codex's "for this session" and "always for commands that begin so" are not offered, since it is not plain what they let through later.
+  More access holds for that turn only. A request the board does not know is refused.
+- **Its questions.** A question Codex waits for is an ask like Bob's. One it does not wait for becomes an open question on the card, and your answer starts the next turn.
+- **No hook is needed.** The board hands over your words in the prompt, so its turns work before you trusted river-board's hooks. The hooks are for the
+  sessions you type in.
+- **It does not run `board.py`.** So it cannot open a card or close one: when you ask it to close its card, it says that you can mark it done.
+- **One window at a time.** Codex refuses a conversation that is open in another program. The board then waits: "Codex's conversation is open in another
+  window. Close it there". Its own process ends with each turn, so you can go on in a terminal with `codex resume <id>` (the Sessions table has the command).
+- **Tokens** stand on the turn's line in place of a cost, counted as Codex counts them for you: without what came from its cache.
+- **Explain and the written overview** are not run by Codex: they need a turn that can only answer, and what Codex has for that is an experiment of its own.
+
+##### Codex works without asking (risky)
+
+The switch stands in the cog on a board with a Codex session (`meta/settings.codexWithoutAsking`, off by default), and works as "Antigravity works without asking
+(risky)" does: the board answers each request with "Allow once", lists what it allowed on the turn's line, and still asks you about a card with a teammate's text,
+the rest of a turn in which you said no, what you said no to before, more access, a tool of an MCP server, and anything it does not know whole. No option of Codex is
+used for it: the sandbox stays, and a command leaves it only by such a request.
 
 ### Bob
 
@@ -1075,7 +1111,7 @@ Shell 2.2.0 or later: the server looks at `bob --version` when it starts, and ag
 missing. Until then Bob reads your cards at its next prompt, and the page says why. As long as a board whose home session is Bob
 has no card, the form for the first one is open.
 
-The settings that cost money, start an agent or let one work without asking are yours alone: "Bob works without asking (risky)", "Antigravity works without asking (risky)", "Explain with" and "Overview in the morning digest". The server refuses a session's write to them, and a restored snapshot keeps the values this
+The settings that cost money, start an agent or let one work without asking are yours alone: "Bob works without asking (risky)", "Antigravity works without asking (risky)", "Codex works without asking (risky)", "Explain with" and "Overview in the morning digest". The server refuses a session's write to them, and a restored snapshot keeps the values this
 board has, so on a new board you set them again.
 
 - **What starts a turn**: only your own words or press. A reply or a note of yours on a card of a Bob session, or a card you move to it.
@@ -1296,7 +1332,7 @@ what Bob does without asking; doctor does not read it) and other skills (see "Bo
 The settings menu's Connection check shows the same, as the board's server sees it (the home session, with any agent's hooks counted), and the
 Sessions table from the session record: one row per session name and conversation, the home session first, with the
 conversation id, agent, waiter, last start, last turn end, last prompt and the command that resumes it, with a copy
-button (Claude Code: `claude --resume <id>` in the folder it started in; Codex: from its own list of sessions).
+button (Claude Code: `claude --resume <id>` in the folder it started in; Codex: `codex resume <id>` there).
 
 ### init
 
@@ -1879,8 +1915,9 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_phone_helper.py` | The small Claude session that reads the phone page: `board.py phone-helper`, its hooks and its waiter |
 | `skills/board/board_push.py` | The lines of the phone push (`board.py push-text`) |
 | `skills/board/board_hooks.py`, `hooks/hooks.json`, `hooks/stop_failure.json` | The hooks: the Stop hook that sends each turn's full text to the board's server, the session start, and, in a file of its own that Claude Code before 2.1.78 leaves out, the note of why a turn failed; on Codex and Bob they also hand replies to the session |
-| `skills/board/board_driver.py`, `skills/board/board_forms.py`, `skills/board/acp_client.py` | The board running Bob's and Antigravity's turns, the questions of a form that has several, and the client of the Agent Client Protocol it uses |
-| `skills/board/board_allow.py` | The board's own Allow, while Antigravity works without asking |
+| `skills/board/board_driver.py`, `skills/board/board_forms.py`, `skills/board/acp_client.py` | The board running the turns of Bob, Antigravity and Codex, the questions of a form that has several, and the client of the Agent Client Protocol it uses |
+| `skills/board/app_server_client.py`, `skills/board/board_handover.py` | The client of Codex's app server, which the driver uses like the other one, and the replies handed over in the prompt, with no hook of the agent |
+| `skills/board/board_allow.py` | The board's own Allow, while Antigravity or Codex works without asking |
 | `skills/board/board_watch.py`, `skills/board/watch.html` | "Watch Bob": the conversation of an agent the board runs, kept in memory, and the window that shows it |
 | `skills/board/board_explain.py` | Explain: the prompt, who explains, the `claude -p` call and the kept answers |
 | `skills/board/board_closed.py` | A turn of an agent the board can run in which it can only answer, for Explain and the overview |
@@ -1914,6 +1951,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `tests/test_antigravity_0490.py`, `tests/test_antigravity_page_0490.py`, `tests/test_agent_antigravity.py`, `tests/fake_agy.py` | Tests for Antigravity: the turns the board runs, with a stand-in for `agy acp`, the page, and its hooks, init, skill and place in the installer |
 | `tests/test_agy_noswitch_0501.py` | Tests for Antigravity without a switch of its own: what the old value does, notes from before the update, the tab before the first card, and where Google's warning stands |
 | `tests/test_agy_alone_0491.py` | Tests for "Antigravity works without asking": what the board allows and what it still asks, what is written down, whose the switch is, and its place on the page |
+| `tests/test_codex_run_0510.py`, `tests/test_codex_page_0510.py`, `tests/fake_codex.py` | Tests for the board running Codex, with a stand-in for `codex app-server`: turns, requests, the folder question, works without asking, doctor's line on trust, and the page |
 | `tests/test_doctor.py` | Tests for `doctor`, the hook sightings and `init` |
 | `tests/test_sessions.py` | Tests for the session record, the waiter's first line, the check (exit code 5), the board found through the record, `sessions` and the move of a card to another session |
 | `tests/test_wave2_0410.py` | Tests for the server a command starts (the newer of this code and the installed copy), the hooks finding the board through the session record, the Stop hook's waiter check, the board line at a resume or a compaction, and the "no hooks" mark |

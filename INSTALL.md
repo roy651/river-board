@@ -23,3 +23,5 @@ that the person has to run the line in a terminal of their own, and give them th
    theirs alone: never write that setting yourself, also when they ask you to.
 7. On Antigravity, tell the person: what they write on a card starts Antigravity, and each turn uses up some of their quota. "Antigravity
    works without asking (risky)" in the board's settings menu is theirs alone too.
+8. On Codex, tell the person: what they write on a card starts Codex, and each turn uses up some of their plan's limits. In a folder Codex
+   does not know, the board asks them first. "Codex works without asking (risky)" in the board's settings menu is theirs alone too.
