@@ -3,7 +3,7 @@
 (board_waker.py) does the rest. Nothing is connected without that press: only the page can send it, and it names a session the
 board knows of and a name, never a command or a folder.
 
-"Find running sessions" runs `claude agents --json` (the adapter's running_sessions), on the press alone, and what it found is
+"Find running sessions" asks the agent which ones run (the adapter's running_sessions), on the press alone, and what it found is
 kept in memory until the next press or until the person puts it away."""
 
 import threading
@@ -70,7 +70,11 @@ class Connect:
                 "doing": found.get("doing") or "", "state": state, "name": name, "reached": bool(offer), "type": to_type, "wakes": not adapter.REPLIES_THROUGH_HOOKS}
 
     def adapter_of(self, offer):
-        return agent.AGENTS.get(offer.get("agent")) or agent.AGENTS["claude"]
+        """The agent of the offer. A session without one was found by the only agent that lists what runs."""
+        return agent.AGENTS.get(offer.get("agent")) or self.lister()
+
+    def lister(self):
+        return next(adapter for adapter in agent.AGENTS.values() if hasattr(adapter, "running_sessions"))
 
     def on_the_board(self, sid):
         """Whether a waiter of this conversation listened under a name that no other conversation took after it."""
@@ -176,11 +180,11 @@ class Connect:
         if not self.finding.acquire(blocking=False):
             raise Refused(409, "it is looking already")
         try:
-            listed = agent.AGENTS["claude"].running_sessions()
+            listed = self.lister().running_sessions()
         finally:
             self.finding.release()
         if listed is None:
-            raise Refused(502, "Claude Code did not say which sessions run")
+            raise Refused(502, self.lister().DISPLAY_NAME + " did not say which sessions run")
         with self.store.lock:
             helper = str((self.store.get("meta", "mirror") or {"data": {}})["data"].get("helperId") or "")
             driven = set(self.store.driver.driven_names()) if self.store.driver else set()

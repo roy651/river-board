@@ -101,6 +101,7 @@ class OfferTest(ConnectBase):
         self.assertIn("on that board now as docs work, one of its sessions, beside the home session home", text)
         self.assertIn("board.py --project " + str(self.project.resolve()) + " wait --session 'docs work'\n", text)
         self.assertIn("The person did not type it", text)
+        self.assertLess(text.index("the skill river-board:board"), text.index(" wait --session"))  # without the skill it answers in its window only
         self.assertEqual([(row["state"], row["name"]) for row in self.offers()], [("connecting", "docs work")])
         # After the turn the hook is armed again and does not say it twice.
         again = self.waker(session=self.claude, source=None)

@@ -545,7 +545,7 @@ def offer_session(event, hook):
     import agent
     adapter = agent.current()
     sid, folder = adapter.hook_session(hook)
-    board_offers.offer_from_hook(event, hook, adapter.NAME, sid, folder)
+    board_offers.offer_from_hook(event, hook, adapter, sid, folder)
 
 
 def is_no_prompt(event, hook):

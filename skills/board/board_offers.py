@@ -201,7 +201,7 @@ def write_offer(project, sid, agent_name, folder, hook, pid, **more):
     return offer
 
 
-def offer_from_hook(event, hook, agent_name, sid, folder):
+def offer_from_hook(event, hook, adapter, sid, folder):
     """The part of the hooks that end at once (board_hooks.py). An agent without a background hook offers its session here, from the
     folder with the board's pointer alone, since its other hooks work in no folder below it. In Claude Code only the name the
     person gave the session is taken in, which the prompt's hook has."""
@@ -209,9 +209,9 @@ def offer_from_hook(event, hook, agent_name, sid, folder):
     if project is None:
         return
     earlier = offer_of(project, sid)
-    if agent_name == "claude":
+    if not adapter.REPLIES_THROUGH_HOOKS:
         title = one_line(hook.get("session_title"), TITLE_MAX)
         if earlier and title and title != earlier.get("title"):
             write_json(path_of(project, sid), dict(earlier, title=title))
     elif (Path(folder) / ".claude" / "board.json").is_file() and switched_on(project) and not answer_of(project, sid) and not (earlier and is_alive(earlier)):
-        write_offer(project, sid, agent_name, folder, hook, agent_process())
+        write_offer(project, sid, adapter.NAME, folder, hook, agent_process())

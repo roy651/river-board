@@ -5,7 +5,7 @@ process ends with exit code 2, what it printed wakes the session, also an idle o
 Until then nothing of it reaches the model and no token is spent.
 
 - In a folder without a board, here or above, it ends at once. So it does for a session the board starts itself, a subagent,
-  `claude -p`, a session the person said "Not this one" of, and with "Offer new sessions to connect" off.
+  print mode, a session the person said "Not this one" of, and with "Offer new sessions to connect" off.
 - It writes the session's offer (board_offers.py), and the board shows it with Connect and Not this one.
 - After Connect it tells the session what the board is and which command listens on it (connect_text).
 - In a session that is on the board already it stands by: when something waits for the session while its waiter
@@ -23,6 +23,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import agent_claude
 import board_offers
 import board_platform
 
@@ -35,11 +36,6 @@ WAKES_EACH = 2
 WOKE_KEPT = 100
 SERVER_SECONDS = 2
 WAKE = 2                    # the exit code that wakes the session
-
-
-def person_can_see_it():
-    """False for `claude -p` and the Agent SDK, whose sessions no person sits at."""
-    return not os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk")
 
 
 def ask_server(project, method, path, body=None):
@@ -71,16 +67,18 @@ def waiter_command(project, name):
 
 
 def connect_text(project, name):
-    """What the session hears after Connect. It says what happened and what there is; the person did not type it, and it says so."""
+    """What the session hears after Connect. It says what happened and what there is; the person did not type it, and it says so. The
+    skill comes first: a session that only starts the waiter answers in its own window, and the person's note stays open on the board."""
     title, home = board_words(project)
     part = "its home session" if name == home else "one of its sessions, beside the home session " + str(home) if home else "a session"
     return ("river-board: the person pressed Connect for this session on their board " + title + " (" + str(project) + ").\n"
             "River Board is a page on this machine that shows the person's work as cards, where they answer what an agent asks and leave "
-            "notes for it. This session is on that board now as " + name + ", " + part + ". The skill river-board:board describes the board: \"Resume a "
-            "board\" for a session that joins, and \"Several sessions on one board\".\n"
-            "What the person writes there reaches this session through a waiter, a command that runs in the background (Bash with "
-            "run_in_background) and ends when something came in:\n  " + waiter_command(project, name) + "\n"
-            "The board shows this session as connected once that runs, and until then as not connected.\n"
+            "notes for it. This session is on that board now as " + name + ", " + part + ".\n"
+            "How a session works on it is in the skill river-board:board, which this session needs before anything else: \"Resume a board\" joins it, \"Wake-up\" "
+            "is how it hears of a note, and \"Reading replies\" how it answers on the card. The person reads the board, not this window, and a "
+            "note stays open there until it is answered as the skill says.\n"
+            "The command of its waiter, which that skill has it run in the background:\n  " + waiter_command(project, name) + "\n"
+            "The board shows this session as connected once that runs.\n"
             "The river-board plugin wrote this message after the button was pressed. The person did not type it.")
 
 
@@ -88,7 +86,8 @@ def standby_text(project, name, count):
     title, _ = board_words(project)
     return ("river-board: " + ("something waits" if count == 1 else str(count) + " things wait") + " for this session on the board " + title + " (" + str(project)
             + "), where it is " + name + ". Its waiter does not run, so nothing else told it. This command, in the background, prints what waits and "
-            "ends; the board skill's \"Wake-up\" says how to go on:\n  " + waiter_command(project, name))
+            "ends:\n  " + waiter_command(project, name) + "\nThe skill river-board:board says how to go on (\"Wake-up\" and \"Reading replies\"): what waits "
+            "is answered on its card, and it ends the waiter each time until it is stamped as read there.")
 
 
 def held_since(record):
@@ -194,16 +193,16 @@ def follow(project, sid, pid):
 
 
 def run(hook):
-    sid, folder = str(hook.get("session_id") or ""), os.environ.get("CLAUDE_PROJECT_DIR") or hook.get("cwd") or "."
-    if not board_offers.may_offer(hook, sid) or not person_can_see_it():
+    found = agent_claude.background_hook_session(hook)
+    if found is None or not board_offers.may_offer(hook, found[0]):
         return ""
+    sid, folder, process = found
     project, _ = board_offers.nearest_board(folder)
     if project is None or not board_offers.switched_on(project) or board_offers.answer_of(project, sid).get("answer") == "no":
         return ""
-    pid = int(os.environ["CLAUDE_PID"])  # a Claude Code too old to give it (before 2.1.214) ends here, and its sessions keep /board
-    board_offers.write_offer(project, sid, "claude", folder, hook, pid, waker=os.getpid())
+    board_offers.write_offer(project, sid, agent_claude.NAME, folder, hook, process, waker=os.getpid())
     ask_server(project, "POST", "/api/connect/look", {})  # so that an open page shows it at once
-    return follow(project, sid, pid)
+    return follow(project, sid, process)
 
 
 def main():

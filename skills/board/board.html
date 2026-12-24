@@ -845,7 +845,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
       <div class="meters" id="meters"></div>
       <div class="tools" id="tools">
         <span class="addwrap" id="addWrap"><button class="iconbtn" id="newStream" title="New card or area" aria-label="New card or area"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-          <span class="popmenu" id="addMenu" role="menu" aria-label="New" hidden><button type="button" role="menuitem" id="addCard">New card</button><button type="button" role="menuitem" id="addArea">New area</button><button type="button" role="menuitem" id="findSessions" hidden>Find running sessions</button>
+          <span class="popmenu" id="addMenu" role="menu" aria-label="New" hidden><button type="button" role="menuitem" id="addCard">New card</button><button type="button" role="menuitem" id="addArea">New area</button>
             <form class="areaform" id="areaForm" hidden><input class="line" id="areaName" type="text" maxlength="40" placeholder="Area name" aria-label="New area name" autocomplete="off" list="areaNames"><datalist id="areaNames"></datalist>
               <label class="sub" for="areaSession" id="areaSessionLabel">Session that runs it</label><select class="line" id="areaSession"></select>
               <span class="hint" id="areaHint" hidden></span><span class="err" id="areaError" hidden></span><button class="primary" type="submit" id="areaAdd">Add</button></form></span></span>
@@ -867,7 +867,6 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
             <div class="menuask" id="antigravityAloneAsk" role="alertdialog" aria-labelledby="antigravityAloneAskTitle" aria-describedby="antigravityAloneAskText" hidden><b id="antigravityAloneAskTitle">Let Antigravity work without asking?</b><div id="antigravityAloneAskText"></div><div class="row"><button type="button" id="antigravityAloneOn">Turn on</button><button type="button" id="antigravityAloneCancel">Cancel</button></div></div>
             <div class="menuitem"><label class="check"><input type="checkbox" id="overviewInDigest"> Overview in the morning digest</label><button type="button" class="infobtn" aria-label="About: Overview in the morning digest" aria-describedby="overviewInDigestTip" aria-expanded="false">i</button><span class="menutip" role="tooltip" id="overviewInDigestTip">On: each morning digest asks the session to write an overview, a model turn a day, and shows the latest one of the last 24 hours. Off: the digest calls no model.</span></div>
             <label class="check"><input type="checkbox" id="echoReplies"> Echo my replies in the chat</label>
-            <div class="menuitem" id="offerSessionsRow" hidden><label class="check"><input type="checkbox" id="offerSessions"> Offer new sessions to connect</label><button type="button" class="infobtn" aria-label="About: Offer new sessions to connect" aria-describedby="offerSessionsTip" aria-expanded="false">i</button><span class="menutip" role="tooltip" id="offerSessionsTip">On: a session you start in this board's folder shows above the cards, with Connect and Not this one. It spends nothing until you press Connect. A connected session is also woken when something waits for it and it has stopped listening. Off: none of this, and you connect a session by typing /board in it. Turned on again, it counts for an open session from the end of its next turn.</span></div>
             <div class="menurow"><span id="explainWithLabel" hidden>Explain with</span><div class="opts" id="explainWith" role="group" aria-labelledby="explainWithLabel" hidden></div></div>
           </section>
           <section class="menugroup" aria-labelledby="menuPhone"><h3 id="menuPhone">Phone</h3>
@@ -6804,7 +6803,7 @@ document.getElementById("nsCancel").addEventListener("click", () => { newForm.hi
 // The sessions that are not on the board (board_connect.py), above the cards: `offers`, which comes with onListening. Each is a line
 // with Connect, under the name in its box, and "Not this one". After Connect the line says how far it is, and it goes when the session
 // listens. More than OFFERS_SHOWN are folded. "Find running sessions" adds those that began before the board could know of them.
-const OFFERS_SHOWN = 3, offersBox = document.getElementById("offers"), findSessions = document.getElementById("findSessions"), offerBox = document.getElementById("offerSessions");
+const OFFERS_SHOWN = 3, offersBox = document.getElementById("offers");
 const offerNames = {}, offerErrors = {};   // by session id: what the person typed as its name, and why the board refused
 let offers = [], allOffers = false, findSaid = "", offersDrawn = "";
 function offerButton(id, label, press, look) {
@@ -6863,22 +6862,32 @@ function drawOffers() {
   offersBox.replaceChildren(...lines); offersBox.hidden = !lines.length;
   if (focused && document.getElementById(focused)) document.getElementById(focused).focus();
 }
+// "Find running sessions" in the + menu.
+const findSessions = el("button", null, "Find running sessions"); findSessions.type = "button"; findSessions.id = "findSessions"; findSessions.setAttribute("role", "menuitem");
 findSessions.addEventListener("click", async () => {
   showAddMenu(false); findSaid = "Looking for running sessions…"; drawOffers();
-  try { const { found } = await window.board.connect.find({}); findSaid = found ? "Found " + plural(found, "running session") + " in this folder that " + (found === 1 ? "is" : "are") + " not on this board." : "No other Claude Code session runs in this folder."; }
+  try { const { found } = await window.board.connect.find({}); findSaid = found ? "Found " + plural(found, "running session") + " in this folder that " + (found === 1 ? "is" : "are") + " not on this board." : "No other running session was found in this folder."; }
   catch (e) { findSaid = "Not found out: " + (e && e.message || "the board's server did not answer") + "."; }
   drawOffers();
 });
-// "Offer new sessions to connect" writes meta/settings.offerSessions, on when absent.
-function showOfferSetting() { offerBox.checked = settingsDoc().offerSessions !== false; findSessions.hidden = !(window.board && window.board.connect) || !offerBox.checked; drawOffers(); }
+// "Offer new sessions to connect" in the cog writes meta/settings.offerSessions, on when absent.
+const offerRow = el("div", "menuitem"), offerBox = el("input"), offerInfo = el("button", "infobtn", "i"), offerTip = el("span", "menutip",
+  "On: a session you start in this board's folder shows above the cards, with Connect and Not this one. It spends nothing until you press Connect. A connected session is also "
+  + "woken when something waits for it and it has stopped listening. Off: none of this. Turned on again, it counts for an open session from the end of its next turn.");
+offerBox.type = "checkbox"; offerBox.id = "offerSessions"; offerInfo.type = "button"; offerTip.id = "offerSessionsTip"; offerTip.setAttribute("role", "tooltip");
+offerInfo.setAttribute("aria-label", "About: Offer new sessions to connect"); offerInfo.setAttribute("aria-describedby", offerTip.id); offerInfo.setAttribute("aria-expanded", "false");
+function showOfferSetting() { offerBox.checked = settingsDoc().offerSessions !== false; findSessions.hidden = !offerBox.checked; drawOffers(); }
 offerBox.addEventListener("change", async () => {
   offerBox.disabled = true;
   try { await saveSettings({ offerSessions: offerBox.checked }); menuHint.textContent = "Saved."; }
   catch (e) { menuHint.textContent = "Could not save: " + (e && e.message || "unknown error") + "."; showOfferSetting(); }
   offerBox.disabled = false;
 });
-if (window.board && window.board.connect) {
-  document.getElementById("offerSessionsRow").hidden = false;
+if (window.board && window.board.connect) {   // not with a server of an older version
+  const label = el("label", "check"); label.append(offerBox, " Offer new sessions to connect");
+  offerRow.append(label, offerInfo, offerTip);
+  document.getElementById("echoReplies").closest("label").after(offerRow);
+  document.getElementById("addArea").after(findSessions);
   window.board.onListening((now) => { offers = now.offers || []; showOfferSetting(); });
 }
 
@@ -8371,7 +8380,8 @@ function start() {
   const watch = (name) => state.db.collection(name).onSnapshot(snap => {
     state[name] = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
     if (name === "items" || name === "streams") noticeNew(name);
-    if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showOfferSetting(); showBobAlone(); showAntigravityAlone(); showPhoneSettings(); }
+    if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showBobAlone(); showAntigravityAlone(); showPhoneSettings(); }
+    if (name === "meta" && window.board && window.board.connect) showOfferSetting();
     const last = !seen.has(name) && state.loaded === COLLECTIONS.length - 1;
     if (!seen.has(name)) { seen.add(name); state.loaded++; }
     if (state.loaded >= COLLECTIONS.length) dropSettledChoices();

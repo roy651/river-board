@@ -578,6 +578,16 @@ def helper_was_stopped(helper_id):
     return listed is not None and listed.get(helper_id, "stopped") == "stopped"
 
 
+def background_hook_session(hook):
+    """(session id, folder, process) for the hook that waits in the background (board_waker.py), or None where it has nothing to wait
+    for: `claude -p` and the Agent SDK, whose sessions no person sits at, and a Claude Code before 2.1.214, which does not say its
+    process. That one may not know hooks in the background either, and would wait for the hook."""
+    process = os.environ.get("CLAUDE_PID", "")
+    if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk") or not process.isdigit():
+        return None
+    return hook_session(hook) + (int(process),)
+
+
 def running_sessions():
     """The sessions that run on this machine and the background ones that wait, from `claude agents --json`, the supported way to read
     them: [{sid, folder, name, at, doing}], or None when it does not answer. A session without an id is left out."""
