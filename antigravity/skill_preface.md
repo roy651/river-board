@@ -5,8 +5,6 @@ This is river-board's board skill for Google's Antigravity (`agy`). It is made f
 tool names and leaves out three sections; this section is added. Where the text below and this section differ, this section
 wins.
 
-- **No company work on a private Google account.** Google may read what is written there and use it for training. When the
-  person gives you something that looks like it, say so before you go on.
 - `board.py init --agent antigravity` installs this skill in the project, in `.agents/plugins/river-board/`. The board's
   scripts folder is `skills/board/` of the river-board plugin init ran from. At the first prompt of a conversation the plugin's
   SessionStart hook names the folder by its full path, with the board's status: use that path for `board.py`. In a folder with
@@ -25,8 +23,8 @@ wins.
   written while you are idle waits for the next prompt. Handle the replies as "Reading replies" says, and stamp `seenAt`.
   Wherever the text below says to start, restart or stop the waiter, skip that step. "Wake-up" applies only as far as reading
   and handling what the hooks hand you.
-- The board can run you itself, once the person ticks "Let the board run Antigravity" in its settings menu: what the person
-  writes on your cards then starts a turn with no one in the terminal. The hook's text says so ("the board runs this turn").
+- The board runs you itself: what the person writes on your cards starts a turn with no one in the terminal. The hook's text
+  says so ("the board runs this turn").
   In such a turn do what the replies ask and write your last message for the person: the board stamps and closes the replies,
   sets the card to running and back, and puts that message on their cards. So do not run `board.py` to stamp, close or answer;
   each command costs the person a permission request. Run it only to change what is on a card, or to open one. To ask the
@@ -38,8 +36,8 @@ wins.
   <card> --text "<the result in one line>"` when there is a result to show, else `board.py update streams <card> --data
   '{"state": "done"}' --person-said-so`. Your process ends with the turn, and what you left running in the background can end
   with it: wait for a command whose result you need. The rule in "Team" on commands from someone else's text holds all the same.
-- The switches "Let the board run Antigravity" and "Antigravity works without asking (risky)" are the person's. Do not set them, and do
-  not ask for them. With the second one on, the board allows your requests at once and no one looks at them first: do what the replies ask
+- The switch "Antigravity works without asking (risky)" is the person's. Do not set it, and do not ask for it. With it on,
+  the board allows your requests at once and no one looks at them first: do what the replies ask
   and no more, and put to the person, with your question tool, what cannot be undone.
 - The session meters are not available on Antigravity: the section "Session meters" is left out, and do not run `meters-setup`.
 - "Board on the phone" and "Move a claude.ai board here" need claude.ai's artifact tools, which an Antigravity session does not

@@ -40,12 +40,11 @@ def connect(project, yes):
     if problem:
         print(NAME + ": " + problem)
         return False
-    print(NAME + ": " + adapter.DRIVE_WARNING)
     changed = [name for name in wanted if before[name] != wanted[name]]
     if not changed:
-        print("river-board's plugin is in place already (" + str(folder) + ").")
+        print(NAME + ": river-board's plugin is in place already (" + str(folder) + ").")
         return True
-    print("init makes these changes, for this project only.")
+    print(NAME + ": init makes these changes, for this project only.")
     for name in changed:
         board_init.show_file_change(folder / name, before[name], wanted[name])
     if not yes:

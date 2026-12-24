@@ -26,7 +26,7 @@ Paste this line in a terminal, in your project's folder:
 curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh | sh
 ```
 
-It finds [IBM Bob](#ibm-bob), [Codex](#codex) and [Claude Code](#claude-code), says what it will write, and asks once. Then the board
+It finds [IBM Bob](#ibm-bob), [Antigravity](#antigravity), [Codex](#codex) and [Claude Code](#claude-code), says what it will write, and asks once. Then the board
 of this folder opens in your browser. The same line again updates River Board. It needs `python3` (3.9 or later) on macOS or Linux, uses
 no sudo and leaves your shell's files alone. To look first, end the line with `sh -s -- --dry-run`. To take it out, with
 `sh -s -- --uninstall`: your boards stay. A board stays out of your git repository. More in [Install](docs/reference.md#install), also the steps by hand.
@@ -48,10 +48,11 @@ start `bob` in the project's folder, trust the folder when Bob asks, and type `/
 
 ### Antigravity
 
-Google's Antigravity (`agy`, 1.6 or later). The line above asks about it on its own, and connects it to this folder's board only. **On a
-private Google account, Google may read what you write there and use it for training, so put no company work there.** You can turn that use off in Antigravity: Enable Telemetry, in the app under Settings, Account, in a terminal under `/config` ([Google's page on this setting](https://antigravity.google/docs/settings#data-collection-settings)). Then tick "Let
-the board run Antigravity" in the board's settings menu. What you write on a card of its tab starts it. It asks you before
-commands and changes, unless you also tick "Antigravity works without asking (risky)" below that switch. More in [Antigravity](docs/reference.md#antigravity).
+Google's Antigravity (`agy`, 1.6 or later). The line above connects it to this folder's board only. What you write on a card of its tab
+starts it, and uses up some of your quota. It asks you before commands and changes, unless you tick "Antigravity works without
+asking (risky)" in the board's settings menu. More in [Antigravity](docs/reference.md#antigravity).
+
+On a private Google account, Google may read what you write there and use it for training, so put no company work there. You can turn that use off in Antigravity: Enable Telemetry, in the app under Settings, Account, in a terminal under `/config` ([Google's page on this setting](https://antigravity.google/docs/settings#data-collection-settings)).
 
 ### Codex
 

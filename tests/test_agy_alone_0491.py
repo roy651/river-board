@@ -30,7 +30,7 @@ ALWAYS = {"optionId": "always", "name": "Always allow", "kind": "allow_always"}
 
 
 class AloneTest(test_antigravity_0490.AntigravityTest):
-    """W3 (`agy`) and W4 (`agy2`) of the session antigravity, with both switches on."""
+    """W3 (`agy`) and W4 (`agy2`) of the session antigravity, with the switch on."""
 
     def setUp(self):
         super().setUp()
@@ -478,77 +478,57 @@ class WhoseSwitchTest(AloneTest):
         settings = self.store.driver.settings()
         self.assertEqual((settings["antigravityWithoutAsking"], settings["pollHours"]), (False, 3))
 
-    def test_the_first_switch_turned_off_ends_it_too(self):
-        self.put("meta", "settings", "update", runAntigravity=False, bobWithoutAsking=True)
-        settings = self.store.driver.settings()
-        self.assertEqual((settings["antigravityWithoutAsking"], settings["bobWithoutAsking"]), (False, True))
-        self.put("meta", "settings", "update", runAntigravity=True)
-        self.assertIs(self.store.driver.settings()["antigravityWithoutAsking"], False)
-
-    def test_the_first_switch_turned_off_in_a_turn_ends_it_at_the_next_request(self):
-        self.before_the_second(lambda: self.put("meta", "settings", "update", runAntigravity=False))
-        self.assertTrue(wait_until(lambda: any("turn was ended" in line["text"] for line in self.lines("agy")), 10), self.heard())
-        self.assertEqual(self.commands(), ["one"])
-
 
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
 class PageTest(unittest.TestCase):
     ASK = {"id": "a", "stream": "w1", "kind": "decision", "askedBy": "claude", "title": "Antigravity asks: ls", "status": "open", "order": 2, "n": 2,
            "drive": {"session": "antigravity", "permission": True, "since": ""}, "blocks": [{"t": "code", "v": "ls"}], "options": ["Allow", "Deny"]}
 
-    def fixture(self, on=True, alone=None, **more):
-        fixture = test_antigravity_page_0490.AntigravityPageTest().fixture(on=on, **more)
+    def fixture(self, alone=None, **more):
+        fixture = test_antigravity_page_0490.AntigravityPageTest().fixture(**more)
         if alone is not None:
             fixture["docs"]["meta"][0]["antigravityWithoutAsking"] = alone
         return fixture
 
     def probe(self, fixture, script, width=1280):
         return probe_in_frame(self, width, fixture, """
-const box = byId("antigravityAlone"), ask = byId("antigravityAloneAsk"), first = byId("runAntigravity"), open = (e) => e.getClientRects().length > 0;
+const box = byId("antigravityAlone"), ask = byId("antigravityAloneAsk"), open = (e) => e.getClientRects().length > 0;
 const saved = () => calls.filter(c => /meta\\/settings/.test(c[0])).map(c => c[1]);
 const seen = () => ({ row: open(byId("antigravityAloneRow")), asks: open(ask), on: box.checked, saved: saved().length, focus: document.activeElement.id });
 """ + script, ["--virtual-time-budget=20000"])
 
-    def test_it_shows_only_while_the_first_switch_is_on(self):
-        look = 'byId("cog").click(); await wait(50); finish({ ...seen(), under: byId("antigravityAloneRow").getBoundingClientRect().top >= byId("runAntigravityRow").getBoundingClientRect().bottom, label: box.closest("label").textContent.trim(), wide: document.documentElement.scrollWidth });'
+    def test_it_shows_on_a_board_with_a_session_of_antigravity(self):
+        look = 'byId("cog").click(); await wait(50); finish({ ...seen(), left: byId("antigravityAloneRow").getBoundingClientRect().left === byId("overviewInDigest").closest(".menuitem").getBoundingClientRect().left, label: box.closest("label").textContent.trim(), wide: document.documentElement.scrollWidth });'
         for width in (1280, 390):
             result = self.probe(self.fixture(), look, width)
-            self.assertEqual((result["row"], result["on"], result["under"], result["label"]), (True, False, True, "Antigravity works without asking (risky)"))
+            self.assertEqual((result["row"], result["on"], result["left"], result["label"]), (True, False, True, "Antigravity works without asking (risky)"))
             self.assertLessEqual(result["wide"], width)
         self.assertTrue(self.probe(self.fixture(alone=True), look)["on"])
-        for off in (None, False):
-            self.assertFalse(self.probe(self.fixture(on=off), look)["row"])
-        self.assertEqual({key: self.probe(self.fixture(on=False, alone=True), look)[key] for key in ("row", "on")}, {"row": False, "on": False})
+        self.assertTrue(self.probe(self.fixture(owner="home", home="antigravity"), look)["row"])
+        self.assertFalse(self.probe(self.fixture(owner="home"), look)["row"])
 
     def test_ticking_it_says_what_it_means_and_waits_for_turn_on(self):
         for width in (1280, 390):
             result = self.probe(self.fixture(), """
 window.confirm = () => { throw new Error("a dialog of the browser"); };
 byId("cog").click(); await wait(50); box.click(); await wait(30);
-const out = { asked: seen(), text: ask.textContent, first: open(byId("runAntigravityAsk")) };
+const out = { asked: seen(), text: ask.textContent };
 byId("antigravityAloneCancel").click(); await wait(30); out.cancelled = seen();
 box.click(); await wait(30); byId("cog").click(); byId("cog").click(); await wait(30); out.closed = seen();
 box.click(); await wait(30); byId("antigravityAloneOn").click(); await wait(80); out.on = seen();
 box.click(); await wait(80); out.off = seen(); out.saved = saved(); finish(out);
 """, width)
             state = lambda **more: dict({"row": True, "asks": False, "on": False, "saved": 0, "focus": "antigravityAlone"}, **more)
-            self.assertEqual((result["asked"], result["first"]), (state(asks=True, focus="antigravityAloneCancel"), False))
+            self.assertEqual(result["asked"], state(asks=True, focus="antigravityAloneCancel"))
             for words in ("Let Antigravity work without asking?", "runs commands and changes files without a question", "A command can reach everything you can reach on this machine, and the network.",
                           "On a card with a text from a teammate, and on the cards under it, Antigravity asks", "It is not a lock"):
                 self.assertIn(words, result["text"])
             self.assertNotIn("Bob", result["text"])
-            self.assertNotIn("training", result["text"])  # that stays at the first switch
+            self.assertGreater(result["text"].index(agent_antigravity.DRIVE_WARNING_FOR_THE_PAGE), result["text"].index("It is not a lock"))  # below its own text
             self.assertEqual(result["cancelled"], state())
             self.assertEqual((result["closed"]["asks"], result["closed"]["saved"]), (False, 0))
             self.assertEqual((result["on"], result["off"]["on"], result["off"]["asks"]), (state(on=True, saved=1), False, False))
             self.assertEqual(result["saved"], [{"antigravityWithoutAsking": True}, {"antigravityWithoutAsking": False}])
-
-    def test_the_first_switch_takes_it_along(self):
-        result = self.probe(self.fixture(), 'byId("cog").click(); await wait(50); box.click(); await wait(30); first.click(); await wait(80); finish(seen());')
-        self.assertEqual((result["row"], result["asks"], result["on"]), (False, False, False))
-        elsewhere = 'state.meta = [{ id: "settings", runAntigravity: false }]; showRunAntigravity(); await wait(30);'  # in another window
-        result = self.probe(self.fixture(), 'byId("cog").click(); await wait(50); box.click(); await wait(30); const before = open(ask); ' + elsewhere + ' finish({ before, ...seen() });')
-        self.assertEqual((result["before"], result["row"], result["asks"]), (True, False, False))
 
     def test_the_ask_offers_the_switch_or_says_why_it_asks(self):
         look = """

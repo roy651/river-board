@@ -1,5 +1,5 @@
 """The contract with Google's Antigravity: its hooks' inputs and outputs (the Agent Plugins 1.1.0 schema), the shell that is its own, the
-plugin folder `board.py init` writes in a project, doctor, the skill made for it, and the installer's question. Standard library only.
+plugin folder `board.py init` writes in a project, doctor, the skill made for it, and the installer. Standard library only.
 
 Run from the plugin folder:
   python3 -m unittest discover -s tests -p test_agent_antigravity.py
@@ -119,7 +119,7 @@ class InitTest(unittest.TestCase):
     def test_it_shows_first_and_writes_in_the_project_only(self):
         done, said = quietly(board_init_antigravity.connect, self.project, False)
         self.assertEqual((done, self.files()), (False, []))
-        self.assertIn(WARNING, said)
+        self.assertNotIn(WARNING, said)  # that is the installer's to say
         self.assertIn("+ file " + str(self.folder / "skills/board/SKILL.md"), said)
         self.assertTrue(quietly(board_init_antigravity.connect, self.project, True)[0])
         self.assertEqual(self.files(), [".agents/plugins/river-board/" + name for name in ("hooks.json", "plugin.json", "river-board-init.json", "skills/board/SKILL.md")])
@@ -206,28 +206,23 @@ class InstallerTest(unittest.TestCase):
         machine.plugin = machine.project / ".agents" / "plugins" / "river-board"
         return machine
 
-    def test_beside_another_agent_it_has_a_question_of_its_own(self):
+    def test_beside_another_agent_it_comes_with_the_same_yes(self):
         machine = self.machine("bob", "agy")
         machine.script("agy", "echo 1.6.2")
-        code, said = machine.run("--dry-run")
-        self.assertEqual(code, 0, said)
-        self.assertIn("Antigravity 1.6.2 is here too. On a private Google account, " + WARNING + " " + agent_antigravity.DRIVE_OPT_OUT + " Google's page on this setting: " + agent_antigravity.DRIVE_OPT_OUT_URL + " It is left out. To connect it, run the line again with --agent antigravity.", said)
-        code, said = machine.run("--yes")
-        self.assertEqual((code, machine.plugin.exists(), machine.hooks.exists()), (0, False, True), said)
-
-    def test_a_no_leaves_it_out_and_a_yes_connects_the_folder(self):
-        machine = self.machine("bob", "agy")
-        machine.script("agy", "echo 1.6.2")
-        code, screen = machine.on_terminal(["\n", "n\n"], "--no-open")
-        self.assertIn("Connect it to this folder's board? [y/N]", screen)
-        self.assertFalse(machine.plugin.exists(), screen)
-        code, screen = machine.on_terminal(["y\n", "1\n", "y\n"], "--no-open")
-        self.assertEqual(code, 0, screen)
+        code, screen = machine.on_terminal(["1\n", "\n"], "--no-open")
+        self.assertEqual((code, machine.hooks.exists(), "[y/N]" in screen), (0, True, False), screen)
         self.assertTrue(agent_antigravity.hooks_check(machine.project, machine.app / "plugins/river-board/skills/board/board_hooks.py")[0], screen)
-        self.assertIn('tick "Let the board run Antigravity"', screen)
-        # Connected once, it is kept up to date without the question.
+        above, question = screen.replace("\r", "").split("Go on? [Y/n]")[0].rstrip().split("\n")[-2:]
+        self.assertEqual((above, question), (agent_antigravity.DRIVE_ABOUT, agent_antigravity.DRIVE_WARNING))
+        self.assertEqual(screen.count(WARNING), 1)
+
+    def test_yes_connects_it_too(self):
+        machine = self.machine("bob", "agy")
+        machine.script("agy", "echo 1.6.2")
+        self.assertEqual(machine.run("--yes", "--agent", "bob")[0], 0)
+        self.assertFalse(machine.plugin.exists())  # named alone, another agent comes without it
         code, said = machine.run("--yes")
-        self.assertEqual((code, "is here too" in said), (0, False), said)
+        self.assertEqual((code, machine.plugin.exists()), (0, True), said)
 
     def test_alone_it_is_the_boards_agent_and_the_plan_says_the_sentence(self):
         machine = self.machine()
@@ -236,7 +231,7 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(code, 0, said)
         self.assertIn(WARNING, said)
         self.assertEqual(json.loads((machine.project / ".claude/board.json").read_text())["session"], "antigravity")
-        self.assertIn('tick "Let the board run Antigravity"', said)
+        self.assertIn("Go on there: write your first card. Antigravity answers on it.", said)
         self.assertTrue(machine.plugin.is_dir())
         # Taking River Board out takes the project's part out too, since its hooks would run files that are gone.
         code, said = machine.run("--uninstall", "--yes")

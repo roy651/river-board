@@ -6,6 +6,19 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## Unreleased
+
+- **The board runs Antigravity as it runs Bob, without a switch of its own.** "Let the board run Antigravity" is gone from the settings menu:
+  what you write on a card of the session `antigravity` starts it, and each turn uses up some of your quota. Where that switch was off,
+  what you wrote before this update starts nothing by itself. It goes along with your next note there.
+- Where Antigravity's hooks are in the project, its session has a tab before its first card. You can close the tab.
+- "Antigravity works without asking (risky)" is a line of its own beside Bob's, on a board with an Antigravity session. Its question now has
+  Google's sentence about private accounts, with the link to turn that use off. The sentence is also in the i of the tab, in the connection check
+  and above the installer's question, and nowhere else on the way to a first note.
+- The installer connects Antigravity with the same yes as the other agents, also with `--yes`. To leave it out, name the agent you want
+  with `--agent`.
+- Antigravity's skill no longer tells it to warn you about company work.
+
 ## 0.50.0 (2026-12-24)
 
 - River Board has a repository of its own: https://github.com/roy651/river-board. Nothing else is new in this version.

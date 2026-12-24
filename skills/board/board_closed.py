@@ -7,9 +7,8 @@ did not open that mode is not asked. The board refuses every request of the agen
 thing it does besides answering: that is the guard against a tool the mode does not know of, such as one a package of the
 agent brings. river-board's hooks do nothing in the turn.
 
-It costs the person coins, so it needs the switch that lets the board run the agent and counts in the turns an hour. Its
-conversation is deleted afterwards, however the turn ended: with one left in the agent's list, the person could go on with
-it in a mode that has tools. The driver keeps the ids not deleted yet, and clean_up tries those again when the server
+It costs the person coins, so it counts in the turns an hour. Its conversation is deleted afterwards, however the turn
+ended: with one left in the agent's list, the person could go on with it in a mode that has tools. The driver keeps the ids not deleted yet, and clean_up tries those again when the server
 starts.
 """
 

@@ -2,8 +2,7 @@
 
 Its input holds teammates' texts, so it does not go into the person's conversation, which has tools: the server builds the
 input itself, asks for the lines in a closed turn (board_closed.py), checks them as `board.py overview-save` does and saves
-them. It starts when the person asked, with the button or with their tick for the morning digest, while the switch that lets
-the board run the agent is on.
+them. It starts when the person asked, with the button or with their tick for the morning digest.
 
 A request gets one turn, whatever comes of it. meta/overview.turn holds {request, at, error}: written before the turn, so
 that a server that stops in it does not start it again, and with what went wrong when no overview came of it. The page says

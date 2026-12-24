@@ -1,6 +1,5 @@
 """Tests of the board running Google's Antigravity (board_driver.py with agent_antigravity.py), with a fake `agy` (fake_agy.py) that runs
-the hooks init wrote: the switch, one program per conversation, a Deny, its forms, its commands and its tokens. Standard library
-only.
+the hooks init wrote: one program per conversation, a Deny, its forms, its commands and its tokens. Standard library only.
 
 Run from the plugin folder:
   python3 -m unittest discover -s tests -p test_antigravity_0490.py
@@ -38,9 +37,7 @@ TWO = {"mode": "form", "message": "The agent has 2 questions.", "requestedSchema
 
 
 class AntigravityTest(DriverTest):
-    """DriverTest's board, with a card of the session antigravity (`agy`), its hooks in the project and the switch on."""
-
-    ON = True
+    """DriverTest's board, with a card of the session antigravity (`agy`), and its hooks in the project."""
 
     def setUp(self):
         super().setUp()
@@ -53,7 +50,6 @@ class AntigravityTest(DriverTest):
         self.init()
         self.put("streams", "agy", title="A card of its own", no=3, state="idle", owner="antigravity")
         self.put("streams", "agy2", title="Another", no=4, state="idle", owner="antigravity")
-        self.put("meta", "settings", runAntigravity=self.ON)
 
     def init(self):
         with contextlib.redirect_stdout(io.StringIO()):
@@ -77,78 +73,12 @@ class AntigravityTest(DriverTest):
         return sorted(self.asks(), key=lambda pair: pair[1]["n"])
 
 
-class SwitchTest(AntigravityTest):
-    ON = False
-
-    def test_nothing_runs_until_the_person_turns_it_on(self):
-        note = self.write("Hello")
-        self.stays(lambda: not self.heard())
-        self.assertEqual(self.store.driver.problem(agent_antigravity), agent_antigravity.DRIVE_OFF)
-        self.assertNotIn("antigravity", self.store.driver.driven_names())
-        self.put("meta", "settings", "update", runAntigravity=True)
-        self.stays(lambda: not self.heard("start"))  # written before the switch: it goes along with the next one
-        self.assertEqual(self.store.driver.since_of(agent_antigravity), self.store.driver.kept["switched"]["antigravity"])
-        time.sleep(0.01)
-        self.closed(self.write("Now"), note)
-        self.assertEqual(len(self.heard("prompt")), 1)
-        self.assertIn("antigravity", self.store.driver.driven_names())
-        self.put("meta", "settings", "update", runAntigravity=False)
-        before = len(self.heard("prompt"))
-        self.write("And again")
-        self.stays(lambda: len(self.heard("prompt")) == before)
-
-    def test_a_session_cannot_turn_it_on(self):
-        status, answer = self.call("POST", "/api/write", {"writes": [{"op": "set", "collection": "meta", "doc_id": "settings", "data": {"runAntigravity": True}}]})
-        self.assertEqual(status, 403, answer)
-        self.assertIn("Let the board run Antigravity", json.dumps(answer))
-
-    def test_the_page_hears_of_the_switch_and_of_the_command(self):
-        told = []
-        with mock.patch.object(self.store, "announce_listening", lambda: told.append(self.store.driver.problem(agent_antigravity))):
-            self.put("meta", "settings", "update", runAntigravity=True)
-            self.assertTrue(wait_until(lambda: "" in told, 10), told)
-        events, page = self.open_stream("page")
-        self.addCleanup(page.close)
-        told_last = lambda: ([data for name, data in events if name == "listening"] or [{"drivable": {"antigravity": {}}}])[-1]["drivable"]["antigravity"]
-        self.assertTrue(wait_until(lambda: told_last().get("problem") == "", 10), told_last())
-        known = told_last()
-        self.assertEqual({key: known[key] for key in ("agent", "name", "switch", "warning", "installed", "problem", "alone", "overview")},
-                         {"agent": "antigravity", "name": "Antigravity", "switch": "runAntigravity", "warning": agent_antigravity.DRIVE_WARNING_FOR_THE_PAGE, "installed": True, "problem": "", "alone": "antigravityWithoutAsking", "overview": False})
+class OldVersionTest(AntigravityTest):
+    def script(self, *turns, **more):
+        super().script(*turns, **dict({"version": "1.5.9"}, **more))
 
     def test_an_old_version_is_not_run_and_the_page_says_so(self):
-        self.script(version="1.5.9")
-        self.put("meta", "settings", "update", runAntigravity=True)
         self.assertTrue(wait_until(lambda: self.store.driver.problem(agent_antigravity) == agent_antigravity.DRIVE_UPDATE_WORDS, 10))
-
-
-class SwitchedOffTest(AntigravityTest):
-    def off(self):
-        self.put("meta", "settings", "update", runAntigravity=False)
-
-    def test_a_turn_that_waits_at_an_ask_ends(self):
-        self.script([{"permit": "a"}])
-        note = self.write("Do a")
-        (ask, _), = self.open_asks()
-        with self.store.lock:  # also when the person answered it a moment before
-            self.answer_now(ask, "Allow")
-            self.off()
-        self.assertTrue(wait_until(lambda: self.item(ask)["status"] == "closed" and self.heard("end"), 10), self.heard())
-        self.assertIn("You turned off", self.item(ask)["answer"])
-        self.assertEqual((self.heard("ran"), len(self.heard("prompt")), self.item(note)["status"], self.item(note)["seenAt"]), ([], 1, "answered", None))
-        self.assertIn("turn was ended, since you turned off", self.lines("agy")[-1]["text"])
-        self.stays(lambda: len(self.heard("start")) == 1, 1)
-
-    def answer_now(self, ask, choice):
-        self.store.driver.answer({"item": ask, "choice": choice, "reply": ""})
-
-    def test_after_a_no_nothing_more_is_sent(self):
-        self.script([{"permit": "a"}])
-        turn, session = board_driver.Turn("s", [({"id": "agy"}, {})]), board_driver.Session(self.store.driver, "antigravity", agent_antigravity)
-        session.client, turn.denied, call = mock.Mock(), "a", mock.Mock(result={"stopReason": "end_turn"})
-        self.off()
-        self.assertIs(session.told_no(turn, call), call)
-        session.client.begin.assert_not_called()
-        self.assertIn("no longer runs Antigravity", "".join(turn.words))
 
 
 class TurnTest(AntigravityTest):

@@ -16,11 +16,9 @@ write, asks once on the terminal, and then:
 --uninstall undoes the connections that run this copy, stops the boards' servers that run from it and removes it. A board
 is a folder in its project (.claude/board), and nothing here removes one.
 
-The board runs IBM Bob, and each turn costs coins: the plan says so before the question (the adapter's DRIVE_ABOUT).
-
-Antigravity is different (the adapter's DRIVE_SWITCH): Google may read what is written there. Beside another agent it is left out
-unless the person says yes to a question of its own, which says so, or names it with --agent. Its part is in the project
-(board_init_antigravity.py), so it is added for the folder's board only.
+The board runs IBM Bob and Antigravity, and each turn costs coins or quota: the plan says so before the question (the adapter's
+DRIVE_ABOUT). On Antigravity Google may read what is written there: the line above the question says that (DRIVE_WARNING). Its part
+is in the project (board_init_antigravity.py), so it is added for the folder's board only.
 """
 
 import argparse
@@ -75,9 +73,9 @@ def tilde(path):
         return str(path)
 
 
-def switch_of(adapter):
-    """The name of the switch that lets the board run the agent, or None."""
-    return adapter.DRIVE_SWITCH if adapter.DRIVE_COMMAND else None
+def in_project(adapter):
+    """Whether the agent's hooks are in the project, not in the person's home folder."""
+    return hasattr(adapter, "hooks_missing")
 
 
 def places(name, project):
@@ -388,8 +386,7 @@ def let_turns_end(projects, asks):
 class Plan:
     """What an install would do on this machine and in this folder. Making one changes nothing."""
 
-    def __init__(self, args, added=False):
-        """`added`: the person said yes to the agent that has a question of its own."""
+    def __init__(self, args):
         self.args = args
         self.app = app_folder(args)
         folder = Path(args.folder or ".").expanduser().resolve()
@@ -397,7 +394,6 @@ class Plan:
             raise Stop("There is no folder " + str(folder) + ". Name the project's folder with --folder, or run the line in it.")
         self.usable, self.old = find_agents(args.agent)
         self.folder, self.place = folder, Place(folder, self.app)
-        self.offered = None if args.agent or added else self.leave_out_offered()
         self.hooked = [one for one in self.usable if one.name != "claude"]
         self.claude = next((one for one in self.usable if one.name == "claude" and not one.adapter.installs(folder)), None)
 
@@ -412,7 +408,7 @@ class Plan:
         self.plugin = self.app / SKILL.parents[1]
         script = self.app / SKILL / "board_hooks.py"
         # What is in the project goes in the board's folder, where the board starts the agent, and nowhere without a board.
-        self.connect = [one for one in self.hooked if not (self.kept and one.adapter.hooks_check(self.folder_for(one), script)[0]) and (self.place.project or not switch_of(one.adapter))]
+        self.connect = [one for one in self.hooked if not (self.kept and one.adapter.hooks_check(self.folder_for(one), script)[0]) and (self.place.project or not in_project(one.adapter))]
         for one in self.connect:
             problem = (board_init_antigravity.plan(self.folder_for(one))[3] if one.name == "antigravity" else board_init.bob_plan()[3] if one.name == "bob" else board_init.codex_plan()[5])
             if problem:
@@ -420,19 +416,11 @@ class Plan:
         self.writes = bool(self.connect or self.claude or (self.hooked and not self.kept) or self.place.new)
 
     def folder_for(self, one):
-        return self.place.project or self.folder if switch_of(one.adapter) else self.folder
-
-    def leave_out_offered(self):
-        """Takes the agent with a switch out of those to connect, and gives it, unless it is the only one here or this folder has
-        its part already."""
-        one = next((one for one in self.usable if switch_of(one.adapter)), None)
-        if one is None or len(self.usable) == 1 or not self.place.project or not one.adapter.hooks_missing(self.place.project):
-            return None
-        self.usable.remove(one)
-        return one
+        return self.place.project or self.folder if in_project(one.adapter) else self.folder
 
     def lines(self, home):
-        """What the person reads before the question: at most six lines, and one on what a turn of an agent the board runs costs."""
+        """What the person reads before the question: at most six lines, one on what a turn of an agent the board runs costs, and
+        its warning, which comes last."""
         lines = ["River Board " + named(COPY, self.commit) + ": a page on this machine with a card for each piece of work you give your agent.",
                  "Found: " + listed([one.shown for one in self.usable] + ["Python " + platform.python_version()]) + "."
                  + "".join(" " + one.update_words() for one in self.old) + "".join(" " + one.cannot_run + "." for one in self.usable if one.cannot_run)]
@@ -449,6 +437,7 @@ class Plan:
             lines.append("For Claude Code it runs Claude's own command: " + self.claude.adapter.INSTALL_COMMAND)
         lines.append(self.board_line(home))
         lines += [one.adapter.DRIVE_ABOUT for one in self.usable if one.adapter.DRIVE_COMMAND and not one.cannot_run]
+        lines += [one.adapter.DRIVE_WARNING for one in self.usable if one.adapter.DRIVE_COMMAND and one.adapter.DRIVE_WARNING]
         return lines
 
     def board_line(self, home):
@@ -471,8 +460,6 @@ class Plan:
 
 def install(args):
     plan = Plan(args)
-    if plan.offered and add_offered(plan.offered, args):
-        plan = Plan(args, added=True)
     place = plan.place
     if place.new:
         home = None if args.dry_run and len(plan.usable) > 1 else choose_home(plan.usable)
@@ -511,17 +498,6 @@ def install(args):
     return 0
 
 
-def add_offered(one, args):
-    """Whether the person wants the agent that has a question of its own for this folder's board too."""
-    said = one.shown + " is here too. " + one.adapter.DRIVE_WARNING
-    answer = None if args.yes or args.dry_run else ask(said + " Connect it to this folder's board? [y/N]")
-    if answer in ("y", "yes"):
-        return True
-    if answer is None:
-        print(said + " It is left out. To connect it, run the line again with --agent " + one.name + ".")
-    return False
-
-
 def install_claude(adapter, folder):
     """Claude Code's own install, with the command the person would type."""
     try:
@@ -547,12 +523,9 @@ def show_board(plan, plugin, adapter):
     title, new = plan.place.title(), plan.place.new
     address, opened = open_board(plugin, plan.place, adapter, plan.args.no_open)
     print('The board "' + title + '" is ' + ("open in your browser: " if opened else "at ") + address)
-    switched = next((one.adapter for one in plan.connect if switch_of(one.adapter)), None)
-    if switched:
-        print("To have the board run " + switched.SHORT_NAME + ", tick \"Let the board run " + switched.SHORT_NAME + "\" in the board's settings menu (the cog), then write a card for it. " + switched.SHORT_NAME + " answers on it.")
-    if new and adapter is not switched and adapter.DRIVE_COMMAND and not any(one.cannot_run for one in plan.usable if one.adapter is adapter):
+    if new and adapter.DRIVE_COMMAND and not any(one.cannot_run for one in plan.usable if one.adapter is adapter):
         print("Go on there: write your first card. " + adapter.SHORT_NAME + " answers on it.")
-    elif new and adapter is not switched:
+    elif new:
         print("Next, " + adapter.FIRST_STEPS + ".")
     print("To open it another time, run the same line in this folder" + (", or type " + adapter.BOARD_COMMAND + " in " + adapter.DISPLAY_NAME if adapter else "") + ". The line also updates River Board.")
 

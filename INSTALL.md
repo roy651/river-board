@@ -21,5 +21,5 @@ that the person has to run the line in a terminal of their own, and give them th
 6. On IBM Bob, tell the person: what they write on a card starts Bob, each turn costs coins, about 0.1 for a small one, and Bob
    asks only for what its own approval settings do not allow. "Bob works without asking (risky)" in the board's settings menu is
    theirs alone: never write that setting yourself, also when they ask you to.
-7. On Antigravity, say before step 2: on a private Google account, Google may read what they write here and use it for training, so no
-   company work, and they can turn that off (Enable Telemetry; Google's page: https://antigravity.google/docs/settings#data-collection-settings). The board starts Antigravity only once they tick "Let the board run Antigravity" in its settings menu, also theirs alone.
+7. On Antigravity, tell the person: what they write on a card starts Antigravity, and each turn uses up some of their quota. "Antigravity
+   works without asking (risky)" in the board's settings menu is theirs alone too.

@@ -6,8 +6,8 @@ session's. It has the functions agent_bob.py has, but for those of a turn withou
 stay with Claude Code or Bob.
 
 What differs from Bob, and shapes this module and what board_driver.py asks of it:
-- On a private Google account Google may read the texts and train on them (DRIVE_WARNING). So the board runs it only once the
-  person switched that on, on the page (DRIVE_SWITCH), and the installer offers it in a question of its own.
+- On a private Google account Google may read the texts and train on them. DRIVE_WARNING says so in the installer, in the connection
+  check, in the i of the session's tab and in the question at "Antigravity works without asking", and nowhere else.
 - river-board's part is in the project, not in the person's home folder: .agents/plugins/river-board/ (plugin.json, hooks.json
   and the skill), which Antigravity loads by itself. Its hooks are in the format of the Agent Plugins specification.
 - Its shell knows the conversation's id, and a Stop hook can go on with a turn.
@@ -240,24 +240,23 @@ def phone_push(project):
     return None
 
 
-# The board can run Antigravity's turns itself (board_driver.py), when the person switched that on: `agy acp` speaks the Agent
-# Client Protocol on its standard input and output.
+# The board can run Antigravity's turns itself (board_driver.py): `agy acp` speaks the Agent Client Protocol on its standard
+# input and output.
 DRIVE_COMMAND = ["acp"]
 DRIVE_RISK = "On a private Google account, Google may read what you write here and use it for training, so put no company work there."
 DRIVE_OPT_OUT = "You can turn that use off in Antigravity: Enable Telemetry, in the app under Settings, Account, in a terminal under /config."
 DRIVE_OPT_OUT_URL = "https://antigravity.google/docs/settings#data-collection-settings"
 DRIVE_WARNING_FOR_THE_PAGE = DRIVE_RISK + " " + DRIVE_OPT_OUT   # the page adds a link to the address
 DRIVE_WARNING = DRIVE_WARNING_FOR_THE_PAGE + " Google's page on this setting: " + DRIVE_OPT_OUT_URL   # for a terminal
-DRIVE_SWITCH = "runAntigravity"     # its switch in meta/settings
-DRIVE_OFF = "The board runs Antigravity only when you let it: tick \"Let the board run Antigravity\" in the settings menu (the cog)"
-DRIVE_ABOUT = "River Board runs Antigravity only once you switch that on, on the board's page. " + DRIVE_WARNING
+DRIVE_HAD_SWITCH = True             # until 0.50.0 the board ran it only while the person had that on: see board_driver.Driver.since_of
+DRIVE_ABOUT = "What you write on a card starts Antigravity. Each turn uses up some of your quota. Antigravity asks you for each command and each change that its own permission settings do not allow."
 DRIVE_INFO = "What you write on a card starts Antigravity. Each turn uses up some of your quota. " + APPROVALS + " " + DRIVE_WARNING_FOR_THE_PAGE
 DRIVE_SPENDS = "uses up some of your quota"
 DRIVE_ALONE = []                    # no option of its own. Its mode "auto" was never tried, and what that lets through is Google's to change
 DRIVE_ALONE_SETTING = "antigravityWithoutAsking"   # its switch in meta/settings
 DRIVE_ALONE_BOARD_ALLOWS = True     # so the board answers each request with the option that allows it once (board_allow.py)
 # What the page needs to know beside the agent's name. `alone`: its "works without asking" in meta/settings. `overview`: false, it writes none.
-DRIVE_FOR_THE_PAGE = {"switch": DRIVE_SWITCH, "warning": DRIVE_WARNING_FOR_THE_PAGE, "optOutUrl": DRIVE_OPT_OUT_URL, "alone": DRIVE_ALONE_SETTING, "overview": False}
+DRIVE_FOR_THE_PAGE = {"warning": DRIVE_WARNING_FOR_THE_PAGE, "optOutUrl": DRIVE_OPT_OUT_URL, "alone": DRIVE_ALONE_SETTING, "overview": False}
 DRIVE_WHY = "Antigravity asks for what its own permission settings do not allow."
 DRIVE_WHY_ALONE = "Antigravity works without asking here. The board still asks you about a request it does not know whole, about what you did not allow before, and for the rest of a turn in which you said no."
 DRIVE_ALLOW = ""                    # it offers no "always allow", so there is no advice

@@ -7,7 +7,7 @@ allowed stands on the turn's line on the card (board_alone.ran): a command as it
 window of board_watch.py shows it as the board's answer.
 
 The person is asked as without the switch (allow gives False):
-- when the switch, or the one that lets the board run the agent, was turned off since the turn began;
+- when the switch was turned off since the turn began;
 - when a card of the turn has a teammate's text by now (board_alone.py), also one that came during the turn;
 - for the rest of the turn once the person said no in it: the agent could try the same thing in another way. When such a turn is cut off,
   set aside or put back, this holds for its cards until a turn on them came to its end (`careful` in drive.json);
@@ -41,7 +41,7 @@ def why_it_asks(session, turn):
     if not since and any(card_id in texts for card_id in board_close.cards_of(turn)):
         since = "another card of this turn has a text from a teammate"
     settings = session.driver.settings()
-    return since, session.alone and not since and session.driver.switched_on(session.adapter) and settings.get(session.adapter.DRIVE_ALONE_SETTING) is True
+    return since, session.alone and not since and settings.get(session.adapter.DRIVE_ALONE_SETTING) is True
 
 
 def allow(session, turn, request, params, call):

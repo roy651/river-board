@@ -1,6 +1,6 @@
 """The tabs the board keeps. A session gets a tab when its waiter listens, when a card on the board is its, or when it runs an
-area. From then on it keeps the tab, with no card, after it ended and over a restart of the server, until the person closes
-the tab on the page.
+area; an agent whose hooks are in the project also when the board first sees them (board_driver.Driver.give_tabs). From then
+on it keeps the tab, with no card, after it ended and over a restart of the server, until the person closes the tab on the page.
 
 meta/tabs holds `{sessions: [name]}`, the home session left out: it has a tab in any case. The board's server alone writes it
 (Store.keep_tabs and Store.end_waiter)."""

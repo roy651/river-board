@@ -1,8 +1,7 @@
 """The board runs an agent that cannot wake by itself (IBM Bob, Antigravity): when the person answers on a card of such a session,
 the board's server starts one turn of it, and its permission requests and questions come to the card as asks.
 
-It runs every such agent it can (look_at_agents: the command is there, and new enough), but one whose adapter names a switch
-(DRIVE_SWITCH, in meta/settings) only while the person has that on. One
+It runs every such agent it can (look_at_agents: the command is there, and new enough). One
 Session per session name, each with its own thread, talks to the agent over acp_client.py:
 
 - It starts when a reply or a note of the person waits on a card of the session, or a card they moved to it, waits
@@ -323,8 +322,8 @@ class Session:
         return self.turn(waiting, slot, alone)
 
     def wanted(self):
-        """What the next turn is for: the answer to a question set aside, else all that waits. An answer from before the agent's
-        switch was on goes along with a later note."""
+        """What the next turn is for: the answer to a question set aside, else all that waits. An answer from before
+        the board ran the agent (Driver.since_of) goes along with a later note."""
         import board_aside
         waiting = self.waiting()
         return board_aside.answered(self) or (waiting and board_aside.answered(self, old=True)) or waiting
@@ -665,17 +664,16 @@ class Session:
         return {card_id: label_of(doc["data"]) or one_line(doc["data"].get("title") or card_id, 60) for card_id, doc in cards.items() if doc}
 
     def stops_at_ask(self, turn, call):
-        """Before an answer goes to the agent: ends the turn that waits for one when the person turned the agent's switch off, or when
-        another program has the conversation open now and would lose a turn, or lose us ours. True when it did. Not while a tool runs
-        beside the ask: an answer the person gave then reaches the agent, or it would wait for as long as the tool runs."""
+        """Before an answer goes to the agent: ends the turn that waits for one when another program has the conversation open now and
+        would lose a turn, or lose us ours. True when it did. Not while a tool runs beside the ask: an answer the person gave then
+        reaches the agent, or it would wait for as long as the tool runs."""
         import board_aside
         if not turn.asks or board_aside.works(turn):
             return False
-        off = not self.driver.switched_on(self.adapter)
         answers = [item_id for item_id in turn.asks if (self.store.get("items", item_id) or {"data": {}})["data"].get("status") == "answered"]
-        if not off and not (answers and self.open_elsewhere(turn.sid)):
+        if not (answers and self.open_elsewhere(turn.sid)):
             return False
-        (board_aside.switched_off if off else board_aside.set_aside)(self, turn, call)
+        board_aside.set_aside(self, turn, call)
         return True
 
     def told_no(self, turn, call):
@@ -699,9 +697,6 @@ class Session:
         turn.asks.clear()
         for tool in turn.tools.values():
             tool["status"] = tool["status"] if tool.get("status") in ("completed", "failed") else "failed"
-        if not self.driver.switched_on(self.adapter):
-            turn.words = ["You said no, and the board no longer runs " + self.adapter.SHORT_NAME + ". So it stopped here."]
-            return call
         text = board_hooks.SAID_NO + self.adapter.DRIVE_DENIED.format(what=turn.denied)
         turn.denied = ""
         if self.open_elsewhere(turn.sid):
@@ -922,7 +917,7 @@ class Session:
                 writes += [{"op": "add", "collection": "talk", "data": dict(line, **price)}, {"op": "update", "collection": "streams", "doc_id": card_id, "data": touched(now)}]
             self.store.write(writes)
             turn.over = True
-        turn.whole = reason == "end_turn" and self.driver.switched_on(self.adapter)
+        turn.whole = reason == "end_turn"
         self.driver.end_turn(self.name)
         self.driver.allow_again(turn.waiting)
         self.spent, self.ended = turn.cost if turn.cost is not None else self.spent, board_doctor.stamp(datetime.now(timezone.utc))
@@ -1002,7 +997,7 @@ def check_settings(store, writes, restore=False):
     asking: that switch of each agent the board can run, who explains, and the overview in the morning digest. Only the page writes those, from its settings
     menu. A restored snapshot keeps this board's present values. The ids are compared without case, since a deleted
     "Settings" shares its file on a Mac. The caller holds the store's lock."""
-    persons = [name for adapter in driven_adapters() for name in (adapter.DRIVE_ALONE_SETTING, adapter.DRIVE_SWITCH) if name] + ["explainWith", "overviewInDigest"]
+    persons = [adapter.DRIVE_ALONE_SETTING for adapter in driven_adapters()] + ["explainWith", "overviewInDigest"]
     for write in writes:
         if write.get("collection") != "meta" or str(write.get("doc_id")).lower() != "settings":
             continue
@@ -1016,7 +1011,7 @@ def check_settings(store, writes, restore=False):
         changed = [key for key in persons if after.get(key) != held.get(key)]
         if changed:
             raise Refused(403, "meta/settings: " + ", ".join(changed) + " can cost the person money or let an agent work without asking, so only the person changes it, on the page in "
-                          "the settings menu (the cog): \"Bob works without asking (risky)\", \"Let the board run Antigravity\", \"Antigravity works without asking (risky)\", \"Explain with\", \"Overview in the morning digest\"")
+                          "the settings menu (the cog): \"Bob works without asking (risky)\", \"Antigravity works without asking (risky)\", \"Explain with\", \"Overview in the morning digest\"")
 
 
 def first_of(started):
@@ -1065,7 +1060,7 @@ class Driver:
             kept = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             kept = {}
-        self.kept = {"started": [], "turns": {}, "again": [], "closed": [], "aside": {}, "tell": {}, "done": {}, "switched": {}, "refused": {}, "careful": {}}
+        self.kept = {"started": [], "turns": {}, "again": [], "closed": [], "aside": {}, "tell": {}, "done": {}, "switched": {}, "tabbed": [], "refused": {}, "careful": {}}
         self.kept.update({key: kept[key] for key, empty in self.kept.items() if isinstance(kept, dict) and isinstance(kept.get(key), type(empty))})
 
         import board_closed  # they import this file
@@ -1075,8 +1070,7 @@ class Driver:
         self.since_kept = isinstance(kept, dict) and isinstance(kept.get("since"), str)
         self.since = kept["since"] if self.since_kept else "" if self.settings().get("runBob") is True else now_iso()
         self.problems = {}            # agent name -> why the board cannot run it, "" when it can (look_at)
-        self.note_switches()
-        self.switched = self.switches()  # as look_at_switches saw them last
+        self.note_since()
 
     def start(self):
         threading.Thread(target=self.run, daemon=True).start()
@@ -1097,64 +1091,49 @@ class Driver:
             self.changed.wait()
             self.changed.clear()
 
-    def switched_on(self, adapter):
-        """Whether the person lets the board run the agent: always, but for one with a switch."""
-        return adapter.DRIVE_SWITCH is None or self.settings().get(adapter.DRIVE_SWITCH) is True
-
     def problem(self, adapter):
         """Why the board does not run the agent, in words for the page: "" when it does, None when it did not look yet."""
-        return self.problems.get(adapter.NAME) if self.switched_on(adapter) else adapter.DRIVE_OFF
+        return self.problems.get(adapter.NAME)
 
-    def switches(self):
-        return {adapter.NAME: self.switched_on(adapter) for adapter in driven_adapters() if adapter.DRIVE_SWITCH}
-
-    def note_switches(self):
-        """Keeps since when each such switch is on. The store calls it within every write of the settings, so that what the person
-        writes after it is later. Such a switch that is off takes the agent's "works without asking" with it, so that this is not on
-        when the person lets the board run the agent again."""
-        with self.store.lock:
-            settings = self.settings()
-            ended = [adapter.DRIVE_ALONE_SETTING for adapter in driven_adapters() if not self.switched_on(adapter) and settings.get(adapter.DRIVE_ALONE_SETTING) is True]
-            if ended:
-                self.store.write([{"op": "update", "collection": "meta", "doc_id": "settings", "data": dict.fromkeys(ended, False)}])
-            before = self.kept["switched"]
-            now = {name: before.get(name) or now_iso() for name, on in self.switches().items() if on}
-            if now != before:
-                self.kept["switched"] = now
-                self.save()
+    def note_since(self):
+        """Keeps since when the board runs an agent that had a switch of its own until 0.50.0 (`switched`): since that was on, or
+        since the first start without it."""
+        new = [adapter.NAME for adapter in driven_adapters() if adapter.DRIVE_HAD_SWITCH and adapter.NAME not in self.kept["switched"]]
+        self.kept["switched"].update(dict.fromkeys(new, now_iso()))
+        if new and self.since_kept:
+            self.save()
 
     def since_of(self, adapter):
         """What the person wrote before this moment starts no turn of the agent: see starts_a_turn."""
         return max(self.since, self.kept["switched"].get(adapter.NAME, ""))
 
-    def look_at_switches(self):
-        """Tells the pages when the person turned such a switch, and looks at the agent anew when it is on."""
-        now = self.switches()
-        if now == self.switched:
-            return
-        for name, on in now.items():
-            if on and not self.switched[name]:
-                self.problems.pop(name, None)
-        self.switched = now
-        self.store.announce_listening()
+    def give_tabs(self):
+        """An agent whose hooks are in the project was set up for this board, so its session gets its tab before its first card. Once
+        (`tabbed`): a tab the person closed stays closed."""
+        for adapter in driven_adapters():
+            with self.store.lock:
+                if adapter.NAME in self.kept["tabbed"] or not hasattr(adapter, "hooks_missing") or adapter.hooks_missing(self.project) or not adapter.cli_executable():
+                    continue
+                self.store.commit([], restore=False, tabs=[adapter.SESSION_NAME])
+                self.kept["tabbed"].append(adapter.NAME)
+                self.save()
 
     def look_at_agents(self):
         """Looks at each agent of this board's sessions that was not looked at yet: can the board run it?"""
-        self.look_at_switches()
+        self.give_tabs()
         here = {adapter.NAME: adapter for adapter in self.agents_here().values()}
         if here and not self.since_kept:
             with self.store.lock:
                 self.since_kept = True
                 self.save()
         for adapter in here.values():
-            if adapter.NAME not in self.problems and self.switched_on(adapter):
+            if adapter.NAME not in self.problems:
                 self.look_at(adapter)
 
     def starts_a_turn(self, item, adapter):
         """Whether the item starts a turn by itself (see the function of this name). One written before the first start of a version
         that runs every agent it can does not: nobody asked for that turn, which costs. It goes along with the next one, as the
-        hook hands over all that waits. `since` is that start, "" on a board where the switch of before was on. The same for what was
-        written before the person let the board run an agent with a switch."""
+        hook hands over all that waits. `since` is that start, "" on a board where the switch of before was on."""
         written, since = board_doctor.parse_time(item.get("repliedAt")), self.since_of(adapter)
         return starts_a_turn(item) and (not since or (written is not None and written >= board_doctor.parse_time(since)))
 
@@ -1166,9 +1145,10 @@ class Driver:
             self.changed.set()
 
     def look_again(self):
-        """The person may install or update an agent the board cannot run."""
+        """The person may install or update an agent the board cannot run, or put its hooks in the project."""
         while True:
             time.sleep(AGENT_LOOK_SECONDS)
+            self.changed.set()
             for adapter in driven_adapters():
                 if self.problems.get(adapter.NAME):
                     self.look_at(adapter)
@@ -1289,7 +1269,6 @@ class Driver:
             home = self.store.home_session()
             names = {doc["data"].get("owner") or home for doc in self.store.docs["streams"].values() if not doc["data"].get("archived")}
             names |= {home} | {entry["session"] for entry in self.store.areas()} | set(self.store.tabs())
-            names |= {adapter.SESSION_NAME for adapter in driven_adapters() if adapter.DRIVE_SWITCH and self.switched_on(adapter)}  # with no card yet
             found = {name: self.adapter_of(name) for name in names if name}
         return {name: adapter for name, adapter in found.items() if adapter}
 

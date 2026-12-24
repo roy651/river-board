@@ -24,7 +24,7 @@ import agent_antigravity  # noqa: E402
 import board_watch  # noqa: E402
 
 DRIVABLE = {"bob": dict(BOB, problem="", about="", installed=True),
-            "antigravity": dict({"agent": "antigravity", "name": "Antigravity"}, **agent_antigravity.DRIVE_FOR_THE_PAGE, installed=True, problem="", about="")}
+            "antigravity": dict({"agent": "antigravity", "name": "Antigravity"}, **agent_antigravity.DRIVE_FOR_THE_PAGE, problem="", about="")}
 FIXTURE = {"docs": {"streams": [card("w1", 1, "idle", owner="bob"), card("w2", 2, "idle", owner="antigravity"), card("w3", 3, "idle")], "items": [], "talk": [], "meta": []},
            "listening": {"sessions": [], "home": "home", "records": {}, "drive": {}, "drivable": DRIVABLE}}
 

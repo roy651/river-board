@@ -247,18 +247,6 @@ def put_back(session, turn, sentence):
     return bool(back)
 
 
-def switched_off(session, turn, call):
-    """The person turned the agent's switch off while its turn waits for them: nothing more goes to it."""
-    name = session.adapter.SHORT_NAME
-    with session.store.lock:
-        for item_id in list(turn.asks):
-            session.close_ask(item_id, "You turned off \"Let the board run " + name + "\", so its turn was ended. Nothing was done on this.")
-        put_back(session, turn, "Your last turn was ended before it was done. What you did of it already, do not do again: say what came of it.")
-    stop_prompt(session, turn, call)
-    session.say(turn.card, name + "'s turn was ended, since you turned off \"Let the board run " + name + "\".", **spent_on(turn))
-    session.show("waiting")
-
-
 def go_on_later(session, turn, text):
     """After a no, when another program has the conversation open by now: what the turn was given waits for the next one, which
     begins once that program has closed it, and is told of the no."""

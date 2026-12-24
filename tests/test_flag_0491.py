@@ -1,6 +1,6 @@
 """Tests of the red flag for a team server that does not answer (0.49.1) and of where Antigravity's warning says how to turn Google's
 use of the texts off: the words, the installer, the flag on the Team button, the box on each tab of the Team page, and the link in the
-question at the switch and in the i of Antigravity's tab. The pages run in headless Chrome.
+question at "works without asking" and in the i of Antigravity's tab. The pages run in headless Chrome.
 
 Run from the plugin folder:
   python3 -m unittest discover -s tests -p test_flag_0491.py
@@ -86,7 +86,7 @@ class FlagPageTest(unittest.TestCase):
 
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
 class LinkTest(unittest.TestCase):
-    """The question at the switch and the i of Antigravity's tab have the link, which opens in a new tab."""
+    """The question at "Antigravity works without asking" and the i of Antigravity's tab have the link, which opens in a new tab."""
 
     LINK = 'const link = (root) => [...root.querySelectorAll("a")].map(a => ({ text: a.textContent, href: a.getAttribute("href"), target: a.target, rel: a.rel }));'
     WANTED = [{"text": "Google's page on this setting", "href": ADDRESS, "target": "_blank", "rel": "noopener"}]
@@ -103,19 +103,19 @@ class LinkTest(unittest.TestCase):
         self.assertEqual(result["links"], self.WANTED)
 
     def test_the_i_has_the_link_when_the_board_runs_it(self):
-        result = self.probe(self.page.fixture(on=True), self.LINK + 'openSessionInfo("antigravity"); finish({ text: byId("sessionBody").textContent, links: link(byId("sessionBody")) });')
+        result = self.probe(self.page.fixture(), self.LINK + 'openSessionInfo("antigravity"); finish({ text: byId("sessionBody").textContent, links: link(byId("sessionBody")) });')
         self.assertIn("The board runs it. ", result["text"])
         self.assertIn(OPT_OUT + " Google's page on this setting", result["text"])
         self.assertEqual(result["links"], self.WANTED)
 
     def test_no_link_on_the_i_while_the_board_does_not_run_it(self):
-        result = self.probe(self.page.fixture(on=False), self.LINK + 'openSessionInfo("antigravity"); finish({ links: link(byId("sessionBody")) });')
+        result = self.probe(self.page.fixture(runs=False), self.LINK + 'openSessionInfo("antigravity"); finish({ links: link(byId("sessionBody")) });')
         self.assertEqual(result["links"], [])
 
 
 def probe_in_frame_for(test, fixture, script):
     return probe_in_frame(test, 1280, fixture, """
-const box = byId("runAntigravity"), ask = byId("runAntigravityAsk");
+const box = byId("antigravityAlone"), ask = byId("antigravityAloneAsk");
 """ + script, ["--virtual-time-budget=20000"])
 
 

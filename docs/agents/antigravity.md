@@ -16,6 +16,9 @@ river-board reads nothing under `~/.gemini`, where the sign-in, the settings and
 | On a private account Google uses what is written to improve its products and to train, and people may read it. The switch is "Enable Telemetry" in `/config`, always off for a business account. In the app it is under Settings, Account. Google's page on this setting: https://antigravity.google/docs/settings#data-collection-settings | D (terms) |
 | Running the unmodified program through its own interfaces, such as the Agent Client Protocol, is allowed. Using its sign-in elsewhere is not. | D (terms) |
 
+The board says the first of these in four places: the installer, the connection check, the i of the session's tab, and the question at
+"Antigravity works without asking (risky)".
+
 ## The plugin folder and its hooks
 
 | Fact | Source |

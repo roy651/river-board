@@ -11,8 +11,6 @@ This is river-board's board skill for Google's Antigravity (`agy`). It is made f
 tool names and leaves out three sections; this section is added. Where the text below and this section differ, this section
 wins.
 
-- **No company work on a private Google account.** Google may read what is written there and use it for training. When the
-  person gives you something that looks like it, say so before you go on.
 - `board.py init --agent antigravity` installs this skill in the project, in `.agents/plugins/river-board/`. The board's
   scripts folder is `skills/board/` of the river-board plugin init ran from. At the first prompt of a conversation the plugin's
   SessionStart hook names the folder by its full path, with the board's status: use that path for `board.py`. In a folder with
@@ -31,8 +29,8 @@ wins.
   written while you are idle waits for the next prompt. Handle the replies as "Reading replies" says, and stamp `seenAt`.
   Wherever the text below says to start, restart or stop the waiter, skip that step. "Wake-up" applies only as far as reading
   and handling what the hooks hand you.
-- The board can run you itself, once the person ticks "Let the board run Antigravity" in its settings menu: what the person
-  writes on your cards then starts a turn with no one in the terminal. The hook's text says so ("the board runs this turn").
+- The board runs you itself: what the person writes on your cards starts a turn with no one in the terminal. The hook's text
+  says so ("the board runs this turn").
   In such a turn do what the replies ask and write your last message for the person: the board stamps and closes the replies,
   sets the card to running and back, and puts that message on their cards. So do not run `board.py` to stamp, close or answer;
   each command costs the person a permission request. Run it only to change what is on a card, or to open one. To ask the
@@ -44,8 +42,8 @@ wins.
   <card> --text "<the result in one line>"` when there is a result to show, else `board.py update streams <card> --data
   '{"state": "done"}' --person-said-so`. Your process ends with the turn, and what you left running in the background can end
   with it: wait for a command whose result you need. The rule in "Team" on commands from someone else's text holds all the same.
-- The switches "Let the board run Antigravity" and "Antigravity works without asking (risky)" are the person's. Do not set them, and do
-  not ask for them. With the second one on, the board allows your requests at once and no one looks at them first: do what the replies ask
+- The switch "Antigravity works without asking (risky)" is the person's. Do not set it, and do not ask for it. With it on,
+  the board allows your requests at once and no one looks at them first: do what the replies ask
   and no more, and put to the person, with your question tool, what cannot be undone.
 - The session meters are not available on Antigravity: the section "Session meters" is left out, and do not run `meters-setup`.
 - "Board on the phone" and "Move a claude.ai board here" need claude.ai's artifact tools, which an Antigravity session does not
@@ -507,7 +505,7 @@ It is never a routine sync, never a merge into a board in use, and it runs only 
 2. Run `board.py restore <path>`. It refuses a board that has a card or an item. If it refuses, stop and tell the
    person why. Never delete cards or items to make it pass.
 3. It writes every document in one batch, all or nothing, then prints per collection the count on the board beside
-   the snapshot's. Check that they match. "Bob works without asking (risky)", "Let the board run Antigravity", "Antigravity works without asking (risky)", "Explain with" and "Overview in the morning digest" do
+   the snapshot's. Check that they match. "Bob works without asking (risky)", "Antigravity works without asking (risky)", "Explain with" and "Overview in the morning digest" do
    not come from the snapshot: when it had one on, tell the person to set it again in the cog.
 4. Write a `log` line saying which snapshot was restored. If the restored title differs from the pointer, the board
    wins: fix the pointer.
@@ -547,7 +545,7 @@ change.
 | `meta` | `compact` | `request` (a counter, one up per press) and `requestedAt`, written by the page's Compact button; `handled` (the request number answered), `handledAt`, `ctxAtReady`, `state` (`ready` or `hold`) and `note`, written by the home session (see "Compact request") |
 | `meta` | `overview` | `request` (a counter), `requestedAt`, `requestWindow` (`today` or `7d`) and `requestedBy` (`page` or `digest`), written by the page or the digest; `input`, written by `board.py overview-input`; `handled`, and `saved`, the latest overview of each window (`{today, 7d}`, each `{text, at, by, cards, leftOut}`, and `cost` when the board ran the turn), written by `board.py overview-save` (see "Written overview") |
 | `meta` | `mirror` | `wanted` (`true` or `false`) and `wantedAt`, written by the page's cog; `state` (`published` or `off`), `format` (`db` for a page whose card text is in its database), `url`, `slug`, `version`, `publishedAt` (the time of the copy), `handledWanted` (the `wanted` value last acted on), `handledAt`, when the copy failed `error`, and `orphanSlug` and `orphanUrl` for an earlier page that could not be wiped, `shellVersion` (the page's shell), `pasteTo` (optional: the session the Send now panel names), and the read schedule's `pushAt` (the last ask push, written by `push-text`), `polledAt` (the last read), `pollHandled` (the last slot the waiter woke for, written by the waiter), `pollNote` (the note of the last `copy/poll` recorded, written by `--record`) and `pollError` (`{reason, at}` of the last failed read), `readRefused` (set while the page is shared and its replies are not read), written by the home session (see "Board on the phone") |
-| `meta` | `settings` | Written by the page's cog: `pushNumbersOnly` (`true` or `false`) and `pushKinds` (`{asks: true, done, results, due}`, see "Phone push"), `overviewInDigest` (`true` or `false`, see "Written overview"), `bobWithoutAsking` (`true` or `false`: IBM Bob runs without a question in the turns the board starts), `runAntigravity` (`true` or `false`: the board runs Antigravity), `antigravityWithoutAsking` (`true` or `false`: the board allows what Antigravity asks for in those turns), `explainWith` (`claude` or `bob`: who answers the page's Explain, the first one installed when absent), `pollHours` (1 to 24, default 8) and `quietHours` (`{from, to, zone}` or absent, see "Board on the phone"). `bobWithoutAsking`, `runAntigravity`, `antigravityWithoutAsking`, `explainWith` and `overviewInDigest` are the person's alone, since they cost money, start an agent or let one work without asking: the server refuses your write, so tell the person where the cog has them |
+| `meta` | `settings` | Written by the page's cog: `pushNumbersOnly` (`true` or `false`) and `pushKinds` (`{asks: true, done, results, due}`, see "Phone push"), `overviewInDigest` (`true` or `false`, see "Written overview"), `bobWithoutAsking` (`true` or `false`: IBM Bob runs without a question in the turns the board starts), `antigravityWithoutAsking` (`true` or `false`: the board allows what Antigravity asks for in those turns), `explainWith` (`claude` or `bob`: who answers the page's Explain, the first one installed when absent), `pollHours` (1 to 24, default 8) and `quietHours` (`{from, to, zone}` or absent, see "Board on the phone"). `bobWithoutAsking`, `antigravityWithoutAsking`, `explainWith` and `overviewInDigest` are the person's alone, since they cost money, start an agent or let one work without asking: the server refuses your write, so tell the person where the cog has them |
 | `meta` | `order` | `ids`: card ids, top first, the person's manual order of the cards ("Order cards manually" in the cog). Written by the page only; a session never writes it. The server refuses any other field |
 | `meta` | `areas` | `areas`: a list of `{id, name, session}`, one per area besides the sessions' own, in the order of the tabs (see "Areas"). The page writes it; the server refuses an empty or doubled name, one over 40 characters, and an entry without a session |
 | `meta` | `itemNumbers` | `last`: the highest item number each card gave. Written by the board's server only |
@@ -962,10 +960,9 @@ The page sends Antigravity no requests. In the cog the person can:
   overview");
 - tick "Bob works without asking (risky)", shown on a board with an IBM Bob session, which the page writes as
   `meta/settings.bobWithoutAsking`. The board's server runs that session's turns, and needs nothing from this one;
-- tick "Let the board run Antigravity", shown where Google's `agy` command is, which the page writes as `meta/settings.runAntigravity`. The
-  board's server then runs the turns of the session `antigravity`;
-- tick "Antigravity works without asking (risky)", shown while that one is on, which the page writes as
-  `meta/settings.antigravityWithoutAsking`. The board's server then allows what Antigravity asks for in those turns;
+- tick "Antigravity works without asking (risky)", shown on a board with a session of Google's Antigravity, which the page writes as
+  `meta/settings.antigravityWithoutAsking`. The board's server runs that session's turns, and with this on
+  it allows what Antigravity asks for in them;
 - choose under "Explain with" who answers the page's Explain, which the page writes as `meta/settings.explainWith`;
 - tick "Phone push shows card numbers only", which the page writes as `meta/settings.pushNumbersOnly` (see "Phone
   push");

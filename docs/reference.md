@@ -139,7 +139,7 @@ check off there.
 - **An ice box** for cards with no date and ideas for later, in a drawer above the archive (see [Cards on ice](#cards-on-ice)).
 - **An archive** for finished streams, and **a log**: every card's transcript in one timeline, one short line each,
   folded until you open it, and off in the cog if you do not use it.
-- **A settings menu** (the cog in the header), in two columns, or one on a small window. **Agents**: Bob works without asking, Let the board run Antigravity and Antigravity works without asking,
+- **A settings menu** (the cog in the header), in two columns, or one on a small window. **Agents**: Bob works without asking and Antigravity works without asking,
   Overview in the morning digest, Echo my replies in the chat (each of them off by default) and Explain with. **Phone**: the board on
   your phone, its pushes and its reads. **Look**: theme, colours, size and width, for your own view. **Board**: title, countdowns, time
   zone, Order cards manually, Alerts, Show pins, Show the log, Keep the header in view. The i beside a setting says what it means. At
@@ -295,9 +295,9 @@ most six lines what it found and what it will write, and asks once. Then:
   place whole. `.river-board-install.json` in `~/.river-board/app` notes the source, the commit and the files.
 - **IBM Bob and Codex** are connected from there, as `board.py init` does it (see [init](#init)). Hooks that run another copy of River
   Board, such as a clone of yours, are named in those lines and move at your yes. The other copy stays as it is.
-- **Antigravity**, beside another agent, has a question of its own, which says that Google may read and train on what is written on a
-  private account, and where to turn that off (Enable Telemetry). Without your yes it is left out, with `--yes` too; `--agent antigravity` connects it. Its part goes in this project
-  (see [Antigravity](#antigravity)), so it is connected for this folder's board only, and kept up to date there without the question.
+- **Antigravity** is connected with the same yes, also with `--yes`. The line above the question says that Google may read and train on
+  what is written on a private account, and where to turn that off (Enable Telemetry). Its part goes in this project
+  (see [Antigravity](#antigravity)), so it is connected for this folder's board only.
 - **Claude Code** installs its own plugin, with its own command, when it has none yet. With Claude Code alone nothing goes to
   `~/.river-board`.
 - **The board.** A folder with a board, a joined one, or one inside a folder with a board opens that. Any other gets a board:
@@ -953,7 +953,7 @@ Each module covers:
 How replies reach the session is two attributes of each module: `REPLIES_THROUGH_HOOKS` (the hooks hand them over,
 no waiter) and `STOP_CONTINUES` (the Stop hook continues the session with them: Claude Code no, since it uses the
 waiter, Codex and Antigravity yes, Bob no). `DRIVE_COMMAND` is how the board starts an agent to run its turns itself, None but for Bob and Antigravity,
-whose modules then have the other `DRIVE_` names (the switch, the oldest version, the texts). The agents with hooks also have `HOOKS_TRUST_HINT`, the fix doctor gives when the hooks
+whose modules then have the other `DRIVE_` names (the oldest version, the texts). The agents with hooks also have `HOOKS_TRUST_HINT`, the fix doctor gives when the hooks
 are not seen. Bob's module has two names the others lack, asked for only where present: `note_session` (the hooks
 note Bob's session id, which its shell does not have) and `more_checks` (doctor's lines for Bob only).
 
@@ -1075,8 +1075,7 @@ Shell 2.2.0 or later: the server looks at `bob --version` when it starts, and ag
 missing. Until then Bob reads your cards at its next prompt, and the page says why. As long as a board whose home session is Bob
 has no card, the form for the first one is open.
 
-The settings that cost money, start an agent or let one work without asking are yours alone: "Bob works without asking (risky)", "Let the board run
-Antigravity", "Antigravity works without asking (risky)", "Explain with" and "Overview in the morning digest". The server refuses a session's write to them, and a restored snapshot keeps the values this
+The settings that cost money, start an agent or let one work without asking are yours alone: "Bob works without asking (risky)", "Antigravity works without asking (risky)", "Explain with" and "Overview in the morning digest". The server refuses a session's write to them, and a restored snapshot keeps the values this
 board has, so on a new board you set them again.
 
 - **What starts a turn**: only your own words or press. A reply or a note of yours on a card of a Bob session, or a card you move to it.
@@ -1203,7 +1202,7 @@ Google's Antigravity on the command line (`agy`, 1.6 or later). Each fact it res
 training, so put no company work there.** You can turn that use off in Antigravity: Enable Telemetry, in the app under
 Settings, Account, in a terminal under `/config` ([Google's page on this setting](https://antigravity.google/docs/settings#data-collection-settings)).
 
-The installer connects it after a question of its own (see [Install](#install)). By hand, in the project's folder:
+The installer connects it (see [Install](#install)). By hand, in the project's folder:
 `python3 <the board's scripts folder>/board.py init --agent antigravity --yes`. That writes `.agents/plugins/river-board/` in this project:
 `plugin.json`, `hooks.json` (SessionStart, UserPromptSubmit and Stop) and the skill, a copy of `antigravity/skills/board/SKILL.md`. Antigravity
 loads it by itself in that folder, with no enable step, and in a session that is open after a restart. The files name folders of this
@@ -1217,14 +1216,13 @@ or Bob where one is installed. The button "Write overview" does not wake it: ask
 
 #### The board runs Antigravity
 
-Only once you tick "Let the board run Antigravity" in the cog (`meta/settings.runAntigravity`, off by default, shown where the `agy` command is).
-The page says the sentence above first. The switch is yours alone: the server refuses it from `board.py`, and a restored snapshot
-keeps this board's value. While it is on, the session `antigravity` has a tab, also with no card. What you wrote before you
-ticked it starts nothing: it goes along with your next note. Turned off, a turn at work still ends by itself, and one that waits for
-your answer is ended: its ask closes and says so, and your note waits.
+It works as with Bob ("The board runs Bob"), with no switch: what you write on a card of the session `antigravity` starts it, and each turn
+uses up some of your quota. The i beside its tab says so, with the sentence above. (Until 0.50.0 there was a switch, "Let the board
+run Antigravity". Its value, `meta/settings.runAntigravity`, is no longer read. Where it was off, what you wrote before the
+update starts nothing: it goes along with your next note.) This is different from Bob:
 
-It works as with Bob ("The board runs Bob"), but for this:
-
+- **The tab.** Its hooks are in the project, not on the whole machine. So where they are, and the `agy` command is, the session has a tab
+  before its first card. You can close it like any other, and it then stays closed until the session has a card.
 - **It asks for every command, every change to a file and every file outside the project**, unless Antigravity's own permission settings
   allow it, or you switched on "Antigravity works without asking (risky)" (below). The board sets the mode `default` before each turn, and starts none when that fails. There is no "Always allow", and "Bob works without asking" does not count.
 - **Deny**: Antigravity ends its turn at a Deny without a word. So the board tells it in one more prompt that you said no, and it goes
@@ -1239,10 +1237,10 @@ It works as with Bob ("The board runs Bob"), but for this:
 
 ##### Antigravity works without asking (risky)
 
-The switch stands in the cog under "Let the board run Antigravity", only while that one is on (`meta/settings.antigravityWithoutAsking`, off by
-default). Ticking it says what it means and asks, right there. Antigravity then runs commands and changes files without a question. A
+The switch stands in the cog on a board with an Antigravity session (`meta/settings.antigravityWithoutAsking`, off by
+default). Ticking it says what it means, with Google's sentence about private accounts, and asks, right there. Antigravity then runs commands and changes files without a question. A
 command can reach everything you can reach on this machine, and the network. Antigravity can delete or damage things. The switch is yours alone,
-as the other one is. When you turn that one off, this one goes off too, and does not come back with it.
+as Bob's is.
 
 - **The board presses Allow.** Antigravity stays in its mode `default`, which asks. The board answers each request of the turn with the option that
   allows it once, at once, and never allows anything for good. Antigravity's own mode `auto` is not used.
@@ -1914,6 +1912,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `tests/test_driver_0420.py`, `tests/test_driver_page_0420.py`, `tests/test_acp_client.py`, `tests/fake_bob.py` | Tests for the board running Bob: the turns, what the page shows and the protocol client, with a stand-in for `bob acp` |
 | `tests/test_watch.py` | Tests for "Watch Bob": what the window shows, its limits, who gets it, and the window in Chrome |
 | `tests/test_antigravity_0490.py`, `tests/test_antigravity_page_0490.py`, `tests/test_agent_antigravity.py`, `tests/fake_agy.py` | Tests for Antigravity: the turns the board runs, with a stand-in for `agy acp`, the page, and its hooks, init, skill and place in the installer |
+| `tests/test_agy_noswitch_0501.py` | Tests for Antigravity without a switch of its own: what the old value does, notes from before the update, the tab before the first card, and where Google's warning stands |
 | `tests/test_agy_alone_0491.py` | Tests for "Antigravity works without asking": what the board allows and what it still asks, what is written down, whose the switch is, and its place on the page |
 | `tests/test_doctor.py` | Tests for `doctor`, the hook sightings and `init` |
 | `tests/test_sessions.py` | Tests for the session record, the waiter's first line, the check (exit code 5), the board found through the record, `sessions` and the move of a card to another session |

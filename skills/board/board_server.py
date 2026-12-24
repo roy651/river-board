@@ -855,8 +855,6 @@ class Store:
                     except Exception as error:  # the batch is written; sharing catches up at the next reconcile
                         print("The team link missed a write: " + repr(error), file=sys.stderr, flush=True)
             if self.driver:
-                if any((collection, doc_id) == ("meta", "settings") for collection, doc_id, _ in planned):
-                    self.driver.note_switches()
                 self.driver.changed.set()
 
     def plan(self, write, restore=False, cards=None):
@@ -1270,8 +1268,7 @@ class Store:
             self.broadcast(event_text("listening", {"sessions": self.waiting_sessions(), "home": self.home_session(), "records": self.records_for_page(),
                                                     "agent": {"name": own.SHORT_NAME, "repliesThroughHooks": own.REPLIES_THROUGH_HOOKS},
                                                     "drive": self.driver.view() if self.driver else {},
-                                                    "drivable": {adapter.SESSION_NAME: dict(drive_fields(adapter), problem=self.driver.problem(adapter) if self.driver else None, about=adapter.DRIVE_INFO, since=self.driver.since_of(adapter) if self.driver else None,
-                                                                                     **({"installed": bool(adapter.cli_executable())} if adapter.DRIVE_SWITCH else {}))
+                                                    "drivable": {adapter.SESSION_NAME: dict(drive_fields(adapter), problem=self.driver.problem(adapter) if self.driver else None, about=adapter.DRIVE_INFO, since=self.driver.since_of(adapter) if self.driver else None)
                                                                  for adapter in board_driver.driven_adapters()}}))
 
     def waiting_sessions(self):

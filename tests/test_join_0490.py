@@ -222,9 +222,6 @@ class AnswerBesideAToolTest(test_antigravity_0490.AntigravityTest):
         self.closed(note, ask)
         self.assertEqual(([entry["command"] for entry in self.heard("ran")], self.lines("agy")[-1]["text"], len(self.heard("prompt"))), (["make a"], "Made.", 1))
 
-    def test_with_the_switch_turned_off(self):
-        self.answered(lambda: self.put("meta", "settings", "update", runAntigravity=False))
-
     def test_with_the_conversation_open_in_a_terminal(self):
         elsewhere = []
         with mock.patch.object(board_platform, "others_with_open", lambda path, group=None: bool(elsewhere)):
@@ -256,7 +253,7 @@ class SlowEndTest(test_antigravity_0490.AntigravityTest):
 
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
 class AntigravityPageTest(test_antigravity_page_0490.AntigravityPageTest):
-    def test_its_i_opens_the_window_once_the_switch_is_on(self):
+    def test_its_i_opens_the_window_when_the_board_runs_it(self):
         look = """
 window.board.watch = (name) => { calls.push(["watch", name]); return true; }; render();
 const i = [...document.querySelectorAll("#boardTabs button")].find(b => /antigravity/.test(b.getAttribute("aria-label") || "") && /infobtn/.test(b.className));
@@ -264,8 +261,8 @@ i.click(); await wait(50);
 const watch = [...document.querySelectorAll("button")].find(b => b.textContent === "Watch Antigravity"); if (watch) watch.click();
 finish({ watch: !!watch, calls });
 """
-        self.assertEqual(self.probe(self.fixture(on=True), look)["calls"][-1], ["watch", "antigravity"])
-        self.assertFalse(self.probe(self.fixture(on=False), look)["watch"])
+        self.assertEqual(self.probe(self.fixture(), look)["calls"][-1], ["watch", "antigravity"])
+        self.assertFalse(self.probe(self.fixture(runs=False), look)["watch"])
 
 
 def load_tests(loader, tests, pattern):
