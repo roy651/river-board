@@ -995,9 +995,12 @@ class TeamLink:
         path, at, why = entry["path"], now_text(), first_line(why, REFUSAL_MAX)
         with self.store.lock:
             asked = self.opened_again(entry["clientId"]) if path == "/api/send" else []
-            if path == "/api/send" and self.store.get("streams", "track-" + entry["clientId"]):
-                fields = {"state": "done", "archived": True, "blocked": None, "summary": "Not sent: " + why} if asked else {"blocked": "Not sent: " + why}
-                self.store.write([{"op": "update", "collection": "streams", "doc_id": "track-" + entry["clientId"], "data": dict(fields, **touched(at))}] + asked)
+            track = self.store.get("streams", "track-" + entry["clientId"]) if path == "/api/send" else None
+            if track:
+                fields = {"state": "done", "archived": True, "blocked": None, "summary": board_notes.NOT_SENT + why} if asked else {"blocked": board_notes.NOT_SENT + why}
+                if track["data"]["team"].get("stopped") and not asked:
+                    fields["state"] = "blocked"  # the person stopped waiting for an answer to a note that nobody got
+                self.store.write([{"op": "update", "collection": "streams", "doc_id": track["id"], "data": dict(fields, **touched(at))}] + asked)
                 if not asked:
                     return
             elif asked:
@@ -2190,6 +2193,28 @@ class TeamLink:
         self.queue_untrack(track["member"], track["card"], card_id)
         return {"card": card_id, "untracked": True}
 
+    def stopwaiting(self, body):
+        """Stop waiting: the card of a note the person sent is done, whoever still owes an answer. The hub is told nothing, so a late
+        answer comes as before and brings the card back to the person (answer_on_track). Got it then makes it done again."""
+        card_id = body.get("card")
+        with self.store.lock:
+            doc = self.store.get("streams", card_id) if isinstance(card_id, str) else None
+            team = doc["data"].get("team") if doc else None
+            if not isinstance(team, dict) or team.get("role") != "sender":
+                raise Refused(404, "no card of a note you sent: " + str(card_id))
+            data = doc["data"]
+            if data.get("state") == "done":
+                raise Refused(409, label_of(data) + " is done already")
+            if is_open(self.store.get("items", card_id)):
+                raise Refused(409, "an answer came on " + label_of(data) + ": press Got it on it first")
+            at, not_sent = now_text(), str(data.get("blocked") or "")
+            still = [member["name"] for member in board_notes.owing(team.get("to") or [], team.get("status") or {}, data)]
+            line = "You stopped waiting for " + (board_close.and_words(still) if still else "an answer") + "."
+            fields = {"state": "done", "blocked": None, "summary": not_sent if not_sent.startswith(board_notes.NOT_SENT) else line, "readAt": at, "team": {"stopped": True}}
+            self.store.write([{"op": "update", "collection": "streams", "doc_id": card_id, "data": dict(fields, **touched(at))},
+                              talk(card_id, "you", "click", "Stopped waiting.", at)])
+        return {"card": card_id}
+
     def track_got_it(self, doc):
         """Got it on a tracking card a change brought back: blocked again, or done when the card it followed is done
         or no longer shared. After a done, the hub's track is dropped too."""
@@ -2526,6 +2551,8 @@ class TeamLink:
             left = [member for member in team["to"] if (team["status"].get(member["id"]) or {}).get("left")]
             to = to + [member for member in left if member["id"] not in {one["id"] for one in to}] if to else team["to"]
             if not to:  # to everyone, and the hub did not say who that is
+                if team.get("stopped"):
+                    return
                 self.store.write([{"op": "update", "collection": "streams", "doc_id": card["id"], "data": dict({"blocked": board_notes.SENT}, **touched(now_text()))}])
                 return
             status = {m["id"]: dict(team["status"].get(m["id"], {"taken": False, "answered": False, "done": False}), name=m["name"]) for m in to}

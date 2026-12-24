@@ -2983,7 +2983,14 @@ function cutAtWord(text, most) {
 // the person had asked, for an answer to no ask its own first line. The newest stands open while it is long and the findings
 // were not written again after it. What the person opened or folded by hand wins over that: talk line id -> true | false.
 const KEPT_ANSWERS = 5, KEPT_TITLE = 90, LONG_ANSWER = 400;
-const answersOpen = {};
+const ANSWERS_KEPT = "board-answers-open";  // in the window, for a reload of the page
+const answersOpen = (() => { try { const kept = JSON.parse(keptHere(ANSWERS_KEPT)); return kept && typeof kept === "object" ? kept : {}; } catch (e) { return {}; } })();
+function keepAnswer(id, open) {
+  answersOpen[id] = open;
+  const known = new Set(state.talk.map(t => t.id));
+  for (const other of Object.keys(answersOpen)) if (!known.has(other)) delete answersOpen[other];
+  keepHere(ANSWERS_KEPT, JSON.stringify(answersOpen));
+}
 function answerTitle(t) {
   const item = t.item ? state.items.find(i => i.id === t.item) : null, asked = item ? item.askedBy === "you" && item.reply || item.title : "";
   if (String(asked || "").trim()) return cutAtWord(asked, KEPT_TITLE);
@@ -3002,7 +3009,7 @@ function keptAnswers(s, f) {
     const drawText = () => { const said = el("div", "said claude"); said.append(structuredBox(text)); d.append(pinnable(said, s.id, { from: "talk", talk: t.id }, text)); };
     line.append(el("time", null, showTime(t.at, showTime(t.at, "day") === today ? "time" : "stamp")), " ", el("span", "keptq", answerTitle(t)));
     // The click and not the toggle event, which also comes when the page itself opens the line.
-    line.addEventListener("click", () => { answersOpen[t.id] = !d.open; if (d.children.length === 1) drawText(); });
+    line.addEventListener("click", () => { keepAnswer(t.id, !d.open); if (d.children.length === 1) drawText(); });
     d.append(line);
     d.open = t.id in answersOpen ? answersOpen[t.id] : n === 0 && !inFindings && long();
     if (d.open) drawText();
@@ -3492,7 +3499,7 @@ function cardTeamButtons(s) {
   if (canMoveArea(s) && moveChoices(s).length) entry("Move to area...", "area");
   // Blocked cards, each offered only by a board server with its route: Unblock puts one of the person's blocked cards
   // back to idle with a resume line (and ends the track of a teammate's card it waited on); Stop tracking ends a
-  // tracking card; "Blocked by..." opens a form that makes the card wait on another card.
+  // tracking card; Stop waiting ends the card of a note the person sent; "Blocked by..." opens a form that makes the card wait on another card.
   const routes = window.board && window.board.team || {};
   if (routes.unblock && s.state === "blocked" && (!s.team || s.team.role === "recipient")) {
     const b = el("button", null, "Unblock"); b.disabled = unblocking.has(s.id);
@@ -3504,6 +3511,11 @@ function cardTeamButtons(s) {
   }
   if (routes.untrack && s.team && s.team.track && s.state !== "done") {
     const b = el("button", null, "Stop tracking"); b.addEventListener("click", () => teamCall("untrack", { card: s.id }, b).catch(() => {}));
+    buttons.push(b);
+  }
+  if (routes.stopWaiting && s.team && s.team.role === "sender" && s.state === "blocked") {
+    const b = el("button", null, "Stop waiting"); b.title = "Closes this card. An answer that still comes brings it back to you.";
+    b.addEventListener("click", () => teamCall("stopWaiting", { card: s.id }, b).catch(() => {}));
     buttons.push(b);
   }
   // Blocked by is not offered on a parked card (the park's date would stay as a nudge) or on one with an open ask.
@@ -3631,7 +3643,8 @@ function reopenForm(s) {
   return form;
 }
 // Mark this card done (board_close.py). The board's server says what closes with the card, and with any of that the panel asks
-// once. A finished card has Read instead, a teammate's note its own Done..., and a card that follows a teammate's Stop tracking.
+// once. A finished card has Read instead, a teammate's note its own Done..., and a card that follows a teammate's Stop tracking
+// or Stop waiting.
 const closing = {};  // card id -> {asks: the lines, sure: what they are about, pause}, while the panel asks
 function canClose(s) {
   return !!(window.board && window.board.closeCard) && state.canWrite && !s.archived && !s.team && !["done", "incoming"].includes(s.state) && !facts(s).open.some(isReadAsk);

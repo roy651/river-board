@@ -654,7 +654,9 @@ can open the card again by itself. When you write on it, it may. A question of t
 not finish", moves to the next of them.
 
 The button is not on every card. A card its session finished has Read. A teammate's note has Done..., which asks what to tell them, or
-its buttons on Needs you while nobody took it. A card that follows a teammate's card or note ends with Stop tracking, or by itself. A done or archived card has
+its buttons on Needs you while nobody took it. A card that follows a teammate's card ends with Stop tracking, or by itself.
+A card that waits for the answers to a note you sent ends with Stop waiting, or by itself: it is done, the others are told nothing, and an
+answer that still comes brings it back to you. A done or archived card has
 "Open again...", one on ice "Take off ice".
 
 You finish a card, not a session. When its work is done, a session runs `board.py finish <card> --text "<the result in one

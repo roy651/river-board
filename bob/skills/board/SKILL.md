@@ -1066,7 +1066,7 @@ the card with the command in it, and wait for the answer. This holds also when y
   teammates, with a line for where each stands ("Sent, not opened yet", "Taken by Avery, no answer yet", "Answered"), then
   `done`, with how it ended in `summary` ("Avery marked it done at 15:48 UTC, without an answer."). A reply, or an answer with done, brings it back in state `you` with an open item
   (`askedBy` "team", "Bob replied" or "Bob is done") until the person presses Got it, after which it is `blocked` or
-  `done` again. The item holds every reply the person has not read yet, oldest first. So does a teammate's FYI note about the card it sits under, when it is the one open tracking card
+  `done` again. The person can end the wait with Stop waiting: the card is `done`, and a late answer still brings it back. The item holds every reply the person has not read yet, oldest first. So does a teammate's FYI note about the card it sits under, when it is the one open tracking card
   there that waits on that teammate. The server puts a tracking card in the area of the card the note was sent from, and writes its state, `blocked`, `blocks`, `summary` and that item; leave them
   as they are.
 - An FYI note of the person's has no tracking card. An answer to it comes to the card it was sent from, as an open item with

@@ -15,6 +15,10 @@ plugin.json has no heading here.
 - An answer stays on its card after "Mark read". Updates and findings has a part "Answers you have read" with the newest five, a line
   each: the time and what you had asked. A click opens one. The newest stands open when it is long, until the findings are written again.
 - What is running, blocked and next and the findings stand under the heading "Where it stands".
+- What you open or fold there stays so when the page reloads by itself.
+- "Stop waiting" in the Actions menu of a card that waits for the answers to a note you sent: the card is done, and an answer that still
+  comes brings it back to you. Until now you could not close such a card yourself.
+- Fixed: half a character in a command of Bob's, such as a cut emoji, stopped the board from writing down what he ran.
 - For the sessions: a report you asked for goes into the card's findings too, in short.
 
 ## 0.48.0 (2026-12-24)

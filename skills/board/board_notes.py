@@ -8,6 +8,7 @@ import re
 EXPECTS = ("answer", "done", "read")
 ON_ITS_WAY = "On its way: the hub has not taken it yet"
 SENT = "Sent, not opened yet"
+NOT_SENT = "Not sent: "
 
 
 RE = "Re: "
@@ -225,11 +226,20 @@ def ending(entry, expects):
     return name + " marked it done" + when + ", " + ("after an answer." if entry.get("answered") else "without an answer.")
 
 
+def owing(to, status, data):
+    """The recipients the note still waits for."""
+    to = to or [{"id": key, "name": value.get("name", key)} for key, value in status.items()]
+    return [member for member in to if not has_ended(status.get(member["id"]) or {}, (data.get("team") or {}).get("expects"))]
+
+
 def progress(to, status, data):
-    """A tracking card's fields that follow its recipients: blocked with where each stands, then done with how it ended."""
+    """A tracking card's fields that follow its recipients: blocked with where each stands, then done with how it ended. After
+    Stop waiting (team.stopped) it is done, whoever still owes."""
+    waiting = owing(to, status, data)
+    if waiting and (data.get("team") or {}).get("stopped"):
+        return {"state": "done", "blocked": None}
     to = to or [{"id": key, "name": value.get("name", key)} for key, value in status.items()]
     expects = (data.get("team") or {}).get("expects")
-    waiting = [member for member in to if not has_ended(status.get(member["id"]) or {}, expects)]
     fields = {"state": "blocked" if waiting else "done", "blocked": lines_of(to, status, expects) if waiting else None}
     if data.get("blocks"):
         fields["blocks"] = None  # the table of recipients on a card made before 0.43.0

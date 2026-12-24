@@ -267,6 +267,7 @@ STAND_IN = """
       // one of my cards by a card ({card, member?, on}) and unblocking it ({card}).
       track: (body) => call("POST", "/api/team/track", body),
       untrack: (body) => call("POST", "/api/team/untrack", body),
+      stopWaiting: (body) => call("POST", "/api/team/stopwaiting", body),  // the card of a note I sent ({card}) is done
       blockedby: (body) => call("POST", "/api/team/blockedby", body),
       unblock: (body) => call("POST", "/api/team/unblock", body),
       // Team phase 3, wave 2: the hub's insights as the cache last read them ({insights or null, insightsAt}), and
@@ -1616,7 +1617,7 @@ class Handler(BaseHTTPRequestHandler):
             return team.send_item(body)
         if action == "send" and self.headers.get("Origin") is not None and not isinstance(body.get("inTeam"), str):
             raise Refused(409, board_team.OLDER_PAGE)  # a page from before 0.48.0, whose ticks may be from a team the board has left
-        if action in ("send", "reply", "take", "done", "share", "track", "untrack", "blockedby", "unblock"):
+        if action in ("send", "reply", "take", "done", "share", "track", "untrack", "stopwaiting", "blockedby", "unblock"):
             return getattr(team, action)(body)
         if action == "visibility":
             return team.set_visibility(body)

@@ -220,7 +220,7 @@ class CloseTest(test_board.BoardTest):
         self.put("track-card-a-b", 7, team={"track": {"member": "alice", "card": "b"}})
         self.put("fin", 8)
         self.assertEqual(self.cli("finish", "W8", "--text", "All of it").returncode, 0)
-        said = {"done": "W1 is done already", "arch": "W2 is archived", "ice": "W3 is on ice", "note-n1": "W4 is a teammate's note", "note-n2": "W5 is a teammate's note", "track-n3": "W6 follows a teammate's",
+        said = {"done": "W1 is done already", "arch": "W2 is archived", "ice": "W3 is on ice", "note-n1": "W4 is a teammate's note", "note-n2": "W5 is a teammate's note", "track-n3": "W6 follows a note you sent",
                 "track-card-a-b": "W7 follows a teammate's", "fin": "W8 waits for your Read"}
         for card_id, words in said.items():
             status, answer = self.press(card_id)
@@ -459,7 +459,7 @@ class PageTest(unittest.TestCase):
 
     ASKS = ["2 questions are open on it, and they close with it.", "W82 waits on this and goes on."]
     STUB = """
-let answers = []; window.board.closeCard = async (body) => { calls.push(["close", body]); const a = answers.shift() || { stay: [] }; if (a.error) throw new Error(a.error); return Object.assign({ card: body.card }, a); }; window.board.ice = record("ice", {}); window.board.reopen = record("reopen", {}); render();
+let answers = []; window.board.closeCard = async (body) => { calls.push(["close", body]); const a = answers.shift() || { stay: [] }; if (a.error) throw new Error(a.error); return Object.assign({ card: body.card }, a); }; window.board.ice = record("ice", {}); window.board.team.stopWaiting = record("stopWaiting", {}); window.board.reopen = record("reopen", {}); render();
 const LABEL = "Mark this card done", menu = (id) => byId("actionsmenu-" + id), form = (id) => byId("panel-" + id);
 const press = async (id) => { if (!expanded[id] && !splitShown()) { byId("head-" + id).click(); await wait(30); } byId("actions-" + id).click(); await wait(20); button(menu(id), LABEL).click(); await wait(50); };
 """
@@ -478,7 +478,7 @@ byId("archiveFold").open = byId("iceFold").open = true; for (const s of state.st
 const has = {}, others = {}; for (const s of state.streams) { const found = menu(s.id) ? buttons(menu(s.id)) : []; has[s.id] = found.includes(LABEL); others[s.id] = found; }
 window.board.closeCard = undefined; render(); finish({ has, others, older: buttons(menu("idle")).includes(LABEL), note: buttons(byId("notebar-note-n2")).includes("Done...") });""")
         self.assertEqual(sorted(card_id for card_id, found in result["has"].items() if found), ["blk", "idle", "park", "rep", "run", "you"])
-        offered = {"done": "Open again...", "arch": "Open again...", "ice": "Take off ice", "track-card-a": "Stop tracking"}
+        offered = {"done": "Open again...", "arch": "Open again...", "ice": "Take off ice", "track-card-a": "Stop tracking", "track-n3": "Stop waiting"}
         self.assertEqual({card_id: label in result["others"][card_id] for card_id, label in offered.items()}, dict.fromkeys(offered, True))
         self.assertEqual((result["note"], result["older"]), (True, False))
 
