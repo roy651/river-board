@@ -1224,18 +1224,20 @@ class TeamLink:
     def sync_cards(self, team):
         """Sends the cards that changed, or after a (re)connect every card: puts in batches of at most 512 KB, drops
         for cards that are no longer shared, then reconciled. The ledger follows the hub's answers."""
-        if self.reconcile_due:
-            self.check_visibility(team)
-            self.read_hub_fields(team)
-        if not self.sharing_on():
-            # Nothing is due before the person answers the sharing question. Their answer asks for a full compare (share), as do a
-            # switch of the team and the next connect. One that came in this very moment is asked for again here.
-            with self.share_lock:
-                self.dirty, self.reconcile_due = {}, False
-            if self.sharing_on():
+        full, self.reconcile_due = self.reconcile_due, False  # before the hub is asked, so that a request made meanwhile stays
+        if full:
+            try:
+                self.check_visibility(team)
+                self.read_hub_fields(team)
+            except Exception:
                 self.reconcile_due = True
+                raise
+        if not self.sharing_on():
+            # Nothing is due before the person answers the sharing question. The answer asks for a full compare (share), as do a
+            # switch of the team and the next connect.
+            with self.share_lock:
+                self.dirty = {}
             return
-        full = self.reconcile_due
         if not full and not self.cards_due():
             return
         with self.link_lock:

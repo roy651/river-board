@@ -137,6 +137,33 @@ class CompareAgainTest(unittest.TestCase):
             self.cycle()
         self.assertEqual((self.hub.compares, self.hub.cards["w1"]["title"]), (1, "Change 2"))
 
+    def test_an_old_word_of_the_visibility_is_asked_about_again(self):
+        """The admin switches the team while the board's read of the roster is under way, so what it says is old already."""
+        self.board()
+        self.link.update_state(sharing=None, ask="join")
+        self.hub.visibility = "private"
+        answer = self.hub.request
+
+        def late(hub, token, method, path, *rest, **more):
+            found = answer(hub, token, method, path, *rest, **more)
+            self.hub.visibility = "public"
+            return found
+        with mock.patch.object(board_team, "hub_request", late):
+            self.cycle()
+            self.assertEqual((self.link.visibility(), self.link.wake.is_set()), ("private", True))
+            self.cycle()
+        self.assertEqual((self.link.visibility(), self.link.read_state()["ask"]), ("public", "join"))
+
+    def test_a_read_that_failed_is_done_again(self):
+        self.board()
+        self.link.update_state(sharing=None, ask="join")
+        self.hub.visibility = "private"
+        with mock.patch.object(board_team, "hub_request", side_effect=TimeoutError("timed out")):
+            self.cycle()
+        self.assertEqual(self.link.visibility(), "public")
+        self.cycle()
+        self.assertEqual(self.link.visibility(), "private")
+
     def test_an_answer_in_the_middle_of_a_cycle_is_not_lost(self):
         self.board()
         self.link.update_state(sharing=None, ask="join")
