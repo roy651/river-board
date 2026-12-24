@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-__NONCE__'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>River Board</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* River Board's start page (board_start.py). Its colours are the board's: board_start.py puts board.html's palettes in the place of
+   the next comment. */
+:root {
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+/*COLOURS*/
+[hidden] { display: none !important; }
+body { margin: 0; padding: 20px max(16px, env(safe-area-inset-right, 0px)) 60px max(16px, env(safe-area-inset-left, 0px)); background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 15px; line-height: 1.5; }
+.wrap { max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; gap: 32px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-bottom: 10px; border-bottom: 2px solid var(--fg); }
+header img { width: 28px; height: 28px; border-radius: 6px; }
+h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+.looks { margin-left: auto; display: flex; gap: 8px; }
+h2 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+section { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sectionhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
+button { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
+button:hover { border-color: var(--fg); }
+button:disabled { opacity: 0.5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 500; }
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input, select { font: inherit; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
+.looks select, .row select { font-size: 13px; padding: 4px 6px; max-width: 24ch; }
+.rows { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 4px; }
+.rows:empty { display: none; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; padding: 10px 14px; }
+.row + .row { border-top: 1px solid var(--line); }
+.main { min-width: 0; }
+.line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.name { font-weight: 600; overflow-wrap: anywhere; }
+.name.quiet { font-weight: 400; color: var(--muted); }
+.sub { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.mono { font-family: var(--mono); font-size: 12px; }
+.chip { font-family: var(--mono); font-size: 12px; padding: 1px 9px; border-radius: 10px; white-space: nowrap; background: var(--idle-soft); color: var(--idle); }
+.chip.needs { background: var(--warn-soft); color: var(--warn); }
+.chip.running { background: var(--ok-soft); color: var(--ok); }
+.chip.working { background: var(--accent-soft); color: var(--accent); }
+.chip.gone { background: var(--bad-soft); color: var(--bad); }
+.hint { margin: 0; font-size: 13px; color: var(--muted); max-width: 72ch; }
+.err { margin: 0; font-size: 13px; color: var(--bad); white-space: pre-wrap; overflow-wrap: anywhere; }
+.below { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 10px; padding: 8px 0 4px; min-width: 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+pre { margin: 0; padding: 10px 12px; max-height: 50vh; overflow: auto; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); font-family: var(--mono); font-size: 12px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+form { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border: 1px dashed var(--accent); border-radius: 4px; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+label input, label select { font-size: 15px; width: 100%; max-width: 60ch; }
+.said { padding: 10px 14px; border-left: 3px solid var(--ok); background: var(--ok-soft); border-radius: 0 4px 4px 0; }
+footer { font-size: 13px; color: var(--muted); }
+@media (max-width: 560px) {
+  .row { grid-template-columns: minmax(0, 1fr); }
+  .looks { margin-left: 0; width: 100%; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img src="/icon.svg" alt="">
+    <h1>River Board</h1>
+    <div class="looks">
+      <select id="theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+      <select id="palette" aria-label="Colours"><option value="slate">Slate</option><option value="paper">Paper</option><option value="ocean">Ocean</option><option value="contrast">Contrast</option></select>
+    </div>
+  </header>
+  <p id="closed" hidden></p>
+  <main id="main" class="wrap" style="width: 100%" hidden>
+    <section aria-labelledby="boardsHead">
+      <div class="sectionhead"><h2 id="boardsHead">Boards</h2><button id="newButton" type="button" aria-expanded="false" aria-controls="newForm">New board</button></div>
+      <p id="noBoards" hidden>There is no board on this machine yet: a board is a page with a card for each piece of work you give your agent.</p>
+      <form id="newForm" hidden>
+        <label>Folder of the project, in your home folder<input id="newFolder" list="folders" autocomplete="off" spellcheck="false" placeholder="~/work/shop" required></label>
+        <datalist id="folders"></datalist>
+        <label>Title<input id="newTitle" autocomplete="off" maxlength="90" placeholder="The folder's name"></label>
+        <label id="newAgentLabel">Agent<select id="newAgent"></select></label>
+        <p class="hint">It writes .claude/board.json and .claude/board in that folder, and keeps them out of git.</p>
+        <p class="err" id="newError" role="alert" hidden></p>
+        <div class="actions"><button class="primary" type="submit">Make the board</button><button id="newCancel" type="button">Cancel</button></div>
+      </form>
+      <div id="said" class="said" role="status" hidden></div>
+      <p class="err" id="boardsError" role="alert" hidden></p>
+      <div class="rows" id="boards"></div>
+    </section>
+    <section aria-labelledby="agentsHead">
+      <div class="sectionhead"><h2 id="agentsHead">Agents</h2><button id="agentsAgain" type="button">Look again</button></div>
+      <p class="hint" id="agentsWait" role="status"></p>
+      <div class="rows" id="agents"></div>
+    </section>
+    <section aria-labelledby="sessionsHead">
+      <div class="sectionhead"><h2 id="sessionsHead">Claude sessions</h2><button id="sessionsLook" type="button">Show what runs now</button></div>
+      <p class="hint" id="sessionsHint" role="status">The Claude Code sessions on this machine, by board or folder.</p>
+      <div class="rows" id="sessions"></div>
+    </section>
+    <footer>River Board __VERSION__. This page ends by itself half an hour after you close it. Your boards go on without it.</footer>
+  </main>
+</div>
+<script nonce="__NONCE__">
+const byId = (id) => document.getElementById(id);
+
+// Everything shown goes in as text, never as markup: titles and names come from files anyone could have written.
+function el(tag, className, text) {
+  const made = document.createElement(tag);
+  if (className) made.className = className;
+  if (text != null) made.textContent = text;
+  return made;
+}
+function button(text, press, className) {
+  const made = el("button", className, text);
+  made.type = "button";
+  made.addEventListener("click", press);
+  return made;
+}
+function say(node, text) { node.textContent = text; node.hidden = !text; }
+
+// Theme and colours, kept in this browser under the names the board has for them.
+function kept(key, fallback) { try { return localStorage.getItem(key) || fallback; } catch (e) { return fallback; } }
+function applyLook() {
+  const root = document.documentElement, theme = byId("theme").value, palette = byId("palette").value;
+  if (theme === "system") delete root.dataset.theme; else root.dataset.theme = theme;
+  if (palette === "slate") delete root.dataset.palette; else root.dataset.palette = palette;
+}
+for (const [id, key, fallback] of [["theme", "board-theme", "system"], ["palette", "board-palette", "slate"]]) {
+  byId(id).value = kept(key, fallback);
+  if (!byId(id).value) byId(id).value = fallback;
+  byId(id).addEventListener("change", () => { applyLook(); try { localStorage.setItem(key, byId(id).value); } catch (e) {} });
+}
+applyLook();
+
+// The token comes with the page when its address had a key, and stays in this tab, so that a reload works. The key works once.
+let token = "__TOKEN__";
+try { if (token) sessionStorage.setItem("start-token", token); else token = sessionStorage.getItem("start-token") || ""; } catch (e) {}
+history.replaceState(null, "", "/");
+const HOW = "Open it with the command river-board in a terminal, or with River Board's icon.";
+
+// Shows the page, or in its place one sentence why not.
+function closed(text) { say(byId("closed"), text); byId("main").hidden = !!text; }
+
+class Wrong extends Error {}  // refused, with the server's own words
+async function ask(path, body) {
+  let response;
+  try {
+    response = await fetch(path, body ? { method: "POST", headers: { "X-Board-Token": token, "Content-Type": "application/json" }, body: JSON.stringify(body) } : { headers: { "X-Board-Token": token } });
+  } catch (e) {
+    closed("This page is not connected any more: its server ends half an hour after the last page. " + HOW);
+    throw e;
+  }
+  const answer = await response.json().catch(() => ({}));
+  if (response.status === 403 && answer.error === "wrong token") { closed("This page belongs to an earlier start. " + HOW); throw new Error("wrong token"); }
+  if (!response.ok) throw new Wrong(answer.error || "That did not work. Try it again.");
+  closed("");
+  return answer;
+}
+const words = (error) => error instanceof Wrong ? error.message : "That did not work. Try it again.";
+
+function when(at) {
+  const moment = new Date(at), today = new Date().toDateString() === moment.toDateString();
+  return moment.toLocaleString("en-GB", today ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", year: moment.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+}
+
+// A board opens in a window of its own, which the press has to open: a browser stops one that comes later by itself.
+async function openWith(press) {
+  const tab = window.open("", "_blank");
+  try {
+    const answer = await press();
+    if (tab) tab.location.replace(answer.url); else location.href = answer.url;
+    return answer;
+  } catch (error) {
+    if (tab) tab.close();
+    throw error;
+  }
+}
+
+// The boards. A row keeps its element while the list is read again, so that a press or a focus on it stays.
+const STATES = { running: "running", asleep: "asleep", gone: "not found", closed: "not readable" };
+const boardRows = new Map();
+
+function boardRow(id) {
+  const row = el("div", "row"), main = el("div", "main"), line = el("div", "line"), name = el("span", "name"), needs = el("span", "chip needs"), state = el("span", "chip");
+  const sub = el("div", "sub"), place = el("span", "mono"), changed = el("span"), actions = el("div", "actions"), error = el("p", "err below");
+  line.append(name, needs, state); sub.append(place, changed); main.append(line, sub);
+  error.hidden = true; error.setAttribute("role", "alert");
+  const act = async (press) => {
+    say(error, ""); open.disabled = off.disabled = true;
+    try { await press(); } catch (e) { say(error, words(e)); }
+    open.disabled = off.disabled = false;
+    drawBoards();
+  };
+  const open = button("Open", () => act(() => openWith(() => ask("/api/open", { board: id }))));
+  const off = button("Take off the list", () => act(() => ask("/api/forget", { board: id })));
+  actions.append(open, off);
+  row.append(main, actions, error);
+  return { row, fill(board) {
+    const there = board.state !== "gone" && board.state !== "closed";
+    name.textContent = board.title; name.className = there ? "name" : "name quiet";
+    say(needs, board.needs ? board.needs + (board.needs === 1 ? " needs you" : " need you") : "");
+    state.textContent = board.working ? "agent at work" : STATES[board.state];
+    state.className = "chip " + (board.working ? "working" : board.state);
+    place.textContent = board.folder;
+    changed.textContent = board.changed ? "changed " + when(board.changed) : board.state === "gone" ? "The folder or its board is gone. Taking it off the list deletes no file."
+      : board.state === "closed" ? "River Board may not read this folder." : "";
+    open.hidden = !there; off.hidden = board.state !== "gone";
+    open.setAttribute("aria-label", "Open " + board.title); off.setAttribute("aria-label", "Take " + board.title + " off the list");
+  } };
+}
+async function drawBoards() {
+  let found;
+  try { found = (await ask("/api/boards")).boards; say(byId("boardsError"), ""); } catch (error) { say(byId("boardsError"), words(error)); return; }
+  for (const [id, shown] of boardRows) if (!found.some(board => board.id === id)) { shown.row.remove(); boardRows.delete(id); }
+  found.forEach((board, place) => {
+    if (!boardRows.has(board.id)) boardRows.set(board.id, boardRow(board.id));
+    const shown = boardRows.get(board.id);
+    shown.fill(board);
+    if (byId("boards").children[place] !== shown.row) byId("boards").insertBefore(shown.row, byId("boards").children[place] || null);
+  });
+  byId("noBoards").hidden = found.length > 0;
+  byId("newButton").className = found.length ? "" : "primary";
+  const needs = found.reduce((sum, board) => sum + board.needs, 0);
+  document.title = (needs ? "(" + needs + ") " : "") + "River Board";
+}
+
+// A new board.
+function showForm(open) {
+  byId("newForm").hidden = !open; byId("newButton").setAttribute("aria-expanded", String(open)); say(byId("newError"), "");
+  if (open) byId("newFolder").focus();
+}
+byId("newButton").addEventListener("click", async () => {
+  const open = byId("newForm").hidden;
+  showForm(open);
+  if (!open) return;
+  try {
+    const form = await ask("/api/new"), before = byId("newAgent").value;
+    byId("folders").replaceChildren(...form.folders.map(folder => { const option = el("option"); option.value = folder; return option; }));
+    byId("newAgent").replaceChildren(...form.agents.map(one => { const option = el("option", null, one.name); option.value = one.agent; return option; }));
+    if (form.agents.some(one => one.agent === before)) byId("newAgent").value = before;
+    byId("newAgentLabel").hidden = form.agents.length < 2;
+  } catch (error) { say(byId("newError"), words(error)); }
+});
+byId("newCancel").addEventListener("click", () => { showForm(false); byId("newButton").focus(); });
+byId("newForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const make = event.submitter || byId("newForm").querySelector("[type=submit]");
+  make.disabled = true; say(byId("newError"), "");
+  try {
+    const made = await openWith(() => ask("/api/new", { folder: byId("newFolder").value, title: byId("newTitle").value, agent: byId("newAgent").value }));
+    const name = byId("newAgent").selectedOptions[0];
+    byId("newForm").reset(); showForm(false);
+    say(byId("said"), made.there ? "There is a board already in " + made.there + ": " + made.title + ". It is open now."
+      : made.title + " is open. " + (made.connect ? "First connect " + (name ? name.textContent : "the agent") + " below, under Agents. Then: " : "") + made.next);
+    drawAgents();
+  } catch (error) { say(byId("newError"), words(error)); }
+  make.disabled = false;
+  drawBoards();
+});
+
+// The agents.
+const SIGNED = { true: "signed in", false: "not signed in" };
+function agentRow(one) {
+  const row = el("div", "row"), main = el("div", "main"), line = el("div", "line"), actions = el("div", "actions");
+  line.append(el("span", one.found ? "name" : "name quiet", one.name));
+  if (one.version) line.append(el("span", "mono", one.version));
+  main.append(line);
+  row.append(main, actions);
+  if (!one.found) { main.append(el("div", "sub", "Not on this machine. " + one.install)); return row; }
+  const joined = !one.perBoard ? (one.connected ? "connected" : "not connected") : one.boards ? "connected to " + (one.boards - one.missing.length) + " of " + one.boards + (one.boards === 1 ? " board" : " boards") : "connected board by board";
+  line.append(el("span", "chip" + (one.connected ? " running" : ""), joined));
+  if (one.signedIn !== null) line.append(el("span", "chip" + (one.signedIn ? "" : " needs"), SIGNED[one.signedIn]));
+  if (one.problem) main.append(el("div", "sub", one.problem));
+  if (one.signedIn === false) main.append(el("div", "sub", "To sign in, in a terminal: " + one.signIn));
+  if (one.signedIn === null) main.append(el("div", "sub", "It does not say here whether you are signed in."));
+  if (one.tooOld || (one.perBoard ? !one.missing.length : one.connected)) return row;
+
+  // Two presses: the first shows what would be written, the second writes that.
+  const below = el("div", "below"), which = el("select");
+  below.hidden = true; which.setAttribute("aria-label", "The board to connect " + one.name + " to");
+  which.append(...one.missing.map(board => { const option = el("option", null, board.title); option.value = board.id; return option; }));
+  which.hidden = !one.perBoard;
+  const look = button("Connect", async () => {
+    look.disabled = true;
+    try { showPreview(await ask("/api/connect/look", { agent: one.agent, board: which.value })); } catch (error) { showError(error); }
+    look.disabled = false;
+  });
+  look.setAttribute("aria-label", "Connect " + one.name);
+  const cancel = () => { below.hidden = true; look.hidden = false; which.disabled = false; look.focus(); };
+  const showError = (error) => { below.hidden = false; const text = el("p", "err", words(error)); text.setAttribute("role", "alert"); below.replaceChildren(text); look.hidden = false; which.disabled = false; };
+  const showPreview = (preview) => {
+    below.hidden = false; look.hidden = true; which.disabled = true;
+    const write = button(one.agent === "claude" ? "Run it" : "Write these lines", async () => {
+      write.disabled = back.disabled = true;
+      try { drawAgents(one.name + " is connected. " + (await ask("/api/connect", { agent: one.agent, board: which.value, seen: preview.seen })).next.replace(/^Done\. /, "")); } catch (error) { showError(error); }
+    }, "primary");
+    const back = button(preview.ready ? "Cancel" : "Close", cancel);
+    below.replaceChildren(el("p", "hint", preview.ready ? "Nothing is written yet. This is what your next press does:" : "Nothing was written."), el("pre", null, preview.text),
+      ...preview.about.map(text => el("p", "hint", text)), el("div", "actions"));
+    below.lastChild.append(...(preview.ready ? [write, back] : [back]));
+    (preview.ready ? write : back).focus();
+  };
+  actions.append(which, look);
+  row.append(below);
+  return row;
+}
+let looking = 0;
+async function drawAgents(after) {
+  const mine = ++looking;
+  byId("agentsWait").textContent = "Looking..."; byId("agentsWait").hidden = false;
+  try {
+    const found = (await ask("/api/agents")).agents;
+    if (mine !== looking) return;
+    byId("agents").replaceChildren(...found.map(agentRow));
+    say(byId("agentsWait"), typeof after === "string" ? after : "");
+  } catch (error) { if (mine === looking) say(byId("agentsWait"), words(error)); }
+}
+byId("agentsAgain").addEventListener("click", () => drawAgents());
+
+// The Claude sessions: a list, on a press.
+byId("sessionsLook").addEventListener("click", async () => {
+  const look = byId("sessionsLook"), hint = byId("sessionsHint");
+  look.disabled = true; say(hint, "Looking...");
+  try {
+    const groups = (await ask("/api/sessions")).groups;
+    byId("sessions").replaceChildren(...groups.map(group => {
+      const row = el("div", "row"), main = el("div", "main"), line = el("div", "line");
+      line.append(el("span", group.board ? "name" : "name mono", group.title));
+      if (group.board) line.append(el("span", "chip", "board"));
+      main.append(line);
+      if (group.board) main.append(el("div", "sub mono", group.folder));
+      for (const session of group.sessions) {
+        const one = el("div", "line sub"), state = session.waitingFor ? "waits: " + session.waitingFor : session.status;
+        one.append(el("span", null, session.name || "Session without a name"));
+        if (state) one.append(el("span", "chip" + (session.waitingFor ? " needs" : session.status === "busy" ? " working" : ""), state));
+        if (session.kind === "background") one.append(el("span", null, "in the background"));
+        if (session.startedAt) one.append(el("span", null, "since " + when(session.startedAt)));
+        main.append(one);
+      }
+      row.append(main);
+      return row;
+    }));
+    say(hint, groups.length ? "" : "No Claude Code session runs now.");
+  } catch (error) { byId("sessions").replaceChildren(); say(hint, words(error)); }
+  look.textContent = "Look again"; look.disabled = false;
+});
+
+// The boards are read again every five seconds while the page is seen, and once a minute while it is not.
+let timer = 0;
+async function follow() {
+  clearTimeout(timer);
+  await drawBoards();
+  clearTimeout(timer);  // of another look that began meanwhile
+  timer = setTimeout(follow, document.hidden ? 60000 : 5000);
+}
+if (token) { byId("main").hidden = false; follow(); drawAgents(); }
+else closed("This page needs its own address. " + HOW);
+document.addEventListener("visibilitychange", () => { if (token && !document.hidden) follow(); });
+</script>
+</body>
+</html>

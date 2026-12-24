@@ -8,6 +8,15 @@ plugin.json has no heading here.
 
 ## Unreleased
 
+- **A start page with all your boards.** Type `river-board` in a terminal: a page opens with each board of this machine, how many asks
+  need you there, whether it runs and when it changed last. A press opens a board and wakes it when it sleeps. A board whose folder is
+  gone can be taken off the list, which deletes no file.
+- The start page also shows the agents on this machine: the version, whether you are signed in, and whether River Board is connected.
+  Connect shows the lines first, and a second press writes them. On a press it lists the Claude Code sessions that run, by board or folder.
+- A new board from the start page: name a folder in your home folder and a title.
+- The installer makes the command `river-board`, and offers an icon once: an app on a Mac, an entry of the applications menu on Linux.
+  With `--yes` it makes no icon, with `--icon` it does. `--uninstall` takes both away. If you have River Board already, run the install line
+  again to get them.
 - **The board runs Antigravity as it runs Bob, without a switch of its own.** "Let the board run Antigravity" is gone from the settings menu:
   what you write on a card of the session `antigravity` starts it, and each turn uses up some of your quota. Where that switch was off,
   what you wrote before this update starts nothing by itself. It goes along with your next note there.

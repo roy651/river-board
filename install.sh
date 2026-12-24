@@ -10,6 +10,7 @@
 #   --yes             do not ask
 #   --agent <name>    only this one: bob, codex, claude or antigravity
 #   --folder <path>   the project to open a board for, in place of this folder
+#   --icon            make an icon for the page with all your boards, without asking
 #   --no-open         do not open the browser
 #   --commit <id>     install only when this is the commit that comes, as a dry run showed it
 #   --app <path>      where River Board's files go, in place of ~/.river-board/app

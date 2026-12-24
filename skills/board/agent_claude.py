@@ -666,3 +666,73 @@ def main():
 if __name__ == "__main__":
     main()
 '''
+
+
+# River Board's start page (board_start.py): the sign-in, the sessions that run, and the folders sessions ran in.
+
+SIGN_IN_COMMAND = "claude auth login"
+ASK_SECONDS = 15
+
+
+def quiet_run(command):
+    """A finished run of an agent's command that only answers a question, from the home folder, or None when it did not run or
+    did not end in time. Its output is for the caller alone."""
+    try:
+        return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=ASK_SECONDS, cwd=Path.home())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def signed_in():
+    """True or False, or None when Claude Code does not say. Its answer names the account too: only the yes or no is taken."""
+    done = quiet_run([shutil.which("claude") or "claude", "auth", "status"])
+    try:
+        answer = json.loads(done.stdout).get("loggedIn") if done else None
+    except (ValueError, AttributeError):
+        return None
+    return answer if isinstance(answer, bool) else None
+
+
+def running_sessions():
+    """[{name, folder, kind, status, waitingFor, startedAt}] of the sessions that run now, or None when Claude Code does not say.
+    `claude agents --json` is its supported way to read them from outside; `startedAt` is in milliseconds."""
+    done = quiet_run([shutil.which("claude") or "claude", "agents", "--json"])
+    try:
+        listed = json.loads(done.stdout) if done and done.returncode == 0 else None
+    except ValueError:
+        listed = None
+    if not isinstance(listed, list):
+        return None
+    found = []
+    for entry in listed:
+        if isinstance(entry, dict) and isinstance(entry.get("cwd"), str):
+            words = {key: entry[key] if isinstance(entry.get(key), str) else "" for key in ("name", "kind", "status", "waitingFor")}
+            started = entry.get("startedAt")
+            found.append(dict(words, folder=entry["cwd"], startedAt=started if isinstance(started, (int, float)) and not isinstance(started, bool) else None))
+    return found
+
+
+def session_folders():
+    """The folders sessions ran in, the one used last first. Of ~/.claude.json only the names of its projects are taken. When one was
+    used last is the time of its folder of conversations, whose name is the path with a dash for each other sign."""
+    kept = read_json(Path.home() / ".claude.json")
+    projects = kept.get("projects") if isinstance(kept, dict) else None
+
+    def used(path):
+        try:
+            return (Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", path)).stat().st_mtime
+        except OSError:
+            return 0
+    return sorted(projects, key=used, reverse=True) if isinstance(projects, dict) else []
+
+
+def keeps(folder):
+    """Whether this copy of river-board is Claude Code's own, whose folder goes with the next update."""
+    return (Path.home() / ".claude" / "plugins").resolve() in Path(folder).resolve().parents
+
+
+# For the shell script that starts River Board where no copy but Claude Code's is (board_launcher.py): prints the newest one's folder.
+NEWEST_COPY = """import json, pathlib
+found = json.loads((pathlib.Path.home() / ".claude/plugins/installed_plugins.json").read_text(encoding="utf-8"))["plugins"]
+copies = [entry for name, entries in found.items() if name.startswith("river-board@") for entry in entries if entry.get("installPath")]
+print(max(copies, key=lambda entry: [int(part) for part in entry["version"].split(".")])["installPath"])"""

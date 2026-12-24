@@ -518,3 +518,13 @@ def closed_text(text):
 explain_executable = agent_claude.explain_executable
 explain_command = agent_claude.explain_command
 explain_environment = agent_claude.explain_environment
+
+
+# River Board's start page (board_start.py).
+
+SIGN_IN_COMMAND = DRIVE_SIGN_IN
+
+
+def signed_in():
+    """None: Bob has no command that says it. A Bob that is signed out says so at its first turn."""
+    return None

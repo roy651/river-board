@@ -10,6 +10,8 @@ write, asks once on the terminal, and then:
 - connects Codex and IBM Bob from there with `board.py init` (see board_init.py). Hooks that run another copy of
   river-board now are named in the plan and move to this one.
 - lets Claude Code install its own plugin, with its own command. With Claude Code alone there is no ~/.river-board/app.
+- makes the command `river-board`, which opens the start page with every board of the machine, and, when the person says yes to
+  a second question at the first install or gives --icon, an icon for it (board_launcher.py).
 - opens the board of the folder. One without a board gets one, titled after the folder, its home session the agent's.
   The home folder and / get none.
 
@@ -44,6 +46,7 @@ import board_git
 import board_hooks
 import board_init
 import board_init_antigravity
+import board_launcher
 import board_platform
 import board_updates
 
@@ -59,6 +62,7 @@ TURN_SECONDS = 600                                      # how long an update wai
 BUILDING, OLD = ".river-board-new-", ".river-board-old-"   # beside the app folder, with the number of the process
 AGAIN = "Then run the line again."
 LATER = "Nothing was changed. Run the line again when you like."
+NO_DESKTOP = "It makes no icon: there is no desktop here."
 
 
 class Stop(Exception):
@@ -326,16 +330,21 @@ def run_board(plugin, project, *arguments, adapter=None, quiet=False):
                           stdin=subprocess.DEVNULL, capture_output=True, text=True, env=environment)
 
 
+def make_board(plugin, project, title, adapter):
+    """What `/board open` writes for a new board: its pointer, and its first document."""
+    pointer = project / ".claude" / "board.json"
+    pointer.parent.mkdir(exist_ok=True)
+    beside = pointer.with_name("board.json." + str(os.getpid()))
+    beside.write_text(json.dumps({"mode": "local", "title": title, "session": home_name(adapter)}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    beside.rename(pointer)
+    if run_board(plugin, project, "get", "meta", "board", adapter=adapter).returncode:  # data of an earlier board stays
+        run_board(plugin, project, "set", "meta", "board", "--data", json.dumps({"title": title, "lastNo": 0}), adapter=adapter)
+
+
 def open_board(plugin, place, adapter, quiet):
     """Makes the board when it is new, starts its server and opens the page. Gives (address, whether a page is open)."""
     if place.new:
-        pointer = place.project / ".claude" / "board.json"
-        pointer.parent.mkdir(exist_ok=True)
-        beside = pointer.with_name("board.json." + str(os.getpid()))
-        beside.write_text(json.dumps({"mode": "local", "title": place.project.name, "session": home_name(adapter)}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        beside.rename(pointer)
-        if run_board(plugin, place.project, "get", "meta", "board", adapter=adapter).returncode:  # data of an earlier board stays
-            run_board(plugin, place.project, "set", "meta", "board", "--data", json.dumps({"title": place.project.name, "lastNo": 0}), adapter=adapter)
+        make_board(plugin, place.project, place.project.name, adapter)
     done = run_board(plugin, place.project, "start", adapter=adapter, quiet=quiet)
     if done.returncode:
         raise Stop("River Board is installed, but the board did not open: " + (done.stderr.strip().splitlines() or ["no reason given"])[-1] + " " + AGAIN)
@@ -413,7 +422,8 @@ class Plan:
             problem = (board_init_antigravity.plan(self.folder_for(one))[3] if one.name == "antigravity" else board_init.bob_plan()[3] if one.name == "bob" else board_init.codex_plan()[5])
             if problem:
                 raise Stop(one.adapter.DISPLAY_NAME + ": " + problem.replace("run init again", "run the line again"))
-        self.writes = bool(self.connect or self.claude or (self.hooked and not self.kept) or self.place.new)
+        self.commands = board_launcher.script_path().exists()  # there before: its text is written again, without a question
+        self.writes = bool(self.connect or self.claude or (self.hooked and not self.kept) or self.place.new or not self.commands or args.icon)
 
     def folder_for(self, one):
         return self.place.project or self.folder if in_project(one.adapter) else self.folder
@@ -435,6 +445,10 @@ class Plan:
             lines.append(" ".join(moved))
         if self.claude:
             lines.append("For Claude Code it runs Claude's own command: " + self.claude.adapter.INSTALL_COMMAND)
+        if not self.commands:
+            lines.append(board_launcher.plan_line())
+        if self.args.icon:
+            lines.append("It makes an icon for that page, " + tilde(board_launcher.icon_place()) + "." if board_launcher.icon_place() else NO_DESKTOP)
         lines.append(self.board_line(home))
         lines += [one.adapter.DRIVE_ABOUT for one in self.usable if one.adapter.DRIVE_COMMAND and not one.cannot_run]
         lines += [one.adapter.DRIVE_WARNING for one in self.usable if one.adapter.DRIVE_COMMAND and one.adapter.DRIVE_WARNING]
@@ -475,6 +489,7 @@ def install(args):
             raise Stop("Nothing was changed: there is no terminal here to ask you. To go on, end the line with: sh -s -- --yes")
         if answer not in ("", "y", "yes"):
             raise Stop(LATER)
+    icon = wants_icon(plan)
 
     running = board.board_folder(place.project)[0] if place.project and not place.new else None
     if running and board.older_than_plugin(answering_server(running)[1] or {"version": None}):
@@ -489,13 +504,24 @@ def install(args):
     if plan.claude:
         install_claude(plan.claude.adapter, plan.folder)
     plugin = plan.plugin if plan.hooked else claude_copy(agent.AGENTS["claude"], plan.folder)
+    board_launcher.make_command(plan.plugin)
+    no_icon = board_launcher.make_icon(board_launcher.icon_place(), plugin / "skills" / "board" / "icon-512.png") if icon else ""
     print("")
     if place.project:
         show_board(plan, plugin, home)
     else:
         print(place.why_not + " To open a board, go to a project's folder (cd) and run the same line there: the arrow up brings it back.")
+    print((no_icon + " " if no_icon else "") + board_launcher.how_to_start() + (" Or open its icon, " + tilde(board_launcher.icon_place()) + "." if icon and not no_icon else ""))
     print("River Board " + named(plugin, plan.commit if plan.hooked else "") + " is installed" + (" in " + tilde(plan.app) if plan.hooked else "") + ".")
     return 0
+
+
+def wants_icon(plan):
+    """Whether to make the icon. The person is asked once, when the command is new. --yes makes none: --icon does."""
+    place = board_launcher.icon_place()
+    if plan.args.icon or plan.args.yes or plan.commands or not place:
+        return bool(plan.args.icon and place)
+    return ask("Make an icon for the page with all your boards too, " + tilde(place) + "? [Y/n]") in ("", "y", "yes")
 
 
 def install_claude(adapter, folder):
@@ -556,11 +582,12 @@ def uninstall(args):
     connected = [name for name in ("codex", "bob") if board_init.copy_in_use(name) == plugin]
     projects = [project for project in listed_boards() if copy_in_use("antigravity", project) == plugin]
     claude = agent.AGENTS["claude"].installs(Path.cwd())
-    if not record and not connected and not projects:
+    launchers = board_launcher.made(plugin)
+    if not record and not connected and not projects and not launchers:
         print("River Board is not in " + tilde(app) + ": there is nothing to take out.")
     else:
         takes = ["its files in " + tilde(app)] if record else []
-        takes += [CONNECTS[name] for name in connected] + [CONNECTS["antigravity"] + " in " + tilde(project) for project in projects]
+        takes += [CONNECTS[name] for name in connected] + [CONNECTS["antigravity"] + " in " + tilde(project) for project in projects] + launchers
         print("It takes out " + listed(takes) + ". Your boards stay: each is in its project, in .claude/board.")
         if args.dry_run:
             print("Nothing was changed: this was a dry run.")
@@ -580,6 +607,8 @@ def uninstall(args):
             raise Stop("The hooks of " + listed([agent.AGENTS[name].DISPLAY_NAME for name in left]) + " were not taken out. Look at " + listed([tilde(path) for name in left for path in board_init.places(name)]) + ".")
         for project, server in list(running_boards(plugin)):
             board.stop_server(project, server)
+        if launchers:
+            board_launcher.remove()
         if record:
             leaving = app.with_name(".river-board-old-" + str(os.getpid()))
             app.rename(leaving)
@@ -589,7 +618,7 @@ def uninstall(args):
             if not claude and not any(board_init.copy_in_use(name) for name in ("codex", "bob")):
                 shutil.rmtree(own / "boards", ignore_errors=True)  # the list only: a board enters itself again when it is opened
                 (own / board_updates.CACHE_FILE).unlink(missing_ok=True)
-            board_init.remove_empty(own)
+        board_init.remove_empty(own)
         print("River Board is taken out.")
     if claude:
         print("Claude Code's plugin stays. To take it out: claude plugin uninstall river-board@" + claude[0][0])
@@ -602,6 +631,7 @@ def main():
     parser.add_argument("--yes", action="store_true", help="do not ask")
     parser.add_argument("--agent", choices=sorted(agent.AGENTS), help="only this one, in place of every agent found")
     parser.add_argument("--folder", help="the project to open a board for, in place of this folder")
+    parser.add_argument("--icon", action="store_true", help="make an icon for the page with all your boards, without asking")
     parser.add_argument("--no-open", action="store_true", help="do not open the browser")
     parser.add_argument("--commit", help="install only when this is the commit that comes, as a dry run showed it")
     parser.add_argument("--app", help="where River Board's files go, in place of ~/.river-board/app")

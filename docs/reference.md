@@ -288,8 +288,8 @@ The one line, in your project's folder:
 curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh | sh
 ```
 
-`install.sh` finds `python3`, fetches River Board into a temporary folder and starts `board_install.py` from it, which says in at
-most six lines what it found and what it will write, and asks once. Then:
+`install.sh` finds `python3`, fetches River Board into a temporary folder and starts `board_install.py` from it, which says in a few
+lines what it found and what it will write, and asks. Then:
 
 - Its files go to `plugins/river-board` in `~/.river-board/app`: a shallow git clone, or GitHub's archive where git is missing. The folder is renamed into
   place whole. `.river-board-install.json` in `~/.river-board/app` notes the source, the commit and the files.
@@ -298,8 +298,12 @@ most six lines what it found and what it will write, and asks once. Then:
 - **Antigravity** is connected with the same yes, also with `--yes`. The line above the question says that Google may read and train on
   what is written on a private account, and where to turn that off (Enable Telemetry). Its part goes in this project
   (see [Antigravity](#antigravity)), so it is connected for this folder's board only.
-- **Claude Code** installs its own plugin, with its own command, when it has none yet. With Claude Code alone nothing goes to
-  `~/.river-board`.
+- **Claude Code** installs its own plugin, with its own command, when it has none yet. With Claude Code alone only the command
+  `river-board` goes to `~/.river-board`.
+- **The command `river-board`** goes to `~/.river-board/bin`, with a link in `~/.local/bin` where that folder is there or on your PATH. Where
+  the command is not found yet, the installer says the line to add to your shell's file, and does not add it.
+- **An icon** for the [start page](#start-page), when you say yes to a second question. It comes once, with the command. On a Mac it is an app
+  made and signed on this machine, `~/Applications/River Board.app`, on Linux an entry of the applications menu.
 - **The board.** A folder with a board, a joined one, or one inside a folder with a board opens that. Any other gets a board:
   `.claude/board.json` with the folder's name as the title and the agent's name as the home session. With several agents it asks
   which one the board is for. In the home folder and in `/` it only installs. The board stays out of git (see
@@ -322,10 +326,11 @@ proxy or a sign-in page sends it, is recognized and said.
 | `--yes` | Does not ask. Without a terminal to ask on, the installer does nothing unless this is given |
 | `--agent bob\|codex\|claude\|antigravity` | Only this agent, in place of every one found |
 | `--folder <path>` | The project to open a board for, in place of the folder you are in |
+| `--icon` | Makes the icon without asking. `--yes` alone makes none |
 | `--no-open` | Does not open the browser |
 | `--commit <id>` | Installs only when this commit is what comes. An agent gives the one its dry run showed you |
 | `--app <path>` | Another place for River Board's files. Give it at every update too |
-| `--uninstall` | For all agents, so not with `--agent`. Asks, then takes out the hooks and skills that run this copy (`init --undo`), stops the boards' servers that run from it, and removes the folder. Boards and their data stay. Claude Code's plugin stays too, and the command that removes it is shown |
+| `--uninstall` | For all agents, so not with `--agent`. Asks, then takes out the hooks and skills that run this copy (`init --undo`), stops the boards' servers that run from it, and removes the folder, the command `river-board` and the icon. Boards and their data stay. Claude Code's plugin stays too, and the command that removes it is shown |
 
 `RIVER_BOARD_SOURCE` names another repository, such as a fork. The page for agents, [INSTALL.md](../INSTALL.md), has the same steps with
 `--dry-run` first and your yes before `--yes`.
@@ -383,6 +388,30 @@ waiting for your replies.
 
 A board published on claude.ai by version 0.7 or older is moved here on `/board` when you agree: Claude takes a
 fresh snapshot of it and loads it into the local board. The old page is left as it is.
+
+## Start page
+
+`river-board` in a terminal, or River Board's icon, opens a page with everything of River Board on this machine. With a command of
+`board.py` behind it, such as `river-board status`, it runs that. It needs macOS or Linux.
+
+- **Boards**: title, folder, how many asks need you, running or asleep, and the last change. Open starts the server of a board that sleeps.
+  The numbers of a board that sleeps are read from its files, so looking does not wake it. A board that runs is never restarted from here. A
+  board whose folder is gone has "Take off the list", which removes the entry of the list and no other file.
+- **Agents**: Claude Code, Codex, IBM Bob and Antigravity. Whether you are signed in comes from `claude auth status`, `codex login status` and
+  `agy login --status`, of which only the yes or no is taken. Bob has no such command. Connect shows what [init](#init) would write, or Claude Code's own
+  install command, and a second press does it. If the files changed between the two, it shows them again first. Antigravity is connected board
+  by board. Where Claude Code's plugin is the only copy of River Board, Codex, Bob and Antigravity need the installer's line, which the page shows: their hooks
+  need a copy that stays in its place.
+- **Claude sessions**: on a press, what `claude agents --json` lists, by board or folder. Only a list.
+- **New board**: a folder that is there and lies in your home folder, and a title. It suggests the folders Claude Code sessions ran in, whose names
+  are in `~/.claude.json`. A folder that has a board, or lies inside one that has, opens that.
+
+The page has a small server of its own, on 127.0.0.1, which ends by itself after 30 minutes without a page. Its port and token are in
+`~/.river-board/start.json`, which only you can read. The address it is opened with holds a key that works once and for ten minutes. Without
+one, and in another browser window, the page shows nothing. A reload in the same tab works. The page names a board, an agent, a folder or a title,
+and never a command. Theme and colours are chosen on the page and kept in the browser.
+
+On a Mac, macOS can ask whether "River Board" may read a folder such as Documents, when a board there is opened from the icon.
 
 ## Board on the phone
 
@@ -1892,6 +1921,8 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/agent.py`, `skills/board/agent_claude.py`, `skills/board/agent_codex.py`, `skills/board/agent_bob.py`, `skills/board/agent_antigravity.py` | The agent adapters: everything that depends on Claude Code, Codex, Bob or Antigravity (see Agents) |
 | `skills/board/board_git.py` | Keeps a board out of the project's git repository, and doctor's line about one that is in it |
 | `skills/board/board_doctor.py`, `skills/board/board_init.py`, `skills/board/board_init_antigravity.py` | `board.py doctor` and the session record, and `board.py init` (see Agents) |
+| `skills/board/board_start.py`, `skills/board/start.html` | The start page and its server (see Start page) |
+| `skills/board/board_launcher.py` | The command `river-board` and the icon |
 | `install.sh`, `skills/board/board_install.py`, `INSTALL.md` | The one line that installs, updates and uninstalls, and the page an agent follows to do it (see Install) |
 | `codex/` | For Codex: the skill made from the Claude Code skill, its preface and maker, and the hooks example |
 | `docs/agents/codex.md` | What river-board relies on about Codex, with sources |
@@ -1921,6 +1952,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `tests/test_waits_0430.py`, `tests/test_notes_0430.py`, `tests/test_page_0430.py` | Tests for cards that wait and finish, for notes on two boards and a hub, and for the page: the panel, the note an ask holds, and each area's place |
 | `tests/test_explain_0440.py`, `tests/test_overview_0440.py`, `tests/test_bob_alone_0440.py`, `tests/test_defects_0440.py` | Tests for a board with Bob alone: Explain and the overview through Bob, what the page says there, and the small defects 0.44.0 fixes |
 | `tests/test_install_0460.py`, `tests/test_first_card_0460.py` | Tests for the one line on scratch machines, and for a new board's page: the first card |
+| `tests/test_start_page.py`, `tests/test_launcher.py` | Tests for the start page on scratch machines with stand-ins for the agents, and for the command and the icon |
 | `tests/test_aside_0480.py` | Tests for a question of Bob's that does not hold up the rest: withdrawn, set aside, gone on with, over a restart, and a card finished in one turn |
 | `tests/test_alone_0470.py` | Tests for "Bob works without asking": the cards on which it asks all the same, the ask's words, and the list of what ran |
 | `tests/check.py` | The unit suite, then the scenario tests a change touches (`--run` runs named ones) |
