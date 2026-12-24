@@ -403,6 +403,8 @@ select.line.schedkind, input.line.schednum { width: auto; padding: 4px 8px; }
 .stream-head.badgesunder .badges { grid-column: 1 / -1; justify-content: flex-start; }
 button.pill { border: 0; font-family: var(--mono); font-size: 12px; cursor: pointer; }
 button.pill:hover { text-decoration: underline; }
+/* A mark on the Team button while the team server does not answer. */
+.viewswitch button.unreached::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--warn); vertical-align: middle; }
 .stream-meta { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
 /* Split view, a viewer's choice (the toggle after Expand all): the list of cards at the left, a handle that resizes
    it, and the chosen card, open, at the right. The page itself does not scroll: the header, the session tabs and the
@@ -7217,6 +7219,7 @@ function drawTeam() {
   document.getElementById("headSearch").hidden = teamOn;
   document.getElementById("viewSwitch").hidden = !(window.board && window.board.team);
   document.getElementById("teamToggle").setAttribute("aria-pressed", String(teamOn));
+  drawUnreached();
   document.getElementById("boardTab").setAttribute("aria-pressed", String(!teamOn));
   if (!teamOn) return;
   const body = document.getElementById("teamBody");
@@ -7245,8 +7248,18 @@ function teamTabs() {
   return bar;
 }
 // The lines every tab shows: a pending leave, the link's errors, and the as-of line while the hub does not answer.
+// The board's server tells (link.connected, link.since) when the team server has not answered for a minute; nothing on a
+// board without a team.
+function unreachedWhen() { return team && team.link && team.link.connected === false && teamJoined() ? showTime(team.link.since, "time") : ""; }
+function drawUnreached() {
+  const toggle = document.getElementById("teamToggle"), when = unreachedWhen();
+  toggle.classList.toggle("unreached", !!when);
+  if (when) toggle.title = "The team server does not answer since " + when + ". Usually the VPN."; else toggle.removeAttribute("title");
+}
 function statusParts(link) {
   const parts = [];
+  const when = unreachedWhen();
+  if (when) parts.push(el("div", "wait unreached", "Not connected to the team server since " + when + ". Usually the VPN is off. Your notes wait here and go out by themselves."));
   if (link.leaving) parts.push(el("div", "wait", "Leaving, waiting for the hub. Nothing more is shared; the board forgets the team once the hub confirms."));
   if (link.error) parts.push(el("div", "wait", link.error));
   if (link.quarantine) parts.push(el("div", "wait", link.quarantine));

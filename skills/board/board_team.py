@@ -97,6 +97,7 @@ REMOVED = "removed from the team"
 BACKOFF_FIRST, BACKOFF_MAX = 1, 60
 STREAM_HELD_SECONDS = 30  # a stream open for this long worked, also without an event
 READ_TIMEOUT = 45          # the hub pings every 15 s: a stream silent this long is dead
+UNREACHED_TOLD_SECONDS = 60  # the page is told the hub does not answer after this long, so a flap is not told
 PRESENCE_SECONDS = 60      # how often the sender tells the hub a page is open, besides each change
 TEXT_MAX = 20000
 REFUSAL_MAX = 200          # characters of a hub's refusal on a card
@@ -309,8 +310,22 @@ def ignore_team_files(board_dir):
 
 
 class TeamLink:
+    @property
+    def state(self):
+        return self._state
+
+    @state.setter
+    def state(self, value):
+        """Also notes since when the hub does not answer: from the first "retrying" until the next "connected"."""
+        self._state = value
+        if value != "retrying":
+            self.unreached_at = None
+        elif self.unreached_at is None:
+            self.unreached_at = time.time()
+
     def __init__(self, store, board_dir, pages):
         self.store, self.board_dir, self.pages = store, board_dir, pages
+        self.unreached_at = None
         self.state, self.error = "not joined", ""
         self.names = {}  # member id -> name, from every roster read, for a new tracking card's first line and for one who left
         self.server_row = None  # {owner: whether this member owns the hub's server}, from the same read; None from a hub before 0.48.0
@@ -462,7 +477,10 @@ class TeamLink:
             outbox = read_file(self.board_dir / OUTBOX_FILE, [])
         waiting = len(outbox)
         state = "not joined" if team is None else REMOVED if self.removed() else "retrying" if self.state == "not joined" else self.state
-        return dict(public(team) if team else {}, state=state, outbox=waiting, error=self.error, quarantine=self.quarantine_line(),
+        # `connected` goes false only when the hub has not answered for UNREACHED_TOLD_SECONDS; `since` is then when it stopped.
+        lost = team is not None and not self.removed() and self.unreached_at is not None and time.time() - self.unreached_at >= UNREACHED_TOLD_SECONDS
+        since = datetime.fromtimestamp(self.unreached_at, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z") if lost else ""
+        return dict(public(team) if team else {}, state=state, connected=not lost, since=since, outbox=waiting, error=self.error, quarantine=self.quarantine_line(),
                     joinedAt=(team or {}).get("joinedAt"), unsent=sum(1 for entry in outbox if carries_words(entry)), key=self.team_key(),
                     **(dict(self.sharing_info(), **self.permissions()) if team else {}))
 

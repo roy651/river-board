@@ -23,6 +23,7 @@ plugin.json has no heading here.
 - Fixed: half a character in a command of Bob's, such as a cut emoji, stopped the board from writing down what he ran.
 - For the sessions: a report you asked for goes into the card's findings too, in short.
 - In the split view the title has a line of its own: in the list under the number, the pills and the date, two lines at most; in the card at the right under its first line of number, state, session, area and date. A row's tooltip still gives the summary and what comes next.
+- When the team server does not answer for a minute (usually the VPN is off), the Team button has a mark with the time since when, and the Team page says so on top: your notes wait and go out by themselves. A hub that is back within a minute is not told.
 
 ## 0.48.0 (2026-12-24)
 
