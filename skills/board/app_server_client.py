@@ -94,7 +94,8 @@ def tool_of(item, folder):
     if kind == "imageView":
         return {"title": "look at " + inside(str(item.get("path")), folder), "kind": "read", "locations": [{"path": str(item.get("path"))}]}
     if kind == "mcpToolCall":
-        return {"title": str(item.get("server")) + ": " + str(item.get("tool")), "kind": "execute", "rawInput": {"arguments": item.get("arguments")}}
+        name = str(item.get("server")) + ": " + str(item.get("tool"))
+        return {"title": name, "kind": "execute", "rawInput": {"arguments": item.get("arguments")}, "did": "used " + name}  # outside the sandbox, so the card says it
     return {"title": str(item.get("tool") or kind), "kind": "execute"}
 
 

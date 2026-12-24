@@ -258,6 +258,8 @@ class Turn:
                 found.append(command_of(call))
             elif call_id in self.allowed:
                 found.append({"did": board_allow.done(call, self.folder)})
+            elif call.get("did"):  # an agent's client says it of a tool that is no command
+                found.append({"did": call["did"]})
         return found
 
     def tool_open(self):

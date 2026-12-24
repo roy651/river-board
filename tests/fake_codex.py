@@ -154,7 +154,7 @@ def step_of(turn, step):
     if "server" in step:
         item = {"type": "mcpToolCall", "id": turn.new_id("exec"), "server": "notes", "tool": "add", "arguments": {"text": "ibis"}}
         turn.item("started", item, status="inProgress")
-        answer = turn.ask("mcpServer/elicitation/request", serverName="notes", mode="form", message=step["server"], requestedSchema={"type": "object", "properties": step.get("fields", {})}, _meta=None)
+        answer = {"action": "accept"} if step["server"] is None else turn.ask("mcpServer/elicitation/request", serverName="notes", mode="form", message=step["server"], requestedSchema={"type": "object", "properties": step.get("fields", {})}, _meta=None)
         turn.over(item, status="completed" if answer.get("action") == "accept" else "failed")
     if "unknown" in step:
         turn.ask(step["unknown"], itemId="x", command="rm -r .")

@@ -137,14 +137,15 @@ that `codex app-server generate-json-schema` writes for this version. P = the so
 | `thread/resume` does not bring the sandbox back in a folder with no trust decision, so it is given again. An unknown id answers "no rollout found for thread id ...". | T |
 | One program per conversation: a second one gets "thread ... already has an active writer", also while the first is idle. | T |
 | `item/commandExecution/requestApproval` comes after `item/started` of the same item. `decline` works although `availableDecisions` does not list it: the item ends as `declined` and the turn goes on. | T |
-| The other requests: `item/fileChange/requestApproval`, `item/permissions/requestApproval`, `item/tool/requestUserInput`, `mcpServer/elicitation/request`. None of them came in the tries. | A, J |
+| The other requests: `item/fileChange/requestApproval`, `item/permissions/requestApproval`, `item/tool/requestUserInput`, `mcpServer/elicitation/request`. Of these only the one for a file outside the folder came in the tries. | A, J, T |
+| A tool of an MCP server from the person's settings ran without a request. | T |
 | Asked for a question to the person, it sent an `agentMessage` with `delivery: "async"` and `questions: [{title, options}]`, and the turn ended without waiting. The answer is the next prompt. | T |
 | `turn/interrupt` ends a turn that waits for an answer, and closes the request. | T |
 | Commands are given with their shell (`/bin/zsh -lc 'ls'`). `/tmp` is writable in the sandbox. | T |
 | `thread/tokenUsage/updated` comes after each answer of the model, with the last one and the whole conversation. `inputTokens` includes `cachedInputTokens`. | T |
 | `hooks/list` gives `trustStatus` for each hook, `account/rateLimits/read` the used share of the plan's windows. Neither starts a turn. | T |
 
-Not tried: Windows, Linux, an API key, a used-up limit, a change to a file or an MCP server's tool that asks, a teammate's text in a turn, images in a prompt,
+Not tried: Windows, Linux, an API key, a used-up limit, more access or an MCP server's tool that asks, a git checkout trusted from the board,
 the conversation in a terminal and on the board in turns.
 
 ## Status line

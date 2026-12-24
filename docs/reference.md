@@ -1030,7 +1030,8 @@ This is different from Bob:
   and no turn starts. The board notes the yes (`drive.json`), and Codex notes a git repository, or a folder with settings of its own for Codex, as trusted in
   its settings. A folder you trusted in Codex needs no yes.
 - **The sandbox is Codex's own.** In it Codex changes files of the project and runs commands without a question, and the turn's line lists the commands. It
-  asks for what the sandbox does not allow. What your Codex settings say about the sandbox and about asking holds.
+  asks for what the sandbox does not allow. What your Codex settings say about the sandbox and about asking holds. The tools of an MCP server you gave
+  Codex work outside the sandbox, and not each of them asks: one that ran without a question stands on the turn's line too ("used notes: add").
 - **You answer, not a model.** By itself Codex 0.180 lets a model of its own answer such requests ("auto review"). In a turn of the board they come to you.
 - **Allow once or Deny.** Codex's "for this session" and "always for commands that begin so" are not offered, since it is not plain what they let through later.
   More access holds for that turn only. A request the board does not know is refused.

@@ -229,6 +229,11 @@ class AskTest(CodexTest):
         self.closed(note, ask)
         self.assertEqual(self.answered(), {"action": "decline", "content": None})
 
+    def test_a_tool_of_an_mcp_server_that_does_not_ask_is_on_the_turns_line(self):
+        self.script([{"server": None}, {"say": "Noted."}])
+        self.closed(self.write("Go"))
+        self.assertEqual(self.lines("cx")[-1]["ran"], {"n": 1, "commands": ["used notes: add"], "others": 1})
+
     def test_a_request_the_board_does_not_know_is_refused(self):
         self.script([{"unknown": "item/somethingNew/requestApproval"}, {"unknown": "execCommandApproval"}, {"say": "Not done."}])
         self.closed(self.write("Go"))
