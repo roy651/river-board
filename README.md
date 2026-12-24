@@ -29,7 +29,7 @@ curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh 
 It finds [IBM Bob](#ibm-bob), [Antigravity](#antigravity), [Codex](#codex) and [Claude Code](#claude-code), says what it will write, and asks once. Then the board
 of this folder opens in your browser. The same line again updates River Board. It needs `python3` (3.9 or later) on macOS or Linux, uses
 no sudo and leaves your shell's files alone. To look first, end the line with `sh -s -- --dry-run`. To take it out, with
-`sh -s -- --uninstall`: your boards stay. A board stays out of your git repository. More in [Install](docs/reference.md#install), also the steps by hand.
+`sh -s -- --uninstall`: your boards stay. With a team's invite, `sh -s -- --join <link>` also joins the team. A new board shows the first steps for your agent. A board stays out of your git repository. More in [Install](docs/reference.md#install), also the steps by hand.
 
 ### IBM Bob
 

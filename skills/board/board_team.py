@@ -328,7 +328,8 @@ def hub_request(hub, token, method, path, body=None, timeout=10):
             status = response.status
             break
     finally:
-        print("hub " + method + " " + path.split("?")[0] + " " + str(round((time.monotonic() - started) * 1000)) + " ms " + str(status),
+        route = "/join/..." if path.startswith("/join/") else path.split("?")[0]  # an invite is a secret, also one that is used up
+        print("hub " + method + " " + route + " " + str(round((time.monotonic() - started) * 1000)) + " ms " + str(status),
               file=sys.stderr, flush=True)
     try:
         return response.status, json.loads(raw or b"{}")

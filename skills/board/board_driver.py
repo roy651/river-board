@@ -1225,6 +1225,12 @@ class Driver:
         with self.store.lock:
             return bool(self.overview.writing) or any(session.turning for session in self.sessions.values())
 
+    def names_at_work(self):
+        """The agents behind working(), by the names the page has for them."""
+        with self.store.lock:
+            names = {session.adapter.SHORT_NAME for session in self.sessions.values() if session.turning}
+            return sorted(names) or (["The written overview"] if self.overview.writing else [])
+
     def busy(self):
         """Whether the server must stay up although no page is open: a turn runs, one waits for a busy agent, or a window watches one."""
         with self.store.lock:

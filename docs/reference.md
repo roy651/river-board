@@ -43,6 +43,18 @@ has no published version, so there is no check. The plugin option **Check GitHub
 (`check_updates`, on by default; `/plugin`, the Installed tab, river-board, Configure options) turns it off. The
 plugin's session start hook passes the option on to the server, so a change takes effect from the next session start.
 
+**Update now.** Under What's new, the board offers to update itself where it can, says first what that does, and does it at one press on the page:
+
+- the folder `install.sh` keeps (`~/.river-board/app`): it runs that `install.sh` again with `--yes`, for the agents whose hooks run from the
+  folder, and connects no other
+- Claude Code's plugin, when the `claude` command is found: `claude plugin marketplace update <name>`, then `claude plugin update
+  river-board@<name>`, with `--scope` where it was installed for one project. Then type `/reload-plugins` in your open sessions. The page says so when it is back
+
+Then the board's server restarts on the new version and the page reloads. While an agent the board runs is in a turn, the button waits.
+What the commands printed is in `.claude/board/update.log`, and how it went in `update.json` beside it. After a failure or an interruption the
+page says why, the version before goes on, and you can press again. Without the `claude` command the page shows the two commands as one line.
+A git clone of yours is never pulled: the page shows its commands. The request has to come from the page, and names only the version it showed.
+
 **A board that runs from a git clone** (Codex, Bob) has the dot too. The server asks the clone's own GitHub repository
 (`remote.origin.url`, when the clone holds the marketplace), at the same address, as often, and with the same silence on
 a failure. The dot says a newer version is published and gives the two commands, with a copy button in What's new:
@@ -143,7 +155,7 @@ check off there.
   Overview in the morning digest, Echo my replies in the chat (each of them off by default) and Explain with. **Phone**: the board on
   your phone, its pushes and its reads. **Look**: theme, colours, size and width, for your own view. **Board**: title, countdowns, time
   zone, Order cards manually, Alerts, Show pins, Show the log, Keep the header in view. The i beside a setting says what it means. At
-  the foot: What's new, Connection check, Install as an app, and the version of the board server that is running, which
+  the foot: What's new, First steps, Connection check, Install as an app, and the version of the board server that is running, which
   stays the older one until that server restarts.
 - **A split view per viewer**, the toggle after Expand all: the cards as a list at the left (a first line of
   number, pills, area and last change, then the title, two lines at most) and the chosen card, open, at the right, as in Gmail or Outlook. Drag the
@@ -320,15 +332,32 @@ proxy or a sign-in page sends it, is recognized and said.
 |---|---|
 | `--dry-run` | Says what it would do, and changes nothing |
 | `--yes` | Does not ask. Without a terminal to ask on, the installer does nothing unless this is given |
-| `--agent bob\|codex\|claude\|antigravity` | Only this agent, in place of every one found |
+| `--agent bob\|codex\|claude\|antigravity` | Only this agent, in place of every one found. Can be given more than once |
+| `--join <link>` | The board of the folder also joins the team of this invite link (see below) |
 | `--folder <path>` | The project to open a board for, in place of the folder you are in |
 | `--no-open` | Does not open the browser |
 | `--commit <id>` | Installs only when this commit is what comes. An agent gives the one its dry run showed you |
 | `--app <path>` | Another place for River Board's files. Give it at every update too |
 | `--uninstall` | For all agents, so not with `--agent`. Asks, then takes out the hooks and skills that run this copy (`init --undo`), stops the boards' servers that run from it, and removes the folder. Boards and their data stay. Claude Code's plugin stays too, and the command that removes it is shown |
 
+**With `--join <link>`** the lines before the question also name the team server the link leads to. After the install the board joins through its own
+server, as on the Team page, which then asks which cards to share. The link is a secret, since whoever has it can join in your place:
+`install.sh` hands it on over the standard input, so apart from the line you typed it is in no list of processes, and it is neither printed nor
+written to a file. Your shell may keep the line in its history: the invite works once. A link that is used up, too old or refused leaves River Board installed and the
+board open, and the installer says why. When the team server does not answer, the same line again does the rest. A board that is on
+a team already stays on it. On the Team page, under Settings, an invite shows this line beside the link.
+
 `RIVER_BOARD_SOURCE` names another repository, such as a fork. The page for agents, [INSTALL.md](../INSTALL.md), has the same steps with
 `--dry-run` first and your yes before `--yes`.
+
+### First steps
+
+On a board without a card the page shows the first steps with the agent the board is for (`board_steps.py`), each with its command to copy.
+It ticks a step once it noticed it: a hook of that agent reached the board, a session of it listened, a card was written or the
+agent wrote on one. Codex runs hooks only once they are trusted, so its first three ticks come together, with your first prompt.
+When all are ticked the panel goes. Close puts it away for this board, and First steps in the settings menu opens it again. When the
+installer connects a further agent to a board that is there, or you name one with `--agent`, the page shows that agent's steps beside the
+cards. `meta/steps` keeps this: `added` and `closed`, each with a time per agent.
 
 ### The board and git
 
@@ -1884,6 +1913,9 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_server.py` | The local server: serves the page, keeps the documents as files, sends live updates |
 | `skills/board/river_hub.py` | The team hub: the teams of a server, their members, invites, notes and event logs (see Team) |
 | `skills/board/board_team.py` | The board's side of a team: the link to the hub, the outbox, the cards notes become, the team cache, tracking and blocked by |
+| `skills/board/board_steps.py` | The first steps with each agent, for the page's panel |
+| `skills/board/board_update_now.py` | Update now: what the board can update, and the process that does it |
+| `skills/board/board_join.py` | The installer's `--join`: the line for an invite, and the join after the install |
 | `skills/board/board_teams.py` | Several teams on one server, from a board: opening a team, the owner's list, and the team's name |
 | `skills/board/board_cards.py` | Card numbers: the next sub under a number, moving a card under another card, and moving a card to another session |
 | `skills/board/board_areas.py` | Areas: the entries of `meta/areas`, the rule that keeps a card's area and owner in step, and moving a card to an area |
@@ -1941,6 +1973,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `tests/test_areas_0410.py`, `tests/test_ask_ids_0410.py`, `tests/test_chat_0410.py` | Tests for areas, for the ids of asks and the digest's Read, and for the order of the lists, a card's part of a message and the overview's box |
 | `tests/test_waits_0430.py`, `tests/test_notes_0430.py`, `tests/test_page_0430.py` | Tests for cards that wait and finish, for notes on two boards and a hub, and for the page: the panel, the note an ask holds, and each area's place |
 | `tests/test_explain_0440.py`, `tests/test_overview_0440.py`, `tests/test_bob_alone_0440.py`, `tests/test_defects_0440.py` | Tests for a board with Bob alone: Explain and the overview through Bob, what the page says there, and the small defects 0.44.0 fixes |
+| `tests/test_first_steps.py`, `tests/test_update_now.py`, `tests/test_install_join.py` | Tests for First steps, for Update now and for `--join`, the last two on scratch machines |
 | `tests/test_install_0460.py`, `tests/test_first_card_0460.py` | Tests for the one line on scratch machines, and for a new board's page: the first card |
 | `tests/test_aside_0480.py` | Tests for a question of Bob's that does not hold up the rest: withdrawn, set aside, gone on with, over a restart, and a card finished in one turn |
 | `tests/test_alone_0470.py` | Tests for "Bob works without asking": the cards on which it asks all the same, the ask's words, and the list of what ran |

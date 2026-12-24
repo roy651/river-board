@@ -12,6 +12,7 @@ write, asks once on the terminal, and then:
 - lets Claude Code install its own plugin, with its own command. With Claude Code alone there is no ~/.river-board/app.
 - opens the board of the folder. One without a board gets one, titled after the folder, its home session the agent's.
   The home folder and / get none.
+- with --join, lets that board join the team of an invite link (board_join.py).
 
 --uninstall undoes the connections that run this copy, stops the boards' servers that run from it and removes it. A board
 is a folder in its project (.claude/board), and nothing here removes one.
@@ -44,7 +45,9 @@ import board_git
 import board_hooks
 import board_init
 import board_init_antigravity
+import board_join
 import board_platform
+import board_steps
 import board_updates
 
 HERE = Path(__file__).resolve().parent
@@ -131,16 +134,17 @@ class Found:
         return self.shown + " is older than " + oldest + ", which River Board needs. Update it in a terminal: " + self.adapter.DRIVE_UPDATE + "."
 
 
-def find_agents(wanted):
-    """(the agents to connect, those too old for it), or a Stop that says what to install."""
+def find_agents(asked):
+    """(the agents to connect, those too old for it), or a Stop that says what to install. `asked` are those named with --agent."""
     names = board_init.installed()
-    if wanted and wanted not in names:
-        raise Stop(agent.AGENTS[wanted].DISPLAY_NAME + " is not on this machine: there is no " + getattr(agent.AGENTS[wanted], "PROCESS_NAME", wanted) + " command. "
-                   + agent.AGENTS[wanted].INSTALL_HINT.replace("run init again", "run the line again"))
+    for wanted in asked:
+        if wanted not in names:
+            raise Stop(agent.AGENTS[wanted].DISPLAY_NAME + " is not on this machine: there is no " + getattr(agent.AGENTS[wanted], "PROCESS_NAME", wanted) + " command. "
+                       + agent.AGENTS[wanted].INSTALL_HINT.replace("run init again", "run the line again"))
     if not names:
         raise Stop("No coding agent is on this machine: there is no bob, codex or claude command. "
                    + agent.AGENTS["bob"].INSTALL_HINT.replace("run init again", "run the line again"))
-    found = [Found(name) for name in names if wanted in (None, name)]
+    found = [Found(name) for name in names if not asked or name in asked]
     found.sort(key=lambda one: one.adapter.DRIVE_COMMAND is None)  # first the ones a card can start with no terminal
     usable, old = [one for one in found if not one.too_old], [one for one in found if one.too_old]
     if not usable:
@@ -394,6 +398,9 @@ class Plan:
             raise Stop("There is no folder " + str(folder) + ". Name the project's folder with --folder, or run the line in it.")
         self.usable, self.old = find_agents(args.agent)
         self.folder, self.place = folder, Place(folder, self.app)
+        if args.join and not self.place.project:
+            raise Stop("Nothing was changed. " + self.place.why_not + " A board joins the team, and a board belongs to a project: go to its folder (cd), then run the line there.")
+        self.join = board_join.Join(args.join, self.place.project) if args.join else None
         self.hooked = [one for one in self.usable if one.name != "claude"]
         self.claude = next((one for one in self.usable if one.name == "claude" and not one.adapter.installs(folder)), None)
 
@@ -413,7 +420,10 @@ class Plan:
             problem = (board_init_antigravity.plan(self.folder_for(one))[3] if one.name == "antigravity" else board_init.bob_plan()[3] if one.name == "bob" else board_init.codex_plan()[5])
             if problem:
                 raise Stop(one.adapter.DISPLAY_NAME + ": " + problem.replace("run init again", "run the line again"))
-        self.writes = bool(self.connect or self.claude or (self.hooked and not self.kept) or self.place.new)
+        self.writes = bool(self.connect or self.claude or (self.hooked and not self.kept) or self.place.new or (self.join and not self.join.why_not))
+        # The agents that come to a board that is there: its page shows their first steps. One the board's own update brings up to date is no new one.
+        self.added = [] if self.place.new or not self.place.project or args.by_board else [
+            one.name for one in self.usable if one.name in args.agent or one is self.claude or one in self.connect and not copy_in_use(one.name, self.folder_for(one))]
 
     def folder_for(self, one):
         return self.place.project or self.folder if in_project(one.adapter) else self.folder
@@ -436,6 +446,7 @@ class Plan:
         if self.claude:
             lines.append("For Claude Code it runs Claude's own command: " + self.claude.adapter.INSTALL_COMMAND)
         lines.append(self.board_line(home))
+        lines += [self.join.line()] if self.join else []
         lines += [one.adapter.DRIVE_ABOUT for one in self.usable if one.adapter.DRIVE_COMMAND and not one.cannot_run]
         lines += [one.adapter.DRIVE_WARNING for one in self.usable if one.adapter.DRIVE_COMMAND and one.adapter.DRIVE_WARNING]
         return lines
@@ -492,10 +503,24 @@ def install(args):
     print("")
     if place.project:
         show_board(plan, plugin, home)
+        note_added(plugin, place.project, [name for name in plan.added if not home or name != home.NAME])
     else:
         print(place.why_not + " To open a board, go to a project's folder (cd) and run the same line there: the arrow up brings it back.")
     print("River Board " + named(plugin, plan.commit if plan.hooked else "") + " is installed" + (" in " + tilde(plan.app) if plan.hooked else "") + ".")
+    if plan.join and not plan.join.why_not:
+        joined, said = plan.join.go(place.project)
+        if not joined:
+            raise Stop(said)
+        print(said)
     return 0
+
+
+def note_added(plugin, project, names):
+    """Notes in meta/steps which agents came to the board, so that its page shows what to do first (board_steps.py)."""
+    if names:
+        added = json.dumps({"added": {name: board.iso(board.utc_now()) for name in names}})
+        if run_board(plugin, project, "update", "meta", board_steps.DOCUMENT, "--data", added).returncode:  # there is none yet
+            run_board(plugin, project, "set", "meta", board_steps.DOCUMENT, "--data", added)
 
 
 def install_claude(adapter, folder):
@@ -600,12 +625,14 @@ def main():
     parser = argparse.ArgumentParser(prog="install.sh", description="Installs or updates River Board, and opens the board of a project folder.")
     parser.add_argument("--dry-run", action="store_true", help="say what it would do, and change nothing")
     parser.add_argument("--yes", action="store_true", help="do not ask")
-    parser.add_argument("--agent", choices=sorted(agent.AGENTS), help="only this one, in place of every agent found")
+    parser.add_argument("--agent", action="append", default=[], choices=sorted(agent.AGENTS), help="only this one, in place of every agent found. Can be given more than once")
     parser.add_argument("--folder", help="the project to open a board for, in place of this folder")
     parser.add_argument("--no-open", action="store_true", help="do not open the browser")
     parser.add_argument("--commit", help="install only when this is the commit that comes, as a dry run showed it")
     parser.add_argument("--app", help="where River Board's files go, in place of ~/.river-board/app")
+    parser.add_argument("--join", action="store_true", help="the board joins the team of the invite link that comes on the standard input, where install.sh puts it")
     parser.add_argument("--uninstall", action="store_true", help="take River Board out again; the boards stay")
+    parser.add_argument("--by-board", action="store_true", help=argparse.SUPPRESS)  # the board's own Update now (board_update_now.py)
     parser.add_argument("--archive", help=argparse.SUPPRESS)
     args = parser.parse_args()
     sys.stdout.reconfigure(line_buffering=True)  # what goes wrong is on the other stream, and comes after
@@ -616,9 +643,15 @@ def main():
         if os.environ.get(board_hooks.DRIVEN_VARIABLE):
             raise Stop("Nothing was changed: the board runs this turn, and the installer would end the board's server and this turn with it. "
                        "The person has to run it in a terminal of their own: " + board_updates.INSTALL_LINE)
+        if args.join:
+            if args.uninstall:
+                raise Stop("Nothing was changed: --uninstall and --join do not go together.")
+            args.join, problem = board_join.read_link()
+            if problem:
+                raise Stop(problem)
         if args.uninstall and args.agent:
             raise Stop("Nothing was changed: --uninstall takes River Board out whole, for every agent. For one agent alone, run its undo: python3 "
-                       + shlex.quote(str(app_folder(args) / SKILL / "board.py")) + " init --undo --agent " + args.agent + " --yes")
+                       + shlex.quote(str(app_folder(args) / SKILL / "board.py")) + " init --undo --agent " + args.agent[0] + " --yes")
         return uninstall(args) if args.uninstall else install(args)
     except Stop as stop:
         print(str(stop), file=sys.stderr)

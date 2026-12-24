@@ -23,6 +23,16 @@ plugin.json has no heading here.
 - Quota used up, signed out, too old or gone: the same words and the same two buttons, "Try again" and "Leave it", for Bob and for Antigravity.
   A used-up quota is told as such, with what the agent says, and no longer as "could not finish" with a line of code. While an agent is
   too old or gone, the line under your reply says that the board looks again every 2 minutes.
+- **First steps.** A new board shows what to do first, for its agent, in place of the empty page: what to start, what to press when Codex asks
+  about the folder and the hooks, what to type, each with a Copy button. A step gets its tick by itself once the board noticed it, and the
+  panel goes when all are done. The settings menu opens it again, and an agent you add to a board later brings its own.
+- **Update now** in What's new. The board shows what the update does, and one press does it: it runs the installer again for the agents that
+  use its copy, or Claude Code's own two commands, then restarts, and the page reloads. It waits while an agent the board runs is at work.
+  An update that fails says why, and the version you had goes on. Where the board cannot do it, it shows the command once.
+- **One line that installs and joins a team**: `... install.sh | sh -s -- --join <link>`. It asks once, with everything it will do. The
+  invite on the Team page shows that line beside the link.
+- `--agent` of the installer can be given more than once.
+- Fixed: the log of the board's server (`.claude/board/server.log`) had the invite link of a team in it. It no longer writes it.
 
 ## 0.50.1 (2026-12-24)
 

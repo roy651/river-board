@@ -1843,6 +1843,7 @@ nodes.updateWrap.hidden = true;
 document.getElementById = (id) => nodes[id];
 const newsDialog = { open: false, showModal() { this.open = true; } };
 const reloadForUpdate = () => {};  // see test_reload_0480
+const lookAtUpdate = () => {};     // see test_update_now
 let updateShown = null;
 const UPDATE_SEEN = "board-update-seen";
 const settle = () => new Promise(r => setTimeout(r, 10));
@@ -4958,7 +4959,7 @@ document.getElementById("out").textContent = JSON.stringify(out);
 let dragging = false, soonTimer = 0;
 state.loaded = COLLECTIONS.length; state.error = "";
 const noop = () => {};
-const readingAnchor = () => null, liveCards = () => [], drawView = noop, watchCardParts = noop, placeBadges = noop, renderBar = noop, renderLog = noop, carryOldAreas = noop, offerFirstCard = noop, drawDriveQuestion = noop;
+const readingAnchor = () => null, liveCards = () => [], drawView = noop, watchCardParts = noop, placeBadges = noop, renderBar = noop, renderLog = noop, carryOldAreas = noop, offerFirstCard = noop, drawFirstSteps = noop, drawDriveQuestion = noop;
 drawTabs = noop; drawAreaChoice = noop; chosenTab = () => null;
 const keepBoxSizes = noop, readBoxSizes = noop, placeOpenMenu = noop, keepJumpMark = noop, chatInView = () => null;
 foldedStates.clear();

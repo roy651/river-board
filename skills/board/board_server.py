@@ -50,6 +50,7 @@ import board_git
 import board_hooks
 import board_ice
 import board_items
+import board_join
 import board_notes
 import board_overview
 import board_phone_helper
@@ -57,10 +58,12 @@ import board_platform
 import board_agent_asks
 import board_results
 import board_sign_in
+import board_steps
 import board_stops
 import board_tabs
 import board_team
 import board_teams
+import board_update_now
 import board_updates
 import board_waits
 import board_watch
@@ -238,6 +241,8 @@ STAND_IN = """
     version: __VERSION__,
     // The changelog's released versions, newest first: [{title, version, date, lines}].
     changelog: async () => (await call("GET", "/api/changelog")).entries,
+    // Update now (see board_update_now.py): what can be updated and how the last update went, and the press that starts one.
+    update: { info: () => call("GET", "/api/update"), now: (version) => call("POST", "/api/update", { version }) },
     // board.py doctor's checks as this server sees them: {agent, lines: [{check, label, state, detail, fix}],
     // sessions: [{name, home, latest, sid, agent, agentName, folder, since, heard, start, stop, prompt, listening,
     // resume}]}, one per session name and conversation, the home session first.
@@ -1275,7 +1280,8 @@ class Store:
                                                     "agent": dict(agent.abilities(own), name=own.SHORT_NAME, repliesThroughHooks=own.REPLIES_THROUGH_HOOKS),
                                                     "drive": self.driver.view() if self.driver else {},
                                                     "drivable": {adapter.SESSION_NAME: dict(drive_fields(adapter), problem=self.driver.problem(adapter) if self.driver else None, about=adapter.DRIVE_INFO, since=self.driver.since_of(adapter) if self.driver else None)
-                                                                 for adapter in board_driver.driven_adapters()}}))
+                                                                 for adapter in board_driver.driven_adapters()},
+                                                    "steps": board_steps.for_page(self, self.pointer_file.parent.parent)}))
 
     def waiting_sessions(self):
         with self.lock:
@@ -1422,6 +1428,8 @@ class Handler(BaseHTTPRequestHandler):
                                  "phone": store.phone_view()})
         elif url.path == "/api/changelog":
             self.send_json(200, {"entries": changelog(self.server.project, published_and_clone(self.server.project)[0])})
+        elif url.path == "/api/update":
+            self.send_json(200, self.update_offer())
         elif url.path == "/api/team":
             # The link's state, and from the team cache (never waiting on the hub) the roster, today's overview,
             # fetchedAt (the last good hub read), hubOk and the team's areas. rosterError is why the last hub read failed
@@ -1577,6 +1585,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, self.work_action(url.path[len("/api/work/"):], body))
         elif url.path.startswith("/api/team/"):
             self.send_json(200, self.team_action(url.path[len("/api/team/"):], body))
+        elif url.path == "/api/update":
+            if self.headers.get("Origin") is None:
+                raise Refused(403, "only the person starts an update, on the board's page")
+            try:
+                board_update_now.start(self.server.project, self.update_offer(), body.get("version"))
+            except board_update_now.NotNow as reason:
+                raise Refused(409, str(reason))
+            self.send_json(200, self.update_offer())
         elif url.path == "/api/presence":
             # The board page: {page, active, tab}. `page` is a random id per page load; `tab` (optional) is the view
             # it shows, "board" or "team".
@@ -1602,6 +1618,11 @@ class Handler(BaseHTTPRequestHandler):
         else:
             raise Refused(404, "no such address")
 
+    def update_offer(self):
+        project, driver = self.server.project, self.server.store.driver
+        published, clone = published_and_clone(project)
+        return board_update_now.offer(project, highest_install(project), published, clone, driver.names_at_work() if driver else [])
+
     def work_action(self, action, body):
         """board.py work: add, note, sync and backfill (see board_work.py)."""
         store = self.server.store
@@ -1622,7 +1643,8 @@ class Handler(BaseHTTPRequestHandler):
         if action == "leave":
             return team.leave()
         if action == "invite":
-            return team.ask_hub("POST", "/api/invites", {"name": body.get("name"), "role": body.get("role") or "member"})
+            made = team.ask_hub("POST", "/api/invites", {"name": body.get("name"), "role": body.get("role") or "member"})
+            return dict(made, line=board_join.install_line(made.get("link")))
         if action == "send-item":
             return board_team.files_tried(lambda: team.send_item(body))
         if action == "send" and self.headers.get("Origin") is not None and not isinstance(body.get("inTeam"), str):

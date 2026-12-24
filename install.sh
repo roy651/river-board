@@ -9,6 +9,8 @@
 #   --dry-run         say what it would do, and change nothing
 #   --yes             do not ask
 #   --agent <name>    only this one: bob, codex, claude or antigravity
+#                     can be given more than once
+#   --join <link>     the board joins the team of this invite link. The link is a secret: run the line yourself
 #   --folder <path>   the project to open a board for, in place of this folder
 #   --no-open         do not open the browser
 #   --commit <id>     install only when this is the commit that comes, as a dry run showed it
@@ -66,6 +68,29 @@ fetch_archive() {
 }
 
 main() {
+  # The invite link after --join is a secret, and others on this machine can list the arguments of a process. So it is
+  # taken out of them here, and the installer reads it from its standard input.
+  link=''
+  left=$#
+  while [ "$left" -gt 0 ]; do
+    argument=$1
+    shift
+    left=$((left - 1))
+    case $argument in
+      --join)
+        [ "$left" -gt 0 ] || stop "Nothing was changed: --join needs the invite link behind it."
+        link=$1
+        shift
+        left=$((left - 1))
+        ;;
+      --join=*)
+        link=${argument#--join=}
+        argument=--join
+        ;;
+    esac
+    set -- "$@" "$argument"
+  done
+
   works python3 ||
     stop "River Board needs python3, and it is not on this machine. Install it from https://www.python.org/downloads, then run this line again."
   python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' ||
@@ -81,7 +106,8 @@ main() {
   [ -f "$temporary/copy/$installer" ] ||
     stop "What came from $source is not River Board with an installer. Try again later."
 
-  python3 -B "$temporary/copy/$installer" --archive "$temporary/copy.tar.gz" "$@"
+  # printf is part of the shell, so this starts no process with the link in its arguments.
+  printf '%s\n' "$link" | python3 -B "$temporary/copy/$installer" --archive "$temporary/copy.tar.gz" "$@"
 }
 
 # A download that breaks off runs nothing: the shell reads to the closing brace first. The script itself is on the standard
