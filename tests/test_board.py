@@ -3571,10 +3571,14 @@ const token = process.argv[4];
 const posted = [];
 globalThis.fetch = (path, options) => { if (options && options.method === "POST") posted.push(JSON.parse(options.body)); return realFetch(base + path, options); };
 eval(fs.readFileSync(standInPath, "utf8"));
-const tick = () => new Promise(r => setTimeout(r, 20));
 async function load() {
   state.meta = (await (await realFetch(base + "/api/docs/meta", { headers: { "X-Board-Token": token } })).json()).docs.map(d => Object.assign({ id: d.id }, d.data));
   render();
+}
+const labels = () => (state.meta.find(m => m.id === "sessionLabels") || { labels: {} }).labels;
+// Reads the board until this holds and no box is open any more, 10 seconds at most: the checks below then say what was missing.
+async function until(holds) {
+  for (const end = Date.now() + 10000; await load(), !(holds() && !box("home") && !box("zed")) && Date.now() < end;) await new Promise(r => setTimeout(r, 20));
 }
 const open = (name, typed) => { pen(name).on.click(); box(name).value = typed; box(name).on.input(); };
 const key = (name, k) => box(name).on.keydown({ key: k, preventDefault() {} });
@@ -3583,16 +3587,16 @@ const zedTab = () => drawn()[2][0].slice(3);
   state.db = await window.claude.use("db");
   await load();
   const result = {};
-  open("zed", "  Build  "); key("zed", "Enter"); await tick(); await load();
+  open("zed", "  Build  "); key("zed", "Enter"); await until(() => labels().zed === "Build");
   result.saved = [zedTab(), state.meta.find(m => m.id === "sessionLabels").labels];
-  open("zed", "Other"); key("zed", "Escape"); await tick(); await load();
+  open("zed", "Other"); key("zed", "Escape"); await until(() => true);
   result.escaped = [box("zed"), zedTab(), posted.length];
-  open("zed", "Build"); key("zed", "Enter"); await tick(); await load();
+  open("zed", "Build"); key("zed", "Enter"); await until(() => true);
   result.unchanged = [box("zed"), zedTab(), posted.length];
   // Leaving the box saves.
-  open("home", "Main"); document.activeElement = null; box("home").on.blur(); await tick(); await load();
+  open("home", "Main"); document.activeElement = null; box("home").on.blur(); await until(() => labels().home === "Main");
   result.blurred = state.meta.find(m => m.id === "sessionLabels").labels;
-  open("zed", "   "); key("zed", "Enter"); await tick(); await load();
+  open("zed", "   "); key("zed", "Enter"); await until(() => !("zed" in labels()));
   result.emptied = [zedTab(), state.meta.find(m => m.id === "sessionLabels").labels];
   // Another viewer labels a tab between this page's read and its write: the pinned write is refused, read again and
   // written once more, so both labels stay.
@@ -3605,7 +3609,7 @@ const zedTab = () => drawn()[2][0].slice(3);
     if (options && options.method === "POST") posted.push(JSON.parse(options.body));
     return realFetch(base + path, options);
   };
-  open("zed", "Build"); key("zed", "Enter"); await tick(); await load();
+  open("zed", "Build"); key("zed", "Enter"); await until(() => labels().zed === "Build");
   result.raced = [raced, state.meta.find(m => m.id === "sessionLabels").labels, state.error];
   result.writes = posted.map(b => b.writes);
   console.log(JSON.stringify(result));
