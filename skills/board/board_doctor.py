@@ -45,7 +45,7 @@ HOOKS_SCRIPT = Path(__file__).resolve().with_name("board_hooks.py")
 BOARD_SCRIPT = Path(__file__).resolve().with_name("board.py")
 LABELS = {"agent": "agent", "hooks": "hooks installed", "start": "session-start hook", "stop": "end-of-turn hook",
           "server": "board server", "waiter": "waiter", "explain": "Explain command", "push": "phone push", "phone": "phone page",
-          "board": "conversation's board", "version": "agent version", "trust": "folder trust", "approval": "approvals", "skills": "other skills", "account": "the account", "git": "board in git"}
+          "board": "conversation's board", "version": "agent version", "trust": "folder trust", "approval": "approvals", "skills": "other skills", "account": "the account", "git": "board in git", "hooktrust": "hooks trusted", "sandbox": "the sandbox"}
 
 
 def line(check, state, detail, fix=""):

@@ -87,7 +87,7 @@ class AcpClient:
             if not isinstance(message, dict):
                 continue
             if "method" in message:
-                self.received.put(message)
+                self.receive(message)
                 continue
             with self.lock:
                 call = self.calls.pop(message.get("id"), None)
@@ -97,6 +97,10 @@ class AcpClient:
                 call.finish(result=message.get("result"))
         self.process.stdout.close()
         self.ended()
+
+    def receive(self, message):
+        """Something the agent sent by itself. Called by the reading thread, in order."""
+        self.received.put(message)
 
     def watch(self):
         self.process.wait()

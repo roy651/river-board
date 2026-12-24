@@ -340,6 +340,9 @@ def connect(project):
         return server
     if running is not None:
         stop_server(project, server)
+    blocked = getattr(agent.current(), "sandbox_blocks", lambda: "")()
+    if blocked:
+        sys.exit(blocked)
     board_dir(project).mkdir(parents=True, exist_ok=True)
     log = open(board_dir(project) / "server.log", "a")
     board_platform.spawn_detached([sys.executable, str(server_script(project)), "--project", str(project)], log)

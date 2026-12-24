@@ -4,11 +4,13 @@ agent.py picks this module when $RIVER_BOARD_AGENT is "codex", or when it is uns
 (CODEX_SESSION_ID or CODEX_THREAD_ID set). It has the functions agent_claude.py has. Where Codex has nothing to match,
 the function says so: no plugin options, no list of installed plugins (so no update dot), no status line command (so
 no meters, see METERS_UNAVAILABLE), and no waiter wake (replies come through the hooks instead, REPLIES_THROUGH_HOOKS).
+Codex runs a session's commands in a sandbox that keeps them from the board's server: see SANDBOX_WAYS.
 Every fact used here is in docs/agents/codex.md with its source, and with what a try of Codex 0.180.0 showed.
 """
 
 import json
 import os
+import shlex
 import shutil
 from pathlib import Path
 
@@ -20,17 +22,22 @@ DISPLAY_NAME = "Codex"
 SHORT_NAME = "Codex"
 RUNS_FROM_CLONE = True      # no plugin system: init connects the clone it runs from
 BOARD_COMMAND = "$river-board open"   # what the person types to open a board
-FIRST_STEPS = "start codex in this folder, type /hooks and trust river-board's three hooks, then type " + BOARD_COMMAND
+FIRST_STEPS = ('start codex in this folder, press Enter at "Folder access", choose "Trust all and continue" at "Hooks need review" '
+               "(river-board has three hooks), and type " + BOARD_COMMAND)
 INSTALL_HINT = "Install the Codex CLI (see https://developers.openai.com/codex), then run init again."
 # Codex documents no way to wake an idle session when a background command ends, so the board's waiter is not used.
-# The Stop hook hands waiting replies back as the next prompt, and the UserPromptSubmit hook adds them as context.
+# The Stop hook hands waiting replies back as the next prompt, and
+# the UserPromptSubmit hook adds them as context.
 REPLIES_THROUGH_HOOKS = True
 STOP_CONTINUES = True    # a Stop hook's {"decision": "block"} continues the session with the replies
 DRIVE_COMMAND = None     # the board does not run this agent's turns (board_driver.py)
-HOOKS_TRUST_HINT = "In Codex, check that river-board's hooks are trusted: type /hooks."
+HOOKS_TRUST_HINT = 'Codex asks at its start: "Hooks need review". If you passed that by, type /hooks in Codex and press t to trust them.'
 METERS_UNAVAILABLE = ("The board's meters are not available on Codex: its status line is a list of built-in items and "
                       "runs no command, so nothing can feed the board. Everything else works without them.")
 SKILL_NAME = "river-board"
+# Said where the sandbox is met. The board changes neither: both give Codex's commands more than they have.
+SANDBOX_WAYS = ("Two ways, and you choose: let Codex run board.py outside its sandbox when it asks, or start it with "
+                "codex -c sandbox_workspace_write.network_access=true, which opens the whole network to every command of that session.")
 
 
 def in_session():
@@ -43,10 +50,20 @@ def session_id():
     return os.environ.get("CODEX_SESSION_ID") or os.environ.get("CODEX_THREAD_ID") or ""
 
 
+def sandbox_blocks():
+    """Why board.py cannot reach the board's server from here, with what the person can do, or "": Codex's sandbox lets a
+    command neither connect to 127.0.0.1 nor listen there, and says so in this variable."""
+    if not os.environ.get("CODEX_SANDBOX_NETWORK_DISABLED"):
+        return ""
+    return "Codex's sandbox keeps this command from the board's server, which may well be running. " + SANDBOX_WAYS
+
+
 def resume_command(conversation_id, folder=None):
-    """No command: docs/agents/codex.md has only the headless `codex exec resume`, and no checked command that opens a
-    given session again interactively, so the person resumes it from Codex's own list of sessions."""
-    return ""
+    """The command that opens the session again in a terminal."""
+    command = "codex resume " + conversation_id
+    if not folder:
+        return command
+    return 'cd /d "' + folder + '" && ' + command if board_platform.windows() else "cd " + shlex.quote(folder) + " && " + command
 
 
 def project_dir():
@@ -269,7 +286,7 @@ def hooks_without_ours(config):
 
 def hooks_check(project, hooks_script):
     """(ok, what was found, the fix) for river-board's hooks in the person's hooks.json and its skill in Codex's
-    skills folder. Whether the person trusted the hooks in /hooks is not documented anywhere a tool can read."""
+    skills folder. Whether the person trusts the hooks is a line of its own (more_checks)."""
     found = agent_claude.read_json(hooks_path())
     events = found.get("hooks") if isinstance(found, dict) else None
     installed = [name for name in HOOK_EVENTS if isinstance(events, dict) and any(
@@ -278,7 +295,7 @@ def hooks_check(project, hooks_script):
                                                 for group in groups(events, name) if isinstance(group, dict) for h in group.get("hooks", []) if isinstance(h, dict))]
     link = skills_folder() / SKILL_NAME
     skill = (link / "SKILL.md").is_file()
-    fix = "Run: python3 " + str(Path(hooks_script).with_name("board.py")) + " init --agent codex --yes, then trust the hooks in Codex with /hooks."
+    fix = "Run: python3 " + str(Path(hooks_script).with_name("board.py")) + " init --agent codex --yes, then start codex and trust the hooks when it asks."
     if len(installed) < len(HOOK_EVENTS) or not skill:
         missing = [name for name in HOOK_EVENTS if name not in installed] + ([] if skill else ["the " + SKILL_NAME + " skill"])
         return False, "missing in " + str(hooks_path()) + " or " + str(skills_folder()) + ": " + ", ".join(missing), fix
@@ -287,7 +304,55 @@ def hooks_check(project, hooks_script):
     ours = skill_copy(Path(hooks_script).resolve().parent.parent.parent)
     if link.is_symlink() and link.resolve() != ours.resolve():
         return False, "the skill " + str(link) + " links to another copy of river-board (" + os.readlink(link) + ")", fix
-    return True, "hooks in " + str(hooks_path()) + " and the skill in " + str(skills_folder() / SKILL_NAME) + " (Codex runs the hooks once you trust them in /hooks)", ""
+    return True, "hooks in " + str(hooks_path()) + " and the skill in " + str(skills_folder() / SKILL_NAME), ""
+
+
+# Doctor's checks of Codex only. Whether the hooks are trusted is Codex's to say: a short `codex app-server` is asked for it, with no
+# conversation and no turn, and only when the person runs the check.
+
+TRUST_WORDS = {"untrusted": "not trusted yet", "modified": "changed since you trusted them, so Codex asks again", "missing": "not read by Codex"}
+
+
+def ask_codex(method, params, folder):
+    """The answer of a `codex app-server` started for this one question, or None when there is none."""
+    import app_server_client
+    executable = cli_executable()
+    if not executable:
+        return None
+    try:
+        return app_server_client.ask_once([executable, "app-server"], str(folder), method, params)
+    except (app_server_client.AgentError, app_server_client.AgentGone, OSError):
+        return None
+
+
+def trust_of_hooks(project):
+    """{event: "trusted" | "managed" | "untrusted" | "modified" | "missing"} of river-board's three hooks as Codex sees them in this
+    folder, or None when it did not say."""
+    answer = ask_codex("hooks/list", {"cwds": [str(project)]}, project)
+    if answer is None:
+        return None
+    listed = [hook for entry in answer.get("data") or [] for hook in entry.get("hooks") or [] if is_ours(hook)]
+    found = {str(hook.get("eventName")).lower(): str(hook.get("trustStatus")) for hook in listed}
+    return {name: found.get(name.lower(), "missing") for name in HOOK_EVENTS}
+
+
+def trust_line(project):
+    installed = agent_claude.read_json(hooks_path())
+    if not isinstance(installed, dict) or "board_hooks.py" not in json.dumps(installed):
+        return None  # the hooks line says so
+    trust = trust_of_hooks(project)
+    if trust is None:
+        return ("hooktrust", "info", "Codex did not say whether river-board's hooks are trusted", HOOKS_TRUST_HINT)
+    waiting = {name: state for name, state in trust.items() if state not in ("trusted", "managed")}
+    if not waiting:
+        return ("hooktrust", "ok", "you trust river-board's three hooks", "")
+    return ("hooktrust", "problem", "Codex does not run these hooks: " + ", ".join(name + " (" + TRUST_WORDS.get(state, state) + ")" for name, state in waiting.items()), HOOKS_TRUST_HINT)
+
+
+def more_checks(project):
+    """Doctor's lines that only Codex has, as (check, state, detail, fix)."""
+    sandbox = ("sandbox", "info", "in a session you type in, Codex's sandbox keeps board.py from the board's server. " + SANDBOX_WAYS, "")
+    return [found for found in (trust_line(project), sandbox) if found]
 
 
 # Codex has no tool that pushes to the person's phone, so the skill's "Phone push" is skipped there.
