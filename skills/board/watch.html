@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watch</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* The window with the conversation of an agent the board runs (board_watch.py). It only reads. Colours and size are the board's:
+   board_watch.py puts board.html's palettes in the place of the next comment, and the choices are read from this browser. */
+:root {
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+/*COLOURS*/
+[hidden] { display: none !important; }
+:root { zoom: var(--page-zoom, 1); }
+body { margin: 0; height: calc(100vh / var(--page-zoom, 1)); display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 15px; line-height: 1.5; }
+header { flex: none; display: flex; align-items: baseline; gap: 12px; padding: 12px 20px 10px; border-bottom: 2px solid var(--fg); }
+h1 { margin: 0; font-size: 18px; font-weight: 600; }
+.state { font-family: var(--mono); font-size: 12px; padding: 1px 9px; border-radius: 10px; background: var(--idle-soft); color: var(--idle); }
+.state.running { background: var(--accent-soft); color: var(--accent); }
+.state.held, .state.busy { background: var(--warn-soft); color: var(--warn); }
+.state.off { background: var(--bad-soft); color: var(--bad); }
+main { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 20px 24px; }
+footer { flex: none; padding: 8px 20px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.newest { position: fixed; right: 24px; bottom: 52px; padding: 5px 14px; border: 1px solid var(--accent); border-radius: 14px; background: var(--accent-soft); color: var(--accent); font: 500 13px var(--sans); cursor: pointer; }
+.hint { margin: 12px 0; font-size: 13px; color: var(--muted); }
+
+.entry { margin: 14px 0; }
+.words, pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre { font-family: var(--mono); font-size: 12px; line-height: 1.45; }
+.meta { font-family: var(--mono); font-size: 12px; font-weight: 400; color: var(--muted); }
+.sent { margin-top: 26px; padding: 8px 14px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 4px 4px 0; }
+.sent h2 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+.sent h2 a { color: var(--accent); }
+.sent .part + .part { margin-top: 10px; }
+.sent .question { color: var(--muted); font-size: 13px; }
+.tool, .ask, .plan { padding: 7px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
+.ask.open { border-color: var(--warn); background: var(--warn-soft); }
+.line { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
+.line .name { min-width: 0; }
+.mark { flex: none; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.mark.done { color: var(--ok); } .mark.failed, .mark.refused { color: var(--bad); } .mark.runs { color: var(--accent); } .mark.asks { color: var(--warn); }
+.options { font-size: 13px; color: var(--muted); }
+details { margin-top: 4px; }
+summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+details pre, details .words { margin-top: 4px; max-height: 60vh; overflow-y: auto; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; }
+.thought details { margin: 0; }
+.cut { font-size: 13px; color: var(--warn); }
+.end { display: flex; gap: 10px; align-items: center; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.end::before, .end::after { content: ""; flex: 1 1 12px; border-top: 1px solid var(--line); }
+.end.failed { color: var(--bad); }
+.entry.mark { margin: 26px 0 14px; font: 600 13px var(--sans); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+</style>
+</head>
+<body>
+<header><h1 id="name">Watch</h1><span class="state" id="state">connecting</span><span class="meta" id="session"></span></header>
+<main id="main" tabindex="0">
+  <p class="hint" id="dropped" hidden>Older lines are not kept.</p>
+  <p class="hint" id="empty"></p>
+  <div id="entries"></div>
+</main>
+<button class="newest" id="newest" type="button" hidden>Newest</button>
+<footer id="foot"></footer>
+<script>
+const TOKEN = "__TOKEN__";
+const session = new URLSearchParams(location.search).get("session") || "";
+const byId = (id) => document.getElementById(id);
+const main = byId("main"), list = byId("entries");
+
+// Everything shown goes in as text, never as markup: an output can hold any page's HTML.
+function el(tag, className, text) {
+  const made = document.createElement(tag);
+  if (className) made.className = className;
+  if (text != null) made.textContent = text;
+  return made;
+}
+
+// The viewer's own choices on the board, which this window follows also when they change.
+function kept(key, fallback) { try { return localStorage.getItem(key) || fallback; } catch (e) { return fallback; } }
+function applyLook() {
+  const root = document.documentElement, theme = kept("board-theme", "system"), palette = kept("board-palette", "slate"), size = Number(kept("board-size", "100"));
+  if (theme === "light" || theme === "dark") root.dataset.theme = theme; else delete root.dataset.theme;
+  if (palette === "slate") delete root.dataset.palette; else root.dataset.palette = palette;
+  root.style.setProperty("--page-zoom", String(size >= 100 && size <= 150 ? size / 100 : 1));
+}
+applyLook();
+window.addEventListener("storage", () => { applyLook(); follow(); });
+
+function clock() {
+  const zone = kept("board-tz", "UTC"), form = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+  try { return new Intl.DateTimeFormat("en-GB", zone === "device" ? form : Object.assign({ timeZone: zone }, form)); }
+  catch (e) { return new Intl.DateTimeFormat("en-GB", Object.assign({ timeZone: "UTC" }, form)); }
+}
+const clockOf = clock();
+function timeOf(at) { return clockOf.format(new Date(at)) + (kept("board-tz", "UTC") === "UTC" ? " UTC" : ""); }
+
+// The entries. Each keeps its element, whose parts are filled again when the entry changes, so that a fold the person opened
+// stays open and a selection elsewhere stays.
+let agent = "The agent", started = "", entries = new Map();
+
+function setText(node, text) { if (node.textContent !== text) node.textContent = text; }
+function fold(label, className) {
+  const box = el("details"), summary = el("summary", null, label), body = el(className ? "div" : "pre", className);
+  box.append(summary, body);
+  return { box, summary, body };
+}
+function linesOf(text) { const n = text.replace(/\n$/, "").split("\n").length; return n + (n === 1 ? " line" : " lines"); }
+function cutLine(entry) { return entry.whole ? "Cut here: only the first 100 KB of " + (entry.whole / 1024 / 1024 >= 1 ? (entry.whole / 1024 / 1024).toFixed(1) + " MB" : Math.round(entry.whole / 1024) + " KB") + " are kept." : ""; }
+
+const STATE_WORDS = { runs: "runs", done: "done", failed: "failed", refused: "refused", asks: "asks you", stopped: "no result" };
+const MAKERS = {
+  // What the board sent. The person's words by card; the line that starts the turn is the board's own, so it is folded.
+  sent(entry) {
+    const box = el("div", "sent"), body = el("div"), line = fold("The line the board sent");
+    box.append(body, line.box);
+    return { box, fill(entry) {
+      const parts = entry.parts || [];
+      body.replaceChildren(...parts.map(part => {
+        const one = el("div", "part"), head = el("h2"), link = el("a", null, [part.label, part.title].filter(Boolean).join(" ") || "The card");
+        link.href = "/#card-" + encodeURIComponent(part.card);
+        link.target = "river-board-" + location.port;  // the board's page, which the link brings to the front
+        head.append(link, el("span", "meta", " · you · " + timeOf(entry.at)));
+        one.append(head);
+        if (part.question) one.append(el("div", "question", "On: " + part.question));
+        one.append(el("div", "words", part.words));
+        return one;
+      }));
+      // Of an earlier turn the agent knows the board's line only, not what the person wrote on the card.
+      if (entry.before) body.replaceChildren(el("h2", null, entry.byBoard ? "From the board" : "Sent to " + agent), el("div", entry.byBoard ? "question" : "words", entry.byBoard ? "What you wrote is on the card." : entry.text));
+      if (entry.images) body.append(el("div", "meta", entry.images === 1 ? "With 1 image" : "With " + entry.images + " images"));
+      line.box.hidden = !!entry.before && !entry.byBoard;
+      setText(line.body, entry.text);
+    } };
+  },
+  text() {
+    const box = el("div", "text"), words = el("div", "words"), cut = el("div", "cut");
+    box.append(words, cut);
+    return { box, fill(entry) { setText(words, entry.text); setText(cut, cutLine(entry)); } };
+  },
+  thought() {
+    const box = el("div", "thought"), inside = fold("", "words");
+    box.append(inside.box);
+    return { box, fill(entry) { setText(inside.summary, agent + "'s thinking, " + linesOf(entry.text)); setText(inside.body, entry.text); } };
+  },
+  tool() {
+    const box = el("div", "tool"), line = el("div", "line"), name = el("pre", "name"), mark = el("span", "mark");
+    const more = fold("Its other arguments"), output = fold(""), cut = el("div", "cut");
+    line.append(name, mark);
+    output.box.append(cut);
+    box.append(line, more.box, output.box);
+    return { box, fill(entry) {
+      setText(name, entry.command || [entry.title].concat(entry.places || []).join("\n"));
+      setText(mark, STATE_WORDS[entry.state] || entry.state); mark.className = "mark " + entry.state;
+      more.box.hidden = !entry.arguments; setText(more.body, entry.arguments || "");
+      output.box.hidden = !entry.text; setText(output.summary, "Output, " + (entry.whole ? "the first " : "") + linesOf(entry.text)); setText(output.body, entry.text);
+      setText(cut, cutLine(entry));
+    } };
+  },
+  ask() {
+    const box = el("div", "ask"), words = el("div", "words"), options = el("div", "options"), answer = el("div");
+    box.append(words, options, answer);
+    return { box, fill(entry) {
+      box.classList.toggle("open", entry.state === "open");
+      setText(words, agent + " asks: " + entry.text);
+      setText(options, (entry.options || []).join(" · ")); options.hidden = entry.state !== "open" || !(entry.options || []).length;
+      setText(answer, entry.state === "open" ? "Answer it on the card." : entry.state === "answered" ? "You answered: " + entry.answer
+        : entry.state === "declined" ? "The board declined it, since it cannot show it." : "No answer in this turn.");  // the board can set a question aside, and it stays open on its card
+    } };
+  },
+  plan() {
+    const box = el("div", "plan"), words = el("div", "words");
+    box.append(el("div", "meta", "Plan"), words);
+    return { box, fill(entry) { setText(words, entry.text); } };
+  },
+  end() {
+    const box = el("div", "end"), words = el("span");
+    box.append(words);
+    return { box, fill(entry) {
+      const how = entry.reason === "done" ? "Turn ended" : entry.reason === "cancelled" ? "The board stopped this turn" : entry.reason === "early" ? "Turn ended early: " + entry.text : entry.text;
+      box.classList.toggle("failed", entry.reason === "failed");
+      setText(words, [how, timeOf(entry.at), typeof entry.cost === "number" ? "cost " + (entry.cost < 0.01 ? "under 0.01" : entry.cost.toFixed(2)) : ""].filter(Boolean).join(" · "));
+    } };
+  },
+  mark() { const box = el("div", "mark"); return { box, fill(entry) { setText(box, entry.text); } }; },
+};
+
+function put(entry) {
+  let shown = entries.get(entry.id);
+  if (!shown) {
+    shown = MAKERS[entry.kind](entry);
+    shown.box.classList.add("entry");
+    entries.set(entry.id, shown);
+    list.append(shown.box);
+  }
+  shown.fill(entry);
+  shown.box.hidden = entry.gone === true;
+}
+function dropBefore(oldest) {
+  for (const [id, shown] of entries) {
+    if (id >= oldest) break;
+    shown.box.remove(); entries.delete(id);
+  }
+}
+
+// The window follows the newest line, until the person scrolls up.
+let following = true;
+function atEnd() { return main.scrollHeight - main.scrollTop - main.clientHeight < 40; }
+function follow() { if (following) main.scrollTop = main.scrollHeight; byId("newest").hidden = following; }
+main.addEventListener("scroll", () => { following = atEnd(); byId("newest").hidden = following; });
+byId("newest").addEventListener("click", () => { following = true; follow(); });
+// A fold the person opens at the end pushes the end down: that is where they read, so the window stays.
+list.addEventListener("toggle", () => { following = atEnd(); byId("newest").hidden = following; }, true);
+window.addEventListener("resize", follow);
+
+function draw(batch) {
+  if (batch.started !== started) {  // the first message, or the board's server started again, with nothing of before in its memory
+    list.replaceChildren(); entries = new Map(); started = batch.started;
+  }
+  if (batch.agent) agent = batch.agent;
+  document.title = agent + " at work";
+  setText(byId("name"), agent);
+  setText(byId("session"), session === agent.toLowerCase() ? "" : "session " + session);
+  setText(byId("foot"), "This window only shows. To write to " + agent + ", put a note on a card.");
+  setState(batch.state, { running: "works", busy: "busy in another window", held: "waits for you on the board" }[batch.state] || "waits for a note");
+  dropBefore(batch.oldest);
+  for (const entry of batch.entries) put(entry);
+  byId("dropped").hidden = !batch.dropped;
+  byId("empty").hidden = entries.size > 0;
+  setText(byId("empty"), "Nothing yet since the board's server started at " + timeOf(started) + ". What was said before comes here when " + agent + " starts on your next note.");
+  follow();
+}
+function setState(name, words) { const mark = byId("state"); setText(mark, words); mark.className = "state " + name; }
+
+// The window asks for what changed, each time in a request that is answered at once. It holds no connection: a browser opens six to one
+// address, and the board's own page needs its own.
+let after = 0, timer = 0, asking = false;
+async function ask() {
+  if (asking) return;
+  clearTimeout(timer); asking = true;
+  const stop = new AbortController(), late = setTimeout(() => stop.abort(), 10000);
+  let pause = 3000;
+  try {
+    const query = new URLSearchParams({ session, started, after });
+    const response = await fetch("/api/watch?" + query, { headers: { "X-Board-Token": TOKEN }, signal: stop.signal });
+    if (!response.ok) throw new Error("answered " + response.status);
+    const batch = await response.json();
+    draw(batch); after = batch.change;
+    pause = document.hidden ? 15000 : batch.state === "running" ? 1000 : 3000;
+  } catch (e) { setState("off", "not connected"); }
+  clearTimeout(late); asking = false;
+  timer = setTimeout(ask, pause);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) ask(); });
+ask();
+</script>
+</body>
+</html>

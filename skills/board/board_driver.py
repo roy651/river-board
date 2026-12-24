@@ -50,7 +50,8 @@ import board_doctor
 import board_hooks
 import board_parts
 import board_platform
-from acp_client import AcpClient, AgentError, AgentGone, STOP_SECONDS
+import board_watch
+from acp_client import AgentError, AgentGone, STOP_SECONDS
 from board_cards import Refused, label_of, whole
 
 STATE_FILE = "drive.json"
@@ -485,7 +486,7 @@ class Session:
         environment.pop(board_hooks.ALONE_VARIABLE, None)
         if alone:
             environment[board_hooks.ALONE_VARIABLE] = "1"
-        self.client = AcpClient([executable] + self.adapter.DRIVE_COMMAND + (self.adapter.DRIVE_ALONE if alone else []), folder, environment)
+        self.client = board_watch.Watched(self, [executable] + self.adapter.DRIVE_COMMAND + (self.adapter.DRIVE_ALONE if alone else []), folder, environment)
         started = self.client.call("initialize", {"protocolVersion": PROTOCOL, "clientInfo": {"name": "river-board", "version": "1"},
                                                   "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False, "elicitation": {"form": {}}}}, START_SECONDS)
         version = (started.get("agentInfo") or {}).get("version")
@@ -570,8 +571,8 @@ class Session:
         words = "" if turn.resumed else PROMPT_AGAIN if self.driver.is_again(turn.waiting) else PROMPT
         about = board_parts.rule(list(self.labels([turn.card] + [card["id"] for card, _ in turn.waiting]).values()))
         prompt = [{"type": "text", "text": " ".join(part for part in (words, board_aside.prompt(self, turn), about) if part)}] + self.images(turn.waiting)
-        call = self.client.begin("session/prompt", {"sessionId": turn.sid, "prompt": prompt})
         self.now, heard = turn, time.monotonic()
+        call = self.client.begin("session/prompt", {"sessionId": turn.sid, "prompt": prompt})
         looked = heard
         while True:
             over = call.wait(TICK_SECONDS)
@@ -679,6 +680,7 @@ class Session:
                 if state in ("you", "idle") and card_id not in asked:
                     self.set_state(card_id, "running")
         self.show("running", self.adapter.SHORT_NAME + " is working on this", before)
+        self.client.began(turn)
 
     def ask(self, turn, request, params):
         """Puts a request of the agent on the card, or answers it at once when the board cannot show it."""
@@ -873,6 +875,7 @@ class Driver:
         self.store, self.board_dir, self.project = store, Path(board_dir), project
         self.sessions = {}            # session name -> Session with a live thread
         self.changed = threading.Event()
+        self.conversations = board_watch.Conversations()  # what was said since the server's start, for "Watch Bob"
         self.path = self.board_dir / STATE_FILE
         try:
             kept = json.loads(self.path.read_text(encoding="utf-8"))
@@ -1013,9 +1016,9 @@ class Driver:
             return bool(self.overview.writing) or any(session.turning for session in self.sessions.values())
 
     def busy(self):
-        """Whether the server must stay up although no page is open: a turn runs, or one waits for a busy agent."""
+        """Whether the server must stay up although no page is open: a turn runs, one waits for a busy agent, or a window watches one."""
         with self.store.lock:
-            return self.overview.writing or any(session.view["state"] in ("running", "busy") for session in self.sessions.values())
+            return self.conversations.watched() or self.overview.writing or any(session.view["state"] in ("running", "busy") for session in self.sessions.values())
 
     # The session record.
 

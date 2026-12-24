@@ -3,6 +3,7 @@ recorded from the real one, and no model. Its folder is $FAKE_BOB:
 
   plan.json      {"version": "2.2.0", "hooks": true, "turns": [[step, ...], ...]}: what each prompt it accepts does
                  "byPrompt": {the start of a prompt: [step, ...]} goes before them
+                 "replay": [update, ...] is what it sends of the earlier conversation when it opens one
                  "anyMode": true is a Bob that opens every conversation in its own mode
   busy, signed_out   while such a file is there, a prompt, or a new conversation, is refused
   log.jsonl      what it got: starts, conversations, prompts with their context, answers to its requests
@@ -154,7 +155,8 @@ def answer(method, params):
         log("load", sid=sid)
         if sid not in (kept("sessions") or []):
             return {"error": {"code": -32002, "message": "Resource not found"}}
-        update(sid, sessionUpdate="agent_message_chunk", content={"type": "text", "text": "An old answer."})
+        for said in plan().get("replay", [{"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "An old answer."}}]):
+            update(sid, **said)
         update(sid, sessionUpdate="usage_update", used=100, size=1000, cost={"amount": (kept("costs") or {}).get(sid, 0), "currency": "XXX"})
         hook("start", "SessionStart", sid, source="resume")
         return {"result": {}}

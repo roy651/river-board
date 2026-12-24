@@ -62,6 +62,7 @@ import board_team
 import board_teams
 import board_updates
 import board_waits
+import board_watch
 import board_work
 from board_areas import move_area_writes
 from board_cards import Refused, is_on_ice, move_out_writes, move_session_writes, move_under_writes, state_problem, whole
@@ -305,6 +306,18 @@ STAND_IN = """
       const answer = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(answer.error || "the board's server answered " + response.status);
       return answer;
+    },
+    // The window with the conversation of an agent the board runs (watch.html), one per session: a second press brings it to
+    // the front. Its links find this page by its name. False when the browser blocked the window.
+    watch(session) {
+      if (!window.name) window.name = "river-board-" + location.port;
+      const watching = window.open("", "river-board-watch-" + location.port + "-" + session, "popup,width=720,height=900");
+      if (!watching) return false;
+      let there = false;
+      try { there = watching.location.pathname === "/watch"; } catch (e) {}  // it shows the browser's own error page
+      if (!there) watching.location.href = location.origin + "/watch?session=" + encodeURIComponent(session);
+      watching.focus();
+      return true;
     },
     // An img tag sends no header, so the token goes in the query, as it does for the event stream.
     attachmentUrl: (id) => "/api/attachments/" + encodeURIComponent(id) + "?token=" + encodeURIComponent(TOKEN),
@@ -1346,7 +1359,7 @@ class Handler(BaseHTTPRequestHandler):
         if origin is not None and origin != "http://" + own:
             raise Refused(403, "wrong Origin")
         url = urlparse(self.path)
-        if url.path == "/":
+        if url.path in ("/", board_watch.PAGE_PATH):
             return
         if url.path == MANIFEST_PATH or url.path in APP_FILES:
             # These go out without the token, so another site could load one as an image to learn that a board
@@ -1363,6 +1376,11 @@ class Handler(BaseHTTPRequestHandler):
         parts = url.path.strip("/").split("/")
         if url.path == "/":
             self.send_page()
+        elif url.path == board_watch.PAGE_PATH:
+            self.send_html(board_watch.page(self.server.token))
+        elif url.path == board_watch.NEWS_PATH:
+            query = parse_qs(url.query)
+            self.send_json(200, board_watch.news(store.driver, *(query.get(key, [""])[0] for key in ("session", "started", "after"))))
         elif url.path == MANIFEST_PATH:
             self.send_manifest()
         elif url.path in APP_FILES:
@@ -1691,7 +1709,10 @@ class Handler(BaseHTTPRequestHandler):
         head += ('<link rel="manifest" href="' + MANIFEST_PATH + '">\n<link rel="icon" href="/icon.svg" type="image/svg+xml">\n'
                  '<link rel="apple-touch-icon" href="/icon-180.png">\n<meta name="theme-color" content="' + PAGE_BACKGROUND + '">\n')
         stand_in = "<script>" + STAND_IN.replace("__TOKEN__", json.dumps(self.server.token)).replace("__VERSION__", json.dumps(self.server.version)) + "</script>\n"
-        body = (head + stand_in + PAGE.read_text(encoding="utf-8")).encode("utf-8")
+        self.send_html(head + stand_in + PAGE.read_text(encoding="utf-8"))
+
+    def send_html(self, text):
+        body = text.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

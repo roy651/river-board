@@ -6,6 +6,13 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## Unreleased
+
+- "Watch Bob" opens a window with Bob's conversation while he works: what you wrote, his words, each command with its output, what he
+  asked and what you answered, and what the turn cost. It is in the i beside Bob's tab, and on a card beside "Bob is working on
+  this". The window only shows. Nothing of it is written to a file or leaves your machine, and it is gone when the board's
+  server ends.
+
 ## 0.48.0 (2026-12-24)
 
 - One server can hold several teams. Each has its own people, notes and cards, and none sees anything of another. A board is on

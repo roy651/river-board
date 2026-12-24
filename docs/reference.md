@@ -1126,6 +1126,25 @@ board has, so on a new board you set them again.
 - **Trust**: `bob acp` takes a folder with no trust decision as trusted for the session, and refuses one marked untrusted.
   So the hooks run there too.
 
+##### Watch Bob
+
+"Watch Bob" opens a window with Bob's conversation while he works. It is in the i beside the tab of a Bob session, and on a card
+beside "Bob is working on this". There is one window per session: a second press brings it to the front.
+
+- **It shows**, in order: what you wrote, with the card as a heading that leads to it; Bob's words; each command with its state
+  (runs, done, failed, refused) and its output; what Bob asked and what you answered; the end of the turn with its cost. Outputs,
+  Bob's thinking and the line the board itself sends are folded. It follows the newest line, unless you scrolled up.
+- **It only shows.** To write to Bob, put a note on a card. An ask of Bob's is answered on its card.
+- **What was said before the server started** comes first, under "Before the board started", when Bob starts on your next note: Bob
+  then sends his conversation again. He sends no times and no costs of it, nor what he asked. What you wrote on a card is
+  not in it either, only the board's line. What you did with the conversation in a terminal meanwhile is added too.
+- **It stays in the server's memory.** An output can hold a password, so nothing of it is written to a file, a log or a snapshot, and
+  it goes neither to the phone page nor to the team server. When the server ends, it is gone. The last 2,000 entries are kept, at most 5 MB
+  per session. Of one output the first 100 KB are kept, with a line that says so.
+- Explain and the written overview are turns of their own and are not shown.
+- An open window keeps the board's server running, as an open board does. It asks the server for news once a second while Bob works, and
+  less often else.
+
 ##### Bob works without asking (risky)
 
 The switch is in the cog of a board with a Bob session (`meta/settings.bobWithoutAsking`, off by default), under Agents.
@@ -1783,6 +1802,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_push.py` | The lines of the phone push (`board.py push-text`) |
 | `skills/board/board_hooks.py`, `hooks/hooks.json`, `hooks/stop_failure.json` | The hooks: the Stop hook that sends each turn's full text to the board's server, the session start, and, in a file of its own that Claude Code before 2.1.78 leaves out, the note of why a turn failed; on Codex and Bob they also hand replies to the session |
 | `skills/board/board_driver.py`, `skills/board/acp_client.py` | The board running Bob's turns, and the client of the Agent Client Protocol it uses |
+| `skills/board/board_watch.py`, `skills/board/watch.html` | "Watch Bob": the conversation of an agent the board runs, kept in memory, and the window that shows it |
 | `skills/board/board_explain.py` | Explain: the prompt, who explains, the `claude -p` call and the kept answers |
 | `skills/board/board_closed.py` | A turn of an agent the board can run in which it can only answer, for Explain and the overview |
 | `skills/board/board_overview_turn.py` | The written overview of a board whose home session the board runs |
@@ -1810,6 +1830,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `tests/test_agent_codex.py`, `tests/fixtures/codex/` | The contract with Codex, from its documented hook inputs and rollout format, and the Codex hooks |
 | `tests/test_agent_bob.py`, `tests/fixtures/bob/` | The contract with Bob, from recorded hook inputs, and Bob's init, doctor and skill |
 | `tests/test_driver_0420.py`, `tests/test_driver_page_0420.py`, `tests/test_acp_client.py`, `tests/fake_bob.py` | Tests for the board running Bob: the turns, what the page shows and the protocol client, with a stand-in for `bob acp` |
+| `tests/test_watch.py` | Tests for "Watch Bob": what the window shows, its limits, who gets it, and the window in Chrome |
 | `tests/test_doctor.py` | Tests for `doctor`, the hook sightings and `init` |
 | `tests/test_sessions.py` | Tests for the session record, the waiter's first line, the check (exit code 5), the board found through the record, `sessions` and the move of a card to another session |
 | `tests/test_wave2_0410.py` | Tests for the server a command starts (the newer of this code and the installed copy), the hooks finding the board through the session record, the Stop hook's waiter check, the board line at a resume or a compaction, and the "no hooks" mark |

@@ -1098,6 +1098,13 @@ const RUNS_IT = "the board runs it";
 function takesCard(session) { return waits(session) || boardRuns(session) || !noWaiter(session) ? "wakes" : "reads it at its next prompt"; }
 // True for a session of an agent that no waiter wakes: only a prompt, the person's or the board's, starts its turn.
 function noWaiter(session) { const record = recordBehind(session); return record ? record.repliesThroughHooks === true : !!driveOf(session) || serverAgent().repliesThroughHooks; }
+// "Watch Bob": opens the window with what that agent says and does (watch.html). None on a page without the board's server.
+function watchLink(name) {
+  if (!window.board || !window.board.watch) return [];
+  const b = el("button", "linkbtn", "Watch " + driveOf(name).name); b.type = "button"; b.title = "Opens a window with what it says and does";
+  b.addEventListener("click", (ev) => { ev.stopPropagation(); if (!window.board.watch(name)) sayBriefly("The browser blocked the window. Allow pop-ups for this page, then press again."); });
+  return [b];
+}
 // What a session the board runs is doing: {state, line, cards}, the line for those cards.
 function driveView(name) { return (listening.drive || {})[name] || { state: "", line: "", cards: [] }; }
 // The agent of the home session as the board's server knows it, with `problem`, "" when the board can run it, or null.
@@ -1139,6 +1146,7 @@ function driveStatus(s, item) {
   if (!unseen(item)) {
     const question = here ? null : state.items.find(i => i.stream === s.id && i.status === "open" && i.drive && i.drive.aside);
     say(question ? drive.name + " waits for your answer: " + [askId(question, s), question.title].filter(Boolean).join(" ") + "." : drive.name + (now.state === "running" && !other ? " is working on this." : " has read this."));
+    if (!question && now.state === "running" && !other) row.append(...watchLink(session));
     return row;
   }
   if (!boardRuns(session)) {
@@ -2036,7 +2044,13 @@ function jumpToAsk(item) {
 // #W20.10-D23 in the address jumps to that ask. The address then goes back to the board's own, so the same link works
 // again.
 function jumpToHash() {
-  const wanted = location.hash.slice(1);
+  const wanted = location.hash.slice(1), card = /^card-(.+)$/.exec(wanted);
+  if (card) {  // from the window of watchLink
+    const s = state.streams.find(x => x.id === decodeURIComponent(card[1]));
+    showHash();
+    if (s) { if (teamOn) showTeamPage(false); openCard(s); }
+    return;
+  }
   if (!/^W\d+(\.\d+)?-[A-Z]?\d+$/i.test(wanted)) return;
   const item = askNamed(wanted);
   showHash();
@@ -5166,7 +5180,7 @@ function driveAbout(name) {
   const drive = driveOf(name);
   if (!drive || waits(name)) return [];
   const { problem, about } = driveKnown(drive);
-  return [problem ? drive.name + " reads your cards at its next prompt. " + sentence(problem) : problem === "" ? "The board runs it. " + about : ""].filter(Boolean).map(text => el("p", "hint", text));
+  return [problem ? drive.name + " reads your cards at its next prompt. " + sentence(problem) : problem === "" ? "The board runs it. " + about : ""].filter(Boolean).map(text => el("p", "hint", text)).concat(problem === "" ? watchLink(name) : []);
 }
 function sessionDetail(name) {
   const found = sessionRecord(name), about = driveAbout(name);

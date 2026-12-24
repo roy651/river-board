@@ -103,6 +103,7 @@ Known limits:
 | `bob --version` prints the version, which the board's server reads to know whether it can run this Bob. The installer reads it too: older than 2.0 it installs nothing for Bob. | run by hand |
 | `initialize` gives the version in `agentInfo.version`, on 2.0.7 and 2.1.0 too. Those say `bob/extensions` version 1 and send no follow-up forms. | L, run by hand |
 | `session/load` replays the conversation and ends with a `usage_update`; `session/resume` replays nothing and gives no cost. A conversation that is gone answers -32002. | L, B |
+| The replay comes before the answer to `session/load`: each prompt as one `user_message_chunk`, each message whole as one `agent_message_chunk`, each tool call as one `tool_call` that is complete already (`rawInput`, output, status). It has no times, no permission requests, no cost of a turn, and nothing of what a prompt hook added. A refused call is `failed` with "Rejected by user" in its output. | L |
 | `usage_update.cost.amount` is what the conversation cost so far, over every process, with the currency `XXX`. A turn's cost is the difference. | L |
 | A prompt while the conversation runs elsewhere answers -32603 "Internal error" with `data.details` "Task <id> is currently running", at once and with no model call. A lost race for the lock says "is running in another window". | L, B |
 | The lock is a lease of 30 seconds that the running Bob renews, so it outlives a killed Bob by up to that long. | B |
