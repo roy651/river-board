@@ -54,6 +54,7 @@ import board_notes
 import board_overview
 import board_phone_helper
 import board_platform
+import board_agent_asks
 import board_results
 import board_sign_in
 import board_stops
@@ -178,7 +179,7 @@ STAND_IN = """
   // The stream reconnects by itself. Until it does, no session counts as listening. The browser says so at every try, each second while
   // the server is away: who listens is told at the first one, after the error, so that the page draws both together.
   events.onerror = () => {
-    const error = new Error("lost the connection to the board's server. Open the board again in your session to start it");
+    const error = new Error("lost the connection to the board's server. Open the board again from your coding agent to start it");
     for (const callback of errorListeners) callback(error);
     if (!connected) return;
     connected = false;
@@ -662,7 +663,7 @@ class Store:
             if len(named) != len(set(named)):
                 raise Refused(400, "a batch may name a document only once (ids that differ only in case count as one)")
             if not restore:
-                planned = self.with_numbers(self.with_areas(board_waits.carried_on(self, self.with_read_digests(board_results.with_push(self, planned, now_iso()))), by_session))
+                planned = self.with_numbers(self.with_areas(board_agent_asks.with_push(self, board_waits.carried_on(self, self.with_read_digests(board_results.with_push(self, planned, now_iso()))), now_iso()), by_session))
             self.commit(planned, restore)
             if restore:
                 self.number_old_items()
@@ -1271,7 +1272,7 @@ class Store:
         own = agent.current()
         with self.lock:
             self.broadcast(event_text("listening", {"sessions": self.waiting_sessions(), "home": self.home_session(), "records": self.records_for_page(),
-                                                    "agent": {"name": own.SHORT_NAME, "repliesThroughHooks": own.REPLIES_THROUGH_HOOKS},
+                                                    "agent": dict(agent.abilities(own), name=own.SHORT_NAME, repliesThroughHooks=own.REPLIES_THROUGH_HOOKS),
                                                     "drive": self.driver.view() if self.driver else {},
                                                     "drivable": {adapter.SESSION_NAME: dict(drive_fields(adapter), problem=self.driver.problem(adapter) if self.driver else None, about=adapter.DRIVE_INFO, since=self.driver.since_of(adapter) if self.driver else None)
                                                                  for adapter in board_driver.driven_adapters()}}))
@@ -1798,10 +1799,10 @@ class Handler(BaseHTTPRequestHandler):
 def resume_fields(sid, agent_name, folder):
     """`agentName`, `shortName` (how a card names it), `resume`, the command that opens the conversation again ("" when the conversation's agent has none
     to give), `repliesThroughHooks`, true for an agent without a waiter, and `drive`, {agent, name} for an agent whose
-    turns the board can run, else null."""
+    turns the board can run, else null. And what the agent has (agent.abilities)."""
     adapter = agent.AGENTS.get(agent_name) or agent.current()
-    return {"agentName": adapter.DISPLAY_NAME, "shortName": adapter.SHORT_NAME, "resume": adapter.resume_command(sid, folder), "repliesThroughHooks": adapter.REPLIES_THROUGH_HOOKS,
-            "drive": drive_fields(adapter)}
+    return dict(agent.abilities(adapter), **{"agentName": adapter.DISPLAY_NAME, "shortName": adapter.SHORT_NAME, "resume": adapter.resume_command(sid, folder), "repliesThroughHooks": adapter.REPLIES_THROUGH_HOOKS,
+            "drive": drive_fields(adapter)})
 
 
 def drive_fields(adapter):

@@ -56,7 +56,7 @@ finish(look);
 
     def test_the_cards_updates_and_the_area_tab(self):
         look = self.look("home")
-        self.assertIn("Session bob is listening.", look["updates"])
+        self.assertIn("The board runs Bob here: what you write starts a turn.", look["updates"])
         self.assertEqual(look["area"]["title"], "Run by session bob, " + RUNS_IT)
 
     def test_the_info_says_who_runs_it(self):

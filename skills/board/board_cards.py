@@ -12,7 +12,7 @@ def state_problem(state):
     """What is wrong with a card's state, with what to write in its place, or None."""
     if state is None or state in STATES:
         return None
-    return ("the board does not know the state " + repr(state) + ". A state is one of " + ", ".join(STATES) + ". Claude works on it: running. "
+    return ("the board does not know the state " + repr(state) + ". A state is one of " + ", ".join(STATES) + ". The agent works on it: running. "
             "The person has to act: you. It waits for a person or a card: blocked")
 
 

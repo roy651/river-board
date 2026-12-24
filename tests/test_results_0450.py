@@ -49,14 +49,14 @@ class StateTest(BoardTest):
             status, answer = self.write(put("streams", "a", no=1, title="A", state=state))
             self.assertEqual(status, 400, state)
             self.assertIn("you, running, blocked, idle, parked, done, incoming", answer["error"])
-            self.assertIn("Claude works on it: running.", answer["error"])
+            self.assertIn("The agent works on it: running.", answer["error"])
         self.assertEqual(self.call("GET", "/api/docs/streams")[1]["docs"], [])
         for state in ("you", "running", "idle", "done", "incoming", None):
             self.assertEqual(self.write(put("streams", "a", no=1, title="A", state=state))[0], 200, state)
         self.assertEqual(self.write(put("streams", "b", no=2, title="No state"))[0], 200)
         said = self.cli("update", "streams", "a", "--data", '{"state": "claude"}')
         self.assertNotEqual(said.returncode, 0)
-        self.assertIn("Claude works on it: running.", said.stderr)
+        self.assertIn("The agent works on it: running.", said.stderr)
         self.assertEqual(self.write(change("streams", "a", state="active", title="New"))[0], 400)
         self.assertEqual(self.call("GET", "/api/docs/streams/a")[1]["data"]["title"], "A")
 

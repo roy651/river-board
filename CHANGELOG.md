@@ -6,6 +6,24 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## Unreleased
+
+- The page names the agent it means, or fits all of them. A card the board runs with Bob or Antigravity says so, and no longer that a
+  session listens. A due run waits for its agent by name. Compact shows only with Claude Code at home, and Claude Code's meters
+  say whose they are beside another agent.
+- The phone page's button on a card is "Write a note", since the note goes to whichever agent works on the card. The session publishes the
+  page once more for it.
+- **What Bob and Antigravity ask reaches your phone**, when the home session is one of Claude Code's: a permission, a question, or why the
+  board stopped, and a card they finished when you ticked "Cards done". The home session wakes for it after 20 seconds, once for all that
+  waits, and not while you are at the board's page. You can answer on the phone page. It costs a turn of the home session.
+- A turn's list of what ran without a question names the files Bob changed too, such as "changed auth/a.txt", as Antigravity's does.
+- The i of an Antigravity tab says why Explain and the written overview do not run through it: it has no mode without tools.
+- The i of a Bob tab and the connection check have the line that opens Bob's conversation again in a terminal, as for the other agents.
+- When a conversation of Bob or Antigravity is in use in another window, the card says since when and what to do there. The board goes on by itself.
+- Quota used up, signed out, too old or gone: the same words and the same two buttons, "Try again" and "Leave it", for Bob and for Antigravity.
+  A used-up quota is told as such, with what the agent says, and no longer as "could not finish" with a line of code. While an agent is
+  too old or gone, the line under your reply says that the board looks again every 2 minutes.
+
 ## 0.50.1 (2026-12-24)
 
 - **The board runs Antigravity as it runs Bob, without a switch of its own.** "Let the board run Antigravity" is gone from the settings menu:

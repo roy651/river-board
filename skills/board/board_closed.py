@@ -20,6 +20,7 @@ import threading
 import time
 
 import board_driver
+import board_unable
 from acp_client import AcpClient, AgentError, AgentGone, STOP_SECONDS
 from board_hooks import NO_TURNS_VARIABLE
 
@@ -149,9 +150,10 @@ def ask(adapter, driver, task, role, prompt, seconds):
         acted = True
         raise
     except AgentError as error:
-        if error.code == board_driver.SIGNED_OUT:
-            raise Failed(502, name + " is signed out. Run " + adapter.DRIVE_SIGN_IN + " in a terminal and sign in, then try again.")
-        raise Failed(502, name + " could not answer: " + error.text[:REASON_MAX].rstrip(".") + ".")
+        why = board_unable.why(adapter, error)
+        if why:
+            raise Failed(502, board_unable.in_a_sentence(adapter, why))
+        raise Failed(502, name + " could not answer: " + board_unable.words_of(adapter, error.text)[:REASON_MAX].rstrip(".") + ".")
     except (AgentGone, OSError):
         raise Failed(502, name + " ended before it answered. Try again.")
     finally:

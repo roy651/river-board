@@ -24,7 +24,7 @@ Session per session name, each with its own thread, talks to the agent over acp_
   (DRIVE_ALONE_BOARD_ALLOWS) goes on asking, and in such a turn the board itself allows each request once (board_allow.py).
 - An agent that loses a turn when two programs have its conversation open (the adapter's conversation_file) gets no turn while
   another one has it, and its process ends with each turn. One whose turn ends without a word at a Deny gets one more prompt.
-- What stops the board (signed out, too old, busy for long, too many turns, a failure) is an open item too, a hold:
+- What stops the board (a used-up quota, signed out, too old, busy for long, too many turns, a failure) is an open item too, a hold:
   nothing runs for the session until the person chooses its first option. A turn that ends early is run again once by
   itself, but not after the agent had started a tool: that is a hold.
 
@@ -54,6 +54,7 @@ import board_forms
 import board_hooks
 import board_parts
 import board_platform
+import board_unable
 import board_watch
 from acp_client import AgentError, AgentGone, STOP_SECONDS
 from board_cards import Refused, label_of, whole
@@ -71,15 +72,14 @@ ROOM_SECONDS = 0.5            # how often a turn that waits for the person looks
 TICK_SECONDS = 0.25           # how often a turn looks at what the agent sent and what the person answered
 IMAGES_MAX = 10 * 1024 * 1024  # bytes of images sent with a prompt; the rest go as paths, which the hook always gives
 PROTOCOL = 1
-SIGNED_OUT = -32000           # the protocol's error codes
+SIGNED_OUT = board_unable.SIGNED_OUT   # the protocol's error codes
 NO_SESSION = -32002
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp")
 WORK = ("agent_message_chunk", "agent_thought_chunk", "tool_call", "plan")   # the updates that mean the turn runs
 PROMPT = "The person wrote to you on the board. What they wrote is in your context, from river-board."
 PROMPT_AGAIN = "Your last turn was cut off. What the person wrote on the board is in your context again, from river-board: go on where you stopped."
 STOPPED_WAITING = " stopped waiting"
-LEAVE = "Leave it"
-RETRY = "Try again"
+RETRY, LEAVE = board_unable.RETRY, board_unable.LEAVE
 OFF_VARIABLE = "RIVER_BOARD_RUN_AGENTS"   # "off": no agent is started. For the tests, whose boards must not run the person's own Bob
 
 
@@ -239,7 +239,8 @@ class Turn:
         self.denied = ""             # what the person said no to last, until the agent was told in words
 
     def ran(self):
-        """What ran without a question to the person: each command, and {"did": words} for what else the board allowed by itself."""
+        """What ran without a question to the person: each command, {"did": words} for what else the board allowed by itself, and each file
+        the agent changed because its own settings allow it, once."""
         import board_allow
         found = []
         for call_id, call in self.tools.items():
@@ -248,6 +249,8 @@ class Turn:
             if command_of(call):
                 found.append(command_of(call))
             elif call_id in self.allowed:
+                found.append({"did": board_allow.done(call, self.folder)})
+            elif board_allow.changed_a_file(call) and {"did": board_allow.done(call, self.folder)} not in found:
                 found.append({"did": board_allow.done(call, self.folder)})
         return found
 
@@ -267,7 +270,7 @@ class Session:
         self.alone = False           # whether that process runs without asking
         self.spent = None            # what the conversation had cost at the end of its last turn here
         self.ended = ""              # when this process's last turn ended
-        self.busy_since = None
+        self.busy_since, self.busy_at = None, ""   # as the clock of this process counts, and for the page
         self.turning = False         # from a turn's start to its end
         self.now = None              # the Turn whose prompt runs
         self.retry_at = 0            # not before this moment, while the agent is busy elsewhere
@@ -340,9 +343,9 @@ class Session:
         """The board can run the agent, and the session is still this agent's."""
         return self.driver.can_run(self.adapter) and self.driver.adapter_of(self.name) is self.adapter
 
-    def show(self, state, line="", cards=()):
-        """What the page shows of this session: its state and a line for these cards."""
-        view = {"state": state, "line": line, "cards": sorted(set(cards))}
+    def show(self, state, line="", cards=(), **more):
+        """What the page shows of this session: its state and a line for these cards. Of a busy one also `since` when, and what to `do`."""
+        view = dict(more, state=state, line=line, cards=sorted(set(cards)))
         if view != self.view:
             self.view = view
             self.store.announce_listening()
@@ -374,15 +377,8 @@ class Session:
         name, adapter = self.adapter.SHORT_NAME, self.adapter
         command = lambda text: {"t": "code", "v": text}
         said = lambda text: {"t": "p", "v": text}
-        if why == "signin":
-            item = {"kind": "action", "title": "Sign in to " + name, "blocks": [
-                said(name + " is signed out, so the board cannot run it. Run this in a terminal and sign in, then choose " + RETRY + "."), command(adapter.DRIVE_SIGN_IN)]}
-        elif why == "update":
-            item = {"kind": "action", "title": "Update " + name, "blocks": [
-                said("The board runs " + name + " " + ".".join(map(str, adapter.DRIVE_MIN_VERSION)) + " or later, and this one is " + reason + ". Update it, then choose " + RETRY + "."), command(adapter.DRIVE_UPDATE)]}
-        elif why == "missing":
-            item = {"kind": "action", "title": "Install " + name, "blocks": [
-                said("The board's server does not find " + name + ". " + adapter.INSTALL_HINT + " Then choose " + RETRY + ".")]}
+        if why in board_unable.WHYS:
+            item = board_unable.item(adapter, why, reason)
         elif why == "hooks":
             item = {"kind": "action", "title": "Install river-board's hooks for " + name, "blocks": [
                 said(name + (" has no river-board hooks in this project" if reason else " ran without river-board's hooks") + ", so it did not get what you wrote. Run this, then choose " + RETRY + "."),
@@ -396,7 +392,7 @@ class Session:
             title, words = adapter.DRIVE_BUSY_HOLD
             item = {"kind": "decision", "title": title, "options": [RETRY, LEAVE], "blocks": [said(words.format(minutes=BUSY_GIVE_UP_SECONDS // 60))]}
         else:
-            item = {"kind": "decision", "title": name + " could not finish", "options": [RETRY, LEAVE], "blocks": [said(one_line(reason, 600))]}
+            item = {"kind": "decision", "title": name + " could not finish", "options": [RETRY, LEAVE], "blocks": [said(one_line(board_unable.words_of(adapter, reason), 600))]}
         item.setdefault("options", [RETRY])
         self.busy_since = None
         self.show("held")
@@ -581,7 +577,7 @@ class Session:
                 return self.busy(waiting)
             if turn and turn.begun:
                 self.driver.cut_off(self)
-            self.hold(waiting, "signin" if error.code == SIGNED_OUT else "failed", error.text)
+            self.hold(waiting, board_unable.why(self.adapter, error) or "failed", error.text)
         except Exception as error:  # the agent is gone, or the board itself failed in the turn, such as on a card deleted meanwhile
             if not isinstance(error, AgentGone):
                 print("The board's turn of " + self.name + " failed: " + repr(error), file=sys.stderr, flush=True)
@@ -608,11 +604,12 @@ class Session:
         return None
 
     def busy(self, waiting):
-        self.busy_since = self.busy_since or time.monotonic()
+        if self.busy_since is None:
+            self.busy_since, self.busy_at = time.monotonic(), now_iso()
         if time.monotonic() - self.busy_since >= BUSY_GIVE_UP_SECONDS:
             self.hold(waiting, "busy")
             return None
-        self.show("busy", self.adapter.DRIVE_BUSY_LINE, [card["id"] for card, _ in waiting])
+        self.show("busy", self.adapter.DRIVE_BUSY_LINE, [card["id"] for card, _ in waiting], since=self.busy_at, do=self.adapter.DRIVE_BUSY_DO)
         self.retry_at = time.monotonic() + BUSY_RETRY_SECONDS
         return BUSY_RETRY_SECONDS
 
@@ -988,7 +985,9 @@ def check_writes(store, writes, phone=False, restore=False):
         if not driven and ("drive" not in data or restore):
             continue
         answers = driven and phone and write.get("op") == "update" and set(data) <= PHONE_FIELDS and data.get("status") == "answered"
-        if not answers:
+        # That its push went to the phone says nothing for the person (board_agent_asks.py).
+        pushed = driven and write.get("op") == "update" and set(data) == {"pushedAt"} and isinstance(data["pushedAt"], str)
+        if not answers and not pushed:
             raise Refused(403, "items/" + str(write.get("doc_id")) + " is an ask of an agent the board runs: only the person answers it, on the page or the phone page")
 
 

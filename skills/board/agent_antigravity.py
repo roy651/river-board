@@ -2,8 +2,8 @@
 later), and the only module that names it. Its facts, each with where it comes from, are in docs/agents/antigravity.md.
 
 agent.py picks this module when $RIVER_BOARD_AGENT is "antigravity", or when it is unset and the shell is an Antigravity
-session's. It has the functions agent_bob.py has, but for those of a turn without tools: Explain and the written overview
-stay with Claude Code or Bob.
+session's. It has the functions agent_bob.py has, but for those of a turn without tools (DRIVE_NOT_CLOSED): Explain and the
+written overview stay with Claude Code or Bob.
 
 What differs from Bob, and shapes this module and what board_driver.py asks of it:
 - On a private Google account Google may read the texts and train on them. DRIVE_WARNING says so in the installer, in the connection
@@ -250,7 +250,9 @@ DRIVE_WARNING_FOR_THE_PAGE = DRIVE_RISK + " " + DRIVE_OPT_OUT   # the page adds 
 DRIVE_WARNING = DRIVE_WARNING_FOR_THE_PAGE + " Google's page on this setting: " + DRIVE_OPT_OUT_URL   # for a terminal
 DRIVE_HAD_SWITCH = True             # until 0.50.0 the board ran it only while the person had that on: see board_driver.Driver.since_of
 DRIVE_ABOUT = "What you write on a card starts Antigravity. Each turn uses up some of your quota. Antigravity asks you for each command and each change that its own permission settings do not allow."
-DRIVE_INFO = "What you write on a card starts Antigravity. Each turn uses up some of your quota. " + APPROVALS + " " + DRIVE_WARNING_FOR_THE_PAGE
+# A teammate can have written what those two get, so nothing may run in such a turn, and Antigravity has no mode for that: see the docs.
+DRIVE_NOT_CLOSED = "Explain and the written overview do not run through Antigravity: a teammate can have written their texts, and it has no mode without tools."
+DRIVE_INFO = "What you write on a card starts Antigravity. Each turn uses up some of your quota. " + APPROVALS + " " + DRIVE_NOT_CLOSED + " " + DRIVE_WARNING_FOR_THE_PAGE
 DRIVE_SPENDS = "uses up some of your quota"
 DRIVE_ALONE = []                    # no option of its own. Its mode "auto" was never tried, and what that lets through is Google's to change
 DRIVE_ALONE_SETTING = "antigravityWithoutAsking"   # its switch in meta/settings
@@ -269,8 +271,10 @@ DRIVE_MIN_VERSION = MIN_VERSION     # the oldest one tried
 DRIVE_UPDATE = "agy update"
 DRIVE_UPDATE_WORDS = "The board runs Antigravity from 1.6 on. To update it, in a terminal: " + DRIVE_UPDATE
 DRIVE_SIGN_IN = "agy login"
+DRIVE_QUOTA = re.compile(r"quota (?:limit|reached|exhausted)|(?:exhausted your|out of) quota|usage limit reached|RESOURCE_EXHAUSTED", re.IGNORECASE)   # words in the program, not seen in a turn
 DRIVE_BUSY = re.compile(r"(?!)")    # it has no error for a conversation open elsewhere: see conversation_file
-DRIVE_BUSY_LINE = "Antigravity's conversation is open in another window. Close it there"
+DRIVE_BUSY_LINE = "Antigravity's conversation is open in another window"
+DRIVE_BUSY_DO = "Close it there"
 DRIVE_BUSY_HOLD = ("Antigravity's conversation is open in another window", "It has been open there for {minutes} minutes, so what you wrote still waits. With two windows on one conversation, "
                    "Antigravity loses what one of them did. Close it there, then choose Try again.")
 

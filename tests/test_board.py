@@ -73,7 +73,7 @@ PAGE_CONSTS = ("const AREA_MAX", "const ALL_TABS", "let windowTab", "const ASK_L
 # What the drawings ask of the sessions the board runs, for page code that runs by function: none here. The whole page in
 # Chrome shows them (test_driver_page_0420.py).
 NO_DRIVE = """Object.assign(globalThis, { driveOf: () => null, driveAbout: () => [], boardRuns: () => false, driveStatus: () => null, driveView: () => ({ state: "", line: "", cards: [] }), showBobAlone() {}, showAntigravityAlone() {},
-  agentName: () => "Claude", cardAgent: () => "Claude", lineAgent: () => "Claude", takesCard: () => "wakes" });
+  agentName: () => "Claude", cardAgent: () => "Claude", lineAgent: () => "Claude", takesCard: () => "wakes", agentCan: () => true, noWaiter: () => false });
 // What 0.44.0's drawings ask about the agent that explains, the new card's form and a blocked card, where a test does not
 // bring the page's own.
 for (const [name, plain] of Object.entries({ explainCosts: () => "", drawExplainNote() {}, whoExplains: () => ({ key: "claude", name: "Claude", costs: false }), explainersChanged() {},
@@ -4415,7 +4415,7 @@ const button = (node, label) => all(node).find(n => n.tag === "button" && textOf
 const item = { id: "i1", stream: "s1" };
 const reply = () => sendItem(item, { choice: "", reply: "hi" });
 const note = async () => { drafts["ask:s1"] = { reply: "a note", files: [] }; await button(noteBox({ id: "s1", title: "S" }), "Send").handlers.click(); };
-const lost = new Error("lost the connection to the board's server. Open the board again in your session to start it");
+const lost = new Error("lost the connection to the board's server. Open the board again from your coding agent to start it");
 const disconnect = () => { for (const callback of streamErrors) callback(lost); };
 const snapshot = () => { for (const callback of snapshots) callback({ docs: [] }); };
 (async () => {
@@ -4435,9 +4435,9 @@ const snapshot = () => { for (const callback of snapshots) callback({ docs: [] }
 })();
 """
         result = self.run_page_code(script)
-        down = "The board's server is not running. Your text is kept: open the board again in your session, then send it."
+        down = "The board's server is not running. Your text is kept: open the board again from your coding agent, then send it."
         refused = "Could not save: no document items/i1 to update. Your text is still in the box."
-        lost = "The board's store reported: lost the connection to the board's server. Open the board again in your session to start it"
+        lost = "The board's store reported: lost the connection to the board's server. Open the board again from your coding agent to start it"
         # No answer at all: the server is down. A later send that goes through clears it.
         self.assertEqual((result["down"], result["afterSend"]), (down, ""))
         # The stream's errors while the server stays down leave the text in place; the snapshot after the reconnect clears it.
@@ -4455,7 +4455,7 @@ const state = { error: "" };
 function render() {}
 const after = (banner) => { state.error = banner; clearSendFailure(); return state.error; };
 const others = [
-  "The board's store reported: lost the connection to the board's server. Open the board again in your session to start it",
+  "The board's store reported: lost the connection to the board's server. Open the board again from your coding agent to start it",
   "The board's store reported: an error",
   "The board's store did not answer. Reload the page, or run /board in the session.",
   "Not saved: the card is done.",
@@ -5251,7 +5251,7 @@ console.log(JSON.stringify(result));
         london = " Repeats daily at 09:00 Europe/London."
         self.assertEqual(result["parked"]["lines"], [["span", "Next run 2026-12-17 11:00 GMT+2." + london]])
         self.assertEqual(result["parked"]["tooltip"], "Next run 2026-12-17 11:00 GMT+2." + london)
-        self.assertEqual(result["late"]["lines"], [["span", "Next run 2026-12-16 11:00 GMT+2. Waiting for a session to run it." + london]])
+        self.assertEqual(result["late"]["lines"], [["span", "Next run 2026-12-16 11:00 GMT+2. Waiting for Claude to run it." + london]])
         self.assertEqual(result["paused"]["lines"], [["span", "Paused." + london]])
         self.assertEqual(result["running"]["lines"], [["span", "Running now. Repeats every 6 hours."]])
         self.assertEqual(result["stuck"]["lines"], [["span", "The run of 2026-12-16 11:00 GMT+2 did not finish: Claude clears it at its next turn. Repeats every hour."]])
@@ -5473,7 +5473,7 @@ console.log(JSON.stringify({ drawn, noAttention, made, badHours, zones, hourly: 
         # The form's submit writes these fields into the new card and the note as its first item.
         self.assertIn("recurring ? recurring.card : {}, newStreamPlace(), newStreamPrivacy());", page)
         self.assertIn("const note = recurring ? recurring.note : text,", page)
-        self.assertIn('<label class="check"><input type="checkbox" id="nsRepeat"> <span id="nsRepeatWords">New recurring card: Claude runs it on a schedule</span></label>', page)
+        self.assertIn('<label class="check"><input type="checkbox" id="nsRepeat"> <span id="nsRepeatWords">New recurring card, run on a schedule</span></label>', page)
 
 
 class CliTest(BoardTest):

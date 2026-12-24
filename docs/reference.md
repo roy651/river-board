@@ -411,14 +411,14 @@ the reply comes in as a note on the card instead, and the page says so under the
 
 Every card is folded when the page opens. A tap opens one, and it stays open while the page is.
 
-A note to any card: each card, once unfolded, has a "Note to Claude" button under its asks. It opens a text box with
+A note to any card: each card, once unfolded, has a "Write a note" button under its asks. It opens a text box with
 Send (up to 4,000 characters). The note shows on the card as a reply does, "Waiting for the session" then "Received
 HH:MM", and counts on the bar. The session puts it on the card as your note, as if you had written it on the board
 page, and the card's session answers it there. A note for a card that left the board meanwhile goes to the board's log.
 Under the button the card shows your notes waiting or copied, and those received in the last 24 hours.
 
 Once each open ask of a card that needs you has your reply (saving, waiting or received, written against the ask as
-the page shows it now), the card moves from Needs you to Sent, and each of those asks says "Sent, with Claude". The
+the page shows it now), the card moves from Needs you to Sent, and each of those asks says "Sent". The
 Sent tab shows only when it has a card. When the session changes the ask or the card's state, the card follows the
 copy again.
 
@@ -498,6 +498,12 @@ reads. One recurring card can do it alone: the tick "Tell my phone when a run ha
 [Recurring cards](#recurring-cards)). There is no push for asks you wrote, for progress, or for a turn with no new ask. Setup: Claude Code sends it
 only with "Push when Claude decides" on in `/config` (`board.py doctor` shows the setting), and skips it while you are
 at the terminal. Codex has no push.
+
+What Bob or Antigravity asks pushes too, on a board whose home session is one of Claude Code's: a permission, a question, or why the
+board stopped, and with the tick for cards done a card they finished. They have no push of their own, so the home session's waiter wakes
+for it 20 seconds later, with one push for all that waits, and not while you are at the board's page. Your answer on the phone page reaches
+the agent as one on the board's page does. It costs a turn of the home session. With another agent as the home session nothing is pushed,
+and the settings menu says so.
 
 A new team note pushes too, once: the home session's waiter wakes for it, and the session pushes "W5 needs you: Note
 from Bob" (or "W12.1 needs you: Bob replied" for a reply on a tracking card, or on the card your FYI note went out from). The note's own text stays off the
@@ -1101,8 +1107,9 @@ board has, so on a new board you set them again.
   IBM Bob app's Settings, or `approval` in `~/.bob/settings/settings.json` where there is no app. With much allowed there, it creates files and runs commands
   without asking, here as in the terminal. The board never adds an approval, and cannot stop what Bob allows itself.
 - **What ran without a question** is on the card: the line of a turn has "Bob ran 6 commands", which opens the list. It has the
-  commands alone, without their output, at most 200 characters of each and 100 of a turn. A command that looks as if it holds a
-  password or a token shows its first two words at most. The board cannot know every form. Files that Bob changed with its own tool are not in it.
+  commands alone, without their output, at most 200 characters of each and 100 of a turn, and the files Bob changed with its own tool by
+  name, "changed auth/a.txt", once each. With such files the line says "Bob did 3 things without asking". A command that looks as if it holds a
+  password or a token shows its first two words at most. The board cannot know every form. A file Bob only read is not in it.
 - **A question does not hold up the rest.** Bob does one turn at a time, so while it waits for your answer on W87 and you write on
   W73, the board ends that turn and Bob works on W73. The question stays open: "Bob waits here for your answer and works on W73
   meanwhile". Your answer starts a turn that goes on where Bob stopped, and when Bob then asks for the very same thing, with the same
@@ -1125,10 +1132,22 @@ board has, so on a new board you set them again.
   closes the replies it was about, and those you wrote since still go to Bob.
 - **Silence**: a turn with no word from Bob for 30 minutes is ended, but not while an ask is open or a tool runs.
 - **On a team**, Bob's asks and your answers to them are left out of what teammates see of the card.
-- **Busy**: Bob works on a conversation in one place at a time. The card says "Bob is busy in another window", the server
-  tries every 15 seconds, and asks after 30 minutes. After a crash Bob can count as busy for half a minute.
-- **Signed out, too old, not installed, or without river-board's hooks**: one ask with the command. Nothing runs until you
-  answer it.
+- **Busy**: Bob works on a conversation in one place at a time. The card says "Bob is busy in another window since 14:05. Let it
+  finish there, or stop it, and the board goes on by itself." The server tries every 15 seconds, and asks after 30 minutes. For Antigravity
+  an open window is enough: "Antigravity's conversation is open in another window since 14:05. Close it there, and the board goes on by itself." After a crash Bob can count as busy for half a minute.
+- **Quota used up, signed out, too old or gone**: one ask with the same words and the same two buttons for each agent, "Try again" and
+  "Leave it", which closes the replies it was about. Nothing runs until you answer it. Without river-board's hooks it is an ask with the
+  command and "Try again".
+
+  | What | The ask | What to do, for Bob | For Antigravity |
+  |---|---|---|---|
+  | The quota is used up | "Bob's quota is used up", with what the agent said | More coins, or the next month | Wait until it resets: `agy usage --json` says when |
+  | Signed out | "Sign in to Bob" | `bob` | `agy login` |
+  | Too old | "Update Bob", with its version and the one it needs | `npm install -g @ibm/bob@latest` | `agy update` |
+  | Gone | "Install Bob" | `npm install -g @ibm/bob` | See https://antigravity.google |
+
+  When the board already knows that an agent is too old or gone, there is no ask: the line under your reply says so, and that the board looks
+  again every 2 minutes. Explain and the written overview say the first two in a sentence of their own.
 - **The limit**: 20 turns an hour for the board (`meta/settings.turnsPerHour` gives another number), then an ask. Left
   alone it goes on when the hour has room.
 - **Trust**: `bob acp` takes a folder with no trust decision as trusted for the session, and refuses one marked untrusted.
@@ -1296,7 +1315,7 @@ what Bob does without asking; doctor does not read it) and other skills (see "Bo
 The settings menu's Connection check shows the same, as the board's server sees it (the home session, with any agent's hooks counted), and the
 Sessions table from the session record: one row per session name and conversation, the home session first, with the
 conversation id, agent, waiter, last start, last turn end, last prompt and the command that resumes it, with a copy
-button (Claude Code: `claude --resume <id>` in the folder it started in; Codex: from its own list of sessions).
+button (Claude Code: `claude --resume <id>` in the folder it started in, IBM Bob: `bob --resume <id>`, Antigravity: `agy --conversation <id>`; Codex: from its own list of sessions).
 
 ### init
 
@@ -1887,6 +1906,8 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_overview_turn.py` | The written overview of a board whose home session the board runs |
 | `skills/board/board_stops.py` | Why a session stopped: the file the hook leaves, and the server's reading of it |
 | `skills/board/board_sign_in.py` | The day the agent's sign-in ends, for the page's reminder |
+| `skills/board/board_unable.py` | Quota used up, signed out, too old, gone: the same words and buttons for each agent the board runs |
+| `skills/board/board_agent_asks.py` | The phone push of what an agent the board runs asks: which ask waits for it, and until when |
 | `skills/board/board_results.py` | The phone push of a recurring card's result: which result waits for it, and until when |
 | `skills/board/board_updates.py` | The daily check of the published version, and the changelog's reader for What's new |
 | `skills/board/agent.py`, `skills/board/agent_claude.py`, `skills/board/agent_codex.py`, `skills/board/agent_bob.py`, `skills/board/agent_antigravity.py` | The agent adapters: everything that depends on Claude Code, Codex, Bob or Antigravity (see Agents) |

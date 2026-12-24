@@ -52,7 +52,7 @@ finish({ named: words().filter(w => /claude|\\/board\\b|\\/plugin|reload-plugins
             self.assertEqual((hidden_phone, result["phone"]), ([], False), result)
             self.assertEqual((result["send"], result["repeat"]), ("Send to Bob", "New recurring card: Bob runs it at its first prompt after each due time"))
         self.assertEqual(result["empty"], "No cards yet. Bob reads a card at its next prompt in this folder. " + OLD + ".")
-        self.assertEqual(result["away"], "No session is listening. Replies are read at Bob's next turn.")
+        self.assertEqual(result["away"], "Bob reads replies at its next prompt.")
 
     def test_a_board_of_codex_with_no_conversation_yet_names_codex(self):
         fixture = self.fixture(streams=[card("w1", 1, "idle")], home="app", records={}, agent={"name": "Codex", "repliesThroughHooks": True}, ping={"explain": {"by": None, "installed": []}})

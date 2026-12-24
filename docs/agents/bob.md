@@ -84,6 +84,7 @@ Known limits:
 |---|---|
 | The shell commands Bob runs get `BOB_SESSION=1` (and `BOB_SUPERVISED`) and no session id. | R |
 | A running Bob shows as `node` in `ps` (`bob` is a node script), so the process walk that tells Codex from Claude Code does not find it. `BOB_SESSION=1` decides instead. Checked with a stand-in script, not a running Bob. | B |
+| `bob --resume <id>` opens a conversation again. The id is the one the hooks receive and `bob acp` calls the session id. One that belongs to another folder is refused, so the board's line starts in the conversation's folder. Not tried with a conversation the board started. | B (2.2.0), the package's README |
 | `bob --version` prints the version (2.1.0 on the machine this was written on). | run by hand |
 
 ## Skills and trust
@@ -108,6 +109,7 @@ Known limits:
 | A prompt while the conversation runs elsewhere answers -32603 "Internal error" with `data.details` "Task <id> is currently running", at once and with no model call. A lost race for the lock says "is running in another window". | L, B |
 | The lock is a lease of 30 seconds that the running Bob renews, so it outlives a killed Bob by up to that long. | B |
 | Signed out, `session/new` answers -32000 "Authentication required". | L |
+| When the coins are used up, or the plan ended, the turn fails with the error `BudgetExceededError` or `TrialExpiredError`: the name, a colon and an object with `title` and `description`. The card shows the description. Not seen in a turn. | B |
 | A tool call is told of as `tool_call` with the status `pending`, before its permission request, then as `tool_call_update` with `in_progress` and `completed`. The board counts a tool as started from `in_progress` on, or once you allowed it. | L |
 | When a follow-up form comes back with a choice and other text, Bob's tool gives the model the text only. So the board puts the choice in the text too. | B |
 | Bob asks only for what its own approval settings do not allow already (its `approval` key in `~/.bob/settings/settings.json`, "Tool Auto-approval" in the IBM Bob app's Settings; river-board never reads that file). With them open it creates files and runs commands with no request, so none reaches the board. | reported from use, 2026-12-22 |
@@ -118,6 +120,7 @@ Known limits:
 | `bob acp --auto-approve` approves every tool call but those for which Bob requires a person: a command its check finds risky, one on the ask list, its own folder, outside the workspace when that is not allowed. It holds for the process. The deny list is checked before it. It has no effect in an untrusted folder. | B |
 | With it, `echo`, `mkdir ... && touch ... && ls`, `python3 -c ...` and a new file ran with no request. `rm -rf sub && ls -la` still asked, with "Allow once" and "Reject" and no "Always allow", and a follow-up question still came. | L, 2026-12-23 |
 | A command that runs goes from `pending` to `in_progress`, then to `completed`, or to `failed` when it exits with an error. One that was rejected goes from `pending` to `failed`. So the list of what ran takes those that were `in_progress`. | L, 2026-12-23 |
+| A tool call names its `kind`: `edit` or `delete` for its tools that change files, `read`, `execute`, `search`, `fetch` or `other`. `locations` has the file, from the tool's argument `path`, `file`, `filePath` or `uri`. So the card names the changed files. | B |
 | `session/cancel` in the middle of a permission request ends the prompt at once with the stop reason `cancelled`, and the tool call as `failed`. The next prompt in the same process goes on with the conversation: Bob knew what was said before. Told "Your request was allowed: <command>. Go on where you stopped.", it asked for the same command again, with the same arguments and a new `toolCallId`. The same after the process was stopped with the request open and `session/load` in a new one. | L, 2026-12-23 |
 | "Always allow" (`allow_always`) is not offered for what always needs a person, such as a risky command. | B, L |
 
