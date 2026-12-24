@@ -46,7 +46,7 @@ const late = see();
 openSessionInfo("bob");
 finish({ row: row.textContent, late, about: byId("sessionBody").textContent });
 """)
-        self.assertEqual(result["row"], "Bob reads this at its next prompt. Bob is too old.")
+        self.assertEqual(result["row"], "Bob reads this at its next prompt. Bob is too old. The board looks again every 2 minutes.")
         self.assertEqual((result["late"]["chip"], result["late"]["owner"]), ("not listening", ["bob", "home"]))
         self.assertTrue(result["about"].startswith("Bob reads your cards at its next prompt. Bob is too old."), result["about"])
 

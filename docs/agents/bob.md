@@ -109,6 +109,7 @@ Known limits:
 | A prompt while the conversation runs elsewhere answers -32603 "Internal error" with `data.details` "Task <id> is currently running", at once and with no model call. A lost race for the lock says "is running in another window". | L, B |
 | The lock is a lease of 30 seconds that the running Bob renews, so it outlives a killed Bob by up to that long. | B |
 | Signed out, `session/new` answers -32000 "Authentication required". | L |
+| When the coins are used up, or the plan ended, the turn fails with the error `BudgetExceededError` or `TrialExpiredError`: the name, a colon and an object with `title` and `description`. The card shows the description. Not seen in a turn. | B |
 | A tool call is told of as `tool_call` with the status `pending`, before its permission request, then as `tool_call_update` with `in_progress` and `completed`. The board counts a tool as started from `in_progress` on, or once you allowed it. | L |
 | When a follow-up form comes back with a choice and other text, Bob's tool gives the model the text only. So the board puts the choice in the text too. | B |
 | Bob asks only for what its own approval settings do not allow already (its `approval` key in `~/.bob/settings/settings.json`, "Tool Auto-approval" in the IBM Bob app's Settings; river-board never reads that file). With them open it creates files and runs commands with no request, so none reaches the board. | reported from use, 2026-12-22 |

@@ -1135,8 +1135,19 @@ board has, so on a new board you set them again.
 - **Busy**: Bob works on a conversation in one place at a time. The card says "Bob is busy in another window since 14:05. Let it
   finish there, or stop it, and the board goes on by itself." The server tries every 15 seconds, and asks after 30 minutes. For Antigravity
   an open window is enough: "Antigravity's conversation is open in another window since 14:05. Close it there, and the board goes on by itself." After a crash Bob can count as busy for half a minute.
-- **Signed out, too old, not installed, or without river-board's hooks**: one ask with the command. Nothing runs until you
-  answer it.
+- **Quota used up, signed out, too old or gone**: one ask with the same words and the same two buttons for each agent, "Try again" and
+  "Leave it", which closes the replies it was about. Nothing runs until you answer it. Without river-board's hooks it is an ask with the
+  command and "Try again".
+
+  | What | The ask | What to do, for Bob | For Antigravity |
+  |---|---|---|---|
+  | The quota is used up | "Bob's quota is used up", with what the agent said | More coins, or the next month | Wait until it resets: `agy usage --json` says when |
+  | Signed out | "Sign in to Bob" | `bob` | `agy login` |
+  | Too old | "Update Bob", with its version and the one it needs | `npm install -g @ibm/bob@latest` | `agy update` |
+  | Gone | "Install Bob" | `npm install -g @ibm/bob` | See https://antigravity.google |
+
+  When the board already knows that an agent is too old or gone, there is no ask: the line under your reply says so, and that the board looks
+  again every 2 minutes. Explain and the written overview say the first two in a sentence of their own.
 - **The limit**: 20 turns an hour for the board (`meta/settings.turnsPerHour` gives another number), then an ask. Left
   alone it goes on when the hour has room.
 - **Trust**: `bob acp` takes a folder with no trust decision as trusted for the session, and refuses one marked untrusted.
@@ -1895,6 +1906,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_overview_turn.py` | The written overview of a board whose home session the board runs |
 | `skills/board/board_stops.py` | Why a session stopped: the file the hook leaves, and the server's reading of it |
 | `skills/board/board_sign_in.py` | The day the agent's sign-in ends, for the page's reminder |
+| `skills/board/board_unable.py` | Quota used up, signed out, too old, gone: the same words and buttons for each agent the board runs |
 | `skills/board/board_agent_asks.py` | The phone push of what an agent the board runs asks: which ask waits for it, and until when |
 | `skills/board/board_results.py` | The phone push of a recurring card's result: which result waits for it, and until when |
 | `skills/board/board_updates.py` | The daily check of the published version, and the changelog's reader for What's new |

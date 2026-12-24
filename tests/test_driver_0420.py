@@ -574,7 +574,7 @@ class StopTest(DriverTest):
         self.flag("signed_out")
         note = self.note("Hello?")
         ask, item = self.the_ask("Sign in to Bob")
-        self.assertEqual((item["kind"], item["options"], item["blocks"][1]), ("action", ["Try again"], {"t": "code", "v": "bob"}))
+        self.assertEqual((item["kind"], item["options"], item["blocks"][1]), ("action", ["Try again", "Leave it"], {"t": "code", "v": "bob"}))
         self.note("Hello again?")
         self.stays(lambda: len(self.log("start")) == 1 and len(self.asks()) == 1)
         self.flag("signed_out", False)

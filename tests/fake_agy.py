@@ -104,6 +104,8 @@ def turn(sid, prompt):
             tool(sid, "completed", toolCallId="free_" + str(number))
         if "die" in step:
             os._exit(3)
+        if "error" in step:
+            return {"error": step["error"]}
         if "until" in step:
             fake_bob.time.sleep(0.05)
             while not (fake_bob.HOME / step["until"]).exists():

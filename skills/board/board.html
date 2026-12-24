@@ -1204,7 +1204,7 @@ function driveStatus(s, item) {
   }
   if (!boardRuns(session)) {
     const problem = driveKnown(drive).problem;
-    say(drive.name + " reads this at its next prompt." + (problem ? " " + sentence(problem) : ""));
+    say(drive.name + " reads this at its next prompt." + (problem ? " " + sentence(problem) + " The board looks again every 2 minutes." : ""));
     return row;
   }
   const since = driveKnown(drive).since;

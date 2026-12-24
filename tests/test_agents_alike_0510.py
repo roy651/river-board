@@ -5,10 +5,12 @@ Run from the plugin folder:
   python3 -m unittest discover -s tests -p test_agents_alike_0510.py
 """
 
+import json
 import unittest
 from unittest import mock
 
-from test_board import CHROME
+from test_board import CHROME, wait_until
+from test_antigravity_0490 import AntigravityTest
 from test_layout_0380 import card
 from test_driver_0420 import DriverTest
 from test_driver_page_0420 import LINE, NOTE
@@ -19,6 +21,8 @@ import agent
 import agent_antigravity
 import board_platform
 import board_server
+import board_unable
+from acp_client import AgentError
 
 LONG_AGO = "2026-12-01T09:00:00Z"
 NIGHTLY = {"every": "daily", "at": "09:00", "tz": "UTC"}
@@ -39,6 +43,69 @@ class AbilitiesTest(unittest.TestCase):
             self.assertEqual((adapter.resume_command("abc"), adapter.resume_command("abc", "/a b")), (command, "cd '/a b' && " + command))
             with mock.patch.object(board_platform, "windows", lambda: True):
                 self.assertEqual(adapter.resume_command("abc", "C:\\a b"), 'cd /d "C:\\a b" && ' + command)
+
+
+BOBS_ERROR = 'BudgetExceededError: {"title":"Budget Exceeded","description":"You have used up your 100 Bobcoins."}'
+GOOGLES_ERROR = "You have exhausted your quota on this model. Resets 17:00."
+
+
+class UnableTest(unittest.TestCase):
+    def test_the_four_are_said_alike_for_each_agent(self):
+        for why in board_unable.WHYS:
+            asks = {}
+            for name in ("bob", "antigravity"):
+                adapter = agent.AGENTS[name]
+                item = board_unable.item(adapter, why, "1.0")
+                self.assertEqual((item["kind"], item["options"]), ("action", ["Try again", "Leave it"]))
+                words = json.dumps([item["title"], item["blocks"]])
+                for own, common in ((adapter.INSTALL_HINT, "<how>"), (adapter.DRIVE_UPDATE, "<update>"), ('"v": "' + adapter.DRIVE_SIGN_IN + '"', "<sign in>"), (adapter.SHORT_NAME, "<name>"),
+                                    (".".join(map(str, adapter.DRIVE_MIN_VERSION)), "<version>")):
+                    words = words.replace(own, common)
+                asks[name] = words
+            self.assertEqual(asks["bob"], asks["antigravity"], why)
+
+    def test_which_errors_are_a_used_up_quota(self):
+        said = lambda name, text, code=-32603: board_unable.why(agent.AGENTS[name], AgentError({"code": code, "message": "Internal error", "data": {"details": text}}))
+        self.assertEqual([said("bob", BOBS_ERROR), said("bob", BOBS_ERROR.replace("BudgetExceeded", "TrialExpired")), said("bob", "Task x is currently running"), said("bob", "x", -32000)], ["quota", "quota", "", "signin"])
+        for text in (GOOGLES_ERROR, "You've reached your quota limit. Resets 5pm.", "Model quota reached", "rpc error: code = RESOURCE_EXHAUSTED"):
+            self.assertEqual(said("antigravity", text), "quota", text)
+        self.assertEqual([said("antigravity", "disk quota exceeded"), said("antigravity", "the model is gone")], ["", ""])
+        self.assertEqual([agent.AGENTS["bob"].error_words(text) for text in (BOBS_ERROR, "Boom: {no json}", "plain")], ["You have used up your 100 Bobcoins.", "Boom: {no json}", "plain"])
+
+
+class BobsQuotaTest(DriverTest):
+    def test_a_used_up_quota_waits_for_the_person(self):
+        used_up = {"error": {"code": -32603, "message": "Internal error", "data": {"details": BOBS_ERROR}}}
+        self.plan([{"say": "Hm"}, used_up], [used_up], [{"say": "Now it went."}])
+        note = self.note("Go")
+        ask, item = self.the_ask("Bob's quota is used up")
+        self.assertEqual(item["blocks"][1]["v"], "Bob said: You have used up your 100 Bobcoins.")
+        self.assertNotIn("{", json.dumps([block["v"] for block in item["blocks"]]))
+        self.stays(lambda: len(self.log("prompt")) == 1)  # nothing runs until the person says so
+        self.answer(ask, "Try again")
+        self.assertTrue(wait_until(lambda: self.asks() and self.asks()[0][0] != ask, 10), self.log())
+        self.answer(self.asks()[0][0], "Try again")
+        self.closed(note)
+        self.assertEqual(self.lines()[-1]["text"], "Now it went.")
+
+    def test_leave_it_drops_what_waited_for_the_sign_in(self):
+        self.flag("signed_out")
+        note = self.note("Go")
+        ask, _ = self.the_ask("Sign in to Bob")
+        self.answer(ask, "Leave it")
+        self.closed(note, ask)
+        self.assertEqual((self.log("prompt"), self.state()), ([], "idle"))
+
+
+class AntigravitysQuotaTest(AntigravityTest):
+    def test_a_used_up_quota_waits_for_the_person(self):
+        self.script([{"error": {"code": -32603, "message": GOOGLES_ERROR}}], [{"say": "Now it went."}])
+        note = self.write("Go")
+        (ask, item), = self.open_asks()
+        self.assertEqual((item["title"], item["blocks"][1]["v"]), ("Antigravity's quota is used up", "Antigravity said: " + GOOGLES_ERROR))
+        self.answer(ask, "Try again")
+        self.closed(note)
+        self.assertEqual(self.lines("agy")[-1]["text"], "Now it went.")
 
 
 class ChangedFilesTest(DriverTest):

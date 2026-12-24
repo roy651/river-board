@@ -271,6 +271,7 @@ DRIVE_MIN_VERSION = MIN_VERSION     # the oldest one tried
 DRIVE_UPDATE = "agy update"
 DRIVE_UPDATE_WORDS = "The board runs Antigravity from 1.6 on. To update it, in a terminal: " + DRIVE_UPDATE
 DRIVE_SIGN_IN = "agy login"
+DRIVE_QUOTA = re.compile(r"quota (?:limit|reached|exhausted)|(?:exhausted your|out of) quota|usage limit reached|RESOURCE_EXHAUSTED", re.IGNORECASE)   # words in the program, not seen in a turn
 DRIVE_BUSY = re.compile(r"(?!)")    # it has no error for a conversation open elsewhere: see conversation_file
 DRIVE_BUSY_LINE = "Antigravity's conversation is open in another window"
 DRIVE_BUSY_DO = "Close it there"

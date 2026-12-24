@@ -49,6 +49,13 @@ The board says the first of these in four places: the installer, the connection 
 | Every program that has it open holds `~/.gemini/antigravity-cli/conversations/<id>.db` open: `agy acp`, and `agy --conversation <id>` in a terminal, there already on its first-run screen. The file is let go when the program ends. | L |
 | A command that takes longer than `WaitMsBeforeAsync` goes on in the background. | L |
 
+## A used-up quota
+
+| Fact | Source |
+|---|---|
+| The words the board looks for in an error: "quota limit", "quota reached", "quota exhausted", "exhausted your quota", "out of quota", "usage limit reached" and `RESOURCE_EXHAUSTED`. Which of them `agy acp` answers with, and whether as an error at all, was not seen. When none fits, the ask is "Antigravity could not finish", with its own words. | The texts inside the program, 1.6.4 |
+| `agy usage --json` gives what is left of the five-hour and the weekly limit, and when they reset, with no turn. | L |
+
 ## Why Explain and the written overview do not run through it
 
 Their texts can come from a teammate, so the turn must have no tool at all, as Bob's mode with no tool groups has none.

@@ -462,11 +462,22 @@ DRIVE_MIN_VERSION = (2, 2)          # 2.1 and older send no follow-up forms and 
 DRIVE_UPDATE = "npm install -g @ibm/bob@latest"
 DRIVE_UPDATE_WORDS = "The board runs Bob from Bob Shell 2.2.0 on. To update Bob, in a terminal: " + DRIVE_UPDATE
 DRIVE_SIGN_IN = "bob"               # Bob asks to sign in when it starts signed out
+DRIVE_QUOTA = re.compile(r"BudgetExceededError|TrialExpiredError")   # Bob 2.2.0's errors for coins that are used up, or a plan that ended
 DRIVE_BUSY = re.compile(r"is currently running|is running in another window")   # Bob 2.2.0's two errors for it
 DRIVE_BUSY_LINE = "Bob is busy in another window"
 DRIVE_BUSY_DO = "Let it finish there, or stop it"
 DRIVE_BUSY_HOLD = (DRIVE_BUSY_LINE, "Its conversation has been at work there for {minutes} minutes, so what you wrote still waits. Bob does one turn of a conversation at a time. "
                    "Let it finish there, or stop it, then choose Try again.")
+
+
+def error_words(text):
+    """What an error of Bob's says. Some come as a name and data: 'BudgetExceededError: {"title": ..., "description": ...}'."""
+    found = re.match(r"\w+: (\{.*\})\s*$", text, re.DOTALL)
+    try:
+        data = json.loads(found.group(1)) if found else {}
+    except ValueError:
+        data = {}
+    return str(data.get("description") or data.get("title") or text)
 
 
 def cli_executable():

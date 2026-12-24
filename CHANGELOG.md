@@ -20,6 +20,9 @@ plugin.json has no heading here.
 - The i of an Antigravity tab says why Explain and the written overview do not run through it: it has no mode without tools.
 - The i of a Bob tab and the connection check have the line that opens Bob's conversation again in a terminal, as for the other agents.
 - When a conversation of Bob or Antigravity is in use in another window, the card says since when and what to do there. The board goes on by itself.
+- Quota used up, signed out, too old or gone: the same words and the same two buttons, "Try again" and "Leave it", for Bob and for Antigravity.
+  A used-up quota is told as such, with what the agent says, and no longer as "could not finish" with a line of code. While an agent is
+  too old or gone, the line under your reply says that the board looks again every 2 minutes.
 
 ## 0.50.1 (2026-12-24)
 

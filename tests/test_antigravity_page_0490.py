@@ -30,7 +30,7 @@ const open = (e) => e.getClientRects().length > 0;
 
     def test_a_reply_says_why_nothing_starts_while_it_is_too_old(self):
         script = 'expanded.w1 = true; tabs.w1 = "talk"; render(); await wait(50); finish({ row: byId("talk-w1").querySelector(".row").textContent });'
-        self.assertEqual(self.probe(self.fixture(runs=False, items=[NOTE], talk=[LINE]), script)["row"], "Antigravity reads this at its next prompt. " + agent_antigravity.DRIVE_UPDATE_WORDS + ".")
+        self.assertEqual(self.probe(self.fixture(runs=False, items=[NOTE], talk=[LINE]), script)["row"], "Antigravity reads this at its next prompt. " + agent_antigravity.DRIVE_UPDATE_WORDS + ". The board looks again every 2 minutes.")
         self.assertEqual(self.probe(self.fixture(items=[NOTE], talk=[LINE]), script)["row"], "The board starts Antigravity.")
 
     def test_a_turn_says_its_tokens(self):
