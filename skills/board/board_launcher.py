@@ -33,24 +33,27 @@ SKILL = "skills/board"
 SCRIPT = """#!/bin/sh
 # river-board: opens River Board's start page. With a command behind it, runs that command of River Board's board.py.
 # River Board's installer made this file and writes it again at each update. Its --uninstall takes it away.
+# Python's -I leaves out the folder you are in and PYTHONPATH: a json.py in a project's folder is not River Board's to run.
 copy={copy}
 folders={folders}
+start={start}
 
 # From an icon the PATH is a short one: there these folders come first, in a terminal the person's own.
 if [ -n "${{{from_icon}:-}}" ]; then PATH="$folders:$PATH"; else PATH="$PATH:$folders"; fi
 export PATH
-unset {from_icon}
 
 if [ ! -f "$copy/{skill}/board_start.py" ]; then  # with Claude Code alone, River Board is where Claude Code keeps it
-  copy=$(python3 -c {newest_copy} 2>/dev/null) || copy=
+  copy=$(python3 -I -c {newest_copy} 2>/dev/null) || copy=
 fi
 if [ ! -f "$copy/{skill}/board_start.py" ]; then
   echo "River Board's files are not on this machine any more. Install it again: {install}" >&2
   exit 1
 fi
-if [ $# -eq 0 ]; then exec python3 "$copy/{skill}/board_start.py"; fi
-exec python3 "$copy/{skill}/board.py" "$@"
+if [ $# -eq 0 ]; then exec python3 -I -c "$start" "$copy/{skill}/board_start.py"; fi
+exec python3 -I -c "$start" "$copy/{skill}/board.py" "$@"
 """
+# What `python3 -I -c` gets to run a script of River Board, whose own folder -I leaves out too.
+START = "import os, runpy, sys; del sys.argv[0]; sys.path.insert(0, os.path.dirname(sys.argv[0])); runpy.run_path(sys.argv[0], run_name='__main__')"
 
 
 def script_path():
@@ -66,13 +69,16 @@ def on_path(folder):
 
 
 def is_ours(link):
-    return link.is_symlink() and os.readlink(link) == str(script_path())
+    try:
+        return os.readlink(link) == str(script_path())
+    except OSError:  # none, no link, or in a folder that may not be read
+        return False
 
 
 def links():
     """Whether the command gets a link in ~/.local/bin: that folder is there or on PATH, and has nothing else of that name."""
     link = link_path()
-    return is_ours(link) or ((link.parent.is_dir() or on_path(link.parent)) and not link.exists() and not link.is_symlink())
+    return is_ours(link) or ((os.path.isdir(link.parent) or on_path(link.parent)) and not os.path.lexists(link))
 
 
 def script_text(plugin):
@@ -80,7 +86,7 @@ def script_text(plugin):
     usual = [Path.home() / ".local" / "bin", Path("/opt/homebrew/bin"), Path("/usr/local/bin")]
     found = [Path(path).parent for path in [adapter.cli_executable() for adapter in agent.AGENTS.values()] + [shutil.which("python3")] if path]
     folders = os.pathsep.join(dict.fromkeys(str(folder) for folder in usual + found))
-    return SCRIPT.format(copy=shlex.quote(str(plugin)), folders=shlex.quote(folders), from_icon=FROM_ICON, skill=SKILL,
+    return SCRIPT.format(copy=shlex.quote(str(plugin)), folders=shlex.quote(folders), from_icon=FROM_ICON, skill=SKILL, start=shlex.quote(START),
                          newest_copy=shlex.quote(agent.AGENTS["claude"].NEWEST_COPY), install=board_updates.INSTALL_LINE)
 
 
@@ -95,20 +101,27 @@ def plan_line():
 
 
 def make_command(plugin):
-    """Writes the script, and its link where one belongs."""
+    """Writes the script, and its link where one belongs. The command works without the link, so one that cannot be made stops
+    nothing, nor does a script that cannot: how_to_start says what to type then."""
     path, link = script_path(), link_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    beside = path.with_name(NAME + "." + str(os.getpid()))
-    beside.write_text(script_text(plugin), encoding="utf-8")
-    beside.chmod(0o755)
-    beside.replace(path)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        beside = path.with_name(NAME + "." + str(os.getpid()))
+        beside.write_text(script_text(plugin), encoding="utf-8")
+        beside.chmod(0o755)
+        beside.replace(path)
+    except OSError:
+        return
     if links() and not is_ours(link):
-        link.parent.mkdir(parents=True, exist_ok=True)
-        link.symlink_to(path)
+        with contextlib.suppress(OSError):
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(path)
 
 
 def how_to_start():
     """What the person types for the start page, and the line for the shell's file where the command is not found yet."""
+    if not script_path().is_file():
+        return "The command " + NAME + " could not be made in " + tilde(script_path().parent) + "."
     found = shutil.which(NAME)
     if found and Path(found).resolve() == script_path().resolve():
         return "For the page with all your boards, type " + NAME + "."
@@ -152,7 +165,7 @@ def make_icon(place, picture):
             problem = build_app(built, picture)
             if problem:
                 return problem
-            shutil.rmtree(place, ignore_errors=True)
+            take_away(place)
             built.rename(place)
         return ""
     except OSError as error:
@@ -221,18 +234,27 @@ def made(plugin):
     return ["the command " + NAME] + (["the icon in " + tilde(place.parent)] if place and icon_is_ours(place) else [])
 
 
+def take_away(path):
+    """Removes a file, a folder, or a link. What a link leads to stays."""
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
 def remove():
-    """Takes the icon and the command away, and the start page's server and its files."""
+    """Takes the icon and the command away, and the start page's server and its files. Gives what could not be taken away."""
     import board_start
     board_start.stop()
     place, link = icon_place(), link_path()
-    if place and icon_is_ours(place):
-        shutil.rmtree(place) if place.is_dir() else place.unlink()
-    if is_ours(link):
-        link.unlink()
-    for path in (script_path(), script_path().with_name(NAME + ".png")):
-        path.unlink(missing_ok=True)
+    paths = ([place] if place and icon_is_ours(place) else []) + ([link] if is_ours(link) else [])
+    paths += [script_path(), script_path().with_name(NAME + ".png"), *board_start.files()]
+    left = []
+    for path in paths:
+        try:
+            take_away(path)
+        except OSError:
+            left.append(tilde(path) if Path.home() in path.parents else str(path))
     with contextlib.suppress(OSError):
         script_path().parent.rmdir()  # only when it is empty
-    for name in (board_start.STATE, board_start.LOCK, board_start.LOG):
-        (board_start.folder() / name).unlink(missing_ok=True)
+    return left

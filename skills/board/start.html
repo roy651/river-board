@@ -208,7 +208,7 @@ function boardRow(id) {
     state.className = "chip " + (board.working ? "working" : board.state);
     place.textContent = board.folder;
     changed.textContent = board.changed ? "changed " + when(board.changed) : board.state === "gone" ? "The folder or its board is gone. Taking it off the list deletes no file."
-      : board.state === "closed" ? "River Board may not read this folder." : "";
+      : board.state === "closed" ? "River Board cannot read the files of this board." : "";
     open.hidden = !there; off.hidden = board.state !== "gone";
     open.setAttribute("aria-label", "Open " + board.title); off.setAttribute("aria-label", "Take " + board.title + " off the list");
   } };

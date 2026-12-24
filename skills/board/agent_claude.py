@@ -671,6 +671,7 @@ if __name__ == "__main__":
 # River Board's start page (board_start.py): the sign-in, the sessions that run, and the folders sessions ran in.
 
 SIGN_IN_COMMAND = "claude auth login"
+SHELL_NAMES = ("CLAUDE_CONFIG_DIR",)     # variables that say where its folders are, which an icon's program has to ask the login shell for
 ASK_SECONDS = 15
 
 
@@ -708,7 +709,7 @@ def running_sessions():
         if isinstance(entry, dict) and isinstance(entry.get("cwd"), str):
             words = {key: entry[key] if isinstance(entry.get(key), str) else "" for key in ("name", "kind", "status", "waitingFor")}
             started = entry.get("startedAt")
-            found.append(dict(words, folder=entry["cwd"], startedAt=started if isinstance(started, (int, float)) and not isinstance(started, bool) else None))
+            found.append(dict(words, folder=entry["cwd"], startedAt=started if type(started) in (int, float) and 0 < started < 1e14 else None))
     return found
 
 

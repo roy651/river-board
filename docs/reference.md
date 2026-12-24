@@ -406,10 +406,17 @@ fresh snapshot of it and loads it into the local board. The old page is left as 
 - **New board**: a folder that is there and lies in your home folder, and a title. It suggests the folders Claude Code sessions ran in, whose names
   are in `~/.claude.json`. A folder that has a board, or lies inside one that has, opens that.
 
-The page has a small server of its own, on 127.0.0.1, which ends by itself after 30 minutes without a page. Its port and token are in
-`~/.river-board/start.json`, which only you can read. The address it is opened with holds a key that works once and for ten minutes. Without
-one, and in another browser window, the page shows nothing. A reload in the same tab works. The page names a board, an agent, a folder or a title,
-and never a command. Theme and colours are chosen on the page and kept in the browser.
+The page has a small server of its own, on 127.0.0.1, which ends by itself after 30 minutes without a page. Its port and its token, a new
+one at each start, are in `~/.river-board/start.json`, which only you can read. The address it is opened with holds a key that works once
+and for ten minutes. The browser gets it from a file in `~/.river-board` that only you can read and that goes with the key. Without a key, and
+in another browser window, the page shows nothing. A reload in the same tab works. The page names a board, an agent, a folder or a title, and
+never a command. Theme and colours are chosen on the page and kept in the browser.
+
+A program started from an icon does not get what your shell's files set. So the icon asks your login shell once for `CODEX_HOME`,
+`CLAUDE_CONFIG_DIR` and `RIVER_BOARD_HOME`, and for nothing else. Set them where a login shell reads them, such as `~/.zprofile` with zsh:
+what is only in `~/.zshrc` is not seen.
+
+A Firefox installed as a snap, as on Ubuntu, may not read files in `~/.river-board`. Then type `river-board` and open the address it prints.
 
 On a Mac, macOS can ask whether "River Board" may read a folder such as Documents, when a board there is opened from the icon.
 

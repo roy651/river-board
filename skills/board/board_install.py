@@ -607,8 +607,7 @@ def uninstall(args):
             raise Stop("The hooks of " + listed([agent.AGENTS[name].DISPLAY_NAME for name in left]) + " were not taken out. Look at " + listed([tilde(path) for name in left for path in board_init.places(name)]) + ".")
         for project, server in list(running_boards(plugin)):
             board.stop_server(project, server)
-        if launchers:
-            board_launcher.remove()
+        stuck = board_launcher.remove() if launchers else []
         if record:
             leaving = app.with_name(".river-board-old-" + str(os.getpid()))
             app.rename(leaving)
@@ -619,7 +618,7 @@ def uninstall(args):
                 shutil.rmtree(own / "boards", ignore_errors=True)  # the list only: a board enters itself again when it is opened
                 (own / board_updates.CACHE_FILE).unlink(missing_ok=True)
         board_init.remove_empty(own)
-        print("River Board is taken out.")
+        print("River Board is taken out" + (", but for " + listed(stuck) + ", which could not be removed. Take it away yourself" if stuck else "") + ".")
     if claude:
         print("Claude Code's plugin stays. To take it out: claude plugin uninstall river-board@" + claude[0][0])
     return 0

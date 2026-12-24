@@ -18,10 +18,13 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
+from urllib.parse import unquote, urlparse
 
 from test_board import CHROME, wait_until  # puts the skill's folder on the path
 import board_start
@@ -40,6 +43,33 @@ case "$1 $2" in
 esac
 """
 AT = "2026-12-20T10:00:00Z"
+
+
+def listen(test, port):
+    """Another program on that port. Gives the list it writes each request's path and token to."""
+    heard = []
+
+    class Listener(BaseHTTPRequestHandler):
+        def do_GET(self):
+            heard.append((self.path, self.headers.get("X-Board-Token")))
+            self.send_error(404)
+        do_POST = do_GET
+
+        def log_message(self, *args):
+            pass
+    server = HTTPServer(("127.0.0.1", port), Listener)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    test.addCleanup(server.server_close)
+    test.addCleanup(server.shutdown)
+    return heard
+
+
+def another_program(test):
+    """The number of a program that has nothing to do with River Board."""
+    program = subprocess.Popen(["/bin/sleep", "300"])
+    test.addCleanup(program.wait)
+    test.addCleanup(program.kill)
+    return program.pid
 
 
 class Machine:
@@ -173,10 +203,35 @@ class BoardsTest(StartTest):
         self.assertEqual(machine.ask("GET", "/api/boards")[1]["boards"][-1]["title"], "gone")
         self.assertFalse((shop / ".claude" / "board" / "server.json").exists())  # looking at a board that sleeps does not wake it
 
+    def test_one_board_with_an_odd_file_hides_no_other(self):
+        machine = self.machine()
+        machine.board("shop", asks=1)
+        odd, letter = machine.board("odd"), machine.board("letter")
+        machine.doc(odd, "items", "i", {"stream": ["c1"], "status": "open"})
+        (letter / ".claude" / "board.json").write_text('{"mode": "local", "title": "half a letter \\ud800"}')
+        (machine.list / ("0" * 16 + ".json")).write_text(json.dumps({"project": "/a\0b"}))
+        machine.open()
+        rows = {row["folder"]: row["state"] for row in machine.ask("GET", "/api/boards")[1]["boards"]}
+        self.assertEqual(rows, {"~/work/shop": "asleep", "~/work/letter": "asleep", "~/work/odd": "closed"})
+
+    def test_a_boards_token_goes_to_no_program_on_the_port_of_a_server_that_ended(self):
+        machine = self.machine()
+        shop = machine.board("shop")
+        machine.start_board(shop)
+        server = json.loads((shop / ".claude" / "board" / "server.json").read_text())
+        os.kill(server["pid"], signal.SIGKILL)
+        self.assertTrue(wait_until(lambda: not board_start.board_platform.process_alive(server["pid"]), 10))
+        heard = listen(self, server["port"])
+        machine.open()
+        self.assertEqual(machine.rows()["shop"]["state"], "asleep")
+        # Its number can be another program's by now.
+        (shop / ".claude" / "board" / "server.json").write_text(json.dumps(dict(server, pid=another_program(self))))
+        self.assertEqual((machine.rows()["shop"]["state"], heard), ("asleep", []))
+
     def test_a_board_whose_agent_is_in_a_turn_says_so(self):
         project = self.machine().board("shop")
         for answer, wanted in (({"working": True}, ("running", True, "http://127.0.0.1:7/")), ({"working": False}, ("running", False, "http://127.0.0.1:7/")), (None, ("asleep", False, None))):
-            with mock.patch.object(board_start.board_install, "answering_server", return_value=({"port": 7}, answer)):
+            with mock.patch.object(board_start, "running_board", return_value=({"port": 7}, answer)):
                 row = board_start.board_row("0" * 16, project)
             self.assertEqual((row["state"], row["working"], row["url"]), wanted)
 
@@ -336,6 +391,18 @@ class SessionsTest(StartTest):
                          [("The shop", "~/work/shop", machine.ids["shop"], [("prices", "busy", ""), ("", "waiting", "permission prompt")]),
                           ("~/notes", "~/notes", None, [("", "idle", "")])])
 
+    def test_one_odd_session_hides_no_other(self):
+        machine = self.machine()
+        shut = machine.home / "shut"
+        (shut / "in").mkdir(parents=True)
+        shut.chmod(0)
+        self.addCleanup(shut.chmod, 0o755)
+        (machine.root / "sessions.json").write_text('[{"cwd": "/a\\u0000b", "name": "odd"}, {"cwd": "' + str(shut / "in") + '", "startedAt": Infinity}, {"cwd": "' + str(machine.home) + '", "name": "good \\ud800"}]')
+        machine.open()
+        status, answer = machine.ask("GET", "/api/sessions")
+        self.assertEqual((status, len(answer["groups"])), (200, 3), answer)
+        self.assertEqual({one["startedAt"] for group in answer["groups"] for one in group["sessions"]}, {None})
+
     def test_a_claude_that_does_not_say(self):
         machine = self.machine()
         (machine.root / "sessions.json").write_text("error: unknown option '--json'")
@@ -426,6 +493,40 @@ class WhoGetsInTest(StartTest):
         self.assertEqual(machine.ask("GET", "/icon.svg", token="", Sec_Fetch_Site="cross-site")[0], 403)
         self.assertEqual(machine.ask("GET", "/icon.svg", token="")[0], 200)
 
+    def test_the_key_is_in_a_file_of_the_persons_and_in_no_argument(self):
+        machine = self.machine()
+        name = "open" if sys.platform == "darwin" else "xdg-open"
+        machine.script(name, 'printf "%s\\n" "$@" >> "' + str(machine.root / "opened") + '"')
+        for _ in range(2):
+            done = machine.command(RIVER_BOARD_NO_BROWSER="", BROWSER=str(machine.bin / name) + " %s")
+            self.assertEqual(done.returncode, 0, done.stderr)
+        given = (machine.root / "opened").read_text().split()
+        self.assertEqual(([path for path in given if "key=" in path or "http" in path], len(given)), ([], 2), given)
+        file, other = (Path(unquote(urlparse(path).path)) for path in given)
+        self.assertEqual((file.parent, file.stat().st_mode & 0o777), (machine.state.parent, 0o600))
+        self.assertIn(machine.server()["token"], machine.ask("GET", re.search(r"/\?key=[\w-]+", file.read_text()).group(0), token="")[1])
+        self.assertEqual((file.exists(), other.exists()), (False, True))  # gone with its key
+        machine.ask("POST", "/api/stop", {"pid": machine.server()["pid"]})
+        self.assertTrue(wait_until(lambda: not other.exists(), 10))
+
+    def test_the_token_goes_to_no_program_on_the_port_of_a_server_that_ended(self):
+        machine = self.machine()
+        machine.open()
+        server = machine.server()
+        os.kill(server["pid"], signal.SIGKILL)
+        self.assertTrue(wait_until(lambda: not board_start.board_platform.process_alive(server["pid"]), 10))
+        heard = listen(self, server["port"])
+        for lock_is_held in (False, True):
+            machine.state.write_text(json.dumps(dict(server, pid=another_program(self))))
+            with open(machine.state.with_name("start.lock"), "a") as lock, mock.patch.dict(os.environ, {"HOME": str(machine.home)}):
+                if lock_is_held:
+                    board_start.board_platform.lock_exclusive(lock)
+                self.assertEqual(board_start.running(), (None, None))
+            self.assertEqual([token for _, token in heard if token], [])
+            self.assertEqual([path[:15] for path, _ in heard], ["/api/proof?for="] if lock_is_held else [])
+        machine.open()
+        self.assertNotIn(machine.server()["port"], (server["port"],))
+
     def test_the_file_with_the_token_is_the_persons_alone(self):
         machine = self.machine()
         machine.open()
@@ -433,7 +534,7 @@ class WhoGetsInTest(StartTest):
 
 
 class ServerTest(StartTest):
-    def test_a_second_window_takes_the_same_server_and_a_later_one_the_same_address(self):
+    def test_a_second_window_takes_the_same_server_and_a_later_one_the_same_port(self):
         machine = self.machine()
         first, server = machine.open(), machine.server()
         second = machine.open()
@@ -442,8 +543,9 @@ class ServerTest(StartTest):
         self.assertEqual(machine.ask("POST", "/api/stop", {"pid": server["pid"]})[0], 200)
         self.assertTrue(wait_until(lambda: not board_start.board_platform.process_alive(server["pid"]), 10))
         machine.open()
-        self.assertEqual({key: machine.server()[key] for key in ("port", "token")}, {key: server[key] for key in ("port", "token")})
-        self.assertNotEqual(machine.server()["pid"], server["pid"])
+        self.assertEqual(machine.server()["port"], server["port"])
+        self.assertNotEqual(machine.server()["token"], server["token"])
+        self.refused(machine.ask("GET", "/api/boards", token=server["token"]), 403, "wrong token")
 
     def test_it_ends_by_itself_without_a_page(self):
         machine = self.machine()
@@ -549,6 +651,19 @@ finish({ oneAgent, refused, made, opened, form: byId("newForm").hidden, none: by
         text = self.shown(machine.open().split("?")[0], seconds=2)
         self.assertIn("This page needs its own address. Open it with the command river-board", text)
         self.assertNotIn("Secret plans", text)
+
+    @unittest.skipUnless(CHROME, "needs Chrome to run the page")
+    def test_the_file_leads_the_browser_to_the_page(self):
+        machine = self.machine()
+        machine.open()
+        file = machine.ask("POST", "/api/key", {"file": True})[1]["file"]
+        profile = tempfile.mkdtemp(prefix="board-chrome-")
+        self.addCleanup(shutil.rmtree, profile, True)
+        chrome = subprocess.Popen([CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--use-mock-keychain", "--password-store=basic", "--user-data-dir=" + profile,
+                                   "--remote-debugging-port=0", Path(file).as_uri()], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(chrome.wait)
+        self.addCleanup(chrome.kill)
+        self.assertTrue(wait_until(lambda: not Path(file).exists(), 30))  # the server takes it away when the key comes
 
     @unittest.skipUnless(CHROME, "needs Chrome to run the page")
     def test_without_a_board_there_is_one_sentence_and_the_button(self):

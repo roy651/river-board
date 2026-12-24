@@ -305,6 +305,7 @@ explain_environment = agent_claude.explain_environment
 # River Board's start page (board_start.py).
 
 SIGN_IN_COMMAND = DRIVE_SIGN_IN
+SHELL_NAMES = ()     # variables that say where its folders are, which an icon's program has to ask the login shell for
 
 
 def signed_in():

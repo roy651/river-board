@@ -4,12 +4,18 @@
 
 The command `river-board` and the icon (board_launcher.py) run this. The boards keep their own servers (board_server.py). This
 one is small and ends by itself after IDLE_SECONDS without a page. It is on 127.0.0.1 only, and its port, pid and token are in
-start.json in ~/.river-board ($RIVER_BOARD_HOME when that is set), which only the person can read. The next one takes the same
-port and token, so a page that stayed open goes on.
+start.json in ~/.river-board ($RIVER_BOARD_HOME when that is set), which only the person can read. Each start has a token of its own.
+The port stays the same while it is free, so that the browser keeps the page's colours.
 
-Who gets in. Every answer but the empty page and its icon needs the token, in a header. The page has it from the address it was
-opened with: that holds a key which works once and for KEY_SECONDS, and the page gets the token for it. It keeps the token in its
-own tab. An address without a key gives a page that says how to open it, and nothing of the person's.
+Who gets in. Every answer but the empty page, its icon and the proof below needs the token, in a header. The page has it from the
+address it was opened with: that holds a key which works once and for KEY_SECONDS, and the page gets the token for it. It keeps the
+token in its own tab. An address without a key gives a page that says how to open it, and nothing of the person's. The key is no
+argument of the command that opens the browser, since every user of the machine can read those: the browser gets a file that only the
+person can read, which leads to the address and is taken away once the key was used.
+
+The token goes only to the server that made it. A server that ended leaves its port free, where another program may listen. So
+start.lock, which a server holds while it runs, is looked at first, and then the server proves that it knows the token (proof). A
+board's token goes out under the same first condition.
 
 What the page can do. It names a board by its id in this machine's list, an agent by its name, and for a new board a folder in the
 person's home and a title. It never names a command. Nothing is started, connected or written without a press, and what an agent's
@@ -23,6 +29,7 @@ import concurrent.futures
 import contextlib
 import hashlib
 import hmac
+import http.client
 import json
 import os
 import re
@@ -42,6 +49,7 @@ import board_doctor
 import board_hooks
 import board_init
 import board_install
+import board_launcher
 import board_platform
 import board_server
 import board_updates
@@ -59,6 +67,9 @@ BOARD_ID = re.compile(r"[0-9a-f]{16}")   # a file of the list of boards, as boar
 TITLE_MAX = 90                           # as the board's own forms have it
 FOLDERS_SHOWN = 30
 ICONS = ("/icon.svg", "/icon-180.png")
+OPENERS = "open-*.html"                  # the files that lead the browser to an address with a key
+SHELL_SECONDS = 5
+SHELL_NAMES = ("RIVER_BOARD_HOME", *(name for adapter in agent.AGENTS.values() for name in adapter.SHELL_NAMES))
 
 
 def folder():
@@ -74,7 +85,7 @@ def listed():
     for path in sorted(place.glob("*.json")) if place.is_dir() else []:
         entry = board_updates.read_json(path)
         project = entry.get("project") if isinstance(entry, dict) else None
-        if BOARD_ID.fullmatch(path.stem) and isinstance(project, str) and not any(board.same_folder(Path(project), other) for other in found.values()):
+        if BOARD_ID.fullmatch(path.stem) and isinstance(project, str) and "\0" not in project and not any(board.same_folder(Path(project), other) for other in found.values()):
             found[path.stem] = Path(project)
     return found
 
@@ -124,19 +135,44 @@ def documents(place):
 
 
 def board_row(board_id, project):
-    """What the page shows of a board. `state`: running, asleep, gone or closed. `working`: an agent the board runs is in a turn."""
-    state = presence(project)
-    row = {"id": board_id, "title": project.name, "folder": board_install.tilde(project), "state": state, "working": False, "needs": 0, "changed": None, "url": None}
-    if state != "here":
-        return row
-    row["title"] = str(board.pointer(project).get("title") or project.name)
-    server, answer = board_install.answering_server(project)
-    row.update(state="running" if answer else "asleep", working=bool(answer and answer.get("working")), url=address(server) if answer else None)
+    """What the page shows of a board. `state`: running, asleep, gone or closed. `working`: an agent the board runs is in a turn.
+    A board whose files cannot be read, for whatever reason, is closed, and the other boards show all the same."""
+    row = {"id": board_id, "title": project.name, "folder": board_install.tilde(project), "state": "closed", "working": False, "needs": 0, "changed": None, "url": None}
     try:
-        row["needs"], row["changed"] = counts(project)
+        state = presence(project)
+        if state != "here":
+            return dict(row, state=state)
+        row["title"] = str(board.pointer(project).get("title") or project.name)
+        needs, changed = counts(project)
+        server, answer = running_board(project)
+        return dict(row, needs=needs, changed=changed, state="running" if answer else "asleep", working=bool(answer and answer.get("working")), url=address(server) if answer else None)
+    except Exception as problem:
+        print("The board of " + str(project) + " was not read: " + repr(problem), file=sys.stderr, flush=True)
+        return row
+
+
+def held(lock, server):
+    """Whether the server in the file still runs: its process is there and its lock is taken. While the process is gone the lock is not
+    touched, so that this look never keeps a server from starting."""
+    pid = server.get("pid") if isinstance(server, dict) else None
+    if not isinstance(pid, int) or pid <= 0 or not board_platform.process_alive(pid):
+        return False
+    try:
+        with open(lock, "r") as file:
+            if not board_platform.lock_exclusive(file):
+                return True
+            board_platform.unlock(file)
     except OSError:
-        pass  # the folder went, or may not be read: the next look says so
-    return row
+        pass
+    return False
+
+
+def running_board(project):
+    """(server, what it answers) of a board's server that runs, or (None, None). The question carries the board's token, so none goes to
+    the port of a server that ended."""
+    if not held(board.board_dir(project) / "server.lock", board.read_server_file(project)):
+        return None, None
+    return board_install.answering_server(project)
 
 
 def boards():
@@ -169,7 +205,7 @@ def home_agent(project):
 def open_board(project):
     """The address of the board's page, with its server started when it sleeps. One that runs is left as it is, also an older
     one: a restart would cut off an agent at work."""
-    server, answer = board_install.answering_server(project)
+    server, answer = running_board(project)
     if answer:
         return address(server)
     state = presence(project)
@@ -305,10 +341,9 @@ def sessions():
     groups = {}
     for session in running:
         place, known = Path(session.pop("folder")), None
-        pointed = board.find_project(place) if place.is_dir() else None
-        if pointed:
-            with contextlib.suppress(SystemExit):  # a joined folder whose board is gone
-                known = board.board_folder(pointed)[0]
+        with contextlib.suppress(Exception, SystemExit):  # a folder that cannot be read, or a joined one whose board is gone: by its folder
+            pointed = board.find_project(place) if place.is_dir() else None
+            known = board.board_folder(pointed)[0] if pointed else None
         key = known or place
         group = groups.setdefault(key, {"title": str(board.pointer(key).get("title") or key.name) if known else board_install.tilde(place),
                                         "folder": board_install.tilde(key), "board": ids.get(str(key)) if known else None, "sessions": []})
@@ -409,6 +444,8 @@ class Handler(board_server.Handler):
         if self.headers.get("Origin") not in (None, "http://" + own):
             raise Refused(403, "wrong Origin")
         path = urlparse(self.path).path
+        if path == "/api/proof" and self.command == "GET":
+            return
         if path in ICONS and self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
             raise Refused(403, "wrong site")
         if self.command == "GET" and path in ("/", *ICONS):
@@ -418,11 +455,22 @@ class Handler(board_server.Handler):
         if path != "/api/ping":
             self.server.asked = time.monotonic()
 
+    def send_json(self, status, payload):
+        """In ASCII with escapes: a title or a folder can hold a letter that UTF-8 has no bytes for."""
+        body = json.dumps(payload).encode("ascii")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def route_get(self, url):
         if url.path == "/":
             self.send_html(page(self.server.token if self.server.takes(parse_qs(url.query).get("key", [""])[0]) else ""))
         elif url.path in ICONS:
             self.send_open_file(board_server.PAGE.with_name(url.path[1:]).read_bytes(), board_server.APP_FILES[url.path])
+        elif url.path == "/api/proof":
+            self.send_json(200, {"proof": proof(self.server.token, parse_qs(url.query).get("for", [""])[0])})
         elif url.path == "/api/ping":
             self.send_json(200, {"version": self.server.version, "pid": os.getpid()})
         elif url.path == "/api/boards":
@@ -439,7 +487,7 @@ class Handler(board_server.Handler):
     def route_post(self, url):
         body = self.read_json()
         if url.path == "/api/key":
-            self.send_json(200, {"key": self.server.new_key()})
+            self.send_json(200, self.server.new_key(with_file=body.get("file") is True))
             return
         if url.path == "/api/connect/look":
             self.send_json(200, connect_preview(body.get("agent"), body.get("board")))
@@ -458,7 +506,7 @@ class Handler(board_server.Handler):
                     raise Refused(409, "another process")
                 self.send_json(200, {"stopping": True})
                 self.wfile.flush()
-                os._exit(0)
+                self.server.end()
             else:
                 raise Refused(404, "no such address")
             self.server.asked = time.monotonic()
@@ -470,53 +518,98 @@ class StartServer(board_server.BoardHTTPServer):
         super().__init__(("127.0.0.1", port), Handler)
         self.token, self.version = token, board_server.plugin_version()
         self.acting, self.asked = threading.Lock(), time.monotonic()
-        self.keys, self.keys_lock = {}, threading.Lock()   # key -> time.monotonic() until which it works
+        self.keys, self.keys_lock = {}, threading.Lock()   # key -> (time.monotonic() until which it works, the file that leads there or None)
 
-    def new_key(self):
-        key, now = secrets.token_urlsafe(24), time.monotonic()
+    def new_key(self, with_file=False):
+        """{key, file}. `file` leads the browser to the address with the key, and is there until the key is used or too old."""
+        key, file = secrets.token_urlsafe(24), None
+        if with_file:
+            file = folder() / OPENERS.replace("*", secrets.token_hex(8))
+            leads_to = address({"port": self.server_port}) + "?key=" + key
+            with open(os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as opener:
+                opener.write('<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>River Board</title>'
+                             '<meta http-equiv="refresh" content="0;url=' + leads_to + '"><a href="' + leads_to + '">River Board</a>\n')
         with self.keys_lock:
-            self.keys = dict({old: until for old, until in self.keys.items() if until > now}, **{key: now + KEY_SECONDS})
-        return key
+            self.keys[key] = time.monotonic() + KEY_SECONDS, file
+        return {"key": key, "file": str(file) if file else None}
 
     def takes(self, key):
         """Whether the key is good, which it is once."""
         with self.keys_lock:
-            return self.keys.pop(key, 0) > time.monotonic()
+            until, file = self.keys.pop(key, (0, None))
+        if file:
+            file.unlink(missing_ok=True)
+        return until > time.monotonic()
+
+    def drop_old_keys(self):
+        for key in [key for key, (until, _) in list(self.keys.items()) if until <= time.monotonic()]:
+            self.takes(key)
+
+    def end(self):
+        for file in folder().glob(OPENERS):
+            file.unlink(missing_ok=True)
+        os._exit(0)
 
     def end_when_idle(self, idle_seconds):
         while True:
             time.sleep(min(30, idle_seconds / 4))
+            self.drop_old_keys()
             if time.monotonic() - self.asked > idle_seconds and self.acting.acquire(blocking=False):
-                os._exit(0)
+                self.end()
 
 
 def serve(idle_seconds):
+    os.chdir(Path.home())  # not the folder the command was typed in, which would be every program's that is started from here
     os.environ.pop(board_hooks.DRIVEN_VARIABLE, None)  # the boards started from here are not part of a turn that ran the command
     place = folder()
     place.mkdir(parents=True, exist_ok=True)
     lock = open(place / LOCK, "w")
     if not board_platform.lock_exclusive(lock):
         sys.exit("The start page's server runs already.")
-    port, token = board_server.previous_address(place / STATE)
-    token = token or secrets.token_urlsafe(32)
+    for file in place.glob(OPENERS):  # of a server that was killed
+        file.unlink(missing_ok=True)
+    port, token = board_server.previous_address(place / STATE)[0], secrets.token_urlsafe(32)
     try:
         server = StartServer(port, token)
     except OSError:
         server = StartServer(0, token)  # the old port is taken: any free one
     board_server.write_server_file(place / STATE, server.server_port, token)
     for name in ("SIGTERM", "SIGINT", "SIGHUP"):
-        signal.signal(getattr(signal, name), lambda number, frame: os._exit(0))
+        signal.signal(getattr(signal, name), lambda number, frame: server.end())
     threading.Thread(target=server.end_when_idle, args=(idle_seconds,), daemon=True).start()
     server.serve_forever()
 
 
 # The command.
 
+def files():
+    """What the start page keeps beside the list of boards."""
+    return [folder() / name for name in (STATE, LOCK, LOG)] + list(folder().glob(OPENERS))
+
+
+def proof(token, question):
+    """What only a program that knows the token can answer to a question made up for it."""
+    return hmac.new(token.encode("utf-8"), ("river-board start page: " + question).encode("utf-8"), "sha256").hexdigest()
+
+
+def proves_itself(server):
+    question = secrets.token_hex(16)
+    connection = http.client.HTTPConnection("127.0.0.1", server["port"], timeout=2)
+    try:
+        connection.request("GET", "/api/proof?for=" + question)
+        answer = json.loads(connection.getresponse().read(4096))
+        return hmac.compare_digest(str(answer.get("proof")).encode("utf-8"), proof(server["token"], question).encode("utf-8"))
+    except (OSError, ValueError, AttributeError, http.client.HTTPException):
+        return False
+    finally:
+        connection.close()
+
+
 def running():
-    """(server, what it answers) of the start page's server, or (None, None)."""
+    """(server, what it answers) of the start page's server, or (None, None). The token goes to no other program."""
     server = board_updates.read_json(folder() / STATE)
     usable = isinstance(server, dict) and isinstance(server.get("port"), int) and isinstance(server.get("token"), str)
-    answer = board.ping(server) if usable else None
+    answer = board.ping(server) if usable and held(folder() / LOCK, server) and proves_itself(server) else None
     return (server, answer) if answer else (None, None)
 
 
@@ -546,14 +639,41 @@ def connected_server():
     place = folder()
     place.mkdir(parents=True, exist_ok=True)
     with open(place / LOG, "w", encoding="utf-8") as log:
-        board_platform.spawn_detached([sys.executable, str(HERE / "board_start.py"), "--serve"], log)
+        board_platform.spawn_detached([sys.executable, "-I", "-c", board_launcher.START, str(HERE / "board_start.py"), "--serve"], log)
     if not wait_for(lambda: running()[0]):
         sys.exit("River Board's start page did not start. See " + str(place / LOG))
     return running()[0]
 
 
+def take_from_login_shell():
+    """An icon's program does not get what the person sets in the files of their shell. So that shell is asked once for SHELL_NAMES, which
+    say where folders are, and for nothing else: no other value leaves it."""
+    wanted = [name for name in SHELL_NAMES if not os.environ.get(name)]
+    shell, mark = os.environ.get("SHELL") or "/bin/sh", secrets.token_hex(8)
+    code = "import json, os, sys; print(sys.argv[1] + json.dumps({name: os.environ.get(name) for name in sys.argv[2:]}))"
+    command = shlex.join([sys.executable, "-I", "-c", code, mark, *wanted])
+    try:
+        asked = subprocess.Popen([shell, "-lc", command], cwd=Path.home(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **board_platform.own_group())
+    except OSError:
+        return
+    try:
+        said = asked.communicate(timeout=SHELL_SECONDS)[0]
+    except subprocess.TimeoutExpired as late:  # a shell that waits for something, or left a program running that holds its output
+        said = late.output or b""
+        board_platform.end_group(asked.pid)
+        asked.communicate()
+    said = said.decode("utf-8", errors="replace")
+    try:
+        found = json.loads(said.split(mark, 1)[1].splitlines()[0]) if mark in said else {}
+    except (ValueError, IndexError):
+        found = {}
+    os.environ.update({name: value for name, value in found.items() if isinstance(value, str) and os.path.isabs(value)})
+
+
 def main():
     board_platform.utf8_console()
+    if os.environ.pop(board_launcher.FROM_ICON, ""):
+        take_from_login_shell()
     parser = argparse.ArgumentParser(prog="river-board", description="Opens River Board's start page.")
     parser.add_argument("--no-open", action="store_true", help="print the address, and do not open the browser")
     parser.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
@@ -563,11 +683,12 @@ def main():
         serve(args.idle_seconds)
         return
     server = connected_server()
-    new_address = lambda: address(server) + "?key=" + board.request(server, "POST", "/api/key", {})[1]["key"]
+    new_key = lambda with_file: board.request(server, "POST", "/api/key", {"file": with_file})[1]
+    new_address = lambda: address(server) + "?key=" + new_key(False)["key"]
     if args.no_open or os.environ.get("RIVER_BOARD_NO_BROWSER"):
         print("River Board's start page, for ten minutes and one window: " + new_address())
         return
-    board_platform.open_in_browser(new_address())
+    board_platform.open_in_browser(Path(new_key(True)["file"]).as_uri())
     print("River Board's start page is open in your browser. If it is not: " + new_address())
 
 
