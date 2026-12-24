@@ -376,6 +376,14 @@ class BobTest(DriverTest):
         self.over()
         self.assertNotIn("leave that card", self.log("prompt")[1]["prompt"][0]["text"])
 
+    def test_a_note_of_the_moment_of_the_close_counts_as_written_after_it(self):
+        import board_close
+        self.close()
+        card = self.store.get("streams", "card")
+        self.store.write([{"op": "add", "collection": "items", "data": {"stream": "card", "kind": "question", "askedBy": "you", "title": "And this", "reply": "And this", "status": "answered",
+                                                                        "repliedAt": card["data"]["doneAt"]}}])
+        self.assertTrue(board_close.wrote_since(self.store, card))
+
     def test_an_answer_that_bob_did_not_get_yet_is_named(self):
         self.plan(self.WAITS, [{"say": "Seen."}, {"until": "go"}])
         first = self.note("Clean up")

@@ -150,11 +150,12 @@ def is_marked(data):
 
 
 def wrote_since(store, card):
-    """Whether the person wrote on the card after they marked it done, and nobody has dealt with it yet."""
+    """Whether the person wrote on the card after they marked it done, and nobody has dealt with it yet. The close settled all that
+    was there before, so a note of the same millisecond came after it."""
     since = board_doctor.parse_time(card["data"].get("doneAt"))
     for item in unsettled(store, card):
         written = board_doctor.parse_time(item["data"].get("repliedAt"))
-        if item["data"].get("status") == "answered" and item["data"].get("kind") not in MADE_BY_THE_BOARD and written and since and written > since:
+        if item["data"].get("status") == "answered" and item["data"].get("kind") not in MADE_BY_THE_BOARD and written and since and written >= since:
             return True
     return False
 
