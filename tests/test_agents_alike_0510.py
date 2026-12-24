@@ -9,9 +9,11 @@ import unittest
 
 from test_board import CHROME
 from test_layout_0380 import card
+from test_driver_0420 import DriverTest
 import test_bob_alone_0440 as bob_page
 
 import agent
+import agent_antigravity
 import board_server
 
 LONG_AGO = "2026-12-01T09:00:00Z"
@@ -26,6 +28,22 @@ class AbilitiesTest(unittest.TestCase):
         for name, abilities in found.items():
             self.assertEqual(abilities, {"phone": False, "meters": False}, name)
         self.assertEqual({key: board_server.resume_fields("x", "bob", None)[key] for key in ("phone", "meters")}, {"phone": False, "meters": False})
+
+
+class ChangedFilesTest(DriverTest):
+    def edit(self, number, path, kind="edit", ends="completed"):
+        """A tool of Bob's own that needs no question, with the messages his shell sends for it."""
+        call = {"toolCallId": "e" + str(number), "title": "Editing", "kind": kind, "rawInput": {"path": path}, "locations": [{"path": path}]}
+        return [{"send": dict(call, sessionUpdate="tool_call", status="pending")}, {"send": {"sessionUpdate": "tool_call_update", "toolCallId": call["toolCallId"], "status": "in_progress"}},
+                {"send": {"sessionUpdate": "tool_call_update", "toolCallId": call["toolCallId"], "status": ends}}]
+
+    def test_the_files_bob_changed_are_named_once_each(self):
+        inside = lambda name: str(self.project / name)
+        self.plan([*self.edit(1, inside("auth/a.txt")), {"tool": "make"}, *self.edit(2, inside("auth/a.txt")), *self.edit(3, "/etc/hosts", ends="failed"), *self.edit(4, inside("b.txt"), "read"),
+                   *self.edit(5, inside("old.txt"), "delete"), {"say": "Done."}])
+        self.put("streams", "card", "update", title="Go")
+        self.closed(self.note("Go"))
+        self.assertEqual(self.lines()[-1]["ran"], {"n": 3, "commands": ["changed auth/a.txt", "make", "deleted old.txt"], "others": 2})
 
 
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
@@ -56,6 +74,12 @@ finish({ compact: !!document.querySelector("#meters .compact"), tips: [...docume
             self.assertEqual((result["compact"], result["tips"]), (False, ["Claude Code: Context window: 50% used", "Claude Code: 5 hour quota: 20% used"]))
         result = self.probe(self.fixture(home="home", records={}, agent={"name": "Claude", "repliesThroughHooks": False, "phone": True, "meters": True}), look)
         self.assertEqual((result["compact"], result["tips"]), (True, ["Context window: 50% used", "5 hour quota: 20% used"]))
+
+    def test_the_i_of_antigravity_says_why_it_does_not_explain(self):
+        for name, adapter in agent.AGENTS.items():
+            self.assertEqual(hasattr(adapter, "closed_mode"), name == "bob", name)
+        self.assertIn("Explain and the written overview do not run through Antigravity: ", agent_antigravity.DRIVE_INFO)
+        self.assertNotIn("Explain", agent_antigravity.DRIVE_ABOUT)  # not on the way to a first note
 
     def test_a_phone_page_from_before_says_who_would_have_to_read_it(self):
         result = self.probe(self.fixture(meta=[{"id": "mirror", "wanted": True, "state": "off"}]), 'mirrorRefused = true; drawMirror(); finish({ hint: byId("mirrorHint").textContent });')

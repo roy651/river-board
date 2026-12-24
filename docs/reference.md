@@ -1107,8 +1107,9 @@ board has, so on a new board you set them again.
   IBM Bob app's Settings, or `approval` in `~/.bob/settings/settings.json` where there is no app. With much allowed there, it creates files and runs commands
   without asking, here as in the terminal. The board never adds an approval, and cannot stop what Bob allows itself.
 - **What ran without a question** is on the card: the line of a turn has "Bob ran 6 commands", which opens the list. It has the
-  commands alone, without their output, at most 200 characters of each and 100 of a turn. A command that looks as if it holds a
-  password or a token shows its first two words at most. The board cannot know every form. Files that Bob changed with its own tool are not in it.
+  commands alone, without their output, at most 200 characters of each and 100 of a turn, and the files Bob changed with its own tool by
+  name, "changed auth/a.txt", once each. With such files the line says "Bob did 3 things without asking". A command that looks as if it holds a
+  password or a token shows its first two words at most. The board cannot know every form. A file Bob only read is not in it.
 - **A question does not hold up the rest.** Bob does one turn at a time, so while it waits for your answer on W87 and you write on
   W73, the board ends that turn and Bob works on W73. The question stays open: "Bob waits here for your answer and works on W73
   meanwhile". Your answer starts a turn that goes on where Bob stopped, and when Bob then asks for the very same thing, with the same

@@ -90,11 +90,28 @@ def says_what(call):
     return call.get("kind") in CALL_KINDS and bool(call.get("rawInput") or call.get("locations"))
 
 
+def paths_of(call):
+    return [str(place["path"]) for place in call.get("locations") or [] if isinstance(place, dict) and place.get("path")]
+
+
+def changed_a_file(call):
+    """Whether the tool call changed files that it names. Not one that failed, nor what an agent only read."""
+    return call.get("kind") in ("edit", "delete", "move") and call.get("status") == "completed" and bool(paths_of(call))
+
+
+def in_folder(path, folder):
+    """The path without the folder, whose name the agent may have with a link in it and the board without, or the other way round."""
+    real = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+    for one, base in ((path, folder), (real, os.path.realpath(folder))):
+        inside = base.rstrip(os.sep) + os.sep
+        if one.startswith(inside):
+            return one[len(inside):]
+    return path
+
+
 def done(call, folder):
     """What a tool call that runs no command did, for the turn's line: "changed notes/a.txt". A file in `folder` without that part."""
-    paths = [str(place["path"]) for place in call.get("locations") or [] if isinstance(place, dict) and place.get("path")]
-    inside = str(folder).rstrip(os.sep) + os.sep
-    paths = [path[len(inside):] if path.startswith(inside) else path for path in paths]
+    paths = [in_folder(path, str(folder)) for path in paths_of(call)]
     return DONE_TO_A_FILE.get(call.get("kind"), "did") + " " + (", ".join(paths) or str(call.get("title") or "something it did not name"))
 
 

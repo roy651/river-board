@@ -239,7 +239,8 @@ class Turn:
         self.denied = ""             # what the person said no to last, until the agent was told in words
 
     def ran(self):
-        """What ran without a question to the person: each command, and {"did": words} for what else the board allowed by itself."""
+        """What ran without a question to the person: each command, {"did": words} for what else the board allowed by itself, and each file
+        the agent changed because its own settings allow it, once."""
         import board_allow
         found = []
         for call_id, call in self.tools.items():
@@ -248,6 +249,8 @@ class Turn:
             if command_of(call):
                 found.append(command_of(call))
             elif call_id in self.allowed:
+                found.append({"did": board_allow.done(call, self.folder)})
+            elif board_allow.changed_a_file(call) and {"did": board_allow.done(call, self.folder)} not in found:
                 found.append({"did": board_allow.done(call, self.folder)})
         return found
 

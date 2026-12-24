@@ -16,6 +16,8 @@ plugin.json has no heading here.
 - **What Bob and Antigravity ask reaches your phone**, when the home session is one of Claude Code's: a permission, a question, or why the
   board stopped, and a card they finished when you ticked "Cards done". The home session wakes for it after 20 seconds, once for all that
   waits, and not while you are at the board's page. You can answer on the phone page. It costs a turn of the home session.
+- A turn's list of what ran without a question names the files Bob changed too, such as "changed auth/a.txt", as Antigravity's does.
+- The i of an Antigravity tab says why Explain and the written overview do not run through it: it has no mode without tools.
 
 ## 0.50.1 (2026-12-24)
 
