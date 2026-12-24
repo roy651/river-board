@@ -6,7 +6,7 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
-## Unreleased
+## 0.50.1 (2026-12-24)
 
 - **The board runs Antigravity as it runs Bob, without a switch of its own.** "Let the board run Antigravity" is gone from the settings menu:
   what you write on a card of the session `antigravity` starts it, and each turn uses up some of your quota. Where that switch was off,
