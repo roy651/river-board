@@ -68,6 +68,14 @@ class StopWaitingTest(unittest.TestCase):
         self.link.done({"card": "track-n1"})
         self.assertEqual((self.card("track-n1")["state"], self.card("track-n1").get("blocked")), ("done", None))
 
+    def test_a_parked_one_stops_too_and_nothing_comes_due(self):
+        self.tracking("n1", "w12", {"bob": {}})
+        self.store.write([{"op": "update", "collection": "streams", "doc_id": "track-n1", "data": {"state": "parked", "waitingOn": "Bob", "due": "2099-01-01T09:00:00Z", "atDue": "ask"}}])
+        self.stop()
+        card = self.card("track-n1")
+        self.assertEqual((card["state"], [key for key in ("waitingOn", "due", "atDue") if card.get(key)]), ("done", []))
+        self.assertIn("resume", [line["data"]["kind"] for line in self.store.docs["talk"].values() if line["data"]["stream"] == "track-n1"])
+
     def test_only_a_card_that_waits_for_a_note(self):
         self.tracking("n1", "w12", {"bob": {}})
         self.assertEqual((self.refusal("w12"), self.refusal("none"), self.refusal(None)), (404, 404, 404))
@@ -104,14 +112,16 @@ class HalfCharacterOnTheCardTest(test_watch.WatchTest):
 class PageTest(test_answers_stay.KeptAnswersTest):
     def test_the_button_is_on_a_card_that_waits_and_sends_its_id(self):
         sent = {"noteId": "n1", "role": "sender", "to": [BOB]}
-        cards = [card("track-n1", 1, "blocked", blocked="Sent, not opened yet", team=sent), card("track-n2", 2, "you", team=sent), card("track-n3", 3, "done", team=sent), card("w4", 4, "blocked", blocked="Mia")]
-        result = self.chrome(self.board(cards), """
+        cards = [card("track-n1", 1, "blocked", blocked="Sent, not opened yet", team=sent), card("track-n2", 2, "you", team=sent), card("track-n3", 3, "done", team=sent), card("w4", 4, "blocked", blocked="Mia"),
+                 card("track-n5", 5, "parked", waitingOn="Bob", due="2099-01-01T09:00:00Z", atDue="ask", team=sent)]
+        came = test_answers_stay.item("track-n2", "track-n2", askedBy="team", kind="team", by=BOB)
+        result = self.chrome(self.board(cards, [came]), """
 window.board.team.stopWaiting = record("stopWaiting", {}); for (const s of state.streams) expanded[s.id] = true; render();
 const has = state.streams.filter(s => byId("actionsmenu-" + s.id) && buttons(byId("actionsmenu-" + s.id)).includes("Stop waiting")).map(s => s.id);
 byId("actions-track-n1").click(); await wait(20); button(byId("actionsmenu-track-n1"), "Stop waiting").click(); await wait(50);
 finish({ has, calls });
 """)
-        self.assertEqual(result["has"], ["track-n1"])
+        self.assertEqual(sorted(result["has"]), ["track-n1", "track-n5"])
         self.assertIn(["stopWaiting", {"card": "track-n1"}], result["calls"])
 
     def test_what_was_opened_and_folded_comes_back_after_a_reload(self):

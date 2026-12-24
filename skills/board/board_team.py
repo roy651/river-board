@@ -2210,9 +2210,9 @@ class TeamLink:
             at, not_sent = now_text(), str(data.get("blocked") or "")
             still = [member["name"] for member in board_notes.owing(team.get("to") or [], team.get("status") or {}, data)]
             line = "You stopped waiting for " + (board_close.and_words(still) if still else "an answer") + "."
-            fields = {"state": "done", "blocked": None, "summary": not_sent if not_sent.startswith(board_notes.NOT_SENT) else line, "readAt": at, "team": {"stopped": True}}
+            fields = {**board_waits.wait_ended(data), "state": "done", "blocked": None, "summary": not_sent if not_sent.startswith(board_notes.NOT_SENT) else line, "readAt": at, "team": {"stopped": True}}
             self.store.write([{"op": "update", "collection": "streams", "doc_id": card_id, "data": dict(fields, **touched(at))},
-                              talk(card_id, "you", "click", "Stopped waiting.", at)])
+                              talk(card_id, "you", "resume" if data.get("state") == "parked" else "click", "Stopped waiting.", at)])
         return {"card": card_id}
 
     def track_got_it(self, doc):

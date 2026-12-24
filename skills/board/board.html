@@ -3519,7 +3519,7 @@ function cardTeamButtons(s) {
     const b = el("button", null, "Stop tracking"); b.addEventListener("click", () => teamCall("untrack", { card: s.id }, b).catch(() => {}));
     buttons.push(b);
   }
-  if (routes.stopWaiting && s.team && s.team.role === "sender" && s.state === "blocked") {
+  if (routes.stopWaiting && s.team && s.team.role === "sender" && s.state !== "done" && !facts(s).open.length) {
     const b = el("button", null, "Stop waiting"); b.title = "Closes this card. An answer that still comes brings it back to you.";
     b.addEventListener("click", () => teamCall("stopWaiting", { card: s.id }, b).catch(() => {}));
     buttons.push(b);
