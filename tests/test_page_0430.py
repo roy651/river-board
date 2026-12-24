@@ -176,14 +176,14 @@ type(box(), "It is"); press();
 state.talk = [""" + str(line).replace("'", '"') + """]; render();
 const result = { pressed: [box().value, button(byId("src-note-n1-inote-n1"), "Reply to Alice").disabled] };
 press(); press(); answer({}); await wait(30); result.after = [box().value, document.querySelector(".replied").textContent]; press(); result.asked = byId("src-note-n1-inote-n1").textContent.includes("Write the reply first");
-// A lost answer: the text comes back, before what was typed since, and the same text goes again under the same id.
+// A lost answer: the text comes back, and the same text goes again under the same id. With words typed since it stands above them.
 type(box(), "And the lab"); press(); refuse(new Error("lost")); await wait(30); result.back = box().value; press(); answer({}); await wait(30);
-type(box(), "One"); press(); type(box(), "two"); refuse(new Error("lost")); await wait(30); result.both = box().value;
+type(box(), "One"); press(); type(box(), "two"); refuse(new Error("lost")); await wait(30); result.both = [box().value, document.querySelector('[id^="notsent-"] .txt').textContent];
 // The same words again on purpose, after they went out, are a new reply. One the board had already says so.
 type(box(), "Any news?"); press(); answer({}); await wait(30); type(box(), "Any news?"); press(); answer({ again: true }); await wait(30); result.again = byId("movedText").textContent;
 finish(Object.assign(result, { sends }));
 """)
-        self.assertEqual((result["pressed"], result["after"][0], result["asked"], result["back"], result["both"]), (["", True], "", True, "And the lab", "One\ntwo"))
+        self.assertEqual((result["pressed"], result["after"][0], result["asked"], result["back"], result["both"]), (["", True], "", True, "And the lab", ["two", "One"]))
         self.assertIn("16:44: It is", result["after"][1])
         self.assertEqual([send["text"] for send in result["sends"]], ["It is", "And the lab", "And the lab", "One", "Any news?", "Any news?"])
         ids = [send["clientId"] for send in result["sends"]]

@@ -1067,7 +1067,7 @@ function planMarks() { return []; }
 function planShown() { return false; }
 function newStreamPrivacy() { return {}; }
 function drawPrivateChoice() {}
-""" + "const sendingNow = new Set(), SENT_ONCE = 'sent once', onTheWay = {};\nfunction showSending() {}\nfunction showAnswerGoing() {}\n" + "\n".join(page_function(name) for name in ("sendOnce", "sendAnswer", "pressId", "takeOut", "noLongerOnTheWay", "withWordsBack", "bringBack", "sendingLines")) + "\n"
+""" + "const sendingNow = new Set(), SENT_ONCE = 'sent once', onTheWay = {};\nlet lastPressAt = 0;\nfunction showSending() {}\nfunction showAnswerGoing() {}\n" + "\n".join(page_function(name) for name in ("sendOnce", "sendAnswer", "pressId", "takeOut", "noLongerOnTheWay", "boxHolds", "inTheBox", "failedBack", "bringBack", "sendingLines", "notSentLines", "questionOf", "forgetOldAnswer", "sendNote")) + "\n"
 
     def page_helpers(self, html=None):
         names = ["zoneName", "applyZone", "logTime", "showTime", "zoneLabel", "zoneTimes", "selectionText"] + SESSION_FUNCTIONS + AREA_FUNCTIONS + ASK_FUNCTIONS

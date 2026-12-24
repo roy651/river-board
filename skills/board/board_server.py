@@ -174,12 +174,17 @@ STAND_IN = """
     return fetch("/api/presence", { method: "POST", headers: HEADERS, body: JSON.stringify(body), keepalive: true }).catch(() => {});
   }
   events.addEventListener("open", () => { if (presentAt && Date.now() - presentAt < 60000) presence(true); });
-  // The stream reconnects by itself. Until it does, no session counts as listening.
+  // The stream reconnects by itself. Until it does, no session counts as listening. The browser says so at every try, each second while
+  // the server is away: who listens is told at the first one, after the error, so that the page draws both together.
+  let connected = true;
+  events.addEventListener("open", () => { connected = true; });
   events.onerror = () => {
-    listening = { sessions: [], home: listening.home, agent: listening.agent, drivable: listening.drivable };
-    for (const callback of listeningListeners) callback(listening);
     const error = new Error("lost the connection to the board's server. Open the board again in your session to start it");
     for (const callback of errorListeners) callback(error);
+    if (!connected) return;
+    connected = false;
+    listening = { sessions: [], home: listening.home, agent: listening.agent, drivable: listening.drivable };
+    for (const callback of listeningListeners) callback(listening);
   };
 
   const db = {

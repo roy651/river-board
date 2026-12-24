@@ -21,8 +21,10 @@ plugin.json has no heading here.
 - **What you send leaves its box at the press**, and stands below it as "You, sending" until the board has it. Before, the text stayed in the
   box until the board had answered and the page was drawn again, a quarter of a second to a second on a large board, so a second press or
   a corrected word could send it twice. It is so for the note under a card, also in the split view, for an answer to an ask, and for notes and replies to
-  a teammate. When saving fails, the text is back in its box with the reason, in front of what you typed since.
-- Words you type on an ask while your answer to it goes out are added to that answer. They do not take its place.
+  a teammate. When saving fails, the text is back in its box with the reason. A note or a reply for which the box has no room, since you typed on or another
+  one failed too, stands above it as "You, not sent", with "Send again" and "Change". Sent again as it is, it cannot arrive twice.
+- Words you type on an ask while your answer to it goes out are added to that answer. They do not take its place. Its options are locked until
+  the answer is there. When the ask is asked again or changed, the old answer is not part of the new one.
 - A note and its line in the chat are saved together, and the page draws once for them, not three times.
 - After the board's server was replaced by a newer version, an open page hears from it again within about a second, not three.
 

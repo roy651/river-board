@@ -8,14 +8,18 @@ Run from the plugin folder:
 
 import json
 import socket
+import sys
 import unittest
 
 import test_board
 import test_page_0430
 import test_team3_page
-from test_board import CHROME
+from test_board import CHROME, SKILL
 from test_layout_0380 import card
 from test_page_0430 import NOTE, item, team_note
+
+sys.path.insert(0, str(SKILL))
+import board_server  # noqa: E402
 
 PRESS = "0123456789abcdef01234567"
 
@@ -71,14 +75,142 @@ refuse = new Error("the disk is full"); type(box(), "Stop the run"); drafts["ask
 const result = { back: [box().value, drafts["ask:w1"].files.map(f => f.id), going("ask:w1"), state.error] };
 // Nothing was changed: the same press, which the board takes once.
 refuse = Object.assign(new Error("no answer"), { noAnswer: true }); enter(box()); result.again = press() === first; await wait(600); result.lost = [box().value, state.error];
-// With words typed since, those stay, behind the ones that came back.
-type(box(), "One"); drafts["ask:w1"].files = []; enter(box()); type(box(), "two"); await wait(600); result.both = box().value;
-refuse = null; enter(box()); await wait(600); result.end = [box().value, state.error, taken().at(-1)[1][0].data.reply];
+// Typed on, it is another note.
+refuse = null; type(box(), "Stop the run now"); enter(box()); result.changed = press() !== first; await wait(600); result.end = [box().value, state.error, taken().at(-1)[1][0].data.reply];
 finish(result);
 """)
         self.assertEqual(result["back"], ["Stop the run", ["f"], [], "Could not save: the disk is full. Your text is still in the box."])
         self.assertEqual((result["again"], result["lost"]), (True, ["Stop the run", "The board has not answered yet. Your text is kept: press again, it goes out once."]))
-        self.assertEqual((result["both"], result["end"]), ("One\ntwo", ["", "", "One\ntwo"]))
+        self.assertEqual((result["changed"], result["end"]), (True, ["", "", "Stop the run now"]))
+
+    def test_notes_without_an_answer_keep_their_words_their_press_and_their_order(self):
+        result = self.probe(self.board([card("w1", 1, "idle")]), self.SLOW + """
+const box = () => byId("ask-w1"), lines = () => [...document.querySelectorAll('#notebar-w1 [id^="notsent-"]')], words = () => lines().map(l => l.querySelector(".txt").textContent), again = (n, label) => button(lines()[n], label || "Send again").click();
+const lost = Object.assign(new Error("no answer"), { noAnswer: true }), all = () => taken().map(([, writes]) => [writes[0].data.reply, writes[0].press]), result = {};
+// Three are pressed, and the answers are lost, the last one's first.
+refuse = lost; for (const [text, takes] of [["One", 900], ["Two", 600], ["Three", 300]]) { delay = takes; type(box(), text); enter(box()); } result.first = all();
+await wait(450); result.early = [box().value, words()]; await wait(600); result.lost = [box().value, words()];
+// Over a reload too.
+keepDrafts(); const kept = JSON.parse(sessionStorage.getItem("board-drafts")).typed; for (const id of Object.keys(drafts)) delete drafts[id]; Object.assign(drafts, kept); render(); result.reload = [box().value, words()];
+// Change needs an empty box. Sent again, each is the press it was, and one that fails once more takes its place again.
+again(1, "Change"); result.full = [box().value, words(), state.error]; delay = 100;
+enter(box()); again(0); await wait(200); result.twice = [box().value, words()]; result.second = all();
+refuse = null; enter(box()); again(0); again(0); await wait(200); result.done = [box().value, words(), state.error]; result.third = all();
+// Words typed since stay by themselves, and a note that is changed is another press.
+refuse = lost; type(box(), "Four"); enter(box()); type(box(), "five"); await wait(200); result.apart = [box().value, words(), !!reloadWaitsFor()]; const four = all()[0][1];
+refuse = null; enter(box()); await wait(200); again(0, "Change"); result.change = [box().value, words(), document.activeElement.id]; type(box(), "Four, changed"); enter(box()); await wait(200);
+result.last = all().map(([text, press]) => [text, press === four]);
+finish(result);
+""")
+        self.assertEqual([text for text, _ in result["first"]], ["One", "Two", "Three"])
+        self.assertEqual((result["early"], result["lost"], result["reload"]), (["Three", []], ["One", ["Two", "Three"]], ["One", ["Two", "Three"]]))
+        self.assertEqual(result["full"], ["One", ["Two", "Three"], "Send what is in the box first, or clear it."])
+        self.assertEqual((result["twice"], result["done"]), (["One", ["Two", "Three"]], ["", [], ""]))
+        self.assertEqual((result["second"], result["third"]), (result["first"][:2], result["first"]))
+        self.assertEqual((result["apart"], result["change"]), (["five", ["Four"], True], ["Four", [], "ask-w1"]))
+        self.assertEqual(result["last"], [["five", False], ["Four, changed", False]])
+
+    def test_a_reply_to_a_teammate_without_an_answer_is_not_joined_to_the_next(self):
+        note, first = team_note("note-n1")
+        result = self.probe(self.board([note], [first]), self.SLOW + """
+const box = () => byId("teamtext-note-n1"), root = () => byId("src-note-n1-inote-n1"), press = (label) => button(root(), label).click(), lines = () => [...root().querySelectorAll('[id^="notsent-"]')], result = {};
+refuse = Object.assign(new Error("no answer"), { noAnswer: true }); type(box(), "It is out"); press("Reply to Alice"); type(box(), "And the lab"); await wait(600); result.apart = [box().value, lines().map(l => l.querySelector(".txt").textContent)];
+// Done would end the note with that reply not sent.
+press("Done"); await wait(20); result.done = root().textContent.includes("A reply above is not sent yet"); refuse = null;
+press("Reply to Alice"); await wait(600); button(lines()[0], "Send again").click(); await wait(600); result.left = [box().value, lines().length];
+finish(Object.assign(result, { sent: taken().map(([what, body]) => [what, body.text, body.clientId]) }));
+""")
+        self.assertEqual((result["apart"], result["done"], result["left"]), (["And the lab", ["It is out"]], True, ["", 0]))
+        self.assertEqual([call[:2] for call in result["sent"]], [["reply", "It is out"], ["reply", "And the lab"], ["reply", "It is out"]])
+        self.assertEqual(result["sent"][0][2], result["sent"][2][2])
+        self.assertNotEqual(result["sent"][0][2], result["sent"][1][2])
+
+    def test_the_words_of_a_done_that_failed_are_not_shown_for_the_next_reply(self):
+        note, first = team_note("note-n1")
+        result = self.probe(self.board([note], [first]), self.SLOW + """
+const box = () => byId("teamtext-note-n1"), root = () => byId("src-note-n1-inote-n1"), onTheirWay = () => [...root().querySelectorAll(".said")].map(l => l.textContent).filter(t => t.startsWith("You, sending"));
+refuse = new Error("busy"); type(box(), "All done"); button(root(), "Done").click(); await wait(600); const back = box().value; refuse = null;
+type(box(), "Not yet"); button(root(), "Reply to Alice").click(); await wait(20); finish({ back, going: onTheirWay() });
+""")
+        self.assertEqual((result["back"], result["going"]), ("All done", ["You, sendingNot yet"]))
+
+    def test_a_file_whose_upload_ends_after_the_note_failed_stays(self):
+        for ends in ("before", "after"):
+            result = self.probe(self.board([card("w1", 1, "you")], [item("q", "w1", kind="question", title="Which?")]), self.SLOW + "const ends = %s;" % json.dumps(ends) + """
+const uploads = []; window.board.attach = (file) => new Promise(done => uploads.push(() => done({ id: file.name, name: file.name, type: "text/plain", size: 1 })));
+const drop = (box) => { const event = new Event("drop", { bubbles: true, cancelable: true }); event.dataTransfer = { files: [new File(["x"], "b.txt", { type: "text/plain" })] }; box.dispatchEvent(event); };
+const result = {};
+for (const [id, key] of [["ask-w1", "ask:w1"], ["reply-q", "q"]]) {
+  refuse = new Error("busy"); type(byId(id), "First"); enter(byId(id)); await wait(20); drop(byId(id)); await wait(20);
+  if (ends === "before") { uploads.pop()(); await wait(600); } else { await wait(600); uploads.pop()(); await wait(20); }
+  result[key] = [drafts[key].files.map(f => f.id), drafts[key].uploading, byId(id).closest(key === "q" ? ".item" : ".notebar").textContent.includes("b.txt")];
+}
+// The answer landed while the file was still on its way up: the box and the file stay.
+refuse = null; delete drafts.q; render(); type(byId("reply-q"), "Red"); enter(byId("reply-q")); await wait(20); drop(byId("reply-q")); await wait(600); uploads.pop()(); await wait(20);
+result.landed = byId("reply-q") ? drafts.q.files.map(f => f.id) : null;
+finish(result);
+""")
+            with self.subTest(ends=ends):
+                self.assertEqual([result[key] for key in ("ask:w1", "q", "landed")], [[["b.txt"], 0, True], [["b.txt"], 0, True], ["b.txt"]])
+
+    def test_an_old_answer_is_not_added_to_the_answer_to_a_new_question(self):
+        """The words typed while the first answer went out stay in the box. The first answer stays with its own question."""
+        ask = item("q", "w1", kind="question", title="Which?", options=["Red", "Blue"])
+        again = {"asked again, the same": {}, "another title": {"title": "And the door?"}, "other options": {"options": ["Oak", "Pine"]}, "time cleared": {"repliedAt": None}}
+        for when in ("after", "during"):
+            for name, change in again.items():
+                with self.subTest(name, when=when):
+                    result = self.probe(self.board([card("w1", 1, "you")], [ask]), self.SLOW + "const change = %s, during = %s;" % (json.dumps(change), json.dumps(when == "during")) + """
+const box = () => byId("reply-q"), ask = () => byId("src-w1-iq"), q = () => state.items.find(i => i.id === "q"), answers = () => taken().map(([, writes]) => [writes[0].data.choice, writes[0].data.reply]);
+button(ask(), "Red").click(); type(box(), "Not on Friday"); button(ask(), "Send").click(); await wait(20); type(box(), "Oak then");
+const lands = () => { Object.assign(q(), sent[0][1][0].data); render(); }, opens = () => { Object.assign(q(), { status: "open" }, change); render(); };
+if (during) { lands(); opens(); await wait(600); } else { await wait(600); lands(); }
+const between = ask().textContent.includes("Not on Friday"); if (!during) opens(); taken();
+const result = { between, old: ask().textContent.includes("Not on Friday"), box: box().value }; button(ask(), "Send").click(); await wait(600);
+finish(Object.assign(result, { answers: answers() }));
+""")
+                    self.assertEqual((result["between"], result["old"], result["box"], result["answers"]), (when == "after", False, "Oak then", [["", "Oak then"]]))
+
+    def test_an_old_answer_goes_also_when_the_page_saw_only_part_of_it(self):
+        ask = item("q", "w1", kind="question", title="Which?", options=["Red", "Blue"])
+        result = self.probe(self.board([card("w1", 1, "you")], [ask]), self.SLOW + """
+const box = () => byId("reply-q"), ask = () => byId("src-w1-iq"), q = () => state.items.find(i => i.id === "q"), old = () => ask().textContent.includes("Not on Friday"), result = {};
+const answer = async () => { Object.assign(q(), { status: "open", title: "Which?", repliedAt: null }); delete drafts.q; editing.clear(); render(); button(ask(), "Red").click(); type(box(), "Not on Friday"); button(ask(), "Send").click(); type(box(), "Oak then"); await wait(600); return sent.at(-1)[1][0].data; };
+// The board's event has not come yet: still open from before. Then it comes with the answer and the ask opened again in one.
+const data = await answer(); result.waits = old(); Object.assign(q(), data, { status: "open" }); render(); result.opened = [old(), box().value];
+// Another title while it is still answered.
+Object.assign(q(), await answer()); render(); result.landed = old(); q().title = "And the door?"; render(); result.renamed = [old(), (drafts.q || {}).sentBefore === undefined];
+// A failed answer to a question that changed meanwhile: the words are back, the choice is not.
+refuse = new Error("busy"); Object.assign(q(), { status: "open", title: "Which?" }); delete drafts.q; editing.clear(); render(); button(ask(), "Red").click(); type(box(), "Not on Friday"); button(ask(), "Send").click(); q().title = "And the door?"; await wait(600);
+result.failed = [box().value, drafts.q.choice];
+finish(result);
+""")
+        self.assertEqual((result["waits"], result["opened"]), (True, [False, "Oak then"]))
+        self.assertEqual((result["landed"], result["renamed"], result["failed"]), (True, [False, True], ["Not on Friday", ""]))
+
+    def test_the_options_are_locked_while_an_answer_is_on_its_way(self):
+        result = self.probe(self.board([card("w1", 1, "you")], [item("q", "w1", title="Which?", options=["Red", "Blue"])]), self.SLOW + """
+const ask = () => byId("src-w1-iq"), locked = () => [...ask().querySelectorAll(".opt")].map(b => b.disabled);
+button(ask(), "Red").click(); button(ask(), "Send").click(); const result = { press: locked() }; render(); result.drawn = locked(); button(ask(), "Blue").click(); result.choice = drafts.q.choice;
+refuse = new Error("busy"); await wait(600); refuse = null; result.free = editing.has("q") || !byId("reply-q") ? "sent" : locked(); finish(result);
+""")
+        self.assertEqual((result["press"], result["drawn"], result["choice"]), ([True, True], [True, True], ""))
+        self.assertEqual(result["free"], [False, False])
+
+    def test_a_server_that_is_away_is_drawn_once(self):
+        """The page on the board's own stand-in, with an event stream that fails at each try of the browser's."""
+        result = self.probe(self.board([card("w1", 1, "idle")]), "const standIn = " + json.dumps(board_server.STAND_IN.replace("__TOKEN__", '"t"').replace("__VERSION__", '"test"')) + ";" + """
+let source; window.EventSource = class { constructor() { this.on = {}; source = this; } addEventListener(name, call) { (this.on[name] = this.on[name] || []).push(call); } say(name, data) { for (const call of this.on[name] || []) call({ data: JSON.stringify(data) }); } };
+(0, eval)(standIn); state.db = await window.claude.use("db"); window.board.onListening(listeningChanged); start();
+const back = () => { source.say("open"); for (const collection of COLLECTIONS) source.say("docs", { collection, docs: [] }); source.say("listening", { sessions: ["home"], home: "home" }); };
+back(); await wait(15000);
+let drawings = 0; const drawn = render; render = () => { drawings++; drawn(); };
+const tries = async (n) => { drawings = 0; for (let i = 0; i < n; i++) { source.onerror(); await wait(100); } return drawings; };
+const result = { away: await tries(8), error: state.error, sessions: listening.sessions }; back(); await wait(100); result.back = [state.error, listening.sessions]; result.again = await tries(3);
+finish(result);
+""")
+        self.assertEqual((result["away"], result["again"], result["sessions"], result["back"]), (1, 1, [], ["", ["home"]]))
+        self.assertIn("lost the connection to the board's server", result["error"])
 
     def test_a_reload_while_a_note_is_on_its_way_keeps_it_as_the_same_press(self):
         result = self.probe(self.board([card("w1", 1, "idle")]), self.SLOW + """
