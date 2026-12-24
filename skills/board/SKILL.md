@@ -902,6 +902,8 @@ write `sid` or `sidAt` yourself.
   - Wrong block: `{t: "p", v: "Dec 5: you asked whether to rerun the suite. I answered that I queued it for tonight."}`
   - Right: the block `{t: "p", v: "The suite reruns tonight at 02:00 UTC. Results go on this card."}`, and the
     exchange as two `talk` lines, the person's question and Claude's `answer`.
+- A report the person asked for (a scan, a comparison, a review) goes in the blocks too, in short: its result and the
+  facts to keep. The full text is the `answer` line, which the page folds to one line once the person has read it.
 - Every decision or action asked of the person on a card this session owns is an item, so it shows under "Needs
   you". Never leave it only as text or a command in a card's blocks. The blocks may repeat the command for
   context, but the item must exist.

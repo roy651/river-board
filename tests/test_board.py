@@ -1400,7 +1400,7 @@ function drawTeam() {}
         """The page's text helpers and its structured-text renderer, with the stand-in document."""
         page = PAGE.read_text() if page is None else page
         names = ["richText", "rich", "structured", "inlineText", "codeBox", "copyButton", "pathAtStart", "trimUrl", "webLink",
-                 "pathChip", "freshLine", "replyText", "splitChoice", "said", "firstSentence", "endsSentence", "chatOf", "chatLines", "chatEntries", "cardEntries", "chatEnd", "revealLine", "chatLinks", "chatMatches", "chatJump", "jumpInChat", "chatFind", "whoName", "structuredBox", "cardPart", "lineSections", "sectionMark", "leadingLabels", "messageBlocks", "namesCard"]
+                 "pathChip", "freshLine", "replyText", "splitChoice", "said", "firstSentence", "endsSentence", "chatOf", "chatLines", "chatEntries", "cardEntries", "chatEnd", "revealLine", "chatLinks", "chatMatches", "chatJump", "jumpInChat", "chatFind", "whoName", "structuredBox", "cardPart", "lineSections", "sectionMark", "leadingLabels", "messageBlocks", "namesCard", "keptAnswers"]
         consts = [line for line in page.splitlines() if line.startswith(("const FILE_EXT", "const WORD", "const PATH_START", "const LOG_LINE_MAX", "const CHAT_LAST", "const chats"))]
         return self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + self.TREE + self.TEAM_STUBS
 
@@ -5292,7 +5292,7 @@ const card = { id: "n", no: 57, title: "Nightly", state: "parked", repeat: { eve
   blocks: [{ t: "h", v: "Runs" }, { t: "list", v: ["2026-12-16 09:00 UTC opened W57.3", "2026-12-15 09:00 UTC nothing new"] }] };
 console.log(JSON.stringify(textOf(updatesFace(card, { unread: false, readAt: "", rank: 2 }))));
 """
-        self.assertEqual(self.run_page_code(script), "Runs2026-12-16 11:00 GMT+2 opened W57.32026-12-15 11:00 GMT+2 nothing new")
+        self.assertEqual(self.run_page_code(script), "Where it standsRuns2026-12-16 11:00 GMT+2 opened W57.32026-12-15 11:00 GMT+2 nothing new")
 
     def recurring_server_script(self, page):
         """The recurring card code over this server's stand-in, with each card's note row and schedule form drawn."""

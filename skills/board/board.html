@@ -596,6 +596,15 @@ details.fold > .stack { margin-top: 10px; }
 .newbox li.resume { list-style: none; margin-left: -18px; border-left: 3px solid var(--accent); background: var(--bg); padding: 6px 10px; border-radius: 0 4px 4px 0; }
 .resumelabel { color: var(--accent); font-weight: 600; }
 .said.resume { background: var(--accent-soft); padding-right: 12px; }
+/* The answers the person has read, on Updates and findings: a line each (see keptAnswers), its title on one line. */
+.kept { display: flex; flex-direction: column; border-top: 1px solid var(--line); padding-top: 12px; }
+.keptone { border-bottom: 1px solid var(--line); padding: 7px 0; }
+.keptone summary { cursor: pointer; }
+.keptone time { font-family: var(--mono); font-size: 12px; color: var(--muted); margin: 0 6px 0 2px; }
+.keptq { display: -webkit-inline-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; vertical-align: bottom; max-width: calc(100% - 14ch); }
+.keptone[open] .keptq { font-weight: 600; }
+.keptone .said { border-left: 0; padding: 8px 0 4px 18px; }
+.kept > .linkbtn { margin-top: 8px; }
 .lead { padding: 0 16px 12px; display: flex; flex-direction: column; gap: 4px; }
 .talk { display: flex; flex-direction: column; gap: 10px; }
 .talk .said .who { text-transform: none; letter-spacing: 0; font-weight: 500; }
@@ -2961,6 +2970,51 @@ function freshLine(t) {
   if (!text.trim().includes("\n")) { li.append(" ", structured(text)); return li; }
   const body = el("div"); body.append(structured(text)); li.append(body); return li;
 }
+// A text on one line as it reads on the page, without its marks and the Copy button of a path, cut at the end of a word.
+function cutAtWord(text, most) {
+  const drawn = el("span"); drawn.append(inlineText(String(text).replace(/\s+/g, " ").trim()));
+  drawn.querySelectorAll("button").forEach(b => b.remove());
+  const line = drawn.textContent;
+  if (line.length <= most) return line;
+  const end = line.lastIndexOf(" ", most);
+  return line.slice(0, end > 0 ? end : most) + "…";
+}
+// The answers the person has read stay on Updates and findings, the newest five, each folded to a line: its time and what
+// the person had asked, for an answer to no ask its own first line. The newest stands open while it is long and the findings
+// were not written again after it. What the person opened or folded by hand wins over that: talk line id -> true | false.
+const KEPT_ANSWERS = 5, KEPT_TITLE = 90, LONG_ANSWER = 400;
+const answersOpen = {};
+function answerTitle(t) {
+  const item = t.item ? state.items.find(i => i.id === t.item) : null, asked = item ? item.askedBy === "you" && item.reply || item.title : "";
+  if (String(asked || "").trim()) return cutAtWord(asked, KEPT_TITLE);
+  const first = String(t.text || "").split("\n").find(line => /[\p{L}\p{N}]/u.test(line) && !/^\s*`{3}/.test(line)) || "";
+  return cutAtWord(first.replace(/^\s*(?:#{1,4}|[-*])\s+/, ""), KEPT_TITLE);
+}
+function keptAnswers(s, f) {
+  const read = state.talk.filter(t => t.stream === s.id && t.who === "claude" && t.kind === "answer" && String(t.at || "") <= f.readAt).sort((a, b) => String(a.at).localeCompare(String(b.at))).reverse();
+  if (!read.length) return null;
+  const box = el("div", "kept"), today = showTime(Date.now(), "day");
+  box.append(el("div", "sub", "Answers you have read"));
+  read.slice(0, KEPT_ANSWERS).forEach((t, n) => {
+    const text = String(t.text || ""), inFindings = logTime(s.blocksAt) >= logTime(t.at), d = el("details", "keptone"), line = el("summary");
+    const long = () => text.length > LONG_ANSWER || !!structuredBox(text).querySelector("table, ul, ol, .codebox");
+    // The text is drawn once it is open: every change draws the card again, and most answers stay folded.
+    const drawText = () => { const said = el("div", "said claude"); said.append(structuredBox(text)); d.append(pinnable(said, s.id, { from: "talk", talk: t.id }, text)); };
+    line.append(el("time", null, showTime(t.at, showTime(t.at, "day") === today ? "time" : "stamp")), " ", el("span", "keptq", answerTitle(t)));
+    // The click and not the toggle event, which also comes when the page itself opens the line.
+    line.addEventListener("click", () => { answersOpen[t.id] = !d.open; if (d.children.length === 1) drawText(); });
+    d.append(line);
+    d.open = t.id in answersOpen ? answersOpen[t.id] : n === 0 && !inFindings && long();
+    if (d.open) drawText();
+    box.append(d);
+  });
+  if (read.length > KEPT_ANSWERS) {
+    const all = el("button", "linkbtn", "All " + read.length + " are on the Chat tab");
+    all.addEventListener("click", () => document.getElementById("tab-talk-" + s.id).click());
+    box.append(all);
+  }
+  return box;
+}
 function updatesFace(s, f) {
   const face = el("div", "face");
   if (f.unread) {
@@ -2977,8 +3031,12 @@ function updatesFace(s, f) {
   const kv = el("dl", "kv");
   const blocked = s.team && s.team.role === "sender" ? "" : s.blocked;  // a tracking card's lines are on its head
   for (const [k, v] of [["Running", s.running], ["Blocked on", blocked], ["Next", s.next]]) if (v) kv.append(el("dt", null, k), timed("dd", null, v));
+  const blocks = Array.isArray(s.blocks) && s.blocks.length ? renderBlocks(s.blocks, { stream: s.id }) : null;
+  if (kv.children.length || blocks) face.append(el("div", "sub", "Where it stands"));
   if (kv.children.length) face.append(kv);
-  if (Array.isArray(s.blocks) && s.blocks.length) face.append(renderBlocks(s.blocks, { stream: s.id }));
+  if (blocks) face.append(blocks);
+  const kept = keptAnswers(s, f);
+  if (kept) face.append(kept);
   const owner = cardSession(s);
   if (owner !== listening.home) face.append(el("div", "wait", "Session " + owner + (waits(owner) || boardRuns(owner) ? " is listening." : " reads replies at its next turn.")));
   const read = onlyRead(f);

@@ -73,8 +73,8 @@ check off there.
 - **Card numbers**: every card has a number, W1, W2 and so on, given once and never reused. Say "merge W3 into W7"
   and Claude knows which cards you mean. A click on the number copies it. A result card of a recurring card is
   numbered under it: W57.1, W57.2.
-- **Three sides per card, four with pins**: updates and findings (with "New since you last read", what is running,
-  what is next), the items that need you, and Chat, the lines said on that stream (see
+- **Three sides per card, four with pins**: updates and findings (with "New since you last read", "Where it stands" and
+  "Answers you have read"), the items that need you, and Chat, the lines said on that stream (see
   [Layout choices and Chat](#layout-choices-and-chat)).
 - **Pins** ("Show pins" in the cog, off by default): pin a block, a chat line or any text you select on a card, and
   find it again from the Pins side.
@@ -114,6 +114,9 @@ check off there.
 - **Structure in replies**: Claude's transcript lines and answers, and your own replies, show paragraphs, bullet
   and numbered lists, `inline code`, **bold**, `#` headings, `|` tables, `[text](https://...)` links, and fenced
   blocks as code boxes with a Copy button.
+- **Answers you have read** stay on Updates and findings: the newest five, each a line with its time and what you had
+  asked. A click opens one, and all of them are on the Chat tab. The newest stands open when it is long, until the
+  findings are written again.
 - **Findings that stay current**: the server stamps when a card's Updates and findings were last written, and
   `board.py check` names a card whose transcript ran 5 or more of Claude's lines past them.
 - **Cards in groups by state**: Incoming, Needs you, Running, Blocked, Idle, Parked, Done, each a group with a band
