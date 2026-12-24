@@ -170,7 +170,7 @@ class TrustTest(CodexTest):
     def test_the_server_starts_whatever_stands_in_the_lists(self):
         for lists in ({"codex": 5}, {"codex": [{}, "x"]}, {"codex": None}):
             with self.subTest(lists=lists):
-                self.restart(lambda: self.rewrite(self.data / "drive.json", refused=lists, careful=lists))
+                self.restart(lambda: (self.data / "drive.json").write_text(json.dumps({"since": "", "trustKept": True, "refused": lists, "careful": lists})))
                 self.assertFalse(self.store.driver.asks_always)
         self.assertIn("x", self.store.driver.kept["refused"]["codex"])
 
