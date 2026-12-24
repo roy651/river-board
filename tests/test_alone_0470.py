@@ -296,30 +296,18 @@ class AlonePageTest(unittest.TestCase):
         return probe_in_frame(self, width, fixture, script, ["--virtual-time-budget=20000"])
 
     MENU = """
-let asked = [], says = false; window.confirm = (text) => { asked.push(text); return says; };
-const settings = () => calls.filter(c => c[0] === "set meta/settings" || c[0] === "update meta/settings").map(c => c[1]);
-const box = byId("bobAlone"), seen = () => ({ row: !byId("bobAloneRow").hidden, hint: !byId("bobAloneHint").hidden, on: box.checked });
+const box = byId("bobAlone"), seen = () => ({ row: !byId("bobAloneRow").hidden, on: box.checked });
 byId("cog").click(); await wait(30);
 """
 
-    def test_the_switch_shows_on_a_board_with_bob_and_asks_the_first_time(self):
+    def test_the_switch_shows_on_a_board_with_bob(self):
+        """What it asks when it is ticked is in test_settings_menu_0480."""
         elsewhere = self.fixture({}, records={}, drivable={})
-        self.assertEqual(self.probe(elsewhere, self.MENU + "finish({ seen: seen() });")["seen"], {"row": False, "hint": False, "on": False})
+        self.assertEqual(self.probe(elsewhere, self.MENU + "finish({ seen: seen() });")["seen"], {"row": False, "on": False})
         for width in (1280, 390):
-            result = self.probe(self.fixture({}), self.MENU + """
-const before = seen(); box.click(); await wait(30); const refused = [seen().on, settings().length];
-says = true; box.click(); await wait(30);
-finish({ before, refused, asked, saved: settings(), row: byId("bobAloneRow").textContent.trim(), wide: document.documentElement.scrollWidth });
-""", width)
-            self.assertEqual((result["before"], result["refused"], result["saved"]), ({"row": True, "hint": True, "on": False}, [False, 0], [{"bobWithoutAsking": True}]))
-            self.assertEqual((result["row"], len(result["asked"])), ("Bob works without asking (risky)", 2))
-            self.assertIn("Bob then runs commands and changes files without a question. A command can reach everything you can reach on this machine, and the network. Bob can delete or damage things. What it may never do, set in its own deny list.", result["asked"][0])
-            self.assertIn("but not on the card above it. What it remembers from an earlier turn can include such a text. The switch guards against mistakes. It is not a lock", result["asked"][0])
+            result = self.probe(self.fixture({}), self.MENU + 'finish({ seen: seen(), label: box.closest("label").textContent.trim(), wide: document.documentElement.scrollWidth });', width)
+            self.assertEqual((result["seen"], result["label"]), ({"row": True, "on": False}, "Bob works without asking (risky)"))
             self.assertLessEqual(result["wide"], width)
-
-    def test_later_it_asks_no_more(self):
-        again = self.probe(self.fixture({"bobWithoutAsking": False}), self.MENU + "box.click(); await wait(30); finish({ asked, saved: settings() });")
-        self.assertEqual((again["asked"], again["saved"]), ([], [{"bobWithoutAsking": True}]))
 
     def test_the_ask_offers_the_switch_and_opens_the_cog_at_it(self):
         look = """

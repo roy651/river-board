@@ -2685,7 +2685,7 @@ console.log(JSON.stringify({ first, unknown, on, off }));
         self.assertEqual(result, {"first": [False, False], "unknown": False, "on": [True, "on"], "off": [False, "off"]})
         # The tabs are no setting any more (0.41.0, test_areas_0410).
         self.assertNotIn("tabsOpts", page)
-        self.assertIn('<label class="check" title="On: cards stay where you put them, and a new card goes to the top. Off: cards are ordered by state and latest change."><input type="checkbox" id="manualShow"> Order cards manually</label>', page)
+        self.assertIn('<label class="check"><input type="checkbox" id="manualShow"> Order cards manually</label>', page)
         self.assertIn('id="pinsShow"> Show pins</label>', page)
 
     def card_script(self, page):

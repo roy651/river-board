@@ -51,6 +51,8 @@ plugin.json has no heading here.
 - What Bob writes on a card is about that card only. When one turn answers several cards, each card gets its own part of the answer.
 - The title of a card you have read is thin, and a card with something new keeps the bold title, as in a mail program.
 - The phone page opens with every card folded, and a card you open stays open. The home session publishes the page again for it.
+- The settings menu has two columns, Agents and Phone beside Look and Board, and what a setting means is behind the i beside it. On a
+  small window it stays one column. Ticking "Bob works without asking (risky)" asks in the menu itself, each time.
 - A card's title is no longer squeezed by the pills beside it: where it would take more than two lines, they go under it.
 
 ## 0.47.0 (2026-12-24)

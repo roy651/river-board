@@ -135,10 +135,12 @@ check off there.
 - **An ice box** for cards with no date and ideas for later, in a drawer above the archive (see [Cards on ice](#cards-on-ice)).
 - **An archive** for finished streams, and **a log**: every card's transcript in one timeline, one short line each,
   folded until you open it, and off in the cog if you do not use it.
-- **A settings menu** (the cog in the header): change the title or the countdowns, choose whether Claude echoes
-  each of your replies in the chat ("Echo my replies in the chat", off by default), and pick a light, dark or
-  system theme for your own view. Its last line names the version of the board server that is running, which stays
-  the older one until that server restarts.
+- **A settings menu** (the cog in the header), in two columns, or one on a small window. **Agents**: Bob works without asking,
+  Overview in the morning digest, Echo my replies in the chat (each of them off by default) and Explain with. **Phone**: the board on
+  your phone, its pushes and its reads. **Look**: theme, colours, size and width, for your own view. **Board**: title, countdowns, time
+  zone, Order cards manually, Alerts, Show pins, Show the log, Keep the header in view. The i beside a setting says what it means. At
+  the foot: What's new, Connection check, Install as an app, and the version of the board server that is running, which
+  stays the older one until that server restarts.
 - **A split view per viewer**, the toggle after Expand all: the cards as a list at the left (number, title, pills,
   summary, what comes next, last change) and the chosen card, open, at the right, as in Gmail or Outlook. Drag the
   line between them to resize the list (56 px to half the page; double-click for a third), and use Arrow Up and
@@ -360,7 +362,8 @@ To update: `git -C ~/cc-plugins pull`, then the last `init` command again. The c
 - `/board <text>` opens a new work stream with that text as its first note.
 - `/board title <name>` changes the board's title. A new board takes the project folder's name.
 - `/board countdowns daily update 20, smoke 22` shows up to four countdowns in the header's second row, to those
-  UTC hours. A new board has none. The cog's "Countdowns" entry makes the same change from the page.
+  UTC hours. A new board has none. "Change countdowns" in the cog, under Board, makes the same change
+  from the page.
 - `/board snapshot` writes `.claude/board/open.md` and `.claude/board/archived.md` for reading, and a full
   `.claude/board/snapshot.json` that `/board restore` can load. The data files stay the source of truth.
 - `/board restore <path to snapshot.json>` loads a snapshot into an empty board. It refuses a board that already
@@ -433,7 +436,7 @@ When none runs, or none can (no `claude` on PATH, a Claude Code too old for `cla
 less often: after 2, 5 and 10 minutes, then as below, and never within 3 minutes of a prompt you type in its terminal.
 
 When it reads the page: after each push for new asks, every minute for 10 minutes, every 10 minutes to the
-hour, then hourly for as long as an ask is open (the home session: up to the hours set in the cog, 8 by default). In the cog you can turn on quiet hours, which drop
+hour, then hourly for as long as an ask is open (the home session: up to the hours set in the cog under Phone, "Read for ... hours after a push", 8 by default). In the cog you can turn on quiet hours, which drop
 the hourly reads inside them. No reads while you use the board page at the Mac (a touch in the last minute): the page
 then says "Reads wait while the board is open at the Mac. The next one comes soon after you leave it.", and once you
 leave it the session reads once within about a minute (unless it read in the last minute) and the reads go on. No
@@ -1117,9 +1120,10 @@ board has, so on a new board you set them again.
 
 ##### Bob works without asking (risky)
 
-The switch is in the cog of a board with a Bob session (`meta/settings.bobWithoutAsking`, off by default), and the page asks you
-before it goes on the first time. Bob then runs commands and changes files without a question. A command can reach everything you
-can reach on this machine, and the network. Bob can delete or damage things. What it may never do, set in its own deny list.
+The switch is in the cog of a board with a Bob session (`meta/settings.bobWithoutAsking`, off by default), under Agents.
+Ticking it says what it means and asks, right there: it goes on with "Turn on", and unticking asks nothing. Bob then runs
+commands and changes files without a question. A command can reach everything you can reach on this machine, and the network.
+Bob can delete or damage things. What it may never do, set in its own deny list.
 
 - It counts from Bob's next turn. The board starts Bob with `--auto-approve`, and never presses Allow itself. Bob still asks
   for what it finds risky or protected (`rm -rf`, its own settings folder, a path outside the project when that is not allowed),
