@@ -797,6 +797,19 @@ dialog.explain .explainq { font-weight: 600; }
 .pin .txt { white-space: pre-wrap; max-width: 72ch; }
 @keyframes flash { from { background: var(--accent-soft); } to { background: transparent; } }
 .flash { animation: flash 1.8s ease-out; }
+/* First steps: the numbered steps of an agent, each with a tick once the board noticed it. And the update that What's new offers. */
+.firststeps { border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 12px; }
+.firststeps .stepshead { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
+.firststeps h3 { margin: 0; font-size: 15px; }
+.firststeps ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.firststeps li { display: grid; grid-template-columns: 24px minmax(0, 76ch); gap: 0 10px; }
+.firststeps .stepmark { width: 22px; height: 22px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 50%; font-family: var(--mono); font-size: 12px; line-height: 20px; text-align: center; color: var(--muted); }
+.firststeps li.done .stepmark { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.firststeps li.done .steptext { color: var(--muted); }
+.firststeps .codebox pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.firststeps .stepbody { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.updatedone { border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 4px 4px 0; padding: 10px 14px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 8px; }
+.updatelog { margin: 0; max-height: 14em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; color: var(--muted); }
 @media (max-width: 520px) { .pagehead.sticky { position: static; } .menu { left: 0; width: auto; } .meter .ml { display: none; } .kv { grid-template-columns: 1fr; } .stream-head { grid-template-columns: auto 1fr; } .stream-head.movable { grid-template-columns: auto auto 1fr; } .badges { grid-column: 1 / -1; justify-content: flex-start; } }
 </style>
 <script>
@@ -912,7 +925,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
           </div>
           <div class="hint" id="metersHint" hidden></div>
           <div class="hint" id="menuHint"></div>
-          <div class="menufoot"><button type="button" id="newsOpen">What's new</button><button type="button" id="doctorOpen">Connection check</button><button type="button" id="installApp" hidden>Install as an app</button><span class="hint" id="menuVersion" hidden></span></div>
+          <div class="menufoot"><button type="button" id="newsOpen">What's new</button><button type="button" id="stepsOpen" hidden>First steps</button><button type="button" id="doctorOpen">Connection check</button><button type="button" id="installApp" hidden>Install as an app</button><span class="hint" id="menuVersion" hidden></span></div>
         </div>
       </div>
     </div>
@@ -929,6 +942,8 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
   <div class="tabs sessiontabs" id="boardTabs" role="tablist" aria-label="Areas" hidden></div>
   <div class="sessionlines" id="sessionLines" role="status"></div>
   <div class="err" id="err" hidden></div>
+  <div id="updateDone" class="updatedone" role="status" hidden></div>
+  <div id="firstSteps" hidden></div>
   <form class="newform" id="newForm" hidden>
     <label class="sub" for="nsTitle" id="nsHeading">New work stream</label>
     <input class="line" id="nsTitle" type="text" maxlength="90" placeholder="A short title that will stay">
@@ -4957,6 +4972,7 @@ function render() {
     const anyLive = state.streams.some(x => !x.archived);
     if (!live.length && !state.error && !sb.children.length) sb.append(!state.query && tab !== null ? noCardOnTab(tab) : el("div", "empty", state.query ? "No card matches the search." : anyLive ? "No work streams in this area." : noCardsYet()));
   }
+  drawFirstSteps();
   placeBadges();
   watchCardParts();
   keepBoxSizes();
@@ -5249,7 +5265,7 @@ window.fetch = (...call) => {
 };
 // The box of a link that is shown once. `copied` is noted for reloadWaitsFor, by the button or by hand.
 function linkBox(made) {
-  const box = codeBox({ t: "code", v: made.link }), copied = () => { made.copied = true; };
+  const box = codeBox({ t: "code", v: made.link }), copied = () => { (made.copiedFor || made).copied = true; };
   box.querySelector(".copy").addEventListener("click", copied); box.addEventListener("copy", copied);
   return box;
 }
@@ -5265,6 +5281,7 @@ async function openNews() {
     keepChoice(UPDATE_SEEN, updateShown.kind + " " + updateShown.version);
     document.getElementById("updateDot").classList.remove("pulse");
   }
+  lookAtUpdate();
   body.replaceChildren(el("div", "wait", "Loading…"));
   if (!newsDialog.open) newsDialog.showModal();
   try {
@@ -5292,6 +5309,149 @@ document.getElementById("updateDot").addEventListener("click", openNews);
 document.getElementById("newsOpen").hidden = !(window.board && window.board.changelog);
 document.getElementById("newsOpen").addEventListener("click", () => { showMenu(false); openNews(); });
 document.getElementById("newsClose").addEventListener("click", () => newsDialog.close());
+// Update now (board_update_now.py): What's new shows what the update does, and one press starts it. The board's server is replaced
+// meanwhile, so the page asks on until one answers that it is done or failed. After that the window is closed, since the page does
+// not reload under an open one, and what is left to do stands on the page that comes back.
+const UPDATE_LOOKS_MS = 1500, UPDATE_DONE = "board-update-done";
+let updateTimer = 0, updateFollowed = false;  // followed: this page saw it run
+async function lookAtUpdate() {
+  clearTimeout(updateTimer);
+  if (!(window.board && window.board.update)) return;
+  let info = null;
+  try { info = await window.board.update.info(); } catch (e) { if (!updateFollowed) return; }  // the server restarts
+  const running = !!info && !!info.last && info.last.state === "running";
+  if (running) updateFollowed = true;
+  if (updateFollowed && info && !running) { updateFollowed = false; updateEnded(info); return; }
+  if (info) drawUpdateOffer(info);
+  if (updateFollowed || newsDialog.open && info && info.how && info.working.length) updateTimer = setTimeout(lookAtUpdate, UPDATE_LOOKS_MS);
+}
+function updateLog(info, open) {
+  const box = el("details", "fold");
+  box.open = !!open;
+  box.append(el("summary", null, "What it printed"), el("pre", "updatelog", info.log));
+  return box;
+}
+function drawUpdateOffer(info) {
+  const notice = document.getElementById("newsNotice"), last = info.last, running = !!last && last.state === "running";
+  if (!info.how && !running) return;
+  const parts = [el("div", null, "River Board " + (running ? last.version : info.version) + (running ? " is being installed. This page comes back by itself." : " is published, and this board runs " + window.board.version + "."))];
+  if (running) parts.push(updateLog(info, true));
+  else {
+    parts.push(...info.lines.map(line => el("div", "hint", line)));
+    if (info.how === "commands") parts.push(...info.commands.map(commandBox));
+    else {
+      const go = el("button", "primary", "Update now"), row = el("div", "row"), byHand = el("details", "fold");
+      go.type = "button"; go.id = "updateNow"; go.disabled = info.working.length > 0;
+      go.addEventListener("click", () => startUpdate(info.version, go));
+      row.append(go);
+      if (info.working.length) row.append(el("span", "wait", info.working.join(" and ") + " is at work. You can update when the turn is over."));
+      byHand.append(el("summary", null, "Or in a terminal"), ...info.commands.map(commandBox));
+      parts.push(row, byHand);
+    }
+    if (last && last.state === "failed") parts.push(el("div", "err", "The last update did not go through: " + sentence(last.reason)), ...(info.log ? [updateLog(info)] : []));
+  }
+  notice.hidden = false;
+  notice.replaceChildren(...parts);
+}
+async function startUpdate(version, button) {
+  button.disabled = true;
+  try { const info = await window.board.update.now(version); updateFollowed = true; drawUpdateOffer(info); updateTimer = setTimeout(lookAtUpdate, UPDATE_LOOKS_MS); }
+  catch (e) { button.disabled = false; button.after(el("span", "err", "Not started: " + sentence(e && e.message || "the board's server did not answer"))); }
+}
+function updateEnded(info) {
+  if (info.last && info.last.state === "failed") {
+    if (newsDialog.open && info.how) drawUpdateOffer(info); else showUpdateDone(info);
+    return;
+  }
+  try { sessionStorage.setItem(UPDATE_DONE, "1"); } catch (e) {}
+  newsDialog.close();
+  showUpdateDone(info);
+  checkInstalled();
+}
+// The line on the page after an update this window followed, until the person closes it.
+function showUpdateDone(info) {
+  const box = document.getElementById("updateDone"), last = info.last, failed = !!last && last.state === "failed", row = el("div", "row"), shut = el("button", "small", "Close");
+  if (!last || last.state === "running") return;
+  shut.type = "button";
+  shut.addEventListener("click", () => { box.hidden = true; try { sessionStorage.removeItem(UPDATE_DONE); } catch (e) {} });
+  row.append(el("b", null, failed ? "The update did not go through" : "River Board " + last.version + " is installed"), shut);
+  box.replaceChildren(row);
+  if (failed) box.append(el("div", "err", sentence(last.reason)));
+  if (!failed && last.sessions) box.append(el("div", null, "Type this in your open Claude Code sessions, so that they use it too:"), commandBox("/reload-plugins"));
+  if (info.log) box.append(updateLog(info));
+  box.hidden = false;
+}
+try { if (sessionStorage.getItem(UPDATE_DONE) && window.board && window.board.update) window.board.update.info().then(showUpdateDone, () => {}); } catch (e) {}
+// First steps (board_steps.py): what the person does once so that an agent works with this board, in place of the empty page. The
+// server sends each agent's steps with `listening`, and the page ticks a step once the board noticed it. The home session's agent
+// has them on a board without a card, one the installer added later (meta/steps.added) until its steps are done, and the
+// settings menu opens them again. Close is kept on the board (meta/steps.closed), for that agent.
+let stepsAsked = false;
+function stepsSent() { return listening.steps && listening.steps.agents ? listening.steps : null; }
+function stepsDoc() { return (state.meta || []).find(m => m.id === "steps") || {}; }
+function stepTicked(name, agentSteps, tick) {
+  const home = name === stepsSent().home, records = Object.entries(sessionRecords()).filter(([, r]) => r.agent === name);
+  if (tick === "hook") return records.some(([, r]) => r.start || r.prompt || r.stop) || stepTicked(name, agentSteps, "waiter");
+  if (tick === "waiter") return records.some(([, r]) => Object.keys(r.names || {}).length > 0) || home && waits(listening.home);
+  const ids = new Set(records.map(([id]) => id));
+  return state.talk.some(t => ids.has(t.sid)) || state.streams.some(s => home ? cardSession(s) === listening.home : !!agentSteps.session && s.owner === agentSteps.session);
+}
+function stepsDone(name) { const a = stepsSent().agents[name]; return a.steps.every(s => !s.tick || stepTicked(name, a, s.tick)); }
+function stepsShown() {
+  const sent = stepsSent();
+  if (!sent || teamOn || state.loaded < COLLECTIONS.length) return [];
+  const { added, closed } = stepsDoc(), at = (times, name) => logTime((times || {})[name]);
+  const wanted = (name) => {
+    const isAdded = isFinite(at(added, name)), shut = at(closed, name) >= (isAdded ? at(added, name) : -Infinity);
+    return stepsAsked ? name === sent.home || isAdded : !shut && !stepsDone(name) && (isAdded || name === sent.home && !state.streams.length);
+  };
+  return Object.keys(sent.agents).filter(name => sent.agents[name] && wanted(name)).sort((a, b) => (b === sent.home) - (a === sent.home));
+}
+async function closeSteps() {
+  const names = stepsShown(), ref = state.db.doc("meta/steps"), closed = Object.fromEntries(names.map(name => [name, new Date().toISOString()]));
+  stepsAsked = false; render();
+  if (!state.canWrite || !stepsShown().length) return;
+  try { if ((await ref.get()).exists) await ref.update({ closed }); else await ref.set({ closed }); } catch (e) { fail(e); }
+}
+function stepsPanel(name) {
+  const agentSteps = stepsSent().agents[name], panel = el("section", "firststeps"), head = el("div", "stepshead"), list = el("ol"), shut = el("button", "small", "Close");
+  const drive = Object.values(listening.drivable || {}).find(d => d && d.agent === name);
+  panel.dataset.agent = name; panel.setAttribute("aria-label", "First steps with " + agentSteps.name);
+  shut.type = "button"; shut.addEventListener("click", closeSteps);
+  head.append(el("h3", null, "First steps with " + agentSteps.name), shut);
+  panel.append(head);
+  if (drive && drive.problem) panel.append(el("div", "hint", sentence(drive.problem)));
+  let number = 0;
+  for (const step of agentSteps.steps) {
+    const item = el("li"), body = el("div", "stepbody"), done = !!step.tick && stepTicked(name, agentSteps, step.tick), mark = el("span", step.tick ? "stepmark" : "");
+    if (step.tick) { number++; mark.textContent = done ? "\u2713" : String(number); mark.setAttribute("aria-label", "Step " + number + (done ? ", done" : "")); mark.setAttribute("role", "img"); }
+    item.className = done ? "done" : "";
+    body.append(el("div", step.tick ? "steptext" : "hint", step.text));
+    if (step.command) body.append(commandBox(step.command));
+    if (step.note) body.append(el("div", "hint", step.note));
+    item.append(mark, body); list.append(item);
+  }
+  panel.append(list);
+  return panel;
+}
+function drawFirstSteps() {
+  const box = document.getElementById("firstSteps"), names = stepsShown(), sent = stepsSent();
+  document.getElementById("stepsOpen").hidden = !sent;
+  // Drawn again only when something in it changed, so that a Copy button keeps its word and its focus.
+  const shown = JSON.stringify(names.map(name => [sent.agents[name], sent.agents[name].steps.map(s => !!s.tick && stepTicked(name, sent.agents[name], s.tick)), Object.values(listening.drivable || {}).map(d => d && d.problem)]));
+  if (box.dataset.shown !== shown) { box.dataset.shown = shown; box.replaceChildren(...names.map(stepsPanel)); }
+  box.hidden = !names.length;
+  // The panel stands in place of the empty page's line, but for an agent the board runs, whose form for the first card is open.
+  const empty = document.querySelector("#streams > .empty");
+  if (empty && !homeDrive() && !state.query && !state.streams.length && names.includes(sent && sent.home)) empty.hidden = true;
+}
+document.getElementById("stepsOpen").addEventListener("click", () => {
+  showMenu(false);
+  if (teamOn) showTeamPage(false);
+  stepsAsked = true; render();
+  const panel = document.querySelector("#firstSteps .firststeps");
+  if (panel) { panel.scrollIntoView({ block: "nearest" }); panel.querySelector("button").focus({ preventScroll: true }); }
+});
 // A session's conversation, from the info click: the conversation id, its agent, where it started, its waiter, the
 // marks with their reasons, and the command that resumes it, with a copy button.
 const sessionDialog = document.getElementById("sessionDialog");
@@ -8249,6 +8409,7 @@ function adminParts() {
   });
   const row = el("div", "row"); row.append(name, role, make); parts.push(row);
   if (teamForm.made) {
+    if (teamForm.made.line) parts.push(el("div", "hint", "For somebody without River Board: they run this line in their project's folder. It installs River Board and joins the team."), linkBox({ link: teamForm.made.line, copiedFor: teamForm.made }), el("div", "hint", "For somebody who has a board already, the link alone:"));
     parts.push(linkBox(teamForm.made), el("div", "hint", "One use, for " + teamForm.made.invite.name + ", until " + showTime(teamForm.made.invite.expiresAt, "day") + ". They join with it on their Team view, or with board.py team join."));
   }
   return parts;

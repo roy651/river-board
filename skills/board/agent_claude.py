@@ -117,6 +117,17 @@ def installs(project):
         return []
 
 
+def update_commands(marketplace, entry):
+    """The two commands that bring an install river-board has (see installs) up to date, each without `claude` in front."""
+    scope = ["--scope", entry["scope"]] if entry.get("scope") in ("project", "local") else []
+    return [["plugin", "marketplace", "update", marketplace], ["plugin", "update", "river-board@" + marketplace, *scope]]
+
+
+def update_environment(environment):
+    """The variables that reach those commands: what reaches `claude` for Explain, and what git needs for a marketplace over ssh."""
+    return dict(explain_environment(environment), **{name: value for name, value in environment.items() if name == "SSH_AUTH_SOCK" or name.startswith("GIT_")})
+
+
 # A GitHub repository as a git URL: https:// or http://, ssh:// or git:// (with a user or not), or git@github.com:.
 GITHUB_URL = re.compile(r"(?:(?:https?|ssh|git)://(?:[^@/]+@)?github\.com(?::\d+)?/|git@github\.com:)([\w.-]+/[\w.-]+?)(?:\.git)?/?")
 
