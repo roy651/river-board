@@ -162,8 +162,10 @@ class Machine:
             os.close(ours)
 
     def files(self):
-        """What is in the home folder, without what Apple's Python and the board's server keep there."""
-        return {str(path.relative_to(self.home)): path.read_bytes() if path.is_file() else None for path in self.home.rglob("*") if "Library" not in path.parts}
+        """What is in the home folder, without what Apple's Python and the board's server keep there, and the lock of git's own
+        upkeep, which comes and goes in the background."""
+        return {str(path.relative_to(self.home)): path.read_bytes() if path.is_file() else None for path in self.home.rglob("*")
+                if "Library" not in path.parts and path.name != "maintenance.lock"}
 
     def changed(self, before):
         """The names whose file came, went or changed since `before`."""
