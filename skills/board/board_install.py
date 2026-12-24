@@ -141,7 +141,8 @@ def find_agents(wanted):
         raise Stop("No coding agent is on this machine: there is no bob, codex or claude command. "
                    + agent.AGENTS["bob"].INSTALL_HINT.replace("run init again", "run the line again"))
     found = [Found(name) for name in names if wanted in (None, name)]
-    found.sort(key=lambda one: one.adapter.DRIVE_COMMAND is None)  # first the ones a card can start with no terminal
+    # First the ones a card can start with no terminal. Codex came to those last, so the first choice of a machine stays what it was.
+    found.sort(key=lambda one: (one.adapter.DRIVE_COMMAND is None, one.name == "codex"))
     usable, old = [one for one in found if not one.too_old], [one for one in found if one.too_old]
     if not usable:
         raise Stop(" ".join(one.update_words() for one in old) + " " + AGAIN)

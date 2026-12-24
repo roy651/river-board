@@ -72,7 +72,7 @@ ASK_FUNCTIONS = ["hasNumber", "cardLabel", "askId", "askChip", "isFinishAsk", "i
 PAGE_CONSTS = ("const AREA_MAX", "const ALL_TABS", "let windowTab", "const ASK_LETTERS", "let shownTab")
 # What the drawings ask of the sessions the board runs, for page code that runs by function: none here. The whole page in
 # Chrome shows them (test_driver_page_0420.py).
-NO_DRIVE = """Object.assign(globalThis, { driveOf: () => null, driveAbout: () => [], boardRuns: () => false, driveStatus: () => null, driveView: () => ({ state: "", line: "", cards: [] }), showBobAlone() {}, showAntigravityAlone() {},
+NO_DRIVE = """Object.assign(globalThis, { driveOf: () => null, driveAbout: () => [], boardRuns: () => false, driveStatus: () => null, driveView: () => ({ state: "", line: "", cards: [] }), showBobAlone() {}, showAntigravityAlone() {}, showCodexAlone() {},
   agentName: () => "Claude", cardAgent: () => "Claude", lineAgent: () => "Claude", takesCard: () => "wakes" });
 // What 0.44.0's drawings ask about the agent that explains, the new card's form and a blocked card, where a test does not
 // bring the page's own.
@@ -952,7 +952,7 @@ const read = async () => (await (await realFetch(base + "/api/docs/meta/settings
         self.assertEqual(json.loads(self.cli("get", "meta", "settings").stdout)["data"], {"pushNumbersOnly": False, "other": 1})
         page = PAGE.read_text()
         self.assertIn('<label class="check"><input type="checkbox" id="pushNumbersOnly"> Phone push shows card numbers only</label>', page)
-        self.assertIn('if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showBobAlone(); showAntigravityAlone(); showPhoneSettings(); }', page)
+        self.assertIn('if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showBobAlone(); showAntigravityAlone(); showCodexAlone(); showPhoneSettings(); }', page)
 
     def test_page_phone_settings_round_trip(self):
         """The cog's push kinds, hours of reads and quiet hours write meta/settings and show the stored values."""

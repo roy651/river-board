@@ -380,7 +380,7 @@ DRIVE_WHY_ALONE = ("Codex works without asking here. The board still asks you ab
                    "and for the rest of a turn in which you said no.")
 DRIVE_ALLOW = ""                    # what its "always" lets through later is not plain, so the board does not offer it
 DRIVE_FOLDER_QUESTION = ("Codex does not know this folder yet. With your yes it changes files in it and runs commands in its sandbox, reads the folder's own Codex settings, "
-                         "and may note the folder as trusted. Nothing was started.")
+                         "and may note the folder as trusted. Until then nothing starts.")
 DRIVE_MODE = None
 DRIVE_FORM_FIELDS = True            # each question is a field of the form, with the question as its title
 DRIVE_ENDS_WITH_TURN = True         # so that the person can open the conversation in a terminal
