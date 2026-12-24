@@ -6,7 +6,7 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
-## Unreleased
+## 0.49.1 (2026-12-24)
 
 - **Antigravity works without asking (risky)**, a second switch under "Let the board run Antigravity", off by default. Antigravity then runs
   commands and changes files without a question: the board answers each of its requests with Allow, once, and lists the commands on the turn's
