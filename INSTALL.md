@@ -1,7 +1,7 @@
 # Installing River Board, for a coding agent
 
 River Board is a local page with a card for each piece of work the person gives you. Do this in their project's folder.
-`<you>` is `bob`, `codex` or `claude`: the agent you are. The script starts with `#!/bin/sh`; if a web page comes, tell the person.
+`<you>` is `bob`, `codex`, `claude` or `antigravity`: the agent you are. The script starts with `#!/bin/sh`; if a web page comes, tell the person.
 
 When a River Board started your turn (`RIVER_BOARD_DRIVEN` is set), do not run it: it would end that board and your turn. Answer
 that the person has to run the line in a terminal of their own, and give them the line of step 1 up to `| sh`.
@@ -21,3 +21,5 @@ that the person has to run the line in a terminal of their own, and give them th
 6. On IBM Bob, tell the person: what they write on a card starts Bob, each turn costs coins, about 0.1 for a small one, and Bob
    asks only for what its own approval settings do not allow. "Bob works without asking (risky)" in the board's settings menu is
    theirs alone: never write that setting yourself, also when they ask you to.
+7. On Antigravity, say before step 2: on a private Google account, Google may read what they write here and use it for training, so no
+   company work. The board starts Antigravity only once they tick "Let the board run Antigravity" in its settings menu, also theirs alone.

@@ -21,6 +21,8 @@ from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 
+import board_forms
+import board_hooks
 from acp_client import AcpClient, AgentError
 from board_cards import label_of
 
@@ -198,13 +200,14 @@ def output_of(update):
 
 def tool_fields(update):
     """What a tool call says of itself: only the fields this update brings."""
+    import board_driver  # it imports this file
     fields = {}
     if update.get("title"):
         fields["title"] = str(update["title"])
     wanted = update.get("rawInput")
     if isinstance(wanted, dict) and wanted:
-        others = {key: value for key, value in wanted.items() if key != "command"}
-        fields["command"] = str(wanted.get("command") or "")
+        others = {key: value for key, value in wanted.items() if key != board_driver.command_key(wanted)}
+        fields["command"] = board_driver.command_of(update)
         fields["arguments"] = json.dumps(others, indent=1, ensure_ascii=False) if others else ""
     places = [str(place["path"]) for place in update.get("locations") or [] if isinstance(place, dict) and place.get("path")]
     if places:
@@ -271,8 +274,11 @@ class Notes:
         self.loading = None      # the conversation's id while the agent opens it: what it sends then is from before
         self.prompting = None    # the Call of the prompt that runs
         self.sent = None         # the entry of that prompt
+        self.opened = None       # and of the one that began the turn: after a no, some agents get a second one (Session.told_no)
+        self.ended = None        # the entry of the last turn's end
         self.heard = False       # the agent did something in this turn
         self.cost = None         # what the conversation cost so far
+        self.tokens = 0          # what the turn took, of an agent that counts tokens and no cost
         self.plan = None
         self.tools = {}          # tool call id -> its entry, of this turn
         self.asks = {}           # request id -> (its entry, {option id: (name, kind)}, tool call id, the form's fields)
@@ -307,16 +313,21 @@ class Notes:
         conversation, blocks = self.conversation, params.get("prompt") or []
         line = "\n".join(str(block.get("text") or "") for block in blocks if block.get("type") == "text")
         images = sum(1 for block in blocks if block.get("type") == "image")
+        goes_on = line.startswith(board_hooks.SAID_NO)
         self.heard = False
         conversation.sid = params.get("sessionId")
         conversation.prompts.append(line)
-        fields = {"parts": [part_of(card, item) for card, item in self.session.now.waiting], "images": images}
+        fields = {"parts": [] if goes_on else [part_of(card, item) for card, item in self.session.now.waiting], "images": images}
         if conversation.refused:  # the same prompt again, such as while the agent is busy elsewhere: one entry for all of them
             self.sent, refusal = conversation.refused
             conversation.touch(refusal, gone=True)
             conversation.touch(self.sent, line, **fields)
         else:
             self.sent = conversation.add("sent", line, **fields)
+        if goes_on:
+            conversation.touch(self.ended, gone=True)  # the turn did not end there
+        else:
+            self.opened, self.tokens = self.sent, 0
 
     def show_given(self, turn):
         """The replies the agent's hook handed it, which can be more than those the turn was started for. A turn that goes on with a
@@ -329,7 +340,7 @@ class Notes:
             if card and item and item_id not in before:
                 parts.append(part_of(dict(card["data"], id=card_id), item["data"]))
         if parts:
-            self.conversation.touch(self.sent, parts=parts)
+            self.conversation.touch(self.opened, parts=parts)
 
     def hear(self, message):
         params = message.get("params") if isinstance(message.get("params"), dict) else {}
@@ -381,7 +392,7 @@ class Notes:
             self.conversation.touch(tool, state="asks")
         elif request["method"] == "elicitation/create":
             import board_driver  # it imports this file
-            words = str(params.get("message") or "a question")
+            words = "\n".join(str(question.get("message") or "a question") for question in board_forms.questions_of(params)) or str(params.get("message") or "a question")
             schema = params.get("requestedSchema") if isinstance(params.get("requestedSchema"), dict) else {}
             named = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
             fields = {key: board_driver.choices_of(field) if isinstance(field, dict) else {} for key, field in named.items()}
@@ -412,6 +423,7 @@ class Notes:
 
     def turn_ended(self):
         """The prompt was answered, or the program ended before, or the board ends it."""
+        import board_driver  # it imports this file
         call, self.prompting = self.prompting, None
         if call is None:
             return  # none runs
@@ -432,13 +444,14 @@ class Notes:
             stop = str(call.value().get("stopReason"))
             reason = {"end_turn": "done", "cancelled": "cancelled"}.get(stop, "early")
             why = stop if reason == "early" else ""
+            self.tokens += board_driver.tokens_in(call.value())
         spent = self.session.spent
         cost = round(self.cost - spent, 4) if self.cost is not None and spent is not None and self.heard else None
         nothing_came = reason == "failed" and not self.heard
         if nothing_came and conversation.refused:
             conversation.touch(conversation.refused[1], why, gone=False)
             return
-        end = conversation.add("end", why, reason=reason, cost=cost)
+        end = self.ended = conversation.add("end", why, reason=reason, cost=cost, tokens=self.tokens or None)
         conversation.refused = (self.sent, end) if nothing_came else None
 
     # The conversation from before.
@@ -502,7 +515,7 @@ class Notes:
             kind = update["sessionUpdate"]
             if kind == "user_message_chunk":
                 prompt = text_of(update.get("content"))
-                conversation.add("sent", prompt, before=True, byBoard=prompt.startswith((board_driver.PROMPT, board_driver.PROMPT_AGAIN)))
+                conversation.add("sent", prompt, before=True, byBoard=prompt.startswith((board_driver.PROMPT, board_driver.PROMPT_AGAIN, board_hooks.SAID_NO)))
             elif kind == "tool_call":
                 conversation.add("tool", output_of(update) or "", before=True, **dict({"title": "A tool"}, **tool_fields(update), state=STATES.get(update.get("status"), "stopped")))
             else:

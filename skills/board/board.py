@@ -96,15 +96,15 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 a note to teammates; a tracking card follows the answers unless --fyi or --no-track,
                                 under --card when given, named --title. --expects says when it ends: at an answer, when
                                 it is marked done (the default), or once it is read (the note is then an FYI)
-  doctor [--session <name>] [--agent claude|codex|bob]
+  doctor [--session <name>] [--agent claude|codex|bob|antigravity]
                                 whether this session's agent is wired up to the board: one line per check (agent,
                                 hooks installed, session-start and end-of-turn hooks seen, server, waiter, Explain),
                                 each problem with its fix; exits 1 on a problem. It starts no server. --agent
                                 checks that agent instead of the one running this session
-  init [--agent claude|codex|bob|all] [--yes] [--undo]
+  init [--agent claude|codex|bob|antigravity|all] [--yes] [--undo]
                                 connects the agents installed here: says Claude Code's plugin install command, and
                                 for Codex adds river-board's hooks to its hooks file and links the skill, for IBM Bob
-                                writes river-board's plugin folder, each change shown first and made only with --yes;
+                                writes river-board's plugin folder, for Antigravity one in this project, each change shown first and made only with --yes;
                                 --undo puts them back (for --agent's agent only, else every agent). Then runs doctor
   work add <card> --repo <path> --subject <text>
                                 records a commit command handed to the person: its subject, exactly as in the command

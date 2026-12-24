@@ -329,7 +329,7 @@ def end_turn(session, turn, call):
     at = board_waits.now_text()
     ran = [board_driver.board_alone.shown(command) for command in turn.ran()]
     said = board_waits.line(closed_card(store, turn), "claude", "update", name + "'s turn was ended, since you marked this card done.", at)
-    said["data"].update(board_aside.line_fields({"cost": cost, "ran": turn.ran_before + ran}))
+    said["data"].update(board_aside.line_fields({"cost": cost, "tokens": turn.tokens, "ran": turn.ran_before + ran}))
     # The person's own act is no news to them.
     store.write([said, {"op": "update", "collection": "streams", "doc_id": said["data"]["stream"], "data": {"readAt": at}}])
     session.show("waiting")

@@ -46,6 +46,13 @@ The board runs Bob from Bob Shell 2.2.0 on. With 2.0 or 2.1, Bob reads a card at
 start `bob` in the project's folder, trust the folder when Bob asks, and type `/river-board:board open`. More in
 [Bob](docs/reference.md#bob).
 
+### Antigravity
+
+Google's Antigravity (`agy`, 1.6 or later). The line above asks about it on its own, and connects it to this folder's board only. **On a
+private Google account, Google may read what you write there and use it for training, so put no company work there.** Then tick "Let
+the board run Antigravity" in the board's settings menu. What you write on a card of its tab starts it. It asks you before
+commands and changes. More in [Antigravity](docs/reference.md#antigravity).
+
 ### Codex
 
 **Codex's sandbox blocks the board's address on this machine, so a Codex session cannot use the board unless you start it like this:**
@@ -162,7 +169,8 @@ that owns the card.
   and their asks. Reply there, and the session puts your reply on the board as your answer. See
   [Board on the phone](docs/reference.md#board-on-the-phone).
 
-- **Claude Code, Codex and IBM Bob.** The board works with Claude Code, with OpenAI's Codex CLI and with IBM Bob.
+- **Claude Code, Codex, IBM Bob and Antigravity.** The board works with Claude Code, with OpenAI's Codex CLI, with IBM Bob and with
+  Google's Antigravity.
   The one line connects the agents it finds, and `board.py doctor` says whether this session is wired up, one line
   per check with its fix. The board runs Bob's turns itself, so a reply on a card gets an answer with no terminal.
   See [Agents](docs/reference.md#agents) and, for Bob, [docs/agents/bob.md](docs/agents/bob.md).
@@ -221,6 +229,7 @@ The full reference is in [docs/reference.md](docs/reference.md):
   sent while a Codex session sits idle waits for its next prompt or turn end. See [Codex](docs/reference.md#codex).
 - Or IBM Bob (Bob Shell 2.0 or later). Bob has no session meters, phone push or board on the phone, and runs
   river-board's hooks only in folders you trusted. See [Bob](docs/reference.md#bob).
+- Or Google's Antigravity (`agy`, 1.6 or later), with the same three missing. See [Antigravity](docs/reference.md#antigravity).
 - `python3` (standard library only) and a browser on the same machine. Recurring cards need Python 3.9 or later.
 - Team boards need a hub (`river_hub.py`) on a machine every member reaches.
 

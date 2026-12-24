@@ -1,20 +1,26 @@
 """Tests of what meets in 0.49.0: Stop waiting on the card of a note the person sent, half a character in a command of an agent
-the board runs, and the read answers the person opened, over a reload of the page.
+the board runs, the read answers the person opened, over a reload of the page, and the window with the conversation of
+Antigravity, whose turns count tokens, end their program and go on after a Deny.
 
 Run from the plugin folder:
   python3 -m unittest discover -s tests -p test_join_0490.py
 """
 
 import unittest
+from unittest import mock
 
 import test_acp_client
 import test_answers_stay
+import test_antigravity_0490
+import test_antigravity_page_0490
 import test_team
 import test_team3_page
 import test_watch
 from test_answers_stay import answer, read_card
 from test_board import CHROME, wait_until
 from test_layout_0380 import card
+import board_driver
+import board_hooks
 import board_notes
 import board_team
 
@@ -121,9 +127,74 @@ sessionStorage.setItem("phase", JSON.stringify(before)); location.reload(); awai
         self.assertEqual((result["after"], result["known"]), ([False, True, False], ["a1", "a2"]))
 
 
+class AntigravityWindowTest(test_antigravity_0490.AntigravityTest, test_watch.WatchTest):
+    def test_a_command_a_form_and_the_next_turn_each_come_once(self):
+        """Its program ends with each turn, so each one loads the conversation again, which sends all that was said."""
+        self.script([{"permit": "make a"}, {"form": test_antigravity_0490.TWO}, {"say": "Noted."}], [{"say": "Again."}])
+        window = self.window(session="antigravity")
+        note = self.write("Go")
+        self.answer(self.open_asks()[0][0], "Allow")
+        (first, _), (second, _) = self.open_asks(2)
+        self.answer(first, "Tea")
+        self.answer(second, "pear", "and figs")
+        self.closed(note)
+        self.ends(window)
+        tool, asking = window.shown("tool")  # the form comes with a tool call of its own
+        self.assertEqual((tool["command"], tool["state"], "make a" in tool["arguments"]), ("make a", "done", False))
+        self.assertEqual((asking["title"], asking["state"]), ("Run ask_question", "done"))
+        self.assertEqual([(ask["text"], ask["answer"]) for ask in window.shown("ask")], [("make a", "Allow"), ("Tea or coffee?\nWhich fruits?", "Tea, pear, and figs")])
+        self.assertEqual([(end["reason"], end["cost"], end["tokens"]) for end in window.shown("end")], [("done", None, 20500)])
+
+        self.closed(self.write("Once more"))
+        self.ends(window, 2)
+        self.assertEqual((len(self.heard("start")), window.texts("text"), len(window.shown("tool")), window.texts("mark")), (2, ["Noted.", "Again."], 2, []))
+        self.assertEqual([[part["words"] for part in sent["parts"]] for sent in window.shown("sent")], [["Go"], ["Once more"]])
+
+    def test_a_no_is_one_turn_with_one_end(self):
+        self.script([{"permit": "make a"}], [{"say": "Then without it."}])
+        window = self.window(session="antigravity")
+        note = self.write("Go")
+        self.answer(self.open_asks()[0][0], "Deny")
+        self.closed(note)
+        self.ends(window)
+        self.assertEqual([entry["kind"] for entry in window.shown()], ["sent", "tool", "ask", "sent", "text", "end"])
+        first, second = window.shown("sent")
+        self.assertEqual(([part["words"] for part in first["parts"]], second["parts"], second["text"].startswith(board_hooks.SAID_NO)), (["Go"], [], True))
+        self.assertEqual((window.shown("tool")[0]["state"], window.shown("end")[0]["tokens"]), ("refused", 41000))
+
+    def test_a_card_marked_done_at_the_no_gets_no_second_prompt(self):
+        told_no = board_driver.Session.told_no
+
+        def closes_first(session, turn, call):
+            asks = self.call("POST", "/api/close", {"card": "agy", "page": True})[1]
+            self.call("POST", "/api/close", {"card": "agy", "page": True, "sure": asks.get("sure")})
+            return told_no(session, turn, call)
+
+        self.script([{"permit": "make a"}], [{"say": "Never."}])
+        with mock.patch.object(board_driver.Session, "told_no", closes_first):
+            self.write("Go")
+            self.answer(self.open_asks()[0][0], "Deny")
+            self.assertTrue(wait_until(lambda: self.heard("end"), 10), self.heard())
+        self.assertEqual((len(self.heard("prompt")), self.store.get("streams", "agy")["data"]["state"]), (1, "done"))
+
+
+@unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
+class AntigravityPageTest(test_antigravity_page_0490.AntigravityPageTest):
+    def test_its_i_opens_the_window_once_the_switch_is_on(self):
+        look = """
+window.board.watch = (name) => { calls.push(["watch", name]); return true; }; render();
+const i = [...document.querySelectorAll("#boardTabs button")].find(b => /antigravity/.test(b.getAttribute("aria-label") || "") && /infobtn/.test(b.className));
+i.click(); await wait(50);
+const watch = [...document.querySelectorAll("button")].find(b => b.textContent === "Watch Antigravity"); if (watch) watch.click();
+finish({ watch: !!watch, calls });
+"""
+        self.assertEqual(self.probe(self.fixture(on=True), look)["calls"][-1], ["watch", "antigravity"])
+        self.assertFalse(self.probe(self.fixture(on=False), look)["watch"])
+
+
 def load_tests(loader, tests, pattern):
     """Only the tests written here, not those of the classes they build on."""
-    own = (StopWaitingTest, HalfCharacterTest, HalfCharacterOnTheCardTest, PageTest)
+    own = (StopWaitingTest, HalfCharacterTest, HalfCharacterOnTheCardTest, PageTest, AntigravityWindowTest, AntigravityPageTest)
     return unittest.TestSuite(kind(name) for kind in own for name in vars(kind) if name.startswith("test_"))
 
 

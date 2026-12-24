@@ -823,6 +823,8 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
           <section class="menugroup" aria-labelledby="menuAgents"><h3 id="menuAgents">Agents</h3>
             <div class="menuitem" id="bobAloneRow" hidden><label class="check"><input type="checkbox" id="bobAlone"> Bob works without asking (risky)</label><button type="button" class="infobtn" aria-label="About: Bob works without asking (risky)" aria-describedby="bobAloneTip" aria-expanded="false">i</button><span class="menutip" role="tooltip" id="bobAloneTip"><span id="bobAloneHint">Bob then runs commands and changes files without a question. A command can reach everything you can reach on this machine, and the network. Bob can delete or damage things. What it may never do, set in its own deny list.</span> It counts from Bob's next turn. On a card with a text from a teammate, Bob asks as it does without the switch.</span></div>
             <div class="menuask" id="bobAloneAsk" role="alertdialog" aria-labelledby="bobAloneAskTitle" aria-describedby="bobAloneAskText" hidden><b id="bobAloneAskTitle">Let Bob work without asking?</b><div id="bobAloneAskText"></div><div class="row"><button type="button" id="bobAloneOn">Turn on</button><button type="button" id="bobAloneCancel">Cancel</button></div></div>
+            <div class="menuitem" id="runAntigravityRow" hidden><label class="check"><input type="checkbox" id="runAntigravity"> Let the board run Antigravity</label></div>
+            <div class="menuask" id="runAntigravityAsk" role="alertdialog" aria-labelledby="runAntigravityAskTitle" aria-describedby="runAntigravityAskText" hidden><b id="runAntigravityAskTitle">Let the board run Antigravity?</b><div id="runAntigravityAskText"></div><div class="row"><button type="button" id="runAntigravityOn">Turn on</button><button type="button" id="runAntigravityCancel">Cancel</button></div></div>
             <div class="menuitem"><label class="check"><input type="checkbox" id="overviewInDigest"> Overview in the morning digest</label><button type="button" class="infobtn" aria-label="About: Overview in the morning digest" aria-describedby="overviewInDigestTip" aria-expanded="false">i</button><span class="menutip" role="tooltip" id="overviewInDigestTip">On: each morning digest asks the session to write an overview, a model turn a day, and shows the latest one of the last 24 hours. Off: the digest calls no model.</span></div>
             <label class="check"><input type="checkbox" id="echoReplies"> Echo my replies in the chat</label>
             <div class="menurow"><span id="explainWithLabel" hidden>Explain with</span><div class="opts" id="explainWith" role="group" aria-labelledby="explainWithLabel" hidden></div></div>
@@ -1099,6 +1101,8 @@ function driveOf(name) {
 }
 // What the server says of that agent: {agent, name, problem, about}. `problem` is why it cannot run it, "" when it can.
 function driveKnown(drive) { return Object.values(listening.drivable || {}).find(d => d && d.agent === drive.agent) || drive; }
+// The sessions of agents the board runs only with a switch, while that is on: each has its tab before its first card.
+function switchedOn() { return Object.entries(listening.drivable || {}).filter(([, d]) => d && d.switch && d.installed && settingsDoc()[d.switch] === true).map(([name]) => name); }
 function boardRuns(name) { const drive = driveOf(name); return !!drive && !waits(name) && driveKnown(drive).problem === ""; }
 // Said in the tooltips of a session's name and in its i, never beside the name: there such a session looks like one that listens.
 const RUNS_IT = "the board runs it";
@@ -3232,6 +3236,8 @@ function agentName(session) {
 function cardAgent(id) { const s = state.streams.find(x => x.id === id); return s ? agentName(cardSession(s)) : serverAgent().name; }
 // Who wrote an agent's line: the agent of the conversation it carries, since a card can change sessions, else the card's.
 function lineAgent(t) { return (sessionRecords()[t.sid] || {}).shortName || cardAgent(t.stream); }
+// What a turn the board ran took of an agent that counts tokens and says no cost.
+function tokenWords(tokens) { return (tokens < 1000 ? tokens : Math.round(tokens / 1000) + "k") + " tokens"; }
 // What a turn the board ran cost, in the agent's coins.
 function costWords(cost) { return "cost " + (cost < 0.01 ? "under 0.01" : cost.toFixed(2)); }
 function whoName(t) { return t.who === "claude" ? lineAgent(t) : t.who === "team" ? String(t.by && t.by.name || "Teammate") : t.who === "board" ? "The board" : "You"; }
@@ -4011,7 +4017,7 @@ function talkFace(s) {
     const item = t.item ? state.items.find(i => i.id === t.item) : null;
     const d = el("div", "said" + (t.who === "claude" ? " claude" : t.who === "team" ? " team" : "") + (t.kind === "resume" ? " resume" : ""));
     const who = el("div", "who"); who.append(el("b", null, whoName(t)));
-    who.append(document.createTextNode(" · " + showTime(t.at, "stamp") + " " + zoneLabel(logTime(t.at)) + " · " + (kinds[t.kind] || t.kind || "") + (typeof t.cost === "number" ? " · " + costWords(t.cost) : "") + (t.times > 1 ? " · came " + t.times + " times, shown once" : "")), ...askChip(t.who === "you" ? lineItem(t) : item).flatMap(chip => [" ", chip]));
+    who.append(document.createTextNode(" · " + showTime(t.at, "stamp") + " " + zoneLabel(logTime(t.at)) + " · " + (kinds[t.kind] || t.kind || "") + (typeof t.cost === "number" ? " · " + costWords(t.cost) : "") + (typeof t.tokens === "number" ? " · " + tokenWords(t.tokens) : "") + (t.times > 1 ? " · came " + t.times + " times, shown once" : "")), ...askChip(t.who === "you" ? lineItem(t) : item).flatMap(chip => [" ", chip]));
     if (item && t.who !== "claude") who.append(" on: ");
     if (item && t.who !== "claude") who.append(zoneTimes(item.title || ""));
     const parts = t.who !== "claude" ? splitChoice(t.text || "", item) : { choice: "", reply: t.text || "" };
@@ -5036,8 +5042,8 @@ function showMenuTip(button) { for (const b of menu.querySelectorAll(".infobtn")
 menu.addEventListener("click", (ev) => { const b = ev.target.closest(".infobtn"); showMenuTip(b && b.getAttribute("aria-expanded") !== "true" ? b : null); });
 function showMenu(open) {
   menu.hidden = !open; cog.setAttribute("aria-expanded", String(open));
-  if (open) { fitMenu(); showVersion(); showBobAlone(); }
-  if (!open) { titleForm.hidden = true; clocksForm.hidden = true; askBobAlone(false); showMenuTip(null); }
+  if (open) { fitMenu(); showVersion(); showBobAlone(); showRunAntigravity(); }
+  if (!open) { titleForm.hidden = true; clocksForm.hidden = true; askBobAlone(false); askRunAntigravity(false); showMenuTip(null); }
   // A closed menu forgets a time zone name that was typed but not applied.
   if (!open) { menuHint.textContent = ""; showTzChoice(); }
 }
@@ -5475,7 +5481,7 @@ const bobAloneBox = document.getElementById("bobAlone"), bobAloneHint = document
 const ALONE_LIMITS = "On a card with a text from a teammate, and on the cards under it, Bob asks as it does without the switch, but not on the card above it. What it remembers from an earlier turn can include such a text. The switch guards against mistakes. It is not a lock: a program that runs as you can switch it on too.";
 function showBobAlone() {
   bobAloneBox.checked = settingsDoc().bobWithoutAsking === true;
-  document.getElementById("bobAloneRow").hidden = !(homeDrive() || state.streams.map(cardSession).concat(sessionNames()).some(name => driveOf(name)));
+  document.getElementById("bobAloneRow").hidden = !(mayWorkAlone(homeDrive()) || state.streams.map(cardSession).concat(sessionNames()).some(name => mayWorkAlone(driveOf(name))));
 }
 const bobAloneAsk = document.getElementById("bobAloneAsk");
 document.getElementById("bobAloneAskText").append(el("p", null, bobAloneHint.textContent), el("p", null, ALONE_LIMITS));
@@ -5495,6 +5501,8 @@ bobAloneBox.addEventListener("change", () => {
 });
 document.getElementById("bobAloneOn").addEventListener("click", async () => { askBobAlone(false); await setBobAlone(true); bobAloneBox.focus(); });
 document.getElementById("bobAloneCancel").addEventListener("click", () => { askBobAlone(false); bobAloneBox.focus(); });
+// Whether the agent has a "works without asking" at all: Antigravity always asks.
+function mayWorkAlone(drive) { return !!drive && !drive.asksAlways; }
 function openBobAlone() {
   showMenu(true);
   bobAloneBox.focus();  // which also scrolls the menu to it
@@ -5502,6 +5510,7 @@ function openBobAlone() {
 // Under Bob's ask for a permission: why it asks here although it works without asking, or the way to be asked less. A card with
 // a teammate's text (drive.since) gets no such offer.
 function permissionNote(item) {
+  if (!mayWorkAlone(driveOf(item.drive.session))) return null;
   const alone = settingsDoc().bobWithoutAsking === true;
   if (item.drive.since) return alone ? el("div", "wait", "Bob asks here, since " + item.drive.since + ".") : null;
   if (alone || !state.canWrite) return null;
@@ -5515,6 +5524,34 @@ function asideNote(item) {
   const view = driveView(item.drive.session), other = view.state === "running" ? state.streams.find(s => (view.cards || []).includes(s.id)) : null;
   return el("div", "wait", cardAgent(item.stream) + " waits here for your answer" + (other ? " and works on " + (hasNumber(other) ? cardLabel(other) : other.title) + " meanwhile" : "") + ".");
 }
+// "Let the board run Antigravity" writes meta/settings.runAntigravity, off when absent. The row shows where the agy command is, or
+// while it is on. Ticking it says what it means and asks, right there. Until "Turn on" the box is clear and nothing is written.
+const runAntigravityBox = document.getElementById("runAntigravity"), runAntigravityAsk = document.getElementById("runAntigravityAsk");
+function antigravityKnown() { return Object.values(listening.drivable || {}).find(d => d && d.switch === "runAntigravity") || {}; }
+function showRunAntigravity() {
+  runAntigravityBox.checked = settingsDoc().runAntigravity === true;
+  document.getElementById("runAntigravityRow").hidden = !(antigravityKnown().installed || runAntigravityBox.checked);
+}
+function askRunAntigravity(on) {
+  runAntigravityAsk.hidden = !on;
+  if (!on) return;
+  document.getElementById("runAntigravityAskText").replaceChildren(el("p", null, antigravityKnown().warning),
+    el("p", null, "What you write on its cards then starts it, and uses up some of your quota. It asks you before commands and changes, unless its own permission settings allow them."));
+  document.getElementById("runAntigravityCancel").focus();
+}
+async function setRunAntigravity(on) {
+  runAntigravityBox.disabled = true;
+  try { await saveSettings({ runAntigravity: on }); runAntigravityBox.checked = on; menuHint.textContent = "Saved."; }
+  catch (e) { menuHint.textContent = "Could not save: " + (e && e.message || "unknown error") + "."; showRunAntigravity(); }
+  runAntigravityBox.disabled = false;
+}
+runAntigravityBox.addEventListener("change", () => {
+  if (!runAntigravityBox.checked) { askRunAntigravity(false); setRunAntigravity(false); return; }
+  runAntigravityBox.checked = false; askRunAntigravity(true);
+});
+document.getElementById("runAntigravityOn").addEventListener("click", async () => { askRunAntigravity(false); await setRunAntigravity(true); runAntigravityBox.focus(); });
+document.getElementById("runAntigravityCancel").addEventListener("click", () => { askRunAntigravity(false); runAntigravityBox.focus(); });
+
 // The commands a turn of Bob's ran without a question, on the turn's line in the Chat.
 function ranFold(t) {
   if (!Array.isArray(t.ran.commands)) return null;
@@ -5868,9 +5905,9 @@ async function takeNumber() {
 }
 
 // The sessions at work here: the home session first, then the listening sessions, the sessions of the cards on the board
-// and those that run an area, each once.
+// those that run an area, and an agent the board runs by its switch, each once.
 function sessionsAtWork() {
-  const others = listening.sessions.concat(state.streams.filter(s => !s.archived).map(cardSession), areaEntries().map(a => a.session)).sort();
+  const others = listening.sessions.concat(state.streams.filter(s => !s.archived).map(cardSession), areaEntries().map(a => a.session), switchedOn()).sort();
   return [...new Set([listening.home].concat(others).filter(Boolean))];
 }
 // The sessions the page knows: those, and each whose tab the board keeps until the person closes it (meta/tabs, written by the
@@ -6417,7 +6454,7 @@ function drawTabs() {
     const wrap = wrapped(count());
     if (sessionRecord(session) || driveAbout(session).length) wrap.append(infoButton(session));
     if (session && state.canWrite) wrap.append(tabPencil(session));
-    if (session && listening.home && session !== listening.home && state.canWrite) wrap.append(tabCloser(session));
+    if (session && listening.home && session !== listening.home && state.canWrite && !(switchedOn().includes(session) && !openCardsOf(session).length)) wrap.append(tabCloser(session));
     return wrap;
   };
   const areaTab = ({ key, session, entry, name }) => {
@@ -7906,6 +7943,8 @@ function overviewWait(o, home, name, drive, taken) {
   if (taken || waits(home)) return name + " is writing it.";
   return noWaiter(home) ? "This button does not wake " + name + ": ask your session for the overview." : name + " writes it once the session listens.";
 }
+// The agent whose turns the board runs for an overview, or null: Antigravity writes none that way, so there the session is asked.
+function writesOverviews(drive) { return drive && drive.overview !== false ? drive : null; }
 function writtenOverview() {
   const o = overviewDoc(), now = Date.now(), pending = overviewPending(o, now), box = el("div", "written"); box.id = "writtenOverview";
   const shown = overviewOf(o, written.window), over = OVERVIEW_WINDOWS.find(w => w[0] === written.window)[2];
@@ -7915,7 +7954,7 @@ function writtenOverview() {
     b.addEventListener("click", () => { written.window = value; render(); });
     row.append(b);
   }
-  const home = listening.home, name = agentName(home), drive = waits(home) ? null : driveOf(home), off = !!drive && !boardRuns(home), failed = o.turn && o.turn.error && counter(o.turn.request) === counter(o.request) ? String(o.turn.error) : "";
+  const home = listening.home, name = agentName(home), drive = waits(home) ? null : writesOverviews(driveOf(home)), off = !!drive && !boardRuns(home), failed = o.turn && o.turn.error && counter(o.turn.request) === counter(o.request) ? String(o.turn.error) : "";
   const ask = el("button", "primary", pending ? "Writing…" : shown ? "Write again" : "Write overview"); ask.id = "overviewWrite"; ask.disabled = pending || !state.canWrite || off;
   ask.title = "Ask " + name + " to write what the team works on, what moved, what is stuck and who waits. It takes one model turn" + (drive ? ", which costs coins." : ".");
   ask.addEventListener("click", () => requestOverview(ask));
@@ -8152,7 +8191,7 @@ function start() {
   const watch = (name) => state.db.collection(name).onSnapshot(snap => {
     state[name] = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
     if (name === "items" || name === "streams") noticeNew(name);
-    if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showBobAlone(); showPhoneSettings(); }
+    if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showBobAlone(); showRunAntigravity(); showPhoneSettings(); }
     const last = !seen.has(name) && state.loaded === COLLECTIONS.length - 1;
     if (!seen.has(name)) { seen.add(name); state.loaded++; }
     if (state.loaded >= COLLECTIONS.length) dropSettledChoices();

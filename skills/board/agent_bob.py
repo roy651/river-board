@@ -443,12 +443,22 @@ DRIVE_ALONE_SETTING = "bobWithoutAsking"   # its switch in meta/settings
 # is the option that does it, when Bob offers one.
 DRIVE_WHY = "Bob asks for what its own approval settings do not allow, and for what it finds risky. The board does not read those settings, so it cannot say which part it is."
 DRIVE_WHY_ALONE = "Bob works without asking here. It still asks for what it finds risky or protected."
+DRIVE_SPENDS = "costs coins"
+DRIVE_SWITCH, DRIVE_OFF = None, ""  # the board runs every Bob it can
+DRIVE_FOR_THE_PAGE = {}
+DRIVE_MODE = None                   # its own
+DRIVE_FORM_FIELDS = False           # the question of a form is its message
+DRIVE_ENDS_WITH_TURN = False
+DRIVE_DENIED = None                 # it goes on by itself after a Reject
+DRIVE_HIDES = ()
 DRIVE_ALLOW = "To allow a command for good: {here}add its first word in Bob's settings, Execute, Allowed commands. Every part of a chain needs its own entry."
 DRIVE_MIN_VERSION = (2, 2)          # 2.1 and older send no follow-up forms and were not tried
 DRIVE_UPDATE = "npm install -g @ibm/bob@latest"
 DRIVE_UPDATE_WORDS = "The board runs Bob from Bob Shell 2.2.0 on. To update Bob, in a terminal: " + DRIVE_UPDATE
 DRIVE_SIGN_IN = "bob"               # Bob asks to sign in when it starts signed out
 DRIVE_BUSY = re.compile(r"is currently running|is running in another window")   # Bob 2.2.0's two errors for it
+DRIVE_BUSY_LINE = "Bob is busy in another window"
+DRIVE_BUSY_HOLD = (DRIVE_BUSY_LINE, "Its conversation has been at work elsewhere for {minutes} minutes, so what you wrote still waits.")
 
 
 def cli_executable():

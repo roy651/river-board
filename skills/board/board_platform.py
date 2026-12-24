@@ -10,10 +10,12 @@ import ctypes
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
 import webbrowser
+from pathlib import Path
 
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 STILL_ACTIVE = 259
@@ -214,6 +216,48 @@ def spawn_detached(command, log):
                          creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW)
         return
     subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+
+
+OPEN_SECONDS = 10
+
+
+def others_with_open(path, group=None):
+    """Whether another process of this user has the file open, by its name alone: nothing is read of it. The processes of `group`,
+    one that own_group started, do not count. None where that cannot be known: on Windows, and where neither /proc nor lsof is
+    there. A look that takes too long counts as yes."""
+    path = Path(path)
+    if windows():
+        return None
+    if not path.exists():
+        return False
+    if Path("/proc/self/fd").is_dir():
+        return any(open_in(folder, path.resolve()) for folder in Path("/proc").glob("[0-9]*/fd") if is_other(folder.parent.name, group))
+    lsof = shutil.which("lsof") or shutil.which("lsof", path="/usr/sbin:/usr/bin")
+    if not lsof:
+        return None
+    try:
+        listed = subprocess.run([lsof, "-n", "-P", "-t", "--", str(path)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=OPEN_SECONDS).stdout
+    except subprocess.TimeoutExpired:
+        return True
+    except OSError:
+        return None
+    return any(is_other(pid, group) for pid in listed.split())
+
+
+def is_other(pid, group):
+    """Whether the process still runs and is neither this one nor in that group."""
+    try:
+        return int(pid) != os.getpid() and os.getpgid(int(pid)) != group
+    except ProcessLookupError:
+        return False
+
+
+def open_in(folder, path):
+    """Whether the /proc/<pid>/fd folder of a process, which may be another user's or gone by now, has a link to the file."""
+    try:
+        return any(os.path.realpath(link) == str(path) for link in folder.iterdir())
+    except OSError:
+        return False
 
 
 def own_group():

@@ -12,7 +12,7 @@ from test_driver_page_0420 import BOB, RECORDS
 from test_layout_0380 import card, probe_in_frame
 
 GROUPS = {
-    "Agents": ["bobAlone", "overviewInDigest", "echoReplies", "explainWith"],
+    "Agents": ["bobAlone", "runAntigravity", "overviewInDigest", "echoReplies", "explainWith"],
     "Phone": ["mirrorWanted", "mirrorHint", "pushNumbersOnly", "done", "results", "due", "quietOn", "quietFrom", "quietTo", "pollHours", "phoneNeedsClaude"],
     "Look": ["themeOpts", "paletteOpts", "sizeOpts", "widthOpts"],
     "Board": ["titleOpen", "titleInput", "clocksOpen", "clocksInput", "tzSelect", "tzInput", "manualShow", "alertsShow", "pinsShow", "logShow", "stickyShow"],

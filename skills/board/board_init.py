@@ -1,7 +1,7 @@
 """`board.py init`: connects the coding agents installed on this machine to river-board, then runs doctor.
 
-It finds the agents whose command is on PATH (claude, codex, bob) and connects the one --agent names (claude, codex,
-bob or all), or, with no --agent, the only one found, or the one the person picks when it can ask.
+It finds the agents whose command is on PATH (claude, codex, bob, agy) and connects the one --agent names (claude, codex,
+bob, antigravity or all), or, with no --agent, the only one found, or the one the person picks when it can ask.
 
 - Claude Code: the plugin system owns river-board's hooks and skill, so init only says the install command.
 - Codex: init adds river-board's three hooks (SessionStart, UserPromptSubmit, Stop: agent_codex.HOOK_EVENTS) to the
@@ -18,6 +18,7 @@ bob or all), or, with no --agent, the only one found, or the one the person pick
   already open picks it up after a restart. It prints each change first and makes it only with --yes; a folder of
   that name that is not river-board's is left alone. --undo (also only with --yes) removes the files init wrote, the
   folder, the empty data folder Bob makes for a plugin, and the folders above that init made (kept in UNDO_FILE).
+- Antigravity: init writes river-board's plugin folder in the project (board_init_antigravity.py).
 
 --undo works on the agent --agent names only (nothing for claude), else on every agent init has something to undo
 for.
@@ -33,6 +34,7 @@ from pathlib import Path
 
 import agent
 import board_doctor
+import board_init_antigravity
 import board_platform
 
 AGENTS = agent.AGENTS
@@ -376,14 +378,16 @@ def has_undo(name):
     return folder.is_dir() and agent_bob.is_river_board_plugin(folder)
 
 
-def undo(given, yes):
+def undo(given, yes, project):
     """Undoes init for the agent --agent names only, else (no --agent, or all) for every agent it has something to undo
     for. Returns the exit code."""
     undoers = {"codex": undo_codex, "bob": undo_bob}
+    if given == "antigravity" or (given in (None, "all") and board_init_antigravity.has_undo(project)):
+        undoers["antigravity"] = lambda yes: board_init_antigravity.undo(project, yes)
     if given == "claude":
         print("Claude Code: init changes nothing for it, so there is nothing to undo.")
         return 1
-    names = [given] if given in undoers else [name for name in undoers if has_undo(name)] or list(undoers)
+    names = [given] if given in undoers else [name for name in undoers if name == "antigravity" or has_undo(name)] or list(undoers)
     done = [undoers[name](yes) for name in names]
     return 0 if all(done) else 1
 
@@ -392,13 +396,14 @@ def init(project, given, yes, undo_asked, doctor):
     """Returns the exit code: 1 when no agent was found or none was chosen, else 0. `doctor(adapter)` runs doctor for
     an agent that was connected."""
     if undo_asked:
-        return undo(given, yes)
+        return undo(given, yes, project)
     found = installed()
     if not found:
-        print("No coding agent found on PATH: neither claude (Claude Code), codex (Codex) nor bob (IBM Bob).")
+        print("No coding agent found on PATH: neither claude (Claude Code), codex (Codex), bob (IBM Bob) nor agy (Antigravity).")
         print(agent_claude.INSTALL_HINT)
         print(agent_codex.INSTALL_HINT)
         print(agent_bob.INSTALL_HINT)
+        print(AGENTS["antigravity"].INSTALL_HINT)
         return 1
     print("Found: " + ", ".join(AGENTS[name].DISPLAY_NAME + " (" + AGENTS[name].cli_executable() + ")" for name in found) + ".")
     names = chosen(found, given)
@@ -408,7 +413,8 @@ def init(project, given, yes, undo_asked, doctor):
         return 1
     for name in names:
         print("")
-        connected = connect_claude(project) if name == "claude" else connect_codex(yes) if name == "codex" else connect_bob(yes)
+        connected = {"claude": lambda: connect_claude(project), "codex": lambda: connect_codex(yes), "bob": lambda: connect_bob(yes),
+                     "antigravity": lambda: board_init_antigravity.connect(project, yes)}[name]()
         if name == "claude" or connected:
             print("")
             print("doctor for " + AGENTS[name].DISPLAY_NAME + ":")

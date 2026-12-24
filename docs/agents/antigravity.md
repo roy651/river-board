@@ -1,0 +1,50 @@
+# river-board on Antigravity: what the adapter relies on
+
+Every fact `skills/board/agent_antigravity.py`, `board_driver.py` (for Antigravity), `board.py init` and `doctor` use about Google's
+Antigravity on the command line (`agy`), with its source. Tried on macOS with a private account: `agy` 1.6.2 on 2026-12-22, and 1.6.2 to 1.6.4 on
+2026-12-24 (it updated itself in between). Not tried: Windows, Linux, a business account, the desktop app.
+
+Sources: L = live turns of `agy acp`, `agy -p` and the terminal. D = the documentation on antigravity.google. S = the schema of the Agent
+Plugins specification 1.1.0 (agent-plugins.org). V = `agy plugin validate`.
+
+river-board reads nothing under `~/.gemini`, where the sign-in, the settings and the conversations are.
+
+## The account
+
+| Fact | Source |
+|---|---|
+| On a private account Google uses what is written to improve its products and to train, and people may read it. The switch is "Enable Telemetry" in `/config`, always off for a business account. | D (terms) |
+| Running the unmodified program through its own interfaces, such as the Agent Client Protocol, is allowed. Using its sign-in elsewhere is not. | D (terms) |
+
+## The plugin folder and its hooks
+
+| Fact | Source |
+|---|---|
+| A plugin folder in `<project>/.agents/plugins/<name>/` loads by itself, with its hooks and skills, in `agy acp`, in `agy -p` and with no question about trust. A skill is listed under its own name, so the board's is `/board`. | L |
+| `hooks.json` in the plugin's root has `$schema` and `hooks`, an object of events, each a list of `{command, args}`. No other key is allowed. No shell reads the arguments. | S, V, L |
+| Such a plugin loads "while the enable-agent-plugins-spec and enable-agent-plugins-spec-1-1 flags are on". Google can turn that off. A turn the board runs then stops with "Install river-board's hooks", since nothing was handed over. | V |
+| Inputs: `hook_event_name`, `session_id`, `cwd`; UserPromptSubmit adds `prompt`, Stop `continuation_active`. No text of the turn. | S, L |
+| Outputs: `{"additional_context": text}` for SessionStart and UserPromptSubmit, `{"decision": "continue", "reason": text}` for Stop. All three reached the model. | S, L |
+| SessionStart runs at the first prompt of a new conversation, after UserPromptSubmit, and not when a conversation is loaded. | L |
+| The shell of a session has `ANTIGRAVITY_CONVERSATION_ID`, the same id as the hooks' `session_id`, and `ANTIGRAVITY_ROOT_CONVERSATION_ID`. | L |
+
+## The board runs Antigravity (`agy acp`)
+
+| Fact | Source |
+|---|---|
+| Protocol 1. `initialize` gives the version. The program ends by itself in half a second when its input closes. | L |
+| A new or loaded conversation is in the mode `default`, which asks "before edits and commands, per your permission settings". The terminal starts in `auto`, which does not. The board sets `default` with `session/set_mode` all the same. | L, D |
+| `session/load` replays the conversation before it answers. An unknown id answers -32002, and signed out is -32000. | L, D |
+| A tool call is told of as `in_progress`, then `pending`, then `session/request_permission` comes. Nothing ran before the answer. The options are Allow (`allow_once`) and Deny (`reject_once`). | L |
+| A command is in `rawInput.CommandLine`, beside `WaitMsBeforeAsync` and `toolSummary`. | L |
+| After Deny the prompt ends with `end_turn` and no text, and no Stop hook runs. A prompt that says so makes it go on. | L |
+| A question is `elicitation/create`. The message is "The agent has a question."; the question is the title of the field `q1`, and `q1_other` takes words. Several questions are `q1`, `q2`, ... in one form. It reads both the choice and the words. | L |
+| The prompt's result has `usage.totalTokens`, with what came from the cache. There is no price. A small first turn takes about 20,000. | L |
+| Two programs can have one conversation open. Neither is refused, and the turn of one of them is gone afterwards without a message. | L |
+| Every program that has it open holds `~/.gemini/antigravity-cli/conversations/<id>.db` open: `agy acp`, and `agy --conversation <id>` in a terminal, there already on its first-run screen. The file is let go when the program ends. | L |
+| A command that takes longer than `WaitMsBeforeAsync` goes on in the background. | L |
+
+## Not tried
+
+A turn typed in a terminal beside the board (the terminal stood at its first-run screen), a used-up quota, images in a prompt, a signed-out
+turn, a very long conversation.

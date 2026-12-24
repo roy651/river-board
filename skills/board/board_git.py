@@ -46,7 +46,7 @@ def keep_out(project, new):
         if new or tracked(project, FOLDER) == []:
             ignore_all(Path(project) / FOLDER / ".gitignore")
         if new and tracked(project, POINTER) == [] and in_repository(project):
-            exclude_pointer(project)
+            exclude(project, POINTER)
     except OSError:
         pass  # a board works without it
 
@@ -58,15 +58,15 @@ def ignore_all(path):
         path.write_text("\n".join(["*"] + lines) + "\n", encoding="utf-8")
 
 
-def exclude_pointer(project):
-    """Adds the pointer to .git/info/exclude, unless git ignores it already."""
+def exclude(project, inside):
+    """Adds a path in the project to .git/info/exclude, unless git ignores it already."""
     place, prefix = git(project, "rev-parse", "--git-path", "info/exclude"), git(project, "rev-parse", "--show-prefix")
-    if place is None or prefix is None or git(project, "check-ignore", POINTER) is not None:
+    if place is None or prefix is None or git(project, "check-ignore", inside) is not None:
         return
     path = Path(project) / place.rstrip("\n")
     path.parent.mkdir(parents=True, exist_ok=True)
     before = path.read_bytes() if path.exists() else b""
-    line = "/" + re.sub(r"([\\*?\[\]])", r"\\\1", prefix.rstrip("\n")) + POINTER
+    line = "/" + re.sub(r"([\\*?\[\]])", r"\\\1", prefix.rstrip("\n")) + inside
     with open(path, "ab") as file:
         file.write((b"" if before.endswith(b"\n") or not before else b"\n") + line.encode("utf-8") + b"\n")
 

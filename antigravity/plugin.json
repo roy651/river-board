@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "river-board",
+  "version": "1.0.0",
+  "description": "A live board for work that runs in several parallel streams: river-board's plugin for Antigravity, written by board.py init --agent antigravity."
+}

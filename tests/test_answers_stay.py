@@ -192,7 +192,7 @@ finish({ heights: lines("w1").map(d => d.querySelector("summary").getBoundingCli
 
 class SkillTest(unittest.TestCase):
     def test_every_agent_is_told_to_put_a_report_into_the_findings_too(self):
-        for skill in ("skills/board", "bob/skills/board", "codex/skills/river-board"):
+        for skill in ("skills/board", "bob/skills/board", "codex/skills/river-board", "antigravity/skills/board"):
             text = " ".join((PLUGIN / skill / "SKILL.md").read_text().split())
             self.assertIn("A report the person asked for (a scan, a comparison, a review) goes in the blocks too, in short", text, skill)
 

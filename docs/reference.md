@@ -275,7 +275,7 @@ shows in the browser's history and in a downloaded file's "where from" details. 
 
 ## Requirements
 
-- Claude Code, OpenAI's Codex CLI, or IBM Bob (Bob Shell 2.0 or later).
+- Claude Code, OpenAI's Codex CLI, IBM Bob (Bob Shell 2.0 or later), or Google's Antigravity (`agy` 1.6 or later).
 - `python3` (standard library only) and a browser on the same machine. Recurring cards need Python 3.9 or later
   (and on Windows the `tzdata` package) for their time zones.
 
@@ -294,6 +294,9 @@ most six lines what it found and what it will write, and asks once. Then:
   place whole. `.river-board-install.json` in it notes the source, the commit and the files.
 - **IBM Bob and Codex** are connected from there, as `board.py init` does it (see [init](#init)). Hooks that run another copy of River
   Board, such as a clone of yours, are named in those lines and move at your yes. The other copy stays as it is.
+- **Antigravity**, beside another agent, has a question of its own, which says that Google may read and train on what is written on a
+  private account. Without your yes it is left out, with `--yes` too; `--agent antigravity` connects it. Its part goes in this project
+  (see [Antigravity](#antigravity)), so it is connected for this folder's board only, and kept up to date there without the question.
 - **Claude Code** installs its own plugin, with its own command, when it has none yet. With Claude Code alone nothing goes to
   `~/.river-board`.
 - **The board.** A folder with a board, a joined one, or one inside a folder with a board opens that. Any other gets a board:
@@ -316,7 +319,7 @@ proxy or a sign-in page sends it, is recognized and said.
 |---|---|
 | `--dry-run` | Says what it would do, and changes nothing |
 | `--yes` | Does not ask. Without a terminal to ask on, the installer does nothing unless this is given |
-| `--agent bob\|codex\|claude` | Only this agent, in place of every one found |
+| `--agent bob\|codex\|claude\|antigravity` | Only this agent, in place of every one found |
 | `--folder <path>` | The project to open a board for, in place of the folder you are in |
 | `--no-open` | Does not open the browser |
 | `--commit <id>` | Installs only when this commit is what comes. An agent gives the one its dry run showed you |
@@ -921,14 +924,14 @@ through `/bin/sh`: move inline zsh- or bash-only syntax into a script file first
 
 ## Agents
 
-river-board works with Claude Code, with OpenAI's Codex CLI and with IBM Bob. Everything it knows about the agent
+river-board works with Claude Code, with OpenAI's Codex CLI, with IBM Bob and with Google's Antigravity. Everything it knows about the agent
 that runs its sessions sits in one module per agent: `skills/board/agent_claude.py` for Claude Code,
-`skills/board/agent_codex.py` for Codex, `skills/board/agent_bob.py` for Bob. The rest of the board asks the module
+`skills/board/agent_codex.py` for Codex, `skills/board/agent_bob.py` for Bob, `skills/board/agent_antigravity.py` for Antigravity. The rest of the board asks the module
 through `agent.current()` in `skills/board/agent.py`. That picks the module `RIVER_BOARD_AGENT` names, in any case
-(`claude`, `codex` or `bob`). Left out, the session's shell tells. A Bob session's shell (Bob sets `BOB_SESSION=1`)
+(`claude`, `codex`, `bob` or `antigravity`). Left out, the session's shell tells. A Bob session's shell (Bob sets `BOB_SESSION=1`)
 uses Bob's module, whatever else it has, since Bob runs as `node` and no process walk finds it. A Codex session's
-shell (Codex sets `CODEX_SESSION_ID`) uses Codex's module, anything else Claude Code's. A shell with both Codex's and
-Claude Code's variables (one agent started from the other's shell) uses the module of the agent whose process is the
+shell (Codex sets `CODEX_SESSION_ID`) uses Codex's module, an Antigravity session's (`ANTIGRAVITY_CONVERSATION_ID`) Antigravity's,
+anything else Claude Code's. A shell with the variables of several of these (one agent started from the other's shell) uses the module of the agent whose process is the
 nearest above it. Each agent's hooks pass `--agent` so they never depend on the shell. An unknown name gets one
 warning on stderr and Claude Code's module.
 Each module covers:
@@ -948,21 +951,21 @@ Each module covers:
 
 How replies reach the session is two attributes of each module: `REPLIES_THROUGH_HOOKS` (the hooks hand them over,
 no waiter) and `STOP_CONTINUES` (the Stop hook continues the session with them: Claude Code no, since it uses the
-waiter, Codex yes, Bob no). `DRIVE_COMMAND` is how the board starts an agent to run its turns itself, None but for Bob,
-whose module then has the other `DRIVE_` names (the switch, the oldest version, the texts). The agents with hooks also have `HOOKS_TRUST_HINT`, the fix doctor gives when the hooks
+waiter, Codex and Antigravity yes, Bob no). `DRIVE_COMMAND` is how the board starts an agent to run its turns itself, None but for Bob and Antigravity,
+whose modules then have the other `DRIVE_` names (the switch, the oldest version, the texts). The agents with hooks also have `HOOKS_TRUST_HINT`, the fix doctor gives when the hooks
 are not seen. Bob's module has two names the others lack, asked for only where present: `note_session` (the hooks
 note Bob's session id, which its shell does not have) and `more_checks` (doctor's lines for Bob only).
 
 `board_meters.py`, which the status line runs, still reads Claude Code's status line fields itself: `meters-setup`
 copies it alone beside `statusline.py`, so it cannot import the adapter.
 
-A test (`tests/test_agent_guard.py`) fails when a file other than the three modules has one of these on a line: a
+A test (`tests/test_agent_guard.py`) fails when a file other than these modules has one of these on a line: a
 `CLAUDE_` variable, `~/.claude`, a `".claude"` string other than the project's `.claude/board` and
 `.claude/board.json`, `installed_plugins` or `known_marketplaces`, `claude -p` or the `claude` command,
 `"--model"` or `"haiku"`, the hook input's `transcript_path` or `last_assistant_message`, the transcript's
 `isMeta` or `isCompactSummary`, Codex's `CODEX_HOME`, `CODEX_SESSION_ID`, `CODEX_THREAD_ID` or `CODEX_API_KEY`,
 `~/.codex`, a `".codex"` string, the `codex` command, Bob's `BOB_SESSION` or `BOB_SUPERVISED`, a path in `~/.bob`
-or a `.bob` folder, or the `bob` command. It is a tripwire on these names, not a proof that nothing
+or a `.bob` folder, the `bob` command, an `ANTIGRAVITY_` variable, a path in `~/.gemini`, or the `agy` command. It is a tripwire on these names, not a proof that nothing
 else depends on an agent.
 
 ### Codex
@@ -1071,8 +1074,8 @@ Shell 2.2.0 or later: the server looks at `bob --version` when it starts, and ag
 missing. Until then Bob reads your cards at its next prompt, and the page says why. As long as a board whose home session is Bob
 has no card, the form for the first one is open.
 
-The settings that cost money or let Bob work without asking are yours alone: "Bob works without asking (risky)", "Explain with" and
-"Overview in the morning digest". The server refuses a session's write to them, and a restored snapshot keeps the values this
+The settings that cost money, start an agent or let Bob work without asking are yours alone: "Bob works without asking (risky)", "Let the board run
+Antigravity", "Explain with" and "Overview in the morning digest". The server refuses a session's write to them, and a restored snapshot keeps the values this
 board has, so on a new board you set them again.
 
 - **What starts a turn**: only your own words or press. A reply or a note of yours on a card of a Bob session, or a card you move to it.
@@ -1134,7 +1137,8 @@ board has, so on a new board you set them again.
 ##### Watch Bob
 
 "Watch Bob" opens a window with Bob's conversation while he works. It is in the i beside the tab of a Bob session, and on a card
-beside "Bob is working on this". There is one window per session: a second press brings it to the front.
+beside "Bob is working on this". There is one window per session: a second press brings it to the front. Antigravity has the same
+window, "Watch Antigravity", with the tokens of a turn in place of its cost.
 
 - **It shows**, in order: what you wrote, with the card as a heading that leads to it; Bob's words; each command with its state
   (runs, done, failed, refused) and its output; what Bob asked and what you answered; the end of the turn with its cost. Outputs,
@@ -1187,9 +1191,49 @@ leaves out Session meters, Board on the phone and Phone push, rewrites the waite
 next prompt" (it stops when one of those passages is missing from the Claude Code skill), and adds the section in
 `bob/skill_preface.md`. A test fails when the made file is out of date or names `board.py wait`.
 
+### Antigravity
+
+Google's Antigravity on the command line (`agy`, 1.6 or later). Each fact it rests on, with its source, is in
+[docs/agents/antigravity.md](agents/antigravity.md). **On a private Google account, Google may read what you write there and use it for
+training, so put no company work there.**
+
+The installer connects it after a question of its own (see [Install](#install)). By hand, in the project's folder:
+`python3 <the board's scripts folder>/board.py init --agent antigravity --yes`. That writes `.agents/plugins/river-board/` in this project:
+`plugin.json`, `hooks.json` (SessionStart, UserPromptSubmit and Stop) and the skill, a copy of `antigravity/skills/board/SKILL.md`. Antigravity
+loads it by itself in that folder, with no enable step, and in a session that is open after a restart. The files name folders of this
+machine, so in a git repository init adds a line to `.git/info/exclude`. `init --undo --agent antigravity --yes` removes the folder. Every
+project needs its own `init`. Run it again after an update: doctor says when the copy is stale.
+
+In a terminal, replies reach the session with your next prompt, and at the end of a turn those that came meanwhile. The skill is
+`/board`. `board.py` works as the session `antigravity` there. There is no waiter, no session meters, no phone push, no board on the phone and
+no full text of a turn: the hook's input has no text, and river-board does not read the conversation's files. Explain runs through Claude Code
+or Bob where one is installed. The button "Write overview" does not wake it: ask your session.
+
+#### The board runs Antigravity
+
+Only once you tick "Let the board run Antigravity" in the cog (`meta/settings.runAntigravity`, off by default, shown where the `agy` command is).
+The page says the sentence above first. The switch is yours alone: the server refuses it from `board.py`, and a restored snapshot
+keeps this board's value. While it is on, the session `antigravity` has a tab, also with no card. What you wrote before you
+ticked it starts nothing: it goes along with your next note. Turned off, a turn at work still ends by itself, and one that waits for
+your answer is ended: its ask closes and says so, and your note waits.
+
+It works as with Bob ("The board runs Bob"), but for this:
+
+- **It asks for every command, every change to a file and every file outside the project**, unless Antigravity's own permission settings
+  allow it. The board sets the mode `default` before each turn, and starts none when that fails. There is no "Always allow", and "Bob works without asking" does not count.
+- **Deny**: Antigravity ends its turn at a Deny without a word. So the board tells it in one more prompt that you said no, and it goes
+  on with the rest. That prompt is part of the same turn, and what you wrote meanwhile waits for the next one.
+- **A question with several parts** comes as one ask for each. Antigravity gets the answers together, once you gave the last.
+- **One window at a time.** With its conversation open in two programs, Antigravity loses what one of them did, without a message. So before
+  each turn the board looks whether another program has the conversation open (by the file's name, with `lsof` or `/proc`; it reads nothing of
+  it), and waits: "Antigravity's conversation is open in another window. Close it there". A terminal counts from the moment it opens, also when
+  it is idle. It looks again before it passes on an answer of yours, which then waits too. After 30 minutes the board asks. Its own process ends with each turn, so a command Antigravity left running in the background can end then.
+  Do not open the conversation while the board's turn works: the board cannot stop that. On Windows, and where neither `lsof` nor `/proc` is there, the board cannot look.
+- **Tokens** stand on the turn's line in place of a cost ("21k tokens"). They count what was read again from the cache.
+
 ### doctor
 
-`python3 <the board's scripts folder>/board.py doctor [--session <name>] [--agent claude|codex|bob]` prints one line per
+`python3 <the board's scripts folder>/board.py doctor [--session <name>] [--agent claude|codex|bob|antigravity]` prints one line per
 check, `ok`, `problem`, `info` or `n/a`, with the fix under each problem, and exits 1 when any check is a problem.
 `--agent` checks that agent instead of the one running this session:
 
@@ -1229,12 +1273,12 @@ button (Claude Code: `claude --resume <id>` in the folder it started in; Codex: 
 
 ### init
 
-`python3 <the board's scripts folder>/board.py init [--agent claude|codex|bob|all] [--yes] [--undo]` finds the agents
-on PATH (`claude`, `codex`, `bob`) and connects the one `--agent` names, or the only one found, or asks which. For
+`python3 <the board's scripts folder>/board.py init [--agent claude|codex|bob|antigravity|all] [--yes] [--undo]` finds the agents
+on PATH (`claude`, `codex`, `bob`, `agy`) and connects the one `--agent` names, or the only one found, or asks which. For
 Claude Code it changes nothing and says the install command
 (`claude plugin install river-board --marketplace roy651/cc-plugins`): the plugin system owns the hooks. For Codex it
 does what "Codex" above says, each change shown first and made only with `--yes`, then runs `doctor`. For Bob it
-writes the plugin folder "Bob" above describes, also only with `--yes`. A skill link to another copy of river-board
+writes the plugin folder "Bob" above describes, also only with `--yes`, and for Antigravity the one in this project. A skill link to another copy of river-board
 (the plugin moved, or a new version in Claude Code's cache) is replaced; any other file or link there is refused. It
 keeps what it found before its first run in `~/.codex/river-board-init/`, so `init --undo --yes` puts the hooks file
 back byte for byte, puts back or removes the link and removes any folder init made. When the hooks file was changed
@@ -1806,7 +1850,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_phone_helper.py` | The small Claude session that reads the phone page: `board.py phone-helper`, its hooks and its waiter |
 | `skills/board/board_push.py` | The lines of the phone push (`board.py push-text`) |
 | `skills/board/board_hooks.py`, `hooks/hooks.json`, `hooks/stop_failure.json` | The hooks: the Stop hook that sends each turn's full text to the board's server, the session start, and, in a file of its own that Claude Code before 2.1.78 leaves out, the note of why a turn failed; on Codex and Bob they also hand replies to the session |
-| `skills/board/board_driver.py`, `skills/board/acp_client.py` | The board running Bob's turns, and the client of the Agent Client Protocol it uses |
+| `skills/board/board_driver.py`, `skills/board/board_forms.py`, `skills/board/acp_client.py` | The board running Bob's and Antigravity's turns, the questions of a form that has several, and the client of the Agent Client Protocol it uses |
 | `skills/board/board_watch.py`, `skills/board/watch.html` | "Watch Bob": the conversation of an agent the board runs, kept in memory, and the window that shows it |
 | `skills/board/board_explain.py` | Explain: the prompt, who explains, the `claude -p` call and the kept answers |
 | `skills/board/board_closed.py` | A turn of an agent the board can run in which it can only answer, for Explain and the overview |
@@ -1815,14 +1859,15 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_sign_in.py` | The day the agent's sign-in ends, for the page's reminder |
 | `skills/board/board_results.py` | The phone push of a recurring card's result: which result waits for it, and until when |
 | `skills/board/board_updates.py` | The daily check of the published version, and the changelog's reader for What's new |
-| `skills/board/agent.py`, `skills/board/agent_claude.py`, `skills/board/agent_codex.py`, `skills/board/agent_bob.py` | The agent adapters: everything that depends on Claude Code, Codex or Bob (see Agents) |
+| `skills/board/agent.py`, `skills/board/agent_claude.py`, `skills/board/agent_codex.py`, `skills/board/agent_bob.py`, `skills/board/agent_antigravity.py` | The agent adapters: everything that depends on Claude Code, Codex, Bob or Antigravity (see Agents) |
 | `skills/board/board_git.py` | Keeps a board out of the project's git repository, and doctor's line about one that is in it |
-| `skills/board/board_doctor.py`, `skills/board/board_init.py` | `board.py doctor` and the session record, and `board.py init` (see Agents) |
+| `skills/board/board_doctor.py`, `skills/board/board_init.py`, `skills/board/board_init_antigravity.py` | `board.py doctor` and the session record, and `board.py init` (see Agents) |
 | `install.sh`, `skills/board/board_install.py`, `INSTALL.md` | The one line that installs, updates and uninstalls, and the page an agent follows to do it (see Install) |
 | `codex/` | For Codex: the skill made from the Claude Code skill, its preface and maker, and the hooks example |
 | `docs/agents/codex.md` | What river-board relies on about Codex, with sources |
 | `bob/` | For IBM Bob: the plugin folder's template, the skill made from the Claude Code skill, its preface and maker |
 | `docs/agents/bob.md` | What river-board relies on about IBM Bob, with sources |
+| `antigravity/`, `docs/agents/antigravity.md` | The same two for Antigravity |
 | `CHANGELOG.md` | What changed in each version, shown under What's new |
 | `skills/board/sw.js`, `offline.html`, `icon*` | For the installed app: the service worker, the page shown when the server is not running, the icons |
 | `tests/test_board.py` | Tests for the server and `board.py`: `python3 -m unittest discover -s tests` |
@@ -1836,6 +1881,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `tests/test_agent_bob.py`, `tests/fixtures/bob/` | The contract with Bob, from recorded hook inputs, and Bob's init, doctor and skill |
 | `tests/test_driver_0420.py`, `tests/test_driver_page_0420.py`, `tests/test_acp_client.py`, `tests/fake_bob.py` | Tests for the board running Bob: the turns, what the page shows and the protocol client, with a stand-in for `bob acp` |
 | `tests/test_watch.py` | Tests for "Watch Bob": what the window shows, its limits, who gets it, and the window in Chrome |
+| `tests/test_antigravity_0490.py`, `tests/test_antigravity_page_0490.py`, `tests/test_agent_antigravity.py`, `tests/fake_agy.py` | Tests for Antigravity: the turns the board runs, with a stand-in for `agy acp`, the page, and its hooks, init, skill and place in the installer |
 | `tests/test_doctor.py` | Tests for `doctor`, the hook sightings and `init` |
 | `tests/test_sessions.py` | Tests for the session record, the waiter's first line, the check (exit code 5), the board found through the record, `sessions` and the move of a card to another session |
 | `tests/test_wave2_0410.py` | Tests for the server a command starts (the newer of this code and the installed copy), the hooks finding the board through the session record, the Stop hook's waiter check, the board line at a resume or a compaction, and the "no hooks" mark |
@@ -1850,7 +1896,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `tests/test_hub.py`, `tests/test_team.py` | Tests for the hub alone, and for moves and notes between two boards and a hub on loopback |
 | `tests/test_hub_teams.py`, `tests/test_teams_board.py`, `tests/fixtures/hub_0450/` | Tests for several teams on one server: that none sees another, the move of a 0.45.0 data folder, opening and closing teams, leaving one, and the page |
 | `tests/test_team_change_0480.py` | Tests for what a change of team does to notes drafted for several people, to a card on ice and to the phone copy |
-| `tests/test_agent_guard.py` | Fails when a file other than the adapters names Claude Code, Codex or Bob |
+| `tests/test_agent_guard.py` | Fails when a file other than the adapters names Claude Code, Codex, Bob or Antigravity |
 
 ## Limits
 

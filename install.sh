@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs or updates River Board for the coding agents on this machine: IBM Bob, Codex, Claude Code.
+# Installs or updates River Board for the coding agents on this machine: IBM Bob, Codex, Claude Code, Antigravity.
 # In your project's folder:
 #
 #   curl -fsSL https://raw.githubusercontent.com/roy651/cc-plugins/main/plugins/river-board/install.sh | sh
@@ -8,7 +8,7 @@
 #
 #   --dry-run         say what it would do, and change nothing
 #   --yes             do not ask
-#   --agent <name>    only this one: bob, codex or claude
+#   --agent <name>    only this one: bob, codex, claude or antigravity
 #   --folder <path>   the project to open a board for, in place of this folder
 #   --no-open         do not open the browser
 #   --commit <id>     install only when this is the commit that comes, as a dry run showed it

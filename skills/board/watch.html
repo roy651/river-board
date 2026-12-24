@@ -181,7 +181,7 @@ const MAKERS = {
     return { box, fill(entry) {
       const how = entry.reason === "done" ? "Turn ended" : entry.reason === "cancelled" ? "The board stopped this turn" : entry.reason === "early" ? "Turn ended early: " + entry.text : entry.text;
       box.classList.toggle("failed", entry.reason === "failed");
-      setText(words, [how, timeOf(entry.at), typeof entry.cost === "number" ? "cost " + (entry.cost < 0.01 ? "under 0.01" : entry.cost.toFixed(2)) : ""].filter(Boolean).join(" · "));
+      setText(words, [how, timeOf(entry.at), typeof entry.cost === "number" ? "cost " + (entry.cost < 0.01 ? "under 0.01" : entry.cost.toFixed(2)) : entry.tokens ? (entry.tokens < 1000 ? entry.tokens : Math.round(entry.tokens / 1000) + "k") + " tokens" : ""].filter(Boolean).join(" · "));
     } };
   },
   mark() { const box = el("div", "mark"); return { box, fill(entry) { setText(box, entry.text); } }; },

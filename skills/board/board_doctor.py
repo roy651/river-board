@@ -45,7 +45,7 @@ HOOKS_SCRIPT = Path(__file__).resolve().with_name("board_hooks.py")
 BOARD_SCRIPT = Path(__file__).resolve().with_name("board.py")
 LABELS = {"agent": "agent", "hooks": "hooks installed", "start": "session-start hook", "stop": "end-of-turn hook",
           "server": "board server", "waiter": "waiter", "explain": "Explain command", "push": "phone push", "phone": "phone page",
-          "board": "conversation's board", "version": "agent version", "trust": "folder trust", "approval": "approvals", "skills": "other skills", "git": "board in git"}
+          "board": "conversation's board", "version": "agent version", "trust": "folder trust", "approval": "approvals", "skills": "other skills", "account": "the account", "git": "board in git"}
 
 
 def line(check, state, detail, fix=""):
@@ -221,7 +221,7 @@ def agent_version(executable):
 def agent_line(adapter):
     executable = adapter.cli_executable()
     if not executable:
-        return line("agent", "problem", adapter.DISPLAY_NAME + ": the " + adapter.NAME + " command is not on PATH", adapter.INSTALL_HINT)
+        return line("agent", "problem", adapter.DISPLAY_NAME + ": the " + getattr(adapter, "PROCESS_NAME", adapter.NAME) + " command is not on PATH", adapter.INSTALL_HINT)
     return line("agent", "ok", adapter.DISPLAY_NAME + " " + (agent_version(executable) or "(version unknown)") + " at " + executable)
 
 

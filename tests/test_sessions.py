@@ -245,7 +245,8 @@ class SessionRecordTest(RecordTestBase):
 
     def test_a_conversation_of_any_agent_on_the_record_leaves_the_waiters_and_the_page_working(self):
         """A Bob conversation once broke every listening event: its adapter had no resume_command."""
-        agents = {"claude": ALPHA_ID, "codex": "c0de0000-0000-4000-8000-000000000001", "bob": "b0b00000-0000-4000-8000-000000000001"}
+        agents = {"claude": ALPHA_ID, "codex": "c0de0000-0000-4000-8000-000000000001", "bob": "b0b00000-0000-4000-8000-000000000001",
+                  "antigravity": "a6700000-0000-4000-8000-000000000001"}
         self.assertEqual(sorted(agents), sorted(agent.AGENTS))
         records = {}
         for name, sid in agents.items():
@@ -345,7 +346,7 @@ def page_session_script(records, now, sessions=(), home="home"):
     """The page's session helpers under node with the record and the clock given."""
     page = PAGE.read_text()
     consts = [line for line in page.splitlines() if line.startswith(("const NOT_LISTENING_AFTER_MS", "const BUSY_AWAY_MS", "const pageOpenedAt", "const leftAt"))]
-    names = ["cardSession", "sessionsAtWork", "sessionNames", "sessionLabels", "sessionLabel", "ownerChip", "waits", "isBusy", "notListening", "notListeningTip",
+    names = ["cardSession", "sessionsAtWork", "sessionNames", "switchedOn", "sessionLabels", "sessionLabel", "ownerChip", "waits", "isBusy", "notListening", "notListeningTip",
              "sessionRecords", "nameHeard", "hooksSeen", "sessionRecord", "recordHover", "stopOf", "stopTime", "stopWords", "sessionMarks", "markSpans"]
     helpers = ["zoneName", "applyZone", "logTime", "showTime"]
     el_line = next(line for line in page.splitlines() if line.startswith("const el = "))

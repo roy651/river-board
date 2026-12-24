@@ -1,7 +1,8 @@
-"""The board runs an agent that cannot wake by itself (IBM Bob): when the person answers on a card of such a session, the
-board's server starts one turn of it, and its permission requests and questions come to the card as asks.
+"""The board runs an agent that cannot wake by itself (IBM Bob, Antigravity): when the person answers on a card of such a session,
+the board's server starts one turn of it, and its permission requests and questions come to the card as asks.
 
-It runs every such agent it can (look_at_agents: the command is there, and new enough). One
+It runs every such agent it can (look_at_agents: the command is there, and new enough), but one whose adapter names a switch
+(DRIVE_SWITCH, in meta/settings) only while the person has that on. One
 Session per session name, each with its own thread, talks to the agent over acp_client.py:
 
 - It starts when a reply or a note of the person waits on a card of the session, or a card they moved to it, waits
@@ -21,6 +22,8 @@ Session per session name, each with its own thread, talks to the agent over acp_
 - With "Bob works without asking" on (DRIVE_ALONE_SETTING), a turn starts the agent with DRIVE_ALONE, which approves what the
   agent's own check does not hold back; the board answers no request itself. Replies on a card with a teammate's text
   (board_alone.py) wait for a turn of their own, in which the agent asks, in the same conversation.
+- An agent that loses a turn when two programs have its conversation open (the adapter's conversation_file) gets no turn while
+  another one has it, and its process ends with each turn. One whose turn ends without a word at a Deny gets one more prompt.
 - What stops the board (signed out, too old, busy for long, too many turns, a failure) is an open item too, a hold:
   nothing runs for the session until the person chooses its first option. A turn that ends early is run again once by
   itself, but not after the agent had started a tool: that is a hold.
@@ -47,6 +50,7 @@ from pathlib import Path
 import agent
 import board_alone
 import board_doctor
+import board_forms
 import board_hooks
 import board_parts
 import board_platform
@@ -108,10 +112,16 @@ class Ask:
         self.request, self.call = None, {}
 
 
+def command_key(wanted):
+    """The argument of a tool call that holds the command, as this agent names it, or None."""
+    return next((key for key in ("command", "CommandLine") if isinstance(wanted, dict) and wanted.get(key)), None)
+
+
 def command_of(call):
     """The command a tool call runs, or ""."""
     wanted = call.get("rawInput")
-    return str(wanted.get("command") or "") if isinstance(wanted, dict) else ""
+    key = command_key(wanted)
+    return str(wanted[key]) if key else ""
 
 
 def request_blocks(call):
@@ -119,10 +129,10 @@ def request_blocks(call):
     argument."""
     wanted = call.get("rawInput") if isinstance(call.get("rawInput"), dict) else {}
     paths = [str(place["path"]) for place in call.get("locations") or [] if isinstance(place, dict) and place.get("path")]
-    others = {key: value for key, value in wanted.items() if key != "command"}
+    others = {key: value for key, value in wanted.items() if key != command_key(wanted)}
     if not wanted:
         others = [part for part in call.get("content") or [] if isinstance(part, dict) and part.get("type") == "diff"]
-    first = str(wanted["command"]) if wanted.get("command") else "\n".join(paths)
+    first = command_of(call) or "\n".join(paths)
     blocks = [{"t": "code", "v": first}] if first else []
     if others:
         blocks.append({"t": "code", "v": json.dumps(others, indent=2, ensure_ascii=False), "label": "Its other arguments"})
@@ -143,7 +153,7 @@ def permission_ask(params, call, adapter, alone=False, teammates=False):
         if option.get("kind") == "allow_always":
             always = shown + " here, or "
     blocks = request_blocks(call) + [{"t": "p", "v": adapter.DRIVE_WHY_ALONE if alone else adapter.DRIVE_WHY}]
-    if not alone and not teammates and command_of(call):
+    if adapter.DRIVE_ALLOW and not alone and not teammates and command_of(call):
         blocks.append({"t": "p", "v": adapter.DRIVE_ALLOW.format(here=always)})
     blocks.append({"t": "p", "v": "To say more to " + name + ", write a note on the card."})
     item = {"kind": "decision", "title": name + " asks: " + one_line(call.get("title") or "may it go on?", 120), "blocks": blocks, "options": list(options)}
@@ -209,17 +219,21 @@ class Turn:
         self.replies = []            # (card id, item id) the prompt hook handed over
         self.asks = {}               # item id -> Ask
         self.tools = {}              # tool call id -> what the agent said of it so far
-        self.started = ""            # the title of a tool that ran or may have run
+        self.started = {}            # tool call id -> title, of the tools that ran or may have run
+        self.refused = set()         # tool call ids the person said no to
         self.asked = set()           # tool call ids the agent asked the person about
         self.over = False            # its line is on the card
         # Of a turn that goes on with a question set aside (board_aside.py):
         self.resumed = None          # (the ask's item id, what was kept of it, the item as answered)
-        self.given = None            # the person's answer, for the same request once more
+        self.resumed_with = []       # the same of the other questions of its form
+        self.given = []              # the person's answers, each for the same request once more
         self.told = []               # what else its prompt says
         self.told_done = []          # and the cards the person marked done (board_close.py)
         self.cost_before, self.ran_before = 0, []
         self.words = []              # the agent's message since its last tool call
         self.cost = None             # what the conversation cost so far
+        self.tokens = 0              # what its prompts took, of an agent that counts tokens and no cost
+        self.denied = ""             # what the person said no to last, until the agent was told in words
 
     def ran(self):
         """The commands that ran without a question to the person."""
@@ -296,9 +310,11 @@ class Session:
         return self.turn(waiting, slot, alone)
 
     def wanted(self):
-        """What the next turn is for: the answer to a question set aside, else all that waits."""
+        """What the next turn is for: the answer to a question set aside, else all that waits. An answer from before the agent's
+        switch was on goes along with a later note."""
         import board_aside
-        return board_aside.answered(self) or self.waiting()
+        waiting = self.waiting()
+        return board_aside.answered(self) or (waiting and board_aside.answered(self, old=True)) or waiting
 
     def waiting(self):
         """The person's replies and notes on this session's cards that no one has read, as (card, item), oldest first."""
@@ -306,7 +322,7 @@ class Session:
         with self.store.lock:
             docs = {name: [dict(doc["data"], id=doc["id"]) for doc in self.store.docs[name].values()] for name in ("streams", "items")}
             home = self.store.home_session()
-        return [(card, item) for card, item in board.waiting_replies(docs, self.name, home) if self.driver.starts_a_turn(item)]
+        return [(card, item) for card, item in board.waiting_replies(docs, self.name, home) if self.driver.starts_a_turn(item, self.adapter)]
 
     def may_run(self):
         """The board can run the agent, and the session is still this agent's."""
@@ -357,16 +373,16 @@ class Session:
                 said("The board's server does not find " + name + ". " + adapter.INSTALL_HINT + " Then choose " + RETRY + ".")]}
         elif why == "hooks":
             item = {"kind": "action", "title": "Install river-board's hooks for " + name, "blocks": [
-                said(name + " ran without river-board's hooks, so it did not get what you wrote. Run this, then choose " + RETRY + "."),
-                command("python3 " + board_platform.quoted_for_hooks(Path(__file__).with_name("board.py")) + " init --agent " + adapter.NAME + " --yes"), said(adapter.HOOKS_TRUST_HINT)]}
+                said(name + (" has no river-board hooks in this project" if reason else " ran without river-board's hooks") + ", so it did not get what you wrote. Run this, then choose " + RETRY + "."),
+                command(init_command(adapter, reason or self.driver.conversation(self.name)[1])), said(adapter.HOOKS_TRUST_HINT)]}
         elif why == "limit":
             limit = self.driver.turns_an_hour()
             room = datetime.now(timezone.utc) + timedelta(seconds=self.seconds_to_room())
             item = {"kind": "decision", "title": name + " ran " + str(limit) + " turns in the last hour", "options": ["Run " + str(limit) + " more"], "blocks": [
-                said("Each turn costs coins, so the board stops here. Left alone, it goes on at " + room.strftime("%H:%M") + " UTC.")]}
+                said("Each turn " + adapter.DRIVE_SPENDS + ", so the board stops here. Left alone, it goes on at " + room.strftime("%H:%M") + " UTC.")]}
         elif why == "busy":
-            item = {"kind": "decision", "title": name + " is busy in another window", "options": [RETRY, LEAVE], "blocks": [
-                said("Its conversation has been at work elsewhere for " + str(BUSY_GIVE_UP_SECONDS // 60) + " minutes, so what you wrote still waits.")]}
+            title, words = adapter.DRIVE_BUSY_HOLD
+            item = {"kind": "decision", "title": title, "options": [RETRY, LEAVE], "blocks": [said(words.format(minutes=BUSY_GIVE_UP_SECONDS // 60))]}
         else:
             item = {"kind": "decision", "title": name + " could not finish", "options": [RETRY, LEAVE], "blocks": [said(one_line(reason, 600))]}
         item.setdefault("options", [RETRY])
@@ -481,7 +497,9 @@ class Session:
         executable = self.adapter.cli_executable()
         if not executable:
             raise Hold("missing")
-        environment = {name: value for name, value in os.environ.items() if name not in (self.adapter.SESSION_VARIABLE, board_hooks.NO_TURNS_VARIABLE)}
+        self.check_place(sid, folder)
+        environment = {name: value for name, value in os.environ.items() if name not in (self.adapter.SESSION_VARIABLE, board_hooks.NO_TURNS_VARIABLE)
+                       and not name.startswith(self.adapter.DRIVE_HIDES)}
         environment.update({agent.VARIABLE: self.adapter.NAME, "RIVER_BOARD_SESSION": self.name, board_hooks.DRIVEN_VARIABLE: str(self.driver.project)})
         environment.pop(board_hooks.ALONE_VARIABLE, None)
         if alone:
@@ -505,7 +523,23 @@ class Session:
         if not sid:
             sid = self.client.call("session/new", place, START_SECONDS).get("sessionId")
             self.spent = 0
+        if self.adapter.DRIVE_MODE:
+            self.client.call("session/set_mode", {"sessionId": sid, "modeId": self.adapter.DRIVE_MODE}, START_SECONDS)
         self.sid = sid
+
+    def open_elsewhere(self, sid):
+        """Whether a program other than ours has the conversation open, with an agent that does not refuse that."""
+        if not sid or not hasattr(self.adapter, "conversation_file"):
+            return False
+        return bool(board_platform.others_with_open(self.adapter.conversation_file(sid), self.client.process.pid if self.client else None))
+
+    def check_place(self, sid, folder):
+        """Before an agent starts that needs it: no other program may have the conversation open, and its hooks have to be in the
+        folder, where they are in the project."""
+        if self.open_elsewhere(sid):
+            raise OpenElsewhere()
+        if hasattr(self.adapter, "hooks_missing") and self.adapter.hooks_missing(folder):
+            raise Hold("hooks", folder)
 
     def disconnect(self):
         client, self.client, self.sid = self.client, None, None
@@ -523,6 +557,8 @@ class Session:
             turn = Turn(self.sid, waiting)
             self.follow(turn)
             return 1
+        except OpenElsewhere:
+            return self.busy(waiting)
         except Hold as hold:
             self.disconnect()
             self.hold(waiting, hold.why, hold.reason)
@@ -542,10 +578,12 @@ class Session:
             elif self.driver.cut_off(self, waiting) and not turn.started:
                 return 1
             elif turn.started:
-                self.hold(waiting, "failed", stopped_after(self.adapter.SHORT_NAME, turn.started))
+                self.hold(waiting, "failed", stopped_after(self.adapter.SHORT_NAME, first_of(turn.started)))
             else:
                 self.hold(waiting, "failed", self.adapter.SHORT_NAME + " stopped twice before it finished: " + str(error) + ".")
         finally:
+            if self.adapter.DRIVE_ENDS_WITH_TURN:
+                self.disconnect()
             self.turning, self.now = False, None
             if not (turn and turn.begun):
                 self.driver.release_slot(slot)
@@ -558,7 +596,7 @@ class Session:
         if time.monotonic() - self.busy_since >= BUSY_GIVE_UP_SECONDS:
             self.hold(waiting, "busy")
             return None
-        self.show("busy", self.adapter.SHORT_NAME + " is busy in another window", [card["id"] for card, _ in waiting])
+        self.show("busy", self.adapter.DRIVE_BUSY_LINE, [card["id"] for card, _ in waiting])
         self.retry_at = time.monotonic() + BUSY_RETRY_SECONDS
         return BUSY_RETRY_SECONDS
 
@@ -582,9 +620,20 @@ class Session:
             for message in self.client.take():
                 heard = time.monotonic()
                 self.hear(turn, message)
+            stop = "" if over else self.stops_at_ask(turn, call)
+            if stop == "ended":
+                return
+            if stop == "wait":
+                time.sleep(ROOM_SECONDS)
+                continue
             self.pass_answers(turn)
             if over:
-                break
+                call = self.told_no(turn, call)
+                if call is None:
+                    return
+                if call.over.is_set():
+                    break
+                continue
             if turn.asks and time.monotonic() - looked >= ROOM_SECONDS:
                 looked = time.monotonic()
                 if board_aside.make_room(self, turn, call):
@@ -601,6 +650,50 @@ class Session:
         """{card id: its number, such as W3, or its title when it has none}, of the cards that are there, each once."""
         cards = {card_id: self.store.get("streams", card_id) for card_id in dict.fromkeys(card_ids)}
         return {card_id: label_of(doc["data"]) or one_line(doc["data"].get("title") or card_id, 60) for card_id, doc in cards.items() if doc}
+
+    def stops_at_ask(self, turn, call):
+        """Before an answer goes to the agent: "ended" when the turn that waits for one was ended, since the person turned the agent's
+        switch off, or since another program has the conversation open now and would lose a turn, or lose us ours. "wait" while a tool
+        still runs beside the ask, else ""."""
+        import board_aside
+        if not turn.asks:
+            return ""
+        off = not self.driver.switched_on(self.adapter)
+        answers = [item_id for item_id in turn.asks if (self.store.get("items", item_id) or {"data": {}})["data"].get("status") == "answered"]
+        if not off and not (answers and self.open_elsewhere(turn.sid)):
+            return ""
+        if board_aside.works(turn):
+            return "wait"
+        (board_aside.switched_off if off else board_aside.set_aside)(self, turn, call)
+        return "ended"
+
+    def told_no(self, turn, call):
+        """A prompt is over. With an agent whose turn ends without a word when the person says no, gives the call of one more prompt
+        that says so, else the call that is over. The prompt hook hands over nothing at it: what the person wrote meanwhile gets a
+        turn of its own (board_hooks.SAID_NO). None when the turn was ended, to go on once no other program has the conversation."""
+        import board_aside
+        import board_close
+        result = call.result if isinstance(call.result, dict) else {}
+        turn.tokens += tokens_in(result)
+        if board_close.is_closed(self, turn):
+            return call  # the person marked its card done: nothing more goes to the agent
+        if not (self.adapter.DRIVE_DENIED and turn.denied) or result.get("stopReason") != "end_turn" or "".join(turn.words).strip():
+            return call
+        # Nothing of the prompt that is over waits any more: neither its other asks nor a tool it left open.
+        for item_id in list(turn.asks):
+            self.close_unanswered(item_id)
+        turn.asks.clear()
+        for tool in turn.tools.values():
+            tool["status"] = tool["status"] if tool.get("status") in ("completed", "failed") else "failed"
+        if not self.driver.switched_on(self.adapter):
+            turn.words = ["You said no, and the board no longer runs " + self.adapter.SHORT_NAME + ". So it stopped here."]
+            return call
+        text = board_hooks.SAID_NO + self.adapter.DRIVE_DENIED.format(what=turn.denied)
+        turn.denied = ""
+        if self.open_elsewhere(turn.sid):
+            board_aside.go_on_later(self, turn, text)
+            return None
+        return self.client.begin("session/prompt", {"sessionId": turn.sid, "prompt": [{"type": "text", "text": text}]})
 
     def images(self, waiting):
         import board
@@ -641,9 +734,16 @@ class Session:
 
     def tool_started(self, turn, call):
         """Something ran or may have run, which a restarted server must know too."""
-        if not turn.started:
-            turn.started = one_line(call.get("title") or "a tool", 120)
-            self.driver.note_tool(self.name, turn.started)
+        call_id = str(call.get("toolCallId"))
+        if call_id not in turn.started and call_id not in turn.refused:
+            turn.started[call_id] = one_line(call.get("title") or "a tool", 120)
+            self.driver.note_tool(self.name, first_of(turn.started))
+
+    def not_started(self, turn, call_id):
+        """An agent can tell of a tool as running just before it asks for it. While it asks, that tool did not run, so a stop now
+        may start the turn again, unless another tool ran."""
+        if turn.started.pop(str(call_id), None) is not None:
+            self.driver.note_tool(self.name, first_of(turn.started))
 
     def begin(self, turn):
         """The agent works: what its prompt hook handed over is marked seen, and its cards run."""
@@ -669,8 +769,8 @@ class Session:
             if turn.resumed:
                 before[turn.card] = turn.resumed[1]["state"]
             self.driver.note_turn(self.name, {"sid": turn.sid, "start": turn.start, "replies": turn.replies, "before": before, "resumed": turn.card if turn.resumed else None})
-            if turn.resumed:
-                self.close_ask(turn.resumed[0])
+            for asked_before in [turn.resumed] + turn.resumed_with if turn.resumed else []:
+                self.close_ask(asked_before[0])
             self.store.write([{"op": "update", "collection": "items", "doc_id": doc["id"], "data": {"seenAt": now_iso()}} for doc in given])
             # A card the agent blocked and that could go on, before its first word: its question to the person stays.
             asked = {doc["data"]["stream"] for doc in self.store.listing("items") if doc["data"].get("goOn") and doc["data"].get("status") == "open" and str(doc["data"].get("at") or "") >= turn.start}
@@ -691,9 +791,12 @@ class Session:
             given = params.get("toolCall") if isinstance(params.get("toolCall"), dict) else {}
             call = dict(turn.tools.get(str(given.get("toolCallId")), {}), **given)  # a request may name a call told of before
             turn.asked.add(str(given.get("toolCallId")))
+            self.not_started(turn, given.get("toolCallId"))
             since = self.driver.teammates_texts().get(turn.card, "")
             made = permission_ask(params, call, self.adapter, self.alone, bool(since))
             drive = {"permission": True, "since": since}  # for the page: why it asks here
+        elif request["method"] == "elicitation/create" and "form" not in request and self.adapter.DRIVE_FORM_FIELDS and self.ask_each(turn, request):
+            return
         elif request["method"] == "elicitation/create":
             made = form_ask(params, name)
             if made is None:
@@ -712,9 +815,25 @@ class Session:
         with self.store.lock:  # a card the person marked done a moment ago gets no question any more: the turn ends
             item_id = None if board_close.is_closed(self, turn) else self.put_ask(turn.card, made.item, drive)
         if item_id is None:
-            self.client.answer(request, made.cancelled)  # the card is gone, or done
+            self.pass_on(request, made.cancelled)  # the card is gone, or done
         else:
             turn.asks[item_id] = made
+
+    def ask_each(self, turn, request):
+        """Puts each question of a form on the card. False when the board cannot show one of them."""
+        parts = board_forms.split(request)
+        if not parts or any(form_ask(part["params"], "") is None for part in parts):
+            return False
+        for part in parts:
+            self.ask(turn, dict(part, form=part.get("form")), part["params"])
+        return True
+
+    def pass_on(self, request, result):
+        """Gives the agent the answer to its request. The answer to one question of a form waits for the others."""
+        form = request.get("form")
+        result = form.take(result) if form else result
+        if result is not None:
+            self.client.answer(request, result)
 
     def pass_answers(self, turn):
         """Gives the agent what the person answered on its asks."""
@@ -730,9 +849,21 @@ class Session:
             del turn.asks[item_id]
             if status == "answered" and doc["data"].get("choice") in ask.runs:
                 self.tool_started(turn, ask.call)
-            self.client.answer(ask.request, result)
+            elif status == "answered":
+                self.note_answer(turn, ask.request, ask.call, doc["data"])
+            self.pass_on(ask.request, result)
             if status == "answered":
                 self.close_ask(item_id)
+
+    def note_answer(self, turn, request, call, data):
+        """Keeps what the agent may have to be told in words: a no, and the answers to a form that is not whole yet."""
+        if request["method"] == "session/request_permission":
+            turn.denied = subject_of(call)
+            turn.refused.add(str(call.get("toolCallId")))
+            self.not_started(turn, call.get("toolCallId"))
+        elif request.get("form"):
+            answer = ": ".join(part for part in (data.get("choice"), (data.get("reply") or "").strip()) if part)
+            request["form"].said.append([request["params"]["message"], answer])
 
     def end(self, turn, reason):
         """The turn is over: its asks and replies close, and each card gets its part of the agent's last message (board_parts), or
@@ -747,7 +878,8 @@ class Session:
         nothing = name + (" wrote nothing for this card in its answer." if text and len(labels) > 1 else " ended its turn without a message.")
         early = "" if reason == "end_turn" else name + " stopped early: " + str(reason) + "."
         cost = turn.cost - self.spent if turn.cost is not None and self.spent is not None else None
-        extra = dict({} if cost is None else {"cost": round(cost + turn.cost_before, 4)}, **board_alone.ran(turn.ran_before + turn.ran()))
+        spent = {"cost": round(cost + turn.cost_before, 4)} if cost is not None else {"tokens": turn.tokens} if turn.tokens else {}
+        extra = dict(spent, **board_alone.ran(turn.ran_before + turn.ran()))
         with self.store.lock:
             written = {}
             for doc in sorted(self.store.listing("talk"), key=lambda doc: str(doc["data"].get("sidAt") or "")):
@@ -785,6 +917,10 @@ class Hold(Exception):
     def __init__(self, why, reason=""):
         super().__init__(why)
         self.why, self.reason = why, reason
+
+
+class OpenElsewhere(Exception):
+    """Another program has the agent's conversation open."""
 
 
 def touched(at):
@@ -843,7 +979,7 @@ def check_settings(store, writes, restore=False):
     asking: that switch of each agent the board can run, who explains, and the overview in the morning digest. Only the page writes those, from its settings
     menu. A restored snapshot keeps this board's present values. The ids are compared without case, since a deleted
     "Settings" shares its file on a Mac. The caller holds the store's lock."""
-    persons = [adapter.DRIVE_ALONE_SETTING for adapter in driven_adapters()] + ["explainWith", "overviewInDigest"]
+    persons = [name for adapter in driven_adapters() for name in (adapter.DRIVE_ALONE_SETTING, adapter.DRIVE_SWITCH) if name] + ["explainWith", "overviewInDigest"]
     for write in writes:
         if write.get("collection") != "meta" or str(write.get("doc_id")).lower() != "settings":
             continue
@@ -857,7 +993,32 @@ def check_settings(store, writes, restore=False):
         changed = [key for key in persons if after.get(key) != held.get(key)]
         if changed:
             raise Refused(403, "meta/settings: " + ", ".join(changed) + " can cost the person money or let an agent work without asking, so only the person changes it, on the page in "
-                          "the settings menu (the cog): \"Bob works without asking (risky)\", \"Explain with\", \"Overview in the morning digest\"")
+                          "the settings menu (the cog): \"Bob works without asking (risky)\", \"Let the board run Antigravity\", \"Explain with\", \"Overview in the morning digest\"")
+
+
+def first_of(started):
+    """The title of the first tool that ran, or ""."""
+    return next(iter(started.values()), "")
+
+
+def subject_of(call):
+    """What a tool call is about: its command, or its title."""
+    return one_line(command_of(call) or call.get("title") or "what it asked for", 600)
+
+
+def init_command(adapter, folder):
+    """The command that installs the agent's hooks, those of one project where they are in the project."""
+    script = Path(__file__).with_name("board.py")
+    if hasattr(adapter, "init_command"):
+        return adapter.init_command(folder, script)
+    return "python3 " + board_platform.quoted_for_hooks(script) + " init --agent " + adapter.NAME + " --yes"
+
+
+def tokens_in(result):
+    """The tokens a prompt took, from its result, or 0 for an agent that does not say."""
+    usage = result.get("usage")
+    total = usage.get("totalTokens") if isinstance(usage, dict) else None
+    return total if whole(total) else 0
 
 
 def cost_in(message):
@@ -881,7 +1042,7 @@ class Driver:
             kept = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             kept = {}
-        self.kept = {"started": [], "turns": {}, "again": [], "closed": [], "aside": {}, "tell": {}, "done": {}}
+        self.kept = {"started": [], "turns": {}, "again": [], "closed": [], "aside": {}, "tell": {}, "done": {}, "switched": {}}
         self.kept.update({key: kept[key] for key, empty in self.kept.items() if isinstance(kept, dict) and isinstance(kept.get(key), type(empty))})
 
         import board_closed  # they import this file
@@ -891,6 +1052,8 @@ class Driver:
         self.since_kept = isinstance(kept, dict) and isinstance(kept.get("since"), str)
         self.since = kept["since"] if self.since_kept else "" if self.settings().get("runBob") is True else now_iso()
         self.problems = {}            # agent name -> why the board cannot run it, "" when it can (look_at)
+        self.note_switches()
+        self.switched = self.switches()  # as look_at_switches saw them last
 
     def start(self):
         threading.Thread(target=self.run, daemon=True).start()
@@ -911,23 +1074,61 @@ class Driver:
             self.changed.wait()
             self.changed.clear()
 
+    def switched_on(self, adapter):
+        """Whether the person lets the board run the agent: always, but for one with a switch."""
+        return adapter.DRIVE_SWITCH is None or self.settings().get(adapter.DRIVE_SWITCH) is True
+
+    def problem(self, adapter):
+        """Why the board does not run the agent, in words for the page: "" when it does, None when it did not look yet."""
+        return self.problems.get(adapter.NAME) if self.switched_on(adapter) else adapter.DRIVE_OFF
+
+    def switches(self):
+        return {adapter.NAME: self.switched_on(adapter) for adapter in driven_adapters() if adapter.DRIVE_SWITCH}
+
+    def note_switches(self):
+        """Keeps since when each such switch is on. The store calls it within every write of the settings, so that what the person
+        writes after it is later."""
+        with self.store.lock:
+            before = self.kept["switched"]
+            now = {name: before.get(name) or now_iso() for name, on in self.switches().items() if on}
+            if now != before:
+                self.kept["switched"] = now
+                self.save()
+
+    def since_of(self, adapter):
+        """What the person wrote before this moment starts no turn of the agent: see starts_a_turn."""
+        return max(self.since, self.kept["switched"].get(adapter.NAME, ""))
+
+    def look_at_switches(self):
+        """Tells the pages when the person turned such a switch, and looks at the agent anew when it is on."""
+        now = self.switches()
+        if now == self.switched:
+            return
+        for name, on in now.items():
+            if on and not self.switched[name]:
+                self.problems.pop(name, None)
+        self.switched = now
+        self.store.announce_listening()
+
     def look_at_agents(self):
         """Looks at each agent of this board's sessions that was not looked at yet: can the board run it?"""
+        self.look_at_switches()
         here = {adapter.NAME: adapter for adapter in self.agents_here().values()}
         if here and not self.since_kept:
             with self.store.lock:
                 self.since_kept = True
                 self.save()
         for adapter in here.values():
-            if adapter.NAME not in self.problems:
+            if adapter.NAME not in self.problems and self.switched_on(adapter):
                 self.look_at(adapter)
 
-    def starts_a_turn(self, item):
+    def starts_a_turn(self, item, adapter):
         """Whether the item starts a turn by itself (see the function of this name). One written before the first start of a version
         that runs every agent it can does not: nobody asked for that turn, which costs. It goes along with the next one, as the
-        hook hands over all that waits. `since` is that start, "" on a board where the switch of before was on."""
-        written = board_doctor.parse_time(item.get("repliedAt"))
-        return starts_a_turn(item) and (not self.since or (written is not None and written >= board_doctor.parse_time(self.since)))
+        hook hands over all that waits. `since` is that start, "" on a board where the switch of before was on. The same for what was
+        written before the person let the board run an agent with a switch."""
+        written, since = board_doctor.parse_time(item.get("repliedAt")), self.since_of(adapter)
+        return starts_a_turn(item) and (not since or (written is not None and written >= board_doctor.parse_time(since)))
 
     def look_at(self, adapter):
         problem = None if switched_off() else adapter.drive_problem()
@@ -973,10 +1174,12 @@ class Driver:
             for doc in self.store.docs["items"].values():
                 if is_drive_item(doc) and doc["data"].get("status") in ("open", "answered"):
                     names[doc["data"]["drive"].get("session")] = True
-                elif board.unseen(doc["data"]) and self.starts_a_turn(doc["data"]):
+                elif board.unseen(doc["data"]) and starts_a_turn(doc["data"]):
                     card = self.store.docs["streams"].get(doc["data"].get("stream"))
-                    if card:
-                        names.setdefault(card["data"].get("owner") or home, False)
+                    name = card and (card["data"].get("owner") or home)
+                    adapter = self.adapter_of(name) if name and name not in names else None
+                    if adapter and self.starts_a_turn(doc["data"], adapter):
+                        names[name] = False
         return names
 
     def retire(self, session):
@@ -992,7 +1195,7 @@ class Driver:
         return doc["data"] if doc else {}
 
     def can_run(self, adapter):
-        return self.problems.get(adapter.NAME) == ""
+        return self.problem(adapter) == ""
 
     def teammates_texts(self):
         with self.store.lock:
@@ -1058,6 +1261,7 @@ class Driver:
             home = self.store.home_session()
             names = {doc["data"].get("owner") or home for doc in self.store.docs["streams"].values() if not doc["data"].get("archived")}
             names |= {home} | {entry["session"] for entry in self.store.areas()} | set(self.store.tabs())
+            names |= {adapter.SESSION_NAME for adapter in driven_adapters() if adapter.DRIVE_SWITCH and self.switched_on(adapter)}  # with no card yet
             found = {name: self.adapter_of(name) for name in names if name}
         return {name: adapter for name, adapter in found.items() if adapter}
 

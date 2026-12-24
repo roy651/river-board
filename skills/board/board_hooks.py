@@ -41,7 +41,7 @@ gives, and say so in the first line of start, and of prompt when it hands someth
 the session bob."
 
 Where the board runs the agent's turns itself (board_driver.py sets RIVER_BOARD_DRIVEN in its environment), start hands
-over no replies, since prompt does so right after it, and prompt says what the board does with them.
+over no replies, since prompt does so right after it, prompt says what the board does with them, and stop hands over nothing.
 
 They never start, restart or replace the server: with no server answering, they write nothing. They always exit 0, so
 a session never sees a failure. The work stops after HOOK_SECONDS. With RIVER_BOARD_NO_TURNS set in their environment
@@ -70,6 +70,8 @@ DRIVEN_VARIABLE = "RIVER_BOARD_DRIVEN"
 # Set beside it for a turn that runs without asking the person: its hooks hand over nothing of the cards with a teammate's
 # text (board_alone.py), which get a turn of their own.
 ALONE_VARIABLE = "RIVER_BOARD_WITHOUT_ASKING"
+# How the board's prompt in the middle of a turn begins, which tells an agent that the person said no (board_driver.told_no).
+SAID_NO = "This turn goes on. "
 SESSION_ID = re.compile(r"^[A-Za-z0-9-]{1,100}\Z")
 BOARD_SCRIPT = Path(__file__).resolve().with_name("board.py")
 HANDED_FILE = "hooks_handed.json"
@@ -420,6 +422,8 @@ def prompt(hook):
     seen(server, sid, "prompt", hook_folder, session)
     if not adapter.REPLIES_THROUGH_HOOKS:
         return ""
+    if os.environ.get(DRIVEN_VARIABLE) and str(hook.get("prompt") or "").startswith(SAID_NO):
+        return ""  # what came since the turn began waits for the next one
     waiting = replies_text(server, folder, session, sid)
     named = session_line(adapter, session)
     return adapter.hook_output("prompt", (named + "\n" if named and waiting else "") + waiting)
@@ -442,8 +446,8 @@ def stop(hook):
     seen(server, sid, "stop", hook_folder, session)
     if not adapter.REPLIES_THROUGH_HOOKS:
         return waiter_check(adapter, hook, sid, server, folder) or chat_check(adapter, hook, sid, folder, kept)
-    if not adapter.STOP_CONTINUES or hook.get("stop_hook_active") is True:
-        return ""
+    if not adapter.STOP_CONTINUES or hook.get("stop_hook_active") is True or hook.get("continuation_active") is True or os.environ.get(DRIVEN_VARIABLE):
+        return ""  # in a turn the board runs, what came meanwhile gets a turn of its own
     return adapter.hook_output("stop", replies_text(server, folder, session, sid, only_new=True))
 
 

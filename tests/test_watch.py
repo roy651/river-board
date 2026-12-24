@@ -25,9 +25,11 @@ import test_board
 from test_board import CHROME, wait_until  # puts the skill's folder on the path
 from test_driver_0420 import COLOUR, DriverTest
 import board_driver
+import board_parts
 import board_server
 import board_watch
 
+SENT = board_driver.PROMPT + " " + board_parts.rule(["W1"])  # the line of a turn on the card W1 alone
 SECRET = "pass" + "word: made-up"
 
 
@@ -122,7 +124,7 @@ class ShownTest(WatchTest):
         self.assertEqual([entry["kind"] for entry in shown], ["sent", "thought", "text", "tool", "tool", "tool", "ask", "text", "end"])
         sent, thought, first, listed, failed, asked_for, ask, last, end = shown
         self.assertEqual(sent["parts"], [{"card": "card", "label": "W1", "title": "A card", "question": "", "words": "What time is it?"}])
-        self.assertEqual(sent["text"], board_driver.PROMPT)
+        self.assertEqual(sent["text"], SENT)
         self.assertEqual((thought["text"], first["text"], last["text"]), ("They want the date.", "First the files.", "It is noon."))
         self.assertEqual([(one["command"], one["state"], one["text"]) for one in (listed, failed, asked_for)],
                          [("ls", "done", "one\ntwo"), ("cat none", "failed", "cat: none: No such file"), ("date -u", "done", "")])
@@ -231,13 +233,13 @@ class BeforeTest(WatchTest):
         self.ends(window)
         self.assertEqual([(one["kind"], one.get("before", False), one["text"]) for one in window.shown()], [
             ("mark", False, "Before the board started"), ("sent", True, "Look around"), ("tool", True, "one\ntwo"), ("tool", True, "Rejected by user"), ("text", True, "Two files."),
-            ("mark", False, "Since the board started"), ("sent", False, board_driver.PROMPT), ("text", False, "Now."), ("end", False, "")])
+            ("mark", False, "Since the board started"), ("sent", False, SENT), ("text", False, "Now."), ("end", False, "")])
         self.assertEqual([(one["command"], one["state"]) for one in window.shown("tool")], [("ls", "done"), ("rm one", "failed")])
         self.assertEqual([one.get("byBoard") for one in window.shown("sent")], [False, None])
         self.assertEqual(window.shown("end")[0]["cost"], 0.05)  # of this turn, not of the conversation
         # Bob's process ends without work. The next note opens the conversation again: what is there does not come twice.
         shown = len(window.shown())
-        self.plan(*[[{"say": "Now."}]] * 3, replay=old + turn_before(board_driver.PROMPT, "Now."))
+        self.plan(*[[{"say": "Now."}]] * 3, replay=old + turn_before(SENT, "Now."))
         self.end_bob()
         self.closed(self.note("The third"))
         self.ends(window, 2)
@@ -246,7 +248,7 @@ class BeforeTest(WatchTest):
 
     def test_what_the_person_did_in_a_terminal_meanwhile_is_added(self):
         self.closed(self.note("The first"))
-        self.plan(*[[{"say": "Now."}]] * 3, replay=turn_before(board_driver.PROMPT, "Done.") + turn_before("From my terminal", "I see you there."))
+        self.plan(*[[{"say": "Now."}]] * 3, replay=turn_before(SENT, "Done.") + turn_before("From my terminal", "I see you there."))
         self.end_bob()
         window = self.window()
         self.closed(self.note("The second"))
@@ -256,7 +258,7 @@ class BeforeTest(WatchTest):
 
     def test_while_bob_is_busy_in_a_terminal_what_is_done_there_comes_once(self):
         self.closed(self.note("The first"))
-        old, there = turn_before(board_driver.PROMPT, "Done."), turn_before("From my terminal", "I start.")
+        old, there = turn_before(SENT, "Done."), turn_before("From my terminal", "I start.")
         self.plan([], [{"say": "Now."}], replay=old + there)
         self.end_bob()
         self.flag("busy")
@@ -274,7 +276,7 @@ class BeforeTest(WatchTest):
         self.ends(window, 2)
         self.assertEqual([(one["kind"], one["text"]) for one in window.shown()[3:]], [  # after the first turn
             ("mark", "Meanwhile, outside the board"), ("sent", "From my terminal"), ("text", "I start."), ("text", "I am done."), ("sent", "One more"), ("text", "Yes."),
-            ("mark", "On the board again"), ("sent", board_driver.PROMPT), ("text", "Now."), ("end", "")])
+            ("mark", "On the board again"), ("sent", SENT), ("text", "Now."), ("end", "")])
 
     def test_what_is_new_is_found_also_when_bob_did_not_keep_a_prompt(self):
         shown = lambda updates: [update["content"]["text"] for update in updates]
@@ -555,7 +557,7 @@ class PageTest(WatchTest):
         return "Bob asks: " + board_driver.one_line(command, 120)
 
     def test_two_windows_and_a_server_that_starts_again(self):
-        self.plan([{"say": "One."}], [{"say": "Two."}], replay=turn_before(board_driver.PROMPT, "One."))
+        self.plan([{"say": "One."}], [{"say": "Two."}], replay=turn_before(SENT, "One."))
         first, second = self.open_window(), self.open_window()
         self.note("The first")
         for window in (first, second):
@@ -574,7 +576,7 @@ class PageTest(WatchTest):
             self.until(window, "document.querySelector('.end')", 40)
             self.assertEqual(self.browser.run(window, "return [...document.querySelectorAll('.text')].map(t => t.textContent);"), ["One.", "Two."])
             earlier = "const sent = document.querySelector('.sent'), fold = sent.querySelector('details'); return [sent.querySelector('h2').textContent, fold.hidden, fold.open, fold.querySelector('pre').textContent];"
-            self.assertEqual(self.browser.run(window, earlier), ["From the board", False, False, board_driver.PROMPT])
+            self.assertEqual(self.browser.run(window, earlier), ["From the board", False, False, SENT])
 
     def open_board_at(self, port):
         """The board again on the same port, as the next server takes it."""

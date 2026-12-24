@@ -1,4 +1,4 @@
-"""Guard: only the adapters, agent_claude.py, agent_codex.py and agent_bob.py, name an agent's variables, files and
+"""Guard: only the adapters, agent_claude.py, agent_codex.py, agent_bob.py and agent_antigravity.py, name an agent's variables, files and
 command. Every other .py file of the skill (the board's core and agent.py) asks the adapter through agent.current().
 Standard library only. (agent_codex.py and agent_bob.py may name Claude Code's: on their boards Explain runs `claude`,
 and the registry of boards is shared.)
@@ -21,7 +21,7 @@ from pathlib import Path
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "board"
 ADAPTER = "agent_claude.py"
-ADAPTERS = {ADAPTER, "agent_codex.py", "agent_bob.py"}
+ADAPTERS = {ADAPTER, "agent_codex.py", "agent_bob.py", "agent_antigravity.py"}
 
 FORBIDDEN = {
     "a Claude Code environment variable": re.compile(r"CLAUDE_"),
@@ -42,6 +42,9 @@ FORBIDDEN = {
     "the codex command": re.compile(r"""which\(\s*["']codex["']|\[\s*["']codex["']\s*,|codex exec"""),
     "a Bob environment variable": re.compile(r"\bBOB_(?:SESSION|SUPERVISED)\b"),
     "a path in ~/.bob or a .bob folder": re.compile(r"""~/\.bob\b|["']\.bob["'/]|\.bob/"""),
+    "an Antigravity environment variable": re.compile(r"\bANTIGRAVITY_[A-Z]"),
+    "a path in ~/.gemini": re.compile(r"""~/\.gemini\b|["']\.gemini["'/]"""),
+    "the agy command": re.compile(r"""which\(\s*["']agy["']|\[\s*["']agy["']\s*,"""),
     "the bob command": re.compile(r"""which\(\s*["']bob["']|\[\s*["']bob["']\s*,"""),
 }
 
@@ -98,6 +101,11 @@ class AgentGuardTest(unittest.TestCase):
             'skills = project / ".bob/skills"',
             'executable = shutil.which("bob")',
             'argv = ["bob", "--version"]',
+            'sid = os.environ.get("ANTIGRAVITY_CONVERSATION_ID")',
+            'folder = Path.home() / ".gemini" / "antigravity-cli"',
+            'path = "~/.gemini/settings.json"',
+            'executable = shutil.which("agy")',
+            'argv = ["agy", "acp"]',
         ]
         self.assertEqual([line for line in caught if not matches(line.split("\n")[-1])], [])
 
