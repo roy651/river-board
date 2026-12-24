@@ -60,6 +60,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import board_offers
+
 HOOK_SECONDS = 5
 TURN_TEXT_MAX = 20000
 CUT_NOTE_MAX = 100        # characters the note on a cut text may add
@@ -142,7 +144,7 @@ def server_of(hook):
         return adapter, sid, board.read_server_file(folder), folder, os.environ.get(board.SESSION_VARIABLE), hook_folder
     folder = board_folder_of(hook_folder)
     if folder:
-        session = board.agent_session(hook_folder.resolve()) or board.board_folder(hook_folder.resolve())[1]
+        session = (board_offers.connected_name(folder, sid) if adapter.REPLIES_THROUGH_HOOKS else None) or board.agent_session(hook_folder.resolve()) or board.board_folder(hook_folder.resolve())[1]
         return adapter, sid, board.read_server_file(folder), folder, session, hook_folder
     folder = recorded_board(sid)
     if not folder:
@@ -538,6 +540,14 @@ def chat_check(adapter, hook, sid, folder, kept):
     return adapter.stop_block(CHAT_REMINDER)
 
 
+def offer_session(event, hook):
+    """Offers a new session to its folder's board (board_offers.py). In Claude Code a hook of its own does (board_waker.py)."""
+    import agent
+    adapter = agent.current()
+    sid, folder = adapter.hook_session(hook)
+    board_offers.offer_from_hook(event, hook, adapter.NAME, sid, folder)
+
+
 def is_no_prompt(event, hook):
     """True for a prompt the person did not write, on an agent that sends others as prompts too (the adapter's person_typed)."""
     import agent
@@ -559,6 +569,10 @@ def run(event, hook, said):
         pass  # a hook never disturbs the session
     if event == "failed":
         return
+    try:
+        offer_session(event, hook)
+    except BaseException:
+        pass  # the same
     try:
         said[0] = {"stop": stop, "start": start, "prompt": prompt}[event](hook) or ""
     except BaseException:
