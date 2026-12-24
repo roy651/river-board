@@ -2504,11 +2504,11 @@ def write_settings(path, settings):
     replace_file(real, (json.dumps(settings, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
 
 
-def install_scripts(folder):
+def install_scripts(folder, adapter=None):
     """Each copy is replaced whole, so a status line draw never runs half a file."""
     folder.mkdir(parents=True, exist_ok=True)
     replace_file(folder / "board_meters.py", (HERE / "board_meters.py").read_bytes())
-    replace_file(folder / "statusline.py", agent.current().STATUS_LINE_SCRIPT.encode("utf-8"))
+    replace_file(folder / "statusline.py", (adapter or agent.current()).STATUS_LINE_SCRIPT.encode("utf-8"))
 
 
 @contextlib.contextmanager
@@ -2687,11 +2687,11 @@ def option_on():
     return agent.current().plugin_option(OPTION).strip().lower() in ("true", "1", "yes")
 
 
-def copies_differ(folder):
+def copies_differ(folder, adapter=None):
     """True when a copied script is missing or is not this plugin's."""
     try:
         return ((folder / "board_meters.py").read_bytes() != (HERE / "board_meters.py").read_bytes()
-                or (folder / "statusline.py").read_text(encoding="utf-8") != agent.current().STATUS_LINE_SCRIPT)
+                or (folder / "statusline.py").read_text(encoding="utf-8") != (adapter or agent.current()).STATUS_LINE_SCRIPT)
     except OSError:
         return True
 
@@ -2710,6 +2710,23 @@ def failure_is_new(folder, reason):
     except OSError:
         pass  # a folder that cannot be written: the reason is said again at the next start
     return True
+
+
+def renew_scripts():
+    """Replaces the two copied scripts when they are not this plugin's, for `start` and for a server that starts: after an
+    update with /reload-plugins no session starts, so the hook below does not run. Like the hook only where the meters are
+    set up, and settings.json is only read. It is Claude Code's status line, whichever agent this runs for. A failure is
+    left to the hook, which says it."""
+    if board_platform.windows() or os.environ.get("RIVER_BOARD_NO_METERS"):
+        return
+    adapter = agent.AGENTS["claude"]
+    folder = adapter.river_board_folder()
+    try:
+        current = json.loads(adapter.settings_path().read_text(encoding="utf-8")).get("statusLine")
+        if is_ours(current) and not (folder / DECLINED).exists() and copies_differ(folder, adapter):
+            install_scripts(folder, adapter)
+    except (OSError, ValueError, AttributeError):
+        pass
 
 
 def meters_hook(project):
@@ -3138,6 +3155,7 @@ def main():
     home = pointer(project).get("session")
 
     if args.command == "start":
+        renew_scripts()
         url = "http://127.0.0.1:" + str(server["port"]) + "/"
         pages = checked(*request(server, "GET", "/api/ping"))["pages"]
         quiet = bool(os.environ.get("RIVER_BOARD_NO_BROWSER"))  # set by the scenario tests, whose boards are not the person's

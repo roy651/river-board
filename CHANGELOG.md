@@ -6,6 +6,11 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## Unreleased
+
+- The short usage strip keeps the agent that is fullest. It showed one at 0 percent beside one at 95. The panel names Antigravity's groups in
+  full ("Claude and GPT, 5 hours"), and an update renews the copied status line scripts at once, so the week keeps its reset and forecast.
+
 ## 0.51.0 (2026-12-24)
 
 - **The board runs Codex.** What you write on a card of the session `codex` starts it, from Codex 0.180 on, and each turn uses up some of your plan's

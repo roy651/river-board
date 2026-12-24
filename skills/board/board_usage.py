@@ -104,6 +104,8 @@ class Usage:
         threading.Thread(target=self.run, daemon=True).start()
 
     def run(self):
+        import board
+        board.renew_scripts()   # a server starts anew after an update, with or without a new session of Claude Code
         while True:
             asked, self.page_asks = self.page_asks, False
             for step in (self.fill_coins, self.read_limits, self.warn) + ((self.read_tokens,) if asked else ()):
@@ -251,7 +253,7 @@ class Usage:
             points = self.samples.points(key) + [(limit["at"], used, resets)]
             used = max([used] + [figure for _, figure, _ in in_window(points)])
             an_hour, known_for_long = pace(points, LOOKS_BACK[word]), pace(points, LOOKS_BACK[word], WARNS_AFTER[word]) is not None
-        shown = {"id": (group.lower() + "-" if group else "") + word, "label": (group + ", " if group else "") + limit_name(minutes),
+        shown = {"id": (group.split()[0].lower() + "-" if group else "") + word, "label": (group + ", " if group else "") + limit_name(minutes),
                  "used": round(max(0, min(100, used)), 1), "resets": iso_utc(resets) if resets else None,
                  "even": even_share(resets, timedelta(minutes=minutes), now), "forecast": forecast(used, limit["at"], resets, an_hour, now),
                  "at": iso_utc(limit["at"]), "amount": None}

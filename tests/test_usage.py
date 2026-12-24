@@ -261,7 +261,7 @@ class AntigravityLimitsTest(unittest.TestCase):
     def test_what_is_left_becomes_what_is_used(self):
         limits = agent_antigravity.limits_in(json.loads(FIXTURE.read_text()))
         self.assertEqual([(limit["group"], limit["minutes"], round(limit["usedPercent"], 1), limit["resetsAt"]) for limit in limits],
-                         [("Gemini", 300, 10, "2026-12-23T02:00:00Z"), ("Gemini", 10080, 25, "2026-12-29T21:00:00Z"), ("Claude", 300, 0, None), ("Claude", 10080, 0, None)])
+                         [("Gemini", 300, 10, "2026-12-23T02:00:00Z"), ("Gemini", 10080, 25, "2026-12-29T21:00:00Z"), ("Claude and GPT", 300, 0, None), ("Claude and GPT", 10080, 0, None)])
 
     @unittest.skipIf(os.name == "nt", "a shell script stands in for agy")
     def test_the_command_and_its_failures(self):
@@ -343,7 +343,7 @@ class UsageTest(unittest.TestCase):
                 usage.ask(agent_antigravity)
         (shown,) = usage.answer()["agents"]
         self.assertEqual([(limit["id"], limit["label"]) for limit in shown["limits"]],
-                         [("gemini-5h", "Gemini, 5 hours"), ("gemini-7d", "Gemini, 7 days"), ("claude-5h", "Claude, 5 hours"), ("claude-7d", "Claude, 7 days")])
+                         [("gemini-5h", "Gemini, 5 hours"), ("gemini-7d", "Gemini, 7 days"), ("claude-5h", "Claude and GPT, 5 hours"), ("claude-7d", "Claude and GPT, 7 days")])
 
     def test_a_limit_running_out_is_warned_of_once_for_its_window(self):
         usage = self.usage()

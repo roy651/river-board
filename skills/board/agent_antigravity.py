@@ -309,7 +309,7 @@ WINDOWS = {"5h": 300, "weekly": 10080}     # a window's name in the answer: how 
 
 def usage_limits(folder):
     """How much of the account's quota is used, one entry per group of models and window, as agent_claude.usage_limits gives it,
-    with the group's first word as `group`. None when agy does not say. It starts a short process, without a model turn."""
+    with the group's name as `group`: "Claude and GPT" for "Claude and GPT models". None when agy does not say. It starts a short process, without a model turn."""
     executable = cli_executable()
     if not executable:
         return None
@@ -327,7 +327,7 @@ def limits_in(answer):
     for group in answer["command"]["data"]["groups"]:
         buckets = [bucket for bucket in group["buckets"] if bucket.get("window") in WINDOWS and isinstance(bucket.get("remaining_fraction"), (int, float))]
         for bucket in sorted(buckets, key=lambda bucket: WINDOWS[bucket["window"]]):
-            found.append({"name": bucket["id"], "group": group["name"].split(" ")[0], "minutes": WINDOWS[bucket["window"]],
+            found.append({"name": bucket["id"], "group": re.sub(r"\s+models$", "", group["name"], flags=re.IGNORECASE), "minutes": WINDOWS[bucket["window"]],
                           "usedPercent": 100 * (1 - bucket["remaining_fraction"]), "resetsAt": bucket.get("reset_time")})
     return found or None
 

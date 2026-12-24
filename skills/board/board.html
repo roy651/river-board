@@ -103,7 +103,7 @@ body { background: var(--bg); color: var(--fg); font-family: var(--sans); font-s
 :root[data-width="full"] .wrap { max-width: none; }
 /* The title row: the title, cut with an ellipsis when the row is short, the need-you chip and the session chip, then
    the last change time, the usage strip and the cog at the right. It never wraps: when it does not fit, fitHeader() hides
-   all of the strip but the tightest agent, then the last change time. Only when what stays is still too wide (a phone, a large Size) may it
+   all of the strip but the fullest agent, then the last change time. Only when what stays is still too wide (a phone, a large Size) may it
    wrap. */
 header.top { position: relative; display: flex; flex-wrap: nowrap; gap: 8px 16px; align-items: center; border-bottom: 2px solid var(--fg); padding-bottom: 10px; }
 header.top h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -0.01em; flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -168,7 +168,7 @@ header.top.wrapall .headright { flex: 0 1 auto; min-width: 0; }
 .clock { display: flex; flex-wrap: nowrap; gap: 4px 18px; font-family: var(--mono); font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .clock b, .counts b { color: var(--fg); font-weight: 500; }
 /* The usage strip in the title row (see drawMeters): one button that opens the usage panel. For each agent its tightest
-   limit, then the last hours' pace. On a short row only the tightest agent stays (.noml), then an icon (.nousage). */
+   limit, then the last hours' pace. On a short row only the fullest agent stays (.noml), then an icon (.nousage). */
 .meters { display: flex; flex: none; }
 .meters[hidden] { display: none; }
 button.usagestrip { display: inline-flex; align-items: center; gap: 4px 10px; padding: 4px 8px; font-family: var(--mono); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -1493,7 +1493,7 @@ function placeTools(counting) {
   bar.hidden = !counting;
 }
 // The title row never wraps. When it does not fit, these classes go on one by one until it does: the usage
-// strip keeps only the tightest agent, then the last change time goes, then the search box gives its place to the magnifier, then
+// strip keeps only the fullest agent, then the last change time goes, then the search box gives its place to the magnifier, then
 // the strip its place to an icon. The session chip always stays. The
 // row fits when nothing spills over its edge and the title, when it is cut, still shows 8 em. Both are measured in the
 // page's own pixels, with the search box at its narrow width, so the Size zoom and the box's focus change nothing
@@ -1613,10 +1613,19 @@ function limitLevel(limit, now) {
   if (limit.forecast.state === "enough") return "ok";
   return limit.used > (typeof limit.even === "number" ? limit.even : 80) ? "warn" : "ok";
 }
+// Whether a limit shows more than 0 percent.
+function isUsed(limit) { return Math.round(limit.used) > 0; }
 // The limit furthest over an even pace, and among equals the fullest. Without a reset the end of the window counts as now.
+// One at 0 percent, over an even pace only as its window just began, comes after every one in use.
 function tightestLimit(limits) {
   const over = l => l.used - (typeof l.even === "number" ? l.even : 100);
-  return limits.filter(l => typeof l.used === "number").sort((a, b) => over(b) - over(a) || b.used - a.used)[0] || null;
+  return limits.filter(l => typeof l.used === "number").sort((a, b) => isUsed(b) - isUsed(a) || over(b) - over(a) || b.used - a.used)[0] || null;
+}
+// Of the agents' tightest limits the one a short row keeps: one in use, then the worst level, then the most used.
+const LEVELS_BY_WEIGHT = ["bad", "warn", "ok", "stale"];
+function fullestLimit(limits, now) {
+  const weight = l => LEVELS_BY_WEIGHT.indexOf(limitLevel(l, now));
+  return limits.slice().sort((a, b) => isUsed(b) - isUsed(a) || weight(a) - weight(b) || b.used - a.used)[0] || null;
 }
 function shortNumber(n) { return n >= 999500 ? (n / 1e6).toFixed(1) + "M" : n >= 1000 ? Math.round(n / 1000) + "k" : String(Math.round(n)); }
 function coinWords(n) { return String(Math.round(n * 100) / 100); }
@@ -1665,18 +1674,18 @@ function drawMeters() {
   fitHeader();  // now, not in the row's ResizeObserver: a width changed inside its call is an error to the browser
   drawUsagePanel();
 }
-// The strip's parts, each {node, words}. All but the tightest agent are `more`, which a short row leaves out.
+// The strip's parts, each {node, words}. All but the fullest agent are `more`, which a short row leaves out.
 function usageStrip(off) {
-  const now = Date.now(), parts = [], tight = tightestLimit(usage.agents.flatMap(a => a.limits));
+  const now = Date.now(), parts = [], fullest = fullestLimit(usage.agents.map(a => tightestLimit(a.limits)).filter(Boolean), now);
   if (off) parts.push({ node: el("span", "metersoff", "Meters off"), words: "Meters off: the panel says how to turn them on" });
   for (const a of usage.agents) {
     const limit = tightestLimit(a.limits), today = a.limits.find(l => l.id === "today" && l.amount);
     if (limit) {
-      const level = limitLevel(limit, now), node = el("span", "usage-" + level + (limit === tight ? "" : " more"));
+      const level = limitLevel(limit, now), node = el("span", "usage-" + level + (limit === fullest ? "" : " more"));
       node.append(a.name, useBar(limit.used, level), el("b", null, Math.round(limit.used) + "%" + (/^7d|-7d$/.test(limit.id) ? " wk" : limit.id === "month" ? " mo" : "")));
       parts.push({ node, words: a.name + ": " + Math.round(limit.used) + "% of " + limit.label + (level === "stale" ? ", read " + ago(ageOf(limit.at, now)) : forecastWords(limit) ? ", " + forecastWords(limit) : "") });
     } else if (today) {
-      const node = el("span", tight || off ? "more" : null); node.append(a.name, el("b", null, coinWords(today.amount.used)), "today");
+      const node = el("span", fullest || off ? "more" : null); node.append(a.name, el("b", null, coinWords(today.amount.used)), "today");
       parts.push({ node, words: a.name + ": " + coinWords(today.amount.used) + " " + today.amount.unit + " today" });
     }
   }
