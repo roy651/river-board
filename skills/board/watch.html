@@ -120,6 +120,7 @@ const MAKERS = {
       const parts = entry.parts || [];
       body.replaceChildren(...parts.map(part => {
         const one = el("div", "part"), head = el("h2"), link = el("a", null, [part.label, part.title].filter(Boolean).join(" ") || "The card");
+        one.dataset.card = part.card;
         link.href = "/#card-" + encodeURIComponent(part.card);
         link.target = "river-board-" + location.port;  // the board's page, which the link brings to the front
         head.append(link, el("span", "meta", " · you · " + timeOf(entry.at)));
@@ -215,6 +216,18 @@ byId("newest").addEventListener("click", () => { following = true; follow(); });
 list.addEventListener("toggle", () => { following = atEnd(); byId("newest").hidden = following; }, true);
 window.addEventListener("resize", follow);
 
+// Opened from a card (#card-<id>, or showCard from the board's page): the card's last part, at the top. Once the entries are there it
+// stays where the person put it. A card with no part here leaves the window at its end.
+const fromHash = /^#card-(.+)$/.exec(location.hash);
+let wantedCard = fromHash ? decodeURIComponent(fromHash[1]) : "";
+function showCard(id) {
+  const parts = [...list.querySelectorAll(".part")].filter(p => p.dataset.card === id && !p.closest("[hidden]"));
+  if (!parts.length) return false;
+  following = false;
+  parts[parts.length - 1].scrollIntoView({ block: "start" });
+  byId("newest").hidden = false;
+  return true;
+}
 function draw(batch) {
   if (batch.started !== started) {  // the first message, or the board's server started again, with nothing of before in its memory
     list.replaceChildren(); entries = new Map(); started = batch.started;
@@ -229,7 +242,8 @@ function draw(batch) {
   for (const entry of batch.entries) put(entry);
   byId("dropped").hidden = !batch.dropped;
   byId("empty").hidden = entries.size > 0;
-  setText(byId("empty"), "Nothing yet since the board's server started at " + timeOf(started) + ". What was said before comes here when " + agent + " starts on your next note.");
+  setText(byId("empty"), "Nothing of this conversation is kept yet: the board's server started at " + timeOf(started) + ". The earlier part comes with the next turn, when " + agent + " starts on your next note.");
+  if (wantedCard && entries.size) { showCard(wantedCard); wantedCard = ""; }
   follow();
 }
 function setState(name, words) { const mark = byId("state"); setText(mark, words); mark.className = "state " + name; }

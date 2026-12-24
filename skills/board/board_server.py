@@ -310,13 +310,15 @@ STAND_IN = """
     },
     // The window with the conversation of an agent the board runs (watch.html), one per session: a second press brings it to
     // the front. Its links find this page by its name. False when the browser blocked the window.
-    watch(session) {
+    // With a card's id the window shows that card's last part.
+    watch(session, card) {
       if (!window.name) window.name = "river-board-" + location.port;
       const watching = window.open("", "river-board-watch-" + location.port + "-" + session, "popup,width=720,height=900");
       if (!watching) return false;
       let there = false;
       try { there = watching.location.pathname === "/watch"; } catch (e) {}  // it shows the browser's own error page
-      if (!there) watching.location.href = location.origin + "/watch?session=" + encodeURIComponent(session);
+      if (!there) watching.location.href = location.origin + "/watch?session=" + encodeURIComponent(session) + (card ? "#card-" + encodeURIComponent(card) : "");
+      else if (card && watching.showCard) watching.showCard(card);
       watching.focus();
       return true;
     },

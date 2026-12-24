@@ -12,6 +12,10 @@ plugin.json has no heading here.
   warning box on top of every tab: "Not connected to the team server since 14:05", and below it that the VPN is usually off and your notes wait.
 - Where the board warns that Google may read what is written in Antigravity (the question at the switch, its i, the check, the installer),
   it now says how to turn that off (Enable Telemetry, in the app under Settings, Account, in a terminal under /config) and links Google's page on the setting.
+- A card whose session the board runs (Bob, Antigravity) has a small speech-bubble button in its head, always: "Read Bob's conversation".
+  It opens the window of "Watch Bob" at that card's last part, and a second press brings the same window forward. In the split view it is
+  in the pane's line of tags, not in the list's rows. When the board's server has just started and holds nothing of the conversation yet,
+  the window says that the earlier part comes with the next turn.
 
 ## 0.49.0 (2026-12-24)
 

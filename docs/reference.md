@@ -1139,6 +1139,10 @@ board has, so on a new board you set them again.
 "Watch Bob" opens a window with Bob's conversation while he works. It is in the i beside the tab of a Bob session, and on a card
 beside "Bob is working on this". There is one window per session: a second press brings it to the front. Antigravity has the same
 window, "Watch Antigravity", with the tokens of a turn in place of its cost.
+A card whose session the board runs also has a speech-bubble button in its head, always ("Read Bob's conversation"): in the title row's
+small buttons, and in the split view's pane in the line of tags, not in the list's rows. It opens the same window at that card's last
+part (the window's address ends in `#card-<id>`). Where the board's server has just started and holds nothing of the conversation, the
+window says that the earlier part comes with the next turn.
 
 - **It shows**, in order: what you wrote, with the card as a heading that leads to it; Bob's words; each command with its state
   (runs, done, failed, refused) and its output; what Bob asked and what you answered; the end of the turn with its cost. Outputs,

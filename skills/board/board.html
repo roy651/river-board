@@ -358,7 +358,7 @@ button.famlink:hover { text-decoration: underline; }
 .titlepen:hover { color: var(--fg); }
 @media (hover: none) { .titlepen { opacity: 1; } }
 /* A done card's archive button is always shown, in the card's head and in the split view's row. */
-.titlepen.titlearchive { opacity: 1; }
+.titlepen.titlearchive, .titlepen.titletalk { opacity: 1; }
 .rowline .titlearchive { flex: none; align-self: center; margin-left: 0; padding: 0 2px; }
 input.line.titlebox { width: min(100%, 60ch); padding: 2px 8px; }
 .stream-line { grid-column: 1 / -1; color: var(--muted); max-width: 80ch; }
@@ -996,6 +996,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
 <button type="button" class="askbtn asksel" id="askSel" hidden aria-label="Explain the selection" title="Explain the selection">?</button>
 <template id="pinIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></template>
 <template id="gripIcon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></template>
+<template id="talkIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></template>
 <template id="archiveIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg></template>
 <template id="penIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg></template>
 
@@ -4306,6 +4307,17 @@ function titlePencil(s) {
   });
   return b;
 }
+// The icon in the head of a card whose session the board runs: opens the window with that conversation at this card's last part.
+// Whatever agent has the adapter fields (boardRuns), never by name. None on a page without the board's server.
+function titleTalk(s) {
+  const session = cardSession(s);
+  if (!window.board || !window.board.watch || !boardRuns(session)) return null;
+  const words = "Read " + driveOf(session).name + "'s conversation", b = el("button", "titlepen titletalk");
+  b.type = "button"; b.append(document.getElementById("talkIcon").content.firstElementChild.cloneNode(true));
+  b.title = words; b.setAttribute("aria-label", words);
+  b.addEventListener("click", (ev) => { ev.stopPropagation(); if (!window.board.watch(session, s.id)) sayBriefly("The browser blocked the window. Allow pop-ups for this page, then press again."); });
+  return b;
+}
 // A done card's archive button in its title row and in its split view row, the same write as "Move to archive" inside
 // the card. The click stays with the button: the card does not open, close or get chosen.
 function titleArchive(s) {
@@ -4518,6 +4530,8 @@ function renderStream(s, inPane) {
     title.append(document.createTextNode(words.slice(0, words.length - kept.length)), tail);
     tail.append(kept);
     // The archive button goes first: it is always shown, and the pencil keeps its place, hidden until hover, after it.
+    const talk = inPane ? null : titleTalk(s);
+    if (talk) tail.append(talk);
     if (s.state === "done" && !s.archived && state.canWrite) tail.append(titleArchive(s));
     if (!s.archived && state.canWrite && sharingShown() && !neverShared(s)) tail.append(titleLock(s));
     if (!s.archived && state.canWrite) tail.append(titlePencil(s));
@@ -4528,6 +4542,8 @@ function renderStream(s, inPane) {
   // The pane's first line: number, state, session, area, "needs you", "new" and the date at the right, then the title alone.
   const badges = inPane ? headline : el("span", "badges");
   if (inPane) badges.append(statePill(s, f, true)); else head.append(statePill(s, f, true), title);
+  const paneTalk = inPane ? titleTalk(s) : null;
+  if (paneTalk) badges.append(paneTalk);
   // The session that owns this card, on every card when several sessions share the board.
   if (sessionNames().length >= 2) badges.append(ownerChip(cardSession(s)));
   badges.append(...shareMarks(s), ...planMarks(s), ...doingPill(s, f, true), ...newsPills(f), el("span", "stream-meta", stamp(s)));
