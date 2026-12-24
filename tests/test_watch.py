@@ -130,7 +130,8 @@ class ShownTest(WatchTest):
                          [("ls", "done", "one\ntwo"), ("cat none", "failed", "cat: none: No such file"), ("date -u", "done", "")])
         self.assertEqual((ask["text"], ask["options"], ask["state"], ask["answer"]), ("date -u", ["Allow once", "Always allow", "Reject"], "answered", "Allow once"))
         self.assertEqual((end["reason"], end["cost"]), ("done", 0.05))
-        self.assertEqual((window.head["agent"], window.head["state"]), ("Bob", "waiting"))
+        self.assertEqual(window.head["agent"], "Bob")
+        self.assertTrue(wait_until(lambda: window.head["state"] == "waiting", 5))  # told a moment after the turn's end
 
     def test_what_runs_and_what_waits_shows_before_the_turn_ends(self):
         self.plan([*running("a", "sleep 9"), {"until": "go"}, finished("a", ""), {"permit": "date -u"}])
