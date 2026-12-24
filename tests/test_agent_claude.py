@@ -135,7 +135,7 @@ class AgentChoiceTest(unittest.TestCase):
     def test_an_unknown_name_warns_once_and_uses_claude(self):
         chosen, said = self.current("gemini")
         self.assertEqual(chosen, [agent_claude, agent_claude])
-        self.assertEqual(said, "river-board: RIVER_BOARD_AGENT is 'gemini', which river-board does not know (it knows bob, claude, codex). Using claude.\n")
+        self.assertEqual(said, "river-board: RIVER_BOARD_AGENT is 'gemini', which river-board does not know (it knows antigravity, bob, claude, codex). Using claude.\n")
 
 
 class SessionIdContractTest(unittest.TestCase):
