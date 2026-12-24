@@ -6,7 +6,7 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
-## Unreleased
+## 0.48.0 (2026-12-24)
 
 - One server can hold several teams. Each has its own people, notes and cards, and none sees anything of another. A board is on
   one team at a time.
@@ -20,6 +20,9 @@ plugin.json has no heading here.
   out first, or their cards say that they were not sent.
 - What belongs to one team does not go to the next: a draft or a reply for a person of the team you left, and cards you
   ticked public there, for which the page asks first.
+- A draft for several people loses all its receivers when you leave their team, and says whom it was for. One that was written before you
+  joined a team ticks nobody there. Your own words stay in the box. A note that never went out before you left leaves its ask open again.
+- The board's token for its team is not copied to the phone, also when it stands in a card's text without a word like "token" before it.
 - For whoever runs the server: the first start with this version moves the data folder and keeps a copy. Members and
   their boards need nothing. An older `river_hub.py` does not start on the moved folder. "Upgrading the hub" in the reference has a dry run
   and the way back.
