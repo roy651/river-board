@@ -641,8 +641,7 @@ def helper_answer(hook):
 
 LIMITS_SECONDS = 0      # the limits are read from the meters' files, which costs nothing
 LIMITS_NOTE = "all sessions, helpers too"
-SAME_DRAW = timedelta(minutes=30)     # figures of several sessions this close together count as one reading
-SAME_RESET = timedelta(minutes=5)     # and resets this close together as one reset
+SAME_RESET = timedelta(minutes=5)     # resets this close together count as one
 
 
 def usage_limits(folder):
@@ -657,16 +656,18 @@ def usage_limits(folder):
 
 def newest_limit(draws, used, reset):
     """The newest figure of one limit among the sessions' draws, or None. A session that waits draws the figure of its last
-    answer again, which is lower by then. So among the draws of the last half hour the latest reset counts, and with it the
-    highest figure: inside one window the use only grows."""
+    answer again, which is lower by then. So the latest reset counts, and with it the highest figure, however old its draw is:
+    inside one window the use only grows. `at` is when that figure was drawn last."""
     known = [(moment, draw[used], draw[reset]) for moment, draw in draws if draw[used] is not None]
     if not known:
         return None
-    newest = max(known, key=lambda draw: draw[0])
-    recent = [draw for draw in known if newest[0] - draw[0] <= SAME_DRAW and draw[2]]
-    last_reset = max((draw[2] for draw in recent), default=None)
-    same = [draw for draw in recent if last_reset - draw[2] <= SAME_RESET] or [newest]
-    return {"usedPercent": max(draw[1] for draw in same), "resetsAt": last_reset or newest[2], "at": max(draw[0] for draw in same)}
+    last_reset = max((resets for _, _, resets in known if resets), default=None)
+    if last_reset is None:  # as from an older feed
+        same = [max(known, key=lambda draw: draw[0])]
+    else:
+        same = [draw for draw in known if draw[2] and last_reset - draw[2] <= SAME_RESET]
+    moment, highest, _ = max(same, key=lambda draw: (draw[1], draw[0]))
+    return {"usedPercent": highest, "resetsAt": last_reset, "at": moment}
 
 
 LIMITS = usage_limits

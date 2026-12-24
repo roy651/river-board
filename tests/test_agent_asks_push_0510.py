@@ -11,6 +11,7 @@ import shlex
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 
 from test_board import CHROME, CLI, wait_until
 from test_antigravity_0490 import TWO, AntigravityTest
@@ -108,6 +109,27 @@ class PushTest(HomeWaiter, DriverTest):
         self.put("reads", "card", at=after(1))
         self.sleeps(self.waiter())
         self.assertEqual(self.do("board.py push-text --session home " + ask), "")
+
+    def test_no_push_wakes_where_the_person_switched_them_off(self):
+        """An ask, a team note, a run's result and a limit running out only want a push. A reply wakes as before."""
+        settings = Path(os.environ["HOME"]) / ".claude" / "settings.json"
+        settings.parent.mkdir(exist_ok=True)
+        settings.write_text(json.dumps({"agentPushNotifEnabled": False}))
+        self.plan([{"permit": "date -u"}])
+        self.note("Go")
+        ask, _ = self.the_ask("Bob asks: date -u")
+        self.put("meta", "settings", "update", pushKinds={"asks": True, "quota": True})
+        self.put("meta", "quota", warned=[{"agent": "claude", "name": "Claude", "id": "5h", "label": "5 hours", "resets": after(7200), "usedUp": after(3600), "at": after(0), "told": False}])
+        self.sleeps(self.waiter(), 3)
+        self.put("items", "mine", stream="other", kind="question", askedBy="you", title="Look", reply="Look", status="answered", repliedAt=after(0), order=2)
+        head, lines = self.woken(self.waiter())
+        self.assertTrue(head.startswith("1 reply waits. echoReplies"), head)
+        self.assertEqual([line["item"] for line in lines], ["mine"])
+        self.put("items", "mine", "update", status="closed", seenAt=after(0))
+        settings.write_text(json.dumps({"agentPushNotifEnabled": True}))
+        head, lines = self.woken(self.waiter())
+        self.assertIn("1 ask of an agent the board runs waits for its phone push.", head)
+        self.assertIn("A limit is about to be used up.", head)
 
     def test_an_answered_ask_and_other_sessions_wake_nobody(self):
         self.plan([{"permit": "date -u"}])

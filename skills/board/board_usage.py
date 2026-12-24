@@ -29,7 +29,7 @@ import board_meters
 import board_tokens
 from board_cards import Refused
 from board_meters import iso_utc, moment_of
-from board_pace import SAME_RESET, STALE, Samples, even_share, forecast, is_warning, pace
+from board_pace import SAME_RESET, STALE, Samples, even_share, forecast, in_window, is_warning, pace
 
 LOOK_SECONDS = 60
 ANSWER_WAIT = 0.2                        # seconds a request waits for a look
@@ -125,11 +125,32 @@ class Usage:
         if self.coins.days is None:
             self.coins.fill(board_coins.on_the_board(lambda name: [doc["data"] for doc in self.store.listing(name)]))
 
-    def spent(self, adapter, sid, coins):
-        """A turn the board ran is over and cost this much."""
-        if getattr(adapter, "COUNTS_COINS", False) and coins is not None:
+    # A conversation says only what it cost in all so far, mostly at a turn's end. So the ledger keeps the sum at each turn's
+    # beginning, and the cost of a turn that was cut off comes from the next sum the conversation gives.
+
+    def turn_began(self, adapter, sid, total):
+        if getattr(adapter, "COUNTS_COINS", False):
             self.fill_coins()
-            self.coins.add(datetime.now(timezone.utc), sid, coins)
+            self.coins.begin(sid, total)
+
+    def spent(self, adapter, sid, coins):
+        """A turn the board ran is over and cost this much, or None when the agent did not say."""
+        if getattr(adapter, "COUNTS_COINS", False):
+            self.fill_coins()
+            if coins is None:
+                self.coins.cut(sid, None)
+            else:
+                self.coins.add(datetime.now(timezone.utc), sid, coins)
+
+    def turn_cut(self, adapter, sid, total):
+        """A turn ended before its time. `total`: what the conversation last said it cost, or None."""
+        if getattr(adapter, "COUNTS_COINS", False):
+            self.coins.cut(sid, total)
+
+    def conversation_loaded(self, adapter, sid, total, prompted):
+        """The conversation is open again and says what it cost. `prompted`: when it was last given a prompt."""
+        if getattr(adapter, "COUNTS_COINS", False):
+            self.coins.settle(sid, total, prompted)
 
     def read_limits(self):
         """Asks each agent of this board for its limits: one that has to be started for it seldom, on a thread of its own, and
@@ -228,6 +249,7 @@ class Usage:
         if word in LOOKS_BACK and not group and not getattr(agent.AGENTS[name], "LIMITS_SECONDS", ASK_SECONDS):
             key = {"5h": "h5", "7d": "d7"}[word]
             points = self.samples.points(key) + [(limit["at"], used, resets)]
+            used = max([used] + [figure for _, figure, _ in in_window(points)])
             an_hour, known_for_long = pace(points, LOOKS_BACK[word]), pace(points, LOOKS_BACK[word], WARNS_AFTER[word]) is not None
         shown = {"id": (group.lower() + "-" if group else "") + word, "label": (group + ", " if group else "") + limit_name(minutes),
                  "used": round(max(0, min(100, used)), 1), "resets": iso_utc(resets) if resets else None,

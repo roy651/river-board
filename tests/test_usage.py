@@ -62,10 +62,15 @@ class PaceTest(unittest.TestCase):
         self.assertIsNotNone(board_pace.pace(self.points((20, 10), (10, 15), (0, 20)), minutes(60)))
 
     def test_a_reset_starts_the_rate_anew(self):
-        fell = self.points((50, 80), (40, 90), (24, 0), (12, 10), (0, 20))
-        self.assertAlmostEqual(board_pace.pace(fell, minutes(60)), 50)
         new_window = self.points((50, 1), (40, 2)) + self.points((24, 4), (12, 8), (0, 12), resets=NOW + minutes(420))
         self.assertAlmostEqual(board_pace.pace(new_window, minutes(60)), 20)
+
+    def test_an_old_figure_drawn_again_is_no_fall(self):
+        """72, then an idle session's 40, then 73: one percent in 40 minutes, not 33 in 10."""
+        points = self.points((40, 72), (30, 40), (10, 40), (0, 73))
+        self.assertAlmostEqual(board_pace.pace(points, minutes(60)), 1.5)
+        self.assertEqual([used for _, used, _ in board_pace.in_window(points)], [72, 72, 72, 73])
+        self.assertIsNone(board_pace.pace(self.points((40, 1), (20, 2), (0, 3), resets=None), minutes(60)))   # nobody can tell without the reset
 
     def test_the_forecast(self):
         ask = lambda used, an_hour, resets=NOW + minutes(120), at=NOW: board_pace.forecast(used, at, resets, an_hour, NOW)
@@ -110,8 +115,15 @@ class ClaudeLimitsTest(unittest.TestCase):
         self.draw("busy", 5, h5=72, h5reset=resets, d7=83)
         self.draw("waits", 1, h5=40, h5reset=resets, d7=80)
         five, week = agent_claude.usage_limits(self.project)
-        self.assertEqual((five["usedPercent"], five["minutes"], five["resetsAt"], five["at"]), (72, 300, NOW + minutes(60), NOW - minutes(1)))
+        self.assertEqual((five["usedPercent"], five["minutes"], five["resetsAt"], five["at"]), (72, 300, NOW + minutes(60), NOW - minutes(5)))
         self.assertEqual((week["usedPercent"], week["resetsAt"]), (80, None))  # no reset known, as from an older feed: the newest
+
+    def test_the_highest_figure_of_a_window_stays_however_old(self):
+        resets = iso(NOW + minutes(60))
+        self.draw("stopped", 100, h5=72, h5reset=resets)
+        self.draw("waits", 1, h5=40, h5reset=resets)
+        five, = agent_claude.usage_limits(self.project)
+        self.assertEqual((five["usedPercent"], five["at"]), (72, NOW - minutes(100)))
 
     def test_after_a_reset_the_new_window_counts(self):
         self.draw("waits", 5, h5=99, h5reset=iso(NOW - minutes(3)))
@@ -345,6 +357,20 @@ class UsageTest(unittest.TestCase):
         usage.warn()
         self.assertEqual(len(self.store.log), 2)
 
+    def test_an_idle_session_makes_no_false_warning(self):
+        """The busy session's file is gone for a while, and the idle one's older figure is all there is. Then the busy one draws again."""
+        usage = self.usage()
+        now = datetime.now(timezone.utc)
+        resets = now + minutes(200)
+        for before, used in ((100, 72), (55, 40), (30, 41), (10, 42)):
+            usage.samples.add(now - minutes(before), {"h5": (used, resets)})
+        for used in (42, 73):
+            usage.limits["claude"] = [{"name": "5 hours", "usedPercent": used, "minutes": 300, "resetsAt": resets, "at": now}]
+            limit, = usage.answer()["agents"][0]["limits"]
+            self.assertEqual((limit["used"], limit["forecast"]["state"], limit["warning"]), (max(72, used), "enough", False))
+            usage.warn()
+        self.assertEqual(self.store.log, [])
+
     def test_a_limit_used_up_shortly_before_its_reset_is_no_warning(self):
         for before_reset, warned in ((29, 0), (31, 1)):
             usage = self.usage()
@@ -428,7 +454,7 @@ class ServerTest(BoardTest):
         self.resets = now + minutes(120)
         (folder / "meters" / "c-1.json").write_text(json.dumps({"ctx": 55, "h5": 80, "h5reset": iso(self.resets), "d7": 40, "d7reset": iso(now + timedelta(days=5)), "at": iso(now)}))
         (folder / "usage").mkdir()
-        (folder / "usage" / "quota.jsonl").write_text("".join(json.dumps({"at": iso(now - minutes(before)), "h5": used, "h5reset": iso(self.resets), "d7": 39, "d7reset": None}) + "\n" for before, used in ((40, 60), (20, 70))))
+        (folder / "usage" / "quota.jsonl").write_text("".join(json.dumps({"at": iso(now - minutes(before)), "h5": used, "h5reset": iso(self.resets), "d7": 39, "d7reset": iso(now + timedelta(days=5))}) + "\n" for before, used in ((40, 60), (20, 70))))
         conversation = Path(os.environ["HOME"]) / ".claude" / "projects" / "-elsewhere" / "c-1.jsonl"
         conversation.parent.mkdir(parents=True)
         conversation.write_text(json.dumps({"type": "assistant", "timestamp": iso(now), "message": {"id": "a", "model": "claude-opus-5-5", "content": SECRET, "usage": {"input_tokens": 1000}}}) + "\n")
@@ -485,6 +511,45 @@ class BobsCoinsTest(DriverTest):
         spent = self.store.usage.coins.days
         self.assertEqual([round(sum(day.values()), 4) for day in spent.values()], [0.1])
         self.assertEqual(sum(line["cost"] for line in self.lines()), 0.1)
+
+
+    def spent(self):
+        return round(sum(sum(day.values()) for day in self.store.usage.coins.days.values()), 4)
+
+    def cut_off(self, end):
+        """A turn that ends so, after Bob said 0.02 coins, though the conversation cost 0.07 by then. The next turn costs 0.05."""
+        self.store.usage = board_usage.Usage(self.store, self.project / ".claude" / "board", self.project)
+        said = {"send": {"sessionUpdate": "usage_update", "used": 1, "size": 2, "cost": {"amount": 0.02, "currency": "XXX"}}}
+        self.plan([{"tool": "make"}, said, end], [{"say": "Done."}])
+        self.note("Go")
+        self.assertTrue(wait_until(lambda: self.asks(), 10), self.log())
+        self.assertTrue(wait_until(lambda: self.spent() == 0.02, 5), self.store.usage.coins.days)
+        kept = json.loads((self.bob / "kept.json").read_text())
+        (self.bob / "kept.json").write_text(json.dumps(dict(kept, costs={"conversation-1": 0.07})))
+        self.answer(self.asks()[0][0], "Try again")
+        self.assertTrue(wait_until(lambda: self.spent() == 0.12 and not self.store.usage.coins.open, 10), (self.store.usage.coins.days, self.store.usage.coins.open))
+
+    def test_a_turn_whose_agent_died_is_counted_at_the_next_connect(self):
+        self.cut_off({"die": True})
+
+    def test_a_turn_that_ended_in_an_error_is_counted_at_the_next_connect(self):
+        self.cut_off({"error": {"code": -32603, "message": "Internal error"}})
+
+    def test_a_turn_cut_off_by_the_servers_end_is_counted_too(self):
+        folder = Path(tempfile.mkdtemp(prefix="board-usage-"))
+        ledger = lambda: board_coins.Ledger(folder, lambda at: str(at)[:10])
+        first = ledger()
+        first.fill([])
+        first.begin("b1", 1.0)
+        second = ledger()
+        second.settle("b1", 1.4, "2026-12-24T10:00:00Z")
+        self.assertAlmostEqual(second.spent("2026-01-01", "2099-01-01"), 0.4)
+        second.settle("b1", 1.4, "2026-12-24T10:00:00Z")
+        self.assertAlmostEqual(ledger().spent("2026-01-01", "2099-01-01"), 0.4)
+        # A prompt after the cut was the person's own, in a terminal: the sum holds more than the board's turn.
+        second.begin("b1", 1.4)
+        ledger().settle("b1", 9, "2099-01-01T00:00:00Z")
+        self.assertAlmostEqual(ledger().spent("2026-01-01", "2099-01-01"), 0.4)
 
 
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")

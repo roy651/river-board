@@ -1064,20 +1064,23 @@ def wake_reasons(board, session, home, versions):
     return (board, replies, due, compact, copy, versions) if replies or due or compact or copy else None
 
 
-def waiter_wake(board, session, home, versions, read=None, active=False):
+def waiter_wake(board, session, home, versions, read=None, active=False, pushes=lambda: True):
     """What ends the waiter: wake_reasons with the new team notes, runs' results and asks of agents the board runs, the phone read, the overview request, whether the
     phone page is shared and the limits about to be used up added, (board, replies, due cards, compact request, mirror request, versions, notes, read, overview, shared, quota), else None. `read` is the
     slot of a phone read due now, or None, and `active` whether the person is at the board's page, where they see such an ask. Only the waiter wakes for these: team notes and results for their phone push, phone
     reads, and an overview, which the page asks for only while the home session's waiter is connected. The Codex hooks
-    (board_hooks.py) use wake_reasons alone."""
+    (board_hooks.py) use wake_reasons alone. `pushes` says whether a push can go out at all: without one, nothing that only wants to be
+    pushed wakes."""
     if not all(collection in board for collection in ("meta", "streams", "items")):
         return None
     woken, notes = wake_reasons(board, session, home, versions), new_team_notes(board, session, home) + new_results(board, session, home)
-    quota = board_usage.to_tell(board["meta"]) if session == home else []
+    quota = board_usage.to_tell(board["meta"]) if session == home and "reads" in board else []  # with the asks, which need the reads
     overview = board_overview.open_request(board["meta"], utc_now()) if session == home else None
     shared = shared_page(board, session, home)
     asks = [] if active else new_agent_asks(board, session, home)
     # The first that is due takes the others along, and so does any other reason to wake: one push for all.
+    if (notes or asks or quota) and not pushes():
+        notes, asks, quota = [], [], []
     if woken or notes or read or overview or shared or quota or any(board_agent_asks.is_due(item, utc_now()) for _, item in asks):
         notes = notes + asks
     if woken:
@@ -1119,12 +1122,18 @@ class TabClosed(Exception):
     """The person closed this session's tab on the board: the server sent `tabclosed`."""
 
 
-def wait_once(server, session, home, processes, connected=None, typed=lambda: None):
+def can_push(project):
+    """Whether the person has not switched this agent's phone pushes off. Where no settings file says, they may be on."""
+    found = agent.current().phone_push(project)
+    return found is None or found[0] != "off"
+
+
+def wait_once(server, session, home, processes, connected=None, typed=lambda: None, pushes=lambda: True):
     """Follows the event stream. Returns what waiter_wake gives when the waiter ends, or None when the session is
     gone. Each read is bounded by the next due time, so a card falls due, or a phone read, with no event from the
     server. `presence` events say whether the board page is in use: unknown until the first one, which the server
     sends at once, and inactive when none comes. `connected` is called once the server accepted the stream. `typed` says
-    until when the person counts as typing in the session's terminal (typed_until): the home session reads no phone page then."""
+    until when the person counts as typing in the session's terminal (typed_until): the home session reads no phone page then. `pushes`: see waiter_wake."""
     connection = http.client.HTTPConnection("127.0.0.1", server["port"], timeout=STREAM_TIMEOUT)
     # The session's agent id, when its shell has one, tells the server which status line file holds this
     # session's context window, and with the waiter's folder it goes into the session record.
@@ -1160,7 +1169,7 @@ def wait_once(server, session, home, processes, connected=None, typed=lambda: No
             try:
                 name, payload = next(events)
             except (TimeoutError, socket.timeout):  # one class from Python 3.10, two before
-                woken = waiter_wake(board, session, home, versions, read_now(), active is True)
+                woken = waiter_wake(board, session, home, versions, read_now(), active is True, pushes)
                 if woken:
                     return woken
                 raise  # no line within STREAM_TIMEOUT: the caller reconnects
@@ -1177,7 +1186,7 @@ def wait_once(server, session, home, processes, connected=None, typed=lambda: No
                     flipped_at = utc_now()
                 if was is True and not active and went_out_of_use(board, session, home):
                     flipped_at = utc_now()
-            woken = waiter_wake(board, session, home, versions, read_now(), active is True)
+            woken = waiter_wake(board, session, home, versions, read_now(), active is True, pushes)
             if woken:
                 return woken
     finally:
@@ -1208,7 +1217,7 @@ def wait(given, session):
                 print(line, flush=True)
         server = connect(project)
         try:
-            result = wait_once(server, session, home, processes, say_where, lambda: typed_until(board_dir(project)))
+            result = wait_once(server, session, home, processes, say_where, lambda: typed_until(board_dir(project)), lambda: can_push(project))
         except NameTaken:
             refused_since = refused_since or time.monotonic()
             if not alive(processes):

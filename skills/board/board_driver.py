@@ -548,6 +548,8 @@ class Session:
                 # Not session/resume, which says nothing of what the conversation cost so far.
                 self.client.call("session/load", dict(place, sessionId=sid), START_SECONDS)
                 self.spent = next((cost for cost in map(cost_in, reversed(self.client.take())) if cost is not None), None)
+                if self.store.usage:
+                    self.store.usage.conversation_loaded(self.adapter, sid, self.spent, prompted)
             except AgentError as error:
                 if error.code != NO_SESSION:
                     raise
@@ -629,6 +631,8 @@ class Session:
             if self.adapter.DRIVE_ENDS_WITH_TURN:
                 self.disconnect()
             self.turning, self.now = False, None
+            if turn and turn.begun and not turn.over and self.store.usage:
+                self.store.usage.turn_cut(self.adapter, turn.sid, turn.cost)
             if not (turn and turn.begun):
                 self.driver.release_slot(slot)
             if turn:
@@ -810,6 +814,8 @@ class Session:
         import board_aside
         turn.begun = True
         self.busy_since = None
+        if self.store.usage:
+            self.store.usage.turn_began(self.adapter, turn.sid, self.spent)
         handed = set(board_hooks.read_handed(self.driver.board_dir).get(turn.sid) or [])
         wanted = {item["id"]: board_hooks.reply_key(item) for _, item in turn.waiting}
         with self.store.lock:
@@ -1158,7 +1164,7 @@ class Driver:
 
     def note_cost(self, adapter, sid, cost):
         """What a turn, or its part until now, cost, for the ledger (board_coins.py). Before a line on the board says it."""
-        if self.store.usage and cost is not None:
+        if self.store.usage:
             self.store.usage.spent(adapter, sid, cost)
 
     def since_of(self, adapter):

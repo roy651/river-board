@@ -15,7 +15,8 @@ plugin.json has no heading here.
   page once more for it.
 - **What Bob and Antigravity ask reaches your phone**, when the home session is one of Claude Code's: a permission, a question, or why the
   board stopped, and a card they finished when you ticked "Cards done". The home session wakes for it after 20 seconds, once for all that
-  waits, and not while you are at the board's page. You can answer on the phone page. It costs a turn of the home session.
+  waits, and not while you are at the board's page. You can answer on the phone page. It costs a turn of the home session, and none where you switched
+  Claude's phone push off.
 - A turn's list of what ran without a question names the files Bob changed too, such as "changed auth/a.txt", as Antigravity's does.
 - The i of an Antigravity tab says why Explain and the written overview do not run through it: it has no mode without tools.
 - The i of a Bob tab and the connection check have the line that opens Bob's conversation again in a terminal, as for the other agents.

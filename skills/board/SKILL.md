@@ -745,6 +745,7 @@ that created the asks sends the push, the home session or a joined one.
   Nothing else is to do: no card, no ask. It comes once for each quota and reset.
 - No push for items the person created (`askedBy` `you`), for an ask that only changed, for progress, or in a turn
   that added no new ask.
+- Where the person switched Claude's phone push off, the waiter does not wake for a push alone: no team note, result, agent's ask or quota.
 - Claude Code skips the push while the person is at the terminal, and sends it only when "Push when Claude decides"
   is on in /config (`board.py doctor` shows the setting). From the push the person opens the phone page and replies
   there, or types to the session through Remote Control.

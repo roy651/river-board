@@ -21,18 +21,21 @@ WARN_BEFORE = timedelta(minutes=30)      # a limit used up less than this before
 
 # A point is (when, percent used, when the limit resets or None).
 
-def moved(before, after):
-    """Whether the limit began anew between two points: its figure fell, or its reset moved."""
-    return after[1] < before[1] or bool(before[2] and after[2] and abs(after[2] - before[2]) > SAME_RESET)
+def in_window(points):
+    """The points of the window the last one is in, by its reset, with no figure under the one before: inside a window the use only
+    grows, and a lower figure is an old one that a waiting session drew again. [] where the last one's reset is not known."""
+    resets, highest, found = points[-1][2] if points else None, 0, []
+    for moment, used, ends in points:
+        if resets and ends and abs(ends - resets) <= SAME_RESET:
+            highest = max(highest, used)
+            found.append((moment, highest, ends))
+    return found
 
 
 def pace(points, look_back, least=LEAST_SPAN):
-    """Percent an hour over the time `look_back` before the last point, since the limit last began anew. None when too little is
+    """Percent an hour over the time `look_back` before the last point, inside the window it is in. None when too little is
     known: fewer than LEAST_SAMPLES points, or less time than `least`."""
-    for index in range(len(points) - 1, 0, -1):
-        if moved(points[index - 1], points[index]):
-            points = points[index:]
-            break
+    points = in_window(points)
     if not points:
         return None
     start = points[-1][0] - look_back
