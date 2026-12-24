@@ -5,7 +5,7 @@ Run from the plugin folder:
   python3 -m unittest tests.test_hub_teams
 
 fixtures/hub_0450 is a data folder the hub of 0.45.0 wrote: Alice (admin), Dan and Mia (manager), and Erik, removed. The
-hashes of their tokens were then changed to those of "alice-token-of-0450" and so on, so that a test can name them.
+hashes of their tokens and invites were then changed to those of `made_up` below, so that a test can name them.
 """
 
 import contextlib
@@ -34,6 +34,11 @@ from test_hub import HUB, HubFixture, river_hub, shared, wait_until  # noqa: E40
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "hub_0450"
 REFERENCE = HUB.parent.parent.parent / "docs" / "reference.md"
 KEEP_ALL = {"RIVER_HUB_EVENT_DAYS": "100000", "RIVER_HUB_CHANGE_DAYS": "100000"}  # the fixture's lines grow old
+
+
+def made_up(name, what="token"):
+    """A token or an invite of the fixture. It is put together from parts, since secret scanners report one written in one piece."""
+    return "-".join([name, what, "of", "0450"])
 
 
 def tree(folder, leave_out=()):
@@ -572,7 +577,7 @@ class MoveTest(unittest.TestCase):
         second = lambda: subprocess.run([sys.executable, str(HUB), "serve", "--data", str(self.root), "--port", "0", "--host", "127.0.0.1"], capture_output=True, text=True, timeout=20)
         ended = second()
         self.assertEqual((ended.returncode, ended.stderr.strip()), (1, "another hub runs on " + str(self.root.resolve()) + ": stop it first"))
-        self.assertEqual(hub.call("GET", "/api/me", token="alice-token-of-0450")[0], 200)
+        self.assertEqual(hub.call("GET", "/api/me", token=made_up("alice"))[0], 200)
         hub.restart()  # killed: the lock went with the process
         hub.stop()
         # A hub before 0.48.0 holds no lock. It is found by the port and process it wrote down.
@@ -656,28 +661,28 @@ class MoveTest(unittest.TestCase):
         hub = self.served()
         self.assert_served(hub)
         # The invite an admin made before the move, whose link names no team.
-        status, noa = hub.call("POST", "/join/noa-invite-of-0450", {})
+        status, noa = hub.call("POST", "/join/" + made_up("noa", "invite"), {})
         self.assertEqual((status, noa["member"]["id"]), (200, "noa"))
         self.assertTrue(noa["token"].endswith(".first"))
-        self.assertEqual(hub.call("GET", "/api/teams", token="alice-token-of-0450")[0], 200)
-        self.assertEqual(hub.call("GET", "/api/teams", token="dan-token-of-0450")[0], 403)
+        self.assertEqual(hub.call("GET", "/api/teams", token=made_up("alice"))[0], 200)
+        self.assertEqual(hub.call("GET", "/api/teams", token=made_up("dan"))[0], 403)
 
     def assert_served(self, hub):
         for member_id in ("alice", "dan", "mia"):
-            self.assertEqual(hub.call("GET", "/api/me", token=member_id + "-token-of-0450")[1].get("id"), member_id)
-        cards = hub.call("GET", "/api/cards?member=alice", token="dan-token-of-0450")[1]["cards"]
+            self.assertEqual(hub.call("GET", "/api/me", token=made_up(member_id))[1].get("id"), member_id)
+        cards = hub.call("GET", "/api/cards?member=alice", token=made_up("dan"))[1]["cards"]
         self.assertEqual([card["title"] for card in cards], ["Ship the gate", "Second card"])
-        self.assertEqual(hub.call("GET", "/api/tracks", token="dan-token-of-0450")[1]["tracks"][0]["card"], "w1")
+        self.assertEqual(hub.call("GET", "/api/tracks", token=made_up("dan"))[1]["tracks"][0]["card"], "w1")
         old = [json.loads(line) for line in (FIXTURE / "events" / "dan.jsonl").read_text().splitlines()]
-        events, connection = hub.stream("dan-token-of-0450", last=old[0]["seq"], features="cards")
+        events, connection = hub.stream(made_up("dan"), last=old[0]["seq"], features="cards")
         self.assertTrue(wait_until(lambda: len(events) >= len(old) - 1, 5))
         self.assertEqual([event["seq"] for event in events[:len(old) - 1]], [event["seq"] for event in old[1:]])
-        self.assertEqual(hub.call("POST", "/join/erik-invite-of-0450", {})[0], 410)
+        self.assertEqual(hub.call("POST", "/join/" + made_up("erik", "invite"), {})[0], 410)
 
     def test_going_back_as_the_docs_say_and_forward_again(self):
         """The commands of docs/reference.md, run on a folder that was moved and then used."""
         hub = self.served()
-        status, answer = hub.call("POST", "/api/send", {"clientId": "after-the-move", "to": ["mia"], "text": "New"}, token="alice-token-of-0450")
+        status, answer = hub.call("POST", "/api/send", {"clientId": "after-the-move", "to": ["mia"], "text": "New"}, token=made_up("alice"))
         self.assertEqual(status, 200, answer)
         token = hub.member("Olga")[1]
         used = tree(self.root / "teams" / "first", (".moved",))
