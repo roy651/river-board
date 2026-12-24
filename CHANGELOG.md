@@ -18,6 +18,8 @@ plugin.json has no heading here.
   waits, and not while you are at the board's page. You can answer on the phone page. It costs a turn of the home session.
 - A turn's list of what ran without a question names the files Bob changed too, such as "changed auth/a.txt", as Antigravity's does.
 - The i of an Antigravity tab says why Explain and the written overview do not run through it: it has no mode without tools.
+- The i of a Bob tab and the connection check have the line that opens Bob's conversation again in a terminal, as for the other agents.
+- When a conversation of Bob or Antigravity is in use in another window, the card says since when and what to do there. The board goes on by itself.
 
 ## 0.50.1 (2026-12-24)
 

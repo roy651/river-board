@@ -1132,8 +1132,9 @@ board has, so on a new board you set them again.
   closes the replies it was about, and those you wrote since still go to Bob.
 - **Silence**: a turn with no word from Bob for 30 minutes is ended, but not while an ask is open or a tool runs.
 - **On a team**, Bob's asks and your answers to them are left out of what teammates see of the card.
-- **Busy**: Bob works on a conversation in one place at a time. The card says "Bob is busy in another window", the server
-  tries every 15 seconds, and asks after 30 minutes. After a crash Bob can count as busy for half a minute.
+- **Busy**: Bob works on a conversation in one place at a time. The card says "Bob is busy in another window since 14:05. Let it
+  finish there, or stop it, and the board goes on by itself." The server tries every 15 seconds, and asks after 30 minutes. For Antigravity
+  an open window is enough: "Antigravity's conversation is open in another window since 14:05. Close it there, and the board goes on by itself." After a crash Bob can count as busy for half a minute.
 - **Signed out, too old, not installed, or without river-board's hooks**: one ask with the command. Nothing runs until you
   answer it.
 - **The limit**: 20 turns an hour for the board (`meta/settings.turnsPerHour` gives another number), then an ask. Left
@@ -1303,7 +1304,7 @@ what Bob does without asking; doctor does not read it) and other skills (see "Bo
 The settings menu's Connection check shows the same, as the board's server sees it (the home session, with any agent's hooks counted), and the
 Sessions table from the session record: one row per session name and conversation, the home session first, with the
 conversation id, agent, waiter, last start, last turn end, last prompt and the command that resumes it, with a copy
-button (Claude Code: `claude --resume <id>` in the folder it started in; Codex: from its own list of sessions).
+button (Claude Code: `claude --resume <id>` in the folder it started in, IBM Bob: `bob --resume <id>`, Antigravity: `agy --conversation <id>`; Codex: from its own list of sessions).
 
 ### init
 

@@ -586,7 +586,10 @@ class StopTest(DriverTest):
         note = self.note("Hello?")
         view = lambda: self.store.driver.view().get("bob", {})
         self.assertTrue(wait_until(lambda: len(self.log("busy")) >= 2, 10))
-        self.assertEqual(view(), {"state": "busy", "line": "Bob is busy in another window", "cards": ["card"]})
+        since = view().get("since")
+        self.assertEqual(view(), {"state": "busy", "line": "Bob is busy in another window", "cards": ["card"], "since": since, "do": "Let it finish there, or stop it"})
+        self.assertLessEqual(self.item(note)["repliedAt"], since)
+        self.stays(lambda: view()["since"] == since)  # since the first try, not the last
         self.assertNotIn("seenAt", self.item(note))
         self.flag("busy", False)
         self.closed(note)

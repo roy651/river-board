@@ -22,6 +22,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 from datetime import datetime, timedelta, timezone
@@ -176,9 +177,12 @@ def session_id():
 
 
 def resume_command(conversation_id, folder=None):
-    """No command: that `bob --resume` takes the session id the hooks receive is not checked yet, so the person resumes
-    the session from Bob's own list of tasks."""
-    return ""
+    """The command that opens the conversation again in a terminal. Bob refuses one that belongs to another folder, so it starts in
+    the conversation's own."""
+    command = "bob --resume " + conversation_id
+    if not folder:
+        return command
+    return 'cd /d "' + folder + '" && ' + command if board_platform.windows() else "cd " + shlex.quote(folder) + " && " + command
 
 
 # The hooks' input. Every Bob hook gets {session_id, cwd, hook_event_name} on stdin; SessionStart adds source,
@@ -460,7 +464,9 @@ DRIVE_UPDATE_WORDS = "The board runs Bob from Bob Shell 2.2.0 on. To update Bob,
 DRIVE_SIGN_IN = "bob"               # Bob asks to sign in when it starts signed out
 DRIVE_BUSY = re.compile(r"is currently running|is running in another window")   # Bob 2.2.0's two errors for it
 DRIVE_BUSY_LINE = "Bob is busy in another window"
-DRIVE_BUSY_HOLD = (DRIVE_BUSY_LINE, "Its conversation has been at work elsewhere for {minutes} minutes, so what you wrote still waits.")
+DRIVE_BUSY_DO = "Let it finish there, or stop it"
+DRIVE_BUSY_HOLD = (DRIVE_BUSY_LINE, "Its conversation has been at work there for {minutes} minutes, so what you wrote still waits. Bob does one turn of a conversation at a time. "
+                   "Let it finish there, or stop it, then choose Try again.")
 
 
 def cli_executable():

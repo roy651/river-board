@@ -84,6 +84,7 @@ Known limits:
 |---|---|
 | The shell commands Bob runs get `BOB_SESSION=1` (and `BOB_SUPERVISED`) and no session id. | R |
 | A running Bob shows as `node` in `ps` (`bob` is a node script), so the process walk that tells Codex from Claude Code does not find it. `BOB_SESSION=1` decides instead. Checked with a stand-in script, not a running Bob. | B |
+| `bob --resume <id>` opens a conversation again. The id is the one the hooks receive and `bob acp` calls the session id. One that belongs to another folder is refused, so the board's line starts in the conversation's folder. Not tried with a conversation the board started. | B (2.2.0), the package's README |
 | `bob --version` prints the version (2.1.0 on the machine this was written on). | run by hand |
 
 ## Skills and trust

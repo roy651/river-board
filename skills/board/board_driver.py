@@ -270,7 +270,7 @@ class Session:
         self.alone = False           # whether that process runs without asking
         self.spent = None            # what the conversation had cost at the end of its last turn here
         self.ended = ""              # when this process's last turn ended
-        self.busy_since = None
+        self.busy_since, self.busy_at = None, ""   # as the clock of this process counts, and for the page
         self.turning = False         # from a turn's start to its end
         self.now = None              # the Turn whose prompt runs
         self.retry_at = 0            # not before this moment, while the agent is busy elsewhere
@@ -343,9 +343,9 @@ class Session:
         """The board can run the agent, and the session is still this agent's."""
         return self.driver.can_run(self.adapter) and self.driver.adapter_of(self.name) is self.adapter
 
-    def show(self, state, line="", cards=()):
-        """What the page shows of this session: its state and a line for these cards."""
-        view = {"state": state, "line": line, "cards": sorted(set(cards))}
+    def show(self, state, line="", cards=(), **more):
+        """What the page shows of this session: its state and a line for these cards. Of a busy one also `since` when, and what to `do`."""
+        view = dict(more, state=state, line=line, cards=sorted(set(cards)))
         if view != self.view:
             self.view = view
             self.store.announce_listening()
@@ -611,11 +611,12 @@ class Session:
         return None
 
     def busy(self, waiting):
-        self.busy_since = self.busy_since or time.monotonic()
+        if self.busy_since is None:
+            self.busy_since, self.busy_at = time.monotonic(), now_iso()
         if time.monotonic() - self.busy_since >= BUSY_GIVE_UP_SECONDS:
             self.hold(waiting, "busy")
             return None
-        self.show("busy", self.adapter.DRIVE_BUSY_LINE, [card["id"] for card, _ in waiting])
+        self.show("busy", self.adapter.DRIVE_BUSY_LINE, [card["id"] for card, _ in waiting], since=self.busy_at, do=self.adapter.DRIVE_BUSY_DO)
         self.retry_at = time.monotonic() + BUSY_RETRY_SECONDS
         return BUSY_RETRY_SECONDS
 

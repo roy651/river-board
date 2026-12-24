@@ -272,7 +272,8 @@ DRIVE_UPDATE = "agy update"
 DRIVE_UPDATE_WORDS = "The board runs Antigravity from 1.6 on. To update it, in a terminal: " + DRIVE_UPDATE
 DRIVE_SIGN_IN = "agy login"
 DRIVE_BUSY = re.compile(r"(?!)")    # it has no error for a conversation open elsewhere: see conversation_file
-DRIVE_BUSY_LINE = "Antigravity's conversation is open in another window. Close it there"
+DRIVE_BUSY_LINE = "Antigravity's conversation is open in another window"
+DRIVE_BUSY_DO = "Close it there"
 DRIVE_BUSY_HOLD = ("Antigravity's conversation is open in another window", "It has been open there for {minutes} minutes, so what you wrote still waits. With two windows on one conversation, "
                    "Antigravity loses what one of them did. Close it there, then choose Try again.")
 

@@ -1216,7 +1216,7 @@ function driveStatus(s, item) {
     return row;
   }
   const heldOn = held && state.streams.find(x => x.id === held.stream);
-  say(held ? "Waits for your answer: " + [askId(held, heldOn), held.title].filter(Boolean).join(" ") + "." : view.state === "busy" ? view.line + ". The board tries again." : view.state === "running" ? "Next, after what " + drive.name + " does now." : "The board starts " + drive.name + ".");
+  say(held ? "Waits for your answer: " + [askId(held, heldOn), held.title].filter(Boolean).join(" ") + "." : view.state === "busy" ? view.line + (view.since ? " since " + showTime(view.since) : "") + ". " + (view.do ? view.do + ", and the board goes on by itself." : "The board tries again.") : view.state === "running" ? "Next, after what " + drive.name + " does now." : "The board starts " + drive.name + ".");
   return row;
 }
 // The one-line hover of a session's chips and tab: "d159aa24 · Claude Code · listening since 13:32 · started in

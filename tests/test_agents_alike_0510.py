@@ -6,14 +6,18 @@ Run from the plugin folder:
 """
 
 import unittest
+from unittest import mock
 
 from test_board import CHROME
 from test_layout_0380 import card
 from test_driver_0420 import DriverTest
+from test_driver_page_0420 import LINE, NOTE
+import test_antigravity_page_0490 as antigravity_page
 import test_bob_alone_0440 as bob_page
 
 import agent
 import agent_antigravity
+import board_platform
 import board_server
 
 LONG_AGO = "2026-12-01T09:00:00Z"
@@ -28,6 +32,13 @@ class AbilitiesTest(unittest.TestCase):
         for name, abilities in found.items():
             self.assertEqual(abilities, {"phone": False, "meters": False}, name)
         self.assertEqual({key: board_server.resume_fields("x", "bob", None)[key] for key in ("phone", "meters")}, {"phone": False, "meters": False})
+
+    def test_every_agent_the_board_runs_gives_the_line_that_opens_its_conversation(self):
+        for name, command in (("bob", "bob --resume abc"), ("antigravity", "agy --conversation abc")):
+            adapter = agent.AGENTS[name]
+            self.assertEqual((adapter.resume_command("abc"), adapter.resume_command("abc", "/a b")), (command, "cd '/a b' && " + command))
+            with mock.patch.object(board_platform, "windows", lambda: True):
+                self.assertEqual(adapter.resume_command("abc", "C:\\a b"), 'cd /d "C:\\a b" && ' + command)
 
 
 class ChangedFilesTest(DriverTest):
@@ -80,6 +91,16 @@ finish({ compact: !!document.querySelector("#meters .compact"), tips: [...docume
             self.assertEqual(hasattr(adapter, "closed_mode"), name == "bob", name)
         self.assertIn("Explain and the written overview do not run through Antigravity: ", agent_antigravity.DRIVE_INFO)
         self.assertNotIn("Explain", agent_antigravity.DRIVE_ABOUT)  # not on the way to a first note
+
+    def test_a_busy_conversation_says_which_since_when_and_what_to_do(self):
+        look = 'expanded.w1 = true; tabs.w1 = "talk"; render(); await wait(50); finish({ row: byId("talk-w1").querySelector(".row").textContent });'
+        for name, fixture in (("bob", self.fixture()), ("antigravity", antigravity_page.AntigravityPageTest.fixture(self))):
+            adapter = agent.AGENTS[name]
+            fixture["docs"].update(items=[NOTE], talk=[LINE])
+            fixture.setdefault("ping", {})
+            fixture["listening"]["drive"] = {name: {"state": "busy", "line": adapter.DRIVE_BUSY_LINE, "cards": ["w1"], "since": "2026-12-01T14:05:00Z", "do": adapter.DRIVE_BUSY_DO}}
+            row = self.probe(fixture, look)["row"]
+            self.assertRegex(row, "^" + adapter.DRIVE_BUSY_LINE + r" since .*14:05.*\. " + adapter.DRIVE_BUSY_DO + ", and the board goes on by itself.$")
 
     def test_a_phone_page_from_before_says_who_would_have_to_read_it(self):
         result = self.probe(self.fixture(meta=[{"id": "mirror", "wanted": True, "state": "off"}]), 'mirrorRefused = true; drawMirror(); finish({ hint: byId("mirrorHint").textContent });')
