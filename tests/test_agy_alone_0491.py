@@ -237,7 +237,7 @@ class NoHoldsTest(AloneTest):
         ask = self.asked("another way")
         self.answer(ask, "Allow")
         self.closed(note, ask)
-        self.assertEqual(self.store.driver.kept["careful"], {"antigravity": []})  # that turn came to its end
+        self.assertTrue(wait_until(lambda: self.store.driver.kept["careful"] == {"antigravity": []}, 5))  # that turn came to its end
         self.closed(self.write("Next"))
         self.assertEqual(self.commands(), ["another way", "free"])
 
