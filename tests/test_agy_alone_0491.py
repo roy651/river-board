@@ -403,6 +403,19 @@ class NoHoldsTest(AloneTest):
         self.assertEqual(self.commands(), ["make"])
 
 
+class SubjectTest(unittest.TestCase):
+    """What makes two requests the same, so that a no to one holds for the other."""
+
+    def test_an_address_is_the_same_in_other_words_of_the_agent(self):
+        fetch = lambda address, words: board_allow.subject({"kind": "fetch", "title": words, "rawInput": {"Url": address, "toolSummary": words, "WaitMsBeforeAsync": len(words)}})
+        self.assertEqual(fetch("https://example.com/a", "Reading the page"), fetch("https://example.com/a", "Having another look"))
+        self.assertNotEqual(fetch("https://example.com/a", "Reading"), fetch("https://example.com/b", "Reading"))
+
+    def test_without_anything_given_the_title_tells_them_apart(self):
+        search = lambda title: board_allow.subject({"kind": "search", "title": title, "rawInput": {}})
+        self.assertNotEqual(search("TODO"), search("FIXME"))
+
+
 class DoneTest(unittest.TestCase):
     def test_what_was_done_to_a_file_is_told_in_words(self):
         call = lambda kind, *paths, **more: dict({"kind": kind, "locations": [{"path": path} for path in paths]}, **more)

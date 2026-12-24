@@ -100,11 +100,17 @@ def done(call, folder):
 
 # What the person said no to. It holds until they say otherwise, also over a turn that was cut and a restart, so it is in drive.json.
 
+ITS_OWN_WORDS = ("toolSummary", "WaitMsBeforeAsync")   # what the agent writes beside a request, in other words each time
+
+
 def subject(call):
     """What a request is about, as a key: the command, or what it does to which files. Not the agent's own words beside it, which differ
     each time it asks for the same thing. A hash, since a command can hold a password."""
     command, paths = board_driver.command_of(call), sorted(str(place.get("path")) for place in call.get("locations") or [] if isinstance(place, dict))
-    about = [command.split()] if command else [call.get("kind"), paths or [call.get("title"), call.get("rawInput")]]
+    given = call.get("rawInput")
+    if isinstance(given, dict):
+        given = {key: value for key, value in given.items() if key not in ITS_OWN_WORDS}
+    about = [command.split()] if command else [call.get("kind"), paths or given or call.get("title")]
     return hashlib.sha256(json.dumps(about, sort_keys=True).encode("utf-8")).hexdigest()
 
 

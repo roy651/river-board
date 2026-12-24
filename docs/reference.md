@@ -1252,7 +1252,8 @@ as the other one is. When you turn that one off, this one goes off too, and does
 - **The board still asks you**: Antigravity's own questions, always. A request with no option to allow it once, or with anything the board does not know,
   such as another kind of tool than a command, a file, a search or an address. And, once you said no in a turn, everything in the rest of that turn, so that
   Antigravity does not get the same thing done in another way. When that turn is cut off or set aside, this holds for the one that goes on.
-- **Your no holds until you say otherwise.** What you said no to is asked again in every later turn, also after a restart, until you allow it. So is
+- **Your no holds until you say otherwise.** The same command or file you said no to is asked again in every later turn, also after a restart, until you allow it.
+  The same thing written in another way, `./build` for `build`, counts as something new in a later turn. Asked again as well is
   a request you answered with a note, an Allow you took back or changed, and anything that is the same as a question still open on another card.
 - **On a card with a teammate's text the switch does not count**, as with Bob: the same cards, a turn of their own, the same limits. When
   such a text comes to a card of the turn while it works, the next request is an ask, which says why.
