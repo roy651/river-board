@@ -15,7 +15,7 @@ name board.py works as in a Bob shell, see board.agent_session). Claude Code's h
 board_stops.py), sign_in_ends (board_sign_in.py) and the helper_ names (the small session that reads the
 phone page, board_phone_helper.py). An adapter whose DRIVE_COMMAND is not None has the other
 DRIVE_ names too, and drive_problem: how the board runs that agent's turns (board_driver.py). Where it has conversation_file, the board looks before a turn
-whether another program has that file open. Codex's has drive_client (its own protocol), folder_place (a folder it does not know) and handed_text
+whether another program has that file open. Codex's has drive_client (its own protocol), folder_place, trust_target, holds_the_home_folder and folder_question (a folder it does not know), and handed_text
 (what its hooks print, board_handover.py). One with closed_mode can answer in
 a turn without tools (board_closed.py), and has CLOSED_COMMAND, CLOSED_WITHOUT, closed_place and closed_text beside it.
 """
