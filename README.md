@@ -49,7 +49,7 @@ start `bob` in the project's folder, trust the folder when Bob asks, and type `/
 ### Antigravity
 
 Google's Antigravity (`agy`, 1.6 or later). The line above asks about it on its own, and connects it to this folder's board only. **On a
-private Google account, Google may read what you write there and use it for training, so put no company work there.** Then tick "Let
+private Google account, Google may read what you write there and use it for training, so put no company work there.** You can turn that use off in Antigravity: Enable Telemetry, in the app under Settings, Account, in a terminal under `/config` ([Google's page on this setting](https://antigravity.google/docs/settings#data-collection-settings)). Then tick "Let
 the board run Antigravity" in the board's settings menu. What you write on a card of its tab starts it. It asks you before
 commands and changes. More in [Antigravity](docs/reference.md#antigravity).
 

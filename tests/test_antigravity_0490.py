@@ -113,7 +113,7 @@ class SwitchTest(AntigravityTest):
         self.assertTrue(wait_until(lambda: told_last().get("problem") == "", 10), told_last())
         known = told_last()
         self.assertEqual({key: known[key] for key in ("agent", "name", "switch", "warning", "installed", "problem", "asksAlways", "overview")},
-                         {"agent": "antigravity", "name": "Antigravity", "switch": "runAntigravity", "warning": agent_antigravity.DRIVE_WARNING, "installed": True, "problem": "", "asksAlways": True, "overview": False})
+                         {"agent": "antigravity", "name": "Antigravity", "switch": "runAntigravity", "warning": agent_antigravity.DRIVE_WARNING_FOR_THE_PAGE, "installed": True, "problem": "", "asksAlways": True, "overview": False})
 
     def test_an_old_version_is_not_run_and_the_page_says_so(self):
         self.script(version="1.5.9")

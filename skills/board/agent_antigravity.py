@@ -242,14 +242,18 @@ def phone_push(project):
 # The board can run Antigravity's turns itself (board_driver.py), when the person switched that on: `agy acp` speaks the Agent
 # Client Protocol on its standard input and output.
 DRIVE_COMMAND = ["acp"]
-DRIVE_WARNING = "On a private Google account, Google may read what you write here and use it for training, so put no company work there."
+DRIVE_RISK = "On a private Google account, Google may read what you write here and use it for training, so put no company work there."
+DRIVE_OPT_OUT = "You can turn that use off in Antigravity: Enable Telemetry, in the app under Settings, Account, in a terminal under /config."
+DRIVE_OPT_OUT_URL = "https://antigravity.google/docs/settings#data-collection-settings"
+DRIVE_WARNING_FOR_THE_PAGE = DRIVE_RISK + " " + DRIVE_OPT_OUT   # the page adds a link to the address
+DRIVE_WARNING = DRIVE_WARNING_FOR_THE_PAGE + " Google's page on this setting: " + DRIVE_OPT_OUT_URL   # for a terminal
 DRIVE_SWITCH = "runAntigravity"     # its switch in meta/settings
 DRIVE_OFF = "The board runs Antigravity only when you let it: tick \"Let the board run Antigravity\" in the settings menu (the cog)"
 DRIVE_ABOUT = "River Board runs Antigravity only once you switch that on, on the board's page. " + DRIVE_WARNING
-DRIVE_INFO = "What you write on a card starts Antigravity. Each turn uses up some of your quota. " + APPROVALS + " " + DRIVE_WARNING
+DRIVE_INFO = "What you write on a card starts Antigravity. Each turn uses up some of your quota. " + APPROVALS + " " + DRIVE_WARNING_FOR_THE_PAGE
 DRIVE_SPENDS = "uses up some of your quota"
 # What the page needs to know beside the agent's name. `asksAlways`: no "works without asking". `overview`: false, it writes none.
-DRIVE_FOR_THE_PAGE = {"switch": DRIVE_SWITCH, "warning": DRIVE_WARNING, "asksAlways": True, "overview": False}
+DRIVE_FOR_THE_PAGE = {"switch": DRIVE_SWITCH, "warning": DRIVE_WARNING_FOR_THE_PAGE, "optOutUrl": DRIVE_OPT_OUT_URL, "asksAlways": True, "overview": False}
 DRIVE_ALONE, DRIVE_ALONE_SETTING = [], None   # it always asks
 DRIVE_WHY = "Antigravity asks for what its own permission settings do not allow."
 DRIVE_WHY_ALONE = DRIVE_WHY

@@ -81,7 +81,7 @@ LOOK = """
 const toggle = byId("teamToggle"), mark = getComputedStyle(toggle, "::after");
 const result = { mark: mark.content !== "none" && mark.content !== "normal", tip: toggle.title };
 showTeamPage(true); await wait(300);
-result.line = [...document.querySelectorAll("#teamBody .unreached")].map(n => n.textContent);
+result.line = byId("teamUnreached").textContent;
 finish(result);
 """
 
@@ -98,14 +98,14 @@ class UnreachedPageTest(unittest.TestCase):
         result = self.look(TEAM)
         self.assertTrue(result["mark"])
         self.assertEqual(result["tip"], "The team server does not answer since 14:05. Usually the VPN.")
-        self.assertEqual(result["line"], ["Not connected to the team server since 14:05. Usually the VPN is off. Your notes wait here and go out by themselves."])
+        self.assertEqual(result["line"], "Not connected to the team server since 14:05Usually the VPN is off. Your notes wait here and go out by themselves.")
 
     def test_nothing_while_it_answers_or_on_a_board_without_a_team(self):
         answering = json.loads(json.dumps(TEAM))
         answering["link"].update(state="connected", connected=True, since="")
         for team in (answering, {"link": {"state": "not joined", "connected": False, "since": "2027-01-15T14:05:00Z"}}):
             result = self.look(team)
-            self.assertEqual((result["mark"], result["tip"], result["line"]), (False, "", []), team)
+            self.assertEqual((result["mark"], result["tip"], result["line"]), (False, "", ""), team)
 
 
 if __name__ == "__main__":

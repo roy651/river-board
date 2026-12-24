@@ -211,7 +211,7 @@ class InstallerTest(unittest.TestCase):
         machine.script("agy", "echo 1.6.2")
         code, said = machine.run("--dry-run")
         self.assertEqual(code, 0, said)
-        self.assertIn("Antigravity 1.6.2 is here too. On a private Google account, " + WARNING + " It is left out. To connect it, run the line again with --agent antigravity.", said)
+        self.assertIn("Antigravity 1.6.2 is here too. On a private Google account, " + WARNING + " " + agent_antigravity.DRIVE_OPT_OUT + " Google's page on this setting: " + agent_antigravity.DRIVE_OPT_OUT_URL + " It is left out. To connect it, run the line again with --agent antigravity.", said)
         code, said = machine.run("--yes")
         self.assertEqual((code, machine.plugin.exists(), machine.hooks.exists()), (0, False, True), said)
 

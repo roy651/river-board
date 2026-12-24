@@ -47,7 +47,7 @@ finish(out);
             state = lambda **more: dict({"row": True, "asks": False, "on": False, "saved": 0, "focus": result["before"]["focus"]}, **more)
             self.assertEqual(result["before"], state())
             self.assertEqual(result["asked"], state(asks=True, focus="runAntigravityCancel"))
-            self.assertIn(agent_antigravity.DRIVE_WARNING, result["text"])
+            self.assertIn(agent_antigravity.DRIVE_WARNING_FOR_THE_PAGE, result["text"])
             self.assertEqual(result["cancelled"], state(focus="runAntigravity"))
             self.assertEqual((result["closed"]["asks"], result["closed"]["saved"]), (False, 0))
             self.assertEqual((result["on"], result["first"]), (state(on=True, saved=1, focus="runAntigravity"), {"runAntigravity": True}))

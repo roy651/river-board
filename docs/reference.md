@@ -295,7 +295,7 @@ most six lines what it found and what it will write, and asks once. Then:
 - **IBM Bob and Codex** are connected from there, as `board.py init` does it (see [init](#init)). Hooks that run another copy of River
   Board, such as a clone of yours, are named in those lines and move at your yes. The other copy stays as it is.
 - **Antigravity**, beside another agent, has a question of its own, which says that Google may read and train on what is written on a
-  private account. Without your yes it is left out, with `--yes` too; `--agent antigravity` connects it. Its part goes in this project
+  private account, and where to turn that off (Enable Telemetry). Without your yes it is left out, with `--yes` too; `--agent antigravity` connects it. Its part goes in this project
   (see [Antigravity](#antigravity)), so it is connected for this folder's board only, and kept up to date there without the question.
 - **Claude Code** installs its own plugin, with its own command, when it has none yet. With Claude Code alone nothing goes to
   `~/.river-board`.
@@ -1195,7 +1195,8 @@ next prompt" (it stops when one of those passages is missing from the Claude Cod
 
 Google's Antigravity on the command line (`agy`, 1.6 or later). Each fact it rests on, with its source, is in
 [docs/agents/antigravity.md](agents/antigravity.md). **On a private Google account, Google may read what you write there and use it for
-training, so put no company work there.**
+training, so put no company work there.** You can turn that use off in Antigravity: Enable Telemetry, in the app under
+Settings, Account, in a terminal under `/config` ([Google's page on this setting](https://antigravity.google/docs/settings#data-collection-settings)).
 
 The installer connects it after a question of its own (see [Install](#install)). By hand, in the project's folder:
 `python3 <the board's scripts folder>/board.py init --agent antigravity --yes`. That writes `.agents/plugins/river-board/` in this project:
@@ -1534,7 +1535,9 @@ card. A digest result stays home even when it is moved out of the digest card. D
 The Board and Team switch in the header. The Team view has five tabs: Cards, Messages, People, Insights and
 Settings. The tab is in the address (`#team/cards`, `#team/messages`, `#team/people`, `#team/insights`,
 `#team/settings`): opening such a link opens the Team view on that tab, and going back to Board clears it. The
-sharing question, the link's errors and the "The hub does not answer. As of ..." line show above every tab.
+sharing question, the link's errors and the "The hub does not answer. As of ..." line show above every tab. While the team server
+does not answer (for a minute or more, usually the VPN is off), the Team button has a small red flag, and a red-edged box on top of every
+tab says "Not connected to the team server since" the time: your notes wait and go out by themselves.
 
 - **Cards**: one table of every teammate's shared card and your own shared cards. Columns: Person, Label, Title,
   State, Area, Deadline, Updated, Asks, Next or Waiting on, Tracked. Filters: person and state (several at once),

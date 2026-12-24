@@ -6,6 +6,13 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## Unreleased
+
+- While the team server does not answer, the Team button shows a small red flag instead of the amber dot, and the Team page has a red-edged
+  warning box on top of every tab: "Not connected to the team server since 14:05", and below it that the VPN is usually off and your notes wait.
+- Where the board warns that Google may read what is written in Antigravity (the question at the switch, its i, the check, the installer),
+  it now says how to turn that off (Enable Telemetry, in the app under Settings, Account, in a terminal under /config) and links Google's page on the setting.
+
 ## 0.49.0 (2026-12-24)
 
 - The board can run Google's Antigravity (`agy`, 1.6 or later) as it runs Bob, once you tick "Let the board run Antigravity" in the

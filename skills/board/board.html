@@ -403,8 +403,18 @@ select.line.schedkind, input.line.schednum { width: auto; padding: 4px 8px; }
 .stream-head.badgesunder .badges { grid-column: 1 / -1; justify-content: flex-start; }
 button.pill { border: 0; font-family: var(--mono); font-size: 12px; cursor: pointer; }
 button.pill:hover { text-decoration: underline; }
-/* A mark on the Team button while the team server does not answer. */
-.viewswitch button.unreached::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--warn); vertical-align: middle; }
+/* A red flag while the team server does not answer: on the Team button, and in the box on top of the Team page. A mask, so it
+   takes the page's red (--bad) in every palette. */
+.viewswitch button.unreached::after, .flagicon { content: ""; display: inline-block; flex: none; width: 12px; height: 12px; background: var(--bad);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1 0h1.5v12H1zM2.5 1h8.5l-2.5 3 2.5 3H2.5z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1 0h1.5v12H1zM2.5 1h8.5l-2.5 3 2.5 3H2.5z'/%3E%3C/svg%3E") center / contain no-repeat; }
+.viewswitch button.unreached::after { margin-left: 6px; vertical-align: -1px; }
+/* A warning: a red edge and a pale red ground. */
+.warnbox { display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-left: 4px solid var(--bad); border-radius: 0 4px 4px 0; background: var(--bad-soft); font-size: 13px; }
+.warnbox { margin-bottom: 8px; }
+.warnbox:empty { display: none; }
+.warnbox .flagicon { margin-top: 3px; }
+.warnbox strong { display: block; }
 .stream-meta { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
 /* Split view, a viewer's choice (the toggle after Expand all): the list of cards at the left, a handle that resizes
    it, and the chosen card, open, at the right. The page itself does not scroll: the header, the session tabs and the
@@ -943,6 +953,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
   </div>
   <section id="teamSec" hidden>
     <h2>Team</h2>
+    <div class="warnbox" id="teamUnreached" role="status"></div>
     <div class="stack" id="teamBody"></div>
   </section>
   <section id="iceSec" hidden>
@@ -5275,12 +5286,19 @@ function openSessionInfo(name) {
   document.getElementById("sessionBody").replaceChildren(...sessionDetail(name));
   if (!sessionDialog.open) sessionDialog.showModal();
 }
+function googleLink(url) {
+  const link = el("a", null, "Google's page on this setting");
+  link.href = url; link.target = "_blank"; link.rel = "noopener";
+  return link;
+}
 // What the person must know of a session whose agent the board runs: that a note starts it, what that costs, what it asks.
 function driveAbout(name) {
   const drive = driveOf(name);
   if (!drive || waits(name)) return [];
   const { problem, about } = driveKnown(drive);
-  return [problem ? drive.name + " reads your cards at its next prompt. " + sentence(problem) : problem === "" ? "The board runs it. " + about : ""].filter(Boolean).map(text => el("p", "hint", text)).concat(problem === "" ? watchLink(name) : []);
+  const lines = [problem ? drive.name + " reads your cards at its next prompt. " + sentence(problem) : problem === "" ? "The board runs it. " + about : ""].filter(Boolean).map(text => el("p", "hint", text));
+  if (problem === "" && lines.length && driveKnown(drive).optOutUrl) lines[0].append(" ", googleLink(driveKnown(drive).optOutUrl));
+  return lines.concat(problem === "" ? watchLink(name) : []);
 }
 function sessionDetail(name) {
   const found = sessionRecord(name), about = driveAbout(name);
@@ -5558,7 +5576,9 @@ function showRunAntigravity() {
 function askRunAntigravity(on) {
   runAntigravityAsk.hidden = !on;
   if (!on) return;
-  document.getElementById("runAntigravityAskText").replaceChildren(el("p", null, antigravityKnown().warning),
+  const known = antigravityKnown(), warning = el("p", null, known.warning);
+  if (known.optOutUrl) warning.append(" ", googleLink(known.optOutUrl));
+  document.getElementById("runAntigravityAskText").replaceChildren(warning,
     el("p", null, "What you write on its cards then starts it, and uses up some of your quota. It asks you before commands and changes, unless its own permission settings allow them."));
   document.getElementById("runAntigravityCancel").focus();
 }
@@ -7252,14 +7272,22 @@ function teamTabs() {
 // board without a team.
 function unreachedWhen() { return team && team.link && team.link.connected === false && teamJoined() ? showTime(team.link.since, "time") : ""; }
 function drawUnreached() {
-  const toggle = document.getElementById("teamToggle"), when = unreachedWhen();
+  const toggle = document.getElementById("teamToggle"), box = document.getElementById("teamUnreached"), when = unreachedWhen();
   toggle.classList.toggle("unreached", !!when);
-  if (when) toggle.title = "The team server does not answer since " + when + ". Usually the VPN."; else toggle.removeAttribute("title");
+  if (when) {
+    const tip = "The team server does not answer since " + when + ". Usually the VPN.";
+    toggle.title = tip; toggle.setAttribute("aria-label", "Team. " + tip);
+  } else { toggle.removeAttribute("title"); toggle.removeAttribute("aria-label"); }
+  // The box is one element that stays, and its words are written only when they change, so a screen reader does not say them again at each redraw.
+  if (box.dataset.since === when) return;
+  box.dataset.since = when;
+  const words = el("div"), flag = el("span", "flagicon");
+  flag.setAttribute("aria-hidden", "true");
+  words.append(el("strong", null, "Not connected to the team server since " + when), "Usually the VPN is off. Your notes wait here and go out by themselves.");
+  box.replaceChildren(...(when ? [flag, words] : []));
 }
 function statusParts(link) {
   const parts = [];
-  const when = unreachedWhen();
-  if (when) parts.push(el("div", "wait unreached", "Not connected to the team server since " + when + ". Usually the VPN is off. Your notes wait here and go out by themselves."));
   if (link.leaving) parts.push(el("div", "wait", "Leaving, waiting for the hub. Nothing more is shared; the board forgets the team once the hub confirms."));
   if (link.error) parts.push(el("div", "wait", link.error));
   if (link.quarantine) parts.push(el("div", "wait", link.quarantine));
