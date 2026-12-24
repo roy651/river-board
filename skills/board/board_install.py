@@ -19,7 +19,7 @@ write, asks once on the terminal, and then:
 --uninstall undoes the connections that run this copy, stops the boards' servers that run from it and removes it. A board
 is a folder in its project (.claude/board), and nothing here removes one.
 
-The board runs IBM Bob and Antigravity, and each turn costs coins or quota: the plan says so before the question (the adapter's
+The board runs IBM Bob, Antigravity and Codex, and each turn costs coins or quota: the plan says so before the question (the adapter's
 DRIVE_ABOUT). On Antigravity Google may read what is written there: the line above the question says that (DRIVE_WARNING). Its part
 is in the project (board_init_antigravity.py), so it is added for the folder's board only.
 """
@@ -149,7 +149,8 @@ def find_agents(asked):
         raise Stop("No coding agent is on this machine: there is no bob, codex or claude command. "
                    + agent.AGENTS["bob"].INSTALL_HINT.replace("run init again", "run the line again"))
     found = [Found(name) for name in names if not asked or name in asked]
-    found.sort(key=lambda one: one.adapter.DRIVE_COMMAND is None)  # first the ones a card can start with no terminal
+    # First the ones a card can start with no terminal. Codex came to those last, so the first choice of a machine stays what it was.
+    found.sort(key=lambda one: (one.adapter.DRIVE_COMMAND is None, one.name == "codex"))
     usable, old = [one for one in found if not one.too_old], [one for one in found if one.too_old]
     if not usable:
         raise Stop(" ".join(one.update_words() for one in old) + " " + AGAIN)

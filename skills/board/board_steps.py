@@ -37,22 +37,18 @@ def claude_steps(project):
             step("Connect the session: press Connect when the board shows it, or type this in it.", "waiter", "/board open")]
 
 
-def codex_steps(project):
-    return [step("Start Codex in this folder, in a terminal.", "hook", in_folder(project, "codex -c sandbox_workspace_write.network_access=true"),
-                 "Codex's sandbox blocks the board's address on this machine. With this option it does not, and that opens the whole network to the commands of this session."),
-            step("Codex asks whether you trust the folder: press Enter.", "hook"),
-            step("Codex asks about three new hooks, which are River Board's: press 2, Trust all and continue.", "hook",
-                 note="They tell the board that Codex is at work, and hand Codex what you wrote on the board. They run outside Codex's sandbox. If Codex does not ask, type /hooks."),
-            step("Type this in Codex.", "card", "$river-board open",
-                 "The steps above get their ticks when you send it, and this one when Codex writes on the board.")]
-
-
 def driven_steps(adapter, at_home):
     """An agent whose turns the board runs: a card starts it, so there is no terminal in the way unless it is signed out."""
     name = adapter.SHORT_NAME
     where = "in the form below" if at_home else "on the tab " + adapter.SESSION_NAME
     return [step("Write your first card " + where + ". " + name + " starts as soon as you send it.", "card"),
             step("Signed out of " + name + ", or not sure? Run this in a terminal first, and sign in when it asks.", "", adapter.DRIVE_SIGN_IN)]
+
+
+def codex_steps(adapter, at_home):
+    """The board hands Codex the words itself, so no hook has to be trusted and no sandbox opened for it."""
+    first, sign_in = driven_steps(adapter, at_home)
+    return [first, step("The first time, Codex may not know this folder: then the board asks you on that card whether it may work here, and starts nothing before your yes.", ""), sign_in]
 
 
 def started_by_hand(adapter, project):
@@ -65,7 +61,7 @@ def steps_of(adapter, project, at_home):
     if adapter.NAME == "claude":
         return claude_steps(project)
     if adapter.NAME == "codex":
-        return codex_steps(project)
+        return codex_steps(adapter, at_home)
     has_tab = at_home or hasattr(adapter, "hooks_missing")  # hooks in the project give it a tab (board_tabs.py)
     return driven_steps(adapter, at_home) if has_tab else started_by_hand(adapter, project)
 

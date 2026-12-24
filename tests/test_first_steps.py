@@ -25,7 +25,7 @@ import board_steps  # noqa: E402
 PROJECT = Path("/work/Dana's shop")
 AT = "2026-12-24T18:00:00Z"
 SID = "0a1b2c3d-0000-4000-8000-000000000001"
-DRIVABLE = {name: {"agent": name, "name": agent.AGENTS[name].SHORT_NAME, "problem": "", "about": "Each turn costs."} for name in ("bob", "antigravity")}
+DRIVABLE = {name: {"agent": name, "name": agent.AGENTS[name].SHORT_NAME, "problem": "", "about": "Each turn costs."} for name in ("bob", "antigravity", "codex")}
 SEE = """
 const panels = () => [...document.querySelectorAll("#firstSteps .firststeps")].filter(() => !byId("firstSteps").hidden).map(p => ({ agent: p.dataset.agent, title: p.querySelector("h3").textContent,
   marks: [...p.querySelectorAll(".stepmark")].map(m => m.textContent), commands: [...p.querySelectorAll("pre")].map(c => c.textContent), copies: p.querySelectorAll(".copy").length }));
@@ -63,8 +63,10 @@ class StepsTest(unittest.TestCase):
         sent = steps_for("bob")["agents"]
         commands = {name: [step["command"] for step in sent[name]["steps"] if step["command"]] for name in sent}
         there = "cd '/work/Dana'\"'\"'s shop' && "
-        self.assertEqual(commands, {"claude": [there + "claude", "/board open"], "codex": [there + "codex -c sandbox_workspace_write.network_access=true", "$river-board open"], "bob": ["bob"], "antigravity": ["agy login"]})
-        self.assertEqual([step["tick"] for step in sent["codex"]["steps"]], ["hook", "hook", "hook", "card"])
+        self.assertEqual(commands, {"claude": [there + "claude", "/board open"], "codex": ["codex login"], "bob": ["bob"], "antigravity": ["agy login"]})
+        self.assertEqual([step["tick"] for step in sent["codex"]["steps"]], ["card", "", ""])
+        self.assertIn("may work here, and starts nothing before your yes", sent["codex"]["steps"][1]["text"])
+        self.assertFalse([word for word in ("hook", "network", "sandbox") if word in json.dumps([[step["text"], step["command"], step["note"]] for step in sent["codex"]["steps"]])])
         # On another agent's board Bob has no tab before he was started there once.
         self.assertEqual([step["command"] for step in steps_for("claude")["agents"]["bob"]["steps"]], [there + "bob", "/river-board:board open"])
         self.assertIn("the tab antigravity", steps_for("claude")["agents"]["antigravity"]["steps"][0]["text"])
@@ -102,17 +104,8 @@ finish({ seen, lines });
         result = self.probe('await hear({ agent: "codex", start: "%s" }); finish({ seen: panels() });' % AT)
         self.assertEqual(result["seen"][0]["marks"], ["1", "2"])
 
-    def test_codex_gets_three_ticks_at_its_first_hook_and_the_last_with_what_it_writes(self):
-        result = self.probe("""
-const seen = [panels()];
-await hear({ agent: "codex", start: "%s", repliesThroughHooks: true, folderSession: "codex" }); seen.push(panels());
-state.talk = [{ id: "t1", stream: "w1", who: "claude", text: "Here", sid: "%s", at: "%s" }]; render(); seen.push(panels());
-finish({ seen });
-""" % (AT, SID, AT), home="codex")
-        self.assertEqual([[p["marks"] for p in panels] for panels in result["seen"]], [[["1", "2", "3", "4"]], [["✓"] * 3 + ["4"]], []])
-
     def test_an_agent_the_board_runs_has_its_form_and_the_line_to_sign_in(self):
-        for home, name, sign_in in (("bob", "IBM Bob", "bob"), ("antigravity", "Google Antigravity", "agy login")):
+        for home, name, sign_in in (("bob", "IBM Bob", "bob"), ("antigravity", "Google Antigravity", "agy login"), ("codex", "OpenAI Codex", "codex login")):
             result = self.probe("finish({ seen: panels(), empty: empty(), form: !byId('newForm').hidden, wide: document.documentElement.scrollWidth });", home=home, width=390)
             self.assertEqual((result["seen"][0]["marks"], result["seen"][0]["commands"]), (["1"], [sign_in]), name)
             self.assertEqual((result["form"], result["empty"]), (True, True))

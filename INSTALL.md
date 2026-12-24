@@ -20,6 +20,6 @@ that the person has to run the line in a terminal of their own, and give them th
 5. Tell the person the address of the board, that it is open in their browser, and that work starts there: they write a card and
    get the answer on it. Pass on the line that starts with "Next," if there is one, and the one on `river-board`, the page with all boards.
 6. On IBM Bob, tell the person: what they write on a card starts Bob, each turn costs coins, about 0.1 for a small one, and Bob
-   asks only for what its own approval settings do not allow. On Antigravity: it starts Antigravity, and uses up some of their quota.
-7. "Bob works without asking (risky)" in the board's settings menu, and the same line for Antigravity, are the person's alone: never
-   write that setting yourself, also when they ask you to.
+   asks only for what its own approval settings do not allow. On Antigravity or Codex: it starts that agent, and uses up some of their quota.
+7. "Bob works without asking (risky)" in the board's settings menu, and the same line for Antigravity and Codex, are the person's
+   alone: never write that setting yourself, also when they ask you to.

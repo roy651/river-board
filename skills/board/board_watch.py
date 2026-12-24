@@ -264,6 +264,13 @@ class Watched(AcpClient):
         super().stop(seconds)
 
 
+def watched(session, command, folder, environment):
+    """The agent's program with notes, through the adapter's own client where its protocol is another one."""
+    if not hasattr(session.adapter, "drive_client"):
+        return Watched(session, command, folder, environment)
+    return type("Watched", (Watched, session.adapter.drive_client()), {})(session, command, folder, environment)
+
+
 class Notes:
     """Writes what one agent program says and does into its session's conversation. One prompt at a time runs in it,
     `prompting`."""
@@ -362,6 +369,9 @@ class Notes:
             self.conversation.touch(self.plan, plan_text(update))
         elif kind == "usage_update":
             self.hear_cost(update)
+        elif kind == "questions":  # it does not wait for the answers
+            self.heard = True
+            self.conversation.add("text", "\n\n".join("\n- ".join([question["title"]] + question["options"]) for question in update["questions"]))
 
     def hear_cost(self, update):
         amount = update["cost"].get("amount") if isinstance(update.get("cost"), dict) else None

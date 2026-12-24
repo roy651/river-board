@@ -127,12 +127,11 @@ class BobNamesItselfTest(BoardTest):
         said = self.run_hook("prompt", fixture("user_prompt_submit.json", self.project), "bob")
         self.assertTrue(said.startswith(line + "\nriver-board: something waits on the board for session bob."), said)
 
-    def test_codex_and_claude_get_no_session_line(self):
+    def test_codex_names_itself_too_and_claude_gets_no_session_line(self):
         self.start_server()
-        self.reply_on("w1")  # the home session's, which Codex and Claude Code work as
+        self.reply_on("w1", owner="codex")
         said = self.run_hook("prompt", fixture("user_prompt_submit.json", self.project), "codex")
-        self.assertIn("something waits on the board for session home.", said)
-        self.assertNotIn("You work on this board", said)
+        self.assertIn("You work on this board as the session codex.\\nriver-board: something waits on the board for session codex.", said)
         # Claude Code's start and prompt hooks print nothing, a waiting reply or not: what can be checked is the
         # session they work as and that the line is never made for Claude Code.
         with mock.patch.dict(os.environ, {"RIVER_BOARD_AGENT": "claude"}):

@@ -58,6 +58,8 @@ class Call:
 
 
 class AcpClient:
+    END_SECONDS = None   # how long this program gets to end by itself, when that is not STOP_SECONDS
+
     def __init__(self, command, folder, environment):
         """Starts the program. Raises OSError when it cannot be started."""
         self.process = subprocess.Popen(command, cwd=folder, env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -87,7 +89,7 @@ class AcpClient:
             if not isinstance(message, dict):
                 continue
             if "method" in message:
-                self.received.put(message)
+                self.receive(message)
                 continue
             with self.lock:
                 call = self.calls.pop(message.get("id"), None)
@@ -97,6 +99,10 @@ class AcpClient:
                 call.finish(result=message.get("result"))
         self.process.stdout.close()
         self.ended()
+
+    def receive(self, message):
+        """Something the agent sent by itself. Called by the reading thread, in order."""
+        self.received.put(message)
 
     def watch(self):
         self.process.wait()
@@ -175,7 +181,7 @@ class AcpClient:
         """Closes the program's input, and ends the program when it does not end by itself in time."""
         self.close()
         try:
-            self.process.wait(STOP_SECONDS if seconds is None else seconds)
+            self.process.wait(self.END_SECONDS or STOP_SECONDS if seconds is None else seconds)
         except subprocess.TimeoutExpired:
             board_platform.end_group(self.process.pid)
             self.process.wait()

@@ -4,8 +4,8 @@ Every fact `skills/board/agent_codex.py`, `skills/board/board_hooks.py` (on Code
 doctor` use about OpenAI's Codex CLI, with its source. Read on 2026-12-17 from the public documentation and from the
 Codex source at tag `rust-v0.178.0` (the latest release then, 2026-12-15).
 
-Codex 0.180.0 was tried on 2026-12-24 on a Mac, with small hooks made for the try, not river-board's own. "Tried" below marks what was seen
-there. The fixtures in `tests/fixtures/codex/` are built by hand, `rollout_0180.jsonl` after a file recorded in the try.
+Codex 0.180.0 was tried on 2026-12-24 on a Mac, with small hooks made for the try, not river-board's own, and then with turns the board ran
+itself. "Tried" below marks what was seen there. The fixtures in `tests/fixtures/codex/` are built by hand, `rollout_0180.jsonl` after a file recorded in the try.
 
 The documentation pages under `developers.openai.com/codex/...` redirect (308) to `learn.chatgpt.com/docs/...`; the
 URLs below are the pages actually read.
@@ -13,15 +13,13 @@ URLs below are the pages actually read.
 ## The sandbox blocks the board (tried)
 
 Codex runs a session's commands in a sandbox. In its mode `workspace-write` they can neither connect to nor listen on
-127.0.0.1, where the board's server is. `board.py` then says that the server did not start, also while it runs, and a server started from
-there could not write outside the project. So a Codex session cannot use the board, unless it is started with
+127.0.0.1, where the board's server is. A server started from there could not write outside the project. Codex sets
+`CODEX_SANDBOX_NETWORK_DISABLED` for such commands, and `board.py` then says what blocks it, with the two ways a person has:
 
-```
-codex -c sandbox_workspace_write.network_access=true
-```
+- Codex asks to run a command outside its sandbox, and the person allows it for `board.py`. That a session asks for this by itself was not tried.
+- `codex -c sandbox_workspace_write.network_access=true`. With it the board works. It opens the whole network to every command of that session.
 
-With it the board works. It opens the whole network to every command of that session. We are working on a better way. Hooks run
-outside the sandbox: Codex says so on the screen where it asks about them.
+River Board changes neither. Hooks run outside the sandbox: Codex says so on the screen where it asks about them.
 
 ## Hooks
 
@@ -96,7 +94,7 @@ Source: <https://learn.chatgpt.com/docs/non-interactive-mode> (redirect of <http
 - `--ephemeral` keeps no rollout file; `--skip-git-repo-check` runs outside a git repository; the default sandbox is
   read-only; `--ignore-user-config` skips `$CODEX_HOME/config.toml`.
 - With no prompt argument the prompt is read from stdin (`codex exec -`).
-- `codex exec resume <SESSION_ID>` or `--last` continues a session.
+- `codex exec resume <SESSION_ID>` or `--last` continues a session. In the terminal it is `codex resume <SESSION_ID>`.
 
 river-board does not use `codex exec` yet: Explain on a Codex board runs Claude Code's `claude` command when it is
 installed (see reference.md, Agents). These facts are here for a Codex Explain later.
@@ -124,6 +122,36 @@ Sources: <https://developers.openai.com/plugins/build/plugins>, <https://learn.c
 Because of that last point river-board does not rely on a Codex plugin install: `board.py init` writes the hooks to
 the user's `hooks.json` and links the skill into `~/.agents/skills`.
 
+## The board runs Codex (`codex app-server`)
+
+Sources: T = tried on 2026-12-24 with 0.180.0 on a Mac, a ChatGPT account. A = <https://learn.chatgpt.com/docs/app-server>. J = the JSON schema
+that `codex app-server generate-json-schema` writes for this version. P = the source, `app-server/src/request_processors/thread_processor.rs`.
+
+| Fact | Source |
+|---|---|
+| JSON messages, one per line, on the standard input and output, as JSON-RPC without its `jsonrpc` field. `initialize`, then the notification `initialized`. `userAgent` holds the version (`river_board/0.180.0 (...)`). It starts in a fraction of a second and ends when its input closes. | A, T |
+| `account/read` gives `account: null` with `requiresOpenaiAuth: true` when signed out. A turn is accepted all the same, and fails with status 401 after about 20 seconds of retries. | T |
+| `thread/start` with no `sandbox` in a folder with no trust decision opens it read-only and notes nothing. With `workspace-write` it notes a git checkout as trusted in the person's `config.toml`, without a question: the whole repository, for a worktree the main one, for a submodule itself. A folder with neither `.git` nor `.codex` is not noted. | T, P |
+| A command runs in a process group of its own. Killing the group of the app server leaves it running. When the input of the app server closes, it ends its commands and itself, in about a second. | T |
+| `config/read` gives those decisions as `projects.<folder>.trust_level`. | T |
+| With a writable sandbox `approvalsReviewer` is `auto_review`: a model answers the requests, and none reaches the client. With `"approvalsReviewer": "user"` they do. | T |
+| `thread/resume` keeps `approvalPolicy: never` and `dangerFullAccess` that the conversation was given before. With `approvalPolicy`, `approvalsReviewer` and `sandbox` named, those hold, and the answers to `thread/start` and `thread/resume` say all three. The board reads them back, and names them with each `turn/start` too. | T |
+| `sandbox: "workspace-write"` keeps `network_access` and `writable_roots` of the person's `[sandbox_workspace_write]`, and goes over `default_permissions` (`:read-only`, `:workspace`, `:danger-full-access` or one of the person's own). So the board looks at both settings and takes the narrower, and `read-only` for what it does not know. | T |
+| In a folder marked `untrusted` the asking is `untrusted` by itself: for all but harmless commands. | T |
+| An unknown id answers "no rollout found for thread id ...". | T |
+| One program per conversation: a second one gets "thread ... already has an active writer", also while the first is idle. | T |
+| `item/commandExecution/requestApproval` comes after `item/started` of the same item. `decline` works although `availableDecisions` does not list it: the item ends as `declined` and the turn goes on. | T |
+| The other requests: `item/fileChange/requestApproval`, `item/permissions/requestApproval`, `item/tool/requestUserInput`, `mcpServer/elicitation/request`. Of these only the one for a file outside the folder came in the tries. | A, J, T |
+| A tool of an MCP server from the person's settings ran without a request. | T |
+| Asked for a question to the person, it sent an `agentMessage` with `delivery: "async"` and `questions: [{title, options}]`, and the turn ended without waiting. The answer is the next prompt. | T |
+| `turn/interrupt` ends a turn that waits for an answer, and closes the request. | T |
+| Commands are given with their shell (`/bin/zsh -lc 'ls'`). `/tmp` is writable in the sandbox. | T |
+| `thread/tokenUsage/updated` comes after each answer of the model, with the last one and the whole conversation. `inputTokens` includes `cachedInputTokens`. | T |
+| `hooks/list` gives `trustStatus` for each hook, `account/rateLimits/read` the used share of the plan's windows. Neither starts a turn. | T |
+
+Not tried: Windows, Linux, an API key, a used-up limit, more access or an MCP server's tool that asks, a git checkout trusted from the board,
+the conversation in a terminal and on the board in turns.
+
 ## Status line
 
 Source: <https://learn.chatgpt.com/docs/config-file/config-reference> (redirect of
@@ -136,7 +164,6 @@ Source: <https://learn.chatgpt.com/docs/config-file/config-reference> (redirect 
 
 - Waking an idle Codex session when a background command ends. The board's waiter does not work on Codex: replies
   reach the session through the Stop hook (as a continuation) and the UserPromptSubmit hook (as context). In the try,
-  `codex queue --thread <session id> --message "..."` started a turn in an idle session that an app server had loaded. The board does not use it yet.
-- Whether the hooks are trusted: `doctor` does not ask Codex for it yet, it tells only whether they fired.
+  `codex queue --thread <session id> --message "..."` started a turn in an idle session that an app server had loaded. The board does not use it: it runs a turn itself, see above.
 - A list of installed plugins a tool can read, so the update dot and What's new are not available on Codex.
 - The exact `codex --version` output (`codex-cli 0.180.0` in the try); `doctor` shows its first line as it is.

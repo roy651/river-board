@@ -1,4 +1,4 @@
-"""The phone push for an agent the board runs (board_driver.py: IBM Bob, Antigravity): what it asks the person, and a card it finished.
+"""The phone push for an agent the board runs (board_driver.py: IBM Bob, Antigravity, Codex): what it asks the person, and a card it finished.
 
 Such an agent has no tool that pushes, and neither has the board's server. So the server marks each of its asks as waiting for its
 push: `agentAskAt`, the time it opened, and `pushedAt` null. The home session's waiter wakes for those nobody pushed, where that

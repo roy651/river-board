@@ -60,19 +60,14 @@ On a private Google account, Google may read what you write there and use it for
 
 ### Codex
 
-**Codex's sandbox blocks the board's address on this machine, so a Codex session cannot use the board unless you start it like this:**
+OpenAI's Codex CLI, 0.180 or later. What you write on a card of the session `codex` starts it, and uses up some of your plan's limits. In a
+folder it does not know, the board asks you once whether Codex may work there. It then works in its sandbox, and asks you on the card for
+what the sandbox does not allow, such as the network. More in [Codex](docs/reference.md#codex).
 
-```
-codex -c sandbox_workspace_write.network_access=true
-```
-
-This opens the whole network to the commands of that session. We are working on a better way.
-
-Start it in your project's folder. At the first start Codex asks by itself: "Folder access", whether you trust the folder, then
-"Hooks need review", whether you trust river-board's three hooks. Only if you skipped the second, type `/hooks`. Then type
-`$river-board open`. The session offers the work streams it would put on the board. Pick an option on a card or write a reply,
-and press Send. Codex reads it when its turn ends, or with your next prompt when it sits idle. More in
-[Codex](docs/reference.md#codex).
+In a session you type in, Codex's sandbox keeps `board.py` from the board on this machine. There are two ways, and the choice is yours: let
+Codex run `board.py` outside the sandbox when it asks, or start it with `codex -c sandbox_workspace_write.network_access=true`, which opens the
+whole network to every command of that session. At its first start Codex asks "Folder access", whether you trust the folder, then "Hooks need
+review", whether you trust river-board's three hooks. Then type `$river-board open`.
 
 ### Claude Code
 
@@ -177,7 +172,7 @@ that owns the card.
 - **Claude Code, Codex, IBM Bob and Antigravity.** The board works with Claude Code, with OpenAI's Codex CLI, with IBM Bob and with
   Google's Antigravity.
   The one line connects the agents it finds, and `board.py doctor` says whether this session is wired up, one line
-  per check with its fix. The board runs Bob's turns itself, so a reply on a card gets an answer with no terminal.
+  per check with its fix. The board runs the turns of Bob, Antigravity and Codex itself, so a reply on a card gets an answer with no terminal.
   See [Agents](docs/reference.md#agents) and, for Bob, [docs/agents/bob.md](docs/agents/bob.md).
 
 Also: a split view with the cards as a list beside the chosen card, an explanation of any block in plain words,
@@ -230,8 +225,8 @@ The full reference is in [docs/reference.md](docs/reference.md):
 
 ## Requirements
 
-- Claude Code, or OpenAI's Codex CLI. Codex has no session meters or board on the phone, and a reply
-  sent while a Codex session sits idle waits for its next prompt or turn end. See [Codex](docs/reference.md#codex).
+- Claude Code, or OpenAI's Codex CLI (0.180 or later for the board to run it). Codex has no session meters or board on the
+  phone. See [Codex](docs/reference.md#codex).
 - Or IBM Bob (Bob Shell 2.0 or later). Bob has no session meters, phone push or board on the phone, and runs
   river-board's hooks only in folders you trusted. See [Bob](docs/reference.md#bob).
 - Or Google's Antigravity (`agy`, 1.6 or later), with the same three missing. See [Antigravity](docs/reference.md#antigravity).

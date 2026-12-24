@@ -357,9 +357,9 @@ class HooksAgentTest(ConnectBase):
         self.start_server()
         self.write({"op": "set", "collection": "streams", "doc_id": "w1", "data": {"title": "A", "state": "idle", "no": 1, "owner": "tools"}},
                    {"op": "set", "collection": "items", "doc_id": "i1", "data": {"stream": "w1", "kind": "note", "askedBy": "me", "title": "Look here", "status": "answered", "reply": "Hello", "repliedAt": ago(minutes=2)}})
-        self.assertIn("as session home", self.hook("start"))
+        self.assertIn("as session codex", self.hook("start"))
         [row] = self.offers()
-        self.assertEqual((row["sid"], row["agent"], row["wakes"], row["name"]), (CODEX_ID, "Codex", False, "home"))
+        self.assertEqual((row["sid"], row["agent"], row["wakes"], row["name"]), (CODEX_ID, "Codex", False, "codex"))
         self.assertEqual(self.press(CODEX_ID, name="tools")[0], 200)
         self.assertEqual(self.offers(), [])
         self.assertEqual(self.records()[CODEX_ID]["folderSession"], "tools")

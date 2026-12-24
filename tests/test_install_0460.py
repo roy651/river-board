@@ -438,7 +438,8 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(code, 0, screen)
         self.assertEqual(screen.count("Which agent is this folder's board for? 1 IBM Bob, 2 Codex [1]"), 2)
         self.assertEqual(machine.pointer()["session"], "codex")
-        self.assertIn("Next, start codex in this folder, type /hooks and trust river-board's three hooks", screen)
+        self.assertIn("Go on there: write your first card. Codex answers on it.", screen)
+        self.assertIn("What you write on a card starts Codex.", screen)
         self.assertTrue(machine.hooks.exists() and (machine.home / ".codex" / "hooks.json").exists())  # both are connected
 
     def test_a_bob_too_old_is_told_the_update_command(self):

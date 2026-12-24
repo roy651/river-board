@@ -274,6 +274,12 @@ def without_teammates_cards(board_docs):
     return dict(board_docs, streams=[card for card in board_docs["streams"] if card["id"] not in later])
 
 
+def shell_reaches_board():
+    """Whether the agent's own commands can reach the board's server: not from a sandbox that keeps them from 127.0.0.1."""
+    import agent
+    return getattr(agent.current(), "SHELL_REACHES_BOARD", True)
+
+
 def replies_text(server, folder, session, sid, only_new=False):
     """The replies, due cards and requests waiting for this session, as the waiter prints them, or "". With only_new,
     "" also when this session (agent session id `sid`) was handed every one of them before."""
@@ -291,6 +297,9 @@ def replies_text(server, folder, session, sid, only_new=False):
         return ""
     note_handed(board.board_dir(folder), sid, keys)
     waiting = captured(board.print_wake, board.meta_board(woken[0]), *woken[1:], board.board_dir(folder) / "attachments")
+    if os.environ.get(DRIVEN_VARIABLE) and not shell_reaches_board():
+        import board_handover
+        return board_handover.words(session, board_handover.moved_cards(board_docs["streams"], woken[1]), waiting, board.board_dir(folder) / "data" / "talk")
     if os.environ.get(DRIVEN_VARIABLE):
         return ("river-board: the person wrote on the board for session " + str(session) + ", and the board runs this turn. Do what "
                 "each reply below asks. The board marks the replies read, closes them when your turn ends, and puts your last "
@@ -412,8 +421,10 @@ def start(hook):
     if not adapter.REPLIES_THROUGH_HOOKS:
         return line
     status = captured(board.status, without_teammates_cards(board.read_board(server)), session, board.pointer(folder).get("session"))
-    text = ("river-board: this folder works on a board as session " + str(session) + ". The board's scripts folder is "
-            + str(BOARD_SCRIPT.parent) + " (run python3 " + str(BOARD_SCRIPT) + " <command>). Its status:\n" + status)
+    scripts = " The board's scripts folder is " + str(BOARD_SCRIPT.parent) + " (run python3 " + str(BOARD_SCRIPT) + " <command>)."
+    if os.environ.get(DRIVEN_VARIABLE) and not shell_reaches_board():
+        scripts = ""
+    text = "river-board: this folder works on a board as session " + str(session) + "." + scripts + " Its status:\n" + status
     waiting = "" if os.environ.get(DRIVEN_VARIABLE) else replies_text(server, folder, session, sid)
     named = session_line(adapter, session)
     return adapter.hook_output("start", (named + "\n" if named else "") + text + ("\n\n" + waiting if waiting else ""))

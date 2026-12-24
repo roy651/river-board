@@ -256,7 +256,7 @@ what the hooks hand you.
   `"teamNote": true`, `card`, `stream`, `item` and `from`. Push it as "Team" says, and nothing more.
 - A line with `"result": true` is a recurring card's result whose person ticked "Tell my phone when a run has something for
   me" (`repeat.push`). Do what its `todo` says, one command and one push, and nothing more with the card.
-- A line with `"agentAsk": true` is an ask, or a finished card, of an agent the board runs (IBM Bob, Antigravity), which has no push
+- A line with `"agentAsk": true` is an ask, or a finished card, of an agent the board runs (IBM Bob, Antigravity, Codex), which has no push
   tool. The `todo` on the first of them covers them all: one command and one push. The answer is the person's alone, and goes to that agent.
 - The home session's waiter also ends when the person ticks or clears "Board on my phone (private claude.ai page)" in
   the cog, with `The mirror is requested.` or `The mirror is switched off.` (see "Board on the phone"). A wish

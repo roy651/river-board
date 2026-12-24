@@ -39,7 +39,7 @@ class AbilitiesTest(unittest.TestCase):
         self.assertEqual({key: board_server.resume_fields("x", "bob", None)[key] for key in ("phone", "meters")}, {"phone": False, "meters": False})
 
     def test_every_agent_the_board_runs_gives_the_line_that_opens_its_conversation(self):
-        for name, command in (("bob", "bob --resume abc"), ("antigravity", "agy --conversation abc")):
+        for name, command in (("bob", "bob --resume abc"), ("antigravity", "agy --conversation abc"), ("codex", "codex resume abc")):
             adapter = agent.AGENTS[name]
             self.assertEqual((adapter.resume_command("abc"), adapter.resume_command("abc", "/a b")), (command, "cd '/a b' && " + command))
             with mock.patch.object(board_platform, "windows", lambda: True):
@@ -63,7 +63,7 @@ class UnableTest(unittest.TestCase):
                     words = words.replace(own, common)
                 asks[adapter.NAME] = words
                 self.assertTrue(adapter.DRIVE_QUOTA.pattern and adapter.DRIVE_BUSY_DO, adapter.NAME)
-            self.assertGreaterEqual(set(asks), {"bob", "antigravity"})
+            self.assertGreaterEqual(set(asks), {"bob", "antigravity", "codex"})
             self.assertEqual(len(set(asks.values())), 1, asks)
 
     def test_which_errors_are_a_used_up_quota(self):
