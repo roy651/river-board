@@ -305,12 +305,17 @@ def without_secret(doc, own_tokens):
     return doc
 
 
-def board_token(data_dir):
-    """This board's own token, which no page may show."""
-    try:
-        return [json.loads((data_dir.parent / "server.json").read_text(encoding="utf-8"))["token"]]
-    except (OSError, ValueError, KeyError, TypeError):
-        return []
+def own_tokens(data_dir):
+    """This board's own tokens, which no page may show: its server's, and the one it is on its team with, also without the
+    team's id at the end (`<secret>.<team id>`)."""
+    found = []
+    for name in ("server.json", "team.json"):
+        try:
+            token = json.loads((data_dir.parent / name).read_text(encoding="utf-8"))["token"]
+            found += [token] + ([token.rpartition(".")[0]] if "." in token else [])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    return found
 
 
 def withheld(ops):
@@ -337,8 +342,8 @@ def wanted_docs(data_dir):
     board = read_data(data_dir)
     shown = [(card, copied_asks(card, board["items"])) for card, _ in open_cards(board)]
     server_cards = {card["id"] for card in board["streams"] if isinstance(card.get("repeat"), dict) and card["repeat"].get("by") == "server"}
-    own_tokens = board_token(data_dir)
-    docs = {"cards/" + doc_id(card): without_secret(card_doc(card, asks, server_cards, place_of(card, board["items"])), own_tokens) for card, asks in shown}
+    tokens = own_tokens(data_dir)
+    docs = {"cards/" + doc_id(card): without_secret(card_doc(card, asks, server_cards, place_of(card, board["items"])), tokens) for card, asks in shown}
     asks = sum(len(asks) for _, asks in shown)
     team_notes = sum(1 for card in board["streams"] if card.get("state") == "incoming" and not card.get("archived"))
     head = {"title": board_title(board), "order": [path.split("/", 1)[1] for path in docs], "cards": len(shown), "asks": asks,
