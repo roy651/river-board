@@ -18,6 +18,13 @@ plugin.json has no heading here.
 - The installer connects Antigravity with the same yes as the other agents, also with `--yes`. To leave it out, name the agent you want
   with `--agent`.
 - Antigravity's skill no longer tells it to warn you about company work.
+- **What you send leaves its box at the press**, and stands below it as "You, sending" until the board has it. Before, the text stayed in the
+  box until the board had answered and the page was drawn again, a quarter of a second to a second on a large board, so a second press or
+  a corrected word could send it twice. It is so for the note under a card, also in the split view, for an answer to an ask, and for notes and replies to
+  a teammate. When saving fails, the text is back in its box with the reason, in front of what you typed since.
+- Words you type on an ask while your answer to it goes out are added to that answer. They do not take its place.
+- A note and its line in the chat are saved together, and the page draws once for them, not three times.
+- After the board's server was replaced by a newer version, an open page hears from it again within about a second, not three.
 
 ## 0.50.0 (2026-12-24)
 

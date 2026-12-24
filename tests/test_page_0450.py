@@ -190,7 +190,7 @@ finish(Object.assign(result, { sends }));
         result = self.probe(fixture, """
 const writes = []; let answers = [];
 const slow = (what) => new Promise((done, no) => { writes.push(what); answers.push([done, no]); });
-state.db = { collection: (name) => ({ add: (data, press) => slow([name, data.text || data.reply || data.title, press]) }), batch: (all) => all.some(w => w.collection === "streams" && w.op === "add") ? Promise.all(all.map(w => slow([w.collection, w.data.text || w.data.reply || w.data.title, w.press]))) : slow(["batch", all.length]),
+state.db = { collection: (name) => ({ add: (data, press) => slow([name, data.text || data.reply || data.title, press]) }), batch: (all) => all.some(w => w.press) ? Promise.all(all.map(w => slow([w.doc_id ? w.collection + "/" + w.doc_id : w.collection, w.data.text || w.data.reply || w.data.choice || w.data.title, w.press]))).then(done => ({ results: done })) : slow(["batch", all.length]),
   doc: (path) => ({ get: async () => ({ exists: true, data: () => ({ lastNo: 9 }), version: 1 }), update: (data) => slow([path, data.choice || data.reply]), acquire: async () => ({ acquired: true }), set: (data) => slow([path, "set"]) }) };
 const answer = async (value) => { const now = answers; answers = []; for (const [done] of now) done(value || { id: "x" }); await wait(20); };
 const lose = async () => { const now = answers; answers = []; for (const [, no] of now) no(new TypeError("no answer")); await wait(20); };
@@ -208,8 +208,8 @@ type(byId("ask-w1"), "Stop the run"); send("w1").click(); await wait(20); await 
 type(byId("ask-w1"), "Once more"); send("w1").click(); await wait(20); await lose(); result.lost = [byId("ask-w1").value, send("w1").disabled];
 send("w1").click(); await wait(20); await answer({ id: "x", again: true }); await answer(); result.retry = taken(); result.said = byId("movedText").textContent;
 // What was typed while a note went out stays.
-const files = (name) => ({ id: name, name, type: "text/plain", size: 1 }), lines = []; const plain = logTalk; logTalk = (...all) => { lines.push(all[4]); return plain(...all); };
-type(byId("ask-w1"), "First"); drafts["ask:w1"].files = [files("a.txt")]; send("w1").click(); type(byId("ask-w1"), "First, and more"); drafts["ask:w1"].files.push(files("b.txt")); await answer(); await answer();
+const files = (name) => ({ id: name, name, type: "text/plain", size: 1 }), lines = []; const plain = talkLine; talkLine = (...all) => { lines.push(all[4]); return plain(...all); };
+type(byId("ask-w1"), "First"); drafts["ask:w1"].files = [files("a.txt")]; send("w1").click(); type(byId("ask-w1"), "And more"); drafts["ask:w1"].files.push(files("b.txt")); await answer(); await answer();
 result.typed = [byId("ask-w1").value, drafts["ask:w1"].files.map(f => f.id), lines.map(all => all.map(f => f.id))]; taken();
 
 // An answer, Mark done, a schedule's button and a new card.
@@ -223,14 +223,14 @@ finish(result);
         def ids(writes):
             return {write[2] for write in writes}
         self.assertEqual(result["ran"], 1)
-        self.assertEqual((result["off"], result["empty"]), ([True, "Stop the run"], ["", False]))
+        self.assertEqual((result["off"], result["empty"]), ([False, ""], ["", False]))  # nothing is left in it to send again
         self.assertEqual([write[:2] for write in result["note"]], [["items", "Stop the run"], ["talk", "Stop the run"]])
         self.assertEqual((len(ids(result["note"])), len(ids(result["second"]))), (1, 1))
         self.assertRegex(next(iter(ids(result["note"]))), r"^[0-9a-f]{24}$")
         self.assertNotEqual(ids(result["note"]), ids(result["second"]))
         self.assertEqual(result["lost"], ["Once more", False])
-        self.assertEqual(([write[0] for write in result["retry"]], len(ids(result["retry"]))), (["items", "items", "talk"], 1))
-        self.assertEqual((result["said"], result["typed"]), ("This had gone out already, so it was not sent again.", ["First, and more", ["b.txt"], [["a.txt"]]]))
+        self.assertEqual(([write[0] for write in result["retry"]], len(ids(result["retry"]))), (["items", "talk"] * 2, 1))
+        self.assertEqual((result["said"], result["typed"]), ("This had gone out already, so it was not sent again.", ["And more", ["b.txt"], [["a.txt"]]]))
         self.assertEqual((result["answerOff"], [write[:2] for write in result["answer"]]), (True, [["items/q", "Red it is"], ["talk", "Red it is"]]))
         self.assertEqual((result["doneOff"], [write[:2] for write in result["done"]]), ([True, True], [["items/a", "done"], ["talk", "done"]]))
         self.assertEqual((result["pauseOff"], result["pause"]), (True, [["batch", 2]]))
@@ -288,24 +288,24 @@ const box = (id) => byId("reply-" + id), send = (id) => button(byId("src-w1-i" +
 const result = {};
 // The board's event comes first: the box stays, with its button off.
 type(box("q"), "Red"); send("q").click(); arrives("q"); result.box = [!!box("q"), send("q").disabled];
-type(box("q"), "Red, but not on Friday"); await answer(); result.kept = [(box("q") || {}).value, send("q").disabled]; await answer();
-send("q").click(); await wait(20); result.change = taken().filter(w => w[0] === "items/q").map(w => w[1].reply); await answer(); await answer(); result.sent = !box("q");
+type(box("q"), "But not on Friday"); await answer(); result.kept = [(box("q") || {}).value, send("q").disabled]; await answer();
+send("q").click(); await wait(20); result.change = taken().map(([, all]) => all[0].data.reply); await answer(); await answer(); result.sent = !box("q");
 // Nothing typed: the answer shows as sent.
 type(box("r"), "Red"); send("r").click(); arrives("r"); await answer(); await answer(); result.plain = !box("r"); taken();
 // No answer in time, though it had arrived: text and button are back, and the same press goes again.
 type(box("s"), "Red"); send("s").click(); arrives("s"); await lose(); result.lost = [box("s").value, send("s").disabled, state.error]; send("s").click(); await wait(20); await answer(); await answer(); result.done = [!box("s"), state.error];
 // Its session closes an ask while the person still has it open to change: it is no open ask any more.
 editing.add("s"); state.items.find(i => i.id === "s").status = "answered"; const before = facts(state.streams[0]).open.length; state.items.find(i => i.id === "s").status = "closed"; result.closed = before - facts(state.streams[0]).open.length; editing.delete("s");
-const talks = taken().filter(w => w[0] === "talk"); result.lines = talks.length;
+const talks = taken().map(([, all]) => all[1].press); result.lines = new Set(talks).size;
 // An ask of an agent the board runs is settled by its answer: the words go to the card's own box.
-type(box("bob"), "Red"); send("bob").click(); type(box("bob"), "Red. And the door?"); await answer(); result.own = byId("ask-w1").value;
+type(box("bob"), "Red"); send("bob").click(); type(box("bob"), "And the door?"); await answer(); result.own = byId("ask-w1").value;
 finish(result);
 """)
-        self.assertEqual((result["box"], result["kept"]), ([True, True], ["Red, but not on Friday", False]))
-        self.assertEqual((result["change"], result["sent"], result["plain"]), (["Red", "Red, but not on Friday"], True, True))
+        self.assertEqual((result["box"], result["kept"]), ([True, True], ["But not on Friday", False]))
+        self.assertEqual((result["change"], result["sent"], result["plain"]), (["Red", "Red\nBut not on Friday"], True, True))
         self.assertEqual(result["lost"], ["Red", False, "The board has not answered yet. Your text is kept: press again, it goes out once."])
         self.assertEqual(result["closed"], 1)
-        self.assertEqual((result["done"], result["lines"], result["own"]), ([True, ""], 1, "Red. And the door?"))
+        self.assertEqual((result["done"], result["lines"], result["own"]), ([True, ""], 1, "And the door?"))
 
     def test_a_tracking_card_does_not_make_its_session_not_listening(self):
         track = card("track-n1", 1, "blocked", sub=1, parent="w1", owner="beta", blocked="Sent, not opened yet", team={"role": "sender", "to": []})

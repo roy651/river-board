@@ -80,16 +80,16 @@ result.form = [form.firstChild.textContent, byId("telltext-note-n1").value, butt
 type(byId("telltext-note-n1"), "  "); result.empty = button(form, "Send and done").disabled;
 type(byId("telltext-note-n1"), "It is out"); render();
 button(byId("tell-note-n1"), "Cancel").click(); await wait(20); result.back = byId("teamtext-note-n1").value; byId("read-fin").click(); await wait(20); result.again = byId("telltext-note-n1").value;
-button(byId("tell-note-n1"), "Send and done").click(); await wait(30);
-result.waiting = [...byId("tell-note-n1").querySelectorAll("button")].map(b => b.disabled);
-button(byId("tell-note-n1"), "Send and done").click(); answer({}); await wait(30);
+const send = button(byId("tell-note-n1"), "Send and done"); send.click(); await wait(30);
+result.waiting = [buttons(byId("tell-note-n1")), byId("tell-note-n1").textContent];
+send.click(); answer({}); await wait(30);
 result.gone = !byId("tell-note-n1");
 finish(result);
 """)
         self.assertEqual(result["before"], ["Reply to Alice", "Done..."])
         self.assertEqual(result["form"], ["Tell Alice it is done?", "Released, all green", ["Send and done", "Done without a word", "Cancel"], "telltext-note-n1"])
         self.assertEqual((result["back"], result["again"]), ("It is out", "It is out"))
-        self.assertEqual((result["empty"], result["waiting"], result["gone"]), (True, [True, True, False], True))
+        self.assertEqual((result["empty"], result["waiting"], result["gone"]), (True, [[], "You, sending to AliceIt is out"], True))
         self.assertEqual([call for call in result["calls"] if call[0] in ("done", "update items/fin")], [["done", {"card": "note-n1", "text": "It is out", "tell": True}]])
 
     def test_open_again_on_a_done_and_an_archived_card(self):
@@ -146,8 +146,8 @@ byId("head-w1").click(); await wait(50);
 const ask = () => byId("src-w1-iask"), strange = byId("src-w1-istranger");
 const answers = button(ask(), "Answer Claude"), result = { second: [answers.className, byId("reply-ask").placeholder, ask().querySelectorAll("button.primary").length], buttons: buttons(ask()).slice(1), stranger: [button(strange, "Send through the board").disabled, strange.querySelectorAll("textarea").length], text: byId("note-ask").value };
 type(byId("note-ask"), "Edited here"); render(); result.kept = byId("note-ask").value;
-byId("noteboard-ask").click(); await wait(20); render(); byId("noteboard-ask").click();
-result.waiting = [byId("noteboard-ask").disabled, byId("noteself-ask").disabled]; await wait(200);
+const old = byId("noteboard-ask"); old.click(); await wait(20); render(); old.click();
+result.waiting = [!byId("noteboard-ask"), !byId("noteself-ask")]; await wait(200);  // the note stands there as being sent
 result.after = [byId("note-ask").value, byId("noteboard-ask").disabled];  // refused: the text stays
 refuse = false; byId("noteboard-ask").click(); await wait(200);
 result.said = byId("movedText").textContent; result.undo = byId("movedUndo").hidden;
@@ -272,7 +272,7 @@ let answer; window.board.team.send = (body) => { calls.push(["send", body]); ret
 await open("w1", "Send to..."); button(byId("panel-w1"), "Alice").click(); type(byId("sendtext-w1"), "Half a no"); outside(); await wait(20);
 byId("actions-w1").click(); await wait(20); const result = { entry: buttons(byId("actionsmenu-w1")).filter(t => t.startsWith("Send to")) }; byId("actions-w1").click(); await wait(20);
 await open("w1", "Send to... (begun)"); result.text = byId("sendtext-w1").value; type(byId("sendtext-w1"), "Half a note");
-const send = () => button(byId("panel-w1"), "Send"); send().click(); render(); result.waiting = send().disabled; send().click(); answer({}); await wait(30);
+const send = button(byId("panel-w1"), "Send"); send.click(); render(); result.waiting = !button(byId("panel-w1"), "Send"); send.click(); answer({}); await wait(30);
 result.gone = [!byId("panel-w1"), "w1" in sendingTo];
 finish(result);
 """)

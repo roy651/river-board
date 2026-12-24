@@ -82,6 +82,7 @@ PAGE = Path(__file__).with_name("board.html")
 PING_SECONDS = 10
 # A board page counts as in use for this long after it said so (it says so at most once a minute while touched).
 PRESENCE_SECONDS = 180
+PAGE_RETRY_MS = 1000
 PRESS = re.compile(r"[0-9a-f]{24}")  # what the page's pressId makes
 PAGE_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 MAX_BODY = 20 * 1024 * 1024
@@ -1771,6 +1772,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
+            if role == "page":
+                # How soon the browser asks again after the connection broke, as when a newer server takes this one's place. Its own
+                # time is 3 seconds, and the page shows nothing new until then.
+                self.wfile.write(("retry: " + str(PAGE_RETRY_MS) + "\n\n").encode("utf-8"))
             while True:
                 try:
                     text = stream.get(timeout=PING_SECONDS)

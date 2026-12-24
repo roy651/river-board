@@ -1067,7 +1067,7 @@ function planMarks() { return []; }
 function planShown() { return false; }
 function newStreamPrivacy() { return {}; }
 function drawPrivateChoice() {}
-""" + "const sendingNow = new Set(), SENT_ONCE = 'sent once';\n" + "\n".join(page_function(name) for name in ("sendOnce", "sendAnswer", "pressId")) + "\n"
+""" + "const sendingNow = new Set(), SENT_ONCE = 'sent once', onTheWay = {};\nfunction showSending() {}\nfunction showAnswerGoing() {}\n" + "\n".join(page_function(name) for name in ("sendOnce", "sendAnswer", "pressId", "takeOut", "noLongerOnTheWay", "withWordsBack", "bringBack", "sendingLines")) + "\n"
 
     def page_helpers(self, html=None):
         names = ["zoneName", "applyZone", "logTime", "showTime", "zoneLabel", "zoneTimes", "selectionText"] + SESSION_FUNCTIONS + AREA_FUNCTIONS + ASK_FUNCTIONS
@@ -3914,7 +3914,7 @@ const fill = (id) => { openReminder(card(id)); if (!reminding[id].edit) press(id
         self.write({"op": "set", "collection": "items", "doc_id": "i1", "data": {"stream": "s1", "status": "open", "kind": "decision", "title": "Pick"}})
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
-        names = ["timed", "unseen", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
+        names = ["timed", "unseen", "sendItem", "talkLine", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
                  "fileLinks", "pendingFiles", "askedFold", "renderItem", "enterSends", "talkFace", "lineItem", "chatStatus", "cardSession", "whoName"]
         script = self.NODE_PRELUDE + """
 const token = process.argv[4];
@@ -3988,7 +3988,7 @@ const read = async (path) => (await realFetch(base + path, { headers: { "X-Board
     def test_page_enter_sends_in_the_note_box_and_a_reply_box(self):
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
-        names = ["timed", "unseen", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
+        names = ["timed", "unseen", "sendItem", "talkLine", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
                  "fileLinks", "pendingFiles", "renderItem", "noteBox", "actionsMenu", "menuKeys", "remindOffered", "whyNoReminder", "isRecurring", "enterSends"]
         script = self.structure_script() + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 let actionsOpen = "";
@@ -4000,8 +4000,7 @@ document.createTextNode = (text) => String(text);
 applyZone("UTC");
 globalThis.window = globalThis;
 const writes = [];
-const state = { streams: [], canWrite: true, items: [], talk: [], db: { doc: (path) => ({ update: async (data) => { writes.push([path, data]); } }),
-                                           collection: (name) => ({ add: async (data) => { writes.push([name, data]); return { id: "new" }; } }) } };
+const state = { streams: [], canWrite: true, items: [], talk: [], db: { batch: async (all) => { for (const w of all) writes.push([w.doc_id ? w.collection + "/" + w.doc_id : w.collection, w.data]); } } };
 const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
 const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, fail = (e) => { throw e; }, clearSendFailure = () => {};
 waits = () => false;
@@ -4323,7 +4322,7 @@ document.getElementById("out").textContent = JSON.stringify(out);
     def test_page_send_waits_for_uploads_and_text_paste_stays_text(self):
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
-        names = ["timed", "unseen", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
+        names = ["timed", "unseen", "sendItem", "talkLine", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
                  "fileLinks", "pendingFiles", "renderItem", "noteBox", "actionsMenu", "menuKeys", "remindOffered", "whyNoReminder", "isRecurring", "enterSends"]
         script = self.structure_script() + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 let actionsOpen = "";
@@ -4337,8 +4336,7 @@ const release = [];
 window.board = { attach: (f) => new Promise(done => release.push(() => done({ id: "abcdefghij0123456789.png", name: f.name, type: f.type, size: f.size }))),
                  attachmentUrl: (id) => "/api/attachments/" + id + "?token=t" };
 const writes = [];
-const state = { streams: [], canWrite: true, items: [], talk: [], db: { doc: (path) => ({ update: async (data) => { writes.push([path, data]); } }),
-                                           collection: (name) => ({ add: async (data) => { writes.push([name, data]); return { id: "new" }; } }) } };
+const state = { streams: [], canWrite: true, items: [], talk: [], db: { batch: async (all) => { for (const w of all) writes.push([w.doc_id ? w.collection + "/" + w.doc_id : w.collection, w.data]); } } };
 const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
 const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, fail = (e) => { throw e; }, clearSendFailure = () => {};
 waits = () => false;
@@ -4385,7 +4383,7 @@ const button = (node, label) => all(node).find(n => n.tag === "button" && textOf
     def test_page_send_banner_clears_after_the_server_comes_back(self):
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith(("const FILE_MAX_BYTES", "const SERVER_DOWN", "const COLLECTIONS"))]
-        names = ["timed", "unseen", "fail", "clearSendFailure", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize",
+        names = ["timed", "unseen", "fail", "clearSendFailure", "sendItem", "talkLine", "replyPatch", "acceptFiles", "isImageFile", "fileSize",
                  "fileLink", "fileLinks", "pendingFiles", "noteBox", "actionsMenu", "menuKeys", "remindOffered", "whyNoReminder", "isRecurring", "enterSends", "draftInReach", "dropSettledChoices", "start", "jumpToHash", "askNamed"]
         script = self.structure_script() + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 let actionsOpen = "";
@@ -4406,11 +4404,11 @@ const write = async () => {
 // the connection drops (and on each failed retry), the snapshot once the server is back.
 const snapshots = [], streamErrors = [];
 const state = { canWrite: true, error: "", loaded: 0, items: [], talk: [], db: {
-  doc: () => ({ update: write }),
-  collection: () => ({ add: write, onSnapshot: (callback, onError) => { snapshots.push(callback); streamErrors.push(onError); } }) } };
+  batch: write,
+  collection: () => ({ onSnapshot: (callback, onError) => { snapshots.push(callback); streamErrors.push(onError); } }) } };
 const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
 globalThis.location = { hash: "" };
-const noticeNew = () => {}, tick = () => {}, showEcho = () => {}, showMirror = () => {}, showPushSetting = () => {}, showOverviewSetting = () => {}, showPhoneSettings = () => {};
+const renderSoon = () => {}, noticeNew = () => {}, tick = () => {}, showEcho = () => {}, showMirror = () => {}, showPushSetting = () => {}, showOverviewSetting = () => {}, showPhoneSettings = () => {};
 function render() {}
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
 const button = (node, label) => all(node).find(n => n.tag === "button" && textOf(n) === label);
@@ -5389,7 +5387,7 @@ async function loadAll() { state.items = (await read("/api/docs/items")).docs.ma
         self.start_server()
         self.write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "Test", "lastNo": 56}})
         page = PAGE.read_text()
-        names = ["zoneName", "hasNumber", "takeNumber", "logTalk", "scheduleWords", "scheduleOf", "newRecurringCard", "sendNewStream"]
+        names = ["zoneName", "hasNumber", "takeNumber", "talkLine", "scheduleWords", "scheduleOf", "newRecurringCard", "sendNewStream"]
         consts = [line for line in page.splitlines() if line.startswith(("const DAY_NAMES", "const SCHEDULE_KINDS"))]
         script = self.NODE_PRELUDE + """
 globalThis.fetch = (path, options) => realFetch(base + path, options);
