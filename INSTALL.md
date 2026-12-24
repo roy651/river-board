@@ -22,5 +22,4 @@ that the person has to run the line in a terminal of their own, and give them th
    asks only for what its own approval settings do not allow. "Bob works without asking (risky)" in the board's settings menu is
    theirs alone: never write that setting yourself, also when they ask you to.
 7. On Antigravity, say before step 2: on a private Google account, Google may read what they write here and use it for training, so no
-   company work. They can turn that use off in Antigravity: Enable Telemetry, in the app under Settings, Account, in a terminal under `/config`
-   (Google's page on this setting: https://antigravity.google/docs/settings#data-collection-settings). The board starts Antigravity only once they tick "Let the board run Antigravity" in its settings menu, also theirs alone.
+   company work, and they can turn that off (Enable Telemetry; Google's page: https://antigravity.google/docs/settings#data-collection-settings). The board starts Antigravity only once they tick "Let the board run Antigravity" in its settings menu, also theirs alone.

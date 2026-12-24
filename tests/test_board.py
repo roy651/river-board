@@ -1212,7 +1212,7 @@ console.log(JSON.stringify({
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith(("const STATE_ORDER", "const CHILD_LINE_MOST") + LISTENING_CONSTS)]
         names = ["isRecurring", "parkedNote", "markParked", "facts", "rankOf", "streamOrder", "archiveOrder", "scrollShift", "chooseAnchor", "stateKey", "dimmed", "frameClasses", "childLine", "parentLine", "familyLink", "workLine", "workList"]
-        return self.page_helpers() + "let heldRead = null, manualOn = false;\nlet listening = { sessions: [], home: \"home\" };\nconst state = { items: [], reads: [], streams: [] };\nconst editing = new Set();\n" + "\n".join(consts) + "\n" + "\n".join(page_function(name) for name in names) + "\n"
+        return self.page_helpers() + "let heldRead = null, manualOn = false;\nlet listening = { sessions: [], home: \"home\" };\nconst state = { items: [], reads: [], streams: [] };\nconst editing = new Set();\n" + "\n".join(consts) + "\n" + "\n".join(page_function(name) for name in names) + "\n" + "function titleTalk() { return null; }  // the icon of a card the board runs needs a board server\n"
 
     def test_page_orders_cards_by_state(self):
         script = self.order_script() + """
