@@ -1,0 +1,3 @@
+{"at": "2026-12-23T17:28:34Z", "card": "w1", "state": "running", "prevState": null, "asks": 0, "decisions": 0, "deadline": null, "area": "Infra", "seed": true}
+{"at": "2026-12-23T17:28:34Z", "card": "w2", "state": "running", "prevState": null, "asks": 0, "decisions": 0, "deadline": null, "area": null, "seed": true}
+{"at": "2026-12-23T17:28:34Z", "card": "w1", "state": "running", "prevState": "running", "asks": 0, "decisions": 0, "deadline": null, "area": "Infra"}

@@ -1,0 +1,11 @@
+{
+  "id": "5c1414ca57434508",
+  "name": "Noa",
+  "createdAt": "2026-12-23T17:28:34Z",
+  "expiresAt": "2099-01-01T00:00:00Z",
+  "usedAt": null,
+  "tokenHash": "5d959bceda18e395232d45649746953a6cff5cb910c129f86174f5f56ad855f6",
+  "admin": false,
+  "manager": false,
+  "role": "member"
+}

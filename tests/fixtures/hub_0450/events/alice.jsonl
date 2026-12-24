@@ -1,0 +1,6 @@
+{"at": "2026-12-23T17:28:34Z", "type": "cards", "member": "dan", "seq": 1}
+{"at": "2026-12-23T17:28:34Z", "type": "cards", "member": "erik", "seq": 2}
+{"at": "2026-12-23T17:28:34Z", "type": "trackers", "card": "w1", "names": ["Dan"], "seq": 3}
+{"at": "2026-12-23T17:28:34Z", "type": "status", "noteId": "note-to-dan-1", "fyi": false, "member": {"id": "dan", "name": "Dan"}, "status": "taken", "statuses": {"dan": {"taken": true, "answered": false, "done": false, "takenAt": "2026-12-23T17:28:34Z"}, "erik": {"taken": false, "answered": false, "done": false}}, "seq": 4}
+{"at": "2026-12-23T17:28:34Z", "type": "card", "member": "erik", "card": "w9", "removed": true, "seq": 5}
+{"at": "2026-12-23T17:28:34Z", "type": "status", "noteId": "note-to-dan-1", "fyi": false, "status": "left", "member": {"id": "erik", "name": "Erik"}, "statuses": {"dan": {"taken": true, "answered": false, "done": false, "takenAt": "2026-12-23T17:28:34Z"}, "erik": {"taken": false, "answered": false, "done": false, "left": true}}, "seq": 6}

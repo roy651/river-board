@@ -3,15 +3,23 @@
 Usage:
   python3 river_hub.py serve --data <folder> --port <port> [--host <address>]
   python3 river_hub.py invite --data <folder> --name <name> [--role member|manager|admin|manager,admin] [--days 7]
-                       [--url http://<host>:<port>]
-  python3 river_hub.py role --data <folder> --name <name or member id> [--admin on|off] [--manager on|off]
-  python3 river_hub.py remove --data <folder> <member id>
-  python3 river_hub.py members --data <folder>
+                       [--url http://<host>:<port>] [--team <id>]
+  python3 river_hub.py role --data <folder> --name <name or member id> [--admin on|off] [--manager on|off] [--team <id>]
+  python3 river_hub.py remove --data <folder> [--team <id>] <member id>
+  python3 river_hub.py members --data <folder> [--team <id>]
+  python3 river_hub.py owner --data <folder> --name <name or member id> [--team <id>]
+  python3 river_hub.py --dry-run-move --data <folder>
 
 `serve` runs the hub. `invite` prints a one-time link a person trades for a member token with `board.py team join
 <link>`; it is valid for --days days. `role` gives or takes a member's two permissions. `remove` revokes a member's token
 at once. `invite`, `role`, `remove` and `members` work on the data folder directly, also while the hub runs: the hub
-reads members and invites from their files at every request.
+reads members and invites from their files at every request. They speak of the first team, unless --team names another.
+
+One server holds several teams, each in a folder of its own, teams/<team id>/, with its own Hub and lock (see "Several
+teams on one server"). A token names its team, `<secret>.<team id>`; one without a dot is of the first team, whose id is
+"first". `owner` says which member owns the server: the owner sees the list of teams, hands out the one-time links that
+open a new one, and closes one. The data folder of a hub before 0.48.0 is moved at the first start;
+`--dry-run-move` says what that would do.
 
 A member holds two permissions, neither, one or both. `admin`: the team's settings (invites, removals, the default, the
 areas, and people's permissions). `manager`: the numbers per person, that is Insights' row per person, the waits of
@@ -20,7 +28,7 @@ totals and their own row. A member file from before 0.40.0 has only `role`: its 
 "member", for older boards. The hub keeps at least one admin: it refuses to take the last one's permission or to remove
 them (a leave is not refused; `role` then makes an admin again).
 
-The data folder holds team.json (with the team's visibility, public or private, and visibilityAt, when an admin last
+A team's folder holds team.json (with the team's visibility, public or private, and visibilityAt, when an admin last
 changed it), members/<id>.json, invites/<id>.json, notes/<id>.json, an event log per member (events/<id>.jsonl, with
 its last number in events/<id>.seq), the answers already given per member to each client id in the last 30 days
 (clients/<id>.json), the latest version of each card a member shares (cards/<member id>/<card id>.json) and a line per
@@ -69,12 +77,18 @@ from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
+from urllib.request import urlopen
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None  # Windows
 
 PING_SECONDS = float(os.environ.get("RIVER_HUB_PING_SECONDS", 15))  # a stream gets a ping, and its token is checked again, this often
 EVENT_DAYS = float(os.environ.get("RIVER_HUB_EVENT_DAYS", 30))        # events older than this are dropped from the logs
 TRIM_SECONDS = float(os.environ.get("RIVER_HUB_TRIM_SECONDS", 86400))  # the logs are trimmed at start and this often after
 SOCKET_TIMEOUT = 30        # a connection that sends or takes nothing this long is closed (a stream's writes too)
-MAX_CONNECTIONS = 64       # connections served at once; one more is closed at once
+MAX_CONNECTIONS = 256      # connections served at once; one more is closed at once
 STREAM_QUEUE = 1000        # events waiting for one stream; a stream that falls this far behind is closed
 CLIENT_DAYS = 30           # how long the answer to a client id is kept
 MAX_BODY = 1024 * 1024
@@ -166,8 +180,11 @@ def read_json(path, fallback=None):
 
 
 def write_json(path, data):
-    """Writes the file whole, readable by the owner only, through a temporary file."""
-    path.parent.mkdir(parents=True, exist_ok=True)
+    """Writes the file whole, readable by the owner only, through a temporary file. It makes the folder the file goes
+    into, but no folder above that and never a team's own (teams/<id>/): a request still under way when its team is
+    closed must not bring the team back."""
+    if path.parent.parent.name != "teams":
+        path.parent.mkdir(exist_ok=True)
     temporary = path.with_name(path.name + ".tmp")
     temporary.unlink(missing_ok=True)
     with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
@@ -263,13 +280,14 @@ def member_id_for(data, name):
     return candidate
 
 
-def new_invite(data, name, role, days=INVITE_DAYS):
-    """Writes an invite and returns (invite, token). The token is shown once; the file keeps its hash."""
+def new_invite(data, name, role, days=INVITE_DAYS, team_id="first"):
+    """Writes an invite and returns (invite, token). The token is shown once; the file keeps its hash. `team_id` is the
+    team's, which the token names: the caller knows it, and nothing on the disk decides it."""
     if not isinstance(role, str) or role not in ROLES:
         raise Refused(400, "role is member, manager, admin or manager,admin")
     if not isinstance(name, str) or not name.strip():
         raise Refused(400, "an invite needs a name")
-    token = secrets.token_urlsafe(24)
+    token = secrets.token_urlsafe(24) + "." + team_id
     invite = {"id": secrets.token_hex(8), "name": name.strip()[:60], "createdAt": now_text(),
               "expiresAt": (datetime.now(timezone.utc) + timedelta(days=days)).isoformat(timespec="seconds").replace("+00:00", "Z"),
               "usedAt": None, "tokenHash": token_hash(token)}
@@ -557,9 +575,12 @@ class Stream:
 class Hub:
     """The notes, the event logs, the open streams and the shared cards, in memory and on disk, under one lock."""
 
-    def __init__(self, data):
+    def __init__(self, data, team_id="first"):
         self.data = data
+        self.id = team_id  # as Teams gives it, never read from the disk: the owner of the server is known by it
+        self.closed = False  # set once the owner of the server closed the team (Teams.close)
         self.lock = threading.RLock()
+        (data / "cards").mkdir(exist_ok=True)  # write_json makes only the last folder of cards/<member>/
         self.notes = {}
         for path in (data / "notes").glob("*.json"):
             note = read_json(path)
@@ -717,7 +738,7 @@ class Hub:
         if not lines:
             return
         path = self.data / "changes" / (owner_id + ".jsonl")
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path.parent.mkdir(exist_ok=True)
         with open(path, "a+b") as file:
             if file.tell() > 0:
                 file.seek(-1, os.SEEK_END)
@@ -824,6 +845,9 @@ class Hub:
             if is_text(body.get("area"), AREA_MAX) and body["area"].strip():
                 note["area"] = body["area"].strip()  # of the card it was sent from; one that is no name is left out, not refused
             answered = self.notes.get(body.get("answers")) if isinstance(body.get("answers"), str) else None
+            if answered is None and isinstance(body.get("answers"), str):
+                # A board that changed its team: the ids of people are of the old team, and mean others here.
+                raise Refused(409, "this answers a note this team does not have, so it was not sent")
             if answered and member["id"] in answered["status"] and [m["id"] for m in to] == [answered["from"]["id"]]:
                 note["answers"] = answered["id"]  # the FYI note this one answers, when its writer received it from this recipient
             self.save_note(note)
@@ -1238,10 +1262,11 @@ class Hub:
         raise Refused(409, "that card is not shared")
 
     def set_team(self, body):
-        """POST /api/team: the team's visibility and its list of areas, either or both. Both are checked before
-        either is written."""
-        if "visibility" not in body and "areas" not in body:
+        """POST /api/team: the team's name, its visibility and its list of areas, any of them. All are checked before
+        one is written."""
+        if "visibility" not in body and "areas" not in body and "name" not in body:
             raise Refused(400, "visibility is public or private")
+        name = clean_name(body["name"], "a team") if "name" in body else None
         if "visibility" in body and body["visibility"] not in ("public", "private"):
             raise Refused(400, "visibility is public or private")
         areas = body.get("areas")
@@ -1249,6 +1274,8 @@ class Hub:
                                     and all(isinstance(area, str) and area.strip() and len(area) <= AREA_MAX for area in areas)):
             raise Refused(400, "areas is a list of at most " + str(AREAS_MAX) + " texts of 1 to " + str(AREA_MAX) + " characters")
         with self.lock:
+            if name is not None:
+                write_json(self.data / "team.json", dict(team_info(self.data), name=name))
             if "areas" in body:
                 write_json(self.data / "team.json", dict(team_info(self.data), areas=list(dict.fromkeys(areas))))
             if "visibility" in body:
@@ -1587,8 +1614,476 @@ def query_value(url, name):
     return parse_qs(url.query).get(name, [None])[0]
 
 
+# Several teams on one server.
+#
+# The data folder of the server holds:
+#   teams/<team id>/       one team: every file named in this module's docstring. The first team's id is "first"
+#   closed/<id>.<date>/    a closed team's folder, deleted CLOSED_DAYS after that date
+#   passes/<id>.json       the one-time links that open a new team: {id, tokenHash, createdAt, expiresAt, usedAt, team}
+#   server.json            {owner: {team, member}}, the member who owns the server
+#   hub.json               the port, --url and pid of the hub that runs
+#   hub.lock               held while a hub runs here, so that there is one
+#   before-teams/          what a hub before 0.48.0 kept, as it was when this version moved it. Nothing reads it
+#   team.json.tmp/         a folder, where that hub puts a file at its start, so that it does not start here (see move_steps)
+
+FIRST_TEAM = "first"
+TEAM_ID = re.compile(r"[a-z0-9]{1,16}")
+# A token, and an invite, is <secret>.<team id>, and a pass's link ends in .open, which no team's id is. The secret comes
+# first so that the secret check of every board, those before 0.48.0 too, knows them and keeps the card at home.
+PASS_END = ".open"
+CLOSED_NAME = re.compile(r"[a-z0-9]{1,16}\.(\d{4}-\d{2}-\d{2})")
+TEAMS_MAX = 20             # teams open at once
+CLOSED_DAYS = 30           # how long a closed team's folder is kept
+NAME_MAX = 60              # characters of a team's name and of a person's
+FAILED_MAX = 30            # unknown tokens, invites and passes from one address in FAILED_SECONDS; then it is refused
+FAILED_SECONDS = 600
+OLD_ENTRIES = ("team.json", "members", "invites", "notes", "events", "clients", "cards", "changes", "removed", "features", "tracks")
+OLDER_HUB_STOP = "team.json.tmp"
+MOVED = ".moved"           # in teams/first: the move put it there whole. Nothing else that is there is trusted
+SPACE_MARGIN = 20 * 1024 * 1024  # free bytes the move wants beside the copy
+GOING_BACK = """This folder holds several teams, each in teams/<team id>/. A hub before 0.48.0 cannot read it. It would find no
+members here and refuse every board, so this folder stands where it writes at its start, and it ends there.
+How to go back to it: docs/reference.md of river-board, "Several teams on one server".
+"""
+
+# Who may use each address. "owner or pass": the owner of the server, or anyone who brings a one-time pass in the body.
+# "/join/" stands for every address that starts with it. tests/test_hub_teams.py tries each row with another team's token.
+ROUTES = {
+    ("GET", "/api/hello"): "anyone",
+    ("POST", "/join/"): "anyone",
+    ("GET", "/api/me"): "member",
+    ("GET", "/api/members"): "member",
+    ("GET", "/api/cards"): "member",
+    ("GET", "/api/cards/mine"): "member",
+    ("GET", "/api/card"): "member",
+    ("GET", "/api/overview"): "member",
+    ("GET", "/api/insights"): "member",
+    ("GET", "/api/tracks"): "member",
+    ("GET", "/events"): "member",
+    ("POST", "/api/presence"): "member",
+    ("POST", "/api/send"): "member",
+    ("POST", "/api/reply"): "member",
+    ("POST", "/api/take"): "member",
+    ("POST", "/api/done"): "member",
+    ("POST", "/api/cards"): "member",
+    ("POST", "/api/track"): "member",
+    ("POST", "/api/untrack"): "member",
+    ("POST", "/api/leave"): "member",
+    ("GET", "/api/invites"): "admin",
+    ("POST", "/api/invites"): "admin",
+    ("POST", "/api/remove"): "admin",
+    ("POST", "/api/role"): "admin",
+    ("POST", "/api/team"): "admin",
+    ("GET", "/api/teams"): "owner",
+    ("POST", "/api/teams"): "owner or pass",
+    ("POST", "/api/teams/close"): "owner",
+    ("POST", "/api/passes"): "owner",
+}
+
+
+def team_folder(root, team_id):
+    """A team's folder, for the commands. Until the first start moves the files, the first team is in the data folder itself."""
+    folder = root / "teams" / str(team_id)
+    if team_id == FIRST_TEAM and ((root / "team.json").is_file() or not (root / OLDER_HUB_STOP).is_dir()):
+        return root
+    if TEAM_ID.fullmatch(str(team_id)) and folder.is_dir():
+        return folder
+    raise Refused(404, "no team " + str(team_id) + " (the teams are the folders in " + str(root / "teams") + ")")
+
+
+def clean_name(name, whose):
+    """The name of a team or a person in one line, or 400."""
+    name = " ".join(name.split()) if isinstance(name, str) else ""
+    if not 1 <= len(name) <= NAME_MAX:
+        raise Refused(400, whose + " needs a name of 1 to " + str(NAME_MAX) + " characters")
+    return name
+
+
+def server_owner(root):
+    """{team, member} of the member who owns the server, or {}."""
+    record = read_json(root / "server.json", {})
+    owner = record.get("owner") if isinstance(record, dict) else None
+    return owner if isinstance(owner, dict) else {}
+
+
+def set_owner(root, team_id, member_id):
+    write_json(root / "server.json", {"owner": {"team": team_id, "member": member_id}})
+
+
+def keep_the_owner(root, team_id, member_id):
+    """Refuses to remove the member who owns the server: nobody could then open or close a team."""
+    if server_owner(root) == {"team": team_id, "member": member_id}:
+        raise Refused(409, member_id + " owns this server: give it to someone else first (river_hub.py owner)")
+
+
+def first_admin(data):
+    """The admin who joined first, or None."""
+    return min((member for member in members(data) if member["admin"]), key=lambda member: str(member.get("joinedAt")), default=None)
+
+
+# The move of a data folder from before 0.48.0, at the first start.
+
+def free_path(path):
+    """This path, or with -2, -3 ... when something is there."""
+    candidate, n = path, 2
+    while candidate.exists():
+        candidate, n = path.with_name(path.name + "-" + str(n)), n + 1
+    return candidate
+
+
+def files_in(path):
+    """{relative path: size} of a file, or of every file under a folder."""
+    found = [path] if path.is_file() else [file for file in path.rglob("*") if file.is_file()]
+    return {str(file.relative_to(path.parent)): file.stat().st_size for file in found}
+
+
+def space_for_copy(root, names):
+    """Refuses when the disk could fill during the copy: a full disk would also stop the older hub."""
+    sizes = [size for name in names for size in files_in(root / name).values()]
+    needed, free = sum(sizes) + 4096 * len(sizes) + SPACE_MARGIN, shutil.disk_usage(root).free
+    if free < needed:
+        raise Refused(507, "the move copies the data first and needs " + kb(needed) + " free, there are " + kb(free) + ". Nothing was changed: the older hub still works here")
+
+
+def move_steps(root):
+    """What is left of the move, as [(what it does, the function that does it)], in order; empty when it is done.
+
+    One rename decides: team.json goes to before-teams/. Before it the older files are where they were, an older hub
+    starts on them as ever, and the copy counts for nothing: a stop there means that the next start copies again, with what
+    came in meanwhile. After it no older hub starts here: without a team.json its first act is to write one through
+    team.json.tmp, and a folder stands there. It would find no members and answer 401, and every board would count as
+    removed. What is left then is renames, which need no space, and the next start does the ones a stop left out."""
+    first, copy, kept = root / "teams" / FIRST_TEAM, root / "teams" / (FIRST_TEAM + ".copy"), root / "before-teams"
+    team_file, stop = root / "team.json", root / OLDER_HUB_STOP
+    old = [name for name in OLD_ENTRIES if (root / name).exists()]
+    copied = not team_file.exists() and (copy / MOVED).exists()  # team.json went away only once the copy was whole
+    begins = team_file.exists() or (bool(old) and not copied and not stop.is_dir())
+    if begins and (first / MOVED).exists():
+        raise Refused(409, "both " + str(team_file) + " and " + str(first) + " hold a team. The second was moved there before. Put one of them away and start again: see Several teams on one server in docs/reference.md")
+    steps = []
+
+    def copy_old():
+        shutil.rmtree(copy, ignore_errors=True)  # of a move that was stopped
+        copy.mkdir(parents=True)
+        for name in OLD_ENTRIES:
+            if not (root / name).exists():
+                continue
+            if (root / name).is_dir():
+                shutil.copytree(root / name, copy / name)
+            else:
+                shutil.copy2(root / name, copy / name)
+            if files_in(root / name) != files_in(copy / name):
+                raise Refused(500, name + " changed while it was copied: stop the older hub first, then start this one again")
+        (copy / MOVED).write_text(now_text(), encoding="utf-8")
+        if hasattr(os, "sync"):
+            os.sync()  # the copy is on the disk before it counts
+
+    def name_owner(member):
+        set_owner(root, FIRST_TEAM, member["id"])
+
+    def stop_older_hub():
+        kept.mkdir(exist_ok=True)
+        if stop.is_file():
+            stop.unlink()  # of a write of the older hub that was cut off
+        stop.mkdir(exist_ok=True)
+        (stop / "GOING-BACK.txt").write_text(GOING_BACK, encoding="utf-8")
+
+    def set_aside(path):
+        steps.append(("rename " + str(path.relative_to(root)) + ", which is not of this move, to " + free_path(path.with_name(path.name + ".aside")).name,
+                      lambda: os.replace(path, free_path(path.with_name(path.name + ".aside")))))
+
+    def put_away(name):
+        kept.mkdir(exist_ok=True)
+        os.replace(root / name, free_path(kept / name))
+
+    if begins:
+        if first.exists():
+            set_aside(first)
+        if kept.exists():
+            steps.append(("rename before-teams, of an earlier move, to " + free_path(kept).name, lambda: os.replace(kept, free_path(kept))))
+        if not team_file.exists():
+            steps.append(("write team.json, which is missing", lambda: team_info(root)))
+        steps.append(("copy " + ", ".join(old) + " to teams/" + copy.name, copy_old))
+        owner = server_owner(root)
+        if owner.get("team") != FIRST_TEAM or not (root / "members" / (str(owner.get("member")) + ".json")).is_file():
+            admin = first_admin(root)
+            if admin:
+                steps.append(("make " + admin["name"] + " (" + admin["id"] + "), the first admin, the owner of the server", lambda: name_owner(admin)))
+        steps.append(("make the folder " + OLDER_HUB_STOP + "/, so that a hub before 0.48.0 does not start here any more", stop_older_hub))
+        steps.append(("rename team.json to before-teams/team.json: from here on the copy counts", lambda: put_away("team.json")))
+    elif not copied and not (first / MOVED).exists() and not stop.is_dir():  # a new server
+        if first.exists():
+            set_aside(first)
+        steps.append(("make teams/" + FIRST_TEAM, lambda: (copy.mkdir(parents=True, exist_ok=True), (copy / MOVED).write_text(now_text(), encoding="utf-8"))))
+    if copied and first.exists():
+        set_aside(first)
+    if copied or steps:
+        steps.append(("rename teams/" + copy.name + " to teams/" + FIRST_TEAM, lambda: os.replace(copy, first)))
+    if not begins and not stop.is_dir():
+        steps.append(("make the folder " + OLDER_HUB_STOP + "/, so that a hub before 0.48.0 does not start here", lambda: (stop.mkdir(), (stop / "GOING-BACK.txt").write_text(GOING_BACK, encoding="utf-8"))))
+    for name in old:
+        if name != "team.json":
+            steps.append(("rename " + name + " to before-teams/" + name, lambda name=name: put_away(name)))
+    return steps
+
+
+def move_to_teams(root):
+    """The move at the start. When it cannot get to the rename that decides, it takes away what it made, so that the older
+    hub finds its data, its disk and its start as they were."""
+    names = [name for name in OLD_ENTRIES if (root / name).exists()]
+    moving = (root / "team.json").exists()
+    steps = move_steps(root)
+    if moving:
+        space_for_copy(root, names)
+    try:
+        for what, act in steps:
+            if names:  # a new server has nothing to say
+                print("river hub, move to several teams: " + what, file=sys.stderr, flush=True)
+            act()
+    except (OSError, Refused):
+        if moving and (root / "team.json").exists():
+            shutil.rmtree(root / "teams" / (FIRST_TEAM + ".copy"), ignore_errors=True)
+            shutil.rmtree(root / OLDER_HUB_STOP, ignore_errors=True)
+            try:
+                (root / "before-teams").rmdir()  # made for the rename that did not come; one that holds something stays
+            except OSError:
+                pass
+        raise
+
+
+# One hub on a data folder: two would each keep their own copy in memory, and write over each other.
+
+def hold_data(root):
+    """Holds hub.lock, and gives the open file: the lock ends with the process, however it ends. Refuses when another hub
+    has it. Without fcntl (Windows) there is no such lock."""
+    if fcntl is None:
+        return None
+    file = open(root / "hub.lock", "a+", encoding="utf-8")
+    try:
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        file.close()
+        raise Refused(409, "another hub runs on " + str(root) + ": stop it first")
+    return file
+
+
+def refuse_beside_older_hub(root, own_port):
+    """A hub before 0.48.0 holds no lock. It wrote its port and process into hub.json: when that process lives and a hub
+    answers on that port of this machine, this one does not start."""
+    served = read_json(root / "hub.json", {}) or {}
+    port, pid = served.get("port"), served.get("pid")
+    if not isinstance(port, int) or not isinstance(pid, int) or port == own_port or pid == os.getpid():
+        return
+    try:
+        if os.name == "posix":
+            os.kill(pid, 0)
+    except ProcessLookupError:
+        return
+    except OSError:
+        pass  # of another user, so it lives
+    try:
+        with urlopen("http://127.0.0.1:" + str(port) + "/api/hello", timeout=3) as answer:
+            running = json.loads(answer.read()).get("hub") == "river-hub"
+    except (OSError, ValueError, AttributeError):
+        return
+    if running:
+        raise Refused(409, "a hub runs on this data folder already, on port " + str(port) + ": stop it first")
+
+
+def say_move(root):
+    """--dry-run-move: the steps, and nothing changed."""
+    if not root.is_dir():
+        raise SystemExit("no data folder at " + str(root))
+    try:
+        steps = move_steps(root)
+    except Refused as refusal:
+        raise SystemExit("The first start would refuse: " + str(refusal))
+    if not steps:
+        print("Nothing to move: " + str(root) + " holds its teams in teams/ already.")
+        return
+    sizes = [size for name in OLD_ENTRIES if (root / name).exists() for size in files_in(root / name).values()]
+    print("The first start would move " + str(root) + " (" + str(len(sizes)) + " files, " + kb(sum(sizes)) + ", " + str(len(members(root))) + " members; "
+          + kb(shutil.disk_usage(root).free) + " free):")
+    if (root / "team.json").exists():
+        try:
+            space_for_copy(root, [name for name in OLD_ENTRIES if (root / name).exists()])
+        except Refused as refusal:
+            print("  It would refuse: " + str(refusal) + ".")
+    for n, (what, _) in enumerate(steps, 1):
+        print("  " + str(n) + ". " + what)
+    print("Dry run: nothing was changed.")
+
+
+class Teams:
+    """The teams of one server: a Hub for each folder in teams/, the passes that open a new one, and the owner. A Hub never
+    sees another one. The lock guards the list of teams and the passes; it is taken before a Hub's lock, never after."""
+
+    def __init__(self, root):
+        self.root = root
+        self.lock = threading.RLock()
+        self.failed_lock = threading.Lock()
+        self.failed = {}      # address -> time.monotonic() of its failed tokens in the last FAILED_SECONDS
+        self.known = set()    # (address, token hash) of the member tokens that were good from there
+        for left in (root / "teams").glob("*.new"):
+            shutil.rmtree(left, ignore_errors=True)  # of a stop while a team was made
+        self.hubs = {path.name: Hub(path, path.name) for path in sorted((root / "teams").iterdir()) if path.is_dir() and TEAM_ID.fullmatch(path.name)}
+        self.tidy()
+
+    def hub_of(self, token):
+        """The Hub of the team a token, an invite or a missing token (the first team) names, or None. It says nothing
+        about whether the token is good."""
+        _, dot, team_id = (token or "").rpartition(".")
+        return self.hubs.get(team_id if dot else FIRST_TEAM)
+
+    # Failed tokens. An address with too many is refused before its token is looked at, except a token that was good
+    # from there: one removed board must not lock out the others behind the same address.
+
+    def check_address(self, address, token):
+        with self.failed_lock:
+            if token and (address, token_hash(token)) in self.known:
+                return
+            since = time.monotonic() - FAILED_SECONDS
+            if len([at for at in self.failed.get(address, []) if at > since]) >= FAILED_MAX:
+                raise Refused(429, "too many unknown tokens from this address: try again in " + str(round(FAILED_SECONDS / 60)) + " minutes")
+
+    def count_failed(self, address):
+        with self.failed_lock:
+            since = time.monotonic() - FAILED_SECONDS
+            self.failed = {key: times for key, times in self.failed.items() if times[-1] > since}
+            self.failed[address] = [at for at in self.failed.get(address, []) if at > since] + [time.monotonic()]
+
+    def passed(self, address, token):
+        with self.failed_lock:
+            self.known.add((address, token_hash(token)))
+
+    # The owner.
+
+    def is_owner(self, team_id, member_id):
+        return server_owner(self.root) == {"team": team_id, "member": member_id}
+
+    def first_owner(self, team_id, member):
+        """On a new server the first admin who joins the first team becomes its owner."""
+        with self.lock:
+            if team_id == FIRST_TEAM and member["admin"] and not (self.root / "server.json").exists():
+                set_owner(self.root, team_id, member["id"])
+
+    def listed(self):
+        """The teams as the owner sees them: no member's name, and nothing of what the team shares."""
+        with self.lock:  # so that no team is closed meanwhile
+            return [self.row(hub) for hub in self.hubs.values()]
+
+    def row(self, hub):
+        files = []
+        for path in hub.data.rglob("*"):
+            try:
+                files += [path.stat()] if path.is_file() else []
+            except OSError:
+                pass  # a temporary file that its write has renamed since
+        with hub.lock:
+            seen = [parse_time(entry["lastSeen"]) for entry in hub.seen.values() if entry.get("lastSeen")]
+        last = max([datetime.fromtimestamp(file.st_mtime, timezone.utc) for file in files] + seen)
+        return {"id": hub.id, "name": team_info(hub.data).get("name"), "members": len(members(hub.data)), "bytes": sum(file.st_size for file in files),
+                "lastUse": utc_text(last), "owners": server_owner(self.root).get("team") == hub.id}
+
+    # Opening and closing a team.
+
+    def new_pass(self):
+        """A one-time pass and its token. Only its hash is stored."""
+        token = secrets.token_urlsafe(24)
+        made = {"id": secrets.token_hex(8), "tokenHash": token_hash(token), "createdAt": now_text(),
+                "expiresAt": utc_text(datetime.now(timezone.utc) + timedelta(days=INVITE_DAYS)), "usedAt": None, "team": None}
+        self.save_pass(made)
+        return made, token
+
+    def save_pass(self, record):
+        write_json(self.root / "passes" / (record["id"] + ".json"), record)
+
+    def usable_pass(self, token):
+        wanted = token_hash(token)
+        passes = [record for record in (read_json(path) for path in (self.root / "passes").glob("*.json")) if isinstance(record, dict)]
+        found = next((record for record in passes if hmac.compare_digest(record.get("tokenHash", ""), wanted)), None)
+        if found is None:
+            raise Refused(404, "no such link to open a team")
+        if found.get("usedAt"):
+            raise Refused(410, "this link was used already: ask the owner of the server for a new one")
+        if parse_time(found["expiresAt"]) <= datetime.now(timezone.utc):
+            raise Refused(410, "this link has expired: ask the owner of the server for a new one")
+        return found
+
+    def open(self, body, pass_token=None):
+        """Makes a team and its first admin. The pass is used up under the same lock, and first: a stop in between
+        costs the pass, never gives two teams. The folder is made under another name and renamed when it is whole."""
+        with self.lock:
+            used = self.usable_pass(pass_token) if pass_token is not None else None
+            team_name, person_name = clean_name(body.get("team"), "a team"), clean_name(body.get("name"), "the person who opens a team")
+            if len(self.hubs) >= TEAMS_MAX:
+                raise Refused(409, "this server holds " + str(TEAMS_MAX) + " teams, the most it takes: its owner can close one")
+            team_id = secrets.token_hex(4)
+            while team_id in self.hubs or any((self.root / "closed").glob(team_id + ".*")):
+                team_id = secrets.token_hex(4)
+            token, at = secrets.token_urlsafe(32) + "." + team_id, now_text()
+            member = {"name": person_name, "timeZone": body.get("timeZone") if isinstance(body.get("timeZone"), str) else None, "tokenHash": token_hash(token), "joinedAt": at}
+            member.update(permission_fields(True, False))
+            if used:
+                self.save_pass(dict(used, usedAt=at, team=team_id))
+            folder, new = self.root / "teams" / team_id, self.root / "teams" / (team_id + ".new")
+            try:
+                new.mkdir()
+                member["id"] = member_id_for(new, person_name)
+                write_json(new / "team.json", {"name": team_name, "mode": "hub", "visibility": "public", "openedAt": at})
+                write_json(new / "members" / (member["id"] + ".json"), member)
+                os.replace(new, folder)
+                self.hubs[team_id] = Hub(folder, team_id)
+            except Exception:
+                shutil.rmtree(new, ignore_errors=True)
+                if used and not folder.exists():
+                    self.save_pass(used)
+                raise
+        return {"member": {key: member[key] for key in ("id", "name", "role")}, "token": token, "team": team_info(folder)}
+
+    def close(self, team_id, name):
+        """POST /api/teams/close: the owner closes a team, and names it to say so. Its tokens stop at once, and its
+        folder is kept, renamed, for CLOSED_DAYS."""
+        with self.lock:
+            hub = self.hubs.get(team_id) if isinstance(team_id, str) else None
+            if hub is None:
+                raise Refused(404, "no such team")
+            if server_owner(self.root).get("team") == team_id:
+                raise Refused(409, "the owner of this server is on this team: it cannot be closed")
+            if not isinstance(name, str) or name.split() != str(team_info(hub.data).get("name")).split():
+                raise Refused(409, "that is not the team's name: nothing was closed")
+            (self.root / "closed").mkdir(exist_ok=True)
+            with hub.lock:
+                hub.closed = True  # first: a request under way that finds the folder gone is told so (Handler.safely)
+                try:
+                    os.replace(hub.data, self.root / "closed" / (team_id + "." + now_text()[:10]))
+                except OSError:
+                    hub.closed = False
+                    raise
+                del self.hubs[team_id]
+                for streams in hub.streams.values():
+                    for stream in streams:
+                        stream.close()
+        return {"closed": team_id, "keptDays": CLOSED_DAYS}
+
+    def tidy_when_due(self):
+        if time.monotonic() - self.tidied_at >= TRIM_SECONDS:
+            self.tidy()
+
+    def tidy(self):
+        """Deletes the folders of teams closed more than CLOSED_DAYS ago, at the start and once a day."""
+        self.tidied_at = time.monotonic()
+        oldest = (datetime.now(timezone.utc) - timedelta(days=CLOSED_DAYS)).date()
+        for folder in (self.root / "closed").glob("*"):
+            name = CLOSED_NAME.fullmatch(folder.name)
+            closed_on = as_date(name.group(1)) if name else None
+            if closed_on is not None and closed_on < oldest and folder.is_dir() and not folder.is_symlink():
+                shutil.rmtree(folder, ignore_errors=True)
+
+
+
 class HubServer(ThreadingHTTPServer):
-    """Serves at most MAX_CONNECTIONS connections at once; one more is closed without an answer."""
+    """Serves the teams in `teams` (a Teams, set by `serve`), at most MAX_CONNECTIONS connections at once; one more is closed without an answer."""
     daemon_threads = True
 
     def __init__(self, address, handler):
@@ -1629,20 +2124,45 @@ class Handler(BaseHTTPRequestHandler):
         self.safely(self.route_post)
 
     def safely(self, route):
+        teams = self.server.teams
+        # The team the token names. Whether the token is good is checked by the route (enter), and every answer is
+        # made from this one hub.
+        self.hub = teams.hub_of(self.headers.get("X-River-Token"))
         try:
-            self.server.hub.settle_removed()
-            self.server.hub.trim_when_due()
+            teams.tidy_when_due()
+            if self.hub is not None:
+                self.hub.settle_removed()
+                self.hub.trim_when_due()
             route(urlparse(self.path))
         except Refused as refusal:
             self.close_connection = True  # a body left unread must not be read as the next request
             self.send_json(refusal.status, {"error": str(refusal)})
+        except FileNotFoundError:
+            if self.hub is None or not self.hub.closed:
+                raise
+            self.close_connection = True  # the team was closed while this request was under way: its folder is gone
+            self.send_json(401, {"error": "unknown or revoked member token"})
 
-    def member(self, admin=False):
-        member = member_by_token(self.server.data, self.headers.get("X-River-Token"))
+    def enter(self, method, path):
+        """The member who asks, checked against the route's row in ROUTES before the body is read; None on a route
+        that takes no member token. An address without a row is refused, so no route is open by an oversight."""
+        access = ROUTES.get((method, "/join/" if path.startswith("/join/") else path))
+        if access is None:
+            raise Refused(404, "no such address")
+        token = self.headers.get("X-River-Token")
+        if access == "anyone" or (access == "owner or pass" and token is None):
+            return None
+        teams, address = self.server.teams, self.client_address[0]
+        teams.check_address(address, token)
+        member = member_by_token(self.hub.data, token) if self.hub is not None else None
         if member is None:
+            teams.count_failed(address)
             raise Refused(401, "unknown or revoked member token")
-        if admin and not member["admin"]:
+        teams.passed(address, token)
+        if access == "admin" and not member["admin"]:
             raise Refused(403, "only an admin may do this")
+        if access in ("owner", "owner or pass") and not teams.is_owner(self.hub.id, member["id"]):
+            raise Refused(403, "only the owner of this server may do this")
         return member
 
     def body(self):
@@ -1658,80 +2178,78 @@ class Handler(BaseHTTPRequestHandler):
         return body
 
     def route_get(self, url):
-        hub, data = self.server.hub, self.server.data
-        if url.path == "/api/hello":
-            self.send_json(200, {"hub": "river-hub", "team": team_info(data).get("name"), "fields": list(CARD_OPTIONAL_KEYS) + [DECISION_IDS]})
-        elif url.path == "/api/me":
-            member = self.member()
+        member = self.enter("GET", url.path)
+        if url.path == "/api/hello":  # no token needed, so it names no team
+            self.send_json(200, {"hub": "river-hub", "fields": list(CARD_OPTIONAL_KEYS) + [DECISION_IDS]})
+            return
+        hub, data = self.hub, self.hub.data
+        if url.path == "/api/me":
             self.send_json(200, {key: member.get(key) for key in ("id", "name", "timeZone", "role", "admin", "manager", "joinedAt")})
         elif url.path == "/api/members":
-            viewer = self.member()
-            self.send_json(200, {"team": team_info(data), "members": hub.roster(viewer)})
+            # `server`: whether this member owns the server. A hub before 0.48.0 sends none, and knows no rename.
+            self.send_json(200, {"team": team_info(data), "members": hub.roster(member), "server": {"owner": self.server.teams.is_owner(hub.id, member["id"])}})
         elif url.path == "/api/invites":
-            self.member(admin=True)
             invites = [read_json(path) for path in sorted((data / "invites").glob("*.json"))]
             self.send_json(200, {"invites": [public_invite(i) for i in invites if isinstance(i, dict)]})
         elif url.path == "/events":
-            self.send_events(self.member())
+            self.send_events(member)
         elif url.path == "/api/cards/mine":
-            member = self.member()
             with hub.lock:
                 held = dict(hub.cards.get(member["id"], {}))
             self.send_json(200, {"cards": {card_id: None if hub.before_switch(entry) else entry.get("hash") for card_id, entry in held.items()}})
         elif url.path == "/api/cards":
-            viewer = self.member()
             owner = query_value(url, "member")
             if not any(m["id"] == owner for m in members(data)):
                 raise Refused(404, "no member " + str(owner))
             reconciled = owner in hub.reconciled
-            cards = [dict({key: value for key, value in shown_card(entry["card"], viewer).items() if key not in ("blocks", "decisions")},
-                          effectiveAt=entry.get("effectiveAt"), hash=shown_hash(entry, viewer), reconciled=reconciled)
+            cards = [dict({key: value for key, value in shown_card(entry["card"], member).items() if key not in ("blocks", "decisions")},
+                          effectiveAt=entry.get("effectiveAt"), hash=shown_hash(entry, member), reconciled=reconciled)
                      for _, _, entry in hub.visible(owner)]
             self.send_json(200, {"member": owner, "cards": cards})
         elif url.path == "/api/card":
-            viewer = self.member()
             owner, wanted = query_value(url, "member"), query_value(url, "id")
             found = [entry for _, card_id, entry in hub.visible(owner) if card_id == wanted] if owner else []
             if not found:
                 raise Refused(404, "no shared card " + str(wanted))
-            self.send_json(200, {"card": shown_card(found[0]["card"], viewer), "effectiveAt": found[0].get("effectiveAt")})
+            self.send_json(200, {"card": shown_card(found[0]["card"], member), "effectiveAt": found[0].get("effectiveAt")})
         elif url.path == "/api/overview":
-            self.member()
             since = parse_time(query_value(url, "since") or "")
             if since is None:
                 raise Refused(400, "since is a UTC ISO time")
             self.send_json(200, hub.overview(since))
         elif url.path == "/api/insights":
-            member = self.member()
             text = query_value(url, "weeks")
             if text is not None and not (re.fullmatch(r"\d{1,2}", text) and 1 <= int(text) <= INSIGHTS_WEEKS_MAX):
                 raise Refused(400, "weeks is 1 to " + str(INSIGHTS_WEEKS_MAX))
             self.send_json(200, hub.insights(member, INSIGHTS_WEEKS_DEFAULT if text is None else int(text)))
         elif url.path == "/api/tracks":
-            member = self.member()
             with hub.lock:
                 tracks = [{key: value for key, value in track.items() if key != "seen"} for track in hub.tracks.get(member["id"], [])]
             self.send_json(200, {"tracks": tracks})
+        elif url.path == "/api/teams":
+            self.send_json(200, {"teams": self.server.teams.listed(), "most": TEAMS_MAX})
         else:
             raise Refused(404, "no such address")
 
     def route_post(self, url):
-        hub, data = self.server.hub, self.server.data
+        # The token is checked before the body is read, so a stranger cannot make the hub wait on a body.
+        member = self.enter("POST", url.path)
         if url.path.startswith("/join/"):
             self.send_json(200, self.join(unquote(url.path[len("/join/"):]), self.body()))
             return
-        # The token is checked before the body is read, so a stranger cannot make the hub wait on a body.
-        member = self.member(admin=url.path in ("/api/invites", "/api/remove", "/api/role", "/api/team"))
         body = self.body()
+        if url.path == "/api/teams":
+            self.send_json(200, self.open_team(member, body))
+            return
+        hub, data = self.hub, self.hub.data
         if url.path == "/api/invites":
-            invite, token = new_invite(data, body.get("name"), body.get("role") or "member")
-            # The address members reach the hub at: serve's --url when given, else what this request was sent to.
-            base = getattr(self.server, "url", None) or "http://" + str(self.headers.get("Host"))
-            self.send_json(200, {"invite": public_invite(invite), "link": base.rstrip("/") + "/join/" + token})
+            invite, token = new_invite(data, body.get("name"), body.get("role") or "member", team_id=hub.id)
+            self.send_json(200, {"invite": public_invite(invite), "link": self.address() + "/join/" + token})
             return
         if url.path == "/api/remove":
             with hub.lock:
                 keep_an_admin(data, body.get("member"))
+                keep_the_owner(self.server.teams.root, hub.id, body.get("member"))
                 remove_member(data, body.get("member"))
             hub.settle_removed()
             self.send_json(200, {"removed": body.get("member")})
@@ -1773,17 +2291,32 @@ class Handler(BaseHTTPRequestHandler):
                 remove_member(data, member["id"])
             hub.settle_removed()
             self.send_json(200, {"left": member["id"]})
+        elif url.path == "/api/passes":
+            made, token = self.server.teams.new_pass()
+            self.send_json(200, {"link": self.address() + "/join/" + token + PASS_END, "expiresAt": made["expiresAt"]})
+        elif url.path == "/api/teams/close":
+            self.send_json(200, self.server.teams.close(body.get("team"), body.get("name")))
         else:
             raise Refused(404, "no such address")
 
     def join(self, token, body):
-        """Trades a one-time invite for a member token. An unknown, used or expired invite is refused."""
-        data = self.server.data
-        with self.server.hub.lock:
+        """Trades a one-time invite for a member token of the invite's team. An unknown, used or expired invite is
+        refused."""
+        teams, address = self.server.teams, self.client_address[0]
+        if token.endswith(PASS_END):  # pasted into a board from before 0.48.0, or into the other box
+            raise Refused(400, "this link opens a new team: paste it under Open a new team, on a board of river-board 0.48.0 or later")
+        teams.check_address(address, None)
+        hub = self.hub = teams.hub_of(token)
+        if hub is None:
+            teams.count_failed(address)
+            raise Refused(404, "no such invite")
+        data = hub.data
+        with hub.lock:
             wanted = token_hash(token)
             invites = [i for i in (read_json(path) for path in (data / "invites").glob("*.json")) if isinstance(i, dict)]
             invite = next((i for i in invites if hmac.compare_digest(i.get("tokenHash", ""), wanted)), None)
             if invite is None:
+                teams.count_failed(address)
                 raise Refused(404, "no such invite")
             if invite.get("usedAt"):
                 raise Refused(410, "this invite was used already")
@@ -1791,7 +2324,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused(410, "this invite has expired")
             name = invite["name"]  # the admin named the person; the joiner cannot change it in phase 1
             zone = body.get("timeZone") if isinstance(body.get("timeZone"), str) else None
-            member_token = secrets.token_urlsafe(32)
+            member_token = secrets.token_urlsafe(32) + "." + hub.id
             member = {"id": member_id_for(data, name), "name": name, "timeZone": zone,
                       "tokenHash": token_hash(member_token), "joinedAt": now_text()}
             allowed = with_permissions(invite)
@@ -1799,10 +2332,29 @@ class Handler(BaseHTTPRequestHandler):
             write_json(data / "members" / (member["id"] + ".json"), member)
             invite["usedAt"] = member["joinedAt"]
             write_json(data / "invites" / (invite["id"] + ".json"), invite)
+        teams.first_owner(hub.id, member)
         return {"member": {key: member[key] for key in ("id", "name", "role")}, "token": member_token, "team": team_info(data)}
 
+    def open_team(self, owner, body):
+        """POST /api/teams {team, name, timeZone, pass}: a new team and its first admin's token, answered as a join is.
+        `owner` is the owner of the server, who needs no pass, or None."""
+        teams, address = self.server.teams, self.client_address[0]
+        if owner is not None:
+            return teams.open(body)
+        teams.check_address(address, None)
+        try:
+            return teams.open(body, body.get("pass") if isinstance(body.get("pass"), str) else "")
+        except Refused as refusal:
+            if refusal.status == 404:
+                teams.count_failed(address)
+            raise
+
+    def address(self):
+        """The address members reach the hub at: serve's --url when given, else what this request was sent to."""
+        return (getattr(self.server, "url", None) or "http://" + str(self.headers.get("Host"))).rstrip("/")
+
     def send_events(self, member):
-        hub = self.server.hub
+        hub = self.hub
         try:
             after = int(self.headers.get("Last-Event-ID") or 0)
         except ValueError:
@@ -1825,8 +2377,8 @@ class Handler(BaseHTTPRequestHandler):
                 # The token is checked again every PING_SECONDS, however busy the stream is.
                 wait = PING_SECONDS - (time.monotonic() - checked)
                 if wait <= 0:
-                    if member_by_token(self.server.data, self.headers.get("X-River-Token")) is None:
-                        break  # removed while connected
+                    if member_by_token(hub.data, self.headers.get("X-River-Token")) is None:
+                        break  # removed while connected, or the team was closed
                     checked, wait = time.monotonic(), PING_SECONDS
                 try:
                     event = stream.queue.get(timeout=wait)
@@ -1862,7 +2414,9 @@ def invite_link(data, token, url):
 
 def main():
     parser = argparse.ArgumentParser(description="The team hub of river-board.")
-    commands = parser.add_subparsers(dest="command", required=True)
+    parser.add_argument("--dry-run-move", action="store_true", help="say what the first start would do with a data folder from before 0.48.0, and change nothing")
+    parser.add_argument("--data", dest="move_data", help="the data folder, with --dry-run-move")
+    commands = parser.add_subparsers(dest="command")
     serve = commands.add_parser("serve")
     serve.add_argument("--data", required=True)
     serve.add_argument("--port", type=int, required=True)
@@ -1883,33 +2437,51 @@ def main():
     remove.add_argument("--data", required=True)
     remove.add_argument("member")
     commands.add_parser("members").add_argument("--data", required=True)
+    owner = commands.add_parser("owner")
+    owner.add_argument("--data", required=True)
+    owner.add_argument("--name", required=True, help="the member's name or id")
+    for name in ("invite", "role", "remove", "members", "owner"):
+        commands.choices[name].add_argument("--team", default=FIRST_TEAM, help="the team's id, the name of its folder in teams/; the first team when absent")
     args = parser.parse_args()
+    if args.dry_run_move and args.command is None and args.move_data:
+        say_move(Path(args.move_data).expanduser().resolve())
+        return
+    if args.command is None or args.dry_run_move:
+        parser.error("give a command, or --dry-run-move --data <folder>")
     data = Path(args.data).expanduser().resolve()
     data.mkdir(parents=True, exist_ok=True)
     os.chmod(data, 0o700)
     try:
+        team = team_folder(data, args.team) if args.command != "serve" else None
         if args.command == "serve":
-            team_info(data)
-            server = HubServer((args.host, args.port), Handler)
-            server.data, server.hub, server.url = data, Hub(data), args.url
+            server = HubServer((args.host, args.port), Handler)  # first: a hub that still runs on this port stops the move
+            server.held = hold_data(data)
+            refuse_beside_older_hub(data, server.server_port)
+            move_to_teams(data)
+            server.teams, server.url = Teams(data), args.url
             write_json(data / "hub.json", {"port": server.server_port, "url": args.url, "pid": os.getpid()})
             print("river hub on " + args.host + ":" + str(server.server_port) + ", data in " + str(data), flush=True)
             server.serve_forever()
         elif args.command == "invite":
-            invite, token = new_invite(data, args.name, args.role, args.days)
+            invite, token = new_invite(team, args.name, args.role, args.days, args.team)
             print(invite_link(data, token, args.url))
             print("For " + invite["name"] + " (" + role_words(invite) + "), once, until " + invite["expiresAt"] + ". Join with: board.py team join <link>", file=sys.stderr)
         elif args.command == "role":
             wanted = {key: getattr(args, key) == "on" for key in PERMISSIONS if getattr(args, key) is not None}
-            changed = set_permissions(data, member_named(data, args.name)["id"], **wanted)
+            changed = set_permissions(team, member_named(team, args.name)["id"], **wanted)
             print(changed["name"] + " (" + changed["id"] + ") is now: " + role_words(changed) + ".")
         elif args.command == "remove":
-            keep_an_admin(data, args.member)
-            remove_member(data, args.member)
+            keep_an_admin(team, args.member)
+            keep_the_owner(data, args.team, args.member)
+            remove_member(team, args.member)
             print("Removed " + args.member + ": its token no longer works.")
         elif args.command == "members":
-            for m in members(data):
+            for m in members(team):
                 print(json.dumps({key: m.get(key) for key in ("id", "name", "role", "admin", "manager", "timeZone", "joinedAt")}, ensure_ascii=False))
+        elif args.command == "owner":
+            member = member_named(team, args.name)
+            set_owner(data, args.team, member["id"])
+            print(member["name"] + " (" + member["id"] + ") is now the owner of this server.")
     except Refused as refusal:
         sys.exit(str(refusal))
 

@@ -1,0 +1,10 @@
+{
+  "id": "alice",
+  "name": "Alice",
+  "timeZone": null,
+  "tokenHash": "a5e78683f7000a82429165f6fd1bbe0223fd8d53dc847414d1461634218252de",
+  "joinedAt": "2026-12-23T17:28:30Z",
+  "admin": true,
+  "manager": false,
+  "role": "admin"
+}

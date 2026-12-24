@@ -96,7 +96,7 @@ class SendTest(NotesTest):
         self.assertEqual((alice.card(track)["title"], alice.card(track)["blocked"], alice.card(track)["parent"]), ("Tell Bob of the release", board_notes.ON_ITS_WAY, "w12"))
         self.assertEqual(alice.call("GET", "/api/ping")[1]["team"]["outbox"], 1)
 
-        self.hub.process = subprocess.Popen([sys.executable, str(HUB), "serve", "--data", str(self.hub.data), "--port", str(port), "--host", "127.0.0.1"], stdout=subprocess.DEVNULL)
+        self.hub.process = subprocess.Popen([sys.executable, str(HUB), "serve", "--data", str(self.hub.root), "--port", str(port), "--host", "127.0.0.1"], stdout=subprocess.DEVNULL)
         self.assertTrue(wait_until(lambda: "note-" + note in self.incoming(bob), 70))
         self.assertTrue(wait_until(lambda: alice.card(track)["blocked"] == "Sent, not opened yet", 10))
         self.assertEqual([(e["note"]["text"], e["note"]["area"]) for e in self.sent_events("bob") if e["type"] == "note"], [("The release is out, Bob.", "Lab")])
@@ -165,7 +165,7 @@ class SendTest(NotesTest):
             path.unlink()
         self.write(alice, {"op": "delete", "collection": "streams", "doc_id": "track-press-0123456789"}, {"op": "delete", "collection": "talk", "doc_id": "sent-press-0123456789"})
         self.assertEqual(alice.call("POST", "/api/team/send", press)[0], 200)
-        self.hub.process = subprocess.Popen([sys.executable, str(HUB), "serve", "--data", str(self.hub.data), "--port", str(self.hub.port), "--host", "127.0.0.1"], stdout=subprocess.DEVNULL)
+        self.hub.process = subprocess.Popen([sys.executable, str(HUB), "serve", "--data", str(self.hub.root), "--port", str(self.hub.port), "--host", "127.0.0.1"], stdout=subprocess.DEVNULL)
         self.assertTrue(wait_until(lambda: alice.call("GET", "/api/ping")[1]["team"]["outbox"] == 0, 70))
         self.assertEqual(alice.card("track-press-0123456789")["blocked"], "Sent, not opened yet")
         self.assertEqual(len([e for e in self.sent_events("bob") if e["type"] == "note"]), 1)

@@ -105,6 +105,36 @@ def names_someone(to):
     return any(isinstance(name, str) and name.strip() for name in (to if isinstance(to, list) else [to]))
 
 
+def names_receivers(item):
+    """Whether the ask says for whom a note of it is, in its own `to` or in that of a `note` block."""
+    return names_someone(item.get("to")) or any(isinstance(block, dict) and block.get("t") == "note" and names_someone(block.get("to")) for block in item.get("blocks") or [])
+
+
+def has_unsent_receivers(item):
+    """Whether a note of the ask that did not go out yet names its receivers. An ask without a note counts by its own `to`."""
+    drafts = drafts_of(item)
+    return any(names_someone(draft["to"]) for draft in drafts if not draft["sent"]) if drafts else names_someone(item.get("to"))
+
+
+def without_receivers(item, words):
+    """The fields that take the receivers from the ask's notes. The text of each stays, to copy or to address again, under the
+    line `words(to)`. A note that went out keeps its `to`, on its block, since its record is found by it (drafts_of)."""
+    drafts, blocks = iter(drafts_of(item)), []
+    for block in item.get("blocks") or []:
+        if isinstance(block, dict) and block.get("t") == "note":
+            draft = next(drafts)
+            if draft["sent"]:
+                block = dict(block, to=draft["to"])
+            else:
+                if names_someone(draft["to"]):
+                    blocks.append({"t": "p", "v": words(draft["to"])})
+                block = {key: value for key, value in block.items() if key != "to"}
+        blocks.append(block)
+    if not drafts_of(item):
+        blocks.insert(0, {"t": "p", "v": words(item.get("to"))})
+    return {"to": None, "toTeam": None, "blocks": blocks}
+
+
 SEND_WORDS = re.compile(r"\bsend\b|\b(?:note|reply) (?:to|for)\b", re.IGNORECASE)
 WORDS_OF_A_LETTER = 10
 

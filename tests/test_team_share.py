@@ -112,7 +112,7 @@ class SharingTest(unittest.TestCase):
         self.assertEqual((mark["status"], mark["reason"], [f["approvable"] for f in mark["findings"]]), ("held", "looks like a GitHub token in a code block", [True]))
         time.sleep(1)
         self.assertNotIn("w1b", seen(bob, "alice"))
-        leaked = [path for path in self.hub.data.rglob("*") if path.is_file() and GITHUB_TOKEN in path.read_text(errors="replace")]
+        leaked = [path for path in self.hub.root.rglob("*") if path.is_file() and GITHUB_TOKEN in path.read_text(errors="replace")]
         self.assertEqual(leaked, [])
         # Share anyway approves the findings shown, and only those: a second token added later holds the card again.
         status, _ = alice.call("POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": "w4",
@@ -145,7 +145,9 @@ class SharingTest(unittest.TestCase):
         self.assertEqual(bob.call("GET", "/api/team/card?member=alice&id=w2")[1]["card"]["title"], "Two, changed while the hub was down")
         self.assertTrue(wait_until(lambda: self.ledger_matches_hub(alice, "alice"), 5))
 
-    def test_the_three_answers_keep_explicit_ticks(self):
+    def test_the_three_answers(self):
+        """After a join (0.48.0) a card ticked public before it counts as one with no tick: the tick may be from another
+        team. A private tick stays."""
         cards = [("w1", {"no": 1, "title": "Plain", "state": "running", "updatedAt": "2026-12-01T00:00:00Z"}),
                  ("w2", {"no": 2, "title": "Ticked public", "state": "idle", "private": False}),
                  ("w3", {"no": 3, "title": "Ticked private", "state": "idle", "private": True})]
@@ -155,14 +157,14 @@ class SharingTest(unittest.TestCase):
         self.answered(alice, "--new-only")
         plain = alice.card("w1")
         self.assertEqual((plain["private"], plain["updatedAt"]), (True, "2026-12-01T00:00:00Z"))  # nothing shows as new
-        self.assertEqual((alice.card("w2")["private"], alice.card("w3")["private"]), (False, True))
+        self.assertEqual((alice.card("w2")["private"], alice.card("w3")["private"]), (True, True))
         write(alice, "w4", no=4, title="New after the answer", state="running")
-        self.assertTrue(wait_until(lambda: seen(bob, "alice") == ["w2", "w4"], SYNC), seen(bob, "alice"))
+        self.assertTrue(wait_until(lambda: seen(bob, "alice") == ["w4"], SYNC), seen(bob, "alice"))
         self.answered(bob, "--all")
         self.assertTrue(wait_until(lambda: seen(alice, "bob") == ["w1", "w2"], 10), seen(alice, "bob"))
         status, answer = cara.call("POST", "/api/team/share", {"answer": "choose", "cards": ["w1"]})
-        self.assertEqual((status, answer["ticked"]), (200, 0))  # w1 is chosen and shares by default; w2 and w3 keep their ticks
-        self.assertTrue(wait_until(lambda: seen(alice, "cara") == ["w1", "w2"], 10), seen(alice, "cara"))
+        self.assertEqual((status, answer["ticked"]), (200, 1))  # w1 is chosen and shares by default; w2 is not chosen
+        self.assertTrue(wait_until(lambda: seen(alice, "cara") == ["w1"], 10), seen(alice, "cara"))
 
     def test_a_restore_asks_again_and_shares_nothing_new_until_answered(self):
         alice = self.joined("Alice", "admin", [("w1", {"no": 1, "title": "One", "state": "running"})])
@@ -464,11 +466,10 @@ class ShareLinkTest(unittest.TestCase):
             return real(**changes)
         with mock.patch.object(self.link, "update_state", crash), self.assertRaises(OSError):
             self.link.share({"answer": "new-only"})
-        self.assertEqual((self.store.get("streams", "w1")["data"]["private"], self.store.get("streams", "w2")["data"]["private"]), (True, False))
+        self.assertEqual((self.store.get("streams", "w1")["data"]["private"], self.store.get("streams", "w2")["data"]["private"]), (True, True))
         self.assertEqual(self.link.info()["sharing"], "asking")
         self.assertFalse(self.link.sharing_on())
-        self.link.share({"answer": "new-only"})  # asked again: the ticks are there, the explicit public one kept
-        self.assertEqual(self.store.get("streams", "w2")["data"]["private"], False)
+        self.link.share({"answer": "new-only"})  # asked again: the ticks are there
         self.assertTrue(self.link.sharing_on())
 
     def test_team_state_writes_are_locked(self):

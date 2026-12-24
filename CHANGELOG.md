@@ -6,6 +6,25 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## Unreleased
+
+- One server can hold several teams. Each has its own people, notes and cards, and none sees anything of another. A board is on
+  one team at a time.
+- On no team, the Team page has two ways: "Join with a link", and "Open a new team" with a link from the owner of the server.
+  Whoever opens a team is its admin and invites the others.
+- The owner of the server has a section "This server" on Team > Settings: the teams, with their size and last use but not
+  their cards, a link that lets someone open a team, and Close, which asks for the team's name and keeps its files for 30 days.
+- An admin can rename the team.
+- Leaving a team says first what happens. Cards that follow a note or a teammate's card end with a line that says so. Before,
+  they stayed blocked for ever. A card of yours that waited on a teammate's card comes to Needs you. Notes still on their way go
+  out first, or their cards say that they were not sent.
+- What belongs to one team does not go to the next: a draft or a reply for a person of the team you left, and cards you
+  ticked public there, for which the page asks first.
+- For whoever runs the server: the first start with this version moves the data folder and keeps a copy. Members and
+  their boards need nothing. An older `river_hub.py` does not start on the moved folder. "Upgrading the hub" in the reference has a dry run
+  and the way back.
+- The hub serves 256 connections at once (64 before), and refuses an address that sends many unknown tokens.
+
 ## 0.47.0 (2026-12-24)
 
 - The board now runs IBM Bob on every board with a Bob session, also where "Let the board run Bob" was off: what you write on a card

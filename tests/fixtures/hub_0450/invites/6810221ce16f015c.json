@@ -1,0 +1,11 @@
+{
+  "id": "6810221ce16f015c",
+  "name": "Mia",
+  "createdAt": "2026-12-23T17:28:32Z",
+  "expiresAt": "2099-01-01T00:00:00Z",
+  "usedAt": "2026-12-23T17:28:32Z",
+  "tokenHash": "9d53907fcf6d4fc81f9464181b80f2b45fe1a1fc9970d159ee11edc9767c55a4",
+  "admin": false,
+  "manager": true,
+  "role": "member"
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Team",
+  "mode": "hub",
+  "visibility": "public",
+  "areas": [
+    "Infra"
+  ]
+}

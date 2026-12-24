@@ -49,6 +49,7 @@ import board_git
 import board_hooks
 import board_ice
 import board_items
+import board_notes
 import board_overview
 import board_phone_helper
 import board_platform
@@ -56,6 +57,7 @@ import board_results
 import board_sign_in
 import board_stops
 import board_team
+import board_teams
 import board_updates
 import board_waits
 import board_work
@@ -270,6 +272,13 @@ STAND_IN = """
       setAreas: (areas) => call("POST", "/api/team/areas", { areas }),
       // A person's permissions, {member, admin, manager} with either or both (admins only, and the hub keeps one admin).
       setRole: (body) => call("POST", "/api/team/role", body),
+      // Several teams on one server (0.48.0): opening a team with the owner's link ({link, team, name, timeZone}), an admin's
+      // rename ({name}), and for the server's owner the teams, a link that opens one, and closing one ({team, name}).
+      open: (body) => call("POST", "/api/team/open", body),
+      rename: (body) => call("POST", "/api/team/rename", body),
+      server: () => call("GET", "/api/team/server"),
+      pass: () => call("POST", "/api/team/pass", {}),
+      close: (body) => call("POST", "/api/team/close", body),
     },
     moveUnder: (card, parent) => call("POST", "/api/move-under", { card, parent }),
     // "Move to area...": {card, area (an entry's id) or session (its own area), subs} -> {moved, item}. A card that
@@ -574,6 +583,7 @@ class Store:
         self.quiet_since = time.monotonic()
         # Called with each card a write moves into done (not a restore): the team link tells the hub (board_team.py).
         self.on_card_done = None
+        self.team_key = lambda: ""  # the team the board is on (board_team.team_key), for a draft to a teammate
         # Called with each card a write deletes, a restore's too: the team link drops a hub track into it.
         self.on_card_deleted = None
         # Called after each batch, a restore's too, with the ids of the cards it touched (a card, its work record, or an
@@ -889,8 +899,18 @@ class Store:
             was = current is not None and is_on_ice(current["data"])
             if not is_on_ice(data) or not (was or "onIce" in write["data"]):
                 data = {key: value for key, value in data.items() if key != "onIce"}
+        if collection == "items" and not restore:
+            data = self.with_team(data, write["data"])
         version = (current["version"] if current else 0) + 1
         return collection, doc_id, {"id": doc_id, "data": data, "version": version}
+
+    def with_team(self, data, written):
+        """An ask's draft for teammates is kept with the team it was written in, `toTeam`, since the ids in `to` are a team's own.
+        A write that leaves a receiver named before as it is, on the ask or on a note, leaves the team as it is too."""
+        if not board_notes.names_receivers(data):
+            return dict(data, toTeam=None) if "to" in written else data
+        named_now = ("to" in written or not board_notes.names_someone(data.get("to"))) and ("blocks" in written or not board_notes.names_receivers(dict(data, to=None)))
+        return dict(data, toTeam=self.team_key()) if named_now else data
 
     def new_id(self, collection):
         while True:
@@ -1349,6 +1369,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, answer)
         elif url.path == "/api/team/invites":
             self.send_json(200, self.server.team.ask_hub("GET", "/api/invites"))
+        elif url.path == "/api/team/server":
+            self.send_json(200, board_teams.server(self.server.team))  # the server's teams, for its owner
         elif url.path in ("/api/team/overview", "/api/team/cards", "/api/team/card", "/api/team/insights"):
             # Teammates' shared cards from the team cache: the overview, a member's cards (every member's without
             # member), one card; and the hub's insights as last read.
@@ -1541,6 +1563,8 @@ class Handler(BaseHTTPRequestHandler):
             return team.set_areas(body)
         if action == "role":
             return team.set_role(body)
+        if action in board_teams.ACTIONS:
+            return board_teams.ACTIONS[action](team, body)
         raise Refused(404, "no such address")
 
     def content_length(self):

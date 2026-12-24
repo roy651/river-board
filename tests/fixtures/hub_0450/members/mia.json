@@ -1,0 +1,10 @@
+{
+  "id": "mia",
+  "name": "Mia",
+  "timeZone": null,
+  "tokenHash": "c60033c8a2d36b8474974a89ac5120d50f5a421e031b94fdfab032428bff3785",
+  "joinedAt": "2026-12-23T17:28:32Z",
+  "admin": false,
+  "manager": true,
+  "role": "member"
+}

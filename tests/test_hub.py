@@ -34,26 +34,45 @@ def wait_until(condition, seconds, step=0.05):
     return False
 
 
+class OneTeamServer(river_hub.HubServer):
+    """A server in this process. `hub` and `data` are its first team's, and setting `hub` stands for a restart."""
+
+    def __init__(self, root):
+        super().__init__(("127.0.0.1", 0), river_hub.Handler)
+        river_hub.move_to_teams(root)
+        self.teams = river_hub.Teams(root)
+        self.data = root / "teams" / river_hub.FIRST_TEAM
+
+    @property
+    def hub(self):
+        return self.teams.hubs[river_hub.FIRST_TEAM]
+
+    @hub.setter
+    def hub(self, hub):
+        self.teams.hubs[river_hub.FIRST_TEAM] = hub
+
+
 class HubFixture:
-    """One hub in a temporary data folder, and helpers to talk to it."""
+    """One hub in a temporary data folder, and helpers to talk to it. `root` is its data folder, `data` its first team's."""
 
     def __init__(self, test):
         self.test = test
-        self.data = Path(tempfile.mkdtemp(prefix="hub-test-"))
+        self.root = Path(tempfile.mkdtemp(prefix="hub-test-"))
+        self.data = self.root / "teams" / river_hub.FIRST_TEAM
         self.process = None
 
     def start(self):
-        self.process = subprocess.Popen([sys.executable, str(HUB), "serve", "--data", str(self.data), "--port", "0", "--host", "127.0.0.1"],
+        self.process = subprocess.Popen([sys.executable, str(HUB), "serve", "--data", str(self.root), "--port", "0", "--host", "127.0.0.1"],
                                         stdout=subprocess.DEVNULL)
         self.test.addCleanup(self.stop)
 
         def served():
             try:
-                return json.loads((self.data / "hub.json").read_text())["pid"] == self.process.pid
+                return json.loads((self.root / "hub.json").read_text())["pid"] == self.process.pid
             except (OSError, ValueError, KeyError):
                 return False
         self.test.assertTrue(wait_until(served, 5), "the hub wrote no hub.json")
-        self.port = json.loads((self.data / "hub.json").read_text())["port"]
+        self.port = json.loads((self.root / "hub.json").read_text())["port"]
         return self
 
     def stop(self):
@@ -64,7 +83,7 @@ class HubFixture:
     def restart(self, stderr=None):
         """Stops the hub and serves the same data folder on the same port again."""
         self.stop()
-        self.process = subprocess.Popen([sys.executable, str(HUB), "serve", "--data", str(self.data), "--port", str(self.port), "--host", "127.0.0.1"],
+        self.process = subprocess.Popen([sys.executable, str(HUB), "serve", "--data", str(self.root), "--port", str(self.port), "--host", "127.0.0.1"],
                                         stdout=subprocess.DEVNULL, stderr=stderr)
         self.test.assertTrue(wait_until(lambda: self.answers(), 10), "the hub did not come back")
 
@@ -75,7 +94,7 @@ class HubFixture:
             return False
 
     def command(self, *args):
-        return subprocess.run([sys.executable, str(HUB), *args, "--data", str(self.data)], capture_output=True, text=True, timeout=20)
+        return subprocess.run([sys.executable, str(HUB), *args, "--data", str(self.root)], capture_output=True, text=True, timeout=20)
 
     def invite(self, name, role="member", days=7):
         result = self.command("invite", "--name", name, "--role", role, "--days", str(days), "--url", "http://127.0.0.1:" + str(self.port))
@@ -139,14 +158,14 @@ class HubTest(unittest.TestCase):
 
     def test_invite_is_used_once(self):
         link = self.hub.invite("Avery")
-        self.assertRegex(link, r"^http://127\.0\.0\.1:\d+/join/[\w-]+$")
+        self.assertRegex(link, r"^http://127\.0\.0\.1:\d+/join/[\w-]+\.first$")
         status, answer = self.hub.join(link, timeZone="Asia/Jerusalem")
         self.assertEqual(status, 200)
         self.assertEqual(answer["member"], {"id": "avery", "name": "Avery", "role": "member"})
         self.assertEqual(self.hub.call("POST", urlparse(link).path, {})[0], 410)
         self.assertEqual(self.hub.call("POST", "/join/not-a-real-invite", {})[0], 404)
         # The files keep hashes only: neither token is written anywhere in the data folder.
-        written = "".join(path.read_text() for path in self.hub.data.rglob("*.json"))
+        written = "".join(path.read_text() for path in self.hub.root.rglob("*.json") if path.is_file())
         self.assertNotIn(answer["token"], written)
         self.assertNotIn(urlparse(link).path.rsplit("/", 1)[1], written)
         status, me = self.hub.call("GET", "/api/me", token=answer["token"])
@@ -295,7 +314,7 @@ class HubTest(unittest.TestCase):
         first = log.read_text().splitlines()[0]
         self.hub.stop()
         log.write_text(first + "\n" + '{"type": "note", "se')  # the second event's line, torn
-        errors = self.hub.data.parent / (self.hub.data.name + "-stderr.txt")
+        errors = self.hub.root.parent / (self.hub.root.name + "-stderr.txt")
         with open(errors, "w") as stderr:
             self.hub.restart(stderr=stderr)
         self.hub.call("POST", "/api/send", {"clientId": "torn-note-2", "to": ["bob"], "text": "note 2"}, token=alice)
@@ -341,14 +360,13 @@ class InProcessHubTest(unittest.TestCase):
             patcher = mock.patch.object(river_hub, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        data = Path(tempfile.mkdtemp(prefix="hub-test-"))
-        server = river_hub.HubServer(("127.0.0.1", 0), river_hub.Handler)
-        server.data, server.hub = data, river_hub.Hub(data)
+        root = Path(tempfile.mkdtemp(prefix="hub-test-"))
+        server = OneTeamServer(root)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.hub = HubFixture(self)
-        self.hub.data, self.hub.port = data, server.server_port
+        self.hub.root, self.hub.data, self.hub.port = root, server.data, server.server_port
         return server
 
     def raw(self):
@@ -371,7 +389,7 @@ class InProcessHubTest(unittest.TestCase):
         self.assertTrue(made["link"].startswith("http://127.0.0.1:" + str(self.hub.port) + "/join/"), made["link"])  # no --url: the Host
         server.url = "https://hub.example:8443/"
         status, made = self.hub.call("POST", "/api/invites", {"name": "Dora"}, token=admin)
-        self.assertRegex(made["link"], r"^https://hub\.example:8443/join/[\w-]+$")
+        self.assertRegex(made["link"], r"^https://hub\.example:8443/join/[\w-]+\.first$")
 
     def test_idle_connection_is_closed(self):
         self.serve(SOCKET_TIMEOUT=0.5)

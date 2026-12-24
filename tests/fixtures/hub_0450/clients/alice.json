@@ -1,0 +1,18 @@
+{
+  "note-to-dan-1": {
+    "at": 1798046914.854112,
+    "answer": {
+      "note": "note-to-dan-1",
+      "to": [
+        {
+          "id": "dan",
+          "name": "Dan"
+        },
+        {
+          "id": "erik",
+          "name": "Erik"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "id": "36ac199765abc70b",
+  "name": "Alice",
+  "createdAt": "2026-12-23T17:28:30Z",
+  "expiresAt": "2099-01-01T00:00:00Z",
+  "usedAt": "2026-12-23T17:28:30Z",
+  "tokenHash": "2cf9c69920f0b5a9440ae984389d349c6be99018874e509fbd4354b7c595e5e4",
+  "admin": true,
+  "manager": false,
+  "role": "admin"
+}

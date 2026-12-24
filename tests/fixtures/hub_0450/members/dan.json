@@ -1,0 +1,10 @@
+{
+  "id": "dan",
+  "name": "Dan",
+  "timeZone": null,
+  "tokenHash": "da73be023ffa8305729f7b299ad17f48e67b00b3c5f432e6cd630c471fa22dc6",
+  "joinedAt": "2026-12-23T17:28:31Z",
+  "admin": false,
+  "manager": false,
+  "role": "member"
+}

@@ -1,0 +1,6 @@
+{"at": "2026-12-23T17:28:34Z", "type": "cards", "member": "alice", "seq": 1}
+{"at": "2026-12-23T17:28:34Z", "type": "cards", "member": "erik", "seq": 2}
+{"at": "2026-12-23T17:28:34Z", "type": "card", "member": "alice", "card": "w1", "hash": "5d69ee7536852d778270c470faa735e917236e8986a5c1b11ae79460e1775c5f", "seq": 3}
+{"at": "2026-12-23T17:28:34Z", "type": "tracked", "member": "alice", "card": "w1", "target": "track-card-alice-w1", "why": "any", "head": {"label": "W1", "title": "Ship the gate", "state": "running", "news": "It moved", "next": null}, "seq": 4}
+{"at": "2026-12-23T17:28:34Z", "type": "note", "note": {"id": "note-to-dan-1", "from": {"id": "alice", "name": "Alice"}, "to": [{"id": "dan", "name": "Dan"}, {"id": "erik", "name": "Erik"}], "text": "Can you review the gate?", "fyi": false, "at": "2026-12-23T17:28:34Z"}, "seq": 5}
+{"at": "2026-12-23T17:28:34Z", "type": "card", "member": "erik", "card": "w9", "removed": true, "seq": 6}

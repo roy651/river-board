@@ -1,0 +1,11 @@
+{
+  "id": "6ba10af757b45629",
+  "name": "Erik",
+  "createdAt": "2026-12-23T17:28:33Z",
+  "expiresAt": "2099-01-01T00:00:00Z",
+  "usedAt": "2026-12-23T17:28:33Z",
+  "tokenHash": "47c1f858c4c37966cb8d8e530e927a78e18b5ca01ba7ebd1244f0a0182e316ad",
+  "admin": false,
+  "manager": false,
+  "role": "member"
+}

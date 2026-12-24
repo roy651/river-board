@@ -1,0 +1,27 @@
+{
+  "card": {
+    "id": "w1",
+    "label": "W1",
+    "title": "Ship the gate",
+    "state": "running",
+    "summary": null,
+    "news": "It moved",
+    "next": null,
+    "running": null,
+    "blocked": null,
+    "waitingOn": null,
+    "due": null,
+    "updatedAt": "2026-12-23T17:28:34Z",
+    "parent": null,
+    "recurring": false,
+    "blocks": [],
+    "asks": 0,
+    "decisions": [],
+    "private": false,
+    "sharedUnder": "public",
+    "area": "Infra"
+  },
+  "hash": "5d69ee7536852d778270c470faa735e917236e8986a5c1b11ae79460e1775c5f",
+  "receivedAt": "2026-12-23T17:28:34.846458Z",
+  "effectiveAt": "2026-12-23T17:28:34Z"
+}

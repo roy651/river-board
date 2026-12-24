@@ -190,6 +190,7 @@ class LastAdminTest(RolesFixture):
         self.assertEqual(self.set_role(self.adam, "adam", manager=True)[0], 200)
         self.assertEqual(self.set_role(self.adam, "bob", admin=True)[0], 200)
         self.assertEqual(self.set_role(self.adam, "adam", admin=False)[0], 200)
+        river_hub.set_owner(self.hub.root, "first", "bob")  # Adam came first, so the server is his, and its owner is not removed
         self.assertEqual(self.hub.call("POST", "/api/remove", {"member": "adam"}, token=self.bob)[0], 200)
 
     def test_the_command_line_keeps_the_last_admin(self):

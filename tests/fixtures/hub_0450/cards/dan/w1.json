@@ -1,0 +1,26 @@
+{
+  "card": {
+    "id": "w1",
+    "label": "W1",
+    "title": "Dan's first card",
+    "state": "running",
+    "summary": null,
+    "news": null,
+    "next": null,
+    "running": null,
+    "blocked": null,
+    "waitingOn": null,
+    "due": null,
+    "updatedAt": "2026-12-23T17:28:34Z",
+    "parent": null,
+    "recurring": false,
+    "blocks": [],
+    "asks": 0,
+    "decisions": [],
+    "private": false,
+    "sharedUnder": "public"
+  },
+  "hash": "5696ce298fa0123d1f2844124ddc84367ee493b56c81cafd10e959875accd5df",
+  "receivedAt": "2026-12-23T17:28:34.832682Z",
+  "effectiveAt": "2026-12-23T17:28:34Z"
+}

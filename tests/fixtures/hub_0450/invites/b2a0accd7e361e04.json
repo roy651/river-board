@@ -1,0 +1,11 @@
+{
+  "id": "b2a0accd7e361e04",
+  "name": "Dan",
+  "createdAt": "2026-12-23T17:28:31Z",
+  "expiresAt": "2099-01-01T00:00:00Z",
+  "usedAt": "2026-12-23T17:28:31Z",
+  "tokenHash": "24bce0302bc7adc5e403765b5861b41256f5901776f95ae8ddd7f3042c15ddb8",
+  "admin": false,
+  "manager": false,
+  "role": "member"
+}

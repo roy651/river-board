@@ -1106,13 +1106,29 @@ Shared cards:
   asks. When the person calls a card personal: `board.py update streams <id> --data '{"private": true}'`. A card a
   session opens follows the team's default.
 - Nothing is shared until the person answers the sharing question on the Team page. When the person answers it in
-  the chat: `board.py team share --new-only` (every card without a tick gets the Private tick) or `--all`.
+  the chat: `board.py team share --new-only` (every card without a tick gets the Private tick; right after a join also
+  one ticked public before it, since that tick was for another team) or `--all`.
 - A card that looks like it holds a secret is held back whole, with the reason on the card. Never write secrets on a
   card in the first place; "Share anyway" and "Make private" are the person's buttons.
 - A shared card also carries the counts of its work (see "Work on a card"), which the hub gives to managers only.
 - The team's default belongs to the admin: `board.py team visibility public|private`, only when the admin asks.
 - `board.py team leave` waits for the hub when it does not answer ("pending"); the board forgets the team when the
   hub confirms.
+
+Several teams on one server:
+
+- One server can hold several teams, and a board is on one of them. On no team, the Team page offers "Join with a link" and
+  "Open a new team". The second needs a link from the owner of the server. Joining, opening, renaming, closing and leaving
+  a team are the person's, on the page.
+- An invite link and a link that opens a team (both `/join/...`, the second ends in `.open`) work once, for whoever has them. Never write one on a
+  card, in a note or in a file.
+- When the person leaves a team, the server ends the cards that followed it with a line, "You left Platform. ...". A card that was
+  blocked by a teammate's card comes to `you` with an item (`reply-left-...`) that says whom it waited on. `team.teamLeft` on a note's card says that its people are of a team the
+  person has left: no words can go out from it. Leave the field as it is. A draft's `to`, on the ask and on
+  a `note` block, names people of the team the board is on when you write it (the server keeps that as `toTeam`): after a change of team, or
+  when `to` is gone, write the draft again. Until then the page ticks nobody.
+- When the person runs the server and wants to update it to 0.48.0 or later, read "Upgrading the hub" in `docs/reference.md` first:
+  the first start moves the data folder, and an older hub does not start on it afterwards.
 
 ## Clerk work
 

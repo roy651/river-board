@@ -1,0 +1,34 @@
+{
+  "id": "note-to-dan-1",
+  "from": {
+    "id": "alice",
+    "name": "Alice"
+  },
+  "to": [
+    {
+      "id": "dan",
+      "name": "Dan"
+    },
+    {
+      "id": "erik",
+      "name": "Erik"
+    }
+  ],
+  "text": "Can you review the gate?",
+  "fyi": false,
+  "at": "2026-12-23T17:28:34Z",
+  "status": {
+    "dan": {
+      "taken": true,
+      "answered": false,
+      "done": false,
+      "takenAt": "2026-12-23T17:28:34Z"
+    },
+    "erik": {
+      "taken": false,
+      "answered": false,
+      "done": false,
+      "left": true
+    }
+  }
+}

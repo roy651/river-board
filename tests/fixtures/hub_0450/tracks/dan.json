@@ -1,0 +1,18 @@
+[
+  {
+    "member": "alice",
+    "card": "w1",
+    "target": "track-card-alice-w1",
+    "filter": {
+      "kind": "any"
+    },
+    "since": "2026-12-23T17:28:34Z",
+    "seen": {
+      "state": "running",
+      "decisions": [],
+      "news": "It moved",
+      "next": null,
+      "digest": "284dbbf518674ebce4fe3bc5cc5b7442b43aa0170e629d0630e65f6a860e9440"
+    }
+  }
+]

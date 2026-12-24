@@ -186,7 +186,7 @@ class W2CacheTest(LinkCase):
         self.assertEqual((answer["hubOk"], answer["fetchedAt"]), (True, self.link.cache["fetchedAt"]))
         self.assertEqual((self.link.cached_team()["areas"], self.link.cache["memberId"]), (["UI"], "alice"))
         cached = json.loads((self.board_dir / "data" / "team_cache.json").read_text())
-        self.assertEqual(sorted(cached), ["areas", "cards", "fetchedAt", "insights", "insightsAt", "memberId", "members", "overview"])
+        self.assertEqual(sorted(cached), ["areas", "cards", "fetchedAt", "insights", "insightsAt", "memberId", "members", "overview", "server", "teamName"])
 
     def test_a_member_gone_from_the_roster_leaves_the_cache_at_the_poll(self):
         self.sync()

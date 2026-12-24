@@ -1,0 +1,26 @@
+{
+  "card": {
+    "id": "w2",
+    "label": "W1",
+    "title": "Second card",
+    "state": "running",
+    "summary": null,
+    "news": null,
+    "next": null,
+    "running": null,
+    "blocked": null,
+    "waitingOn": null,
+    "due": null,
+    "updatedAt": "2026-12-23T17:28:34Z",
+    "parent": null,
+    "recurring": false,
+    "blocks": [],
+    "asks": 0,
+    "decisions": [],
+    "private": false,
+    "sharedUnder": "public"
+  },
+  "hash": "8f423a6b5c150459139670d86c1e23971ae46a32f60ca8e5e5d0829e09bd6859",
+  "receivedAt": "2026-12-23T17:28:34.826311Z",
+  "effectiveAt": "2026-12-23T17:28:34Z"
+}

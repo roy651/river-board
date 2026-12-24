@@ -399,7 +399,7 @@ class TeamTest(unittest.TestCase):
         note = json.loads(result.stdout)["note"]
         self.assertEqual(alice.call("GET", "/api/ping")[1]["team"]["outbox"], 1)
         self.assertEqual(json.loads((alice.board_dir / "outbox.json").read_text())[0]["body"]["text"], "Sent while the hub was down")
-        self.hub.process = subprocess.Popen([sys.executable, str(HUB), "serve", "--data", str(self.hub.data), "--port", str(port), "--host", "127.0.0.1"], stdout=subprocess.DEVNULL)
+        self.hub.process = subprocess.Popen([sys.executable, str(HUB), "serve", "--data", str(self.hub.root), "--port", str(port), "--host", "127.0.0.1"], stdout=subprocess.DEVNULL)
         self.assertTrue(wait_until(lambda: "note-" + note in self.incoming(bob), 70))
         self.assertTrue(wait_until(lambda: alice.call("GET", "/api/ping")[1]["team"]["outbox"] == 0, 10))
         # Once: the hub's log for Bob holds one note, though the outbox may have been posted again.
@@ -891,7 +891,7 @@ const item = (s, extra) => Object.assign({ id: s.id, stream: s.id, askedBy: "tea
 
     def test_send_and_move_forms(self):
         script = self.team_script() + """
-const card = { id: "w12", no: 12, title: "Release", state: "running" };
+const card = { id: "w12", no: 12, title: "Release", state: "running" }, teamKey = "this team";
 const parent = { id: "w20", no: 20, title: "Parent", state: "idle" };
 state.streams = [card, parent];
 (async () => {

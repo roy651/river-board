@@ -263,11 +263,11 @@ SECRET_RULES = [
     ("a Google API key", re.compile(BEFORE + r"AIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])"), None),
     ("an AWS key", re.compile(BEFORE + r"(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])"), None),
     ("a JWT", re.compile(BEFORE + r"eyJ[A-Za-z0-9_-]{7,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"), None),
-    ("a river token", re.compile(r"(?i)X-River-Token[\"']?\s*:\s*[\"']?([A-Za-z0-9_-]{8,})"), None),
+    ("a river token", re.compile(r"(?i)X-River-Token[\"']?\s*:\s*[\"']?([A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]+)*)"), None),
     ("a Bearer token", re.compile(r"(?<![A-Za-z0-9])[Bb]earer\s+([A-Za-z0-9._~+/=-]{20,})"), 1),
     ("a Basic auth header", re.compile(r"(?<![A-Za-z0-9])Basic\s+([A-Za-z0-9+/]{16,}={0,2})(?![A-Za-z0-9+/=])"), "basic"),
     ("credentials in an address", re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s/@:]+:(?!\d{1,5}@)[^\s/@]+@|https?://[A-Za-z0-9_-]{20,}@"), None),
-    ("an invite link", re.compile(r"/join/[A-Za-z0-9_-]{24,}"), None),
+    ("an invite link", re.compile(r"/join/[A-Za-z0-9_-]{24,}(?:\.[a-z0-9]+)?"), None),  # .open at its end: it opens a team
     ("a key or password", re.compile(r"(?i)(?<![A-Za-z0-9])" + NO_CACHE_KEY + r"[A-Za-z0-9_-]*(?:key|token|secret|password|passwd|pwd)[\"']?\s*[=:]\s*[\"']?([^\s\"',;]+)"), 1),
     ("a key or password", re.compile(r"(?i)(?<![A-Za-z0-9])(?:password|passwd)[\"']?(?:\s*[=:]\s*|\s+is:?\s+)[\"']?([^\s\"',;]{8,})"), "password"),
 ]

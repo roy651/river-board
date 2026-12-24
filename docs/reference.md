@@ -1193,8 +1193,8 @@ an area, and the Team view has Insights, the team's numbers per week, which the 
 ### The hub
 
 `skills/board/river_hub.py` is a small standard-library server, run once for the team on a machine everyone
-reaches (for us, the VM over the VPN). It keeps its data in one folder: `team.json`, the members, the invites, the
-notes, one event log per member and one change log per member (see below). Tokens are never stored, only their
+reaches (for us, the VM over the VPN). It holds one team or several (see "Several teams on one server"). A team has one folder: `team.json`, the members, the
+invites, the notes, one event log per member and one change log per member (see below). Tokens are never stored, only their
 SHA-256. The event logs and the change logs are trimmed at start and daily.
 
 ```
@@ -1203,19 +1203,69 @@ python3 river_hub.py invite --data ~/river-hub --name Avery [--role member|manag
 python3 river_hub.py role --data ~/river-hub --name Avery [--manager on|off] [--admin on|off]
 python3 river_hub.py remove --data ~/river-hub avery
 python3 river_hub.py members --data ~/river-hub
+python3 river_hub.py owner --data ~/river-hub --name Dan
 ```
+
+All but `serve` speak of the server's first team. `--team <id>` names another, by its folder in `~/river-hub/teams/`.
 
 `invite` prints a one-time link, valid 7 days, for the name given: the person joins under that name. `--role admin`
 means admin only, without the numbers per person. `role` gives or takes a member's permissions (see "Permissions"). `remove`
 revokes a member's token at once. Both work on the data folder while the hub runs. A removed member's id is never
 given again (a later Avery becomes `avery-2`), and its event log moves aside, so nobody inherits its notes.
 
-The change log, `changes/<member>.jsonl` in the data folder, is what Insights count from. It gets one line per put
+The change log, `changes/<member>.jsonl` in the team's folder, is what Insights count from. It gets one line per put
 whose form changed (`sharedUnder` aside), `{at, card, state, prevState, asks, decisions, deadline, area}`:
 `prevState` is null for a new card, `decisions` is a count, and the lines of a full upload carry `seed: true`. A drop
 adds `{at, card, removed: true}`, plus `archived: true` and `sharedUnder` for the archive drop of a card teammates saw.
 Lines are kept 190 days (`RIVER_HUB_CHANGE_DAYS`). A removed member's log moves to `removed/<id>.changes.jsonl`. The
 hub loads every log at start.
+
+### Several teams on one server
+
+Since 0.48.0 one server holds up to 20 teams. A board is on one team at a time. No team sees anything of another: each has its own folder,
+members, notes and cards, and a token opens the team it names and no other. An address with 30 unknown tokens in
+10 minutes is refused for a while (429), except for tokens that were good from there.
+
+**The owner of the server** is one member. After the upgrade it is the first team's first admin, on a new server the first
+admin who joins. `river_hub.py owner --data ~/river-hub --name <member> [--team <id>]` names another. For the owner,
+Team > Settings has a section "This server":
+
+- the teams, each with its number of members, its size and its last use. The owner sees no member's name and no card of a team they are not on.
+- "Let someone open a team": a link that opens one team, once, within 7 days. The server keeps only its hash.
+- "Close...", which asks for the team's name. The team's tokens stop at once, and its boards say they were removed from
+  the team. Its folder is renamed to `closed/<id>.<date>` and deleted 30 days later. To bring a team back before that, stop the hub,
+  move the folder to `teams/<id>` and start it. Boards that said they were removed need a new invite:
+  `river_hub.py invite --team <id> --role admin --name <name>`. The owner's own team cannot be closed.
+
+An admin cannot remove the member who owns the server. The owner may leave, and the page says first that nobody can then open
+or close a team, until the command names another owner.
+
+**Opening a team**: on a board that is on no team, the Team view offers "Join with a link" and "Open a new team". The second takes
+the owner's link, the team's name and your name, and makes you its admin. Whoever runs the server can read the cards your
+team shares, since they lie on its disk, and the page says so.
+
+**Renaming a team**: an admin, on Team > Settings. Boards show the new name within a minute, a board before 0.48.0 the old one.
+
+The data folder:
+
+| | |
+|---|---|
+| `teams/<id>/` | One team: `team.json`, `members/`, `invites/`, `notes/`, `events/`, `clients/`, `cards/`, `changes/`, `tracks/`, `features/`, `removed/`. The first team's id is `first` |
+| `closed/<id>.<date>/` | A closed team, for 30 days |
+| `passes/<id>.json` | The links that open a team, as hashes |
+| `server.json`, `hub.json` | The owner; the port, address and pid of the hub that runs |
+| `hub.lock` | Held while a hub runs here, so that a second one does not start (not on Windows) |
+| `before-teams/` | After an upgrade: the data as the older hub left it |
+| `team.json.tmp/` | A folder that keeps a hub before 0.48.0 from starting here |
+
+A token, and an invite, is `<secret>.<team id>`. One without a dot, from before 0.48.0, belongs to the first team. The link that opens a team
+is `/join/<secret>.open`. The check for secrets knows all of them, also on boards before 0.48.0, and keeps a card with one at home.
+
+API: `ROUTES` in `river_hub.py` lists every address and who may use it. `POST /api/teams {pass, team, name, timeZone}` answers as a join
+does; the owner's own token makes a pass unnecessary. For the owner: `GET /api/teams`, `POST /api/passes` (`{link, expiresAt}`),
+`POST /api/teams/close {team, name}`. For an admin: `POST /api/team {name}`. `/api/members` carries `server: {owner}`.
+`GET /api/hello` no longer names the team. On your board's server: `POST /api/team/open {link, team, name}`, `/rename {name}`, `/pass`,
+`/close {team, name}` and `GET /api/team/server`.
 
 ### Permissions
 
@@ -1341,6 +1391,8 @@ card. A digest result stays home even when it is moved out of the digest card. D
   Private tick, without showing as new), Share all my cards, or Choose... The question comes back after a restore
   from a snapshot and when the admin switches the team from private to public. `board.py team share --new-only |
   --all` answers it too.
+  After a join the cards you ticked public before count as cards without a tick, since that tick was for another team. On a private
+  team the question comes only when there are such cards.
 - Before a card leaves the Mac, a check looks for secrets of known shapes (private keys, GitHub, GitLab, Slack,
   Anthropic, OpenAI, Stripe, Hugging Face, Google and AWS keys, JWTs, Bearer and Basic headers, credentials in an
   address, invite links, key and password assignments, environment lines, the board's own tokens). A match holds the
@@ -1406,7 +1458,8 @@ sharing question, the link's errors and the "The hub does not answer. As of ..."
   Stalled, Decisions). "No insights yet" until your board has a copy. See "Insights" below.
 - **Settings**: the link line (team, hub, state, outbox, Leave) and Your sharing, your own cards that are not shared
   as they stand. An admin also gets the team's default (or `board.py team visibility public|private`), invites, a Permissions table with an Admin and a Manager box per person, and
-  Areas: at most 30, each at most 40 characters. A hub older than 0.37.0 refuses them, and the editor says so. Setting who is admin or manager needs a 0.40.0 hub.
+  Areas: at most 30, each at most 40 characters. The admin can also rename the team, and the owner of the server has "This
+  server" there (see "Several teams on one server"). A hub older than 0.37.0 refuses them, and the editor says so. Setting who is admin or manager needs a 0.40.0 hub.
 
 The page never waits on the hub. Your board's server keeps the roster, today's overview and every member's shared
 card (yours included), whole with its hash, in `.claude/board/data/team_cache.json`, and the page reads that copy at
@@ -1545,7 +1598,58 @@ backfill on a board already connected to a 0.40.0 hub counts as this week's. A h
 the team. The hub deletes a member's shared cards when it leaves or is removed. A removed member's cards leave every
 viewer at once: each viewer gets a `card` event with `removed` per card.
 
+The page says before you leave what stops, what stays and how many cards end. On your board:
+
+- Notes still on their way go out before you leave, and the question says how many there are. If the hub does not answer, they are not
+  sent: their cards end with "Not sent: the hub did not take it before you left Platform." A session's ask such a note went out from is open again.
+- A tracking card, of a note you sent or of a teammate's card, is done, with the line "You left Platform. No more answers come
+  to this note." One with a reply you have not read stays until you press Got it.
+- A card blocked by a teammate's card waits no more. It comes to Needs you, and says whose card it waited on.
+- A session's draft for teammates loses its receivers and says whom it was for. A draft is kept with the team it was written in
+  (`toTeam`). In another team, and when it was written on a board without a team, nobody is ticked on it until you do. What
+  you had ticked goes too, and your own words stay.
+- Notes you received stay. You can finish them, but no words go out from them any more, also when you join another team
+  (`team.teamLeft` on the card): the other team may have a member with the same id.
+- When you join the next team, the cards you ticked public before are not shared with it until you answer the question how to share.
+
+A board before 0.48.0 that changes its team keeps such notes. An answer it sends to one: from 0.45.0 the board names the note, and the hub
+refuses it with a sentence. A board of 0.44 or older does not name it, and the answer goes to the member of the new team who has that id. Update a
+board before it changes its team.
+
 ### Upgrading the hub
+
+**0.48.0 moves the data folder** at its first start, so that one server can hold several teams. Boards need nothing: today's tokens
+and invites go on, and boards of 0.44.0 and later work with the new hub. A new board with an older hub works too, without the new parts.
+For whoever runs the server:
+
+1. See what will happen, with the new file and while the older hub still runs. This changes nothing:
+   `python3 <new>/river_hub.py --dry-run-move --data ~/river-hub`. It lists the steps, the size, whether there is enough free space (the size of the
+   data and 20 MB) and who becomes the owner of the server.
+2. Stop the older hub, copy the new `river_hub.py` over the installed one and start it with the same command as before. The new hub does not start
+   while another runs on the same data folder. An older one it finds only by its port on this machine, so stop it yourself.
+3. The new hub copies the older files. Then one rename decides: `team.json` goes to `before-teams/`, and the other originals follow it.
+   A stop at any point is safe. Before that rename the older hub still works there, and the next start of the new one copies
+   again, with what came in meanwhile. After it, the next start does the rest. When the copy fails, on a full disk for example, the new hub
+   takes away what it made and ends. Later starts move nothing.
+4. The first admin owns the server now. To change that: `river_hub.py owner --name <member>`.
+5. `before-teams/` stays until you delete it. It holds the cards and notes of that day, also those of members who leave later.
+
+A hub before 0.48.0 does not start on a moved folder: it ends with an error about `team.json.tmp`, which is a folder now. That is meant. It would find
+no members, and every board would take its answer for a removal from the team.
+
+**Going back to a hub before 0.48.0.** Stop the hub. These commands give the older hub the first team as it is now, with what came since
+the upgrade:
+
+```
+cd ~/river-hub
+rm -r team.json.tmp
+mv teams/first/* .
+mv teams teams-set-aside
+```
+
+Then put the older `river_hub.py` back and start it. Tokens made since the upgrade work there too. The other teams' boards get no
+answer they can use: tell their members first, since those boards will say they were removed. Their data waits in `teams-set-aside/`. When you
+upgrade again, the first team moves again; then stop the hub, move the other teams' folders from `teams-set-aside/` to `teams/` and start it.
 
 0.45.0 needs no order. An older hub does not pass on which note an answer to an FYI is for, so boards go by the note's first
 line until it is updated.
@@ -1607,8 +1711,10 @@ seen.
   written readable by you only, and the page never receives it.
 - Invites are one-time and expire after 7 days. An admin's `remove` revokes a member at once, and closes its open stream within 15 seconds.
 - The hub checks the token before it reads a request's body, closes a connection idle for 30 seconds, serves at most
-  64 connections at once, and closes a stream that falls 1000 events behind (the board reconnects for the rest). It
+  256 connections at once, and closes a stream that falls 1000 events behind (the board reconnects for the rest). It
   keeps the answer to each client id for 30 days.
+- Teams on one server are apart on its disk and in every answer, but whoever has that machine can read them all. Only the owner of the
+  server lists, opens and closes teams (see "Several teams on one server").
 - Only admins list invites, make links, change permissions and remove members. Only managers get other people's Insights rows, waits and work counts.
 
 ## Files
@@ -1622,8 +1728,9 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/topics.md` | Lessons on putting a problem to the person for a ruling, read by the session only when a card needs one |
 | `skills/board/board.html` | The page: a generic renderer, served as it is |
 | `skills/board/board_server.py` | The local server: serves the page, keeps the documents as files, sends live updates |
-| `skills/board/river_hub.py` | The team hub: members, invites, notes and their event logs (see Team) |
+| `skills/board/river_hub.py` | The team hub: the teams of a server, their members, invites, notes and event logs (see Team) |
 | `skills/board/board_team.py` | The board's side of a team: the link to the hub, the outbox, the cards notes become, the team cache, tracking and blocked by |
+| `skills/board/board_teams.py` | Several teams on one server, from a board: opening a team, the owner's list, and the team's name |
 | `skills/board/board_cards.py` | Card numbers: the next sub under a number, moving a card under another card, and moving a card to another session |
 | `skills/board/board_areas.py` | Areas: the entries of `meta/areas`, the rule that keeps a card's area and owner in step, and moving a card to an area |
 | `skills/board/board_waits.py` | Cards blocked by a card or an ask of this board, cards a session finished, opening them again, and who may set a card to done |
@@ -1677,6 +1784,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `tests/check.py` | The unit suite, then the scenario tests a change touches (`--run` runs named ones) |
 | `tests/scenarios/` | Scenario tests: real Claude Code conversations on this checkout, on scratch boards (see its README) |
 | `tests/test_hub.py`, `tests/test_team.py` | Tests for the hub alone, and for moves and notes between two boards and a hub on loopback |
+| `tests/test_hub_teams.py`, `tests/test_teams_board.py`, `tests/fixtures/hub_0450/` | Tests for several teams on one server: that none sees another, the move of a 0.45.0 data folder, opening and closing teams, leaving one, and the page |
 | `tests/test_agent_guard.py` | Fails when a file other than the adapters names Claude Code, Codex or Bob |
 
 ## Limits
