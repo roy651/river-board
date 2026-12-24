@@ -188,17 +188,23 @@ def may_offer(hook, sid):
 
 
 def write_offer(project, sid, agent_name, folder, hook, pid, **more):
-    """Writes the session's offer, keeping what an earlier one of it holds. A process has one conversation at a time (/clear begins
-    another), so the offer it made for the one before is taken back."""
+    """Writes the session's offer, keeping what an earlier one of it holds."""
     earlier = offer_of(project, sid)
     begins = {} if earlier and hook.get("source") in (None, "compact") else {"source": hook.get("source"), "at": now_iso()}
     offer = {"title": "", "source": None, **earlier, **begins, "sid": sid, "agent": agent_name, "folder": str(folder), "pid": pid, **more}
     offer["title"] = one_line(hook.get("session_title"), TITLE_MAX) or offer["title"]
     write_json(folder_of(project) / (sid + ".json"), offer)
-    for other, found in offers(project).items():
-        if other != sid and pid is not None and found.get("pid") == pid:
-            withdraw(project, other)
+    if pid is not None:
+        withdraw_others(project, sid, pid)
     return offer
+
+
+def withdraw_others(project, sid, pid):
+    """A process has one conversation at a time, `sid` from now on (/clear begins another, /resume goes to another): the offers it made
+    for the ones before are taken back, and with an offer goes the hook that waits for it."""
+    for other, found in offers(project).items():
+        if other != sid and found.get("pid") == pid:
+            withdraw(project, other)
 
 
 def offer_from_hook(event, hook, adapter, sid, folder):
@@ -213,5 +219,6 @@ def offer_from_hook(event, hook, adapter, sid, folder):
         title = one_line(hook.get("session_title"), TITLE_MAX)
         if earlier and title and title != earlier.get("title"):
             write_json(path_of(project, sid), dict(earlier, title=title))
-    elif (Path(folder) / ".claude" / "board.json").is_file() and switched_on(project) and not answer_of(project, sid) and not (earlier and is_alive(earlier)):
+    elif (Path(folder) / ".claude" / "board.json").is_file() and switched_on(project) and not (earlier and is_alive(earlier)):
+        # Also one that has its answer: the page does not show it, and the board knows by it that the session is open.
         write_offer(project, sid, adapter.NAME, folder, hook, agent_process())

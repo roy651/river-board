@@ -15,7 +15,7 @@ import board_hooks
 import board_offers
 import board_platform
 from board_cards import Refused
-from board_doctor import BUSY_AWAY, NOT_LISTENING_AFTER, parse_time
+from board_doctor import BUSY_AWAY, NOT_LISTENING_AFTER, last_active, parse_time
 
 LATE_AFTER = timedelta(minutes=2)   # a session that listens by then is connected; later the page says what to type
 
@@ -26,6 +26,7 @@ class Connect:
     def __init__(self, store, project):
         self.store, self.project = store, Path(project)
         self.found = {}         # session id -> what the last "Find running sessions" said of it
+        self.offered = set()    # session ids that had an offer: one whose offer is gone is over
         self.shown = None       # what the pages were told last
         self.finding = threading.Lock()
 
@@ -40,6 +41,7 @@ class Connect:
             if not board_offers.switched_on(self.project):
                 return []
             offers, answers = board_offers.offers(self.project), board_offers.answers(self.project)
+            self.offered |= set(offers)
             rows = []
             for sid in set(offers) | set(self.found):
                 offer, found, answer = offers.get(sid) or {}, self.found.get(sid), answers.get(sid) or {}
@@ -95,9 +97,28 @@ class Connect:
 
     # Names.
 
+    def usual_name(self, folder, adapter):
+        """The name a session in this folder has by itself: a joined folder's, an agent's own, or the home session's."""
+        return board_offers.nearest_board(folder)[1] or getattr(adapter, "SESSION_NAME", None) or self.store.home_session()
+
+    def names_by_hooks(self):
+        """{session id: the name it works under} of the open sessions of agents without a waiter (Codex, Bob), which the board knows by
+        their hooks alone. One without an offer began before its hooks wrote any: it counts for as long as a busy session may be away."""
+        by_hooks = lambda entry: getattr(agent.AGENTS.get(entry.get("agent")), "REPLIES_THROUGH_HOOKS", False)
+        offers, records, now = board_offers.offers(self.project), self.store.records, datetime.now(timezone.utc)
+        names = {sid: (records.get(sid) or {}).get("folderSession") or self.usual_name(offer.get("folder") or self.project, self.adapter_of(offer))
+                 for sid, offer in offers.items() if by_hooks(offer) and board_offers.is_alive(offer)}
+        names.update({sid: entry.get("folderSession") for sid, entry in records.items()
+                      if by_hooks(entry) and sid not in offers and sid not in self.offered and now - last_active(entry) < BUSY_AWAY})
+        return names
+
     def is_free(self, name, sid, adapter):
-        """Whether no other session works under the name now: none listens or did a moment ago, no other open one was connected as it,
-        and the conversation that had it last is not open. An agent that names its own sessions works under that name already."""
+        """Whether no other session works under the name now: none listens or did a moment ago, none of an agent without a waiter is open
+        under it, no other open one was connected as it, and the conversation that had it last is not open. An agent that names its own
+        sessions works under that name already."""
+        with self.store.lock:
+            if any(other != sid and taken == name for other, taken in self.names_by_hooks().items()):
+                return False
         with_name = {other for other, answer in board_offers.answers(self.project).items() if isinstance(answer, dict) and answer.get("name") == name}
         if any(other != sid and board_offers.is_open(self.project, other) for other in with_name | {str(self.store.claude_ids.get(name) or "")}):
             return False
@@ -109,11 +130,10 @@ class Connect:
         return heard is None or datetime.now(timezone.utc) - heard >= (BUSY_AWAY if name in self.store.busy_sessions() else NOT_LISTENING_AFTER)
 
     def suggested(self, sid, offer, adapter):
-        """The name Connect proposes: the one the session has by itself, which is a joined folder's, an agent's own or the home
-        session's, while no other session works as it. Else the session's title, or its agent's or folder's name, with a number when
-        the board has it already."""
+        """The name Connect proposes: the one the session has by itself (usual_name), while no other session works as it. Else the
+        session's title, or its agent's or folder's name, with a number when the board has it already."""
         folder, home = offer.get("folder") or str(self.project), self.store.home_session()
-        usual = board_offers.nearest_board(folder)[1] or getattr(adapter, "SESSION_NAME", None) or home
+        usual = self.usual_name(folder, adapter)
         if usual and self.is_free(usual, sid, adapter):
             return usual
         base = board_offers.one_line(offer.get("title"), board_offers.NAME_MAX - 4) or (adapter.NAME if adapter.REPLIES_THROUGH_HOOKS else Path(folder).name) or "session"

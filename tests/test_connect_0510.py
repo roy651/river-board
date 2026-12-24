@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -122,6 +123,35 @@ class OfferTest(ConnectBase):
         self.offered(OTHER_ID)
         self.assertEqual([row["sid"] for row in self.offers()], [OTHER_ID])
         self.assertIsNone(third.poll())
+
+    def test_a_process_is_not_woken_for_the_conversation_it_had_before(self):
+        """/resume in one window goes to a conversation that was sent away, or that has no board at all."""
+        self.start_server()
+        elsewhere = Path(tempfile.mkdtemp(prefix="board-none-"))
+        for what, folder in (("sent away", None), ("in a folder without a board", elsewhere)):
+            with self.subTest(what):
+                before = self.waker()
+                self.offered()
+                if folder is None:
+                    board_offers.write_answer(self.project, OTHER_ID, {"answer": "no", "at": ago(hours=1)})
+                self.assertEqual(self.said(self.waker(OTHER_ID, session=self.claude, folder=folder, source="resume")), (0, ""))
+                self.assertEqual(self.press(name="docs")[0], 404)
+                board_offers.write_answer(self.project, ALPHA_ID, {"answer": "connect", "name": "docs", "at": board_offers.now_iso()})
+                self.assertEqual(self.said(before), (0, ""))
+                board_offers.write_answer(self.project, ALPHA_ID, {})
+                self.claude.kill()
+
+    def test_a_hook_that_lost_its_session_while_it_looked_does_not_wake(self):
+        board_offers.write_offer(self.project, ALPHA_ID, "claude", self.project, {"source": "startup"}, os.getpid(), waker=os.getpid())
+        looking = board_waker.Standby(self.project, ALPHA_ID)
+        looking.waiter_gone = lambda now: []
+
+        def what_waits(project, sid, driven):
+            board_offers.withdraw_others(project, OTHER_ID, os.getpid())  # the person went to the other conversation just now
+            return "home", ["reply i1"]
+        with mock.patch.object(board_waker, "what_waits", what_waits):
+            self.assertEqual(looking.look(board_offers.offer_of(self.project, ALPHA_ID)), "")
+        self.assertEqual(board_offers.offers(self.project), {})  # nor does it write the offer again
 
     def test_not_this_one_is_kept_by_session_id(self):
         self.start_server()
@@ -375,6 +405,51 @@ class HooksAgentTest(ConnectBase):
         os.environ["RIVER_BOARD_DRIVEN"] = str(self.project)
         self.hook("start", OTHER_ID)
         self.assertEqual(self.offers(), [])
+
+
+    def test_the_name_of_a_session_known_by_its_hooks_alone_is_taken_while_it_is_open(self):
+        """A board that Codex opened, on a machine where the board cannot run Codex's turns (the tests' boards run no agent)."""
+        (self.project / ".claude" / "board.json").write_text(json.dumps({"mode": "local", "title": "Test", "session": "codex"}))
+        self.start_server()
+        self.hook("start")
+        self.assertEqual(self.records()[CODEX_ID]["folderSession"], "codex")
+        self.waker(title="Fix the login")
+        self.offered()
+        names = lambda: {row["sid"]: row["name"] for row in self.offers()}
+        self.assertEqual(names(), {CODEX_ID: "codex", ALPHA_ID: "Fix the login"})
+        self.assertEqual(self.press(name="codex")[0], 409)
+        self.press(CODEX_ID, answer="no")  # sent away it works under its name all the same
+        self.assertEqual((names(), self.press(name="codex")[0]), ({ALPHA_ID: "Fix the login"}, 409))
+        # With its answer from before and no offer, its next hook says again that it is open.
+        board_offers.withdraw(self.project, CODEX_ID)
+        self.hook("prompt", prompt="go on")
+        self.assertTrue(board_offers.is_open(self.project, CODEX_ID))
+        # Its process ended: the name is free at once.
+        gone = self.session()
+        gone.kill()
+        gone.wait()
+        board_offers.write_json(board_offers.path_of(self.project, CODEX_ID), dict(board_offers.offer_of(self.project, CODEX_ID), pid=gone.pid))
+        self.assertEqual(names(), {ALPHA_ID: "codex"})
+        self.assertEqual(self.press(name="codex")[0], 200)
+
+    def test_a_new_conversation_in_the_same_window_takes_the_name_over(self):
+        self.start_server()
+        self.hook("start")
+        self.assertEqual([row["name"] for row in self.offers()], ["codex"])
+        self.hook("start", OTHER_ID)
+        self.assertEqual([(row["sid"], row["name"]) for row in self.offers()], [(OTHER_ID, "codex")])
+
+    def test_a_session_whose_hooks_wrote_no_offer_yet_holds_its_name_for_ten_minutes(self):
+        self.set_file_before_start({CODEX_ID: {"agent": "codex", "folderSession": "home", "prompt": ago(minutes=8)}, OTHER_ID: {"agent": "bob", "folderSession": "docs", "stop": ago(minutes=12)}})
+        self.start_server()
+        self.waker(title="Fix the login")
+        self.offered()
+        self.assertEqual([row["name"] for row in self.offers()], ["Fix the login"])
+        self.assertEqual((self.press(name="home")[0], self.press(name="docs")[0]), (409, 200))
+
+    def set_file_before_start(self, records):
+        (self.project / ".claude" / "board").mkdir(parents=True, exist_ok=True)
+        self.set_file("sessions.json", records)
 
 
 class HooksFileTest(unittest.TestCase):

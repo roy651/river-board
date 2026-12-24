@@ -164,10 +164,26 @@ class Standby:
         said = keys_to_say(woke, keys, now)
         if not said:
             return ""
+        if not still_armed(self.project, self.sid):
+            return ""
         woke.update({key: [woke.get(key, [0])[0] + 1, now] for key in said})
         newest = sorted(woke.items(), key=lambda entry: entry[1][1])[-WOKE_KEPT:]
         board_offers.write_json(board_offers.path_of(self.project, self.sid), dict(offer, woke=dict(newest)))
         return standby_text(self.project, name, len(keys))
+
+
+def still_armed(project, sid):
+    """Whether this hook is the one of the conversation its process has now. Asked again right before a wake: reading what waits takes
+    a while, and the person may have gone to another conversation in the same window meanwhile."""
+    return board_offers.offer_of(project, sid).get("waker") == os.getpid()
+
+
+def boards_known():
+    """The folders of the boards that this machine lists (board_server.register), read here without board.py."""
+    given = os.environ.get("RIVER_BOARD_HOME")
+    places = [Path(given)] if given else [Path.home() / ".river-board", agent_claude.river_board_folder()]
+    entries = [board_offers.read_json(path) for place in places for path in (place / "boards").glob("*.json")]
+    return {Path(entry["project"]) for entry in entries if isinstance(entry.get("project"), str)}
 
 
 def follow(project, sid, pid):
@@ -183,7 +199,7 @@ def follow(project, sid, pid):
             return ""
         # A press from before this session began was for the time before: a resumed conversation is not told again.
         pressed = answer.get("at") if answer.get("answer") == "connect" else None
-        if pressed and pressed >= str(offer.get("at")) and pressed != offer.get("told"):
+        if pressed and pressed >= str(offer.get("at")) and pressed != offer.get("told") and still_armed(project, sid):
             board_offers.write_json(board_offers.path_of(project, sid), dict(offer, told=pressed))
             return connect_text(project, str(answer.get("name")))
         text = standby.look(offer)
@@ -198,6 +214,10 @@ def run(hook):
         return ""
     sid, folder, process = found
     project, _ = board_offers.nearest_board(folder)
+    # First of all, also where this conversation has no offer to make: no hook may wake the process for the conversation before it,
+    # which can be on another board.
+    for known in boards_known() | ({project} if project else set()):
+        board_offers.withdraw_others(known, sid, process)
     if project is None or not board_offers.switched_on(project) or board_offers.answer_of(project, sid).get("answer") == "no":
         return ""
     board_offers.write_offer(project, sid, agent_claude.NAME, folder, hook, process, waker=os.getpid())
