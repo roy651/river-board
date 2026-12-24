@@ -63,6 +63,14 @@ plugin.json has no heading here.
   Codex's, it stays that. A note on a card of Claude Code's never starts Codex.
 - When Codex's sandbox keeps `board.py` from the board, it says that, with the two ways you have. It said that the server did not start.
 - `doctor` asks Codex whether you trust river-board's hooks. The first steps say what Codex really asks, and the page gives `codex resume <id>` for a Codex session.
+- **The header shows the usage of all agents, and a click opens the panel**: each quota with its reset, a mark where an even pace would stand,
+  and whether it lasts until then. The burn rate of your Claude sessions and their helpers by the hour. Each session's context window, tokens
+  and share of today. It takes the place of the three meters and the Compact button. Compact is now a menu beside the home session in the panel.
+- IBM Bob's coins of today and of the month are counted, for the turns the board runs. Type your coins a month with the small cog in Bob's
+  row to see them as a quota.
+- Antigravity's quota and the limits of Codex's plan come from their own commands, every 15 minutes while a page is open.
+- When a quota will be used up at least 30 minutes before its reset, the log and the morning digest say so. "A quota that will not last until its
+  reset" in the cog, under Phone, sends it to your phone too. It is off by default.
 
 ## 0.50.1 (2026-12-24)
 

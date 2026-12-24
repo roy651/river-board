@@ -172,25 +172,26 @@ check off there.
   Width sets the column to Narrow (920 px), Wide (1280 px, the default) or Full (the whole window).
 - **A header that keeps to one row**: the title (cut with an ellipsis on a short row, the full title on hover), a
   chip with the number of items that need you, the session chip, the board's last change time ("changed HH:MM", with
-  the date when it is not today, and the full time on hover), the meters and the cog. When the row is short, the
-  meter labels go first, then the last change time; the session chip always stays. Only when the meters, the Compact
-  button and the cog alone are too wide (a phone, a large Size) does it wrap. Countdowns, when set, take a second row, with four
+  the date when it is not today, and the full time on hover), the usage strip and the cog. When the row is short, the
+  strip keeps only the agent nearest to its quota, then the last change time goes, and at last the strip is an icon; the session chip
+  always stays. Only when even that is too wide (a phone, a large Size) does it wrap. Countdowns, when set, take a second row, with four
   icon buttons at its right: New work stream, Collapse all, Expand all and the view toggle. Without countdowns those
   buttons sit left of the cog.
 - **Colour palettes**: Slate, Paper, Ocean or Contrast, each with a light and a dark set, chosen in the cog per viewer.
 - **A time zone per viewer** in the cog: UTC by default, this device's zone, or any name such as `Europe/Berlin`.
 - **Times in card text** written as `HH:MM UTC` show in your zone, with the written time on hover.
-- **Session meters** in the header: the session's context window, 5 hour quota (blue) and 7 day quota (pink), as your
-  status line shows them, after you run one setup command once (see below). Until then the header says "Meters off"
-  and its tooltip gives the command.
+- **The usage of all agents** in the header: how much of each agent's quota is used, green, amber or red by its pace, and the last hours'
+  burn rate. A click opens the panel with every quota, the burn rate by the hour and each session's context. See
+  [Usage panel](#usage-panel). Claude's figures need one setup command once (see [Session meters](#session-meters)). Until then
+  the header says "Meters off".
 - **A header that stays in view**: the title row, and the countdown row when there is one, stays at the top while
   you scroll ("Keep the header in view" in the cog, on by default, off on a narrow window).
-- **A Compact button** left of the context meter, yellow from 40 percent and red from 70: it asks Claude to save the
-  project's state (handoff, memory, cards) first. It never types anything. When it shows "Ready: type /compact", a
-  popup on the button says: In the terminal where this Claude session runs, type /compact and press Enter. "Hold: see
-  note" means Claude found a gap, and the popup's note says which. Ready and Hold lapse back to "Compact" when the
-  context moves or a card changes. With no session listening it shows "Not listening", the popup says why, and it
-  asks nothing. The button keeps one width whatever it shows.
+- **A Compact menu** beside the home session in the usage panel, yellow from 40 percent of its context and red from 70: "Get ready to
+  compact" asks Claude to save the project's state (handoff, memory, cards) first. It never types anything. When it shows "Ready: type /compact", the
+  menu says: In the terminal where this Claude session runs, type /compact and press Enter. "Hold: see
+  note" means Claude found a gap, and the menu's note says which. Ready and Hold lapse back to "Compact" when the
+  context moves or a card changes. With no session listening it shows "Not listening", and it
+  asks nothing.
 - **The board on your phone** (optional, off by default): tick "Board on my phone (private claude.ai page)" in the
   cog, and the home session keeps a private page with the open cards and their asks on claude.ai; reply there and the
   session reads it. A red "published" chip beside the title links to it. See [Board on the phone](#board-on-the-phone).
@@ -989,9 +990,33 @@ The icons are `skills/board/icon.svg`, rasterised once on macOS with QuickLook a
 (`qlmanage -t -s <size> -o <folder> icon.svg`, the output renamed `icon-<size>.png`). The SVG fills its square and
 keeps the mark inside the central circle, so the 512 pixel icon also serves as the maskable one.
 
+## Usage panel
+
+The strip in the header shows each agent's quota that is furthest over an even pace. A click opens the panel. Escape or a click
+elsewhere closes it.
+
+- **Quotas.** A bar for each, with a mark where an even pace would stand now, the reset, and whether the quota lasts until then. Green: under
+  an even pace, or it lasts. Amber: over an even pace. Red: it will be used up before the reset, or more than 95 percent is used. The
+  pace is that of the last hour for the 5 hours and of the last day for the 7 days. It shows from the third change of the figure on, 20 minutes after the first.
+- **Where they come from.** Claude: your status line (see [Session meters](#session-meters)), for all your sessions and their helpers.
+  Codex: the limits of your ChatGPT plan, from its app server. Antigravity: `agy usage --json`. Both are asked every 15 minutes while a board page
+  is open and the project has a session of theirs, which starts no model turn. The board does not judge their pace yet. IBM Bob says nothing of a quota. Type the coins you have a month with the small cog in
+  Bob's row, and the day the month starts. Only what the board runs is counted: what you use in a terminal or in the Bob app is missing.
+- **Burn rate.** The tokens of this board's Claude sessions today, by the hour, of the home session, its helpers and the other
+  sessions on this board (a new one in the folder counts from Connect on), weighed by the public price of each kind of token and model. The percent of the week per hour is Claude's own figure, not made from tokens. The board
+  reads the numbers from Claude Code's files in `~/.claude/projects`, for its own sessions only, and keeps none of their text.
+- **Sessions.** Each session of the last day with its context window, its tokens a minute in the last 10 minutes and its share of the board's
+  tokens today, or its coins, and the Compact menu of the home session.
+- **When a quota runs out.** When one will be used up at least 30 minutes before its reset, the log says so, once for that reset. For the 7
+  days it takes three hours of figures first. The morning digest repeats it. Tick "A quota that will not last until its reset" in the cog, under Phone, and Claude
+  also pushes it to your phone. That is off by default.
+
+The board keeps the changes of Claude's two figures for 8 days in `.claude/board/usage/quota.jsonl`, and the coins by day in
+`.claude/board/usage/coins.json`. Both stay on your machine: nothing of the panel is on the phone page or the team server.
+
 ## Session meters
 
-The board's header can show three small meters: the context window, the 5 hour quota and the 7 day quota. Claude
+The board's header can show Claude's quotas of 5 hours and of 7 days, and the usage panel each session's context window. Claude
 Code gives these numbers only to the status line command, so the setup points your status line in
 `~/.claude/settings.json` at a small river-board script that feeds the board and still shows your own status line,
 unchanged. It keeps a backup of settings.json before it changes it.

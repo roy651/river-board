@@ -66,6 +66,7 @@ import board_team
 import board_teams
 import board_update_now
 import board_updates
+import board_usage
 import board_waits
 import board_watch
 import board_work
@@ -233,6 +234,8 @@ STAND_IN = """
     onWork(callback) { workListeners.push(callback); callback(latestWork); },
     presence,
     meters: () => call("GET", "/api/meters"),
+    // What the usage panel shows, with today as it began in this zone (see board_usage.py).
+    usage: (zone) => call("GET", "/api/usage?zone=" + encodeURIComponent(zone)),
     // {stream, text, again} -> {terms, summary, at, cached}. A failure throws with the message for the dialog.
     explain: (body) => call("POST", "/api/explain", Object.assign({ page: true }, body)),
     // The turns that wrote lines on the card, for "Full text": [{id, sid, start, end, text, lines}].
@@ -631,6 +634,7 @@ class Store:
         self.driver = None
         # The sessions that are not on the board (board_connect.py).
         self.connect = None
+        self.usage = None           # what the usage panel shows (board_usage.py)
         # True while the team link waits on the hub for something that must not be dropped (a removal, a leave): the
         # server does not exit idle then.
         self.busy = None
@@ -1476,6 +1480,8 @@ class Handler(BaseHTTPRequestHandler):
             with store.lock:
                 home_claude_id = store.claude_ids.get(store.home_session())
             self.send_json(200, read_meters(store.data_dir.parent, home_claude_id))
+        elif url.path == "/api/usage":
+            self.send_json(200, store.usage.answer(parse_qs(url.query).get("zone", [""])[0]))
         elif len(parts) == 3 and parts[:2] == ["api", "attachments"]:
             self.send_attachment(unquote(parts[2]))
         elif url.path == "/api/turns":
@@ -1503,6 +1509,7 @@ class Handler(BaseHTTPRequestHandler):
             if any(w.get("collection") in PRIVATE_COLLECTIONS for w in writes):
                 raise Refused(400, "turns, explains and work are written by the board's server only")
             store, restore = self.server.store, body.get("restore") is True
+            board_usage.check_writes(writes)
             with store.lock:
                 board_driver.check_writes(store, writes, phone=body.get("phone") is True, restore=restore)
                 # A browser names the page's address in Origin, which board.py never sends: so a page opened before an update,
@@ -2034,6 +2041,8 @@ def main():
     threading.Thread(target=sync_work, args=(server.store,), daemon=True).start()
     threading.Thread(target=watch_presence, args=(server.store,), daemon=True).start()
     server.team.start()
+    server.store.usage = board_usage.Usage(server.store, board_dir, project)
+    server.store.usage.start()
     server.store.driver.start()
     server.serve_forever()
 

@@ -146,8 +146,8 @@ that owns the card.
   lines hold your words, and where each matched. Include archived adds the archive. See
   [Board search](docs/reference.md#board-search).
 
-- **Session meters.** The header shows the session's context window and its 5 hour and 7 day quotas, as your status
-  line shows them, beside a Compact button. See [Session meters](docs/reference.md#session-meters).
+- **Usage of all agents.** The header shows how much of each agent's quota is used and whether it lasts until the reset. A click shows the
+  burn rate by the hour and each session's context window. See [Usage panel](docs/reference.md#usage-panel).
 
 - **Several sessions, one board.** A second session, or a session in another folder, joins the board under its own
   name. The tabs are areas: each session has its own, and you add more with the plus button and move cards between

@@ -145,7 +145,9 @@ def ask(adapter, driver, task, role, prompt, seconds):
         if (opened.get("modes") or {}).get("currentModeId") != mode:
             raise Failed(502, name + " did not open a conversation without tools, so the board asked nothing.")
         asked = True
-        return words_of(name, client, sid, mode, adapter.closed_text(prompt), seconds)
+        text, cost = words_of(name, client, sid, mode, adapter.closed_text(prompt), seconds)
+        driver.note_cost(adapter, "", cost)
+        return text, cost
     except Acted:
         acted = True
         raise

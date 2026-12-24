@@ -146,14 +146,17 @@ class NamesTest(unittest.TestCase):
         self.assertIn("Waiting for Claude to run it.", self.probe(fixture, look)["note"])
 
     def test_the_meters_and_compact_are_claude_codes(self):
+        """Beside another home agent Claude's quota is named as Claude's, no line says how to turn the meters on, and nothing offers Compact."""
         look = """
-meters = { ctx: 50, ctxAt: new Date().toISOString(), h5: 20, at: new Date().toISOString() }; drawMeters();
-finish({ compact: !!document.querySelector("#meters .compact"), tips: [...document.querySelectorAll("#meters .meter")].map(m => m.title.split(",")[0]) });"""
+const at = new Date().toISOString(), limit = { id: "5h", label: "5 hours", used: 20, even: null, resets: null, forecast: { state: "unknown", at: null }, at, amount: null };
+const show = (limits) => { usage = { agents: [{ agent: "claude", name: "Claude", note: "", limits }], burn: null, sessions: [{ name: listening.home, agent: "claude", home: true, context: 50, contextAt: at, now: 0, today: 0, coins: null, helpers: null, compact: true }] }; showUsage(true); };
+show([]); const off = !byId("metersHint").hidden || byId("meters").innerText.includes("Meters off");
+show([limit]); finish({ off, compact: !!document.querySelector("#usagePanel .compact"), strip: byId("usageOpen").title });"""
         for on in (True, False):
             result = self.probe(self.fixture(on=on), look)
-            self.assertEqual((result["compact"], result["tips"]), (False, ["Claude Code: Context window: 50% used", "Claude Code: 5 hour quota: 20% used"]))
+            self.assertEqual((result["off"], result["compact"], result["strip"]), (False, False, "Claude: 20% of 5 hours"))
         result = self.probe(self.fixture(home="home", records={}, agent={"name": "Claude", "repliesThroughHooks": False, "phone": True, "meters": True}), look)
-        self.assertEqual((result["compact"], result["tips"]), (True, ["Context window: 50% used", "5 hour quota: 20% used"]))
+        self.assertEqual((result["off"], result["compact"], result["strip"]), (True, True, "Claude: 20% of 5 hours"))
 
     def test_the_i_of_antigravity_says_why_it_does_not_explain(self):
         for name, adapter in agent.AGENTS.items():

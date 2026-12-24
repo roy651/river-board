@@ -325,6 +325,7 @@ def end_turn(session, turn, call):
     board_aside.stop_prompt(session, turn, call)
 
     cost = turn.cost - session.spent + turn.cost_before if turn.cost is not None and session.spent is not None else None
+    driver.note_cost(session.adapter, turn.sid, cost and cost - turn.cost_before)
     session.spent, session.ended = turn.cost if turn.cost is not None else session.spent, board_waits.now_text()
     at = board_waits.now_text()
     ran = [board_driver.board_alone.shown(command) for command in turn.ran()]

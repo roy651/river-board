@@ -44,6 +44,8 @@ HOOKS_TRUST_HINT = ("In IBM Bob, check that this folder is trusted (the folder t
                     "sets disableGlobalHooks.")
 METERS_UNAVAILABLE = ("The board's meters are not available on IBM Bob: river-board has no way to read a Bob session's "
                       "context use. Everything else works without them.")
+LIMITS = None                   # Bob says nothing of a limit: the person types the month's coins (board_usage.py)
+COUNTS_COINS = True             # what its conversations cost, in coins, goes into the board's ledger (board_coins.py)
 PLUGIN_NAME = "river-board"
 MIN_VERSION = (2, 0)
 SESSION_VARIABLE = "RIVER_BOARD_SESSION_ID"

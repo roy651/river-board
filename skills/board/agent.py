@@ -21,6 +21,8 @@ whether another program has that file open. Codex's has drive_client (its own pr
 a turn without tools (board_closed.py), and has CLOSED_COMMAND, CLOSED_WITHOUT, closed_place and closed_text beside it.
 For the start page (board_start.py) every adapter has signed_in, SIGN_IN_COMMAND and SHELL_NAMES. Claude Code's also has sessions_now,
 session_folders, keeps and NEWEST_COPY.
+For the usage panel (board_usage.py) one with LIMITS says how much of its limits is used, with LIMITS_SECONDS and LIMITS_NOTE beside it, one
+with usage_files and usage_of has the tokens of its conversations in files, and one with COUNTS_COINS tells the coins a turn cost.
 """
 
 import os

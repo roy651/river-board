@@ -9,7 +9,7 @@
 :root {
   --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
-  /* The 7 day meter's pink, as the status line draws it (terminal colour 218), darkened to read on every palette's
+  /* A pink of its own for a teammate's notes (the status line's terminal colour 218), darkened to read on every palette's
      light and dark background (contrast 3.9 to 4.8). One value for all of them. */
   --pink: #c8479b;
 }
@@ -102,8 +102,8 @@ body { background: var(--bg); color: var(--fg); font-family: var(--sans); font-s
 :root[data-width="narrow"] .wrap { max-width: 920px; }
 :root[data-width="full"] .wrap { max-width: none; }
 /* The title row: the title, cut with an ellipsis when the row is short, the need-you chip and the session chip, then
-   the last change time, the meters and the cog at the right. It never wraps: when it does not fit, fitHeader() hides
-   the meter labels, then the last change time. Only when what stays is still too wide (a phone, a large Size) may it
+   the last change time, the usage strip and the cog at the right. It never wraps: when it does not fit, fitHeader() hides
+   all of the strip but the tightest agent, then the last change time. Only when what stays is still too wide (a phone, a large Size) may it
    wrap. */
 header.top { position: relative; display: flex; flex-wrap: nowrap; gap: 8px 16px; align-items: center; border-bottom: 2px solid var(--fg); padding-bottom: 10px; }
 header.top h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -0.01em; flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -133,8 +133,7 @@ a.mirrorchip.published { background: var(--bad); color: var(--bg); }
   font-size: 13px; line-height: 1.4; white-space: normal; }
 .updatewrap:hover .updatetip, .updatewrap:focus-within .updatetip { display: block; }
 .headright { display: flex; flex-wrap: nowrap; gap: 8px 16px; align-items: center; margin-left: auto; flex: none; }
-header.top.noml .meter .ml, header.top.noclock .clock { display: none; }
-header.top.wrapall, header.top.wrapall .headright, header.top.wrapall .meters { flex-wrap: wrap; }
+header.top.wrapall, header.top.wrapall .headright { flex-wrap: wrap; }
 header.top.wrapall .headright { flex: 0 1 auto; min-width: 0; }
 .cog, .iconbtn { display: inline-flex; align-items: center; padding: 4px 6px; color: var(--muted); }
 .cog svg { width: 18px; height: 18px; }
@@ -168,35 +167,62 @@ header.top.wrapall .headright { flex: 0 1 auto; min-width: 0; }
 #tzForm[hidden] { display: none; }
 .clock { display: flex; flex-wrap: nowrap; gap: 4px 18px; font-family: var(--mono); font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .clock b, .counts b { color: var(--fg); font-weight: 500; }
-/* The session's context window and quota use, as the status line shows them: a label, ten cells and the percent. */
-.meters { display: flex; flex-wrap: nowrap; gap: 4px 12px; white-space: nowrap; align-items: center; font-family: var(--mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.meter { display: inline-flex; align-items: center; gap: 5px; color: var(--mc); }
-.meter .ml { color: var(--muted); }
-.cells { display: inline-flex; gap: 1px; }
-.cells i { width: 4px; height: 10px; background: var(--line); }
-.cells i.on { background: var(--mc); }
-.meter.ctx { --mc: var(--ok); }
-.meter.h5 { --mc: var(--accent); }
-.meter.d7 { --mc: var(--pink); }
-.meter.high { --mc: var(--warn); }
-.meter.full { --mc: var(--bad); }
-.meter.stale { --mc: var(--muted); }
-.metersoff { color: var(--muted); cursor: help; }
+/* The usage strip in the title row (see drawMeters): one button that opens the usage panel. For each agent its tightest
+   limit, then the last hours' pace. On a short row only the tightest agent stays (.noml), then an icon (.nousage). */
+.meters { display: flex; flex: none; }
+.meters[hidden] { display: none; }
+button.usagestrip { display: inline-flex; align-items: center; gap: 4px 10px; padding: 4px 8px; font-family: var(--mono); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.usagestrip > span { display: inline-flex; align-items: center; gap: 6px; }
+.usagestrip b { font-weight: 500; }
+.usage-ok { --mc: var(--ok); } .usage-warn { --mc: var(--warn); } .usage-bad { --mc: var(--bad); } .usage-stale { --mc: var(--muted); }
+.usagestrip .usage-warn b, .usagestrip .usage-bad b, .usagestrip .usage-stale b { color: var(--mc); }
+.usebar { position: relative; display: inline-block; width: 40px; height: 8px; border-radius: 4px; background: var(--surface); }
+.usebar i { position: absolute; left: 0; top: 0; bottom: 0; max-width: 100%; border-radius: 4px; background: var(--mc); }
+/* Where an even pace would stand now. */
+.usebar u { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--fg); }
+.usecurve { color: var(--accent); } .usecurve .bars, .useicon { display: inline-flex; align-items: flex-end; gap: 1px; height: 14px; }
+.usecurve i, .useicon i { width: 6px; min-height: 1px; background: var(--accent); } .useicon i { width: 3px; background: currentColor; }
+.usagestrip .useicon { display: none; }
+header.top.noml .usagestrip .more, header.top.noclock .clock { display: none; }
+header.top.nousage .usagestrip > span { display: none; } header.top.nousage .usagestrip > .useicon { display: inline-flex; align-items: flex-end; gap: 1px; }
+.metersoff { color: var(--muted); }
 #metersHint { white-space: pre-line; }
-#phoneSettings { display: contents; }
-#phoneSettings[hidden] { display: none; }
-/* The compact button, left of the context meter: neutral below 40 percent, warn from 40, bad from 70. */
-.compact { position: relative; display: inline-flex; align-items: center; }
-/* The ready, hold or not-listening explanation: a popup under the button, shown while it is hovered or has the
-   keyboard focus. 80vw is divided by the Size zoom, which would otherwise multiply it past the window's edge. */
-.compactpop { display: none; position: absolute; top: calc(100% + 6px); right: 0; z-index: 11; width: max-content; max-width: min(320px, calc(80vw / var(--page-zoom, 1)));
-  padding: 8px 10px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
-  font-family: var(--sans); font-size: 13px; line-height: 1.4; white-space: normal; }
-.compact:hover .compactpop, .compact:focus-within .compactpop { display: block; }
-/* One fixed width, that of the longest label ("Ready: type /compact"), so a change of label moves nothing. */
-button.compactbtn { font-family: var(--mono); box-sizing: content-box; width: 20ch; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.usagepanel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 10; width: 930px; max-width: 100%; box-sizing: border-box; overflow-y: auto; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); padding-bottom: 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.usagepanel[hidden] { display: none; }
+.usagepanel h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; padding: 14px 20px 8px; font-size: 14px; font-weight: 600; }
+.usagepanel h3 small, .usagepanel .quiet { font-size: 12.5px; font-weight: 400; color: var(--muted); }
+.usagepanel .num { font-family: var(--mono); font-size: 12.5px; }
+.usagerow { display: grid; grid-template-columns: 130px minmax(0, 1fr) minmax(0, 1fr); gap: 10px 26px; padding: 10px 20px; border-top: 1px solid var(--surface); }
+.usagerow .who { grid-row: span 2; } .usagerow .who .quiet { display: block; } .usagerow .who .cog { margin-left: 6px; padding: 1px 4px; vertical-align: middle; } .usagerow .who .cog svg { width: 14px; height: 14px; }
+.usagerow > .wide { grid-column: 2 / -1; }
+.uselimit .usebar { display: block; width: auto; height: 9px; margin: 5px 0 4px; }
+.uselimit > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; }
+.uselimit .late { color: var(--bad); font-weight: 600; }
+.uselimit.usage-stale { opacity: 0.6; }
+.usequota { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .usequota input { width: 90px; padding: 4px 8px; } .usequota > .quiet, .usequota > .err { flex-basis: 100%; }
+.useburn { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 14px 26px; padding: 12px 20px; border-top: 1px solid var(--surface); }
+.usehours { display: flex; align-items: flex-end; gap: 4px; }
+.usehours > div { flex: 1 1 0; max-width: 46px; min-width: 0; text-align: center; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.usehours .col { display: flex; flex-direction: column; justify-content: flex-end; height: 104px; margin-bottom: 3px; }
+.use-session { background: var(--accent); } .use-helpers { background: color-mix(in srgb, var(--accent) 42%, var(--bg)); } .use-others { background: var(--parked); }
+.uselegend { display: grid; gap: 4px; margin-top: 8px; } .uselegend i { display: inline-block; width: 9px; height: 9px; margin-right: 6px; }
+.usagepanel table { width: 100%; border-collapse: collapse; } .usagepanel th { font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; white-space: nowrap; color: var(--muted); }
+.usagepanel td, .usagepanel th { padding: 6px 8px; text-align: left; border: 0; border-top: 1px solid var(--surface); } .usagepanel tr:first-child th { border-top: 0; }
+.usagepanel td:first-child, .usagepanel th:first-child { padding-left: 20px; overflow-wrap: anywhere; } .usagepanel tr.helpers td:first-child { padding-left: 36px; }
+.usagepanel td.right, .usagepanel th.right { text-align: right; white-space: nowrap; } .usagepanel td .usebar { width: 90px; margin-right: 6px; } .usagepanel td.context { white-space: nowrap; }
+/* The compact menu of the home session: neutral below 40 percent of its context, warn from 40, bad from 70. */
+.compact { position: relative; display: inline-flex; }
+.compact .popmenu { width: 300px; padding: 10px 12px; gap: 8px; white-space: normal; text-align: left; } .compact .popmenu > button { border: 1px solid var(--line); }
+button.compactbtn { white-space: nowrap; }
 button.compactbtn.warn { color: var(--warn); border-color: var(--warn); }
 button.compactbtn.bad { color: var(--bad); border-color: var(--bad); }
+@media (max-width: 760px) {
+  .usagerow, .useburn { grid-template-columns: minmax(0, 1fr); } .usagerow .who { grid-row: auto; } .usagerow > .wide { grid-column: auto; }
+  .usagepanel .agentcol { display: none; } .usagepanel td .usebar { width: 46px; }
+}
+@media (max-width: 480px) { .usagepanel .nowcol { display: none; } .usagepanel td, .usagepanel th { padding-inline: 4px; } }
+#phoneSettings { display: contents; }
+#phoneSettings[hidden] { display: none; }
 /* The title row and, with countdowns, the second row. With "Keep the header in view" (sticky) it stays at the
    top while the page scrolls, opaque and above the cards. The negative margin keeps the unscrolled layout as it is. */
 .pagehead { display: flex; flex-direction: column; gap: 24px; }
@@ -236,7 +262,7 @@ section { min-width: 0; }
 .st-idle { --state-c: var(--line); }
 .st-parked { --state-c: var(--parked); }
 .st-done { --state-c: var(--ok); }
-/* incoming: a team note that waits for the person (see board_team.py), in the 7 day meter's pink. */
+/* incoming: a team note that waits for the person (see board_team.py), in a pink of its own. */
 .st-incoming { --state-c: var(--pink); }
 .pill.incoming { background: color-mix(in srgb, var(--pink) 14%, var(--bg)); color: var(--pink); }
 /* "was W57" after the number of a card moved under another card. */
@@ -821,7 +847,7 @@ dialog.explain .explainq { font-weight: 600; }
 .firststeps .stepbody { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .updatedone { border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 4px 4px 0; padding: 10px 14px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 8px; }
 .updatelog { margin: 0; max-height: 14em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; color: var(--muted); }
-@media (max-width: 520px) { .pagehead.sticky { position: static; } .menu { left: 0; width: auto; } .meter .ml { display: none; } .kv { grid-template-columns: 1fr; } .stream-head { grid-template-columns: auto 1fr; } .stream-head.movable { grid-template-columns: auto auto 1fr; } .badges { grid-column: 1 / -1; justify-content: flex-start; } }
+@media (max-width: 520px) { .pagehead.sticky { position: static; } .menu { left: 0; width: auto; } .kv { grid-template-columns: 1fr; } .stream-head { grid-template-columns: auto 1fr; } .stream-head.movable { grid-template-columns: auto auto 1fr; } .badges { grid-column: 1 / -1; justify-content: flex-start; } }
 </style>
 <script>
 // Size and width, this viewer's own choices kept in this browser, applied here before the page is first drawn. Size
@@ -896,6 +922,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
             <label class="check"><input type="checkbox" data-push-kind="done"> Cards done</label>
             <label class="check"><input type="checkbox" data-push-kind="results"> Results of recurring cards</label>
             <label class="check"><input type="checkbox" data-push-kind="due"> Parked cards coming due</label>
+            <label class="check"><input type="checkbox" data-push-kind="quota"> A quota that will not last until its reset</label>
             <span class="hint" id="phoneAgents" hidden></span>
             <label class="check"><input type="checkbox" id="quietOn"> Quiet hours: no hourly reads at night</label>
             <div class="row" id="quietRow" hidden><input class="line" id="quietFrom" type="time" aria-label="Quiet hours from"> to <input class="line" id="quietTo" type="time" aria-label="Quiet hours to"></div>
@@ -943,6 +970,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
         </div>
       </div>
     </div>
+    <div class="usagepanel" id="usagePanel" role="dialog" aria-label="Usage of all agents" hidden></div>
   </header>
   <div class="searchrow" id="searchRow" hidden>
     <span class="wait" id="searchCount" role="status"></span>
@@ -1462,13 +1490,14 @@ function placeTools(counting) {
   if (!counting && tools.parentElement !== headRight) headRight.insertBefore(tools, document.getElementById("menuWrap"));
   bar.hidden = !counting;
 }
-// The title row never wraps. When it does not fit, these classes go on one by one until it does: the meter labels go,
-// then the last change time, then the search box gives its place to the magnifier. The session chip always stays. The
+// The title row never wraps. When it does not fit, these classes go on one by one until it does: the usage
+// strip keeps only the tightest agent, then the last change time goes, then the search box gives its place to the magnifier, then
+// the strip its place to an icon. The session chip always stays. The
 // row fits when nothing spills over its edge and the title, when it is cut, still shows 8 em. Both are measured in the
 // page's own pixels, with the search box at its narrow width, so the Size zoom and the box's focus change nothing
-// here. Only when the meters, the compact button and the cog alone are too wide may the row wrap. A box being typed in
+// here. Only when the icons and the cog alone are too wide may the row wrap. A box being typed in
 // when the magnifier takes its place stays open over the row.
-const FIT_STEPS = ["noml", "noclock", "nosearch", "wrapall"];
+const FIT_STEPS = ["noml", "noclock", "nosearch", "nousage", "wrapall"];
 function fitHeader() {
   const top = document.querySelector("header.top"), title = document.getElementById("boardTitle"), box = document.getElementById("boardSearch");
   const fits = () => top.scrollWidth <= top.clientWidth && (title.scrollWidth <= title.clientWidth || title.clientWidth >= 8 * parseFloat(getComputedStyle(title).fontSize));
@@ -1489,20 +1518,22 @@ function placeSearchRow() {
   const head = document.querySelector("header.top").getBoundingClientRect(), left = box.getBoundingClientRect().width ? box.getBoundingClientRect().left - head.left : 0;
   row.style.marginLeft = (head.width - left > 360 * pageZoom() ? left / pageZoom() : 0) + "px";
 }
-// The meters, read from the board's server (/api/meters) at load and every 30 seconds: {ctx, h5, h5reset, d7, at,
-// ctxAt, ctxSession, source}, which the person's status line feeds once they ran `board.py meters-setup`, or {} when
-// nothing feeds them. `at` dates the quotas and `ctxAt` the context window. A percentage of 80 or more turns amber,
-// 95 or more red. A meter whose numbers were read more than 30 minutes ago is greyed out.
-const METERS = [["ctx", "Context", "Context window"], ["h5", "5h", "5 hour quota"], ["d7", "7d", "7 day quota"]];
-const METERS_STALE_MS = 30 * 60000;
-let meters = null;          // null until the server answers
+// The usage of all agents, from the board's server (/api/usage, see board_usage.py) at load and every 30 seconds: {agents: [{agent,
+// name, note, limits}], burn, sessions, reading}. The strip in the title row shows each agent's tightest limit and opens the panel
+// with the rest. A limit's colour goes by its pace: green while its use is under an even pace or lasts until the reset, amber
+// over an even pace, red when it will be used up before, or above 95 percent. Figures older than 30 minutes are greyed out with their age.
+const METERS_STALE_MS = 30 * 60000, USAGE_READING_MS = 2000, USAGE_CURVE_HOURS = 6;
+let usage = null;           // null until the server answers
 let setupCommand = "";      // "python3 '<this plugin's board.py>' meters-setup", from the server's ping
+let usageOpen = false, compactOpen = false;
+let quotaDraft = null;      // {coins, day, error} while the form for Bob's month is open
 // A path in single quotes for the shell, so one with spaces runs. A single quote inside it becomes '\''.
 function shellQuote(text) { return "'" + String(text).replace(/'/g, "'\\''") + "'"; }
 function setupLine() { return "Type /river-board:board meters in the session\nOr run once in a terminal: " + (setupCommand || "python3 <the plugin's skills/board/board.py> meters-setup"); }
 function loadMeters() {
-  if (!window.board || !window.board.meters) return;
-  window.board.meters().then(m => { meters = m; drawMeters(); }).catch(() => {});
+  if (!window.board || !window.board.usage) return;
+  // The server's first look at a day of tokens can take longer than an answer waits: `reading` until it is done.
+  window.board.usage(zone).then(u => { usage = u; drawMeters(); if (u.reading) setTimeout(loadMeters, USAGE_READING_MS); }).catch(() => {});
   if (!setupCommand) window.board.ping().then(p => { if (p.board) { setupCommand = "python3 " + shellQuote(p.board) + " meters-setup"; drawMeters(); } }).catch(() => {});
 }
 function ago(ms) { const m = Math.max(0, Math.floor(ms / 60000)); return m < 60 ? m + " min ago" : Math.floor(m / 60) + " h ago"; }
@@ -1510,11 +1541,11 @@ function ago(ms) { const m = Math.max(0, Math.floor(ms / 60000)); return m < 60 
 function ageOf(at, now) { const t = Date.parse(at || ""); return isNaN(t) ? NaN : Math.max(0, now - t); }
 function isStale(at, now) { const age = ageOf(at, now); return isNaN(age) || age > METERS_STALE_MS; }
 
-// The compact button. A click asks the home session to save the project's state: the page raises the counter
+// Compact, for the home session. A press asks it to save the project's state: the page raises the counter
 // meta/compact.request by one and stamps requestedAt; the session answers with handled (the same number), handledAt,
 // state "ready" or "hold", a note and ctxAtReady. Counters, not clocks, decide whether a request is answered. The
-// last step, typing /compact, is the person's: the button never types anything, and in the ready and hold states a
-// popup on the button (`popup`, shown on hover and keyboard focus) says what to do. Ready and hold lapse back to
+// last step, typing /compact, is the person's: the button never types anything, and in the ready and hold states the
+// menu (`popup`) says what to do. Ready and hold lapse back to
 // "Compact" when the context fell 15 points below ctxAtReady (a compaction happened) or grew 2 points above it (the
 // session moved on), when a card in play changed after handledAt, or 30 minutes after the answer. A request with no
 // answer lapses after 30 minutes, and the session no longer acts on it either.
@@ -1552,49 +1583,238 @@ async function requestCompact(button) {
     if (snap.exists) await ref.update(fields, { ifVersion: snap.version }); else await ref.set(fields);
   } catch (e) { state.error = "Could not ask for a compact: " + (e && e.message || "unknown error") + "."; render(); drawMeters(); }
 }
+// The menu's button carries the state, and the menu what it means and the way to ask.
 function compactButton(ctx) {
   if (waits(listening.home)) compactRefused = false;
   const view = compactView((state.meta || []).find(m => m.id === "compact"), ctx, Date.now(), state.streams);
-  // A refused click shows a short label, and the reason in the popup, so the title row keeps its width.
   if (compactRefused) Object.assign(view, { label: "Not listening", popup: NOBODY_LISTENS });
   const box = el("span", "compact");
-  const b = el("button", view.cls, view.label); b.title = view.title; b.disabled = view.disabled;
-  // Only the home session handles a request, so a click while its waiter is not connected is refused.
-  b.addEventListener("click", () => { if (!waits(listening.home)) { compactRefused = true; drawMeters(); return; } requestCompact(b); });
+  const b = el("button", view.cls, view.label + " ▾"); b.type = "button"; b.id = "compactOpen"; b.title = view.title;
+  b.setAttribute("aria-haspopup", "true"); b.setAttribute("aria-expanded", String(compactOpen));
+  b.addEventListener("click", () => { compactOpen = !compactOpen; drawUsagePanel(true); });
   box.append(b);
-  if (view.popup) box.append(el("span", "compactpop", view.popup));
+  if (!compactOpen) return box;
+  const menu = el("span", "popmenu up"), ask = el("button", null, view.popup ? "Get ready again" : "Get ready to compact"); ask.type = "button"; ask.id = "compactAsk";
+  menu.append(el("span", null, view.popup || view.title + "."));
+  // Only the home session handles a request, so a press while its waiter is not connected is refused.
+  ask.addEventListener("click", () => { if (!waits(listening.home)) { compactRefused = true; drawUsagePanel(true); return; } requestCompact(ask); });
+  if (!view.disabled) menu.append(ask);
+  box.append(menu);
   return box;
 }
 
-function drawMeters() {
-  const box = document.getElementById("meters"); box.replaceChildren();
-  const m = meters, now = Date.now();
-  const off = !!m && typeof m === "object" && !Object.keys(m).length && agentCan(listening.home, "meters");
-  const hint = document.getElementById("metersHint"); hint.textContent = off ? setupLine() : ""; hint.hidden = !off;
-  if (off) { const o = el("span", "metersoff", "Meters off"); o.title = setupLine(); box.append(o); return; }
-  if (!m || typeof m !== "object") return;
-  // The compact button only beside a context number that is not stale, and not for a home session the board runs, which has no
-  // waiter to take the request: a click would call it "Not listening". Nor for an agent without /compact: the number is another session's.
-  const own = agentCan(listening.home, "meters");
-  if (own && !boardRuns(listening.home) && typeof m.ctx === "number" && isFinite(m.ctx) && !isStale(m.ctxAt, now)) box.append(compactButton(m.ctx));
-  for (const [key, label, name] of METERS) {
-    if (typeof m[key] !== "number" || !isFinite(m[key])) continue;
-    const percent = Math.min(100, Math.max(0, m[key]));
-    const at = key === "ctx" ? m.ctxAt : m.at;
-    const meter = el("span", "meter " + key + (percent >= 95 ? " full" : percent >= 80 ? " high" : "") + (isStale(at, now) ? " stale" : ""));
-    const cells = el("span", "cells"); const filled = Math.min(10, Math.max(0, Math.round(percent / 10)));
-    for (let i = 0; i < 10; i++) cells.append(el("i", i < filled ? "on" : null));
-    meter.append(el("span", "ml", label), cells, el("span", null, Math.round(percent) + "%"));
-    let tip = (own ? "" : "Claude Code: ") + name + ": " + Math.round(percent) + "% used";
-    // The reset time comes as an ISO string, or as epoch seconds the way the status line receives it.
-    const reset = key !== "h5" || m.h5reset == null ? null : new Date(typeof m.h5reset === "number" ? m.h5reset * 1000 : m.h5reset);
-    if (reset && !isNaN(reset)) tip += ", resets at " + showTime(reset.getTime(), "time") + " " + zoneLabel(reset.getTime());
-    if (!isNaN(ageOf(at, now))) tip += ", read " + ago(ageOf(at, now));
-    if (key === "ctx" && m.ctxSession === "newest") tip += ". This is the most recent session's number, not necessarily the home session's";
-    meter.title = tip;
-    box.append(meter);
-  }
+// How a limit stands: "ok", "warn", "bad", "stale", or "" for an amount without a limit.
+function limitLevel(limit, now) {
+  if (typeof limit.used !== "number") return "";
+  if (isStale(limit.at, now)) return "stale";
+  if (limit.forecast.state === "used_up" || limit.used > 95) return "bad";
+  if (limit.forecast.state === "enough") return "ok";
+  return limit.used > (typeof limit.even === "number" ? limit.even : 80) ? "warn" : "ok";
 }
+// The limit furthest over an even pace, and among equals the fullest. Without a reset the end of the window counts as now.
+function tightestLimit(limits) {
+  const over = l => l.used - (typeof l.even === "number" ? l.even : 100);
+  return limits.filter(l => typeof l.used === "number").sort((a, b) => over(b) - over(a) || b.used - a.used)[0] || null;
+}
+function shortNumber(n) { return n >= 999500 ? (n / 1e6).toFixed(1) + "M" : n >= 1000 ? Math.round(n / 1000) + "k" : String(Math.round(n)); }
+function coinWords(n) { return String(Math.round(n * 100) / 100); }
+// A moment in the page's zone, as short as it stays clear: today's by its time, one of the next six days by its weekday.
+function momentParts(at) {
+  const ms = Date.parse(at), time = showTime(ms, "time"), now = Date.now();
+  if (showTime(ms, "day") === showTime(now, "day")) return { day: "today", time };
+  if (Math.abs(ms - now) < 6 * 86400000) return { day: new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "short" }).format(ms), time };
+  return { day: showTime(ms, "stamp").slice(0, 5), time };
+}
+function resetWords(limit) { const p = momentParts(limit.resets); return "resets " + (p.day === "today" ? "" : p.day + " ") + p.time; }
+function forecastWords(limit) {
+  const f = limit.forecast;
+  if (f.state === "enough") return "enough at this pace";
+  if (f.state !== "used_up") return "";
+  if (limit.used >= 100) return "used up";
+  const p = momentParts(f.at); return "used up " + p.day + " about " + p.time;
+}
+function useBar(used, level, even) {
+  const bar = el("span", "usebar usage-" + level), fill = el("i"); fill.style.width = Math.min(100, Math.max(0, used)) + "%"; bar.append(fill);
+  if (typeof even === "number") { const mark = el("u"); mark.style.left = even + "%"; bar.append(mark); }
+  return bar;
+}
+// The home session's agent can feed the meters, and no status line does.
+function metersAreOff() {
+  const claude = usage && (usage.agents || []).find(a => a.agent === "claude");
+  return agentCan(listening.home, "meters") && !!usage && Array.isArray(usage.agents) && !(claude && claude.limits.length);
+}
+
+function drawMeters() {
+  const box = document.getElementById("meters"), off = metersAreOff(), hint = document.getElementById("metersHint");
+  hint.textContent = off ? setupLine() : ""; hint.hidden = !off;
+  const parts = usage && Array.isArray(usage.agents) ? usageStrip(off) : [];
+  box.hidden = !parts.length;
+  if (!parts.length) { usageOpen = false; drawUsagePanel(); return; }
+  let strip = document.getElementById("usageOpen");
+  if (!strip) {  // one button for good, so that it keeps the focus through each drawing
+    strip = el("button", "usagestrip"); strip.type = "button"; strip.id = "usageOpen"; strip.setAttribute("aria-haspopup", "dialog"); strip.setAttribute("aria-controls", "usagePanel");
+    strip.addEventListener("click", () => showUsage(!usageOpen));
+    box.append(strip);
+  }
+  strip.replaceChildren(...parts.map(p => p.node));
+  strip.title = parts.map(p => p.words).filter(Boolean).join("\n");
+  strip.setAttribute("aria-label", "Usage. " + parts.map(p => p.words).filter(Boolean).join(". "));
+  strip.setAttribute("aria-expanded", String(usageOpen));
+  fitHeader();  // now, not in the row's ResizeObserver: a width changed inside its call is an error to the browser
+  drawUsagePanel();
+}
+// The strip's parts, each {node, words}. All but the tightest agent are `more`, which a short row leaves out.
+function usageStrip(off) {
+  const now = Date.now(), parts = [], tight = tightestLimit(usage.agents.flatMap(a => a.limits));
+  if (off) parts.push({ node: el("span", "metersoff", "Meters off"), words: "Meters off: the panel says how to turn them on" });
+  for (const a of usage.agents) {
+    const limit = tightestLimit(a.limits), today = a.limits.find(l => l.id === "today" && l.amount);
+    if (limit) {
+      const level = limitLevel(limit, now), node = el("span", "usage-" + level + (limit === tight ? "" : " more"));
+      node.append(a.name, useBar(limit.used, level), el("b", null, Math.round(limit.used) + "%" + (/^7d|-7d$/.test(limit.id) ? " wk" : limit.id === "month" ? " mo" : "")));
+      parts.push({ node, words: a.name + ": " + Math.round(limit.used) + "% of " + limit.label + (level === "stale" ? ", read " + ago(ageOf(limit.at, now)) : forecastWords(limit) ? ", " + forecastWords(limit) : "") });
+    } else if (today) {
+      const node = el("span", tight || off ? "more" : null); node.append(a.name, el("b", null, coinWords(today.amount.used)), "today");
+      parts.push({ node, words: a.name + ": " + coinWords(today.amount.used) + " " + today.amount.unit + " today" });
+    }
+  }
+  const hours = (usage.burn && usage.burn.hours || []).slice(-USAGE_CURVE_HOURS), sum = h => h.session + h.helpers + h.others, most = Math.max(0, ...hours.map(sum));
+  if (most > 0) {
+    const node = el("span", "usecurve more"), bars = el("span", "bars"), week = usage.burn.weekPerHour;
+    for (const h of hours) { const bar = el("i"); bar.style.height = Math.round(100 * sum(h) / most) + "%"; bars.append(bar); }
+    node.append(bars); if (typeof week === "number") node.append(week.toFixed(1) + "%/h");
+    parts.push({ node, words: typeof week === "number" ? "Claude: " + week.toFixed(1) + "% of the week per hour" : "" });
+  }
+  if (!parts.length) return parts;
+  const icon = el("span", "useicon"); for (const height of [5, 9, 13]) { const bar = el("i"); bar.style.height = height + "px"; icon.append(bar); }
+  return parts.concat({ node: icon, words: "" });
+}
+
+// The panel. It is drawn again with each answer, but not under a form that is being typed in.
+const usagePanel = document.getElementById("usagePanel");
+function showUsage(open, focusStrip) {
+  usageOpen = open; if (!open) { compactOpen = false; quotaDraft = null; }
+  drawMeters();
+  if (open) { usagePanel.scrollTop = 0; loadMeters(); } else if (focusStrip) document.getElementById("usageOpen").focus();
+}
+function drawUsagePanel(whole) {
+  usagePanel.hidden = !usageOpen;
+  if (!usageOpen) { usagePanel.replaceChildren(); return; }
+  const active = usagePanel.contains(document.activeElement) ? document.activeElement : null;
+  if (!whole && active && active.matches("input")) return;
+  const kept = active && active.id, y = usagePanel.scrollTop;
+  usagePanel.replaceChildren(...usageQuotas(), ...usageBurn(), ...usageSessions());
+  usagePanel.style.maxHeight = Math.max(200, (window.innerHeight - usagePanel.getBoundingClientRect().top - 12) / pageZoom()) + "px";
+  usagePanel.scrollTop = y;
+  if (kept && document.getElementById(kept)) document.getElementById(kept).focus({ preventScroll: true });
+}
+function usageHead(title, note) { const h = el("h3", null, title); h.append(el("small", null, note)); return h; }
+function usageQuotas() {
+  const rows = usage.agents.map(a => {
+    const row = el("div", "usagerow"), who = el("div", "who");
+    who.append(el("b", null, a.name));
+    if (a.agent === "bob" && state.canWrite) who.append(quotaCog());
+    who.append(el("span", "quiet", a.note)); row.append(who);
+    if (a.agent === "bob" && quotaDraft) row.append(quotaForm());
+    if (!a.limits.length) row.append(a.agent === "claude" && metersAreOff() ? metersOffNote() : el("div", "quiet wide", "No figures yet."));
+    row.append(...a.limits.map(limitView));
+    return row;
+  });
+  if (metersAreOff() && !usage.agents.some(a => a.agent === "claude")) rows.unshift(metersOffNote());
+  return [usageHead("Quotas", "the mark shows where an even pace would stand now"), ...rows];
+}
+function metersOffNote() { const note = el("div", "wide"); note.append(el("div", null, "Meters off"), ...setupLine().split("\n").map(line => el("div", "quiet", line))); return note; }
+function limitView(limit) {
+  const now = Date.now(), level = limitLevel(limit, now), box = el("div", "uselimit" + (level ? " usage-" + level : "")), line = (left, right) => { const d = el("div"); d.append(left, right); return d; };
+  const amount = limit.amount ? coinWords(limit.amount.used) + (limit.amount.of ? " of " + coinWords(limit.amount.of) : "") + " " + limit.amount.unit : "";
+  box.append(line(el("span", null, limit.label), el("span", "num", [amount, typeof limit.used === "number" ? Math.round(limit.used) + "%" : ""].filter(Boolean).join(", "))));
+  if (typeof limit.used !== "number") return box;
+  const right = level === "stale" ? "read " + ago(ageOf(limit.at, now)) : forecastWords(limit);
+  const resets = el("span", "quiet", limit.resets ? resetWords(limit) : "");
+  if (limit.resets) resets.title = showTime(limit.resets, "stamp") + " " + zoneLabel(Date.parse(limit.resets));
+  box.append(useBar(limit.used, level, limit.even), line(resets, el("span", limit.forecast.state === "used_up" && level !== "stale" ? "late" : "quiet", right)));
+  return box;
+}
+// Bob says nothing of a limit, so the person types the coins of a month and the day it starts (meta/settings.bobQuota).
+function quotaCog() {
+  const b = el("button", "cog"); b.type = "button"; b.id = "quotaCog"; b.title = "Bob's coins a month"; b.setAttribute("aria-label", b.title); b.setAttribute("aria-expanded", String(!!quotaDraft));
+  b.append(document.querySelector("#cog svg").cloneNode(true));
+  b.addEventListener("click", () => {
+    const set = settingsDoc().bobQuota;
+    quotaDraft = quotaDraft ? null : { coins: set ? String(set.coins) : "", day: String(set ? set.day : 1), error: "" };
+    drawUsagePanel(true); if (quotaDraft) document.getElementById("quotaCoins").focus();
+  });
+  return b;
+}
+function quotaForm() {
+  const form = el("form", "usequota wide");
+  const field = (id, words, key, limits) => { const label = el("label", null, words + " "), input = el("input", "line"); input.id = id; input.type = "number"; Object.assign(input, limits); input.value = quotaDraft[key]; input.addEventListener("input", () => { quotaDraft[key] = input.value; }); label.append(input); return label; };
+  const save = el("button", "primary", "Save"); save.type = "submit"; save.id = "quotaSave";
+  form.append(field("quotaCoins", "Coins a month", "coins", { min: "0", step: "any" }), field("quotaDay", "starts on day", "day", { min: "1", max: "28", step: "1" }), save,
+    el("span", "quiet", "Only what the board runs is counted. What you use in a terminal or in the Bob app is missing. Leave the coins empty to remove the quota."));
+  if (quotaDraft.error) form.append(el("span", "err", quotaDraft.error));
+  form.noValidate = true;
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const draft = quotaDraft, coins = Number(draft.coins), day = Number(draft.day), none = draft.coins.trim() === "";
+    if (!none && !(coins > 0 && Number.isInteger(day) && day >= 1 && day <= 28)) { draft.error = "Write a number of coins above 0 and a day from 1 to 28."; drawUsagePanel(true); return; }
+    save.disabled = true;
+    try { await saveSettings({ bobQuota: none ? null : { coins, day } }); quotaDraft = null; loadMeters(); }
+    catch (e) { draft.error = "Could not save: " + (e && e.message || "unknown error") + "."; }
+    drawUsagePanel(true); if (!quotaDraft) document.getElementById("quotaCog").focus();
+  });
+  return form;
+}
+function usageBurn() {
+  const burn = usage.burn;
+  if (!burn || !usage.sessions.some(s => s.agent === "claude")) return [];
+  const today = showTime(Date.now(), "day"), hours = burn.hours.filter(h => showTime(h.hour, "day") === today);
+  const KINDS = [["others", "other sessions"], ["helpers", "its helpers"], ["session", "this session"]], sum = h => h.session + h.helpers + h.others;
+  const most = Math.max(1, ...hours.map(sum)), all = hours.reduce((n, h) => n + sum(h), 0), share = kind => Math.round(100 * hours.reduce((n, h) => n + h[kind], 0) / all);
+  const chart = el("div", "usehours"), side = el("div"), legend = el("div", "uselegend");
+  for (const h of hours) {
+    const column = el("div"), col = el("div", "col"), hour = showTime(h.hour, "time");
+    for (const [kind] of KINDS) if (h[kind] > 0) { const part = el("span", "use-" + kind); part.style.height = Math.max(1, Math.round(100 * h[kind] / most)) + "px"; col.append(part); }
+    column.append(col, hour.slice(0, 2)); column.title = hour + ": " + (all ? Math.round(100 * sum(h) / all) : 0) + "% of today";
+    chart.append(column);
+  }
+  side.append(el("b", null, typeof burn.weekPerHour === "number" ? burn.weekPerHour.toFixed(1) + "% of the week per hour" : "The pace of the week is not known yet"));
+  const cached = burn.cacheShare >= 0.9 ? "nearly all" : burn.cacheShare >= 0.6 ? "mostly" : Math.round(100 * burn.cacheShare) + "%";
+  side.append(el("div", "quiet", usage.reading ? "Reading the tokens of the last day…" : !burn.tokensPerMinute ? "No tokens in the last 10 minutes" : (burn.tokensPerMinute >= 1e5 ? (burn.tokensPerMinute / 1e6).toFixed(1) + " million" : shortNumber(burn.tokensPerMinute)) + " tokens a minute, " + cached + " read from cache"));
+  for (const [kind, words] of KINDS.slice().reverse()) if (all && (kind !== "others" || share(kind))) { const line = el("div"); line.append(el("i", "use-" + kind), words + " " + share(kind) + "%"); legend.append(line); }
+  side.append(legend);
+  const body = el("div", "useburn"); body.append(chart, side);
+  return [usageHead("Burn rate", "Claude, today, per hour, weighed by price"), body];
+}
+function usageSessions() {
+  const table = el("table"), row = (cls, ...cells) => { const tr = el("tr", cls); tr.append(...cells); table.append(tr); };
+  const cell = (cls, ...content) => { const td = el("td", cls); td.append(...content.filter(c => c !== null)); return td; };
+  const speed = n => typeof n !== "number" ? "" : n ? shortNumber(n) + "/min" : "idle", part = n => typeof n !== "number" ? "" : Math.round(100 * n) + "%";
+  row(null, ...[["", "Session"], ["agentcol", "Agent"], ["", "Context"], ["right nowcol", "Now"], ["right", "Today"], ["", ""]].map(([cls, words]) => el("th", cls || null, words)));
+  for (const s of usage.sessions) {
+    const agent = agentShortName(s.agent), context = cell("context");
+    if (typeof s.context === "number") {
+      const old = isStale(s.contextAt, Date.now());
+      context.append(useBar(s.context, old ? "stale" : s.context >= 90 ? "bad" : s.context >= 70 ? "warn" : "ok"), el("span", "num" + (old ? " quiet" : ""), Math.round(s.context) + "%"));
+      context.title = "Context window, read " + ago(ageOf(s.contextAt, Date.now()));
+    }
+    const compact = s.compact && s.home && agentCan(s.name, "meters") && !boardRuns(s.name) && !isStale(s.contextAt, Date.now()) ? compactButton(s.context) : null;
+    row(null, cell(null, el("b", null, s.name ? sessionChoiceLabel(s.name) : "(no name)")), cell("agentcol", agent), context, cell("right num nowcol", speed(s.now)), cell("right num", typeof s.coins === "number" ? coinWords(s.coins) + " coins" : part(s.today)), cell("right", compact));
+    if (s.helpers) row("helpers", cell(null, plural(s.helpers.count, "helper") + " today"), cell("agentcol", agent), cell(null), cell("right num nowcol", speed(s.helpers.now)), cell("right num", part(s.helpers.today)), cell(null));
+  }
+  return usage.sessions.length ? [usageHead("Sessions", usage.sessions.length + " of this board"), table] : [];
+}
+function agentShortName(key) { const known = usage.agents.find(a => a.agent === key); return known ? known.name : key.charAt(0).toUpperCase() + key.slice(1); }
+// Inside the panel a press can draw it again, so where the press came from is asked of its path, not of the page as it is by then.
+document.addEventListener("click", (ev) => { const path = ev.composedPath(); if (usageOpen && !path.includes(usagePanel) && !path.includes(document.getElementById("meters"))) showUsage(false); });
+document.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Escape" || !usageOpen) return;
+  ev.preventDefault();
+  if (compactOpen) { compactOpen = false; drawUsagePanel(true); document.getElementById("compactOpen").focus(); }
+  else if (quotaDraft) { quotaDraft = null; drawUsagePanel(true); document.getElementById("quotaCog").focus(); }
+  else showUsage(false, true);
+});
+window.addEventListener("resize", () => { if (usageOpen) drawUsagePanel(); });
 tick(); loadMeters(); checkInstalled(); setInterval(() => { tick(); loadMeters(); checkInstalled(); }, 30000);
 
 function copyButton(text) {
@@ -6141,7 +6361,7 @@ function showTzChoice() {
 function chooseZone(choice) {
   applyZone(choice);
   try { localStorage.setItem("board-tz", tzChoice); } catch (e) {}
-  showTzChoice(); tick(); render();
+  showTzChoice(); tick(); render(); loadMeters();
 }
 showTzChoice();
 tzSelect.addEventListener("change", () => {

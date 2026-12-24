@@ -51,7 +51,9 @@ ASKED_WHERE_PRESENT = {"stop_failure", "error_words", "update_commands", "update
                        # of an agent that can have a phone helper (board_phone_helper.with_helpers)
                        "HELPER_LIST", "helper_start", "helper_cannot_run", "helper_was_stopped", "helper_take_away",
                        # of Claude Code, for the list on the start page
-                       "sessions_now"}
+                       "sessions_now",
+                       # of an agent that says how much of its limits is used, and of one whose files count its tokens (board_usage.py)
+                       "LIMITS", "usage_files", "usage_of"}
 
 
 def fixture(name, project):

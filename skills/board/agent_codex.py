@@ -502,6 +502,9 @@ def rate_limits(folder):
     return [{"name": name, "usedPercent": window.get("usedPercent"), "minutes": window.get("windowDurationMins"), "resetsAt": window.get("resetsAt")} for name, window in windows] or None
 
 
+LIMITS, LIMITS_NOTE = rate_limits, "ChatGPT plan"     # its row in the usage panel (board_usage.py)
+
+
 # Codex has no tool that pushes to the person's phone, so the skill's "Phone push" is skipped there.
 PUSH_TOOL = None
 

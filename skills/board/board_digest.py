@@ -30,6 +30,7 @@ import board_ice
 import board_items
 import board_overview
 import board_share
+import board_usage
 
 try:
     from zoneinfo import ZoneInfo
@@ -202,7 +203,7 @@ def build(board_docs, now, since, meters=None, team=None):
     ]
     return {"board": str(meta.get("title") or ""), "at": board.iso(now), "since": board.iso(since), "zone": zone_name,
             "sections": [{"key": key, "title": title, "entries": entries} for key, title, entries in sections if entries],
-            "ice": ice_line(cards, board_docs.get("items", []), ours, now, zone), "meters": meters_line(meters, zone)}
+            "ice": ice_line(cards, board_docs.get("items", []), ours, now, zone), "meters": meters_line(meters, zone, board_usage.running_out(board_docs.get("meta", []), now))}
 
 
 def ice_line(cards, items, ours, now, zone):
@@ -361,10 +362,11 @@ def team_entries(live, team, now, since, zone):
     return found + [line for _, line in moved]
 
 
-def meters_line(meters, zone):
-    """One line of the meters, or None when there are none."""
+def meters_line(meters, zone, running_out=()):
+    """One line of the meters, with the limits about to be used up (board_usage.running_out), or None when there are none."""
+    warned = [one["name"] + "'s " + one["label"] + " used up about " + shown(board.parse_time(one["usedUp"]), zone) for one in running_out]
     if not meters or not meters.get("at"):
-        return None
+        return ", ".join(warned) or None
     parts = []
     if meters.get("ctx") is not None:
         parts.append("context " + str(meters["ctx"]) + "%")
@@ -374,7 +376,7 @@ def meters_line(meters, zone):
     if meters.get("d7") is not None:
         parts.append("7 d " + str(meters["d7"]) + "%")
     at = board.parse_time(meters["at"])
-    return ", ".join(parts) + (", as of " + shown(at, zone) if at else "") if parts else None
+    return ", ".join(parts + warned) + (", as of " + shown(at, zone) if at else "") if parts or warned else None
 
 
 # Rendering.

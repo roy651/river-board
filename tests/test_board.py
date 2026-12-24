@@ -1769,11 +1769,11 @@ console.log(JSON.stringify([rendered(structured(""" + json.dumps(talk["text"]) +
         self.assertEqual(answer_tree, expected)
 
     def meters_script(self):
-        """The page's meters, compact button and sticky choice, with the stand-in document grown by what they use:
+        """The page's compact states (the menu itself is in test_usage.py) and sticky choice, with the stand-in document grown by what they use:
         elements found by id, classes, and click handlers a test can call."""
         page = PAGE.read_text()
-        consts = [line for line in page.splitlines() if line.startswith(("const METERS", "const COMPACT_", "const NOBODY_LISTENS", "let meters", "let setupCommand", "let compactRefused"))]
-        names = ["shellQuote", "setupLine", "ago", "ageOf", "isStale", "counter", "compactLapsed", "compactView", "compactButton", "drawMeters", "waits",
+        consts = [line for line in page.splitlines() if line.startswith(("const METERS", "const COMPACT_", "const NOBODY_LISTENS"))]
+        names = ["ago", "ageOf", "isStale", "counter", "compactLapsed", "compactView", "waits",
                  "storedSticky", "saveSticky", "centredScroll", "headerShift"]
         return self.page_helpers(page) + """
 const nodes = {};
@@ -1956,47 +1956,6 @@ const news = () => nodes.newsBody.children.map(s => [s.children[0].children.map(
         self.assertIn('<button type="button" id="newsOpen">What\'s new</button>', page)
         self.assertIn('document.getElementById("updateDot").addEventListener("click", openNews);', page)
 
-    def test_page_meters_and_meters_off(self):
-        script = self.meters_script() + """
-Date.now = () => Date.UTC(2026, 11, 8, 12, 0);
-applyZone("UTC");
-const draw = (m) => { meters = m; drawMeters(); const box = nodes.meters; return { shown: box.children.map(c => [c.tag, c.className, textOf(c), c.title]), hint: [nodes.metersHint.hidden, nodes.metersHint.textContent] }; };
-const before = draw(null);
-const fresh = draw({ ctx: 45, h5: 85, h5reset: "2026-12-08T14:00:00Z", d7: 30, at: "2026-12-08T11:58:00Z", ctxAt: "2026-12-08T11:50:00Z", ctxSession: "home" });
-const oldQuotas = draw({ ctx: 10, h5: null, d7: 96, at: "2026-12-08T11:00:00Z", ctxAt: "2026-12-08T11:55:00Z", ctxSession: "newest" });
-const oldContext = draw({ ctx: 75, h5: 5, d7: 6, at: "2026-12-08T11:58:00Z", ctxAt: "2026-12-08T11:20:00Z", ctxSession: "home" });
-const noContext = draw({ ctx: null, h5: 5, d7: 6, at: "2026-12-08T11:58:00Z", ctxAt: "2026-12-08T11:58:00Z" });
-setupCommand = "python3 " + shellQuote("/p/skills/board/board.py") + " meters-setup";
-const off = draw({});
-console.log(JSON.stringify({ before, fresh, oldQuotas, oldContext, noContext, off, quoted: shellQuote("/Users/a b/it's/board.py") }));
-"""
-        result = self.run_page_code(script)
-        self.assertEqual(result["before"], {"shown": [], "hint": [True, ""]})
-        # No age text in the row: the age is only in each meter's tooltip.
-        self.assertEqual([c[:2] for c in result["fresh"]["shown"]], [["span", "compact"], ["span", "meter ctx"], ["span", "meter h5 high"], ["span", "meter d7"]])
-        self.assertEqual(result["fresh"]["shown"][1][3], "Context window: 45% used, read 10 min ago")
-        self.assertEqual(result["fresh"]["shown"][2][3], "5 hour quota: 85% used, resets at 14:00 UTC, read 2 min ago")
-        # Each meter greys by its own time: old quotas with a fresh context, and an old context with fresh quotas.
-        self.assertEqual([c[1] for c in result["oldQuotas"]["shown"]], ["compact", "meter ctx", "meter d7 full stale"])
-        self.assertEqual(result["oldQuotas"]["shown"][1][3], "Context window: 10% used, read 5 min ago. This is the most recent session's number, not necessarily the home session's")
-        # A stale context number: no compact button.
-        self.assertEqual([c[1] for c in result["oldContext"]["shown"]], ["meter ctx stale", "meter h5", "meter d7"])
-        self.assertEqual([c[1] for c in result["noContext"]["shown"]], ["meter h5", "meter d7"])
-        self.assertNotIn('"age"', page_function("drawMeters"))
-        line = "Type /river-board:board meters in the session\nOr run once in a terminal: python3 '/p/skills/board/board.py' meters-setup"
-        self.assertEqual(result["off"]["shown"], [["span", "metersoff", "Meters off", line]])
-        self.assertEqual(result["off"]["hint"], [False, line])
-        # The hint shows the terminal line as a line of its own.
-        self.assertIn("#metersHint { white-space: pre-line; }", PAGE.read_text())
-        # The quoted path runs in the shell as one word, a space and a single quote included.
-        self.assertEqual(subprocess.run(["sh", "-c", "printf %s " + result["quoted"]], capture_output=True, text=True).stdout, "/Users/a b/it's/board.py")
-        # The 7 day meter is pink, one variable for every palette; amber, red and stale still override it.
-        page = PAGE.read_text()
-        self.assertIn(".meter.d7 { --mc: var(--pink); }", page)
-        self.assertEqual(page.count("--pink:"), 1)
-        self.assertLess(page.index(".meter.d7 {"), page.index(".meter.high {"))
-        self.assertLess(page.index(".meter.full {"), page.index(".meter.stale {"))
-
     def test_page_compact_button_states(self):
         script = self.meters_script() + """
 const now = Date.UTC(2026, 11, 8, 12, 0), iso = (min) => new Date(now + min * 60000).toISOString();
@@ -2006,21 +1965,6 @@ const ready = { request: 3, requestedAt: iso(-5), handled: 3, handledAt: iso(-2)
 const hold = Object.assign({}, ready, { state: "hold", note: "a run is mid-write" });
 const cards = { before: [{ id: "a", updatedAt: iso(-3) }], newer: [{ id: "a", updatedAt: iso(-3) }, { id: "b", updatedAt: iso(-1) }],
                 archivedNewer: [{ id: "a", updatedAt: iso(-3) }, { id: "old", archived: true, updatedAt: iso(-1) }] };
-listening = { sessions: ["home"], home: "home" };
-state.meta = [{ id: "compact", request: 1, requestedAt: iso(-5), handled: 1, handledAt: iso(-2), state: "hold", note: "a run is mid-write" }];
-state.streams = cards.before;
-const drawn = compactButton(65);
-state.meta = [Object.assign({ id: "compact" }, ready)];
-const drawnReady = compactButton(72);
-// A click while no session listens is refused, with the reason beside the button.
-listening = { sessions: [], home: "home" };
-state.meta = [];
-meters = { ctx: 65, at: iso(0), ctxAt: iso(0) };
-drawMeters(); nodes.meters.children[0].children[0].handlers.click();
-const refused = nodes.meters.children[0].children.map(c => [c.tag, c.className, textOf(c)]);
-listening = { sessions: ["home"], home: "home" };
-drawMeters();
-const listeningAgain = nodes.meters.children[0].children.map(c => textOf(c));
 console.log(JSON.stringify({
   levels: [39, 40, 69, 70].map(ctx => compactView(null, ctx, now).cls),
   idle: show(undefined, 20),
@@ -2039,9 +1983,6 @@ console.log(JSON.stringify({
   holdRules: [show(hold, 74)[0], show(hold, 57)[0], show(hold, 72, cards.newer)[0], show(hold, 72, cards.archivedNewer)[0], show(hold, 73)[0]],
   idleByAge: show(Object.assign({}, ready, { handledAt: iso(-31), requestedAt: iso(-40) }), 72)[0],
   idleWhenUnanswered: show({ request: 2, handled: 1, requestedAt: iso(-31) }, 72)[0],
-  drawn: drawn.children.map(c => [c.tag, c.className, textOf(c)]),
-  drawnReady: drawnReady.children.map(c => [c.tag, c.className, textOf(c), c.title]),
-  refused, listeningAgain,
 }));
 """
         result = self.run_page_code(script)
@@ -2068,24 +2009,6 @@ console.log(JSON.stringify({
         self.assertEqual(result["holdRules"], ["Compact", "Compact", "Compact", "Hold: see note", "Hold: see note"])
         self.assertEqual(result["idleByAge"], "Compact")
         self.assertEqual(result["idleWhenUnanswered"], "Compact")
-        # The explanation is only in the popup on the button, never a visible line beside it.
-        self.assertEqual(result["drawn"], [["button", "small compactbtn warn", "Hold: see note"], ["span", "compactpop", "a run is mid-write"]])
-        self.assertEqual(result["drawnReady"], [["button", "small compactbtn bad", "Ready: type /compact", how + " handoff and memory saved"],
-                                                ["span", "compactpop", how + " handoff and memory saved", ""]])
-        page = PAGE.read_text()
-        self.assertIn(".compactpop { display: none; position: absolute;", page)
-        self.assertIn(".compact:hover .compactpop, .compact:focus-within .compactpop { display: block; }", page)
-        # A refused click: a short label, and the reason in the popup, never a line beside the button.
-        self.assertEqual(result["refused"], [["button", "small compactbtn warn", "Not listening"], ["span", "compactpop", "No session is listening."]])
-        self.assertEqual(result["listeningAgain"], ["Compact"])
-        # One fixed width in every state: every state carries the class that sets it, and the width fits the longest label.
-        states = [result[name] for name in ["idle", "preparing", "ready", "hold"]] + [result["drawn"][0], result["drawnReady"][0], result["refused"][0]]
-        classes = [state[1] for state in states]
-        self.assertTrue(all("compactbtn" in cls.split() for cls in classes), classes)
-        self.assertIn("button.compactbtn { font-family: var(--mono); box-sizing: content-box; width: 20ch;", page)
-        labels = [state[0] for state in states[:4]] + [state[2] for state in states[4:]]
-        self.assertEqual(max(len(label) for label in labels), 20, labels)
-        self.assertNotIn("compactnote", page)
 
     def test_page_sticky_header_choice_and_scroll(self):
         script = self.meters_script() + """
@@ -2327,7 +2250,7 @@ setTimeout(() => console.log(JSON.stringify({ two, zero, without, failed: docume
 
     def test_page_title_row_never_wraps(self):
         script = self.header_script() + """
-// A title row 1000 px wide. The meter labels take 120 px, the last change time 80, the search box 150 for the
+// A title row 1000 px wide. What the usage strip leaves out takes 120 px, the last change time 80, the search box 150 for the
 // magnifier's 30, the rest of the row `rest`. The title shows `room` px plus whatever the hidden parts free, at most
 // its full 400 px. The box is measured narrow (the class fitting) and the class goes once the row is fitted.
 const freed = () => (top.classList.contains("noml") ? 120 : 0) + (top.classList.contains("noclock") ? 80 : 0) + (top.classList.contains("nosearch") ? 120 : 0);
@@ -2343,7 +2266,7 @@ console.log(JSON.stringify({ fits, measuredNarrow: fitting.every(Boolean) }));
         result = self.run_page_code(script)
         self.assertTrue(result["measuredNarrow"])
         self.assertEqual(result["fits"], [
-            "noml noclock nosearch wrapall",  # even with the magnifier for the box it does not fit: the last resort, it wraps
+            "noml noclock nosearch nousage wrapall",  # even with the magnifier for the box and an icon for the usage it does not fit: the last resort, it wraps
             "noml noclock nosearch",  # the magnifier takes the search box's place
             "noml noclock",
             "noml",
@@ -2356,7 +2279,7 @@ console.log(JSON.stringify({ fits, measuredNarrow: fitting.every(Boolean) }));
         self.assertIn(".headright { display: flex; flex-wrap: nowrap;", page)
         self.assertIn(".bar { display: flex; flex-wrap: nowrap;", page)
         self.assertIn("white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }", page[page.index("header.top h1 {"):])
-        self.assertIn("header.top.noml .meter .ml, header.top.noclock .clock { display: none; }", page)
+        self.assertIn("header.top.noml .usagestrip .more, header.top.noclock .clock { display: none; }", page)
         # The session chip never hides: no step names it.
         self.assertNotIn("nohint", page)
 
@@ -3219,7 +3142,7 @@ console.log(JSON.stringify({
                       '    <button type="button" class="infobtn" id="homeInfo" hidden aria-label="The home session\'s conversation" title="The home session\'s conversation">i</button>\n    <div class="headright" id="headRight">', page)
         self.assertIn(".sessionchip.running { background: var(--accent-soft); color: var(--accent); }", page)
         self.assertIn(".pill.running { background: var(--accent-soft); color: var(--accent); }", page)
-        self.assertIn('const FIT_STEPS = ["noml", "noclock", "nosearch", "wrapall"];', page)
+        self.assertIn('const FIT_STEPS = ["noml", "noclock", "nosearch", "nousage", "wrapall"];', page)
         self.assertNotIn("Claude reads replies at its next turn", page)
 
     def test_page_mirror_chip(self):
@@ -6242,7 +6165,7 @@ class MetersFeedTest(BoardTest):
         before = datetime.now(timezone.utc).replace(microsecond=0)
         meters = json.loads(board_meters.feed(status_line_json(self.project)).read_text())
         at = board.parse_time(meters.pop("at"))
-        self.assertEqual(meters, {"session": "sess-a", "ctx": 42.4, "h5": 13, "h5reset": "2026-12-08T16:00:00Z", "d7": 61.2})
+        self.assertEqual(meters, {"session": "sess-a", "ctx": 42.4, "h5": 13, "h5reset": "2026-12-08T16:00:00Z", "d7": 61.2, "d7reset": None, "model": "Opus 4.5"})
         self.assertTrue(before <= at <= datetime.now(timezone.utc))
 
     def test_null_numbers_and_no_rate_limits(self):

@@ -379,8 +379,9 @@ does not read and changes nothing.
 
 ## Session meters
 
-The header can show three small meters, as the status line shows them: the context window, the 5 hour quota and
-the 7 day quota. The board's server reads them itself. The session writes nothing for them.
+The header shows how much of each agent's quota is used, and opens a panel with the rest: whether each quota lasts until
+its reset, the burn rate by the hour, and each session's context window. For Claude's two quotas (5 hours, 7 days) and the
+context the board needs what the status line shows, the session meters. The board's server reads all of it itself. The session writes nothing for it.
 
 - Claude Code passes these numbers only to the status line command. `board.py meters-setup` points the person's
   status line at a small script that writes them to `.claude/board/meters/<session id>.json` in every project with
@@ -405,18 +406,18 @@ the 7 day quota. The board's server reads them itself. The session writes nothin
 - After a plugin update nothing needs to be run: at the next session start the hook refreshes the copied scripts in
   `~/.claude/river-board/` when they differ from the installed plugin's.
 - When the page says "Meters off" and the person asks, offer `/river-board:board meters`.
-- The server gives the page the quotas from the newest file, and the context window from the home session's file
-  (the waiter sends the session's id, and the server keeps it across its own restarts in
-  `.claude/board/claude_ids.json`), else from the newest, which the page then says in the meter's tooltip. An older
-  `.claude/board/meters.json`, written by a jq line in the person's status line script, still counts. It never
-  invents a number.
+- The quotas come from the sessions' newest files, the context window of each session from its own. An older
+  `.claude/board/meters.json`, written by a jq line in the person's status line script, still counts. The tokens come from
+  Claude Code's own files of this board's conversations, numbers only. The server never invents a number.
+- IBM Bob has no quota to read. The person types the coins of a month with the small cog in the panel (`meta/settings.bobQuota`),
+  and the board counts what its own turns cost.
 
-The page shows the age of the numbers, and greys each meter out when its numbers are more than 30 minutes old.
+Figures more than 30 minutes old are greyed out, with their age.
 
 ## Compact request
 
-The page shows a "Compact" button left of the context meter, while the context number is less than 30 minutes old.
-When the person presses it while the home session listens, the page raises the counter `meta/compact.request` by
+The usage panel (the button with the quotas, in the header) has a "Compact" menu beside the home session, while its context number is
+less than 30 minutes old. When the person chooses "Get ready to compact" there while the home session listens, the page raises the counter `meta/compact.request` by
 one and stamps `requestedAt`, and the home session's waiter ends with `A compact is requested.` and a JSON line
 `{"compact": true, "request": <n>, "requestedAt": ...}`. A request counts as open while `request` is above
 `handled`. `board.py status` shows an open request. Then:
@@ -429,7 +430,7 @@ one and stamps `requestedAt`, and the home session's waiter ends with `A compact
    your own card updates: Ready and Hold lapse back to "Compact" when any card in play gets an `updatedAt` after
    `handledAt`, or when the context grows 2 points above `ctxAtReady` (or falls 15 below it, after a compaction).
 3. Tell the person in the chat that the last step is theirs: In the terminal where this Claude session runs, type
-   /compact and press Enter. The page says the same, with the note, in a popup on the button.
+   /compact and press Enter. The page says the same, with the note, in that menu.
 
 An open request older than 30 minutes is not acted on: the waiter does not wake for it, and `board.py status` says
 "An old compact request was dropped". Leave it as it is. The session cannot start a compaction itself. After the
@@ -739,6 +740,9 @@ that created the asks sends the push, the home session or a joined one.
   order you name them) and push the line it prints. It reads `W12 done: <title>`, `W30.4 result: <title>` or `W7 due:
   <title>` (or `W12 unblocked: <title>`), with the link while the page is published, and starts no reads. When it prints nothing, send no push.
   Leave out a card whose new ask you push in the same turn.
+- When the waiter ends with `A limit is about to be used up.` (only where the person ticked "A quota that will not last until its reset",
+  `pushKinds.quota`), run the `board.py push-text --quota <agent>:<window>` its line names, push what it prints, and start the waiter again.
+  Nothing else is to do: no card, no ask. It comes once for each quota and reset.
 - No push for items the person created (`askedBy` `you`), for an ask that only changed, for progress, or in a turn
   that added no new ask.
 - Claude Code skips the push while the person is at the terminal, and sends it only when "Push when Claude decides"
@@ -832,12 +836,13 @@ change.
 | `meta` | `compact` | `request` (a counter, one up per press) and `requestedAt`, written by the page's Compact button; `handled` (the request number answered), `handledAt`, `ctxAtReady`, `state` (`ready` or `hold`) and `note`, written by the home session (see "Compact request") |
 | `meta` | `overview` | `request` (a counter), `requestedAt`, `requestWindow` (`today` or `7d`) and `requestedBy` (`page` or `digest`), written by the page or the digest; `input`, written by `board.py overview-input`; `handled`, and `saved`, the latest overview of each window (`{today, 7d}`, each `{text, at, by, cards, leftOut}`, and `cost` when the board ran the turn), written by `board.py overview-save` (see "Written overview") |
 | `meta` | `mirror` | `wanted` (`true` or `false`) and `wantedAt`, written by the page's cog; `state` (`published` or `off`), `format` (`db` for a page whose card text is in its database), `url`, `slug`, `version`, `publishedAt` (the time of the copy), `handledWanted` (the `wanted` value last acted on), `handledAt`, when the copy failed `error`, and `orphanSlug` and `orphanUrl` for an earlier page that could not be wiped, `shellVersion` (the page's shell), `pasteTo` (optional: the session the Send now panel names), and the read schedule's `pushAt` (the last ask push, written by `push-text`), `polledAt` (the last read), `pollHandled` (the last slot the waiter woke for, written by the waiter), `pollNote` (the note of the last `copy/poll` recorded, written by `--record`) and `pollError` (`{reason, at}` of the last failed read), `readRefused` (set while the page is shared and its replies are not read), written by the home session (see "Board on the phone") |
-| `meta` | `settings` | Written by the page's cog: `pushNumbersOnly` (`true` or `false`) and `pushKinds` (`{asks: true, done, results, due}`, see "Phone push"), `overviewInDigest` (`true` or `false`, see "Written overview"), `bobWithoutAsking` (`true` or `false`: IBM Bob runs without a question in the turns the board starts), `antigravityWithoutAsking` (`true` or `false`: the board allows what Antigravity asks for in those turns), `explainWith` (`claude` or `bob`: who answers the page's Explain, the first one installed when absent), `pollHours` (1 to 24, default 8) and `quietHours` (`{from, to, zone}` or absent, see "Board on the phone"). `bobWithoutAsking`, `antigravityWithoutAsking`, `explainWith` and `overviewInDigest` are the person's alone, since they cost money, start an agent or let one work without asking: the server refuses your write, so tell the person where the cog has them |
+| `meta` | `settings` | Written by the page's cog: `pushNumbersOnly` (`true` or `false`) and `pushKinds` (`{asks: true, done, results, due, quota}`, see "Phone push"), `overviewInDigest` (`true` or `false`, see "Written overview"), `bobWithoutAsking` (`true` or `false`: IBM Bob runs without a question in the turns the board starts), `antigravityWithoutAsking` (`true` or `false`: the board allows what Antigravity asks for in those turns), `explainWith` (`claude` or `bob`: who answers the page's Explain, the first one installed when absent), `pollHours` (1 to 24, default 8) `quietHours` (`{from, to, zone}` or absent, see "Board on the phone") and `bobQuota` (`{coins, day}`, the coins of a month and the day it starts, 1 to 28, or null, typed in the usage panel). `bobWithoutAsking`, `antigravityWithoutAsking`, `explainWith` and `overviewInDigest` are the person's alone, since they cost money, start an agent or let one work without asking: the server refuses your write, so tell the person where the cog has them |
 | `meta` | `order` | `ids`: card ids, top first, the person's manual order of the cards ("Order cards manually" in the cog). Written by the page only; a session never writes it. The server refuses any other field |
 | `meta` | `areas` | `areas`: a list of `{id, name, session}`, one per area besides the sessions' own, in the order of the tabs (see "Areas"). The page writes it; the server refuses an empty or doubled name, one over 40 characters, and an entry without a session |
 | `meta` | `itemNumbers` | `last`: the highest item number each card gave. Written by the board's server only |
 | `meta` | `sessionLabels` | `labels`: session name to the label the person gave that session's tab on the page (1 to 20 characters). Written by the page only; a session never writes it. The server refuses any other shape |
 | `meta` | `tabs` | `sessions`: the sessions whose tab the board keeps until the person closes it, but for the home session. Written by the board's server only |
+| `meta` | `quota` | `warned`: the quotas that will be used up well before their reset, each `{agent, name, id, label, resets, usedUp, at, told}`. Written by the board's server, and `told` by the waiter, only |
 | `streams` | one per work stream, a short stable id | `no` (the card number, see "Card numbers"), `order`, `title`, `state`, `summary`, `news`, `running`, `blocked`, `next`, `blocks`, `updated`, `updatedAt`, `archived`, `onIce` (see "Cards on ice"), on a parked card `waitingOn`, `due`, `atDue`, `dueHandled` and `parkedBy` (see "Parked cards"), `unparkedAt` (stamped by the server when the card leaves parking), `titleBy` (`you` after the person renamed the card from the page), on a blocked card `blockedBy` (see "Blocked cards"), optional `deadline` and `area` (see below), `doneBy` and `doneAt` (see "Finishing a card"), and optional `readAt` (marks the card read up to that time) and `owner` (the name of the session that owns the card). A recurring card has `repeat`; a result card has `sub`, `parent` and `run` (see "Recurring cards") |
 | `items` | one per thing that needs the person | `n` (its number on the card, written by the server, see "Naming an ask"), `order`, `stream`, `kind`, `title`, `blocks`, `options`, `recommend`, `status`, `askedBy`, `answer`, `seenAt`, `updated` (short time text beside the title). The page writes `choice`, `reply`, `repliedAt`, and `files` (`{id, name, type, size}` per file attached to the reply; the file is `.claude/board/attachments/<id>`). An ask that holds a note for other people has `to` and optionally `expects`, and `sent` and `sentNotes` once it went out (see "Team"). An item with `finish` is a finished card's Read, written by `board.py finish`. An item with `drive` is an ask of an agent the board's server runs: only the person answers it and the server closes it. `board.py` refuses a write on it |
 | `talk` | one per line of a stream's transcript, which the page shows on the card's Chat tab | `stream`, `item`, `who` (`you`, `claude`, or `team` for a teammate's line, with `by`: `{id, name}`), `kind`, `text`, `at`, on the person's lines `files` as on the item, and `cost`, or `tokens` of an agent that counts those, on the line that ends a turn the board's server ran |
@@ -1241,7 +1246,7 @@ The page sends Claude no requests. In the cog the person can:
   "Change the title" and "Countdowns");
 - set "Echo my replies in the chat", which the page writes as `meta/board.echoReplies` (see "Reading replies");
 - tick "Board on my phone (private claude.ai page)", which the page writes as `meta/mirror.wanted`, and set the
-  phone pushes for done cards, results and due cards, the hours of reads after a push and the quiet hours, which it
+  phone pushes for done cards, results, due cards and quotas running out, the hours of reads after a push and the quiet hours, which it
   writes to `meta/settings` (see "Board on the phone" and "Phone push");
 - tick "Offer new sessions to connect", on by default, which the page writes as `meta/settings.offerSessions`: the page
   offers each new session in the board's folder, and the plugin's hooks look after the connected ones. It needs nothing from you;

@@ -14,6 +14,7 @@ import mirror
 LIMIT = 199  # under 200 characters
 # The kinds of push besides new asks, each off unless meta/settings.pushKinds turns it on, and their word.
 CARD_KINDS = {"results": "result", "done": "done", "due": "due", "unblocked": "unblocked"}
+# The kind "quota", a limit about to be used up, is of no card: board_usage.push_line.
 
 
 def settings_of(board):
