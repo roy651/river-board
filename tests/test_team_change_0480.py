@@ -160,6 +160,67 @@ class TeamChangeTest(test_teams_board.BoardsTest):
         self.ok(self.alice, "POST", "/api/team/share", {"answer": "new-only"})
         self.assertEqual((self.alice.card("p1")["private"], self.alice.card("p1")["archived"]), (True, False))
 
+    # "Mark this card done" (board_close.py) on cards that have to do with a team.
+
+    def close(self, card_id, **body):
+        return self.alice.call("POST", "/api/close", dict({"card": card_id, "page": True}, **body))
+
+    def test_a_card_closed_over_a_note_that_never_left_comes_back(self):
+        self.draft("ask", {"t": "note", "v": "One"}, to="dan")
+        self.draft("later", {"t": "note", "v": "Two"}, to="dan")
+        self.write(self.alice, "w2", no=2, title="Deploy", state="you")
+        self.draft("followed", {"t": "note", "v": "Three"}, to="dan", stream="w2")
+        self.hub.stop()
+        self.assertTrue(wait_until(lambda: self.alice.team_state() == "retrying", 15))
+        self.assertEqual(self.press("ask", to=["dan"], draft={"v": "One", "to": "dan"}, inTeam=self.key)[0], 200)
+        self.assertEqual(self.press("followed", to=["dan"], draft={"v": "Three", "to": "dan"}, inTeam=self.key, waits=True)[0], 200)
+        self.assertEqual(self.close("w2")[0], 200)
+        asks = self.close("w1")[1]["asks"]
+        self.assertEqual(asks, ["1 question is open on it, and it closes with it."])
+        self.assertEqual(self.close("w1", sure=asks)[0], 200)
+        self.assertEqual(self.press("later", to=["dan"], draft={"v": "Two", "to": "dan"}, inTeam=self.key), (409, {"error": "this ask holds no note to send any more"}))
+        self.ok(self.alice, "POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": "w1", "data": {"archived": True}}]})
+        self.assertIn("pending", self.ok(self.alice, "POST", "/api/team/leave", {}))
+        card = self.alice.card("w1")
+        self.assertEqual((self.item("ask")["status"], self.item("later")["status"]), ("open", "closed"))
+        self.assertEqual((card["state"], card["archived"], card["doneBy"], card["doneAt"]), ("you", False, None, None))
+        self.assertEqual((self.item("followed")["status"], self.alice.card("w2")["state"]), ("open", "you"))
+
+    def test_a_closed_card_waits_on_nobody_of_the_team_before(self):
+        self.write(self.dan, "w3", no=3, title="Dan's gate", state="running")
+        self.ok(self.dan, "POST", "/api/team/share", {"answer": "all"})
+        self.assertTrue(wait_until(lambda: self.alice.call("GET", "/api/team/card?member=dan&id=w3")[0] == 200, 25))
+        for card_id, no in (("w5", 5), ("w6", 6)):
+            self.write(self.alice, card_id, no=no, title="Waits on Dan", state="idle")
+            self.ok(self.alice, "POST", "/api/team/blockedby", {"card": card_id, "member": "dan", "on": "w3"})
+        self.assertEqual(self.close("w5"), (200, {"card": "w5", "stay": []}))
+        _, change = self.next_team()
+        change()
+        self.assertEqual((self.alice.card("w5")["state"], self.alice.card("w5").get("blockedBy"), "reply-left-w5" in self.alice.docs("items")), ("done", None, False))
+        # The other says whom it waited on, and closes with that.
+        self.assertEqual((self.alice.card("w6")["state"], self.item("reply-left-w6")["status"]), ("you", "open"))
+        self.assertEqual(self.close("w6", sure=self.close("w6")[1]["asks"])[0], 200)
+        self.assertEqual((self.alice.card("w6")["state"], self.item("reply-left-w6")["status"]), ("done", "closed"))
+
+    def test_cards_of_a_team_left_end_in_their_own_way(self):
+        self.write(self.dan, "w3", no=3, title="Dan's gate", state="running")
+        self.ok(self.dan, "POST", "/api/team/share", {"answer": "all"})
+        self.assertTrue(wait_until(lambda: self.alice.call("GET", "/api/team/card?member=dan&id=w3")[0] == 200, 25))
+        track = self.ok(self.alice, "POST", "/api/team/track", {"member": "dan", "card": "w3", "filter": {"kind": "any"}})["card"]
+        note = "note-" + self.ok(self.dan, "POST", "/api/team/send", {"to": ["alice"], "text": "Please look"})["note"]
+        self.assertTrue(wait_until(lambda: note in self.alice.docs("streams"), 15))
+        self.ok(self.alice, "POST", "/api/team/take", {"card": note})
+        self.write(self.dan, "w3", no=3, title="Dan's gate", state="blocked", blocked="A change nobody read")
+        self.assertTrue(wait_until(lambda: self.item(track)["status"] == "open" if track in self.alice.docs("items") else False, 25))
+        _, change = self.next_team()
+        change()
+        self.assertEqual(self.close(note)[0], 409)
+        self.assertIn("is a teammate's note: its own Done asks what to tell them", self.close(note)[1]["error"])
+        self.assertIn("it ends with Stop tracking or Got it", self.close(track)[1]["error"])
+        for card_id in (note, track):
+            self.ok(self.alice, "POST", "/api/team/done", {"card": card_id})
+        self.assertEqual([self.alice.card(card_id)["state"] for card_id in (note, track)], ["done", "done"])
+
 
 class PhoneCopyTest(unittest.TestCase):
     def test_the_boards_token_for_the_team_is_not_copied(self):

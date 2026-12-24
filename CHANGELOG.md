@@ -30,6 +30,7 @@ plugin.json has no heading here.
 - "Mark this card done" in the Actions menu closes a card yourself, without asking its session. When something is open on it, the page
   says what ends with it and asks once. On a card Bob works on it ends his turn. A recurring card stops, with Pause as the other choice, and a card
   that waited on this one goes on. "Open again..." brings the card back.
+- A note that did not get to anybody after all brings its card back to you with the ask, also when you marked the card done meanwhile.
 
 ## 0.47.0 (2026-12-24)
 

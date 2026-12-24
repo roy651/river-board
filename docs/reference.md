@@ -1347,7 +1347,7 @@ Team view. The link may be `http` or `https`.
   - When the session changes a draft you have worked on, your ticks go back to those of the new draft, your own words stay in the
     box, and a line says so. A press on a draft that was changed a moment before sends nothing.
   - Somebody who left the team meanwhile does not hold up the others: they get the note, and the ask says who did not. With
-    nobody left the ask is open again.
+    nobody left the ask is open again, and a card you marked done or archived meanwhile comes back with it.
 - When a teammate sends you an FYI note about one of your cards (Send to on your card on the Team page), and exactly
   one open tracking card under that card waits on them, the note lands there as their reply instead of as a card of
   its own. A note that asks for an answer always gets its own card.

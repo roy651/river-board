@@ -890,7 +890,8 @@ class TeamLink:
                      if any(record.get("noteId") == note_id for record in doc["data"].get("sentNotes") or [])), None)
 
     def opened_again(self, note_id):
-        """The write that takes back, on the ask of a note nobody got, that it was sent: open again when the send closed it."""
+        """The writes that take back, on the ask of a note nobody got, that it was sent: open again when the send closed it. A card
+        that was marked done or archived since comes back to the person with it, or nobody would see the ask."""
         ask = self.ask_of_note(note_id)
         if ask is None:
             return []
@@ -898,9 +899,13 @@ class TeamLink:
         fields = {"sentNotes": [record for record in data["sentNotes"] if record.get("noteId") != note_id]}
         if (data.get("sent") or {}).get("noteId") == note_id:
             fields["sent"] = None
+        writes = [{"op": "update", "collection": "items", "doc_id": ask["id"], "data": fields}]
         if data.get("status") == "closed" and data.get("choice") == SENT_BY_BOARD:
             fields.update(status="open", choice=None, repliedAt=None, seenAt=None)
-        return [{"op": "update", "collection": "items", "doc_id": ask["id"], "data": fields}]
+            card = self.store.get("streams", data.get("stream"))
+            if card and (card["data"].get("state") == "done" or card["data"].get("archived")):
+                writes.append({"op": "update", "collection": "streams", "doc_id": card["id"], "data": {"state": "you", "archived": False, "doneBy": None, "doneAt": None}})
+        return writes
 
     def refused(self, entry, why):
         """A change the hub refused for good shows on its card. A note from an ask: the ask is open again, and its tracking card
@@ -915,11 +920,12 @@ class TeamLink:
                 self.store.write([{"op": "update", "collection": "streams", "doc_id": "track-" + entry["clientId"], "data": dict(fields, **touched(at))}] + asked)
                 if not asked:
                     return
-                asked = []
+            elif asked:
+                self.store.write(asked)  # apart from the line below, which writes the same card
             card_id = entry.get("card") if path == "/api/send" else "note-" + entry["body"]["noteId"] if path in ("/api/reply", "/api/take", "/api/done") else None
             if card_id and self.store.get("streams", card_id):
                 self.store.write([{"op": "update", "collection": "streams", "doc_id": card_id, "data": touched(at)},
-                                  talk(card_id, "board", "update", "Not delivered: " + why, at)] + asked)
+                                  talk(card_id, "board", "update", "Not delivered: " + why, at)])
 
     def queue(self, path, body, card=None):
         """Adds a change to the outbox. `card` is the card a refusal is told on, for a note without a tracking card."""
