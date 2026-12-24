@@ -69,8 +69,9 @@ fetch_archive() {
 }
 
 main() {
-  # The invite link after --join is a secret, and others on this machine can list the arguments of a process. So it is
-  # taken out of them here, and the installer reads it from its standard input.
+  # The invite link after --join is a secret, and others on this machine can list the arguments of a process. This shell has it
+  # there while it runs, since the person typed it. It goes no further: it is taken out here, and the installer reads it from
+  # its standard input.
   link=''
   left=$#
   while [ "$left" -gt 0 ]; do
@@ -107,7 +108,7 @@ main() {
   [ -f "$temporary/copy/$installer" ] ||
     stop "What came from $source is not River Board with an installer. Try again later."
 
-  # printf is part of the shell, so this starts no process with the link in its arguments.
+  # printf is part of the shell, so this starts no other process with the link in its arguments.
   printf '%s\n' "$link" | python3 -B "$temporary/copy/$installer" --archive "$temporary/copy.tar.gz" "$@"
 }
 

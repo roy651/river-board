@@ -94,10 +94,19 @@ def app_folder():
     return PLUGIN_ROOT.parent.parent if board_updates.install_record(PLUGIN_ROOT).get("source") else None
 
 
+def source():
+    """Where the update comes from: where this copy was installed from, which can be a fork."""
+    return os.environ.get("RIVER_BOARD_SOURCE") or board_updates.install_record(PLUGIN_ROOT).get("source") or board_updates.SOURCE
+
+
 def agents_of_app(project):
-    """The agents whose hooks run from this copy."""
+    """(the agents to update, those left out): the ones whose hooks run from this copy, or the board's own when there are none.
+    The installer stops at an agent whose command it does not find, so one that was removed from the machine is left out."""
+    import board_init
     import board_install  # needs a terminal's module, which Windows does not have; there is no such folder there either
-    return [name for name in agent.AGENTS if name != "claude" and board_install.copy_in_use(name, project) == PLUGIN_ROOT]
+    names = [name for name in agent.AGENTS if name != "claude" and board_install.copy_in_use(name, project) == PLUGIN_ROOT] or [agent.current().NAME]
+    here = board_init.installed()
+    return [name for name in names if name in here], [name for name in names if name not in here]
 
 
 def app_command(project, names):
@@ -117,26 +126,39 @@ def offer(project, install, published, clone, working):
         return answer
     if clone:
         if app_folder():
-            answer.update(how=APP, lines=app_lines(project, running), commands=clone["commands"])
+            names, gone = agents_of_app(project)
+            if names:
+                answer.update(how=APP, lines=app_lines(project, running, answer["version"], names, gone), commands=clone["commands"])
+            else:
+                answer.update(how="commands", lines=["The board cannot update itself: it does not find the command of " + display_names(gone) + ", the only one that uses this copy. Install it again, or start this board where its command is found."])
         return answer  # a clone of the person's: the dot has its commands
     adapter = agent.current()
     if install and hasattr(adapter, "update_commands"):
         commands = adapter.update_commands(*install)
         answer["commands"] = [" && ".join(" ".join(command) for command in commands)]
         answer["how"] = CLAUDE if adapter.cli_executable() else "commands"
-        answer["lines"] = (["It runs Claude Code's own two commands, and then restarts this board. Your cards and settings stay."] if answer["how"] == CLAUDE else
+        answer["lines"] = (["It runs Claude Code's own two commands, which install the newest version" + when_looked(answer["version"]) + ", and then restarts this board. Your cards and settings stay."] if answer["how"] == CLAUDE else
                            ["The board does not find the claude command, so run this once in a terminal. Then type /reload-plugins in your open sessions."])
     return answer
 
 
-def app_lines(project, running):
+def when_looked(version):
+    """The version on the page is the one of the daily check. A newer one can have come since, and then that one is installed."""
+    return " (" + version + " when the board last looked)"
+
+
+def display_names(names):
     import board_install
-    names = agents_of_app(project)
+    return board_install.listed([agent.AGENTS[name].DISPLAY_NAME for name in names])
+
+
+def app_lines(project, running, version, names, gone):
+    import board_install
     files = [board_install.tilde(path) for name in names for path in board_install.places(name, project)]
     command = board_launcher.script_path()
-    source = os.environ.get("RIVER_BOARD_SOURCE") or board_updates.SOURCE
-    return ["It fetches River Board from " + source + " and puts it in " + board_install.tilde(app_folder()) + ", in place of " + running + ".",
-            *(["It brings the files of " + board_install.listed([agent.AGENTS[name].DISPLAY_NAME for name in names]) + " up to date: " + board_install.listed(files) + "."] if names else []),
+    return ["It fetches the newest River Board" + when_looked(version) + " from " + source() + " and puts it in " + board_install.tilde(app_folder()) + ", in place of " + running + ".",
+            "It brings the files of " + display_names(names) + " up to date: " + board_install.listed(files) + ".",
+            *(["It leaves out " + display_names(gone) + ", whose command the board does not find."] if gone else []),
             *(["It writes the command " + board_launcher.NAME + " again: " + board_install.tilde(command) + "."] if command.exists() else []),
             "Then this board restarts and the page reloads. Your cards and settings stay."]
 
@@ -151,7 +173,8 @@ def is_above(one, other):
 def start(project, found, version):
     """Starts the update the page offered as `found` (see offer) and the person pressed for."""
     with starting:
-        if found["last"] and found["last"]["state"] == "running":
+        last = last_update(project)  # read here: `found` can be from before another press
+        if last and last["state"] == "running":
             raise NotNow("an update runs already")
         if found["how"] not in (APP, CLAUDE) or version != found["version"]:
             raise NotNow("there is no such update any more: open What's new again")
@@ -194,7 +217,7 @@ def start_board(project, plugin):
 
 
 def update_app(project, version):
-    run(app_command(project, agents_of_app(project) or [agent.current().NAME]), project)
+    run(app_command(project, agents_of_app(project)[0]), project, dict(os.environ, RIVER_BOARD_SOURCE=source()))
     return manifest_version(PLUGIN_ROOT)
 
 

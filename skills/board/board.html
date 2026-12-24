@@ -5733,7 +5733,7 @@ function updateLog(info, open) {
 function drawUpdateOffer(info) {
   const notice = document.getElementById("newsNotice"), last = info.last, running = !!last && last.state === "running";
   if (!info.how && !running) return;
-  const parts = [el("div", null, "River Board " + (running ? last.version : info.version) + (running ? " is being installed. This page comes back by itself." : " is published, and this board runs " + window.board.version + "."))];
+  const parts = [el("div", null, running ? "The newest River Board is being installed. This page comes back by itself." : "River Board " + info.version + " is published, and this board runs " + window.board.version + ".")];
   if (running) parts.push(updateLog(info, true));
   else {
     parts.push(...info.lines.map(line => el("div", "hint", line)));

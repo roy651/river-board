@@ -1,7 +1,7 @@
 """The installer's --join: the board of the folder joins the team of an invite link (board_install.py).
 
 The link is a secret, since whoever has it can join in the person's place. install.sh hands it over on the standard input, so it
-is no argument of a process that others on this machine can list, and from here it goes to the board's own server, in the body of
+is an argument of no process but the shell the person typed it for, and from here it goes to the board's own server, in the body of
 a request. It is never printed or written, only the server it names.
 """
 
@@ -35,23 +35,27 @@ class Join:
     def __init__(self, link, project):
         import board  # board.py imports the server, which imports this file
         self.link, self.why_not = link, ""
+        self.project = board.board_folder(project)[0]  # a folder can work on the board of another one
+        self.elsewhere = self.project != project.resolve()
         url = urlparse(link)
         self.server = url.scheme + "://" + url.netloc
-        team = board_updates.read_json(board.board_dir(project) / board_team.TEAM_FILE)
+        team = board_updates.read_json(board.board_dir(self.project) / board_team.TEAM_FILE)
         if isinstance(team, dict):
             self.why_not = "The board is on the team \"" + plain(team.get("team")) + "\" already, so your invite link is not used. To change teams, leave that one on the Team page first."
 
     def line(self):
         """What the person reads of it before the question."""
-        return self.why_not or ("The board joins the team of your invite link, on the team server " + self.server + ". Whoever runs that server can read the cards your team shares. "
+        import board_install
+        which = "The board of " + board_install.tilde(self.project) + ", which this folder works on," if self.elsewhere else "The board"
+        return self.why_not or (which + " joins the team of your invite link, on the team server " + self.server + ". Whoever runs that server can read the cards your team shares. "
                                 "The Team page asks you which of yours to share.")
 
-    def go(self, project):
+    def go(self):
         """Joins, through the board's server. Gives (whether it did, what to tell the person)."""
         import board
         import board_digest
         import board_install
-        server, _ = board_install.answering_server(project)
+        server, _ = board_install.answering_server(self.project)
         if server is None:
             return False, "The board did not join the team, since its server does not answer. Run the same line again: the link was not used."
         try:

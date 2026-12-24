@@ -530,7 +530,7 @@ def install(args):
         print((no_icon + " " if no_icon else "") + board_launcher.how_to_start() + (" Or open its icon, " + tilde(board_launcher.icon_place()) + "." if icon and not no_icon else ""))
     print("River Board " + named(plugin, plan.commit if plan.hooked else "") + " is installed" + (" in " + tilde(plan.app) if plan.hooked else "") + ".")
     if plan.join and not plan.join.why_not:
-        joined, said = plan.join.go(place.project)
+        joined, said = plan.join.go()
         if not joined:
             raise Stop(said)
         print(said)

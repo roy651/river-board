@@ -94,6 +94,20 @@ class JoinTest(unittest.TestCase):
         self.assertEqual(code, 0, said)
         self.assertIn("already, so your invite link is not used.", said)
 
+    def test_a_folder_joined_to_another_board_lets_that_board_join(self):
+        machine, link = self.machine(), self.hub.invite("Alice")
+        self.assertEqual(machine.run("--yes")[0], 0)
+        side = machine.home / "work" / "side"
+        (side / ".claude").mkdir(parents=True)
+        (side / ".claude" / "board.json").write_text(json.dumps({"mode": "joined", "board": str(machine.project), "session": "side"}))
+        code, said = machine.run("--yes", "--join", link, folder=side)
+        self.assertEqual(code, 0, said)
+        self.assertIn("The board of ~/work/Dana's shop, which this folder works on, joins the team of your invite link", said)
+        self.assertEqual(machine.request("GET", "/api/team")["link"]["name"], "Alice")
+        code, said = machine.run("--join", link, folder=side)
+        self.assertEqual(code, 0, said)
+        self.assertIn("already, so your invite link is not used.", said)
+
     def test_what_is_no_invite_changes_nothing_and_is_not_repeated(self):
         machine = self.machine()
         before = machine.files()

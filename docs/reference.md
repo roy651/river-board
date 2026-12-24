@@ -46,11 +46,13 @@ plugin's session start hook passes the option on to the server, so a change take
 **Update now.** Under What's new, the board offers to update itself where it can, says first what that does, and does it at one press on the page:
 
 - the folder `install.sh` keeps (`~/.river-board/app`): it runs that `install.sh` again with `--yes`, for the agents whose hooks run from the
-  folder, and connects no other
+  folder, and connects no other. It fetches from where the copy was installed, which can be a fork. An agent whose command the board does not
+  find is left out, and the page says which
 - Claude Code's plugin, when the `claude` command is found: `claude plugin marketplace update <name>`, then `claude plugin update
   river-board@<name>`, with `--scope` where it was installed for one project. Then type `/reload-plugins` in your open sessions. The page says so when it is back
 
-Then the board's server restarts on the new version and the page reloads. While an agent the board runs is in a turn, the button waits.
+Both install the newest version there is, which can be a later one than the page named from its daily check. Then the board's server restarts on
+it, and the page reloads and names what is installed. While an agent the board runs is in a turn, the button waits.
 What the commands printed is in `.claude/board/update.log`, and how it went in `update.json` beside it. After a failure or an interruption the
 page says why, the version before goes on, and you can press again. Without the `claude` command the page shows the two commands as one line.
 A git clone of yours is never pulled: the page shows its commands. The request has to come from the page, and names only the version it showed.
@@ -375,7 +377,7 @@ proxy or a sign-in page sends it, is recognized and said.
 **With `--join <link>`** the lines before the question also name the team server the link leads to. After the install the board joins through its own
 server, as on the Team page, which then asks which cards to share. The link is a secret, since whoever has it can join in your place:
 `install.sh` hands it on over the standard input, so apart from the line you typed it is in no list of processes, and it is neither printed nor
-written to a file. Your shell may keep the line in its history: the invite works once. A link that is used up, too old or refused leaves River Board installed and the
+written to a file. In a folder that is joined to another board, it is that board that joins, and the question says so. Your shell may keep the line in its history: the invite works once. A link that is used up, too old or refused leaves River Board installed and the
 board open, and the installer says why. When the team server does not answer, the same line again does the rest. A board that is on
 a team already stays on it. On the Team page, under Settings, an invite shows this line beside the link.
 

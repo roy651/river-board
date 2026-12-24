@@ -116,6 +116,32 @@ class InstallersFolderTest(unittest.TestCase):
         self.assertNotIn("steps", machine.docs("meta"))       # and Bob is no agent that came later
         self.assertIn("update.json", (machine.project / ".claude" / "board" / ".gitignore").read_text())
 
+    def test_the_newest_version_comes_and_is_named_afterwards(self):
+        """The daily check knows 9.0.0, and 9.1.0 has come since."""
+        machine = self.machine()
+        machine.publish("9.1.0")
+        self.assertIn("It fetches the newest River Board (9.0.0 when the board last looked) from ", press(machine, "/api/update")[1]["lines"][0])
+        press(machine, "/api/update", {"version": "9.0.0"})
+        done = ended(self, machine)
+        self.assertEqual((done["last"]["state"], done["last"]["version"]), ("done", "9.1.0"), done)
+
+    def test_an_agent_that_was_removed_does_not_block_the_update(self):
+        machine = self.machine(("bob", "codex"))
+        self.assertEqual(machine.run("--yes", "--agent", "codex")[0], 0)
+        (machine.bin / "codex").unlink()
+        machine.publish("9.0.0")
+        (machine.bin / "bob").unlink()  # with none left there is no button that could only fail
+        found = press(machine, "/api/update")[1]
+        self.assertEqual((found["how"], found["commands"]), ("commands", []))
+        self.assertIn("it does not find the command of IBM Bob and Codex", found["lines"][0].replace("Codex and IBM Bob", "IBM Bob and Codex"))
+        machine.agent("bob")
+        lines = press(machine, "/api/update")[1]["lines"]
+        self.assertIn("It brings the files of IBM Bob up to date: ~/.bob/plugins/river-board.", lines)
+        self.assertIn("It leaves out Codex, whose command the board does not find.", lines)
+        press(machine, "/api/update", {"version": "9.0.0"})
+        done = ended(self, machine)
+        self.assertEqual(done["last"]["state"], "done", done)
+
     def test_the_command_and_the_icon_stay_through_an_update_that_asks_nothing(self):
         machine = self.machine()
         self.assertEqual(machine.run("--yes", "--agent", "bob", "--icon", DISPLAY=":0")[0], 0)
@@ -243,16 +269,34 @@ class OfferTest(unittest.TestCase):
         self.assertEqual(self.offer(self.INSTALL, published="0.50.0")["how"], "")
         self.assertEqual(self.offer(self.INSTALL, published=None)["how"], "")
 
-    def test_nothing_starts_while_an_agent_works_or_an_update_runs(self):
+    def test_nothing_starts_while_an_agent_works_or_without_an_offer(self):
         with tempfile.TemporaryDirectory() as project, mock.patch.object(board_update_now.board_platform, "spawn_detached") as spawned:
             (Path(project) / ".claude" / "board").mkdir(parents=True)
-            for change, words in (({"working": ["Bob"]}, "Bob is at work"), ({"last": {"state": "running"}}, "runs already"), ({"how": "commands"}, "no such update"), ({"how": ""}, "no such update")):
+            for change, words in (({"working": ["Bob"]}, "Bob is at work"), ({"how": "commands"}, "no such update"), ({"how": ""}, "no such update")):
                 with self.assertRaisesRegex(board_update_now.NotNow, words):
                     board_update_now.start(project, dict({"how": "claude", "version": "0.51.0", "working": [], "last": None}, **change), "0.51.0")
             spawned.assert_not_called()
             board_update_now.start(project, {"how": "claude", "version": "0.51.0", "working": [], "last": {"state": "failed"}}, "0.51.0")
             spawned.assert_called_once()
             self.assertEqual(board_update_now.last_update(project)["state"], "running")
+
+    def test_two_presses_start_one_update(self):
+        """Both requests read what there is before either of them starts."""
+        with tempfile.TemporaryDirectory() as project, mock.patch.object(board_update_now.board_platform, "spawn_detached") as spawned:
+            (Path(project) / ".claude" / "board").mkdir(parents=True)
+            found = {"how": "claude", "version": "0.51.0", "working": [], "last": None}
+            board_update_now.start(project, dict(found), "0.51.0")
+            with self.assertRaisesRegex(board_update_now.NotNow, "runs already"):
+                board_update_now.start(project, dict(found), "0.51.0")
+            spawned.assert_called_once()
+
+    def test_a_copy_from_a_fork_is_updated_from_that_fork(self):
+        fork, plain = "https://github.com/alice/river-board", {name: value for name, value in os.environ.items() if name != "RIVER_BOARD_SOURCE"}
+        with mock.patch.dict(os.environ, plain, clear=True), mock.patch.object(board_updates, "install_record", return_value={"source": fork}), \
+                mock.patch.object(board_update_now, "agents_of_app", return_value=(["bob"], [])), mock.patch.object(board_update_now, "run") as run:
+            self.assertIn(" from " + fork + " and ", board_update_now.app_lines(Path("/work"), "0.50.0", "0.51.0", ["bob"], [])[0])
+            board_update_now.update_app(Path("/work"), "0.51.0")
+        self.assertEqual(run.call_args[0][2]["RIVER_BOARD_SOURCE"], fork)
 
 
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
