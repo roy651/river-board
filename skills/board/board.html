@@ -1108,7 +1108,7 @@ function driveStatus(s, item) {
     return row;
   }
   const since = driveKnown(drive).since;
-  if (since && !(logTime(item.repliedAt) > logTime(since))) { say(drive.name + " reads this with its next turn. It is from before the board ran " + drive.name + ", so it starts none."); return row; }
+  if (since && !(logTime(item.repliedAt) >= logTime(since))) { say(drive.name + " reads this with its next turn. It is from before the board ran " + drive.name + ", so it starts none."); return row; }
   const held = state.items.find(i => i.status === "open" && i.drive && i.drive.hold && i.drive.session === session), view = now;
   if (other && !held) {
     const link = familyLink(other, stateKey(other)); link.textContent = hasNumber(other) ? cardLabel(other) : other.title;

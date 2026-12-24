@@ -915,7 +915,7 @@ class Driver:
         that runs every agent it can does not: nobody asked for that turn, which costs. It goes along with the next one, as the
         hook hands over all that waits. `since` is that start, "" on a board where the switch of before was on."""
         written = board_doctor.parse_time(item.get("repliedAt"))
-        return starts_a_turn(item) and (not self.since or (written is not None and written > board_doctor.parse_time(self.since)))
+        return starts_a_turn(item) and (not self.since or (written is not None and written >= board_doctor.parse_time(self.since)))
 
     def look_at(self, adapter):
         problem = None if switched_off() else adapter.drive_problem()

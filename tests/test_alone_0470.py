@@ -209,6 +209,11 @@ class TurnTest(AloneTest):
             update(runBob=True)
         self.closed(old)
 
+    def test_a_note_of_the_very_moment_the_board_started_starts_a_turn(self):
+        """Times have milliseconds, and a board can be ready within one of them."""
+        self.closed(self.note("Go", repliedAt=self.store.driver.since))
+        self.assertEqual(len(self.log("prompt")), 1)
+
     def test_the_hubs_refusal_is_the_boards_own_line(self):
         self.server.team.refused({"clientId": "c1", "path": "/api/send", "card": "card", "body": {"clientId": "c1"}}, "no " * 300)
         line = next(doc["data"] for doc in self.store.listing("talk") if "Not delivered" in doc["data"]["text"])
@@ -336,7 +341,7 @@ finish({ inSight: row.top >= menu.top && row.bottom <= menu.bottom + 1, text: as
         self.assertEqual((switched_on["link"], "Bob asks here, since this card has a text from Alice." in switched_on["text"]), (False, True))
 
     def test_a_reply_from_before_the_update_says_when_bob_reads_it(self):
-        for since, says in (("2026-12-01T10:00:01Z", "Bob reads this with its next turn. It is from before the board ran Bob, so it starts none."), ("2026-12-01T09:00:00Z", "The board starts Bob."), ("", "The board starts Bob.")):
+        for since, says in (("2026-12-01T10:00:01Z", "Bob reads this with its next turn. It is from before the board ran Bob, so it starts none."), ("2026-12-01T10:00:00Z", "The board starts Bob."), ("2026-12-01T09:00:00Z", "The board starts Bob."), ("", "The board starts Bob.")):
             fixture = self.fixture({}, drivable={"bob": dict(BOB, problem="", about="", since=since)})
             result = self.probe(fixture, 'expanded.w1 = true; tabs.w1 = "talk"; render(); await wait(50); finish({ row: byId("talk-w1").querySelector(".row").textContent });')
             self.assertEqual(result["row"], says)
