@@ -723,6 +723,48 @@ class NoteLinkTest(unittest.TestCase):
         self.assertEqual([(t["who"], t["by"]["name"], t["text"]) for t in lines], [("team", "Bob", "test")])
         self.assertEqual(self.card("track-n0").get("state"), "blocked")
 
+    def test_a_reply_that_overtakes_the_answer_to_the_send_stays_unread(self):
+        """The hub hands a note on before its own answer reaches the sender, so a quick reply can be there first."""
+        bob = {"id": "bob", "name": "Bob"}
+        for expects in (None, "answer"):
+            with self.subTest(expects):
+                track = "track-quick-" + str(expects)
+                self.tracking("quick-" + str(expects), "w12", {"bob": {}})
+                self.store.write([{"op": "update", "collection": "streams", "doc_id": track, "data": {"team": {"expects": expects}}}])
+                self.event({"type": "reply", "noteId": "quick-" + str(expects), "from": bob, "text": "Yes, tomorrow"})
+                self.link.on_sent("quick-" + str(expects), [bob])
+                self.assertEqual((self.card(track)["state"], self.card(track)["team"]["status"]["bob"]["answered"], self.store.get("items", track)["data"]["status"]), ("you", True, "open"))
+        # Without a reply the card says where each stands, as before.
+        self.tracking("slow", "w12", {"bob": {}})
+        self.link.on_sent("slow", [bob])
+        self.assertEqual((self.card("track-slow")["state"], self.card("track-slow")["blocked"]), ("blocked", "Sent, not opened yet"))
+
+    def test_a_stream_that_was_open_is_opened_again_after_a_second(self):
+        """However it ended, and however often: only a hub that cannot be reached is asked less and less often."""
+        slept = []
+
+        class Enough(BaseException):
+            pass
+
+        def sleep(seconds):
+            slept.append(seconds)
+            if len(slept) == 4:
+                raise Enough()
+
+        def broken(team):
+            self.link.state = "connected"
+            raise ConnectionResetError(104, "Connection reset by peer")
+
+        def away(team):
+            raise ConnectionRefusedError(61, "Connection refused")
+        for listen, waits in ((broken, [1, 1, 1, 1]), (away, [1, 2, 4, 8])):
+            with self.subTest(listen.__name__):
+                slept.clear()
+                self.link.state = "not joined"
+                with mock.patch.object(self.link, "listen", listen), mock.patch.object(board_team.time, "sleep", sleep), self.assertRaises(Enough):
+                    self.link.receive()
+                self.assertEqual(slept, waits)
+
     def test_a_note_about_my_card_with_two_open_notes_or_none_gets_its_own_card(self):
         self.tracking("n1", "w12", {"bob": {}})
         self.tracking("n2", "w12", {"bob": {}, "cara": {}})

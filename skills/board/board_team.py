@@ -725,8 +725,7 @@ class TeamLink:
                 time.sleep(1)
                 continue
             try:
-                if self.listen(team):
-                    delay = BACKOFF_FIRST
+                self.listen(team)
             except (OSError, http.client.HTTPException, ValueError) as error:
                 self.error = "the hub did not answer: " + str(error)
             except Exception as error:  # anything else: the link stays alive and says so
@@ -734,12 +733,14 @@ class TeamLink:
             self.hub_ok = False  # the page says "as of" until the cache reads the hub again
             if self.team() != team:
                 continue  # left or joined again: start over at once
+            if self.state == "connected":
+                delay = BACKOFF_FIRST  # the stream was open, however it ended
             self.state = "retrying"
             time.sleep(delay)
             delay = min(delay * 2, BACKOFF_MAX)
 
     def listen(self, team):
-        """Reads the hub's stream until it ends. True when it connected."""
+        """Reads the hub's stream until it ends. `state` is "connected" from when it is open."""
         connection = connection_to(team["hub"], READ_TIMEOUT)
         last = self.read_state().get("lastSeq", 0)
         try:
@@ -747,10 +748,10 @@ class TeamLink:
             response = connection.getresponse()
             if response.status == 401:
                 self.mark_removed(401)
-                return False
+                return
             if response.status != 200:
                 self.error = "the hub refused the stream (" + str(response.status) + "): " + str(read_error(response))
-                return False
+                return
             self.state, self.error = "connected", ""
             self.reconcile_due = True  # every (re)connect compares every card with what the hub holds
             self.wake.set()  # the outbox goes out now
@@ -768,7 +769,6 @@ class TeamLink:
                 elif line == "" and data:
                     self.handle("\n".join(data), seq)
                     data, seq = [], None
-            return True
         finally:
             connection.close()
 
@@ -2495,7 +2495,10 @@ class TeamLink:
             fields = {"team": {"to": to, "status": status}}
             if not team.get("titled"):
                 fields["title"] = "To " + names(to) + ": " + card["data"]["title"].split(": ", 1)[-1]
-            self.store.write([{"op": "update", "collection": "streams", "doc_id": card["id"], "data": dict(fields, **progress(to, status, card["data"]))}])
+            fields.update(progress(to, status, card["data"]))
+            if is_open(self.store.get("items", card["id"])):
+                fields["state"] = "you"  # a reply was here first: the hub hands a note on before its answer to the send arrives
+            self.store.write([{"op": "update", "collection": "streams", "doc_id": card["id"], "data": fields}])
 
     def on_answer(self, event, member, kind, text):
         """A reply or a status from a teammate: on the tracking card when there is one, on the note card of a
