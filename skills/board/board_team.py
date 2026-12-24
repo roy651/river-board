@@ -62,6 +62,7 @@ import json
 import os
 import re
 import secrets
+import socket
 import string
 import sys
 import threading
@@ -119,6 +120,7 @@ SENT_BY_BOARD = "Send through the board"  # the choice on an ask that a send clo
 KNOWN_NOTE = "a note with this id exists"  # river_hub.send's refusal of a note it has already
 PASS_END = ".open"             # what the link that opens a team ends in (river_hub.PASS_END)
 BEGUN_ELSEWHERE = "this note was begun in another team, where these people are others: look at whom it goes to again"
+OLDER_PAGE = "This page is older than the board. Reload it, then send again."
 OF_A_TEAM_LEFT = "this note came from a team you have left: no words can go out to its people"
 
 
@@ -566,6 +568,7 @@ class TeamLink:
         (end_followers), first: when the server stops in between, the board is still on the team, and leaving again does the
         rest. Called with link_lock held."""
         if self.store is not None:
+            self.update_state(leaving=True)  # nothing more is taken for this team
             self.not_sent()
             self.end_followers(self.team_name())
         with self.outbox_lock, self.state_lock, self.share_lock:
@@ -590,13 +593,17 @@ class TeamLink:
 
     def not_sent(self):
         """Empties the outbox of a board that leaves, and says on the cards what did not go out. A note's tracking card ends
-        with that; the words stay in its chat. The ask a note went out from is open again (refused)."""
+        with that; the words stay in its chat. The ask a note went out from is open again (refused). What went to the hub without
+        an answer may have arrived, and is told apart (not_confirmed)."""
         with self.outbox_lock:
             outbox = read_file(self.board_dir / OUTBOX_FILE, [])
             private_write(self.board_dir / OUTBOX_FILE, [])
         why = "the hub did not take it before you left " + str(self.team_name())
         for entry in outbox:
             if self.store is None or not carries_words(entry):
+                continue
+            if entry.get("tried"):
+                self.not_confirmed(entry)
                 continue
             track_id = "track-" + entry["clientId"]
             with self.store.lock:
@@ -607,6 +614,33 @@ class TeamLink:
                                       talk(track_id, "you", "click", line, at)])
                 else:
                     self.refused(entry, why)
+
+    def not_confirmed(self, entry):
+        """A note or reply that the hub may have taken, when the board leaves and cannot ask any more. The ask stays as sent, or it
+        would go out twice: its record says `unsure`. The tracking card ends with the same words, and the card it went from gets them
+        as a line of the board's."""
+        note_id, at = entry["clientId"], now_text()
+        with self.store.lock:
+            is_note = entry["path"] == "/api/send"
+            track, ask = (self.store.get("streams", "track-" + note_id), self.ask_of_note(note_id)) if is_note else (None, None)
+            card = self.store.get("streams", entry.get("card") if is_note else "note-" + entry["body"]["noteId"]) if entry.get("card") or not is_note else None
+            if is_note:
+                to = entry["body"].get("to")
+                who = "nobody" if to == "all" else named(to, {**self.names, **{one["id"]: one["name"] for one in (track["data"]["team"]["to"] if track else [])}})
+            else:
+                who = str(((card["data"].get("team") or {}).get("from") or {}).get("name") or "the hub") if card else "the hub"
+            words, writes = "It may not have arrived: " + who + (" confirmed it." if who == "nobody" else " did not confirm it."), []
+            if track:
+                writes += [{"op": "update", "collection": "streams", "doc_id": track["id"], "data": dict({"state": "done", "blocked": None, "summary": words}, **touched(at))},
+                           talk(track["id"], "board", "update", words, at)]
+            if ask:
+                unsure = lambda record: dict(record, unsure=True) if isinstance(record, dict) and record.get("noteId") == note_id else record
+                writes.append({"op": "update", "collection": "items", "doc_id": ask["id"], "data": {"sentNotes": [unsure(record) for record in ask["data"]["sentNotes"]], "sent": unsure(ask["data"].get("sent"))}})
+            if card:
+                writes += [{"op": "update", "collection": "streams", "doc_id": card["id"], "data": touched(at)},
+                           talk(card["id"], "board", "update", ("Your note: " if is_note else "Your answer: ") + words[0].lower() + words[1:], at)]
+            if writes:
+                self.store.write(writes)
 
     def end_followers(self, team_name):
         """The board left the team, so no word comes from it any more. A card that waited for one ends with a line: a note's
@@ -831,12 +865,19 @@ class TeamLink:
                 if not outbox:
                     return
                 entry = outbox[0]
-                status, answer = hub_request(team["hub"], team["token"], "POST", entry["path"], entry["body"])
+                try:
+                    status, answer = hub_request(team["hub"], team["token"], "POST", entry["path"], entry["body"])
+                except (OSError, http.client.HTTPException) as error:
+                    if not isinstance(error, (ConnectionRefusedError, socket.gaierror)):
+                        self.note_tried(entry)
+                    raise
                 if status == 401:
                     self.mark_removed(401)
                     return
                 if status >= 500 or status == 429:  # 429: too many for now; it stays and goes at the next flush
                     self.error = "the hub refused a change (" + str(status) + "): " + str(answer.get("error"))
+                    if status >= 500:
+                        self.note_tried(entry)
                     raise OSError(self.error)
                 if entry["path"] == "/api/send" and status == 409 and KNOWN_NOTE in str(answer.get("error")):
                     status, answer = 200, {}  # it went out before, and the hub no longer remembers the press: only its answer was lost
@@ -850,6 +891,13 @@ class TeamLink:
                 with self.outbox_lock:
                     outbox = read_file(self.board_dir / OUTBOX_FILE, [])
                     private_write(self.board_dir / OUTBOX_FILE, [e for e in outbox if e["clientId"] != entry["clientId"]])
+
+    def note_tried(self, entry):
+        """This change went to the hub and no answer came, so the hub may have it. The next flush finds out. A leave before that
+        cannot (not_sent)."""
+        with self.outbox_lock:
+            outbox = read_file(self.board_dir / OUTBOX_FILE, [])
+            private_write(self.board_dir / OUTBOX_FILE, [dict(e, tried=True) if e["clientId"] == entry["clientId"] else e for e in outbox])
 
     def goes_to_the_rest(self, entry, status, answer):
         """The hub refused a note because some of its receivers are no longer on the team: it goes to the others, once, and
@@ -928,11 +976,13 @@ class TeamLink:
                                   talk(card_id, "board", "update", "Not delivered: " + why, at)])
 
     def queue(self, path, body, card=None):
-        """Adds a change to the outbox. `card` is the card a refusal is told on, for a note without a tracking card."""
-        self.require_link()
+        """Adds a change to the outbox. `card` is the card a refusal is told on, for a note without a tracking card. The link is asked
+        about with the outbox held: a leave marks the board as leaving before it empties the outbox (not_sent), so a change is in
+        there by then or is refused."""
         client_id = body.get("clientId") or new_id()
         body = dict(body, clientId=client_id)
         with self.outbox_lock:
+            self.require_link()
             outbox = read_file(self.board_dir / OUTBOX_FILE, [])
             private_write(self.board_dir / OUTBOX_FILE, outbox + [dict({"clientId": client_id, "path": path, "body": body}, **({"card": card} if card else {}))])
         self.wake.set()
@@ -1768,8 +1818,8 @@ class TeamLink:
         """The two buttons on a note an ask holds: {item, draft, to, text, how, waits, keepOpen}. `draft` is the note the page
         showed, {v, to} as the session wrote them (board_notes.drafts_of): one that was changed meanwhile is refused, so nothing
         goes out that the person did not see. `to` is who is ticked, a list of member ids or "all"; one tracking card follows
-        them all. `inTeam` is the team whose people were shown to tick: a draft written in another team goes only to who was ticked
-        here, never by the ids it names. `waits` is the choice the page showed: the person waits for an answer, or it is an FYI. A page from before
+        them all. `inTeam` is the team whose people were shown to tick. A page from before 0.48.0 does not say it and is refused, since
+        its ticks may be from a team the board has left. `waits` is the choice the page showed: the person waits for an answer, or it is an FYI. A page from before
         0.45.0 sends none, so the draft's own `fyi` and `expects` say it. "board" sends the note from the ask's card, once: a
         second press finds it sent, and changes nothing. "self" only notes that the person sends it another way, to
         teammates or to anyone else. The ask then closes, unless it has options to choose from, another note, or an answer the
@@ -1783,7 +1833,7 @@ class TeamLink:
                 raise Refused(404, "no ask " + str(body.get("item")))
             item = doc["data"]
             drafts, shown = board_notes.drafts_of(item), body.get("draft")
-            draft = next((one for one in drafts if one["v"] == shown.get("v") and one["to"] == shown.get("to")), None) if isinstance(shown, dict) else drafts[0] if drafts else None
+            draft = board_notes.draft_shown(drafts, shown) if isinstance(shown, dict) else drafts[0] if drafts else None
             if (draft and draft["sent"]) or (item.get("sent") and item.get("status") != "open"):
                 sent = draft and draft["sent"] or item["sent"]
                 return {"sent": {key: value for key, value in sent.items() if key != "draft"}, "open": item.get("status") == "open", "again": True}
@@ -1791,8 +1841,11 @@ class TeamLink:
                 raise Refused(409, "this ask holds no note to send any more")
             if draft is None:
                 raise self.changed_note(item)
+            self.require_link()
             key = self.team_key()
-            if isinstance(body.get("inTeam"), str) and body["inTeam"] != key:
+            if not isinstance(body.get("inTeam"), str):
+                raise Refused(409, OLDER_PAGE)
+            if body["inTeam"] != key:
                 raise Refused(409, BEGUN_ELSEWHERE)
             elsewhere = board_notes.names_someone(draft["to"]) and item.get("toTeam") != key
             text = body["text"] if isinstance(body.get("text"), str) else draft["v"]
@@ -1804,15 +1857,11 @@ class TeamLink:
                 unknown = [member for member in to if member == me or not member_row(members, member)]
                 if unknown:
                     raise Refused(409, ", ".join(unknown) + (" is" if len(unknown) == 1 else " are") + " not on the team")
-            if isinstance(body.get("to"), str) and to != "all" and not isinstance(shown, dict) and to != board_notes.receivers(draft["to"], members, me)[0]:
-                raise self.changed_note(item)  # an older page says only who it showed
             if how == "board" and not to:
                 raise Refused(400, "tick who gets the note")
             if to == "all" and members and not [member for member in members if member["id"] != me]:
                 raise Refused(409, "nobody else is on the team")
             who = ["everyone"] if to == "all" else [member_row(members, member)["name"] for member in to]
-            if elsewhere and "inTeam" not in body:  # an older page ticks by the ids the draft names
-                raise Refused(409, "this note was written for a person of another team, not for " + (", ".join(who) or "anyone") + " here: it was not sent")
             if how == "self" and not elsewhere:  # also to those the draft names who are not on the team
                 who += board_notes.receivers(draft["to"], members, me)[1]
             who = ", ".join(who)
@@ -1824,8 +1873,8 @@ class TeamLink:
                 kind = {"fyi": item.get("fyi") is True, "expects": None if item.get("fyi") is True else expects}
                 waits = not kind["fyi"] and expects != "read"
 
-            present = {"v": draft["v"], "to": draft["to"]}
-            others = [one for one in drafts if not one["sent"] and {"v": one["v"], "to": one["to"]} != present]
+            present = {"n": draft["n"], "v": draft["v"], "to": draft["to"]}
+            others = [one for one in drafts if not one["sent"] and one["n"] != draft["n"]]
             stays = bool(item.get("options")) or bool(others) or body.get("keepOpen") is True
 
             def noted(note_id, at):
@@ -1939,12 +1988,13 @@ class TeamLink:
             if self.store.get("talk", line_doc):
                 return {"replied": card_id, "again": True}
             to_all = body.get("all") is True and not team.get("fyi") and len(team.get("to") or []) > 1
+            # The outbox first, as in send.
+            if team.get("fyi"):
+                # `answers` names the note to a hub that takes it (0.45.0); another hub, and an older board, go by the first line.
+                self.queue("/api/send", {"clientId": client_id, "to": [team["from"]["id"]], "text": named, "fyi": True, "answers": team["noteId"]}, card=card_id)
+            else:
+                self.queue("/api/reply", {"clientId": client_id, "noteId": team["noteId"], "text": text, "all": to_all})
             self.store.write([talk(card_id, "you", "reply", text, now_text(), to="all" if to_all else team["from"]["name"], doc_id=line_doc)])
-        if team.get("fyi"):
-            # `answers` names the note to a hub that takes it (0.45.0); another hub, and an older board, go by the first line.
-            self.queue("/api/send", {"clientId": client_id, "to": [team["from"]["id"]], "text": named, "fyi": True, "answers": team["noteId"]}, card=card_id)
-        else:
-            self.queue("/api/reply", {"clientId": client_id, "noteId": team["noteId"], "text": text, "all": to_all})
         return {"replied": card_id}
 
     def done(self, body):
@@ -1999,9 +2049,9 @@ class TeamLink:
             for doc in self.store.docs["items"].values():  # the session's own Finished on the card
                 if doc["data"].get("stream") == card_id and board_items.is_finish_ask(doc["data"]) and is_open(doc):
                     writes.append({"op": "update", "collection": "items", "doc_id": doc["id"], "data": {"status": "closed", "choice": board_items.READ, "repliedAt": at, "seenAt": at}})
+            if tells:  # the outbox first, as in send
+                self.queue("/api/done", {"noteId": team["noteId"], "text": text})
             self.store.write(writes)
-        if tells:
-            self.queue("/api/done", {"noteId": team["noteId"], "text": text})
         return {"done": card_id}
 
     def note_answers(self, card_id, item_id=None):
@@ -2420,6 +2470,8 @@ class TeamLink:
             data, team = doc["data"], doc["data"].get("team")
             if data.get("parent") != about.get("card") or data.get("state") == "done" or not isinstance(team, dict) or team.get("role") != "sender":
                 continue
+            if team.get("teamLeft"):
+                continue  # its sender is another person, whatever the id
             owing = (team.get("status") or {}).get(sender)
             if owing is not None and not owing.get("done") and not owing.get("left"):
                 found.append(doc)

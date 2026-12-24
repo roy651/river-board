@@ -79,7 +79,7 @@ class SendTest(test_notes_0430.NotesTest):
         return alice, bob, cara
 
     def press(self, alice, item_id="ask", how="board", **body):
-        status, answer = alice.call("POST", "/api/team/send-item", dict({"item": item_id, "how": how, "text": "Out now", "waits": True}, **body))
+        status, answer = alice.call("POST", "/api/team/send-item", dict({"inTeam": self.in_team(alice), "item": item_id, "how": how, "text": "Out now", "waits": True}, **body))
         self.assertEqual(status, 200, answer)
         return answer["sent"]
 
@@ -94,16 +94,16 @@ class SendTest(test_notes_0430.NotesTest):
         self.assertTrue(wait_until(lambda: "Cara: sent, not opened yet" in alice.card(track)["blocked"], 10))
         self.assertIn("Bob: sent, not opened yet", alice.card(track)["blocked"])
         self.assertEqual((alice.docs("items")["ask"]["data"]["status"], alice.card("w12")["state"]), ("closed", "idle"))
-        self.assertIs(alice.call("POST", "/api/team/send-item", {"item": "ask", "how": "board", "to": ["cara"], "text": "Again"})[1]["again"], True)
+        self.assertIs(alice.call("POST", "/api/team/send-item", {"inTeam": self.in_team(alice), "item": "ask", "how": "board", "to": ["cara"], "text": "Again"})[1]["again"], True)
 
-    def test_everyone_a_decision_without_a_receiver_and_an_older_page(self):
+    def test_everyone_and_a_decision_without_a_receiver(self):
         alice, bob, cara = self.three()
         self.note_ask(alice, "all", kind="decision", to=None)
         self.note_ask(alice, "one", kind="decision", to="bob")
         sent = self.press(alice, "all", to="all", waits=False)
         self.assertEqual((sent["to"], sent["waits"]), ("everyone", False))
         self.assertTrue(all(wait_until(lambda member=member: "note-" + sent["noteId"] in self.incoming(member), 20) for member in (bob, cara)))
-        self.assertEqual(self.press(alice, "one", to="bob")["to"], "Bob")  # one id, as a page from before this sends it
+        self.assertEqual(self.press(alice, "one", to="bob")["to"], "Bob")
         self.assertTrue(wait_until(lambda: len(self.sent_events("bob")) == 2, 20))
 
     def test_a_note_the_person_sends_outside_the_team(self):
@@ -118,7 +118,7 @@ class SendTest(test_notes_0430.NotesTest):
     def test_who_cannot_get_it(self):
         alice, _, _ = self.three()
         self.note_ask(alice)
-        press = lambda to: ("/api/team/send-item", {"item": "ask", "how": "board", "text": "Out", "to": to})
+        press = lambda to: ("/api/team/send-item", {"inTeam": self.in_team(alice), "item": "ask", "how": "board", "text": "Out", "to": to})
         self.assertIn("mia, alice are not on the team", self.refused(alice, *press(["bob", "mia", "alice"]), 409))
         for nobody in ([], None, 7):
             self.assertIn("tick who gets the note", self.refused(alice, *press(nobody), 400))
@@ -143,11 +143,13 @@ class SendTest(test_notes_0430.NotesTest):
     def test_a_draft_that_was_changed_is_refused(self):
         alice, _, _ = self.three()
         self.note_ask(alice)
-        press = lambda draft: ("/api/team/send-item", {"item": "ask", "how": "board", "text": "Mine", "to": ["bob"], "draft": draft})
+        press = lambda draft: ("/api/team/send-item", {"inTeam": self.in_team(alice), "item": "ask", "how": "board", "text": "Mine", "to": ["bob"], "draft": draft})
         for old in ({"v": "The release is late.", "to": "bob"}, {"v": "The release is out.", "to": "cara"}, {"v": "The release is out.", "to": None}):
             self.assertEqual(self.refused(alice, *press(old), 409), "Claude changed this note, look at it again")
-        # An older page says only who it showed.
-        self.assertEqual(self.refused(alice, "/api/team/send-item", {"item": "ask", "how": "board", "text": "Mine", "to": "cara"}, 409), "Claude changed this note, look at it again")
+        # A page from before 0.48.0 does not say its team, and is refused.
+        for how in ("board", "self"):
+            self.assertEqual(self.refused(alice, "/api/team/send-item", {"item": "ask", "how": how, "text": "Mine", "to": ["bob"], "draft": {"v": "The release is out.", "to": "bob"}}, 409),
+                             "This page is older than the board. Reload it, then send again.")
         self.assertEqual(self.sent_events("bob"), [])
         self.assertEqual(self.press(alice, to=["cara"], draft={"v": "The release is out.", "to": "bob"})["to"], "Cara")
 
@@ -203,7 +205,7 @@ class SendTest(test_notes_0430.NotesTest):
         self.assertTrue(wait_until(lambda: len(alice.call("GET", "/api/team")[1]["members"] or []) == 1, 10))
         self.put(alice, "w12", no=12, title="Release", state="you")
         self.note_ask(alice, to="all")
-        self.assertIn("nobody else is on the team", self.refused(alice, "/api/team/send-item", {"item": "ask", "how": "board", "text": "Out", "to": "all"}, 409))
+        self.assertIn("nobody else is on the team", self.refused(alice, "/api/team/send-item", {"inTeam": self.in_team(alice), "item": "ask", "how": "board", "text": "Out", "to": "all"}, 409))
         self.assertEqual(alice.docs("items")["ask"]["data"]["status"], "open")
 
     def test_check_names_the_drafts_that_cannot_go_out(self):
@@ -301,7 +303,7 @@ finish(Object.assign(result, { sends }));""")
         self.assertEqual(result["before"], [["Alice", "Cara"], False])
         self.assertEqual(result["after"], {"q": [["Cara"], "My own words", True, True], "ticks": [["Alice"], "New words", True, True], "untouched": [["Cara"], "Other words", True, False]})
         self.assertEqual((result["shows"], result["reload"], result["later"], result["looked"]), (True, [["Cara"], "My own words", True, True], [["Alice"], "My own words", True, True], False))
-        self.assertEqual((result["sends"][0]["draft"], result["sends"][0]["text"]), ({"v": "For Cara only", "to": "alice"}, "Looked at"))
+        self.assertEqual((result["sends"][0]["draft"], result["sends"][0]["text"]), ({"n": 0, "v": "For Cara only", "to": "alice"}, "Looked at"))
 
     def test_each_note_has_its_own_box(self):
         blocks = [{"t": "h", "v": "For Alice"}, {"t": "note", "v": "First"}, {"t": "h", "v": "For Cara and Mia"}, {"t": "note", "v": "Second", "to": ["cara", "Mia"]}]
@@ -319,7 +321,7 @@ result.wide = document.documentElement.scrollWidth - innerWidth; finish(Object.a
         result = self.probe(fixture, script)
         self.assertEqual((result["order"], result["second"], result["mia"]), (["For Alice", "First", "For Cara and Mia", "Second"], [["Cara"], "Second"], 2))
         self.assertEqual((result["own"], result["reload"]), ([[["Alice", "Cara"], "Second, mine"], ["Alice"], "First"], [["Alice", "Cara"], "Second, mine"]))
-        self.assertEqual([(s["to"], s["text"], s["draft"]) for s in result["sends"]], [(["cara", "alice"], "Second, mine", {"v": "Second", "to": ["cara", "Mia"]})])
+        self.assertEqual([(s["to"], s["text"], s["draft"]) for s in result["sends"]], [(["cara", "alice"], "Second, mine", {"n": 1, "v": "Second", "to": ["cara", "Mia"]})])
         missed = "Sent to Alice at 14:05 as an FYI: nothing waits. Cara did not get it: no longer on the team."
         self.assertEqual((result["half"], result["done"]), ([False, "Second", missed], [missed, "Sent to Dan at 14:05 as an FYI: nothing waits."]))
         self.assertLessEqual(probe_in_frame(self, 390, fixture, script, ["--virtual-time-budget=20000"])["wide"], 0)

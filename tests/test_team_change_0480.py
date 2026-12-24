@@ -11,23 +11,29 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
+from unittest import mock
 
 import test_notes_send
 import test_page_0430
 import test_phone_helper
+import test_team
 import test_team3_page
 import test_teams_board
 from test_board import CHROME, SKILL
 from test_hub import wait_until
 from test_layout_0380 import card
-from test_page_0430 import item
+from test_page_0430 import NOTE, item
 
 sys.path.insert(0, str(SKILL))
 import board_notes  # noqa: E402
+import board_team  # noqa: E402
 import mirror  # noqa: E402
 
 NEXT_DAN = "Dan of the next team"
+OLDER = (409, {"error": "This page is older than the board. Reload it, then send again."})
 
 
 class TeamChangeTest(test_teams_board.BoardsTest):
@@ -93,6 +99,20 @@ class TeamChangeTest(test_teams_board.BoardsTest):
         time.sleep(1)
         self.assertEqual(self.got(other_dan), [])
 
+    def test_two_notes_with_the_same_words_go_out_apart(self):
+        note = lambda **more: dict({"t": "note", "v": "The release is at 5"}, **more)
+        self.draft("ask", note(to="dan"), note(to="cara"))
+        other_dan, change = self.next_team()
+        change()
+        drafts = lambda: [bool(draft["sent"]) for draft in board_notes.drafts_of(self.item("ask"))]
+        press = lambda n, to, text: self.press("ask", to=[to], text=text, draft={"n": n, "v": "The release is at 5", "to": None}, inTeam=self.link_key())[1]
+        second = press(1, "mia", "Mia, at 5")
+        self.assertEqual((second["open"], drafts()), (True, [False, True]))
+        self.assertEqual(press(1, "mia", "Mia, at 5")["sent"], second["sent"])  # pressed twice
+        self.assertEqual((press(0, "dan", "Dan, at 5")["open"], drafts()), (False, [True, True]))
+        self.assertTrue(wait_until(lambda: self.got(other_dan) and self.got(self.mia), 10))
+        self.assertEqual((self.got(other_dan), self.got(self.mia)), (["From Alice: Dan, at 5"], ["From Alice: Mia, at 5"]))
+
     def test_a_draft_from_before_the_join_goes_only_to_who_is_ticked(self):
         other_dan, _ = self.next_team()
         self.ok(self.alice, "POST", "/api/team/leave", {})
@@ -100,9 +120,7 @@ class TeamChangeTest(test_teams_board.BoardsTest):
         self.assertEqual(self.item("before")["toTeam"], "")
         self.join(self.alice, link=self.ok(self.mia, "POST", "/api/team/invite", {"name": "Alice"})["link"])
         self.team(self.alice, lambda answer: any(member["id"] == "dan" for member in answer["members"] or []))
-        # An older page ticks by the ids of the draft, and says no team.
-        refused = (409, {"error": "this note was written for a person of another team, not for Dan here: it was not sent"})
-        self.assertEqual(self.press("before", to=["dan"], draft={"v": "One", "to": ["dan"]}), refused)
+        self.assertEqual(self.press("before", to=["dan"], draft={"v": "One", "to": ["dan"]}), OLDER)  # a page that ticks by the ids of the draft
         self.assertEqual(self.press("before", to=["dan"], draft={"v": "One", "to": ["dan"]}, inTeam=self.key)[0], 409)  # ticked in the team before
         self.assertEqual((self.item("before")["status"], self.got(other_dan)), ("open", []))
         self.assertEqual(self.press("before", to=["dan"], draft={"v": "One", "to": ["dan"]}, inTeam=self.link_key())[0], 200)
@@ -114,7 +132,17 @@ class TeamChangeTest(test_teams_board.BoardsTest):
         other_dan, change = self.next_team()
         change()
         status, answer = self.press("open", to=["dan"], draft={"v": "One", "to": None}, inTeam=self.key)
-        self.assertEqual((status, "begun in another team" in answer["error"], self.item("open")["status"], self.got(other_dan)), (409, True, "open", []))
+        self.assertEqual((status, "begun in another team" in answer["error"]), (409, True))
+        # A page of 0.47.0 that is still open says no team, nor with a note from Send to.... board.py names no page, and goes on.
+        self.assertEqual(self.press("open", to=["dan"], draft={"v": "One", "to": None}), OLDER)
+        body = {"to": ["dan"], "text": "By hand", "card": "w1"}
+        origin = "http://127.0.0.1:" + str(self.alice.info["port"])
+        asked = urllib.request.Request(origin + "/api/team/send", json.dumps(body).encode(), {"Content-Type": "application/json", "X-Board-Token": self.alice.info["token"], "Origin": origin})
+        with self.assertRaises(urllib.error.HTTPError) as refused:
+            urllib.request.urlopen(asked, timeout=10)
+        self.assertEqual((refused.exception.code, json.loads(refused.exception.read())), OLDER)
+        self.assertEqual((self.item("open")["status"], self.got(other_dan)), ("open", []))
+        self.ok(self.alice, "POST", "/api/team/send", body)
 
     def test_a_write_that_leaves_an_old_receiver_leaves_the_team(self):
         self.draft("mixed", {"t": "note", "v": "One", "to": "dan"}, {"t": "note", "v": "Two"}, status="closed")
@@ -222,6 +250,118 @@ class TeamChangeTest(test_teams_board.BoardsTest):
         self.assertEqual([self.alice.card(card_id)["state"] for card_id in (note, track)], ["done", "done"])
 
 
+class RecordTest(unittest.TestCase):
+    """Which note of an ask a record of `sentNotes` belongs to. The page has the same rule (PageTest)."""
+
+    # (the notes' words, the records' (place, words), which notes went out)
+    CASES = [(["a", "a"], [(0, "a")], [True, False]), (["a", "a"], [(1, "a")], [False, True]), (["a", "a"], [(None, "a")], [True, False]), (["a", "a"], [(1, "a"), (0, "a")], [True, True]),
+             (["new", "a"], [(0, "a")], [False, True]), (["new", "a", "a"], [(0, "a")], [False, True, False]), (["b"], [(0, "a")], [False]), (["a", "a"], [(1, "a"), (None, "a")], [True, True])]
+
+    @staticmethod
+    def ask(words, records):
+        return {"blocks": [{"t": "p", "v": "Draft"}] + [{"t": "note", "v": text} for text in words],
+                "sentNotes": [{"noteId": str(at), "draft": dict({"v": text, "to": None}, **({} if place is None else {"n": place}))} for at, (place, text) in enumerate(records)]}
+
+    def test_a_record_belongs_to_one_note(self):
+        for words, records, found in self.CASES:
+            self.assertEqual([bool(draft["sent"]) for draft in board_notes.drafts_of(self.ask(words, records))], found, (words, records))
+
+
+class LinkTest(unittest.TestCase):
+    """Alice's link with a real store and no hub: what the hub answers is made up here."""
+
+    setUp, card, event, tracking, note_about = (getattr(test_team.NoteLinkTest, name) for name in ("setUp", "card", "event", "tracking", "note_about"))
+
+    def outbox(self):
+        path = self.board_dir / "outbox.json"
+        return json.loads(path.read_text()) if path.exists() else []
+
+    def hub(self, **answers):
+        """The hub's answer by the last part of the address: (status, body), or an error. Else 200."""
+        def ask(hub, token, method, path, body=None, timeout=10):
+            answer = answers.get(path.rsplit("/", 1)[1], (200, {}))
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        patched = mock.patch.object(board_team, "hub_request", ask)
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def sent_from_an_ask(self):
+        """The note of an ask, sent to Bob and Cara. Gives its id."""
+        self.link.cache["members"] = [{"id": member, "name": member.title()} for member in ("alice", "bob", "cara")]
+        self.link.names = {"bob": "Bob", "cara": "Cara"}
+        self.store.write([{"op": "set", "collection": "items", "doc_id": "ask", "data": {"stream": "w12", "kind": "action", "askedBy": "claude", "title": "Tell them", "status": "open", "to": ["bob", "cara"], "blocks": [{"t": "note", "v": "Out"}]}}])
+        return self.link.send_item({"item": "ask", "how": "board", "to": ["bob", "cara"], "waits": True, "inTeam": self.link.team_key()})["sent"]["noteId"]
+
+    def lines(self, card_id):
+        return [(doc["data"]["who"], doc["data"]["text"]) for doc in self.store.docs["talk"].values() if doc["data"]["stream"] == card_id]
+
+    def test_a_note_whose_answer_was_lost_is_not_offered_again(self):
+        for name, lost in (("no answer", TimeoutError("timed out")), ("a server error", (502, {"error": "bad gateway"}))):
+            with self.subTest(name):
+                self.setUp()
+                note = self.sent_from_an_ask()
+                self.hub(send=lost)
+                self.link.leave()
+                words = "It may not have arrived: Bob, Cara did not confirm it."
+                ask, track = self.store.get("items", "ask")["data"], self.card("track-" + note)
+                self.assertEqual((ask["status"], ask["sent"]["unsure"], ask["sentNotes"][0]["unsure"]), ("closed", True, True))
+                self.assertEqual((track["state"], track["summary"]), ("done", words))
+                self.assertIn(("board", "Your note: it" + words[2:]), self.lines("w12"))
+
+    def test_a_note_the_hub_never_heard_of_is_offered_again(self):
+        self.sent_from_an_ask()
+        self.hub(send=ConnectionRefusedError(61, "Connection refused"))
+        self.link.leave()
+        self.assertEqual((self.store.get("items", "ask")["data"]["status"], self.store.get("items", "ask")["data"]["sentNotes"]), ("open", []))
+        self.assertIn(("board", "Not delivered: the hub did not take it before you left the team"), self.lines("w12"))
+
+    def test_an_answer_and_a_note_to_all_that_may_have_arrived(self):
+        self.store.write([{"op": "set", "collection": "streams", "doc_id": "note-n5", "data": {"no": 5, "title": "From Bob", "state": "idle", "team": {"noteId": "n5", "role": "recipient", "from": {"id": "bob", "name": "Bob"}}}}])
+        self.link.queue("/api/reply", {"noteId": "n5", "text": "Yes"})
+        self.link.queue("/api/send", {"to": "all", "text": "Out", "fyi": True}, card="w12")
+        (self.board_dir / "outbox.json").write_text(json.dumps([dict(entry, tried=True) for entry in self.outbox()]))
+        self.hub(reply=TimeoutError("timed out"))
+        self.link.leave()
+        self.assertIn(("board", "Your answer: it may not have arrived: Bob did not confirm it."), self.lines("note-n5"))
+        self.assertIn(("board", "Your note: it may not have arrived: nobody confirmed it."), self.lines("w12"))
+
+    def test_a_note_of_the_next_team_does_not_land_on_an_old_card(self):
+        self.tracking("n1", "w12", {"bob": {}})
+        self.store.write([{"op": "update", "collection": "streams", "doc_id": "track-n1", "data": {"team": {"teamLeft": True}}}])
+        self.note_about("n9")
+        self.assertEqual((self.card("note-n9")["state"], self.card("track-n1")["state"]), ("incoming", "blocked"))
+
+    def test_nothing_is_taken_while_the_team_is_left(self):
+        self.hub()
+        said = []
+
+        def followers(team_name):
+            with self.assertRaises(board_team.Refused) as refused:
+                self.link.send({"to": ["bob"], "text": "Too late"})
+            said.append(str(refused.exception))
+        with mock.patch.object(self.link, "end_followers", followers):
+            self.link.leave()
+        self.assertEqual(said, ["this board is leaving the team: it waits for the hub to confirm"])
+        self.assertEqual([card_id for card_id in self.store.docs["streams"] if card_id.startswith("track-")], [])
+
+    def test_a_note_that_was_begun_before_the_leave_is_refused_too(self):
+        """The leave happens after the first look at the link, and before the note is in the outbox."""
+        self.hub()
+        with mock.patch.object(self.link, "area_to_tell", lambda card_id: self.link.leave() and ""), self.assertRaises(board_team.Refused):
+            self.link.send({"to": ["bob"], "text": "Too late"})
+        self.assertEqual((self.outbox(), [card_id for card_id in self.store.docs["streams"] if card_id.startswith("track-")]), ([], []))
+
+    def test_an_answer_that_is_refused_leaves_no_word_on_the_card(self):
+        self.store.write([{"op": "set", "collection": "streams", "doc_id": "note-n5", "data": {"no": 5, "title": "From Bob", "state": "idle", "team": {"noteId": "n5", "role": "recipient", "from": {"id": "bob", "name": "Bob"}}}}])
+        with mock.patch.object(self.link, "queue", side_effect=board_team.Refused(409, "leaving")):
+            for press in (self.link.reply, self.link.done):
+                with self.assertRaises(board_team.Refused):
+                    press({"card": "note-n5", "text": "Yes"})
+        self.assertEqual((self.lines("note-n5"), self.card("note-n5")["state"]), ([], "idle"))
+
+
 class PhoneCopyTest(unittest.TestCase):
     def test_the_boards_token_for_the_team_is_not_copied(self):
         """A token of one team of several is `<secret>.<team id>`. No pattern finds the bare one, so the copy has to know it."""
@@ -270,6 +410,44 @@ finish(Object.assign(result, { sends }));""")
 byId("to-nobody-alice").click(); const before = box("nobody")[0]; keepDrafts(); delete drafts.nobody;
 await joins("team-bb", () => {}); readDrafts(); render(); finish({ before, after: box("nobody") });""")
         self.assertEqual((result["before"], result["after"]), (["Alice"], [[], True, False]))
+
+    def test_ticks_of_a_page_from_before_go_and_words_stay(self):
+        """Kept by a page of 0.47.0, which kept no team with them, in the reload after the update. The board never changed its team."""
+        result = self.probe(self.fixture(self.held("q"), self.held("mine", n=2, to="alice", toTeam="team-a")), self.LOOK + """
+byId("to-q-cara").click(); type(byId("note-q"), "My own words"); type(byId("note-mine"), "Mine too"); openPanel(state.streams[0], "send"); Object.assign(sendingTo.w1, { to: ["cara"], text: "For Cara" });
+keepDrafts(); const kept = JSON.parse(sessionStorage.getItem(KEPT_DRAFTS)); for (const id of ["q", "mine"]) { delete kept.typed[id].inTeam; delete drafts[id]; } delete kept.notes.w1.inTeam; delete sendingTo.w1;
+sessionStorage.setItem(KEPT_DRAFTS, JSON.stringify(kept)); readDrafts(); await loadTeam();
+const look = (id) => [box(id), byId("note-" + id).value, says(id, CHANGED)], result = { q: look("q"), mine: look("mine"), form: [sendingTo.w1.to, sendingTo.w1.text] };
+byId("to-q-cara").click(); keepDrafts(); delete drafts.q; readDrafts(); render(); result.again = box("q")[0]; finish(result);""")
+        self.assertEqual((result["q"], result["mine"]), ([[[], True, False], "My own words", False], [[["Alice"], False, False], "Mine too", False]))
+        self.assertEqual((result["form"], result["again"]), ([[], "For Cara"], ["Cara"]))
+
+    def test_the_page_tells_two_notes_with_the_same_words_apart(self):
+        asks = [dict(RecordTest.ask(words, records), id="c" + str(n)) for n, (words, records, _) in enumerate(RecordTest.CASES)]
+        same = self.held("same", options=["A", "B"], blocks=[{"t": "note", "v": "At 5"}, {"t": "note", "v": "At 5"}])
+        result = self.probe(self.fixture(same), self.LOOK + "const cases = " + json.dumps(asks) + """;
+const result = { cases: cases.map(i => notesOf(i).map(note => !!note.sent)) }; byId("to-same/1-cara").click(); byId("noteboard-same/1").click(); await wait(50); finish(Object.assign(result, { sends }));""")
+        self.assertEqual(result["cases"], [found for _, _, found in RecordTest.CASES])
+        self.assertEqual((result["sends"][0]["draft"], result["sends"][0]["to"]), ({"n": 1, "v": "At 5", "to": None}, ["cara"]))
+
+    def test_a_note_that_may_not_have_arrived_says_so(self):
+        sent = {"at": "2026-12-24T14:05:00Z", "to": "Alice", "by": "board", "waits": True, "unsure": True, "draft": {"n": 0, "v": NOTE, "to": "alice"}}
+        result = self.probe(self.fixture(self.held("q", to="alice", options=["A", "B"], sent=sent, sentNotes=[sent])), self.LOOK + """
+finish({ box: box("q"), line: ask("q").querySelector(".wait").textContent, all: sentWords(Object.assign({}, state.items[0].sent, { to: "everyone" })) });""")
+        self.assertEqual((result["box"], result["line"]), (None, "Sent to Alice at 14:05, and you wait for an answer. It may not have arrived: Alice did not confirm it."))
+        self.assertTrue(result["all"].endswith("It may not have arrived: nobody confirmed it"))
+
+    def test_the_words_of_a_note_about_a_teammates_card_stay(self):
+        result = self.probe(self.fixture(self.held("q")), self.LOOK + """
+const about = (id, text) => { sendingTo["about:alice:" + id] = { to: ["alice"], text, waits: true, inTeam: teamKey, name: "Alice", about: { member: "alice", card: id } }; };
+await loadTeam(); about("a12", "Your release looks late"); about("a13", " "); await joins("team-bb", () => {});
+byId("teamToggle").click(); await wait(50); const left = () => [...document.querySelectorAll(".leftnote")].map(b => b.textContent), result = { keys: Object.keys(sendingTo).filter(k => k.startsWith("about:")), left: left() };
+keepDrafts(); for (const id of Object.keys(sendingTo)) delete sendingTo[id]; readDrafts(); await loadTeam(); result.reload = left().length;
+button(document.querySelector(".leftnote"), "Discard").click(); result.after = left().length; keepDrafts(); readDrafts(); render(); result.gone = left().length; finish(result);""")
+        self.assertEqual((result["keys"], result["reload"], result["after"], result["gone"]), ([], 1, 0, 0))
+        [box] = result["left"]
+        self.assertIn("A note to Alice you began in a team you have left", box)
+        self.assertIn("Your release looks late", box)
 
     def test_a_session_that_changed_the_text_too_is_named(self):
         result = self.probe(self.fixture(self.held("q", to="alice", toTeam="team-a")), self.LOOK + """

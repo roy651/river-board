@@ -1067,7 +1067,7 @@ the card with the command in it, and wait for the answer. This holds also when y
   wait for an answer, `expects: "done"` when it takes them to finish something. The page shows the draft in a box with the
   receivers to tick, those of `to` ticked, and that choice, "I wait for an answer" or "Just so you know (FYI)", which the person can change, "Send through the board" and "I
   send it myself". The person's press sends the text as they left it and writes `sent` (`waits` says which
-  of the two it was, `missed` who had left the team and did not get it); no session is
+  of the two it was, `missed` who had left the team and did not get it, `unsure` that the person left the team before the server confirmed it, so never draft it again unasked); no session is
   needed, and nothing you write on the item sends it. The press closes the ask, but one with `options` stays open for the
   person's answer. An ask can hold several notes, each a `note` block with its own `to` on the block: each goes out alone, and
   the ask closes with the last. One tracking card follows all receivers, and `sent.to` names them. To send

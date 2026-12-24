@@ -51,6 +51,10 @@ class NotesTest(unittest.TestCase):
             "stream": "w12", "kind": "action", "askedBy": "claude", "title": "Tell Bob of the release", "status": "open", "to": "bob",
             "blocks": [{"t": "p", "v": "Draft:"}, {"t": "note", "v": "The release is out."}]}, **data)})
 
+    def in_team(self, member):
+        """What the page says of the team it shows, with each press on a drafted note."""
+        return member.call("GET", "/api/team")[1]["link"]["key"]
+
     def sent_events(self, member_id):
         path = self.hub.data / "events" / (member_id + ".jsonl")
         return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
@@ -84,7 +88,7 @@ class SendTest(NotesTest):
         self.assertEqual(alice.call("GET", "/api/ping")[1]["team"]["outbox"], 0)
 
         answers = []
-        press = lambda: answers.append(alice.call("POST", "/api/team/send-item", {"item": "ask", "to": "bob", "text": "The release is out, Bob.", "how": "board"}))
+        press = lambda: answers.append(alice.call("POST", "/api/team/send-item", {"inTeam": self.in_team(alice), "item": "ask", "to": "bob", "text": "The release is out, Bob.", "how": "board"}))
         presses = [threading.Thread(target=press) for _ in range(4)]
         [thread.start() for thread in presses], [thread.join() for thread in presses]
         press()  # and a retry later
@@ -110,7 +114,7 @@ class SendTest(NotesTest):
         self.note_ask(alice, "me", to="alice")
         self.note_ask(alice, "plain", blocks=[{"t": "p", "v": "No note"}])
         self.note_ask(alice)
-        send = lambda item, **body: ("/api/team/send-item", dict({"item": item, "to": "bob", "how": "board"}, **body))
+        send = lambda item, **body: ("/api/team/send-item", dict({"inTeam": self.in_team(alice), "item": item, "to": "bob", "how": "board"}, **body))
         self.assertIn("mia is not on the team", self.refused(alice, *send("stranger", to=["mia"]), 409))
         self.assertIn("not on the team", self.refused(alice, *send("me", to=["alice"]), 409))
         self.assertIn("tick who gets the note", self.refused(alice, *send("stranger", to=[]), 400))
@@ -119,7 +123,7 @@ class SendTest(NotesTest):
         self.refused(alice, *send("ask", how="mail"), 400)
         self.refused(alice, *send("ask", text="  "), 400)
         self.assertEqual(alice.docs("items")["ask"]["data"]["status"], "open")  # nothing sent, so nothing closed
-        status, answer = alice.call("POST", "/api/team/send-item", {"item": "ask", "to": "bob", "how": "self", "text": "In my words"})
+        status, answer = alice.call("POST", "/api/team/send-item", {"inTeam": self.in_team(alice), "item": "ask", "to": "bob", "how": "self", "text": "In my words"})
         self.assertEqual((status, answer["sent"]["by"], answer["sent"]["noteId"]), (200, "self", None))
         self.assertEqual([line["text"] for line in self.talk(alice, "w12", kind="note")], ["I send this to Bob myself:\nIn my words"])
         self.assertEqual((alice.docs("items")["ask"]["data"]["status"], alice.card("w12")["state"]), ("closed", "you"))  # the other asks are still open
@@ -130,12 +134,12 @@ class SendTest(NotesTest):
         alice, bob = self.pair()
         self.put(alice, "w12", no=12, title="Release", state="you")
         self.note_ask(alice)
-        press = lambda text, to="bob": alice.call("POST", "/api/team/send-item", {"item": "ask", "to": to, "text": text, "how": "board"})
+        press = lambda text, to="bob": alice.call("POST", "/api/team/send-item", {"inTeam": self.in_team(alice), "item": "ask", "to": to, "text": text, "how": "board"})
         self.assertEqual(press("First")[0], 200)
         self.assertIs(press("First")[1]["again"], True)
         # A session opens the ask again with another note.
         self.write(alice, {"op": "update", "collection": "items", "doc_id": "ask", "data": {"status": "open", "blocks": [{"t": "note", "v": "Second"}]}})
-        self.assertIn("cara is not on the team", self.refused(alice, "/api/team/send-item", {"item": "ask", "to": "cara", "text": "Second", "how": "board"}, 409))
+        self.assertIn("cara is not on the team", self.refused(alice, "/api/team/send-item", {"inTeam": self.in_team(alice), "item": "ask", "to": "cara", "text": "Second", "how": "board"}, 409))
         self.assertNotIn("again", press("Second")[1])
         self.assertTrue(wait_until(lambda: len([e for e in self.sent_events("bob") if e["type"] == "note"]) == 2, 10))
         self.assertEqual([e["note"]["text"] for e in self.sent_events("bob")], ["First", "Second"])
@@ -149,7 +153,7 @@ class SendTest(NotesTest):
         box.unlink(missing_ok=True)
         box.mkdir()  # no file can take its place
         with self.assertRaises(Exception):
-            alice.call("POST", "/api/team/send-item", {"item": "ask", "to": "bob", "text": "First", "how": "board"})
+            alice.call("POST", "/api/team/send-item", {"inTeam": self.in_team(alice), "item": "ask", "to": "bob", "text": "First", "how": "board"})
         box.rmdir()
         self.assertEqual((alice.docs("items")["ask"]["data"]["status"], [c for c in alice.docs("streams") if c.startswith("track-")]), ("open", []))
 
@@ -186,7 +190,7 @@ class SendTest(NotesTest):
         self.assertTrue(wait_until(lambda: json.loads(held().read_text())["card"]["state"] == "running", 15))
         self.assertNotIn("Dana", held().read_text())
         self.note_ask(alice)
-        alice.call("POST", "/api/team/send-item", {"item": "ask", "to": "bob", "text": "A note", "how": "board"})
+        alice.call("POST", "/api/team/send-item", {"inTeam": self.in_team(alice), "item": "ask", "to": "bob", "text": "A note", "how": "board"})
         self.assertTrue(wait_until(lambda: self.sent_events("bob") and self.sent_events("bob")[-1]["type"] == "note", 10))
         self.assertNotIn("Layoffs", json.dumps(self.sent_events("bob")))
 

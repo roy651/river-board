@@ -22,6 +22,10 @@ plugin.json has no heading here.
   ticked public there, for which the page asks first.
 - A draft for several people loses all its receivers when you leave their team, and says whom it was for. One that was written before you
   joined a team ticks nobody there. Your own words stay in the box. A note that never went out before you left leaves its ask open again.
+  One that went to the server without an answer says "It may not have arrived", and its ask stays closed.
+- Two notes on one ask with the same words go out one by one. Until now the first press counted for both.
+- A page that was open during the update sends no note: "This page is older than the board. Reload it, then send again." Who was ticked on it
+  has to be ticked again. What you typed stays.
 - The board's token for its team is not copied to the phone, also when it stands in a card's text without a word like "token" before it.
 - For whoever runs the server: the first start with this version moves the data folder and keeps a copy. Members and
   their boards need nothing. An older `river_hub.py` does not start on the moved folder. "Upgrading the hub" in the reference has a dry run

@@ -244,7 +244,7 @@ class DraftTest(Base):
     def sent(self, alice, name, item, **press):
         self.put(alice, name, no=int(name[1:]), title="Card", state="you")
         self.note_ask(alice, "ask-" + name, stream=name, title="Tell Bob " + name, **item)
-        sent = self.call(alice, "send-item", item="ask-" + name, to="bob", how="board", **press)["sent"]
+        sent = self.call(alice, "send-item", inTeam=self.in_team(alice), item="ask-" + name, to="bob", how="board", **press)["sent"]
         track = alice.card("track-" + sent["noteId"])
         event = lambda: next((e["note"] for e in self.sent_events("bob") if e["type"] == "note" and e["note"]["id"] == sent["noteId"]), None)
         self.assertTrue(wait_until(event, 20))
@@ -258,7 +258,7 @@ class DraftTest(Base):
         self.assertEqual(self.sent(alice, "w4", {"expects": "done"}, waits=False), (False, True, None))
         self.assertEqual(self.sent(alice, "w5", {"fyi": True}, waits=True), (True, False, "answer"))
 
-    def test_a_page_open_since_before_the_update_sends_what_the_draft_says(self):
+    def test_without_a_choice_the_draft_says_it(self):
         alice, _ = self.pair()
         self.assertEqual(self.sent(alice, "w1", {}), (True, False, None))              # as 0.44.0: until they mark it done
         self.assertEqual(self.sent(alice, "w2", {"expects": "answer"}), (True, False, "answer"))
@@ -274,7 +274,7 @@ class DraftTest(Base):
         self.note_ask(alice, stream="w1", fyi=True)
         self.write(alice, {"op": "update", "collection": "items", "doc_id": "ask", "data": {"waits": False, "expects": "read", "sent": None}})
         self.assertEqual((alice.call("GET", "/api/ping")[1]["team"]["outbox"], self.sent_events("bob")), (0, []))
-        self.assertEqual(self.call(alice, "send-item", item="ask", to="bob", how="self", waits=True)["sent"].get("waits"), None)
+        self.assertEqual(self.call(alice, "send-item", inTeam=self.in_team(alice), item="ask", to="bob", how="self", waits=True)["sent"].get("waits"), None)
         self.assertEqual(self.sent_events("bob"), [])
 
 

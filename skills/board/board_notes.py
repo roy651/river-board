@@ -89,16 +89,29 @@ def receivers(to, members, me):
 
 
 def drafts_of(item):
-    """The notes an ask holds, its `note` blocks in order: {v, to, sent}. `to` is the block's own, else the ask's, and `sent` the
-    record of its going out (the ask's `sentNotes`, each with the `draft` it was made from), or None. A draft that was changed
-    since is another one. The page has the same rule (board.html notesOf)."""
-    records = item.get("sentNotes") if isinstance(item.get("sentNotes"), list) else []
+    """The notes an ask holds, its `note` blocks in order: {n: its place among them, v, to, sent}. `to` is the block's own, else the
+    ask's, and `sent` the record of its going out (the ask's `sentNotes`, each with the `draft` it was made from), or None. A draft
+    that was changed since is another one. A record belongs to one note only, since two can have the same words and receivers: to the
+    one in its place, else, after a session wrote the blocks again, to the first like it. The page has the same rule (board.html notesOf)."""
     found = []
     for block in item.get("blocks") or []:
         if isinstance(block, dict) and block.get("t") == "note":
-            draft = {"v": str(block.get("v") or ""), "to": block["to"] if block.get("to") is not None else item.get("to")}
-            found.append(dict(draft, sent=next((record for record in records if record.get("draft") == draft), None)))
+            found.append({"n": len(found), "v": str(block.get("v") or ""), "to": block["to"] if block.get("to") is not None else item.get("to"), "sent": None})
+    records = [record for record in item.get("sentNotes") or [] if isinstance(record.get("draft"), dict)] if isinstance(item.get("sentNotes"), list) else []
+    like = lambda draft, record: draft["sent"] is None and (draft["v"], draft["to"]) == (record["draft"].get("v"), record["draft"].get("to"))
+    for in_its_place in (True, False):
+        for record in list(records):
+            draft = next((draft for draft in found if like(draft, record) and (draft["n"] == record["draft"].get("n") or not in_its_place)), None)
+            if draft:
+                draft["sent"] = record
+                records.remove(record)
     return found
+
+
+def draft_shown(drafts, shown):
+    """The one of an ask's notes that the page showed, {n, v, to}, or None when it is not there any more."""
+    same = [draft for draft in drafts if (draft["v"], draft["to"]) == (shown.get("v"), shown.get("to"))]
+    return next((draft for draft in same if draft["n"] == shown.get("n")), same[0] if same else None)
 
 
 def names_someone(to):

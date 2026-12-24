@@ -169,14 +169,18 @@ class LeaveTest(BoardsTest):
         change()
         self.assertEqual((self.item("open")["to"], self.item("open")["toTeam"]), (None, None))
         self.assertEqual(self.item("open")["blocks"], [{"t": "p", "v": "This note was for Dan of Team, a team you have left."}, {"t": "note", "v": "Only for the first Dan"}])
-        press = lambda item_id: self.alice.call("POST", "/api/team/send-item", {"item": item_id, "to": "dan", "how": "board"})
-        self.assertEqual(press("open")[0], 409)
+        press = lambda item_id, **page: self.alice.call("POST", "/api/team/send-item", dict({"item": item_id, "to": ["dan"], "how": "board"}, **page))
+        # A page from before 0.48.0 ticks by the ids of the draft, and says no team.
+        older = (409, {"error": "This page is older than the board. Reload it, then send again."})
+        self.assertEqual(press("open"), older)
         # A closed ask that its session opens again, with the receiver of then.
         self.ok(self.alice, "POST", "/api/write", {"writes": [{"op": "update", "collection": "items", "doc_id": "closed", "data": {"status": "open"}}]})
-        self.assertEqual(press("closed"), (409, {"error": "this note was written for a person of another team, not for Dan here: it was not sent"}))
+        self.assertEqual(press("closed"), older)
+        here = self.team(self.alice)["link"]["key"]
+        self.assertNotEqual(self.item("closed")["toTeam"], here)  # by which the page ticks nobody
         # One written now is for the Dan of this team.
         self.draft("new", blocks=[{"t": "note", "v": "For the other Dan"}])
-        self.assertEqual(press("new")[0], 200)
+        self.assertEqual(press("new", inTeam=here)[0], 200)
         self.assertTrue(wait_until(lambda: self.got(other_dan), 10))
         self.assertEqual(self.got(other_dan), ["From Alice: For the other Dan"])
 
@@ -195,7 +199,8 @@ class LeaveTest(BoardsTest):
         path.write_text(json.dumps(doc))
 
     def test_a_draft_that_does_not_say_its_team(self):
-        press = lambda item_id: self.alice.call("POST", "/api/team/send-item", {"item": item_id, "to": "dan", "how": "board"})[0]
+        press = lambda item_id: self.alice.call("POST", "/api/team/send-item", {"item": item_id, "to": ["dan"], "how": "board", "inTeam": self.team(self.alice)["link"]["key"],
+                                                                                            "draft": {"v": "Only for the first Dan", "to": "dan"}})[0]
         # At the first start of this version it is for the team the board is on.
         self.old_draft("here")
         self.alice.start()

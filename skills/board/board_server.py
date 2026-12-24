@@ -1564,6 +1564,8 @@ class Handler(BaseHTTPRequestHandler):
             return team.ask_hub("POST", "/api/invites", {"name": body.get("name"), "role": body.get("role") or "member"})
         if action == "send-item":
             return team.send_item(body)
+        if action == "send" and self.headers.get("Origin") is not None and not isinstance(body.get("inTeam"), str):
+            raise Refused(409, board_team.OLDER_PAGE)  # a page from before 0.48.0, whose ticks may be from a team the board has left
         if action in ("send", "reply", "take", "done", "share", "track", "untrack", "blockedby", "unblock"):
             return getattr(team, action)(body)
         if action == "visibility":

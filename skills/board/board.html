@@ -2016,13 +2016,21 @@ function askedFold(item, key) {
 }
 
 // The notes an ask holds, its `note` blocks in order, as board_notes.drafts_of reads them: {n, at: the block's place, v, to: the block's
-// own, else the ask's, sent: the record of its going out, or null}. A draft that was changed since it went out is another one.
+// own, else the ask's, sent: the record of its going out, or null}. A draft that was changed since it went out is another one. A record
+// belongs to one note only: to the one in its place, else to the first with the same words and receivers.
 function notesOf(item) {
   const found = [];
   (Array.isArray(item.blocks) ? item.blocks : []).forEach((b, at) => {
     if (b && b.t === "note") found.push({ n: found.length, at, v: String(b.v || ""), to: b.to != null ? b.to : item.to != null ? item.to : null });
   });
-  for (const note of found) note.sent = (item.sentNotes || []).find(r => r.draft && draftKey(r.draft) === draftKey(note)) || null;
+  let records = (item.sentNotes || []).filter(r => r.draft);
+  const like = (note, r) => !note.sent && draftKey(r.draft) === draftKey(note);
+  for (const inItsPlace of [true, false]) records = records.filter(r => {
+    const note = found.find(note => like(note, r) && (note.n === r.draft.n || !inItsPlace));
+    if (note) note.sent = r;
+    return !note;
+  });
+  for (const note of found) note.sent = note.sent || null;
   return found;
 }
 function draftKey(note) { return JSON.stringify([note.v, note.to == null ? null : note.to]); }
@@ -2051,9 +2059,9 @@ function forgetNote(item, n) { const d = noteDraft(item, n); for (const field of
 function followDraft(d, note) {
   const now = draftKey(note), here = team.link.key;
   if (!noteBegun(Object.assign({}, d, { more: null }))) return;
-  const moved = d.inTeam !== undefined && d.inTeam !== here;
+  const moved = d.inTeam !== here;  // a page from before this kept no team with the ticks, so nobody knows whose they are
   if (moved) delete d.to;
-  d.inTeam = here;  // ticks kept by a page from before this do not say their team: they are taken for this one's
+  d.inTeam = here;
   if (d.draft === now) return;
   if (d.draft !== undefined) {
     const words = JSON.parse(d.draft)[0];
@@ -2103,7 +2111,7 @@ function noteForm(item, note) {
     render();
     try {
       const keepOpen = !!(own.reply.trim() || own.files.length || own.uploading);
-      const { sent, open } = await window.board.team.sendItem({ item: item.id, draft: { v: note.v, to: note.to }, to: chosen, text: words, how, waits: waiting, keepOpen, ...(inTeam ? { inTeam } : {}) });
+      const { sent, open } = await window.board.team.sendItem({ item: item.id, draft: { n: note.n, v: note.v, to: note.to }, to: chosen, text: words, how, waits: waiting, keepOpen, ...(inTeam ? { inTeam } : {}) });
       forgetNote(item, note.n);
       if (!open) {
         // Words for the agent typed while the note went out go to the card's own box.
@@ -2147,7 +2155,8 @@ function blocksWithNotes(item, notes) {
 function sentWords(sent) {
   if (sent.by === "self") return "You send it " + (sent.to ? "to " + sent.to + " " : "") + "yourself, since " + showTime(sent.at, "time");
   return "Sent to " + sent.to + " at " + showTime(sent.at, "time") + (sent.waits === true ? ", and you wait for an answer" : sent.waits === false ? " as an FYI: nothing waits" : "")
-    + (sent.missed && sent.missed.length ? ". " + sent.missed.join(" and ") + " did not get it: no longer on the team" : "");
+    + (sent.missed && sent.missed.length ? ". " + sent.missed.join(" and ") + " did not get it: no longer on the team" : "")
+    + (sent.unsure ? ". It may not have arrived: " + (sent.to === "everyone" ? "nobody confirmed it" : sent.to + " did not confirm it") : "");
 }
 function sentLine(item) {
   const line = el("div", "wait", sentWords(item.sent) + "."), track = item.sent.noteId && state.streams.find(c => c.id === "track-" + item.sent.noteId);
@@ -3116,9 +3125,11 @@ function teamChanged(link) {
   const key = link.state === "not joined" ? "" : String(link.key || link.hub) + " " + (link.joinedAt || "") + " " + link.memberId, before = teamKey;
   teamKey = key;
   for (const [id, f] of Object.entries(sendingTo)) {
-    if (f.inTeam === undefined) f.inTeam = key;  // begun before the page knew the team
     if (f.inTeam === key || !key) continue;
-    if (f.about) delete sendingTo[id]; else Object.assign(f, { to: [], inTeam: key, sending: false });
+    if (!f.about || f.inTeam === undefined) { Object.assign(f, { to: [], inTeam: key, sending: false }); continue; }
+    // About a teammate's card, which this team does not have: the words wait on the Team page (leftNotes).
+    delete sendingTo[id];
+    if (f.text.trim()) sendingTo["left:" + f.inTeam + ":" + id] = { text: f.text, to: [], waits: true, left: f.name || f.about.member };
   }
   if (before === undefined || before === key) return;
   Object.assign(teamForm, { inviteName: "", inviteRole: "member", made: null, invites: null, choosing: null, area: "", areasError: "", rolesError: "" });
@@ -6893,7 +6904,7 @@ function drawTeam() {
   if (link.state === "not joined") { body.replaceChildren(...joinParts()); return; }
   const parts = [...statusParts(link)];
   if (link.sharing === "asking") parts.push(consentParts(link));
-  parts.push(teamTabs());
+  parts.push(...leftNotes(), teamTabs());
   const tab = teamView.tab;
   if (tab === "cards") parts.push(...cardsParts());
   else if (tab === "messages") parts.push(...messagesParts());
@@ -6922,6 +6933,15 @@ function statusParts(link) {
   if (team.hubOk === false && hubSilent(link)) parts.push(el("div", "wait", asOfLine(team.fetchedAt)));
   else if (team.rosterError) parts.push(el("div", "err", team.rosterError));
   return parts;
+}
+// The notes about a teammate's card that were begun in a team the board has left: the words, to copy or to throw away.
+function leftNotes() {
+  return Object.entries(sendingTo).filter(([, f]) => f.left).map(([id, f]) => {
+    const box = el("div", "teamsec leftnote"), row = el("div", "row"), off = el("button", "small", "Discard");
+    off.addEventListener("click", () => { delete sendingTo[id]; keepDrafts(); render(); });
+    row.append(off); box.append(el("div", "sub", "A note to " + f.left + " you began in a team you have left"), codeBox({ t: "note", v: f.text }), row);
+    return box;
+  });
 }
 // The question before Leave: what stops, what stays and what ends. The last admin and the server's owner are told what
 // goes with them: the hub lets them leave.
@@ -7398,7 +7418,7 @@ function teamCardView(member, name) {
   else if (waiting) box.append(waitOnForm(c));
   else if (state.canWrite) {
     const send = el("button", null, "Send to " + name + " about this..."); send.id = "teamSendAbout";
-    send.addEventListener("click", () => { sendingTo[key] = { to: [member], text: "", waits: true, inTeam: teamKey, about: { member, card: c.id } }; render(); });
+    send.addEventListener("click", () => { sendingTo[key] = { to: [member], text: "", waits: true, inTeam: teamKey, name, about: { member, card: c.id } }; render(); });
     const row = el("div", "row"); row.append(send, ...trackButtons(member, c), ...waitOnButton(member, c), close); box.append(row);
   } else box.append(close);
   return box;

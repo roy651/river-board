@@ -1612,12 +1612,15 @@ The page says before you leave what stops, what stays and how many cards end. On
 
 - Notes still on their way go out before you leave, and the question says how many there are. If the hub does not answer, they are not
   sent: their cards end with "Not sent: the hub did not take it before you left Platform." A session's ask such a note went out from is open again.
+  A note or an answer that went to the hub and got no answer can have arrived: its card says "It may not have arrived: Dan did not confirm it.",
+  and its ask stays closed, so that it does not go out twice.
 - A tracking card, of a note you sent or of a teammate's card, is done, with the line "You left Platform. No more answers come
   to this note." One with a reply you have not read stays until you press Got it.
 - A card blocked by a teammate's card waits no more. It comes to Needs you, and says whose card it waited on.
 - A session's draft for teammates loses its receivers and says whom it was for. A draft is kept with the team it was written in
   (`toTeam`). In another team, and when it was written on a board without a team, nobody is ticked on it until you do. What
-  you had ticked goes too, and your own words stay.
+  you had ticked goes too, and your own words stay. What you had begun to write about a teammate's card stands on the Team page after
+  you joined the next team, to copy or to discard.
 - Notes you received stay. You can finish them, but no words go out from them any more, also when you join another team
   (`team.teamLeft` on the card): the other team may have a member with the same id.
 - When you join the next team, the cards you ticked public before are not shared with it until you answer the question how to share.
