@@ -314,6 +314,7 @@ if (sessionStorage.getItem("phase")) {
 }
 const result = {}; setView("split"); await wait(50);
 await tab("tab-a:lab"); byId("row-a7").click(); await wait(30); byId("tab-updates-a7").click(); await wait(30);
+document.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));  // as a person scrolls: from then on the page no longer goes back by itself
 byId("splitList").scrollTop = 140; byId("splitPane").scrollTop = 600; type(byId("ask-a7"), "Half typed"); await wait(400); result.lab = at();
 await tab("tab-*"); byId("row-h9").click(); await wait(30); byId("tab-talk-h9").click(); await wait(400); byId("splitList").scrollTop = 900; await wait(400); result.all = at();
 // The card gets an ask and news meanwhile: the tab the person was on all the same.
