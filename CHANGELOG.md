@@ -6,12 +6,14 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
-## Unreleased
+## 0.49.0 (2026-12-24)
 
+- The board can run Google's Antigravity (`agy`, 1.6 or later) as it runs Bob, once you tick "Let the board run Antigravity" in the
+  settings menu. On a private Google account Google may read what you write there and use it for training, so no company work.
 - "Watch Bob" opens a window with Bob's conversation while he works: what you wrote, his words, each command with its output, what he
   asked and what you answered, and what the turn cost. It is in the i beside Bob's tab, and on a card beside "Bob is working on
   this". The window only shows. Nothing of it is written to a file or leaves your machine, and it is gone when the board's
-  server ends. "Watch Antigravity" does the same for Antigravity, which is new below.
+  server ends. "Watch Antigravity" does the same for Antigravity.
 - An answer stays on its card after "Mark read". Updates and findings has a part "Answers you have read" with the newest five, a line
   each: the time and what you had asked. A click opens one. The newest stands open when it is long, until the findings are written again.
 - What is running, blocked and next and the findings stand under the heading "Where it stands".
@@ -20,8 +22,6 @@ plugin.json has no heading here.
   comes brings it back to you. Until now you could not close such a card yourself.
 - Fixed: half a character in a command of Bob's, such as a cut emoji, stopped the board from writing down what he ran.
 - For the sessions: a report you asked for goes into the card's findings too, in short.
-- The board can run Google's Antigravity (`agy`, 1.6 or later) as it runs Bob, once you tick "Let the board run Antigravity" in the
-  settings menu. On a private Google account Google may read what you write there and use it for training, so no company work.
 
 ## 0.48.0 (2026-12-24)
 
