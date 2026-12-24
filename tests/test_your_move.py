@@ -133,7 +133,7 @@ finish({ parent: document.querySelector('[data-stream="w1-1"] .underline .famlin
     def test_an_answered_card_goes_back_once_the_person_leaves_it(self):
         cards = [card("w1", 1, "you"), card("w2", 2, "idle"), card("w3", 3, "running")]
         result = self.probe(cards, [ask("a", "w1"), ask("b", "w2"), ask("c", "w3")], """
-state.db.doc = (path) => ({ update: async (fields) => { const [name, id] = path.split("/"); Object.assign(state[{ items: "items" }[name]].find(d => d.id === id), fields); render(); }, set: async () => {} });
+state.db.batch = async (writes) => { Object.assign(state.items.find(d => d.id === writes[0].doc_id), writes[0].data); render(); }; state.db.doc = () => ({ set: async () => {} });
 byId("head-w2").click(); await wait(50); const box = byId("reply-b"), press = button(byId("src-w2-ib"), "Send");
 type(box, "Go"); press.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); press.click(); await wait(100);
 const out = { answered: [state.items.find(i => i.id === "b").status, place("w2"), band(), pills("w2")[0]] };

@@ -448,7 +448,7 @@ finish(result);
 """)
         self.assertEqual(result["opens"], ["true", True])
         self.assertEqual((result["buttons"], result["boxes"]), (["W63.1-A1", "Read"], 0))
-        sent = [c[1] for c in result["calls"] if c[0] == "update items/i5"]
+        sent = [write["data"] for name, writes in result["calls"] if name == "batch" for write in writes if write.get("doc_id") == "i5"]
         self.assertEqual([(s["status"], s["choice"]) for s in sent], [("answered", "Read")])
 
 

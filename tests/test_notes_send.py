@@ -286,7 +286,7 @@ finish(Object.assign(result, { keep: sends.map(s => s.keepOpen) }));""")
         self.assertEqual(result["dec"][:3], ["true", "After lunch", None])
         self.assertRegex(result["dec"][3], r"^Sent to Alice at 14:05, and you wait for an answer\.$")
         self.assertEqual((result["reload"], result["half"], result["keep"]), (["true", "After lunch"], "One thing first", [True, True]))
-        self.assertEqual([(c[1]["choice"], c[1]["reply"]) for c in result["calls"] if c[0] == "update items/dec"], [("Ship", "After lunch")])
+        self.assertEqual([(write["data"]["choice"], write["data"]["reply"]) for name, writes in result["calls"] if name == "batch" for write in writes if write.get("doc_id") == "dec"], [("Ship", "After lunch")])
 
     def test_what_was_done_with_an_older_draft_does_not_hold_for_the_new_one(self):
         result = self.probe(self.board([card("w1", 1, "you")], [self.held("q", to="alice"), self.held("ticks", n=2, to="alice"), self.held("untouched", n=3, to="alice")]), self.LOOK + """

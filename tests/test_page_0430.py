@@ -63,7 +63,7 @@ finish(result);
         self.assertEqual((result["finished"], result["asks"], result["need"]), (["finished, unread", "new"], ["your move", "1 needs you"], False))
         self.assertEqual(result["opens"], ["true", "ReadFinished: Released, all green", True, True])
         self.assertEqual(result["ask"], ["Finished: Released, all green", ["Read"], False])
-        self.assertEqual([body["choice"] for name, body in result["calls"] if name == "update items/fin"], ["Read"])
+        self.assertEqual([write["data"]["choice"] for name, writes in result["calls"] if name == "batch" for write in writes if write.get("doc_id") == "fin"], ["Read"])
         small = self.small(fixture, script)
         self.assertEqual((small["order"], small["opens"][2:]), (["w1", "w3", "w2"], [True, True]))
 
@@ -90,7 +90,7 @@ finish(result);
         self.assertEqual(result["form"], ["Tell Alice it is done?", "Released, all green", ["Send and done", "Done without a word", "Cancel"], "telltext-note-n1"])
         self.assertEqual((result["back"], result["again"]), ("It is out", "It is out"))
         self.assertEqual((result["empty"], result["waiting"], result["gone"]), (True, [[], "You, sending to AliceIt is out"], True))
-        self.assertEqual([call for call in result["calls"] if call[0] in ("done", "update items/fin")], [["done", {"card": "note-n1", "text": "It is out", "tell": True}]])
+        self.assertEqual([call for call in result["calls"] if call[0] in ("done", "batch")], [["done", {"card": "note-n1", "text": "It is out", "tell": True}]])
 
     def test_open_again_on_a_done_and_an_archived_card(self):
         fixture = self.board([card("w1", 1, "done"), card("w2", 2, "idle", archived=True), card("w3", 3, "idle")])

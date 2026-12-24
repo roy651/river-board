@@ -4955,7 +4955,7 @@ document.getElementById("out").textContent = JSON.stringify(out);
         consts = [line for line in page.splitlines() if line.startswith("const COLLECTIONS")]
         script = self.split_script(page) + "\n".join(consts) + "\n" + page_function("render", page) + """
 // render() with the parts around the cards stood in for, in split view.
-let dragging = false;
+let dragging = false, soonTimer = 0;
 state.loaded = COLLECTIONS.length; state.error = "";
 const noop = () => {};
 const readingAnchor = () => null, liveCards = () => [], drawView = noop, watchCardParts = noop, placeBadges = noop, renderBar = noop, renderLog = noop, carryOldAreas = noop, offerFirstCard = noop, drawDriveQuestion = noop;
