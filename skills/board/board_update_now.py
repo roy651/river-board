@@ -121,7 +121,7 @@ def offer(project, install, published, clone, working):
     adapter = agent.current()
     if install and hasattr(adapter, "update_commands"):
         commands = adapter.update_commands(*install)
-        answer["commands"] = [" && ".join(" ".join(["claude", *command]) for command in commands)]
+        answer["commands"] = [" && ".join(" ".join(command) for command in commands)]
         answer["how"] = CLAUDE if adapter.cli_executable() else "commands"
         answer["lines"] = (["It runs Claude Code's own two commands, and then restarts this board. Your cards and settings stay."] if answer["how"] == CLAUDE else
                            ["The board does not find the claude command, so run this once in a terminal. Then type /reload-plugins in your open sessions."])
@@ -200,8 +200,8 @@ def update_claude(project, version):
     market, entry = highest(adapter, project)
     environment = adapter.update_environment(os.environ)
     for command in adapter.update_commands(market, entry):
-        print("$ claude " + " ".join(command), flush=True)
-        run([adapter.cli_executable(), *command], project, environment)
+        print("$ " + " ".join(command), flush=True)
+        run([adapter.cli_executable(), *command[1:]], project, environment)
     _, entry = highest(adapter, project)
     if not is_above(entry["version"], manifest_version(PLUGIN_ROOT)) and entry["version"] != version:
         raise Failed("Claude Code has " + str(entry["version"]) + " installed, not " + version)

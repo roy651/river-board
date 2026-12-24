@@ -118,9 +118,9 @@ def installs(project):
 
 
 def update_commands(marketplace, entry):
-    """The two commands that bring an install river-board has (see installs) up to date, each without `claude` in front."""
+    """The two commands that bring an install river-board has (see installs) up to date."""
     scope = ["--scope", entry["scope"]] if entry.get("scope") in ("project", "local") else []
-    return [["plugin", "marketplace", "update", marketplace], ["plugin", "update", "river-board@" + marketplace, *scope]]
+    return [["claude", "plugin", "marketplace", "update", marketplace], ["claude", "plugin", "update", "river-board@" + marketplace, *scope]]
 
 
 def update_environment(environment):

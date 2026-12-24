@@ -5450,7 +5450,8 @@ document.getElementById("stepsOpen").addEventListener("click", () => {
   if (teamOn) showTeamPage(false);
   stepsAsked = true; render();
   const panel = document.querySelector("#firstSteps .firststeps");
-  if (panel) { panel.scrollIntoView({ block: "nearest" }); panel.querySelector("button").focus({ preventScroll: true }); }
+  window.scrollTo(0, 0);  // the panel is the first thing under the header
+  if (panel) panel.querySelector("button").focus({ preventScroll: true });
 });
 // A session's conversation, from the info click: the conversation id, its agent, where it started, its waiter, the
 // marks with their reasons, and the command that resumes it, with a copy button.
