@@ -499,6 +499,12 @@ reads. One recurring card can do it alone: the tick "Tell my phone when a run ha
 only with "Push when Claude decides" on in `/config` (`board.py doctor` shows the setting), and skips it while you are
 at the terminal. Codex has no push.
 
+What Bob or Antigravity asks pushes too, on a board whose home session is one of Claude Code's: a permission, a question, or why the
+board stopped, and with the tick for cards done a card they finished. They have no push of their own, so the home session's waiter wakes
+for it 20 seconds later, with one push for all that waits, and not while you are at the board's page. Your answer on the phone page reaches
+the agent as one on the board's page does. It costs a turn of the home session. With another agent as the home session nothing is pushed,
+and the settings menu says so.
+
 A new team note pushes too, once: the home session's waiter wakes for it, and the session pushes "W5 needs you: Note
 from Bob" (or "W12.1 needs you: Bob replied" for a reply on a tracking card, or on the card your FYI note went out from). The note's own text stays off the
 phone. You still handle the note on the page.
@@ -1887,6 +1893,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_overview_turn.py` | The written overview of a board whose home session the board runs |
 | `skills/board/board_stops.py` | Why a session stopped: the file the hook leaves, and the server's reading of it |
 | `skills/board/board_sign_in.py` | The day the agent's sign-in ends, for the page's reminder |
+| `skills/board/board_agent_asks.py` | The phone push of what an agent the board runs asks: which ask waits for it, and until when |
 | `skills/board/board_results.py` | The phone push of a recurring card's result: which result waits for it, and until when |
 | `skills/board/board_updates.py` | The daily check of the published version, and the changelog's reader for What's new |
 | `skills/board/agent.py`, `skills/board/agent_claude.py`, `skills/board/agent_codex.py`, `skills/board/agent_bob.py`, `skills/board/agent_antigravity.py` | The agent adapters: everything that depends on Claude Code, Codex, Bob or Antigravity (see Agents) |

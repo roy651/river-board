@@ -63,7 +63,7 @@ finish({ row, late, updates: byId("streams").querySelector(".face").textContent,
         self.assertEqual(result["row"], "The board starts Bob.")
         self.assertEqual(result["late"]["owner"], ["bob", "home"])
         self.assertEqual((result["late"]["tabs"], result["late"]["deaf"]), (["All", "homenot listening", "bob"], 3))  # home's tab, chip and the header's
-        self.assertIn("Session bob is listening.", result["updates"])
+        self.assertIn("The board runs Bob here: what you write starts a turn.", result["updates"])
         self.assertTrue(result["about"].startswith("The board runs it. Each turn costs coins."), result["about"])
 
     def test_a_home_session_the_board_runs_and_a_bob_no_conversation_is_known_of(self):

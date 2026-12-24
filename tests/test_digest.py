@@ -263,6 +263,7 @@ class DigestPageTest(BoardTest):
         self.write({"op": "set", "collection": "streams", "doc_id": "a", "data": paused("A", 1)},
                    {"op": "set", "collection": "streams", "doc_id": "b", "data": paused("B", 2)})
         script = helper.recurring_server_script(page) + """
+globalThis.listening = { home: "home" };
 (async () => {
   state.db = await window.claude.use("db");
   await loadAll();

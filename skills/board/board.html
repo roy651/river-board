@@ -870,6 +870,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
             <label class="check"><input type="checkbox" data-push-kind="done"> Cards done</label>
             <label class="check"><input type="checkbox" data-push-kind="results"> Results of recurring cards</label>
             <label class="check"><input type="checkbox" data-push-kind="due"> Parked cards coming due</label>
+            <span class="hint" id="phoneAgents" hidden></span>
             <label class="check"><input type="checkbox" id="quietOn"> Quiet hours: no hourly reads at night</label>
             <div class="row" id="quietRow" hidden><input class="line" id="quietFrom" type="time" aria-label="Quiet hours from"> to <input class="line" id="quietTo" type="time" aria-label="Quiet hours to"></div>
             <div class="menuitem"><label for="pollHours">Read for</label> <input class="line" id="pollHours" type="number" min="1" max="24" step="1" inputmode="numeric" aria-describedby="pollHoursTip"> hours after a push<button type="button" class="infobtn" aria-label="About: Read for hours after a push" aria-describedby="pollHoursTip" aria-expanded="false">i</button><span class="menutip" role="tooltip" id="pollHoursTip">How long the phone page is read after a push, when the home session reads it.</span></div>
@@ -5588,7 +5589,7 @@ function drawMirror() {
   else { chip.removeAttribute("href"); chip.removeAttribute("target"); }
   if (waits(listening.home)) mirrorRefused = false;
   const hint = document.getElementById("mirrorHint");
-  hint.hidden = !mirrorRefused; hint.textContent = agentCan(listening.home, "phone") ? NOBODY_LISTENS + " Your choice is kept for the home session." : agentName(listening.home) + " has no phone page. Your choice is kept until Claude Code has the home session.";
+  hint.hidden = !mirrorRefused; hint.textContent = !mirrorRefused ? "" : agentCan(listening.home, "phone") ? NOBODY_LISTENS + " Your choice is kept for the home session." : agentName(listening.home) + " has no phone page. Your choice is kept until Claude Code has the home session.";
 }
 function showMirror() { mirrorBox.checked = mirrorDoc().wanted === true; }
 async function setMirrorWanted(wanted) {
@@ -5738,12 +5739,19 @@ async function saveSettings(fields) {
   const ref = state.db.doc("meta/settings");
   if ((await ref.get()).exists) await ref.update(fields); else await ref.set(fields);
 }
+// The names of the agents the board runs on this board, whose asks the home session pushes (board_agent_asks.py).
+function agentsRunHere() { return [...new Set([listening.home, ...state.streams.filter(s => !s.archived).map(cardSession), ...sessionNames()].filter(boardRuns).map(agentName))].sort(); }
+const PHONE_NEEDS = document.getElementById("phoneNeedsClaude").textContent;
 // Only a Claude Code home session has the phone page, its pushes and the meters. A page asked for before stays in reach.
 function phonePossible() { return agentCan(listening.home, "phone") || mirrorDoc().wanted === true; }
 function showPhonePossible() {
   const possible = phonePossible();
   // Written only where such a session can run: a board of another agent alone names no command of Claude Code.
   document.getElementById("phoneHelperHint").textContent = agentCan(listening.home, "phone") ? " A small Claude session of its own reads the page. You see it in claude agents." : "";
+  const names = agentsRunHere().join(" and "), agents = document.getElementById("phoneAgents");
+  agents.hidden = !names || !agentCan(listening.home, "phone");
+  agents.textContent = agents.hidden ? "" : "What " + names + " asks is pushed too. Claude Code's home session wakes for it, one turn for all that waits, once you are away from this page.";
+  document.getElementById("phoneNeedsClaude").textContent = PHONE_NEEDS + (names ? " Without it, what " + names + " asks waits here on the page." : "");
   document.getElementById("phoneSettings").hidden = !possible; document.getElementById("phoneNeedsClaude").hidden = possible;
 }
 function showPhoneSettings() {

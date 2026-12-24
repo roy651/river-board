@@ -4415,7 +4415,7 @@ const button = (node, label) => all(node).find(n => n.tag === "button" && textOf
 const item = { id: "i1", stream: "s1" };
 const reply = () => sendItem(item, { choice: "", reply: "hi" });
 const note = async () => { drafts["ask:s1"] = { reply: "a note", files: [] }; await button(noteBox({ id: "s1", title: "S" }), "Send").handlers.click(); };
-const lost = new Error("lost the connection to the board's server. Open the board again in your session to start it");
+const lost = new Error("lost the connection to the board's server. Open the board again from your coding agent to start it");
 const disconnect = () => { for (const callback of streamErrors) callback(lost); };
 const snapshot = () => { for (const callback of snapshots) callback({ docs: [] }); };
 (async () => {
@@ -4437,7 +4437,7 @@ const snapshot = () => { for (const callback of snapshots) callback({ docs: [] }
         result = self.run_page_code(script)
         down = "The board's server is not running. Your text is kept: open the board again from your coding agent, then send it."
         refused = "Could not save: no document items/i1 to update. Your text is still in the box."
-        lost = "The board's store reported: lost the connection to the board's server. Open the board again in your session to start it"
+        lost = "The board's store reported: lost the connection to the board's server. Open the board again from your coding agent to start it"
         # No answer at all: the server is down. A later send that goes through clears it.
         self.assertEqual((result["down"], result["afterSend"]), (down, ""))
         # The stream's errors while the server stays down leave the text in place; the snapshot after the reconnect clears it.
@@ -4455,7 +4455,7 @@ const state = { error: "" };
 function render() {}
 const after = (banner) => { state.error = banner; clearSendFailure(); return state.error; };
 const others = [
-  "The board's store reported: lost the connection to the board's server. Open the board again in your session to start it",
+  "The board's store reported: lost the connection to the board's server. Open the board again from your coding agent to start it",
   "The board's store reported: an error",
   "The board's store did not answer. Reload the page, or run /board in the session.",
   "Not saved: the card is done.",

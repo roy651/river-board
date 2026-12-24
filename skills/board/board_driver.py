@@ -988,7 +988,9 @@ def check_writes(store, writes, phone=False, restore=False):
         if not driven and ("drive" not in data or restore):
             continue
         answers = driven and phone and write.get("op") == "update" and set(data) <= PHONE_FIELDS and data.get("status") == "answered"
-        if not answers:
+        # That its push went to the phone says nothing for the person (board_agent_asks.py).
+        pushed = driven and write.get("op") == "update" and set(data) == {"pushedAt"} and isinstance(data["pushedAt"], str)
+        if not answers and not pushed:
             raise Refused(403, "items/" + str(write.get("doc_id")) + " is an ask of an agent the board runs: only the person answers it, on the page or the phone page")
 
 

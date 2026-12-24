@@ -13,6 +13,9 @@ plugin.json has no heading here.
   say whose they are beside another agent.
 - The phone page's button on a card is "Write a note", since the note goes to whichever agent works on the card. The session publishes the
   page once more for it.
+- **What Bob and Antigravity ask reaches your phone**, when the home session is one of Claude Code's: a permission, a question, or why the
+  board stopped, and a card they finished when you ticked "Cards done". The home session wakes for it after 20 seconds, once for all that
+  waits, and not while you are at the board's page. You can answer on the phone page. It costs a turn of the home session.
 
 ## 0.50.1 (2026-12-24)
 

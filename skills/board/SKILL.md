@@ -196,6 +196,8 @@ folder as a background command (the Bash tool with `run_in_background`). `<name>
   `"teamNote": true`, `card`, `stream`, `item` and `from`. Push it as "Team" says, and nothing more.
 - A line with `"result": true` is a recurring card's result whose person ticked "Tell my phone when a run has something for
   me" (`repeat.push`). Do what its `todo` says, one command and one push, and nothing more with the card.
+- A line with `"agentAsk": true` is an ask, or a finished card, of an agent the board runs (IBM Bob, Antigravity), which has no push
+  tool. The `todo` on the first of them covers them all: one command and one push. The answer is the person's alone, and goes to that agent.
 - The home session's waiter also ends when the person ticks or clears "Board on my phone (private claude.ai page)" in
   the cog, with `The mirror is requested.` or `The mirror is switched off.` (see "Board on the phone"). A wish
   not handled yet ends it at once, so write `handledWanted` before starting it again.
@@ -710,6 +712,9 @@ that created the asks sends the push, the home session or a joined one.
 - A run's result under a recurring card with `repeat.push` pushes as "W63.6 result: <title>", whatever `pushKinds` says: give
   its ask or its card to `push-text` at the end of the run's turn. The home session's waiter wakes for one that nobody pushed
   within 3 minutes. The line is printed once, for whoever asks first.
+- Asks of agents the board runs, which the waiter woke for (`"agentAsk": true`): refresh the phone page first, as for your own asks, then run
+  the command in the line's `todo` and push what it prints. It names cards they finished too, when the person ticked `done`. The
+  waiter waits 20 seconds, so that the asks of one turn make one push, and does not wake while the person is at the board's page.
 - Team notes the waiter woke for: run `board.py push-text --session <your name> <their item ids>` and push its line
   as "Team" says. It carries no link and starts no reads.
 - Other pushes, only for the kinds the person ticked in the cog (`meta/settings.pushKinds`: `done`, `results`, `due`,

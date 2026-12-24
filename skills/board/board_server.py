@@ -54,6 +54,7 @@ import board_notes
 import board_overview
 import board_phone_helper
 import board_platform
+import board_agent_asks
 import board_results
 import board_sign_in
 import board_stops
@@ -178,7 +179,7 @@ STAND_IN = """
   events.onerror = () => {
     listening = { sessions: [], home: listening.home, agent: listening.agent, drivable: listening.drivable };
     for (const callback of listeningListeners) callback(listening);
-    const error = new Error("lost the connection to the board's server. Open the board again in your session to start it");
+    const error = new Error("lost the connection to the board's server. Open the board again from your coding agent to start it");
     for (const callback of errorListeners) callback(error);
   };
 
@@ -658,7 +659,7 @@ class Store:
             if len(named) != len(set(named)):
                 raise Refused(400, "a batch may name a document only once (ids that differ only in case count as one)")
             if not restore:
-                planned = self.with_numbers(self.with_areas(board_waits.carried_on(self, self.with_read_digests(board_results.with_push(self, planned, now_iso()))), by_session))
+                planned = self.with_numbers(self.with_areas(board_agent_asks.with_push(self, board_waits.carried_on(self, self.with_read_digests(board_results.with_push(self, planned, now_iso()))), now_iso()), by_session))
             self.commit(planned, restore)
             if restore:
                 self.number_old_items()

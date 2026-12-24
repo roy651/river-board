@@ -30,9 +30,10 @@ def with_title(head, title, link, settings):
     return head + ": " + (title if len(title) <= room else title[:room - 3].rstrip() + "...") + tail
 
 
-def push_text(board, item_ids, link=""):
+def push_text(board, item_ids, link="", finished=()):
     """The push for these items, or "" when none of them is an open ask of the session's on a card under You
-    (mirror.place_of: whatever its state, but done or archived)."""
+    (mirror.place_of: whatever its state, but done or archived). `finished`: the ids of cards that are done beside them, named after them
+    as far as there is room."""
     wanted = set(item_ids)
     asks = [item for item in board["items"]
             if item["id"] in wanted and item.get("status") == "open" and item.get("askedBy") != "you" and not board_items.is_read_ask(item)
@@ -44,6 +45,10 @@ def push_text(board, item_ids, link=""):
 
     labels = [mirror.card_label(card) or "a card" for card in cards]
     head = names(labels)
+    for card in board["streams"]:
+        done = ", " + (mirror.card_label(card) or "a card") + " done"
+        if card["id"] in finished and card not in cards and len(head) + len(done) <= LIMIT:
+            head += done
     first_card = [ask for ask in asks if ask.get("stream") == cards[0]["id"]]
     first = min(first_card, key=lambda ask: ask.get("order") or 0)
     ask = board_items.ask_id(first, cards[0])
