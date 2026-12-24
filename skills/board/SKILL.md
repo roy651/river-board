@@ -458,7 +458,7 @@ id or archived card, and no attached file: an ask with files says "(N files, on 
 On the phone the person taps an option, adds words if they like (at most 4,000 characters), and taps Reply. The page
 writes a new document `replies/r<12 characters>` once per draft and shows it as "Saving", "Not sent yet, it will send
 when you are online" (an offline write waits in the browser and lands when the page is next open), "Waiting for the
-session", then "Received HH:MM" with the outcome. Every card on the page also has a "Note to Claude" button under its
+session", then "Received HH:MM" with the outcome. Every card on the page also has a "Write a note" button under its
 asks, which unfolds a text box with Send: a note to that card's session, text only (at most 4,000 characters), shown
 on the card as replies are. A small session of its own, the helper (below), reads the page on a schedule, or the home session
 when none runs, and imports each reply onto the local

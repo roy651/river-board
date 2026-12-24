@@ -69,6 +69,12 @@ def shared_folder(adapter=None):
     return old
 
 
+def abilities(adapter):
+    """What the page shows only for a session of an agent that has it: the `phone` page with its pushes, and the `meters` with
+    Compact."""
+    return {"phone": adapter.PUSH_TOOL is not None, "meters": not adapter.METERS_UNAVAILABLE}
+
+
 def current():
     global warned
     name = (os.environ.get(VARIABLE) or "").lower()

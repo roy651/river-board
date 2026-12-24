@@ -6,6 +6,14 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## Unreleased
+
+- The page names the agent it means, or fits all of them. A card the board runs with Bob or Antigravity says so, and no longer that a
+  session listens. A due run waits for its agent by name. Compact shows only with Claude Code at home, and Claude Code's meters
+  say whose they are beside another agent.
+- The phone page's button on a card is "Write a note", since the note goes to whichever agent works on the card. The session publishes the
+  page once more for it.
+
 ## 0.50.1 (2026-12-24)
 
 - **The board runs Antigravity as it runs Bob, without a switch of its own.** "Let the board run Antigravity" is gone from the settings menu:

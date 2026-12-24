@@ -411,14 +411,14 @@ the reply comes in as a note on the card instead, and the page says so under the
 
 Every card is folded when the page opens. A tap opens one, and it stays open while the page is.
 
-A note to any card: each card, once unfolded, has a "Note to Claude" button under its asks. It opens a text box with
+A note to any card: each card, once unfolded, has a "Write a note" button under its asks. It opens a text box with
 Send (up to 4,000 characters). The note shows on the card as a reply does, "Waiting for the session" then "Received
 HH:MM", and counts on the bar. The session puts it on the card as your note, as if you had written it on the board
 page, and the card's session answers it there. A note for a card that left the board meanwhile goes to the board's log.
 Under the button the card shows your notes waiting or copied, and those received in the last 24 hours.
 
 Once each open ask of a card that needs you has your reply (saving, waiting or received, written against the ask as
-the page shows it now), the card moves from Needs you to Sent, and each of those asks says "Sent, with Claude". The
+the page shows it now), the card moves from Needs you to Sent, and each of those asks says "Sent". The
 Sent tab shows only when it has a card. When the session changes the ask or the card's state, the card follows the
 copy again.
 

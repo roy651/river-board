@@ -282,7 +282,7 @@ class DigestPageTest(BoardTest):
         self.assertIn("The board's server runs it within a minute of its start.", result["lines"][0])
         self.assertNotIn("session", result["lines"][0])
         self.assertTrue(result["lines"][1].startswith("Next run not set yet: the board's server sets it within a minute."), result["lines"][1])
-        self.assertIn("Waiting for a session to run it.", result["lines"][2])
+        self.assertIn("Waiting for Claude to run it.", result["lines"][2])
         self.assertEqual(result["items"], 0)
         self.assertEqual(result["talk"], [["a", "you", "note", "Resumed from the page."],
                                           ["b", "you", "note", "Schedule changed from the page to daily at 07:30 UTC."]])

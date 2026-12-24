@@ -765,7 +765,7 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
         self.assertEqual(len(result["retry"]), 3)
         self.assertEqual(result["afterRetry"], {"disabled": True, "pressed": 0})
         self.assertEqual(result["sentView"], {"groups": ["Sent", "Running", "Idle", "Parked"], "tabs": ["Needs you 0", "Sent 1", "Running 1", "Blocked 0", "Idle 1", "Parked 1", "All 4"],
-                                              "sent": ["Sent, with Claude"], "sound": False})
+                                              "sent": ["Sent"], "sound": False})
         # The next draft after a saved one gets a new id.
         ids = result["ids"]
         self.assertRegex(ids[0], r"^replies/r[A-HJ-NP-Z2-9]{12}$")
@@ -927,7 +927,7 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
         result = self.run_framed(self.STAND_IN, probe.replace("FIXTURE", self.fixture([])), 760)
         # An unfolded card has the button, its box folded until tapped; a folded card shows only its head.
         self.assertEqual((result["buttons"], result["boxes"]), ([], 0))
-        self.assertEqual(result["buttonsOpen"], ["Note to Claude"])
+        self.assertEqual(result["buttonsOpen"], ["Write a note"])
         self.assertEqual((result["emptyDisabled"], result["typedDisabled"]), (True, False))
         # One write for a double tap, counted on the bar while it saves.
         self.assertEqual(result["saving"], {"writes": 1, "bar": "1 reply waiting"})

@@ -52,7 +52,7 @@ const open = (e) => e.getClientRects().length > 0;
     def test_with_antigravity_at_home_the_overview_is_the_sessions_work(self):
         result = self.probe(self.fixture(home="antigravity"), 'const made = writtenOverview(); finish({ title: made.querySelector("#overviewWrite").title, wait: overviewWait({ request: 1 }, "antigravity", "Antigravity", writesOverviews(driveOf("antigravity")), false) });')
         self.assertNotIn("coins", result["title"])
-        self.assertEqual(result["wait"], "This button does not wake Antigravity: ask your session for the overview.")
+        self.assertEqual(result["wait"], "This button does not wake Antigravity: ask it for the overview in its terminal.")
 
 
 if __name__ == "__main__":

@@ -1267,7 +1267,7 @@ class Store:
         own = agent.current()
         with self.lock:
             self.broadcast(event_text("listening", {"sessions": self.waiting_sessions(), "home": self.home_session(), "records": self.records_for_page(),
-                                                    "agent": {"name": own.SHORT_NAME, "repliesThroughHooks": own.REPLIES_THROUGH_HOOKS},
+                                                    "agent": dict(agent.abilities(own), name=own.SHORT_NAME, repliesThroughHooks=own.REPLIES_THROUGH_HOOKS),
                                                     "drive": self.driver.view() if self.driver else {},
                                                     "drivable": {adapter.SESSION_NAME: dict(drive_fields(adapter), problem=self.driver.problem(adapter) if self.driver else None, about=adapter.DRIVE_INFO, since=self.driver.since_of(adapter) if self.driver else None)
                                                                  for adapter in board_driver.driven_adapters()}}))
@@ -1794,10 +1794,10 @@ class Handler(BaseHTTPRequestHandler):
 def resume_fields(sid, agent_name, folder):
     """`agentName`, `shortName` (how a card names it), `resume`, the command that opens the conversation again ("" when the conversation's agent has none
     to give), `repliesThroughHooks`, true for an agent without a waiter, and `drive`, {agent, name} for an agent whose
-    turns the board can run, else null."""
+    turns the board can run, else null. And what the agent has (agent.abilities)."""
     adapter = agent.AGENTS.get(agent_name) or agent.current()
-    return {"agentName": adapter.DISPLAY_NAME, "shortName": adapter.SHORT_NAME, "resume": adapter.resume_command(sid, folder), "repliesThroughHooks": adapter.REPLIES_THROUGH_HOOKS,
-            "drive": drive_fields(adapter)}
+    return dict(agent.abilities(adapter), **{"agentName": adapter.DISPLAY_NAME, "shortName": adapter.SHORT_NAME, "resume": adapter.resume_command(sid, folder), "repliesThroughHooks": adapter.REPLIES_THROUGH_HOOKS,
+            "drive": drive_fields(adapter)})
 
 
 def drive_fields(adapter):

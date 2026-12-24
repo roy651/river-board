@@ -6,7 +6,7 @@
 <meta name="claude:search" content="A private phone view of a work board: the open cards in tabs by state, each folding open to its news, next step, findings and the questions that wait for an answer. Each question has its options as buttons and a text box, and a reply is saved here for the session to read. One plain column on a white background, with small coloured state labels and a bar at the bottom for replies still waiting.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-/* Shell version 11: raise mirror.SHELL_VERSION with every change of this page, so the session republishes it.
+/* Shell version 12: raise mirror.SHELL_VERSION with every change of this page, so the session republishes it.
    The board's Slate colours, light and dark. The card text comes from the page's database. */
 :root { color-scheme: light dark; --bg: light-dark(#ffffff, #14161c); --ink: light-dark(#171a22, #e8eaf0); --muted: light-dark(#485062, #a9b0bf);
   --line: light-dark(#aab0bd, #4a5160); --soft: light-dark(#f3f4f7, #1f232c); --accent: light-dark(#3836c4, #a5a4ff);
@@ -320,7 +320,7 @@ textarea { width: 100%; min-height: 72px; font: inherit; color: var(--ink); back
     if (left <= MAX_TEXT - COUNT_FROM) row.append(node("span", "count", left + " characters left"));
     if (draft.saving) row.append(node("span", "saving", draft.slow ? "Not sent yet, it will send when you are online." : "Saving"));
     if (draft.error) row.append(node("span", "error", draft.error));
-    if (sentAsk && !draft.saving && !draft.error && !draft.choice && !(draft.text || "").trim()) row.append(node("span", "sent", "Sent, with Claude"));
+    if (sentAsk && !draft.saving && !draft.error && !draft.choice && !(draft.text || "").trim()) row.append(node("span", "sent", "Sent"));
     // An ask that takes one of its buttons and no words has no box for them.
     box.append(...(ask.buttonsOnly ? [] : [text]), row);
     const list = repliesTo(ask.ref);
@@ -328,17 +328,17 @@ textarea { width: 100%; min-height: 72px; font: inherit; color: var(--ink); back
     return box;
   }
 
-  // A note to Claude about the card, any card: its notes sent, then the button that unfolds a text box with Send.
+  // A note about the card, to the agent that works on it, any card: its notes sent, then the button that unfolds a text box with Send.
   function noteNode(cardId) {
     const box = node("div", "cardnote"), list = shownNotes(notesTo(cardId), copied, now()), draft = drafts[cardId] || {};
     if (list.length) box.append(replyList(list, null));
-    const toggle = node("button", "", "Note to Claude");
+    const toggle = node("button", "", "Write a note");
     toggle.type = "button"; toggle.dataset.noteOpen = cardId; toggle.setAttribute("aria-expanded", String(noting.has(cardId)));
     box.append(toggle);
     if (!noting.has(cardId)) return box;
     const text = node("textarea", "replybox");
     text.dataset.note = cardId; text.maxLength = MAX_TEXT; text.value = draft.text || "";
-    text.setAttribute("aria-label", "Your note to Claude"); text.placeholder = "A note to Claude about this card";
+    text.setAttribute("aria-label", "Your note on this card"); text.placeholder = "A note about this card, to the agent that works on it";
     const row = node("div", "replyrow"), send = node("button", "primary", "Send");
     send.type = "button"; send.dataset.sendNote = cardId;
     send.disabled = !!draft.saving || !(draft.text || "").trim();

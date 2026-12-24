@@ -58,15 +58,15 @@ NOTE_LINE = re.compile(r'^r=(r?[A-Za-z0-9]{12}) card=([0-9a-f]{8}) (.*?) ?- ("(?
 
 # What the page says under a reply that did not land as an answer, by outcome.
 NOTES = {
-    "late": "The ask had closed. Claude got it as a note.",
-    "changed": "The ask changed. Claude got it as a note. Answer again if needed.",
-    "superseded": "The answer on the board changed after you sent this. Claude got it as a note and will ask which one stands.",
+    "late": "The ask had closed. Your words are on the card as a note.",
+    "changed": "The ask changed. Your words are on the card as a note. Answer again if needed.",
+    "superseded": "The answer on the board changed after you sent this. Your words are on the card as a note, and you are asked which one stands.",
     "unpassed": "The ask had closed or changed, so this was not passed on. It is in the board's log.",
-    "unknown": "Claude could not find this ask on the board. It got your words as a note in the log.",
-    "invalid": "Claude could not take this reply: it is too long or names an option the ask does not have.",
+    "unknown": "This ask is not on the board. Your words are in its log.",
+    "invalid": "This reply was not taken: it is too long or names an option the ask does not have.",
 }
-UNKNOWN_CARD = "Claude could not find this card on the board. It got your words as a note in the log."
-INVALID_NOTE = "Claude could not take this note: it is empty or too long."
+UNKNOWN_CARD = "This card is not on the board. Your words are in its log."
+INVALID_NOTE = "This note was not taken: it is empty or too long."
 
 
 def parse_time(value):
