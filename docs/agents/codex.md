@@ -2,12 +2,26 @@
 
 Every fact `skills/board/agent_codex.py`, `skills/board/board_hooks.py` (on Codex), `board.py init` and `board.py
 doctor` use about OpenAI's Codex CLI, with its source. Read on 2026-12-17 from the public documentation and from the
-Codex source at tag `rust-v0.178.0` (the latest release then, 2026-12-15). Nothing here was checked against a running
-Codex: Codex is not installed on the machine this was written on, and the fixtures in `tests/fixtures/codex/` are built
-from these documented shapes, not recorded.
+Codex source at tag `rust-v0.178.0` (the latest release then, 2026-12-15).
+
+Codex 0.180.0 was tried on 2026-12-24 on a Mac, with small hooks made for the try, not river-board's own. "Tried" below marks what was seen
+there. The fixtures in `tests/fixtures/codex/` are built by hand, `rollout_0180.jsonl` after a file recorded in the try.
 
 The documentation pages under `developers.openai.com/codex/...` redirect (308) to `learn.chatgpt.com/docs/...`; the
 URLs below are the pages actually read.
+
+## The sandbox blocks the board (tried)
+
+Codex runs a session's commands in a sandbox. In its mode `workspace-write` they can neither connect to nor listen on
+127.0.0.1, where the board's server is. `board.py` then says that the server did not start, also while it runs, and a server started from
+there could not write outside the project. So a Codex session cannot use the board, unless it is started with
+
+```
+codex -c sandbox_workspace_write.network_access=true
+```
+
+With it the board works. It opens the whole network to every command of that session. We are working on a better way. Hooks run
+outside the sandbox: Codex says so on the screen where it asks about them.
 
 ## Hooks
 
@@ -23,7 +37,7 @@ C = <https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/hooks/src/engin
 | `hooks.json` has a top-level `"hooks"` object keyed by event name; each event holds a list of matcher groups, each group a `"hooks"` list of handlers `{"type": "command", "command": ..., "timeout": <seconds>}`. An optional top-level `"description"`. | H |
 | Hooks from several files are combined; the same command in two files can run twice. | H |
 | Hooks are on by default (`[features] hooks = false` turns them off). | H |
-| A hook that is not managed runs only after the person reviews and trusts its exact definition (`/hooks` in the CLI). A new or changed hook is skipped until trusted. Where trust is stored is not documented. | H |
+| A hook that is not managed runs only after the person reviews and trusts its exact definition (`/hooks` in the CLI). A new or changed hook is skipped until trusted. Codex asks by itself at its start: "Folder access" in a folder it does not know, then "Hooks need review" (tried: the questions, not the answers). `/hooks` is for who skipped it. Trust is kept as `trusted_hash` under `[hooks.state]` in the user's `config.toml` (read in the 0.180.0 source), and the app server's `hooks/list` tells it for each hook (tried). | H |
 | `matcher` applies to `SessionStart` only (on `source`: `startup`, `resume`, `clear`, `compact`, `fork`); it is ignored for `Stop` and `UserPromptSubmit`. | H |
 | A command hook runs with the session's `cwd` as its working folder. | H |
 | The command runs through the default shell with `-lc`, so shell syntax and quoting work. | C |
@@ -52,8 +66,8 @@ Source: <https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/protocol/sr
 - Thread ids are UUIDv7 (<https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/protocol/src/thread_id.rs>), so
   they match the board's session id pattern `[A-Za-z0-9-]{1,100}`. The documentation's example `thr_123` does not;
   the fixtures use a UUID.
-- By default the shell environment drops variables whose names contain KEY, SECRET or TOKEN (exec_env.rs; the config
-  reference below says the default of `ignore_default_excludes` is true). river-board's variables are not affected.
+- `ignore_default_excludes` is true by default, so the shell environment keeps variables whose names contain KEY, SECRET or
+  TOKEN (read again for 0.180.0). river-board's variables are not affected either way.
 
 ## Transcript (rollout) format
 
@@ -65,7 +79,10 @@ Sources: <https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/history/sr
 - One JSON object per line: `{"timestamp": "<ISO time>", "type": "<item type>", "payload": {...}}` (the item is
   flattened beside `timestamp`, tagged by `type` in snake case).
 - An event is `"type": "event_msg"` with `payload.type` in snake case. A turn starts with `task_started` (alias
-  `turn_started`), whose payload has `turn_id`. The agent's messages are `agent_message` events with `message`.
+  `turn_started`), whose payload has `turn_id`. The agent's messages are `item_completed` events with an `AgentMessage` item, its text in
+  `item.content[].text` (0.180.0, tried), and `agent_message` events with `message` in older files.
+- A turn that the Stop hook continued keeps its `turn_id` and has no second `task_started` (tried), so its text is that of both parts.
+- The files are `~/.codex/sessions/<year>/<month>/<day>/rollout-<local time>-<session id>.jsonl`; a resumed session goes on in its file (tried).
 - Older rollouts may be compressed to `.zst` (<https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/rollout/src/compression.rs>);
   the adapter reads plain JSONL only and falls back to the hook's `last_assistant_message`.
 
@@ -118,7 +135,8 @@ Source: <https://learn.chatgpt.com/docs/config-file/config-reference> (redirect 
 ## Not documented (so not relied on)
 
 - Waking an idle Codex session when a background command ends. The board's waiter does not work on Codex: replies
-  reach the session through the Stop hook (as a continuation) and the UserPromptSubmit hook (as context).
-- Where hook trust is stored, so `doctor` cannot tell whether the hooks are trusted, only whether they fired.
+  reach the session through the Stop hook (as a continuation) and the UserPromptSubmit hook (as context). In the try,
+  `codex queue --thread <session id> --message "..."` started a turn in an idle session that an app server had loaded. The board does not use it yet.
+- Whether the hooks are trusted: `doctor` does not ask Codex for it yet, it tells only whether they fired.
 - A list of installed plugins a tool can read, so the update dot and What's new are not available on Codex.
-- The exact `codex --version` output; `doctor` shows its first line as it is.
+- The exact `codex --version` output (`codex-cli 0.180.0` in the try); `doctor` shows its first line as it is.

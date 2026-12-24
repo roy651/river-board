@@ -98,6 +98,11 @@ class StopHookContractTest(unittest.TestCase):
         # The turn with the hook's turn_id: its agent messages only, not the earlier turn's, not the response items.
         self.assertEqual(agent_codex.turn_from_hook(hook), ("2026-12-15T10:05:00.600Z", "Running the check now.\n\nThe check is green."))
 
+    def test_a_turn_of_codex_0180_that_the_stop_hook_continued_is_whole(self):
+        """The board keeps one text for a turn's start, so the second Stop has to give the first answer too."""
+        hook = dict(fixture("stop_hook.json", Path("/")), transcript_path=str(FIXTURES / "rollout_0180.jsonl"), last_assistant_message="The tests are green too.", stop_hook_active=True)
+        self.assertEqual(agent_codex.turn_from_hook(hook), ("2026-12-24T10:30:07.500Z", "Running the check now.\n\nThe check is green.\n\nThe tests are green too."))
+
     def test_the_last_message_alone_when_the_rollout_cannot_be_read(self):
         hook = fixture("stop_hook.json", Path("/"))
         for path in [str(FIXTURES / "missing.jsonl"), None, str(FIXTURES / "rollout.jsonl.zst")]:

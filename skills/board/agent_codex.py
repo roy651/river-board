@@ -4,7 +4,7 @@ agent.py picks this module when $RIVER_BOARD_AGENT is "codex", or when it is uns
 (CODEX_SESSION_ID or CODEX_THREAD_ID set). It has the functions agent_claude.py has. Where Codex has nothing to match,
 the function says so: no plugin options, no list of installed plugins (so no update dot), no status line command (so
 no meters, see METERS_UNAVAILABLE), and no waiter wake (replies come through the hooks instead, REPLIES_THROUGH_HOOKS).
-Every fact used here is in docs/agents/codex.md with its source; none was checked against a running Codex.
+Every fact used here is in docs/agents/codex.md with its source, and with what a try of Codex 0.180.0 showed.
 """
 
 import json
@@ -126,11 +126,22 @@ def rollout_tail(path):
     return list(reversed(lines))
 
 
+def message_in(event):
+    """The agent's message in a rollout event, or None: an `item_completed` with an AgentMessage item, or before Codex 0.180 an
+    `agent_message`."""
+    if event.get("type") == "agent_message":
+        return event.get("message")
+    item = event.get("item") if event.get("type") == "item_completed" else None
+    if not isinstance(item, dict) or item.get("type") != "AgentMessage":
+        return None
+    return "".join(part["text"] for part in item.get("content") or [] if isinstance(part, dict) and isinstance(part.get("text"), str))
+
+
 def turn_from_hook(hook):
     """The start time of the turn that just ended (None when it is not found) and the text Codex wrote in it. The
     rollout file the Stop hook's input names holds one {timestamp, type, payload} object per line; a turn starts at an
-    event_msg `task_started` (or `turn_started`) with the hook's turn_id, and each agent_message event after it is a
-    message to the person. The hook's last_assistant_message is added when the text does not hold it, and is the whole
+    event_msg `task_started` (or `turn_started`) with the hook's turn_id, and the messages after it (message_in) are to the
+    person, those of a turn the Stop hook continued included. The hook's last_assistant_message is added when the text does not hold it, and is the whole
     text when the rollout cannot be read (its format is not a stable interface)."""
     turn_id, texts, start = hook.get("turn_id"), [], None
     for line in rollout_tail(hook.get("transcript_path")):
@@ -141,8 +152,9 @@ def turn_from_hook(hook):
         payload = record.get("payload") if isinstance(record, dict) and record.get("type") == "event_msg" else None
         if not isinstance(payload, dict):
             continue
-        if payload.get("type") == "agent_message" and isinstance(payload.get("message"), str):
-            texts.append(payload["message"])
+        message = message_in(payload)
+        if isinstance(message, str):
+            texts.append(message)
         elif payload.get("type") in ("task_started", "turn_started"):
             if not turn_id or payload.get("turn_id") == turn_id:
                 start = record.get("timestamp")

@@ -349,7 +349,8 @@ The first `init` shows what it would write, the second writes it. For Codex the 
 
 - **Bob** (Bob Shell 2.0 or later): start `bob` in the project's folder, trust the folder when Bob asks, and type
   `/river-board:board open`.
-- **Codex**: start a new session in the project's folder, type `/hooks` and trust the three hooks, and type `$river-board open`.
+- **Codex**: start it in the project's folder with `codex -c sandbox_workspace_write.network_access=true`, since its sandbox blocks the board's
+  address otherwise (see [Codex](#codex)). Trust the folder and the three hooks when Codex asks, and type `$river-board open`.
 
 To update: `git -C ~/cc-plugins pull`, then the last `init` command again. The command in a session is still `/board` (full form
 `/river-board:board`) on Claude Code.
@@ -962,14 +963,21 @@ else depends on an agent.
 ### Codex
 
 What river-board relies on about Codex, each fact with its source and the Codex version it describes, is in
-[docs/agents/codex.md](agents/codex.md). None of it was checked against a running Codex yet.
+[docs/agents/codex.md](agents/codex.md). Codex 0.180.0 was tried on 2026-12-24 with hooks made for the try: the hooks' events, inputs and
+answers work as described. River Board's own hooks and skill have not run in a Codex session yet.
+
+**The sandbox.** Codex's sandbox (`workspace-write`) blocks connecting to 127.0.0.1, where the board's server listens. So `board.py` in a Codex
+session says "The board server did not start", also while it runs, and the session cannot use the board. It can when you start it with
+`codex -c sandbox_workspace_write.network_access=true`. That opens the whole network to every command of that session, not only
+the board's address. We are working on a better way. The hooks run outside the sandbox and are not blocked.
 
 The one line sets it up (see [Install](#install)). The scripts folder is then
 `~/.river-board/app/plugins/river-board/skills/board`: the hooks and the skill's link point into it. By hand:
 `python3 <the board's scripts folder>/board.py init --agent codex`: it shows the change as a diff,
 and with `--yes` adds river-board's three hooks to Codex's hooks file (`~/.codex/hooks.json`, or `$CODEX_HOME/hooks.json`)
-and links the Codex skill (`codex/skills/river-board`) into `~/.agents/skills/river-board`. Then, in Codex, type
-`/hooks` and trust the three hooks: Codex runs a hook only once it is trusted. `codex/hooks.json` shows the same hooks,
+and links the Codex skill (`codex/skills/river-board`) into `~/.agents/skills/river-board`. Codex runs a hook only once it is trusted, and asks by itself at its next start:
+"Folder access" for a folder it does not know, then "Hooks need review", where you look at the three hooks and trust them. `/hooks` shows
+the same list to who skipped it. After an update that changes a hook's command, Codex asks again. `codex/hooks.json` shows the same hooks,
 for adding them by hand. Start the board with `$river-board`.
 
 What works on Codex:

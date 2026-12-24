@@ -48,7 +48,16 @@ start `bob` in the project's folder, trust the folder when Bob asks, and type `/
 
 ### Codex
 
-Start a new Codex session in your project's folder, type `/hooks` and trust river-board's three hooks, then type
+**Codex's sandbox blocks the board's address on this machine, so a Codex session cannot use the board unless you start it like this:**
+
+```
+codex -c sandbox_workspace_write.network_access=true
+```
+
+This opens the whole network to the commands of that session. We are working on a better way.
+
+Start it in your project's folder. At the first start Codex asks by itself: "Folder access", whether you trust the folder, then
+"Hooks need review", whether you trust river-board's three hooks. Only if you skipped the second, type `/hooks`. Then type
 `$river-board open`. The session offers the work streams it would put on the board. Pick an option on a card or write a reply,
 and press Send. Codex reads it when its turn ends, or with your next prompt when it sits idle. More in
 [Codex](docs/reference.md#codex).
