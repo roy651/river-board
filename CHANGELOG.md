@@ -16,7 +16,7 @@ plugin.json has no heading here.
 - In a turn of the board Codex never has the network open, also when your Codex settings open it: it asks you for each request.
 - What decides whether an agent asks you is now kept outside the project too, where no agent's sandbox can write: the "works without asking" switches, what you
   said no to, the folders you allowed, and your answers to requests set aside. After you move a board to another folder or machine these switches are off, and
-  the page says so once. This update takes over what your board has.
+  the page says so once. This update takes over what your board has. A board that comes with a clone brings no switch along.
 - A no to a request holds more widely while an agent works without asking, for Codex and Antigravity: for the same command in another folder, and for each file of a change.
 - "Codex works without asking (risky)" in the settings menu, off by default, as for Antigravity: the board allows each request once, and still asks on a card with a
   teammate's text and about what you said no to.

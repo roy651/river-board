@@ -1126,7 +1126,8 @@ class Driver:
 
         self.asks_always = False      # the switches count for nothing, when they could not be checked at the start
         self.trust = board_trust.Trust(project)   # what counts of it for whether the person is asked, also at the next start
-        self.takes_over = board_trust.take_over(self.kept, self.trust, isinstance(kept, dict) and kept.get(board_trust.MARK) is True)
+        self.had_file = self.path.exists()
+        self.takes_over = board_trust.take_over(self.kept, self.trust, self.had_file, isinstance(kept, dict) and kept.get(board_trust.MARK) is True)
 
         import board_closed  # they import this file
         import board_overview_turn

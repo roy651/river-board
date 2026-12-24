@@ -11,7 +11,8 @@ is outside every sandbox the board starts an agent in (agent_codex.sandbox_in). 
 - An answer to a request set aside counts only as it stands there. Else the question is open again.
 
 A board that was moved or copied has no such file at its new place: drive.json says that there was one (MARK). Its switches are off then, and the page
-says so once (meta/settings.switchedOff). The first start of a version that keeps the file takes over what stands in the project, once.
+says so once (meta/settings.switchedOff). The first start of a version that keeps the file takes over what stands in the project, once. Only where
+drive.json is there: it stays out of git, so a board that came with a clone brings no switch along.
 """
 
 import hashlib
@@ -81,14 +82,21 @@ class Trust:
         return self.kept["answers"].get(item_id) == [item.get(field) or "" for field in FIELDS]
 
 
+def texts_of(things):
+    """The texts in a list of a file that an agent may have written, whatever else stands there."""
+    return [thing for thing in things if isinstance(thing, str)] if isinstance(things, list) else []
+
+
 def joined(one, other):
-    """Two {session: [thing]}, each thing once."""
-    return {name: list(dict.fromkeys([*(one.get(name) or []), *(other.get(name) or [])])) for name in {**one, **other}}
+    """Two {session: [text]}, each text once."""
+    return {name: list(dict.fromkeys(texts_of(one.get(name)) + texts_of(other.get(name)))) for name in {**one, **other}}
 
 
-def take_over(kept, trust, marked):
-    """Changes `kept`, what drive.json holds, to what counts. True for the first start of a version that keeps the file."""
-    if not trust.there and not marked:
+def take_over(kept, trust, there, marked):
+    """Changes `kept`, what drive.json holds, to what counts. True for the first start of a version that keeps the file. `there`: drive.json is."""
+    if there and not trust.there and not marked:
+        for name in ("refused", "careful"):
+            kept[name] = joined(kept[name], {})
         return True
     for name in ("refused", "careful"):
         kept[name] = joined(kept[name], trust.kept[name])
@@ -112,15 +120,25 @@ def settle(driver, adapters):
                 doc = store.get("items", item_id)
                 if doc and doc["data"].get("status") == "answered":
                     trust.note_answer(item_id, doc["data"])
-        not_theirs = [adapter for adapter in adapters if adapter.DRIVE_ALONE_SETTING in on and trust.kept["switches"].get(adapter.DRIVE_ALONE_SETTING) is not True]
-        if not_theirs:
-            off = dict({adapter.DRIVE_ALONE_SETTING: False for adapter in not_theirs}, **{SWITCHED_OFF: [adapter.SHORT_NAME for adapter in not_theirs]})
-            store.write([{"op": "update", "collection": "meta", "doc_id": "settings", "data": off}])
-        for item_id, kept in driver.kept["aside"].items():
-            check_ask(driver, item_id, kept)
+        theirs = {switch: True for switch in on if trust.kept["switches"].get(switch) is True}
+        turn_off(driver, [adapter for adapter in adapters if adapter.DRIVE_ALONE_SETTING in on and adapter.DRIVE_ALONE_SETTING not in theirs])
+        trust.kept["switches"] = theirs  # one that is off in the project is off here too, so that nothing brings it back
+        for item_id, kept in list(driver.kept["aside"].items()):
+            try:
+                check_ask(driver, item_id, kept)
+            except Exception as error:  # this request is not set aside any more, so the agent asks for it again
+                print("A request set aside could not be read: " + repr(error), file=sys.stderr, flush=True)
+                del driver.kept["aside"][item_id]
         close_folder_questions(driver)
-        if on or not driver.takes_over or any(driver.kept[name] for name in ("refused", "careful", "folders", "aside")):
+        if driver.had_file or trust.there or on:
             driver.save()
+
+
+def turn_off(driver, adapters):
+    """Turns off the switches of these agents in the project, and has the page say so."""
+    if adapters:
+        off = dict({adapter.DRIVE_ALONE_SETTING: False for adapter in adapters}, **{SWITCHED_OFF: [adapter.SHORT_NAME for adapter in adapters]})
+        driver.store.write([{"op": "update", "collection": "meta", "doc_id": "settings", "data": off}])
 
 
 def check_ask(driver, item_id, kept):
@@ -152,7 +170,13 @@ def note_writes(driver, writes, adapters):
     for write in writes:
         doc_id = str(write.get("doc_id", ""))
         if write.get("collection") == "meta" and doc_id.lower() == "settings":
-            driver.trust.kept["switches"], changed = switches_of(driver.settings(), adapters), True
+            pressed = switches_of(write.get("data") or {}, adapters)
+            if driver.asks_always and pressed:  # the start could not check the others, so only what the person pressed now is on
+                driver.asks_always = False
+                on = switches_of(driver.settings(), adapters)
+                turn_off(driver, [adapter for adapter in adapters if adapter.DRIVE_ALONE_SETTING in on and adapter.DRIVE_ALONE_SETTING not in pressed])
+            if not driver.asks_always:
+                driver.trust.kept["switches"], changed = switches_of(driver.settings(), adapters), True
         doc = driver.store.get("items", doc_id) if write.get("collection") == "items" else None
         if doc and board_driver.is_drive_item(doc) and doc["data"].get("status") == "answered":
             driver.trust.note_answer(doc_id, doc["data"])

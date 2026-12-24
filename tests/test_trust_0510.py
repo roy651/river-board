@@ -151,6 +151,50 @@ class TrustTest(CodexTest):
         self.restart(lambda: (self.forge_the_switch(), self.rewrite(self.data / "drive.json", trustKept=False)))  # it does not take over twice
         self.assertFalse(self.settings()["codexWithoutAsking"])
 
+    def test_a_board_that_came_with_a_clone_brings_no_switch(self):
+        def as_in_a_clone():
+            self.store.driver.trust.path.unlink(missing_ok=True)
+            (self.data / "drive.json").unlink(missing_ok=True)  # it stays out of git, and the settings do not
+            self.forge_the_switch()
+        self.restart(as_in_a_clone)
+        self.assertEqual((self.settings()["codexWithoutAsking"], self.settings()["switchedOff"]), (False, ["Codex"]))
+
+    def test_a_first_start_with_nothing_on_is_the_first_all_the_same(self):
+        def as_before_the_update():
+            self.store.driver.trust.path.unlink(missing_ok=True)
+            (self.data / "drive.json").write_text(json.dumps({"since": "", "switched": {"antigravity": "", "codex": ""}}))  # nothing else to save
+        self.restart(as_before_the_update)
+        self.restart(self.forge_the_switch)
+        self.assertFalse(self.settings()["codexWithoutAsking"])
+
+    def test_the_server_starts_whatever_stands_in_the_lists(self):
+        for lists in ({"codex": 5}, {"codex": [{}, "x"]}, {"codex": None}):
+            with self.subTest(lists=lists):
+                self.restart(lambda: self.rewrite(self.data / "drive.json", refused=lists, careful=lists))
+                self.assertFalse(self.store.driver.asks_always)
+        self.assertIn("x", self.store.driver.kept["refused"]["codex"])
+
+    def test_a_request_set_aside_that_cannot_be_read_costs_only_itself(self):
+        self.person_switches(True)
+        self.restart(lambda: self.rewrite(self.store.driver.trust.path, aside={"gone": {"session": "codex"}}))
+        with mock.patch.object(board_trust, "check_ask", side_effect=KeyError("request")):
+            self.restart(lambda: self.rewrite(self.store.driver.trust.path, aside={"i1": {"session": "codex"}}))
+        self.assertEqual((self.store.driver.kept["aside"], self.store.driver.asks_always, self.settings()["codexWithoutAsking"]), ({}, False, True))
+
+    def test_the_person_can_turn_it_on_after_a_start_that_could_not_check(self):
+        with mock.patch.object(board_trust, "settle", side_effect=OSError("no")):
+            self.restart()
+        self.person_switches(True)
+        self.assertTrue(self.store.driver.settings()["codexWithoutAsking"])
+        self.restart()
+        self.assertTrue(self.settings()["codexWithoutAsking"])
+
+    def test_a_switch_that_was_off_in_the_project_does_not_come_back(self):
+        self.person_switches(True)
+        self.restart(lambda: self.rewrite(self.data / "data" / "meta" / "settings.json", codexWithoutAsking=False))
+        self.restart(self.forge_the_switch)
+        self.assertFalse(self.settings()["codexWithoutAsking"])
+
     def test_when_it_cannot_be_checked_the_person_is_asked(self):
         self.person_switches(True)
         with mock.patch.object(board_trust, "settle", side_effect=OSError("no")):
