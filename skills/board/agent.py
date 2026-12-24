@@ -17,6 +17,8 @@ phone page, board_phone_helper.py). An adapter whose DRIVE_COMMAND is not None h
 DRIVE_ names too, and drive_problem: how the board runs that agent's turns (board_driver.py). Where it has conversation_file, the board looks before a turn
 whether another program has that file open. One with closed_mode can answer in
 a turn without tools (board_closed.py), and has CLOSED_COMMAND, CLOSED_WITHOUT, closed_place and closed_text beside it.
+For the usage panel (board_usage.py) one with LIMITS says how much of its limits is used, with LIMITS_SECONDS and LIMITS_NOTE beside it, one
+with usage_files and usage_of has the tokens of its conversations in files, and one with COUNTS_COINS tells the coins a turn cost.
 """
 
 import os

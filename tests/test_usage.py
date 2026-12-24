@@ -571,6 +571,7 @@ strip().click(); await wait(50); byId("quotaCog").click();
 const out = { focus: document.activeElement.id, day: byId("quotaDay").value, words: panel.querySelector(".usequota").textContent };
 type(byId("quotaCoins"), "0"); byId("quotaSave").click(); await wait(50); out.refused = [saved().length, panel.querySelector(".err").textContent, byId("quotaCoins").value];
 type(byId("quotaCoins"), "50"); type(byId("quotaDay"), "15"); byId("quotaCoins").focus(); loadMeters(); await wait(50); out.kept = [byId("quotaCoins").value, document.activeElement.id];
+byId("compactOpen").click(); out.beside = [!!panel.querySelector(".compact .popmenu"), byId("quotaCoins").value];
 byId("quotaSave").click(); await wait(100); out.saved = saved(); out.closed = !panel.querySelector(".usequota") && !panel.hidden;
 finish(out);
 """)
@@ -578,6 +579,7 @@ finish(out);
         self.assertIn("Only what the board runs is counted. What you use in a terminal or in the Bob app is missing.", result["words"])
         self.assertEqual(result["refused"], [0, "Write a number of coins above 0 and a day from 1 to 28.", "0"])
         self.assertEqual(result["kept"], ["50", "quotaCoins"])
+        self.assertEqual(result["beside"], [True, "50"])  # the compact menu opens while the form is typed in
         self.assertEqual((result["saved"], result["closed"]), ([["set meta/settings", {"bobQuota": {"coins": 50, "day": 15}}]], True))
 
     def test_meters_off_says_how_to_turn_them_on(self):

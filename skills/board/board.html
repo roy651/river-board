@@ -1555,13 +1555,13 @@ function compactButton(ctx) {
   const box = el("span", "compact");
   const b = el("button", view.cls, view.label + " ▾"); b.type = "button"; b.id = "compactOpen"; b.title = view.title;
   b.setAttribute("aria-haspopup", "true"); b.setAttribute("aria-expanded", String(compactOpen));
-  b.addEventListener("click", () => { compactOpen = !compactOpen; drawMeters(); });
+  b.addEventListener("click", () => { compactOpen = !compactOpen; drawUsagePanel(true); });
   box.append(b);
   if (!compactOpen) return box;
-  const menu = el("span", "popmenu up"), ask = el("button", null, view.popup ? "Ask again" : "Get ready to compact"); ask.type = "button"; ask.id = "compactAsk";
+  const menu = el("span", "popmenu up"), ask = el("button", null, view.popup ? "Get ready again" : "Get ready to compact"); ask.type = "button"; ask.id = "compactAsk";
   menu.append(el("span", null, view.popup || view.title + "."));
   // Only the home session handles a request, so a press while its waiter is not connected is refused.
-  ask.addEventListener("click", () => { if (!waits(listening.home)) { compactRefused = true; drawMeters(); return; } requestCompact(ask); });
+  ask.addEventListener("click", () => { if (!waits(listening.home)) { compactRefused = true; drawUsagePanel(true); return; } requestCompact(ask); });
   if (!view.disabled) menu.append(ask);
   box.append(menu);
   return box;
@@ -1715,7 +1715,7 @@ function quotaForm() {
   const field = (id, words, key, limits) => { const label = el("label", null, words + " "), input = el("input", "line"); input.id = id; input.type = "number"; Object.assign(input, limits); input.value = quotaDraft[key]; input.addEventListener("input", () => { quotaDraft[key] = input.value; }); label.append(input); return label; };
   const save = el("button", "primary", "Save"); save.type = "submit"; save.id = "quotaSave";
   form.append(field("quotaCoins", "Coins a month", "coins", { min: "0", step: "any" }), field("quotaDay", "starts on day", "day", { min: "1", max: "28", step: "1" }), save,
-    el("span", "quiet", "Only what the board runs is counted. What you use in a terminal or in the Bob app is missing. No number of coins takes the quota away."));
+    el("span", "quiet", "Only what the board runs is counted. What you use in a terminal or in the Bob app is missing. Leave the coins empty to remove the quota."));
   if (quotaDraft.error) form.append(el("span", "err", quotaDraft.error));
   form.noValidate = true;
   form.addEventListener("submit", async (ev) => {
