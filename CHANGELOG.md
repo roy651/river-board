@@ -22,6 +22,7 @@ plugin.json has no heading here.
   comes brings it back to you. Until now you could not close such a card yourself.
 - Fixed: half a character in a command of Bob's, such as a cut emoji, stopped the board from writing down what he ran.
 - For the sessions: a report you asked for goes into the card's findings too, in short.
+- In the split view the title has a line of its own: in the list under the number, the pills and the date, two lines at most; in the card at the right under its first line of number, state, session, area and date. A row's tooltip still gives the summary and what comes next.
 
 ## 0.48.0 (2026-12-24)
 

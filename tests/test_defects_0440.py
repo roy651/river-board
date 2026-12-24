@@ -84,7 +84,7 @@ finish({ lines, titles: ["w1", "w2"].map(id => byId("head-" + id).querySelector(
         note = dict(card("w1", 1, "blocked", blocked="Avery's answer to the note", next="Write the summary"), team={"noteId": "n1", "role": "sender", "to": [{"id": "alice", "name": "Alice"}]})
         rows = self.probe(self.board([note, card("w2", 2, "blocked", blocked="Iris", next="Ship it"), card("w3", 3, "idle", next="Go on")], team=self.team()), """
 byId("viewToggle").click(); await wait(100);
-finish({ rows: ["w1", "w2", "w3"].map(id => [...byId("row-" + id).querySelectorAll(".rowline")].pop().firstChild.textContent) });""")["rows"]
+finish({ rows: ["w1", "w2", "w3"].map(id => byId("row-" + id).title.split("\\n").pop()) });""")["rows"]
         self.assertEqual(rows, ["Avery's answer to the note", "Blocked. Iris.", "Go on"])
 
     def test_the_new_card_form_keeps_what_was_typed_over_a_reload(self):

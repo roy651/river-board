@@ -144,8 +144,8 @@ check off there.
   zone, Order cards manually, Alerts, Show pins, Show the log, Keep the header in view. The i beside a setting says what it means. At
   the foot: What's new, Connection check, Install as an app, and the version of the board server that is running, which
   stays the older one until that server restarts.
-- **A split view per viewer**, the toggle after Expand all: the cards as a list at the left (number, title, pills,
-  summary, what comes next, last change) and the chosen card, open, at the right, as in Gmail or Outlook. Drag the
+- **A split view per viewer**, the toggle after Expand all: the cards as a list at the left (a first line of
+  number, pills, area and last change, then the title, two lines at most) and the chosen card, open, at the right, as in Gmail or Outlook. Drag the
   line between them to resize the list (56 px to half the page; double-click for a third), and use Arrow Up and
   Arrow Down in the list. Narrower than 240 px a row shows the number and the title, with a dot when the card needs
   you, and the Log shows only its summary line; narrower than 160 px, the number alone without its W (20.1), in the

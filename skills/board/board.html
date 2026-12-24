@@ -429,7 +429,7 @@ button.pill:hover { text-decoration: underline; }
 .splithandle::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 2px; background: var(--line); }
 .splithandle:hover::before, .splithandle:focus-visible::before { background: var(--accent); }
 .splithandle:focus-visible { outline: none; }
-/* A row of the list: the number, the title and the pills; the summary; what comes next, with the last change. */
+/* A row of the list: a first line of small parts (number, pills, area, date), then the title, two lines at most. */
 .splitrow { display: flex; flex-direction: column; gap: 2px; width: 100%; flex: none; text-align: left; padding: 8px 10px; }
 .splitrow.need { border-color: var(--warn); }
 .splitrow.unread { border-color: var(--accent); }
@@ -441,18 +441,29 @@ button.pill:hover { text-decoration: underline; }
 .rowline { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
 .rowline .wno { margin-right: 0; cursor: inherit; }
 .rowline .pill { flex: none; }
-.rowtitle { flex: 1 1 auto; min-width: 0; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rowtext { flex: 1 1 auto; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rowtext.overdue { color: var(--warn); }
+.rowtitle { min-width: 0; font-weight: 600; font-size: 14px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+/* The first line is one line: a part that does not fit wraps out of sight, whole, and the pills never shrink. The area
+   shrinks first (see the container queries below), the date at the right goes after it. */
+.rowhead { flex-wrap: wrap; align-items: center; height: 22px; overflow: hidden; }
+.rowhead .areatag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rowhead .rowstamp { margin-left: auto; flex: none; }
+.rowuntil { flex: none; font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.rowuntil.overdue { color: var(--warn); }
 .rowdot { display: none; flex: none; align-self: center; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
-/* The list's rows by the list's own width. 160 to 240px: the number and the title, the state as the row's left edge
-   (shown at every width), a dot for an open ask. Below 160px: the number alone in the state's colour, with the dot;
-   the row's tooltip gives the title. A card without a number keeps its title, cut. */
+/* The list's rows by the list's own width. Below 440px the area goes, below 300px the date. 160 to 240px: the number
+   and the title on one line, the state as the row's left edge (shown at every width), a dot for an open ask. Below
+   160px: the number alone in the state's colour, with the dot; the row's tooltip gives the title. A card without a
+   number keeps its title, cut. */
+@container splitlist (width < 440px) { .rowhead .areatag { display: none; } }
+@container splitlist (width < 300px) { .rowhead .rowstamp { display: none; } }
 @container splitlist (width <= 240px) {
-  .splitrow > :not(:first-child), .splitrow .pill, .splitrow .stream-meta { display: none; }
-  .splitrow .rowdot { display: block; }
-  /* One height for every row, with or without a number chip. */
-  .splitrow > .rowline { align-items: center; min-height: 22px; }
+  .splitrow { flex-direction: row; align-items: center; gap: 6px; min-height: 22px; }
+  .splitrow > .rowhead { display: contents; }
+  .rowhead > :not(.wno):not(.rowdot):not(.titlearchive) { display: none; }
+  .splitrow .rowdot { display: block; order: 3; }
+  .splitrow .titlearchive { order: 2; }
+  /* One height for every row, with or without a number chip: the title's line is as high as the chip (20px, 16.5px below 160px). */
+  .splitrow .rowtitle { order: 1; flex: 1 1 auto; line-height: 20px; overflow-wrap: normal; text-overflow: ellipsis; white-space: nowrap; }
   /* The Log's rows do not fit: only its summary line shows. */
   .splitlist #log { display: none; }
 }
@@ -461,20 +472,27 @@ button.pill:hover { text-decoration: underline; }
 @container splitlist (width < 160px) {
   .splitrow.splitrow { position: relative; padding-left: 3px; padding-right: 3px; }
   .splitrow .rowdot { position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; }
-  .splitrow .wno + .rowtitle, .splitrow .wnoW { display: none; }
-  .splitrow .wno { color: var(--state-c); border: 0; padding: 0; font-size: 11px; }
-  .splitrow.st-idle .wno { color: var(--muted); }
+  .splitrow:has(.wno) .rowtitle, .splitrow .wnoW { display: none; }
   .splitrow .titlearchive { display: none; }
+  .splitrow .wno { color: var(--state-c); border: 0; padding: 0; font-size: 11px; }
+  .splitrow .rowtitle { line-height: 16.5px; }
+  .splitrow.st-idle .wno { color: var(--muted); }
   /* A group's band is a strip with its count. */
   .splitlist .stategroup { grid-template-columns: 16px minmax(0, 1fr); gap: 0 3px; }
   .splitlist .groupband .bandlabel { display: none; }
 }
-@container splitlist (width <= 240px) { .splitrow .hitcount { display: none; } }
 .splitlist details.fold { flex: none; }
 .splitlist details.fold > .stack { gap: 6px; }
 /* The chosen card's head opens and closes nothing in split view. */
 .split.on .stream-head { cursor: auto; }
 .split.on .stream-head.stick:hover::before { background: none; }
+/* The pane's head: the number and the pills on a line of their own, wrapping if they must, the date at its right, then
+   the title alone, about 19px. */
+.paneline { grid-column: 1 / -1; }
+.headline { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; min-width: 0; }
+.headline .wno { margin-right: 0; }
+.headline .stream-meta { margin-left: auto; }
+.stream-title.panetitle { font-size: 19px; line-height: 1.25; }
 
 .tabs { display: flex; gap: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--surface); }
 .tab { border: 0; border-radius: 0; background: none; padding: 8px 16px; font-size: 13px; font-weight: 500; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
@@ -4473,10 +4491,12 @@ function renderStream(s, inPane) {
   const editingTitle = s.id in renaming;
   const movable = (manualOn || (boardTabs().length && canMoveArea(s))) && state.canWrite && !s.archived && !editingTitle && !inPane;
   const head = el(editingTitle || inPane ? "div" : "button", "stream-head" + (movable ? " movable" : "")); head.id = "head-" + s.id; head.setAttribute("aria-expanded", String(isOpen));
-  const title = el("span", "stream-title");
-  title.append(...noteArea(s));
-  if (hasNumber(s)) title.append(numberChip(s));
-  if (s.formerNo) { const was = el("span", "wasno", "was " + s.formerNo); was.title = "Moved under another card; it was " + s.formerNo; title.append(was); }
+  const title = el("span", "stream-title" + (inPane ? " paneline panetitle" : ""));
+  // In the split view's pane the number and what goes with it stand on a line above the title (see headline below).
+  const headline = inPane ? el("div", "headline paneline") : null, numbered = headline || title;
+  numbered.append(...noteArea(s));
+  if (hasNumber(s)) numbered.append(numberChip(s));
+  if (s.formerNo) { const was = el("span", "wasno", "was " + s.formerNo); was.title = "Moved under another card; it was " + s.formerNo; numbered.append(was); }
   if (editingTitle) title.append(titleBox(s));
   else {
     // The title's last word and the buttons after it stay on one line, so that no button wraps alone.
@@ -4492,12 +4512,13 @@ function renderStream(s, inPane) {
   const under = parentLine(s);
   if (under) head.append(under);
   if (movable) head.append(dragHandle(s));
-  head.append(statePill(s, f, true), title);
-  const badges = el("span", "badges");
+  // The pane's first line: number, state, session, area, "needs you", "new" and the date at the right, then the title alone.
+  const badges = inPane ? headline : el("span", "badges");
+  if (inPane) badges.append(statePill(s, f, true)); else head.append(statePill(s, f, true), title);
   // The session that owns this card, on every card when several sessions share the board.
   if (sessionNames().length >= 2) badges.append(ownerChip(cardSession(s)));
   badges.append(...shareMarks(s), ...planMarks(s), ...doingPill(s, f, true), ...newsPills(f), el("span", "stream-meta", stamp(s)));
-  head.append(badges);
+  if (inPane) head.append(headline, title); else head.append(badges);
   markParked(s, head, title);
   if (s.team && s.team.track) head.append(...(s.team.teamLeft && s.state === "done" ? [] : [trackingLine(s.team.track)]));  // of a team left, it follows nothing
   else if (s.state === "blocked" && s.blocked) markBlocked(s, head, title);
@@ -6153,32 +6174,33 @@ function selectCard(id) {
   if (changed) showChosen(id);
 }
 function showChosen(id) { const pane = cardPane(); if (pane) pane.scrollTop = 0; if (tabs[id] === "talk") showNewest(id); }
-// A row of the list: the number, the title (cut) and the pills of the card's head but "new"; the summary, one line;
-// what comes next, the parked, blocked or recurring line when there is one, else the card's next step, with the last change
-// at the right. Its tooltip gives the title, the summary and what comes next whole, one to a line.
+// A row of the list. First line: the number, the state pill (and the doing pill), "2 need you" when more than one ask is open,
+// the area (where the All tab shows), a parked card's date, the search hits, the archive button of a done card, and the last
+// change at the right. Second line: the title, two lines at most. The tooltip gives the title, the summary and what comes next
+// whole, one to a line.
 function listRow(s) {
   const f = facts(s);
   const row = el("button", "splitrow" + frameClasses(s, f)); row.id = "row-" + s.id; row.dataset.stream = s.id;
   if (s.id === chosenId) row.setAttribute("aria-current", "true");
-  const first = el("span", "rowline");
+  const first = el("span", "rowline rowhead");
   if (hasNumber(s)) { const no = el("span", "wno"); no.append(el("span", "wnoW", "W"), cardLabel(s).slice(1)); first.append(no); }
-  first.append(...noteArea(s), el("span", "rowtitle", s.title || s.id));
-  if (s.state === "done" && !s.archived && state.canWrite) first.append(titleArchive(s));
+  first.append(statePill(s, f), ...doingPill(s, f));
+  if (f.open.length > 1 && !f.open.every(isFinishAsk)) first.append(el("span", "pill needs", f.open.length + " need you"));
+  first.append(...noteArea(s));
+  if (!chosenTab() && cardArea(s)) first.append(el("span", "areatag", cardArea(s)));
+  const parked = parkedNote(s) || blockedNote(s), repeats = recurringNote(s);
+  const until = parkedNote(s) ? showTime(s.due, "day").slice(5) : "";
+  if (until) first.append(el("span", "rowuntil" + (parked.overdue ? " overdue" : ""), "until " + until));
   const hits = state.query && state.hits[s.id];
   if (hits) first.append(el("span", "hitcount", hits.length + (hits.length === 1 ? " match" : " matches")));
-  first.append(statePill(s, f), ...doingPill(s, f));
+  if (s.state === "done" && !s.archived && state.canWrite) first.append(titleArchive(s));
+  first.append(el("span", "stream-meta rowstamp", stamp(s)));
   // Shown only when the list is narrow, where the pill is hidden: the card has an open ask.
   if (f.open.length) first.append(el("span", "rowdot"));
-  row.append(first);
-  const summary = s.summary ? timed("span", "rowtext", s.summary) : null;
-  if (summary) row.append(summary);
-  const last = el("span", "rowline"), parked = parkedNote(s) || blockedNote(s), repeats = recurringNote(s);
-  const next = parked ? el("span", "rowtext" + (parked.overdue ? " overdue" : ""), parked.text.split("\n").join(" "))
-    : repeats ? el("span", "rowtext", repeats)
-    : s.next ? timed("span", "rowtext", s.next) : el("span", "rowtext");
-  last.append(next, el("span", "stream-meta", stamp(s)));
-  row.append(last);
-  row.title = [s.title || s.id, summary ? summary.textContent : "", next.textContent].filter(Boolean).join("\n");
+  row.append(first, el("span", "rowtitle", s.title || s.id));
+  const summary = s.summary ? timed("span", "rowtext", s.summary).textContent : "";
+  const next = parked ? parked.text.split("\n").join(" ") : repeats ? repeats : s.next ? timed("span", "rowtext", s.next).textContent : "";
+  row.title = [s.title || s.id, summary, next].filter(Boolean).join("\n");
   row.addEventListener("click", () => selectCard(s.id));
   return row;
 }

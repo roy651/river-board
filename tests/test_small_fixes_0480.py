@@ -73,12 +73,13 @@ finish(look);
 
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
 class TitleWidthTest(unittest.TestCase):
-    """The card at the right of the split view, with every pill that stands beside a title: session, state, asks, new, time."""
+    """The card at the right of the split view, with every pill that stands near a title: state, session, asks, new, time. Since
+    0.49.0 they are a line above the title; in the stacked view they are still beside it, or under it where it is long."""
 
     MEASURE = """
 const measure = () => {
-  const head = byId("head-w1"), title = head.querySelector(".stream-title"), badges = head.querySelector(".badges"), t = title.getBoundingClientRect(), b = badges.getBoundingClientRect(), h = head.getBoundingClientRect();
-  return { lines: Math.round(title.offsetHeight / parseFloat(getComputedStyle(title).lineHeight)), under: b.top >= t.bottom, share: t.width / h.width,
+  const head = byId("head-w1"), title = head.querySelector(".stream-title"), badges = head.querySelector(".badges") || head.querySelector(".headline"), t = title.getBoundingClientRect(), b = badges.getBoundingClientRect(), h = head.getBoundingClientRect();
+  return { lines: Math.round(title.offsetHeight / parseFloat(getComputedStyle(title).lineHeight)), under: b.top >= t.bottom, above: b.bottom <= t.top + 1, share: t.width / h.width,
            pills: [...badges.children].map(p => p.textContent), inside: [...badges.children].every(p => p.getBoundingClientRect().right <= h.right + 1), tabs: head.parentElement.querySelector(".tabs").getBoundingClientRect().top >= h.bottom - 2 };
 };
 const divide = async (px) => { setListWidth(px); await wait(200); return measure(); };
@@ -96,20 +97,20 @@ const divide = async (px) => { setListWidth(px); await wait(200); return measure
             for divider in ("third", "wide", "narrow"):
                 look = result[divider]
                 with self.subTest(window=width, divider=divider):
-                    self.assertEqual(look["pills"][:3], ["design-docs", "2 need you", "new"])
+                    self.assertEqual(look["pills"][2:5], ["design-docs", "2 need you", "new"])
                     self.assertLessEqual(look["lines"], 2)
-                    self.assertTrue(look["inside"] and look["tabs"], look)
-            # Half the page for the list leaves no room beside the title, so the pills are under it.
-            self.assertTrue(result["wide"]["under"])
-            self.assertGreater(result["wide"]["share"], 0.6)
+                    self.assertTrue(look["inside"] and look["tabs"] and look["above"], look)
+            # The title has the whole width of the head, whatever the divider.
+            self.assertGreater(result["wide"]["share"], 0.8)
+            self.assertGreater(result["narrow"]["share"], 0.8)
 
-    def test_the_divider_moves_the_pills_both_ways(self):
+    def test_the_pills_stay_above_the_title_at_every_divider(self):
         result = self.measure(1372, "const first = await divide(9999); finish({ first, back: await divide(56), again: await divide(9999) });")
-        self.assertEqual([result[k]["under"] for k in ("first", "back", "again")], [True, False, True])
+        self.assertEqual([result[k]["above"] for k in ("first", "back", "again")], [True, True, True])
 
-    def test_a_short_title_keeps_the_pills_beside_it(self):
+    def test_a_short_title_is_one_line_under_the_pills(self):
         result = self.measure(1100, "finish({ wide: await divide(9999), narrow: await divide(56) });", title="Short one")
-        self.assertEqual([(result[k]["under"], result[k]["lines"] <= 2) for k in ("wide", "narrow")], [(False, True), (False, True)])
+        self.assertEqual([(result[k]["above"], result[k]["lines"]) for k in ("wide", "narrow")], [(True, 1), (True, 1)])
 
     def test_the_size_setting_and_a_title_being_edited(self):
         result = self.measure(1372, """
@@ -117,7 +118,7 @@ applySize(150); await wait(200); const zoomed = await divide(9999); applySize(10
 renaming.w1 = byId("head-w1").textContent && state.streams.find(s => s.id === "w1").title; render(); await wait(50);
 const box = byId("head-w1").querySelector(".titlebox"); finish({ zoomed, box: [box.value, box.scrollWidth <= box.clientWidth] });
 """)
-        self.assertEqual((result["zoomed"]["under"], result["zoomed"]["lines"] <= 2), (True, True))
+        self.assertEqual((result["zoomed"]["above"], result["zoomed"]["lines"] <= 2), (True, True))
         self.assertEqual(result["box"], [TITLE, True])
 
     def test_the_stacked_view_too_and_a_card_in_the_archive(self):

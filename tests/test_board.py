@@ -4534,7 +4534,7 @@ const read = { updatedAt: "2026-12-16T10:00:00Z", readAt: "2026-12-16T10:00:00Z"
 // A row as { cls, current, lines }: the first and last lines as [class, text] per part, the summary as [class, text].
 const rowOf = (s) => {
   const row = listRow(s);
-  const lines = row.children.map(line => line.className === "rowline" ? shape(line).map(c => typeof c === "string" ? c : [c[1], c[2]]) : [line.className, textOf(line)]);
+  const lines = row.children.map(line => line.className.startsWith("rowline") ? shape(line).map(c => typeof c === "string" ? c : [c[1], c[2]]) : [line.className, textOf(line)]);
   return { cls: row.className, id: row.id, current: row["aria-current"] || "", lines };
 };
 """
@@ -4567,9 +4567,9 @@ let stopped = false;
 })();
 """
         result = self.run_page_code(script)
-        # Only the done card that is not archived has the button, after the title and before the state.
+        # Only the done card that is not archived has the button, after the state and before the date.
         self.assertEqual(result["shown"], {"done": True, "running": False, "archived": False})
-        self.assertEqual(result["order"], ["wno", "rowtitle", "titlepen titlearchive", "pill done"])
+        self.assertEqual(result["order"], ["wno", "pill done", "titlepen titlearchive", "stream-meta rowstamp"])
         self.assertEqual(result["label"], ["button", "Move to archive", "Move to archive"])
         # The click archives the card and stops at the button: the row is not chosen.
         self.assertEqual((result["stopped"], result["chosenAfter"]), (True, ""))
@@ -4586,8 +4586,8 @@ let stopped = false;
         # the outer one, so here they are divs with the same classes.
         head = ('<div class="stream"><div class="stream-head"><span class="stream-title">Done'
                 '<button class="titlepen" id="pen">P</button><button class="titlepen titlearchive" id="headArchive">A</button></span></div></div>')
-        row = ('<div class="splitrow"><span class="rowline"><span class="rowtitle">Done</span>'
-               '<button class="titlepen titlearchive">A</button><span class="pill done">done</span></span></div>')
+        row = ('<div class="splitrow"><span class="rowline rowhead"><span class="pill done">done</span>'
+               '<button class="titlepen titlearchive">A</button></span><span class="rowtitle">Done</span></div>')
         lists = "".join('<div class="splitlist" data-w="%d" style="width: %dpx">%s</div>' % (w, w, row) for w in (200, 80))
         probe = """<script>
 const look = (n) => [getComputedStyle(n).opacity, getComputedStyle(n).display];
@@ -4622,35 +4622,30 @@ for (const [name, s] of Object.entries(cards)) {
   rows[name] = rowOf(s);
   expanded[s.id] = false;
   const headPill = shape(renderStream(s).children[0]).find(c => typeof c !== "string" && c[1].startsWith("pill"));
-  samePill[name] = JSON.stringify(headPill) === JSON.stringify(shape(listRow(s).children[0])[s.no ? 2 : 1]);
+  samePill[name] = JSON.stringify(headPill) === JSON.stringify(shape(listRow(s).children[0])[s.no ? 1 : 0]);
 }
 const tips = Object.fromEntries(Object.entries(cards).map(([name, s]) => [name, listRow(s).title]));
-const titleTips = Object.values(cards).map(s => listRow(s).children[0].children.find(n => n.className === "rowtitle").title);
+const titleTips = Object.values(cards).map(s => listRow(s).children[1].title);
 console.log(JSON.stringify({ rows, samePill, tips, titleTips }));
 """
         result = self.run_page_code(script)
         rows = result["rows"]
-        stamp = ["stream-meta", "12-16 10:00"]
+        stamp = ["stream-meta rowstamp", "12-16 10:00"]
         self.assertEqual(rows["parked"], {"cls": "splitrow st-parked dim wasread", "id": "row-p", "current": "", "lines": [
-            [["wno", "W5"], ["rowtitle", "Wait for the review"], ["pill parked", "parked"]],
-            ["rowtext", "The patch is sent."],
-            [["rowtext", "Parked. Waiting on the review. Due 2026-12-17 09:00 UTC."], stamp]]})
-        self.assertEqual(rows["overdue"]["lines"][1], [["rowtext overdue", "Parked. Waiting on a reply. Due 2026-12-15 09:00 UTC. Overdue."], stamp])
-        # A recurring card: the "scheduled" pill and its next run, not its `next`.
-        self.assertEqual(rows["recurring"]["lines"][0][2], ["pill scheduled", "scheduled"])
-        self.assertTrue(rows["recurring"]["lines"][1][0][1].startswith("Next run 2026-12-17 09:00 UTC. Repeats daily"), rows["recurring"])
-        # A result card: its number under the recurring card's, its ask, its next step. The back line stays in the pane.
+            [["wno", "W5"], ["pill parked", "parked"], ["rowuntil", "until 12-17"], stamp], ["rowtitle", "Wait for the review"]]})
+        self.assertEqual(rows["overdue"]["lines"][0][2], ["rowuntil overdue", "until 12-15"])
+        # A recurring card: the "scheduled" pill, and no date of its own; its next run is in the tooltip, not its `next`.
+        self.assertEqual(rows["recurring"]["lines"][0], [["wno", "W57"], ["pill scheduled", "scheduled"], stamp])
+        # A result card: its number under the recurring card's, its ask. The back line stays in the pane.
         self.assertEqual(rows["result"], {"cls": "splitrow need st-you wasread", "id": "row-r1", "current": "", "lines": [
-            [["wno", "W57.1"], ["rowtitle", "Nightly suite (W57): run 09:00"], ["pill you", "your move"], ["rowdot", ""]],
-            [["rowtext", "Read the failures"], stamp]]})
+            [["wno", "W57.1"], ["pill you", "your move"], stamp, ["rowdot", ""]], ["rowtitle", "Nightly suite (W57): run 09:00"]]})
         # The chosen row is marked, its class the state's alone. No "needs you" and no "new" pill: "your move" and the
         # row's frame say both. A card with nothing next keeps its stamp at the right.
         self.assertEqual(rows["needsNew"], {"cls": "splitrow need st-you", "id": "row-y", "current": "true", "lines": [
-            [["wno", "W7"], ["rowtitle", "A very long title that the list cuts with an ellipsis"], ["pill you", "your move"], ["rowdot", ""]],
-            ["rowtext", "Two ways to go."],
-            [["rowtext", ""], ["stream-meta", "12-16 11:00"]]]})
-        self.assertEqual(rows["sending"]["lines"][0][2], ["pill sending", "sent to Claude"])
-        self.assertEqual(rows["archived"]["lines"], [[["wno", "W2"], ["rowtitle", "Old"], ["pill done", "done"]], [["rowtext", "Nothing left"], stamp]])
+            [["wno", "W7"], ["pill you", "your move"], ["stream-meta rowstamp", "12-16 11:00"], ["rowdot", ""]],
+            ["rowtitle", "A very long title that the list cuts with an ellipsis"]]})
+        self.assertEqual(rows["sending"]["lines"][0][1], ["pill sending", "sent to Claude"])
+        self.assertEqual(rows["archived"]["lines"], [[["wno", "W2"], ["pill done", "done"], stamp], ["rowtitle", "Old"]])
         # One pill for head and row: the row's pill is the head's, tooltip included, for every kind of card.
         self.assertEqual(result["samePill"], {name: True for name in rows})
         # The row's tooltip: the title, the summary and what comes next, whole, one to a line; the title's own is gone.
@@ -4915,9 +4910,9 @@ document.getElementById("out").textContent = JSON.stringify(out);
         result = json.loads(found.group(1).replace("&quot;", '"').replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">"))
         lists = result["lists"]
         numbered, asks = [True, True, True, False, True, True, True, True], [False, True, False, False, False, False, True, True]
-        full = ["wno", "rowtitle", "pill", "rowtext", "stream-meta"]
+        full = ["wno", "rowtitle", "pill", "stream-meta"]
         expected = {
-            # Wide: the full row as before, the dot hidden (the pill says it).
+            # Wide: the number, the pill, the date and the title, the dot hidden (the pill says it).
             "300": [full if n else full[1:] for n in numbered],
             # 160 to 240: number and title, the dot on a card with an open ask.
             "200": [(["wno"] if n else []) + ["rowtitle"] + (["rowdot"] if a else []) for n, a in zip(numbered, asks)],
