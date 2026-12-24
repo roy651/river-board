@@ -43,6 +43,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import agent
 import board_areas
 import board_close
+import board_connect
 import board_doctor
 import board_driver
 import board_explain
@@ -251,6 +252,11 @@ STAND_IN = """
     answer: (body) => call("POST", "/api/answer", body),
     // Ends the waiter of the session whose tab the person closed, when one is connected.
     endWaiter: (session) => call("POST", "/api/end-waiter", { session }),
+    // The sessions that are not on the board (board_connect.py), which come as `offers` with onListening.
+    connect: {
+      answer: (body) => call("POST", "/api/connect", Object.assign({ page: true }, body)),
+      find: (body) => call("POST", "/api/connect/find", Object.assign({ page: true }, body)),
+    },
     // The team (see board_team.py): the link's state and the roster, and the person's team actions. The member token
     // stays with the board's server.
     team: {
@@ -623,6 +629,8 @@ class Store:
         self.on_write = None
         # What runs the turns of an agent that cannot wake by itself (board_driver.py). It looks after each batch.
         self.driver = None
+        # The sessions that are not on the board (board_connect.py).
+        self.connect = None
         # True while the team link waits on the hub for something that must not be dropped (a removal, a leave): the
         # server does not exit idle then.
         self.busy = None
@@ -1279,6 +1287,7 @@ class Store:
             self.broadcast(event_text("listening", {"sessions": self.waiting_sessions(), "home": self.home_session(), "records": self.records_for_page(),
                                                     "agent": dict(agent.abilities(own), name=own.SHORT_NAME, repliesThroughHooks=own.REPLIES_THROUGH_HOOKS),
                                                     "drive": self.driver.view() if self.driver else {},
+                                                    "offers": self.connect.for_page() if self.connect else [],
                                                     "drivable": {adapter.SESSION_NAME: dict(drive_fields(adapter), problem=self.driver.problem(adapter) if self.driver else None, about=adapter.DRIVE_INFO, since=self.driver.since_of(adapter) if self.driver else None)
                                                                  for adapter in board_driver.driven_adapters()},
                                                     "steps": board_steps.for_page(self, self.pointer_file.parent.parent)}))
@@ -1603,6 +1612,15 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("tab") == "team":
                 self.server.team.wake_poll()  # the cache reads the hub at once when its last read is older than 15 s
             self.send_json(200, {"active": self.server.store.page_in_use()})
+        elif url.path == "/api/connect":
+            # Connect or "Not this one" on the page: {page, sid, answer, name}.
+            self.send_json(200, self.server.store.connect.press(body))
+        elif url.path == "/api/connect/find":
+            # "Find running sessions" on the page, and `forget`, which puts its answer away.
+            self.send_json(200, self.server.store.connect.find(body))
+        elif url.path == "/api/connect/look":
+            self.server.store.connect.look()  # the background hook wrote an offer
+            self.send_json(200, {})
         elif url.path == "/api/end-waiter":
             # The page asks this after the person closed a session's tab.
             if not isinstance(body.get("session"), str):
@@ -1896,6 +1914,10 @@ def watch_presence(store):
         except Exception as error:
             print("The stops of the sessions were not read: " + repr(error), file=sys.stderr, flush=True)
         try:
+            store.connect.look()
+        except Exception as error:
+            print("The new sessions were not read: " + repr(error), file=sys.stderr, flush=True)
+        try:
             store.follow_home()  # board.json can get another session name while the server runs
         except Exception as error:
             print("The areas did not follow the home session's name: " + repr(error), file=sys.stderr, flush=True)
@@ -1990,6 +2012,7 @@ def main():
     server.project = project
     server.explaining = threading.Lock()  # one Explain call at a time on this board
     server.store.driver = board_driver.Driver(server.store, board_dir, project)
+    server.store.connect = board_connect.Connect(server.store, project)
     server.store.take_stops()
     for name in ["SIGTERM", "SIGINT", "SIGHUP"]:  # Windows has no SIGHUP
         if hasattr(signal, name):

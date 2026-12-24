@@ -974,6 +974,8 @@ The page sends Codex no requests. In the cog the person can:
 - tick "Board on my phone (private claude.ai page)", which the page writes as `meta/mirror.wanted`, and set the
   phone pushes for done cards, results and due cards, the hours of reads after a push and the quiet hours, which it
   writes to `meta/settings` (see "Board on the phone" and "Phone push");
+- tick "Offer new sessions to connect", on by default, which the page writes as `meta/settings.offerSessions`: the page
+  offers each new session in the board's folder, and the plugin's hooks look after the connected ones. It needs nothing from you;
 - tick "Overview in the morning digest", which the page writes as `meta/settings.overviewInDigest` (see "Written
   overview");
 - tick "Bob works without asking (risky)", shown on a board with an IBM Bob session, which the page writes as

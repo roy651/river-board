@@ -171,6 +171,7 @@ import board_doctor
 import board_hooks
 import board_items
 import board_notes
+import board_offers
 import board_overview
 import board_phone
 import board_phone_helper
@@ -481,6 +482,10 @@ def agent_session(folder):
     Bob skill says so), and there the two are one."""
     adapter = agent.current()
     own = getattr(adapter, "SESSION_NAME", None)
+    if adapter.REPLIES_THROUGH_HOOKS and not os.environ.get(SESSION_VARIABLE):
+        connected = connected_as(folder, adapter.session_id())
+        if connected:
+            return connected
     if not own:
         return None
     here = pointer(folder)
@@ -488,6 +493,12 @@ def agent_session(folder):
         return here.get("session")
     given = (os.environ.get(SESSION_VARIABLE) or "").strip()
     return given or own
+
+
+def connected_as(folder, conversation_id):
+    """The name the person gave this conversation with Connect on the page (board_connect.py), or None."""
+    project = board_offers.nearest_board(folder)[0] if conversation_id else None
+    return board_offers.connected_name(project, conversation_id) if project else None
 
 
 # Other boards of this user, and joining one.

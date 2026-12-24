@@ -34,6 +34,9 @@ names the adapter for a hook whose environment does not tell (Codex's hooks.json
 failed, when a turn ended with an error of the agent's service (Claude Code's StopFailure): it leaves a file for each board of
 the conversation that says why (board_stops.py), and asks no server, so a server that is down or hangs costs it nothing.
 
+start and prompt also offer the session of an agent without a waiter to the board (board_offers.py). On Claude Code a hook of its own
+does, which waits in the background and wakes the session (board_waker.py).
+
 An agent whose shell has no session id (the adapter has note_session: Bob) learns it from start and prompt, which note
 the session as the folder's latest (note_session below).
 An agent that names its own sessions (the adapter has SESSION_NAME: Bob) works as the session board.agent_session
@@ -59,6 +62,8 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+import board_offers
 
 HOOK_SECONDS = 5
 TURN_TEXT_MAX = 20000
@@ -142,7 +147,7 @@ def server_of(hook):
         return adapter, sid, board.read_server_file(folder), folder, os.environ.get(board.SESSION_VARIABLE), hook_folder
     folder = board_folder_of(hook_folder)
     if folder:
-        session = board.agent_session(hook_folder.resolve()) or board.board_folder(hook_folder.resolve())[1]
+        session = (board_offers.connected_name(folder, sid) if adapter.REPLIES_THROUGH_HOOKS else None) or board.agent_session(hook_folder.resolve()) or board.board_folder(hook_folder.resolve())[1]
         return adapter, sid, board.read_server_file(folder), folder, session, hook_folder
     folder = recorded_board(sid)
     if not folder:
@@ -538,6 +543,14 @@ def chat_check(adapter, hook, sid, folder, kept):
     return adapter.stop_block(CHAT_REMINDER)
 
 
+def offer_session(event, hook):
+    """Offers a new session to its folder's board (board_offers.py). In Claude Code a hook of its own does (board_waker.py)."""
+    import agent
+    adapter = agent.current()
+    sid, folder = adapter.hook_session(hook)
+    board_offers.offer_from_hook(event, hook, adapter, sid, folder)
+
+
 def is_no_prompt(event, hook):
     """True for a prompt the person did not write, on an agent that sends others as prompts too (the adapter's person_typed)."""
     import agent
@@ -559,6 +572,10 @@ def run(event, hook, said):
         pass  # a hook never disturbs the session
     if event == "failed":
         return
+    try:
+        offer_session(event, hook)
+    except BaseException:
+        pass  # the same
     try:
         said[0] = {"stop": stop, "start": start, "prompt": prompt}[event](hook) or ""
     except BaseException:

@@ -33,6 +33,14 @@ plugin.json has no heading here.
   invite on the Team page shows that line beside the link.
 - `--agent` of the installer can be given more than once.
 - Fixed: the log of the board's server (`.claude/board/server.log`) had the invite link of a team in it. It no longer writes it.
+- **A new session connects with one press.** A Claude Code session you start in the board's folder shows in a line above the cards, with
+  Connect and "Not this one". After Connect it wakes, joins the board under the name you see in the box, and listens. You type nothing,
+  and it spends nothing before that. `/board` works as before.
+- "Find running sessions" in the + menu shows the sessions that run in this folder already and are not on the board. A session that does not
+  know this version yet needs `/reload-plugins` typed in it once.
+- A session on the board that has stopped listening is woken when something waits for it, also after you resumed it.
+- Codex, Bob and Antigravity sessions show there too. Connect gives them their name on the board; they read what you write at their next turn, as before.
+- To turn all of this off, clear "Offer new sessions to connect" in the settings menu.
 
 ## 0.50.1 (2026-12-24)
 

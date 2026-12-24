@@ -209,6 +209,17 @@ button.compactbtn.bad { color: var(--bad); border-color: var(--bad); }
 .waitchoice { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .sessionlines { display: flex; flex-direction: column; gap: 6px; }
 .sessionlines:empty { display: none; }
+/* The sessions that are not on the board (see drawOffers): a quiet line each. */
+.offers { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.offers[hidden] { display: none; }
+.offer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 4px; }
+.offer .offerwords { flex: 1 1 22em; min-width: 0; overflow-wrap: anywhere; }
+.offer .offermeta { color: var(--muted); font-size: 13px; }
+.offer .offerdo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.offer label { color: var(--muted); font-size: 13px; }
+.offer input.line { width: 14em; max-width: 100%; padding: 4px 8px; }
+.offer .copy { position: static; }
+.offer pre { margin: 0; border: 0; white-space: pre-wrap; font-family: var(--mono); font-size: 12.5px; padding: 2px 6px; background: var(--surface); border-radius: 3px; overflow-wrap: anywhere; }
 h2 { font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
 section { min-width: 0; }
 .stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -942,6 +953,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
   </div>
   <div class="tabs sessiontabs" id="boardTabs" role="tablist" aria-label="Areas" hidden></div>
   <div class="sessionlines" id="sessionLines" role="status"></div>
+  <section class="offers" id="offers" aria-label="Sessions that are not on the board" hidden></section>
   <div class="err" id="err" hidden></div>
   <div id="updateDone" class="updatedone" role="status" hidden></div>
   <div id="firstSteps" hidden></div>
@@ -7122,6 +7134,98 @@ document.addEventListener("click", (ev) => { if (!addMenu.hidden && !ev.target.c
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !addMenu.hidden) { showAddMenu(false); addButton.focus(); } });
 document.getElementById("nsCancel").addEventListener("click", () => { newForm.hidden = true; render(); });
 
+// The sessions that are not on the board (board_connect.py), above the cards: `offers`, which comes with onListening. Each is a line
+// with Connect, under the name in its box, and "Not this one". After Connect the line says how far it is, and it goes when the session
+// listens. More than OFFERS_SHOWN are folded. "Find running sessions" adds those that began before the board could know of them.
+const OFFERS_SHOWN = 3, offersBox = document.getElementById("offers");
+const offerNames = {}, offerErrors = {};   // by session id: what the person typed as its name, and why the board refused
+let offers = [], allOffers = false, findSaid = "", offersDrawn = "";
+function offerButton(id, label, press, look) {
+  const b = el("button", look || "small", label); b.type = "button"; b.id = id;
+  b.addEventListener("click", async () => { b.disabled = true; await press(); b.disabled = false; });
+  return b;
+}
+async function answerOffer(sid, body) {
+  delete offerErrors[sid];
+  try { await window.board.connect.answer(Object.assign({ sid }, body)); }
+  catch (e) { offerErrors[sid] = "Not done: " + (e && e.message || "the board's server did not answer") + "."; }
+  drawOffers();
+}
+function offerWords(offer) {
+  const who = el("b", null, offer.title || offer.agent + " session"), words = el("span", "offerwords"), late = offer.state === "late";
+  if (offer.state === "connecting") words.append("Connecting ", who, " as " + offer.name + ". It shows here until it listens.");
+  else if (late) words.append(who, " does not listen as " + offer.name + " yet. It may be in the middle of a turn, or wait for you in its window.");
+  else if (!offer.reached) words.append("Running, not on this board: ", who);
+  else words.append("New session in this folder: ", who);
+  const about = [offer.title ? offer.agent : "", offer.folder && "in " + offer.folder, offer.at && "since " + showTime(offer.at, Date.now() - logTime(offer.at) < 43200000 ? "time" : "stamp"), offer.doing].filter(Boolean).join(", ");
+  words.append(" ", el("span", "offermeta", about));
+  if (offer.type && !offer.reached) words.append(el("div", "offermeta", offer.type === "/reload-plugins" ? "The board cannot reach it yet. After this and any message, it shows here with Connect." : "It was sent away here before."));
+  if (!offer.wakes) words.append(el("div", "offermeta", offer.agent + " reads what you write at its next turn. Connect gives it its name on the board."));
+  if (offerErrors[offer.sid]) words.append(el("div", "err", offerErrors[offer.sid]));
+  return words;
+}
+function offerLine(offer) {
+  const line = el("div", "offer"), act = el("div", "offerdo"), sid = offer.sid;
+  const no = offerButton("offerNo-" + sid, "Not this one", () => answerOffer(sid, { answer: "no" }));
+  if (offer.type && (offer.state === "late" || !offer.reached)) act.append(el("label", null, "Type in it"), el("pre", null, offer.type), copyButton(offer.type));
+  if (offer.state === "late") act.append(offerButton("offerAgain-" + sid, "Try again", () => answerOffer(sid, { answer: "connect", name: offer.name })));
+  if (offer.state === "new" && offer.reached) {
+    const name = el("input", "line"), label = el("label", null, "as");
+    name.type = "text"; name.maxLength = 60; name.id = "offerName-" + sid; label.htmlFor = name.id; name.autocomplete = "off"; name.spellcheck = false;
+    name.setAttribute("aria-label", "Its name on the board"); name.value = sid in offerNames ? offerNames[sid] : offer.name;
+    name.addEventListener("input", () => { offerNames[sid] = name.value; });
+    const connect = offerButton("offerYes-" + sid, "Connect", () => answerOffer(sid, { answer: "connect", name: name.value }), "small primary");
+    name.addEventListener("keydown", (ev) => { if (ev.key === "Enter") connect.click(); });
+    act.append(connect, label, name);
+  }
+  act.append(no);
+  line.append(offerWords(offer), act);
+  return line;
+}
+function drawOffers() {
+  const shown = settingsDoc().offerSessions === false ? [] : offers, now = JSON.stringify([shown, allOffers, findSaid, offerErrors]);
+  if (now === offersDrawn) return;   // a line with the person's cursor in it is drawn again only when something changed
+  offersDrawn = now;
+  const focused = offersBox.contains(document.activeElement) ? document.activeElement.id : "";
+  const lines = (allOffers ? shown : shown.slice(0, OFFERS_SHOWN)).map(offerLine);
+  if (shown.length > OFFERS_SHOWN) lines.push(offerButton("offersMore", allOffers ? "Show fewer" : plural(shown.length - OFFERS_SHOWN, "more session"), () => { allOffers = !allOffers; drawOffers(); }, "linkbtn"));
+  if (findSaid) {
+    const said = el("div", "row"); said.setAttribute("role", "status");
+    said.append(el("span", "hint", findSaid), offerButton("findDone", "Close", async () => { findSaid = ""; await window.board.connect.find({ forget: true }).catch(() => {}); drawOffers(); }));
+    lines.push(said);
+  }
+  offersBox.replaceChildren(...lines); offersBox.hidden = !lines.length;
+  if (focused && document.getElementById(focused)) document.getElementById(focused).focus();
+}
+// "Find running sessions" in the + menu.
+const findSessions = el("button", null, "Find running sessions"); findSessions.type = "button"; findSessions.id = "findSessions"; findSessions.setAttribute("role", "menuitem");
+findSessions.addEventListener("click", async () => {
+  showAddMenu(false); findSaid = "Looking for running sessions…"; drawOffers();
+  try { const { found } = await window.board.connect.find({}); findSaid = found ? "Found " + plural(found, "running session") + " in this folder that " + (found === 1 ? "is" : "are") + " not on this board." : "No other running session was found in this folder."; }
+  catch (e) { findSaid = "Not found out: " + (e && e.message || "the board's server did not answer") + "."; }
+  drawOffers();
+});
+// "Offer new sessions to connect" in the cog writes meta/settings.offerSessions, on when absent.
+const offerRow = el("div", "menuitem"), offerBox = el("input"), offerInfo = el("button", "infobtn", "i"), offerTip = el("span", "menutip",
+  "On: a session you start in this board's folder shows above the cards, with Connect and Not this one. It spends nothing until you press Connect. A connected session is also "
+  + "woken when something waits for it and it has stopped listening. Off: none of this. Turned on again, it counts for an open session from the end of its next turn.");
+offerBox.type = "checkbox"; offerBox.id = "offerSessions"; offerInfo.type = "button"; offerTip.id = "offerSessionsTip"; offerTip.setAttribute("role", "tooltip");
+offerInfo.setAttribute("aria-label", "About: Offer new sessions to connect"); offerInfo.setAttribute("aria-describedby", offerTip.id); offerInfo.setAttribute("aria-expanded", "false");
+function showOfferSetting() { offerBox.checked = settingsDoc().offerSessions !== false; findSessions.hidden = !offerBox.checked; drawOffers(); }
+offerBox.addEventListener("change", async () => {
+  offerBox.disabled = true;
+  try { await saveSettings({ offerSessions: offerBox.checked }); menuHint.textContent = "Saved."; }
+  catch (e) { menuHint.textContent = "Could not save: " + (e && e.message || "unknown error") + "."; showOfferSetting(); }
+  offerBox.disabled = false;
+});
+if (window.board && window.board.connect) {   // not with a server of an older version
+  const label = el("label", "check"); label.append(offerBox, " Offer new sessions to connect");
+  offerRow.append(label, offerInfo, offerTip);
+  document.getElementById("echoReplies").closest("label").after(offerRow);
+  document.getElementById("addArea").after(findSessions);
+  window.board.onListening((now) => { offers = now.offers || []; showOfferSetting(); });
+}
+
 // The form is drawn once, not by render(), so its files are drawn on their own.
 const newStreamDraft = { files: [] };
 function drawNewStreamFiles() {
@@ -8614,6 +8718,7 @@ function start() {
     if (name === "items" || name === "streams") noticeNew(name);
     if (name === "items") for (const item of state.items) if (drafts[item.id] || onTheWay[item.id]) forgetOldAnswer(item);
     if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showBobAlone(); showAntigravityAlone(); showPhoneSettings(); }
+    if (name === "meta" && window.board && window.board.connect) showOfferSetting();
     const last = !seen.has(name) && state.loaded === COLLECTIONS.length - 1;
     if (!seen.has(name)) { seen.add(name); state.loaded++; }
     if (state.loaded >= COLLECTIONS.length) dropSettledChoices();

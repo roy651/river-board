@@ -17,6 +17,7 @@ import re
 import shlex
 import shutil
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 
 import board_platform
@@ -586,6 +587,38 @@ def helper_was_stopped(helper_id):
     except (ValueError, AttributeError, TypeError):
         listed = None
     return listed is not None and listed.get(helper_id, "stopped") == "stopped"
+
+
+def background_hook_session(hook):
+    """(session id, folder, process) for the hook that waits in the background (board_waker.py), or None where it has nothing to wait
+    for: `claude -p` and the Agent SDK, whose sessions no person sits at, and a Claude Code before 2.1.214, which does not say its
+    process. That one may not know hooks in the background either, and would wait for the hook."""
+    process = os.environ.get("CLAUDE_PID", "")
+    if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk") or not process.isdigit():
+        return None
+    return hook_session(hook) + (int(process),)
+
+
+def running_sessions():
+    """The sessions that run on this machine and the background ones that wait, from `claude agents --json`, the supported way to read
+    them: [{sid, folder, name, at, doing, pid}], or None when it does not answer. A session without an id is left out."""
+    worked, printed = run_helper_command("agents", "--json") if cli_executable() else (False, "")
+    try:
+        listed = json.loads(printed) if worked else None
+    except ValueError:
+        listed = None
+    if not isinstance(listed, list):
+        return None
+    return [session_entry(entry) for entry in listed if isinstance(entry, dict) and isinstance(entry.get("sessionId"), str) and isinstance(entry.get("cwd"), str)]
+
+
+def session_entry(entry):
+    """`doing` is what the session does now: working, waiting for the person, or idle."""
+    doing = "works" if entry.get("status") == "busy" else "waits for you" if entry.get("status") == "waiting" or entry.get("state") == "blocked" else "idle"
+    began = entry.get("startedAt")
+    at = datetime.fromtimestamp(began / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if isinstance(began, (int, float)) else ""
+    return {"sid": entry["sessionId"], "folder": entry["cwd"], "name": str(entry.get("name") or ""), "at": at, "pid": entry.get("pid"),
+            "doing": ("in the background, " if entry.get("kind") == "background" else "") + doing}
 
 
 def helper_answer(hook):

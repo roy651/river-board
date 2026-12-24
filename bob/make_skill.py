@@ -31,7 +31,7 @@ RENAMES = [
 ]
 
 # Sections Bob skips (the preface says so): no meters, no claude.ai artifact tools, no phone push.
-LEFT_OUT = ["Session meters", "Board on the phone", "Phone push"]
+LEFT_OUT = ["Connected on the page", "Session meters", "Board on the phone", "Phone push"]
 
 
 # The steps that start, restart or stop the waiter, each found once in the Claude Code text (the maker fails when one

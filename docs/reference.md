@@ -102,6 +102,9 @@ check off there.
   wakes the session with nothing typed in the chat. It says "running" while a card runs or the session works on a
   reply it has read, and "away" when no session listens. A card owned by a second session says whether that session
   is listening.
+- **New sessions connect with one press**: a session you start in the board's folder, or below it, shows in a line above the
+  cards. Press Connect, with the name it proposes or your own, and it works on the board: nothing is typed, and it spends nothing
+  before that. "Not this one" is remembered for that conversation. See [Connecting a session](#connecting-a-session).
 - **"not listening"**: a session that owns a card on the board and has had no waiter connected for a minute is marked
   "not listening" on its cards' session chips and its session tab, and, for the home session, on the header's chip.
   Its replies wait until it listens again. A shorter gap, such as a reconnect, shows nothing. A busy session, one
@@ -152,7 +155,7 @@ check off there.
 - **An archive** for finished streams, and **a log**: every card's transcript in one timeline, one short line each,
   folded until you open it, and off in the cog if you do not use it.
 - **A settings menu** (the cog in the header), in two columns, or one on a small window. **Agents**: Bob works without asking and Antigravity works without asking,
-  Overview in the morning digest, Echo my replies in the chat (each of them off by default) and Explain with. **Phone**: the board on
+  Overview in the morning digest, Echo my replies in the chat (each of them off by default), Offer new sessions to connect (on by default) and Explain with. **Phone**: the board on
   your phone, its pushes and its reads. **Look**: theme, colours, size and width, for your own view. **Board**: title, countdowns, time
   zone, Order cards manually, Alerts, Show pins, Show the log, Keep the header in view. The i beside a setting says what it means. At
   the foot: What's new, First steps, Connection check, Install as an app, and the version of the board server that is running, which
@@ -200,6 +203,29 @@ what you type and what Claude writes never overwrite each other. Claude reads an
 command line over the server. After `/board`, Claude runs `board.py wait` in the background: it ends, and wakes
 the session, when a reply waits or a parked card comes due on one of that session's cards. Each session waits
 under its own name: the server refuses a second waiter under a name that already listens.
+
+### Connecting a session
+
+In Claude Code the plugin has a hook that runs in the background, from the start of a session and again after each turn. In a folder
+with no board, there or above, it ends at once. Otherwise it writes the session's offer into `.claude/board/connect/`, and the page
+shows a line for it, three at most until you unfold the rest. The line goes when the session ends.
+
+- **Connect** wakes the session, which reads the board's skill, joins under the name in the box and listens. The name proposed is the
+  home session's while no other session works as it. When the session does not listen within two minutes, the line says what to type
+  in it, with Copy. It may be in the middle of a turn, or wait for a permission.
+- **Not this one** is kept by the conversation's id, also when you resume it.
+- **After that** the hook looks after the session: when a reply or a due card waits and its waiter has been gone for a minute, the
+  hook wakes it. It says the same thing twice at most, ten minutes apart, and leaves 30 seconds between two wakes.
+- **Find running sessions**, in the + menu, asks Claude Code (`claude agents --json`) which sessions run in this folder and are not
+  on the board. One that began before the plugin was there, or with an older version of it, needs `/reload-plugins` typed in it once,
+  and then any message.
+- **Not offered**: sessions the board starts itself, `claude -p`, subagents, and a Claude Code older than 2.1.214.
+- **Codex, Bob and Antigravity** offer their sessions too. They read what you write at their next turn, as before, so Connect only
+  gives the session its name on the board.
+- **Off**: "Offer new sessions to connect" in the cog. `/board` works with it on or off.
+
+Each open session in a folder with a board has one such process, about 25 MB. Only the page can connect a session: it sends the
+session's id and a name, and never a command.
 
 A session in another folder can work on the same board. Every server lists its board in
 `boards/` of the shared folder (see [Files](#files)) (folder, title and home session, no address or token). When `/board` runs in a
