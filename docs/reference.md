@@ -4,19 +4,20 @@ Everything the board does, in detail. For what it is and a quick start, see the 
 
 ## Quick install
 
-In a terminal, in your project's folder: `curl -fsSL https://raw.githubusercontent.com/roy651/cc-plugins/main/plugins/river-board/install.sh | sh`. It works for IBM Bob, Codex
+In a terminal, in your project's folder: `curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh | sh`. It works for IBM Bob, Codex
 and Claude Code, and the same line updates. What it does, its options and the steps by hand are in [Install](#install).
 
-For Claude Code alone, in a shell: `claude plugin install river-board --marketplace roy651/cc-plugins`. In a session:
-`/plugin install river-board --marketplace roy651/cc-plugins`. Either adds the marketplace when it is not added yet.
+For Claude Code alone, in a shell: `claude plugin install river-board --marketplace roy651/river-board`. In a session:
+`/plugin install river-board --marketplace roy651/river-board`. Either adds the marketplace when it is not added yet.
 A session that was already running then needs `/reload-plugins`. A new session needs nothing.
 
 ### Updates
 
-Turn on auto-update once: `/plugin`, the Marketplaces tab, `cc-plugins`, auto-update (off by default). Claude Code
+Turn on auto-update once: `/plugin`, the Marketplaces tab, `river-board`, auto-update (off by default). Who installed it before 0.50.0
+has it from the marketplace `cc-plugins`, which goes on giving new versions: read `cc-plugins` for the marketplace's name below. Claude Code
 then installs a new version on disk by itself, within 10 minutes after the first message of an interactive session.
 A session that was already running loads it with `/reload-plugins`, a new session loads it at start. Without
-auto-update, in a shell: `claude plugin marketplace update cc-plugins && claude plugin update river-board@cc-plugins`.
+auto-update, in a shell: `claude plugin marketplace update river-board && claude plugin update river-board@river-board`.
 
 After an update, the next board command of an updated session restarts the board's server on the new version, and
 `/river-board:board` does it at once. The open page reconnects by itself, and reloads once the server runs a newer version than
@@ -35,7 +36,7 @@ the versions you do not run yet marked New. The settings menu opens What's new t
 To know the published version, the board's server reads river-board's `plugin.json` and `CHANGELOG.md` once a day
 from the GitHub repository of the marketplace you installed it from, as Claude Code records it in
 `~/.claude/plugins/known_marketplaces.json` (`raw.githubusercontent.com/<owner>/<repo>/<ref or default
-branch>/<river-board's folder>/`). It sends nothing else, gives up after 5 seconds, says nothing on a failure and tries
+branch>/<river-board's folder>/`), or, where the marketplace names a repository of its own for river-board, from that one. It sends nothing else, gives up after 5 seconds, says nothing on a failure and tries
 again an hour later (a day later after an HTTP 4xx answer, such as a private repository), and keeps the answer in
 `published.json` of the shared folder (see [Files](#files)), one entry per marketplace address. A marketplace in a local folder
 has no published version, so there is no check. The plugin option **Check GitHub daily for a newer river-board**
@@ -284,14 +285,14 @@ shows in the browser's history and in a downloaded file's "where from" details. 
 The one line, in your project's folder:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/roy651/cc-plugins/main/plugins/river-board/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh | sh
 ```
 
 `install.sh` finds `python3`, fetches River Board into a temporary folder and starts `board_install.py` from it, which says in at
 most six lines what it found and what it will write, and asks once. Then:
 
-- Its files go to `~/.river-board/app`: a shallow git clone, or GitHub's archive where git is missing. The folder is renamed into
-  place whole. `.river-board-install.json` in it notes the source, the commit and the files.
+- Its files go to `plugins/river-board` in `~/.river-board/app`: a shallow git clone, or GitHub's archive where git is missing. The folder is renamed into
+  place whole. `.river-board-install.json` in `~/.river-board/app` notes the source, the commit and the files.
 - **IBM Bob and Codex** are connected from there, as `board.py init` does it (see [init](#init)). Hooks that run another copy of River
   Board, such as a clone of yours, are named in those lines and move at your yes. The other copy stays as it is.
 - **Antigravity**, beside another agent, has a question of its own, which says that Google may read and train on what is written on a
@@ -346,9 +347,9 @@ with `git add -f` and take the `*` out of `.claude/board/.gitignore`.
 For Codex or Bob without the one line, clone the repository to a folder that stays, since the hooks run from there:
 
 ```
-git clone https://github.com/roy651/cc-plugins ~/cc-plugins
-python3 ~/cc-plugins/plugins/river-board/skills/board/board.py init --agent bob
-python3 ~/cc-plugins/plugins/river-board/skills/board/board.py init --agent bob --yes
+git clone https://github.com/roy651/river-board ~/river-board
+python3 ~/river-board/skills/board/board.py init --agent bob
+python3 ~/river-board/skills/board/board.py init --agent bob --yes
 ```
 
 The first `init` shows what it would write, the second writes it. For Codex the name is `codex`. Then:
@@ -358,7 +359,7 @@ The first `init` shows what it would write, the second writes it. For Codex the 
 - **Codex**: start it in the project's folder with `codex -c sandbox_workspace_write.network_access=true`, since its sandbox blocks the board's
   address otherwise (see [Codex](#codex)). Trust the folder and the three hooks when Codex asks, and type `$river-board open`.
 
-To update: `git -C ~/cc-plugins pull`, then the last `init` command again. The command in a session is still `/board` (full form
+To update: `git -C ~/river-board pull`, then the last `init` command again. The command in a session is still `/board` (full form
 `/river-board:board`) on Claude Code.
 
 ## Use
@@ -1304,7 +1305,7 @@ button (Claude Code: `claude --resume <id>` in the folder it started in; Codex: 
 `python3 <the board's scripts folder>/board.py init [--agent claude|codex|bob|antigravity|all] [--yes] [--undo]` finds the agents
 on PATH (`claude`, `codex`, `bob`, `agy`) and connects the one `--agent` names, or the only one found, or asks which. For
 Claude Code it changes nothing and says the install command
-(`claude plugin install river-board --marketplace roy651/cc-plugins`): the plugin system owns the hooks. For Codex it
+(`claude plugin install river-board --marketplace roy651/river-board`): the plugin system owns the hooks. For Codex it
 does what "Codex" above says, each change shown first and made only with `--yes`, then runs `doctor`. For Bob it
 writes the plugin folder "Bob" above describes, also only with `--yes`, and for Antigravity the one in this project. A skill link to another copy of river-board
 (the plugin moved, or a new version in Claude Code's cache) is replaced; any other file or link there is refused. It

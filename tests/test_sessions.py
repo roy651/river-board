@@ -39,7 +39,7 @@ ALPHA_ID = "11111111-1111-4111-8111-111111111111"
 OTHER_ID = "22222222-2222-4222-8222-222222222222"
 THIRD_ID = "44444444-4444-4444-8444-444444444444"
 CODEX_ID = "019b2a6e-7c1d-7b52-9a40-3f2e8d1c5a77"
-OLD_COMMIT = "a71c2a5"  # river-board 0.35.4, the version before the session record
+OLD_COMMIT = "3ab142b"  # river-board 0.35.4, the version before the session record
 
 
 def iso(moment):

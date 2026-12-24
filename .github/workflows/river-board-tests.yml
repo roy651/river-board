@@ -56,5 +56,4 @@ jobs:
           git --version
 
       - name: Tests
-        working-directory: plugins/river-board
         run: python tests/run_parallel.py --shard ${{ matrix.part }}/3

@@ -7,8 +7,8 @@
 <p align="center">Every stream of work, one place to steer.</p>
 
 <p align="center">
-  <a href=".claude-plugin/plugin.json"><img alt="Version" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Froy651%2Fcc-plugins%2Fmain%2Fplugins%2Friver-board%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version&color=3b3fc4"></a>
-  <a href="../../LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <a href=".claude-plugin/plugin.json"><img alt="Version" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Froy651%2Friver-board%2Fmain%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version&color=3b3fc4"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-d97757">
 </p>
 
@@ -23,7 +23,7 @@
 Paste this line in a terminal, in your project's folder:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/roy651/cc-plugins/main/plugins/river-board/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh | sh
 ```
 
 It finds [IBM Bob](#ibm-bob), [Codex](#codex) and [Claude Code](#claude-code), says what it will write, and asks once. Then the board
@@ -33,7 +33,7 @@ no sudo and leaves your shell's files alone. To look first, end the line with `s
 
 ### IBM Bob
 
-Or tell Bob: "Install River Board: read https://raw.githubusercontent.com/roy651/cc-plugins/main/plugins/river-board/INSTALL.md
+Or tell Bob: "Install River Board: read https://raw.githubusercontent.com/roy651/river-board/main/INSTALL.md
 and follow it."
 
 Write the first card: what Bob should do in this project. Bob answers on the card, with no terminal.
@@ -74,7 +74,7 @@ and press Send. Codex reads it when its turn ends, or with your next prompt when
 The line above runs Claude Code's own install. You can run it yourself:
 
 ```
-claude plugin install river-board --marketplace roy651/cc-plugins
+claude plugin install river-board --marketplace roy651/river-board
 ```
 
 A session that was already running loads it with `/reload-plugins`. A new session needs nothing. Then, in a session in your
@@ -82,7 +82,7 @@ project's folder, type `/board open` (full form `/river-board:board`). The sessi
 board and opens the page. Pick an option or write a reply, and press Send: while the header says "listening", your reply wakes the
 session with nothing typed in the chat.
 
-Updates: turn on auto-update once (`/plugin`, the Marketplaces tab, `cc-plugins`), and Claude Code installs new
+Updates: turn on auto-update once (`/plugin`, the Marketplaces tab, `river-board`, or `cc-plugins` when you installed it from there), and Claude Code installs new
 versions by itself. See [Updates](docs/reference.md#updates). What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ### Without Claude Code
@@ -244,4 +244,4 @@ The full reference is in [docs/reference.md](docs/reference.md):
 
 ## License
 
-MIT. See [LICENSE](../../LICENSE).
+MIT. See [LICENSE](LICENSE).

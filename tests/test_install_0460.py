@@ -72,6 +72,7 @@ class Machine:
         for name in agents:
             self.agent(name)
         self.app = self.home / ".river-board" / "app"
+        self.copy = self.app / "plugins" / "river-board"
         self.hooks = self.home / ".bob" / "plugins" / "river-board" / "hooks" / "hooks.json"
         self.publish()
 
@@ -103,17 +104,16 @@ class Machine:
     def publish(self, version=None):
         """What GitHub holds: this checkout, or a later version of it. Gives the commit."""
         if not (self.github / ".git").exists():
-            shutil.copytree(PLUGIN, self.github / "plugins" / "river-board", ignore=shutil.ignore_patterns("media", "tests", "__pycache__", ".DS_Store"))
-            shutil.copytree(PLUGIN.parents[1] / ".claude-plugin", self.github / ".claude-plugin")
+            shutil.copytree(PLUGIN, self.github, ignore=shutil.ignore_patterns(".git", "media", "tests", "__pycache__", ".DS_Store"), dirs_exist_ok=True)
             (self.github / ".gitignore").write_text(".DS_Store\n__pycache__/\n/archive/\n")
             git(self.github, "init", "-q", "-b", "main")
         if version:
-            manifest = self.github / "plugins" / "river-board" / ".claude-plugin" / "plugin.json"
+            manifest = self.github / ".claude-plugin" / "plugin.json"
             manifest.write_text(json.dumps(dict(json.loads(manifest.read_text()), version=version)))
         git(self.github, "add", "-A")
         git(self.github, "commit", "-q", "-m", "a version")
         (self.github / "archive").mkdir(exist_ok=True)
-        git(self.github, "archive", "--format=tar.gz", "--prefix=cc-plugins-main/", "-o", "archive/HEAD.tar.gz", "HEAD")
+        git(self.github, "archive", "--format=tar.gz", "--prefix=river-board-main/", "-o", "archive/HEAD.tar.gz", "HEAD")
         return git(self.github, "rev-parse", "HEAD")
 
     def environment(self, **more):
@@ -266,7 +266,7 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(code, 0, screen)
         self.assertIn("It writes its files to ~/.river-board/app (now " + VERSION + " (commit ", screen)
         self.assertIn("River Board 9.0.0 (commit " + commit[:7] + ") is installed", screen)
-        self.assertEqual(git(machine.app, "rev-parse", "HEAD"), commit)
+        self.assertEqual(git(machine.copy, "rev-parse", "HEAD"), commit)
         self.assertEqual(machine.request("GET", "/api/ping")["version"], "9.0.0")  # the board of this folder moved along
         self.assertEqual({name: content for name, content in machine.files().items() if "/.claude/board/data/" in name}, data)
         self.assertEqual(sorted(path.name for path in machine.app.parent.iterdir()), ["app", "boards"])
@@ -291,15 +291,45 @@ class InstallTest(unittest.TestCase):
         (skill / "mine.py").unlink()
         (skill / "sw.js").write_text("changed")
         refused("plugins/river-board/skills/board/sw.js")
-        git(machine.app, "stash")
+        git(machine.copy, "stash")
         refused("commits or a stash of your own")
-        git(machine.app, "stash", "drop")
-        git(machine.app, "commit", "-q", "--allow-empty", "-m", "mine")
+        git(machine.copy, "stash", "drop")
+        git(machine.copy, "commit", "-q", "--allow-empty", "-m", "mine")
         refused("commits or a stash of your own")
-        git(machine.app, "reset", "-q", "--hard", "origin/main")
-        git(machine.app, "pull", "-q")  # what the person pulled with git is no change of theirs
+        git(machine.copy, "reset", "-q", "--hard", "origin/main")
+        git(machine.copy, "pull", "-q")  # what the person pulled with git is no change of theirs
         machine.publish("9.0.1")
         self.assertEqual(machine.run("--yes")[0], 0)
+
+    def test_a_copy_from_before_the_move_is_updated_in_its_place(self):
+        """Before 0.50.0 the app folder itself was the git clone, with River Board in plugins/river-board. The hooks stay as they are."""
+        machine = Machine(self, agents=("bob", "codex"))
+        self.assertEqual(machine.run("--agent", "bob", "--yes")[0], 0)
+        self.assertEqual(machine.run("--agent", "codex", "--yes")[0], 0)
+        old = machine.root / "old"
+        shutil.copytree(machine.github, old / "plugins" / "river-board", ignore=shutil.ignore_patterns(".git", "archive"))
+        git(old, "init", "-q", "-b", "main")
+        git(old, "add", "-A")
+        git(old, "commit", "-q", "-m", "before the move")
+        shutil.rmtree(machine.app)
+        git(machine.root, "clone", "-q", "--depth", "1", old.as_uri(), str(machine.app))
+        record = {"source": "https://github.com/roy651/cc-plugins", "commit": git(old, "rev-parse", "HEAD"), "files": board_install.files_in(machine.app)}
+        (machine.app / board_updates.INSTALL_RECORD).write_text(json.dumps(record))
+        hooks = {path: path.read_bytes() for path in (machine.hooks, machine.home / ".codex" / "hooks.json")}
+        (machine.app / "mine.txt").write_text("mine")
+        self.assertIn("has changes of your own (mine.txt)", machine.run("--agent", "bob", "--yes")[1])
+        (machine.app / "mine.txt").unlink()
+
+        commit = machine.publish("9.0.0")
+        code, said = machine.run("--agent", "bob", "--yes")
+        self.assertEqual(code, 0, said)
+        self.assertIn("River Board 9.0.0 (commit " + commit[:7] + ") is installed", said)
+        self.assertEqual((git(machine.copy, "rev-parse", "HEAD"), (machine.app / ".git").exists()), (commit, False))
+        self.assertEqual({path: path.read_bytes() for path in hooks}, hooks)  # Codex too, which --agent bob does not connect
+        self.assertTrue((machine.copy / "skills" / "board" / "board_hooks.py").is_file())
+        (machine.app / "mine.txt").write_text("mine")
+        machine.publish("9.0.1")
+        self.assertIn("has changes of your own (mine.txt)", machine.run("--agent", "bob", "--yes")[1])
 
     def test_where_git_is_missing_the_archive_does(self):
         machine = Machine(self, tools=[tool for tool in TOOLS if tool != "git"])
@@ -307,7 +337,7 @@ class InstallTest(unittest.TestCase):
         code, said = machine.run("--yes")
         self.assertEqual(code, 0, said)
         self.assertIn("(commit " + commit[:7] + ") is installed", said)
-        self.assertFalse((machine.app / ".git").exists())
+        self.assertFalse((machine.copy / ".git").exists())
         self.assertEqual(machine.run()[0], 0)  # known to be the same one: nothing to ask
 
         commit = machine.publish("9.0.0")
@@ -327,12 +357,12 @@ class InstallTest(unittest.TestCase):
         machine.script("python3", 'exec "' + sys.executable + '" "$@"')
         code, said = machine.run("--yes", PATH=str(machine.bin) + ":/usr/bin")
         self.assertEqual(code, 0, said)
-        self.assertFalse((machine.app / ".git").exists())
+        self.assertFalse((machine.copy / ".git").exists())
 
     def test_hooks_of_another_copy_are_named_before_they_move(self):
         machine = Machine(self, agents=("bob", "codex"))
         other = machine.home / "my plugins" / "river-board"
-        shutil.copytree(machine.github / "plugins" / "river-board", other)
+        shutil.copytree(machine.github, other, ignore=shutil.ignore_patterns(".git", "archive"))
         subprocess.run([sys.executable, str(other / "skills" / "board" / "board.py"), "init", "--agent", "all", "--yes"], env=machine.environment(), check=True, capture_output=True)
         kept = {name: content for name, content in machine.files().items() if name.startswith("my plugins")}
         code, said = machine.run("--agent", "bob", "--dry-run")
@@ -425,11 +455,11 @@ class InstallTest(unittest.TestCase):
         plugins = machine.home / ".claude" / "plugins"
         copy = plugins / "cache" / "river-board"
         entry = json.dumps({"plugins": {"river-board@cc-plugins": [{"scope": "user", "version": VERSION, "installPath": str(copy)}]}})
-        log = machine.claude('mkdir -p "' + str(plugins / "cache") + '"\n/bin/cp -R "' + str(machine.github / "plugins" / "river-board") + '" "' + str(copy) + '"\ncat > "'
+        log = machine.claude('mkdir -p "' + str(plugins / "cache") + '"\n/bin/cp -R "' + str(machine.github) + '" "' + str(copy) + '"\ncat > "'
                              + str(plugins / "installed_plugins.json") + "\" <<'EOF'\n" + entry + "\nEOF")
         code, said = machine.run("--yes")
         self.assertEqual(code, 0, said)
-        self.assertEqual(log.read_text().splitlines().count("plugin install river-board --marketplace roy651/cc-plugins"), 1)
+        self.assertEqual(log.read_text().splitlines().count("plugin install river-board --marketplace roy651/river-board"), 1)
         self.assertFalse(machine.app.parent.exists())  # no second way beside Claude's own
         self.assertEqual(machine.pointer()["session"], "claude")
         self.assertEqual(machine.request("GET", "/api/ping")["board"], str(copy / "skills" / "board" / "board.py"))
@@ -644,7 +674,7 @@ class PutAppTest(unittest.TestCase):
             (self.app.parent / (board_install.BUILDING + str(number))).mkdir()
         (self.app.parent / (board_install.OLD + "notes")).mkdir()  # no number: not one of ours
         board_install.put_app(self.app, "")
-        self.assertEqual((self.app / "a.txt").read_text(), "new")
+        self.assertEqual((self.app / board_install.PLUGIN / "a.txt").read_text(), "new")
         self.assertEqual(self.beside(), sorted([board_install.BUILDING + str(os.getppid()), board_install.OLD + "notes", "app"]))
 
     def test_a_full_disk_is_one_reason(self):
@@ -707,7 +737,7 @@ class ScriptTest(unittest.TestCase):
             with mock.patch.dict(os.environ, {"HOME": str(home), "RIVER_BOARD_AGENT": "bob", "RIVER_BOARD_HOME": str(home / "rb")}), \
                     mock.patch.object(board_server, "PLUGIN_ROOT", plugin), mock.patch.object(board_updates, "published_at"):
                 _, clone = board_server.published_and_clone(project)
-                self.assertEqual(board_updates.clone_of(plugin), (str(app), board_updates.RAW_HOST + "/roy651/cc-plugins/HEAD/plugins/river-board/"))
+                self.assertEqual(board_updates.clone_of(plugin), (str(app), board_updates.RAW_HOST + "/roy651/river-board/HEAD/"))
             place = "" if app.name == "app" else " --app '" + str(app) + "'"
             self.assertEqual(clone["commands"], ["cd '" + str(home) + "/Dana'\"'\"'s shop' && " + board_updates.INSTALL_LINE + " -s -- --agent bob" + place])
 

@@ -10,7 +10,7 @@ unit suite first, then proposes the scenarios a change touches.
 
 ## Running
 
-From the plugin folder (`plugins/river-board`):
+From the top of the repository:
 
 ```
 python3 tests/check.py                                   # unit suite, then the proposed scenarios (nothing runs)

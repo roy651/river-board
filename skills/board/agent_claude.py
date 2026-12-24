@@ -28,7 +28,7 @@ RUNS_FROM_CLONE = False     # Claude Code installs river-board and lists it (ins
 BOARD_COMMAND = "/board"   # what the person types to open a board
 FIRST_STEPS = "start Claude Code in this folder and type " + BOARD_COMMAND + " (in a session that is already open, /reload-plugins first)"
 INSTALL_HINT = "Install Claude Code (see https://code.claude.com), then run init again."
-INSTALL_COMMAND = "claude plugin install river-board --marketplace roy651/cc-plugins"
+INSTALL_COMMAND = "claude plugin install river-board --marketplace roy651/river-board"
 # The board's waiter wakes a Claude Code session when a reply waits: the hooks hand nothing back.
 REPLIES_THROUGH_HOOKS = False
 STOP_CONTINUES = False   # the Stop hook hands nothing over: the waiter does
@@ -126,33 +126,46 @@ def published_source(marketplace):
     the marketplace is not on GitHub or its files do not say where river-board is. The marketplace's source is the one
     Claude Code keeps in ~/.claude/plugins/known_marketplaces.json (a `github` repo, or a `git` or `url` source on
     github.com); the ref is the source's, else HEAD (the default branch); the folder is the path river-board's entry
-    gives in the marketplace's own marketplace.json."""
+    gives in the marketplace's own marketplace.json. An entry with a source of its own names the repository instead."""
     known = read_json(Path.home() / ".claude" / "plugins" / "known_marketplaces.json")
     entry = known.get(marketplace) if isinstance(known, dict) else None
     source = entry.get("source") if isinstance(entry, dict) else None
     if not isinstance(source, dict):
         return None
-    if source.get("source") == "github" and isinstance(source.get("repo"), str):
-        repo = source["repo"]
-    elif source.get("source") in ("git", "url") and isinstance(source.get("url"), str) and GITHUB_URL.fullmatch(source["url"].strip()):
-        repo = GITHUB_URL.fullmatch(source["url"].strip()).group(1)
+    own = listed_source(entry)[0]
+    if isinstance(own, dict):
+        source, path = own, ""
     else:
+        path = listed_folder(entry)
+    repo = github_repository(source)
+    if repo is None or path is None:
         return None
-    path = listed_folder(entry)
-    if path is None:
-        return None  # river-board from a source of its own, or not listed
     ref = source.get("ref") if isinstance(source.get("ref"), str) and source.get("ref") else "HEAD"
     return repo, ref, path
 
 
-def listed_folder(marketplace_entry):
-    """river-board's folder inside the marketplace, as the marketplace's own marketplace.json gives it, or None.
+def github_repository(source):
+    """"owner/name" of a source that is a repository on GitHub, or None."""
+    if source.get("source") == "github" and isinstance(source.get("repo"), str):
+        return source["repo"]
+    if source.get("source") in ("git", "url") and isinstance(source.get("url"), str) and GITHUB_URL.fullmatch(source["url"].strip()):
+        return GITHUB_URL.fullmatch(source["url"].strip()).group(1)
+    return None
+
+
+def listed_source(marketplace_entry):
+    """(river-board's source as the marketplace's own marketplace.json gives it, or None, the listing's metadata).
     `marketplace_entry` is the marketplace's in known_marketplaces.json."""
     listing = read_json(Path(str(marketplace_entry.get("installLocation"))) / ".claude-plugin" / "marketplace.json")
     plugins = listing.get("plugins") if isinstance(listing, dict) else None
     ours = next((p for p in plugins if isinstance(p, dict) and p.get("name") == "river-board"), None) if isinstance(plugins, list) else None
-    metadata = listing.get("metadata") if isinstance(listing, dict) else None
-    return plugin_folder(ours.get("source") if ours else None, metadata.get("pluginRoot") if isinstance(metadata, dict) else None)
+    return ours.get("source") if ours else None, listing.get("metadata") if isinstance(listing, dict) else None
+
+
+def listed_folder(marketplace_entry):
+    """river-board's folder inside the marketplace, or None when it is not listed or has a source of its own."""
+    source, metadata = listed_source(marketplace_entry)
+    return plugin_folder(source, metadata.get("pluginRoot") if isinstance(metadata, dict) else None)
 
 
 def loaded_version(marketplace, install):

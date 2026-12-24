@@ -4,7 +4,7 @@ the board of a project folder.
 install.sh fetches a copy into a temporary folder and runs this file from there. It says what it found and what it will
 write, asks once on the terminal, and then:
 
-- puts the copy in ~/.river-board/app (--app names another place), as a whole folder renamed into place, with a record
+- puts the copy in plugins/river-board of ~/.river-board/app (--app names another place), as a whole folder renamed into place, with a record
   of its source, commit and files (board_updates.INSTALL_RECORD). A folder there that this file did not make, or one with
   changes of its own, is left as it is, and nothing is done.
 - connects Codex and IBM Bob from there with `board.py init` (see board_init.py). Hooks that run another copy of
@@ -50,8 +50,9 @@ import board_platform
 import board_updates
 
 HERE = Path(__file__).resolve().parent
-COPY = HERE.parents[3]                                  # the repository this file is in
-SKILL = HERE.relative_to(COPY)
+COPY = HERE.parents[1]                                  # the repository this file is in
+PLUGIN = Path("plugins/river-board")                     # its place in the app folder: the hooks of versions before 0.50.0 name it
+SKILL = PLUGIN / HERE.relative_to(COPY)
 RECORD = board_updates.INSTALL_RECORD
 NOT_OURS = ("__pycache__", ".DS_Store", RECORD, ".git")  # what may be in the folder without being a change of the person's
 CONNECTS = {"bob": "a plugin for IBM Bob", "codex": "hooks and a skill for Codex", "antigravity": "a plugin for Antigravity"}   # what board.py init writes
@@ -160,6 +161,11 @@ def git(folder, *arguments):
     return done.stdout if done.returncode == 0 else None
 
 
+def repository_in(app):
+    """The folder of the app folder that is the git clone: the plugin's, or the app folder itself as versions before 0.50.0 made it."""
+    return app / PLUGIN if (app / PLUGIN / ".git").exists() else app
+
+
 def commit_of(folder, archive=None):
     """The commit of a copy: git's, the one in its record, or the one GitHub writes into an archive's header."""
     if (folder / ".git").exists():
@@ -196,13 +202,15 @@ def files_in(folder):
 def own_changes(app, record):
     """What the person changed in the folder: files, and with git also commits and stashes that are nowhere else. A copy the
     person pulled with git is no change."""
-    state = git(app, "status", "--porcelain", "--ignored", "--untracked-files=all") if (app / ".git").exists() else None
+    clone = repository_in(app)
+    state = git(clone, "status", "--porcelain", "--ignored", "--untracked-files=all") if (clone / ".git").exists() else None
     if state is None:
         kept, now = record.get("files") or {}, files_in(app)
         return sorted(name for name in {**kept, **now} if kept.get(name) != now.get(name))
-    names = [line[3:].strip('"') for line in state.splitlines()]
+    inside = "" if clone == app else PLUGIN.as_posix() + "/"
+    names = [inside + line[3:].strip('"') for line in state.splitlines()] + [name for name in files_in(app) if not name.startswith(inside)]
     changed = [name for name in names if not any(part in NOT_OURS for part in name.split("/"))]
-    return changed + (["commits or a stash of your own"] if git(app, "rev-list", "-n", "1", "--all", "HEAD", "--not", "--remotes") else [])
+    return changed + (["commits or a stash of your own"] if git(clone, "rev-list", "-n", "1", "--all", "HEAD", "--not", "--remotes") else [])
 
 
 def app_folder(args):
@@ -233,7 +241,7 @@ def put_app(app, commit):
     clear_leftovers(app)
     try:
         try:
-            shutil.copytree(COPY, building, symlinks=True)
+            shutil.copytree(COPY, building / PLUGIN, symlinks=True)
         except shutil.Error as error:  # it lists every file; the first reason stands for all
             raise OSError(error.args[0][0][2])
         record = {"source": os.environ.get("RIVER_BOARD_SOURCE") or board_updates.SOURCE, "commit": commit, "files": files_in(building)}
@@ -395,10 +403,10 @@ class Plan:
 
         self.commit = commit_of(COPY, args.archive)
         if args.commit and not (len(args.commit) >= 7 and self.commit.startswith(args.commit.lower())):
-            raise Stop("What comes now is " + (named(COPY / SKILL.parents[1], self.commit) or "unknown") + ", not commit " + args.commit
+            raise Stop("What comes now is " + (named(COPY, self.commit) or "unknown") + ", not commit " + args.commit
                        + ". Nothing was changed. Look at it again with --dry-run, then go on with the commit that shows.")
         self.record = app_record(self.app) if self.hooked else None
-        self.kept = self.record is not None and (COPY == self.app or bool(self.commit) and commit_of(self.app) == self.commit)
+        self.kept = self.record is not None and (COPY == self.app / PLUGIN or bool(self.commit) and commit_of(repository_in(self.app)) == self.commit)
         if self.record and not self.kept:
             refuse_changed(self.app, self.record)
         self.plugin = self.app / SKILL.parents[1]
@@ -425,10 +433,10 @@ class Plan:
 
     def lines(self, home):
         """What the person reads before the question: at most six lines, and one on what a turn of an agent the board runs costs."""
-        lines = ["River Board " + named(COPY / SKILL.parents[1], self.commit) + ": a page on this machine with a card for each piece of work you give your agent.",
+        lines = ["River Board " + named(COPY, self.commit) + ": a page on this machine with a card for each piece of work you give your agent.",
                  "Found: " + listed([one.shown for one in self.usable] + ["Python " + platform.python_version()]) + "."
                  + "".join(" " + one.update_words() for one in self.old) + "".join(" " + one.cannot_run + "." for one in self.usable if one.cannot_run)]
-        files = ([] if self.kept else ["its files to " + tilde(self.app) + (" (now " + named(self.plugin, commit_of(self.app)) + ")" if self.record else "")])
+        files = ([] if self.kept else ["its files to " + tilde(self.app) + (" (now " + named(self.plugin, commit_of(repository_in(self.app))) + ")" if self.record else "")])
         files += [CONNECTS[one.name] + " to " + listed([tilde(path) for path in places(one.name, self.folder_for(one))]) for one in self.connect]
         if self.hooked and files:
             lines.append("It writes " + listed(files) + ".")

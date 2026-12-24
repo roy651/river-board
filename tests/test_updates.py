@@ -184,11 +184,17 @@ class UpdateCheckTest(BoardTest):
         self.assertEqual(board_updates.published_base("mk"), self.github.host + "/owner/repo/HEAD/plugins/river-board/")
         self.assertEqual(agent_claude.plugin_folder("./other/river-board", "./plugins"), "other/river-board")
         self.assertEqual(agent_claude.plugin_folder(".", None), "")
-        # No published version: a local folder, another git host, river-board from a source of its own, an unknown name.
+        # An entry with a repository of its own, as cc-plugins has since 0.50.0: that one is asked, also from a marketplace in a local folder.
+        for own, asked in [({"source": "github", "repo": "owner/river-board"}, "/owner/river-board/HEAD/"),
+                           ({"source": "url", "url": "https://github.com/owner/river-board.git", "ref": "stable"}, "/owner/river-board/stable/")]:
+            for source in ({"source": "github", "repo": "owner/repo"}, {"source": "directory", "path": "/somewhere"}):
+                self.marketplace(source, own)
+                self.assertEqual(board_updates.published_base("mk"), self.github.host + asked)
+        # No published version: a local folder, another git host, river-board from a source of its own there, an unknown name.
         for source, plugin_source in [({"source": "directory", "path": "/somewhere"}, "./plugins/river-board"),
                                       ({"source": "git", "url": "https://gitlab.example.com/owner/repo.git"}, "./plugins/river-board"),
                                       ({"source": "git", "url": "https://github.com/owner/repo/tree/main"}, "./plugins/river-board"),
-                                      ({"source": "github", "repo": "owner/repo"}, {"source": "github", "repo": "owner/river-board"}),
+                                      ({"source": "github", "repo": "owner/repo"}, {"source": "url", "url": "https://gitlab.example.com/owner/river-board.git"}),
                                       ({"source": "github", "repo": "owner/repo"}, "../outside")]:
             self.marketplace(source, plugin_source)
             self.assertIsNone(board_updates.published_base("mk"), source)

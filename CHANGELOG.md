@@ -6,6 +6,14 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.50.0 (2026-12-24)
+
+- River Board has a repository of its own: https://github.com/roy651/river-board. Nothing else is new in this version.
+- You have it already: there is nothing to do. The line you installed it with, the update dot and Claude Code's update go on from
+  there. Your boards, hooks and settings stay where they are, and in Claude Code it is still `river-board@cc-plugins`.
+- To install it new: `curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh | sh`, or for Claude Code alone
+  `claude plugin install river-board --marketplace roy651/river-board`.
+
 ## 0.49.1 (2026-12-24)
 
 - **Antigravity works without asking (risky)**, a second switch under "Let the board run Antigravity", off by default. Antigravity then runs
@@ -166,10 +174,10 @@ plugin.json has no heading here.
 ## 0.46.0 (2026-12-23)
 
 - One line installs River Board for IBM Bob, Codex and Claude Code, and the same line updates it:
-  `curl -fsSL https://raw.githubusercontent.com/roy651/cc-plugins/main/plugins/river-board/install.sh | sh`. It says what it will write and asks once.
+  `curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh | sh`. It says what it will write and asks once.
   Then the board of the folder you are in opens in your browser. Options to look first, to answer for one agent and to take it out
   again are in the reference, under Install.
-- Or tell Bob: "Install River Board: read https://raw.githubusercontent.com/roy651/cc-plugins/main/plugins/river-board/INSTALL.md and
+- Or tell Bob: "Install River Board: read https://raw.githubusercontent.com/roy651/river-board/main/INSTALL.md and
   follow it." Bob shows you what would be written and waits for your yes.
 - A new board of an IBM Bob it can run asks once, at the top: "Let the board run Bob?" Not now ends the question, and the settings menu
   keeps the switch. A board you have already asks once too, when you never set the switch.

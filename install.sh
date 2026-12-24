@@ -2,7 +2,7 @@
 # Installs or updates River Board for the coding agents on this machine: IBM Bob, Codex, Claude Code, Antigravity.
 # In your project's folder:
 #
-#   curl -fsSL https://raw.githubusercontent.com/roy651/cc-plugins/main/plugins/river-board/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh | sh
 #
 # Options go behind "sh -s --", for example:  ... | sh -s -- --dry-run
 #
@@ -21,9 +21,9 @@
 
 set -eu
 
-source=${RIVER_BOARD_SOURCE:-https://github.com/roy651/cc-plugins}
+source=${RIVER_BOARD_SOURCE:-https://github.com/roy651/river-board}
 patience=${RIVER_BOARD_PATIENCE:-60} # seconds for git, before the archive is tried
-installer=plugins/river-board/skills/board/board_install.py
+installer=skills/board/board_install.py
 
 stop() {
   printf '%s\n' "$1" >&2

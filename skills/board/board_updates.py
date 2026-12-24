@@ -3,7 +3,8 @@
 Once a day the board's server reads river-board's plugin.json and CHANGELOG.md as the marketplace it was installed
 from publishes them on GitHub: the repository, ref and folder the agent adapter finds for that marketplace
 (agent_claude.published_source). That is the only address asked, with a plain GET that sends nothing about the board or the person, and a short
-timeout. A marketplace in a local folder publishes nothing, so there is no check. An agent that runs river-board from a git clone
+timeout. An entry with a repository of its own, as cc-plugins has since 0.50.0, is asked there. A marketplace in a local folder publishes
+nothing, so there is no check. An agent that runs river-board from a git clone
 (the adapter's RUNS_FROM_CLONE: Codex and IBM Bob) has no marketplace: there the clone's own GitHub repository is asked, the
 same way. Nothing is ever pulled: the page shows the two commands, or install.sh's one line for the folder it keeps. The answer is kept in
 published.json in the river-board folder (agent.shared_folder, or $RIVER_BOARD_HOME), one entry per address, so
@@ -41,8 +42,8 @@ RETRY_AFTER_REFUSAL = timedelta(days=1)  # after an HTTP 4xx answer
 MANIFEST_MAX = 64 * 1024
 CHANGELOG_MAX = 256 * 1024
 GIT_SECONDS = 5
-SOURCE = "https://github.com/roy651/cc-plugins"
-INSTALL_LINE = "curl -fsSL " + RAW_HOST + "/roy651/cc-plugins/main/plugins/river-board/install.sh | sh"
+SOURCE = "https://github.com/roy651/river-board"
+INSTALL_LINE = "curl -fsSL " + RAW_HOST + "/roy651/river-board/main/install.sh | sh"
 INSTALL_RECORD = ".river-board-install.json"   # in the folder install.sh keeps: its source, commit and files (board_install.py)
 VERSION = re.compile(r"\d+(\.\d+)*")
 
@@ -121,8 +122,8 @@ def clone_of(plugin_root):
     try:
         if isinstance(source, str):
             clone, origin = str(Path(plugin_root).resolve().parent.parent), agent.GITHUB_URL.fullmatch(source)
-        else:
-            clone, origin = git("rev-parse", "--show-toplevel"), agent.GITHUB_URL.fullmatch(git("config", "--get", "remote.origin.url"))
+            return (clone, "/".join([RAW_HOST, origin.group(1), "HEAD", ""])) if origin else None  # the repository is the plugin itself
+        clone, origin = git("rev-parse", "--show-toplevel"), agent.GITHUB_URL.fullmatch(git("config", "--get", "remote.origin.url"))
     except (OSError, subprocess.SubprocessError):
         return None
     if not clone or not origin or not (Path(clone) / ".claude-plugin" / "marketplace.json").is_file():

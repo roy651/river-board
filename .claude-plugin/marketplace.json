@@ -1,0 +1,14 @@
+{
+  "name": "river-board",
+  "owner": {
+    "name": "Roy Abitbol"
+  },
+  "description": "River Board: every stream of work, one place to steer.",
+  "plugins": [
+    {
+      "name": "river-board",
+      "source": "./",
+      "description": "A live management board for work that runs in several streams: one card per stream, the items that need you, your replies and a transcript, on a private page beside the session."
+    }
+  ]
+}

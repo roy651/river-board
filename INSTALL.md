@@ -8,12 +8,12 @@ that the person has to run the line in a terminal of their own, and give them th
 
 1. Show what would be written. This changes nothing:
    ```
-   curl -fsSL https://raw.githubusercontent.com/roy651/cc-plugins/main/plugins/river-board/install.sh | sh -s -- --dry-run --agent <you> --folder "$PWD"
+   curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh | sh -s -- --dry-run --agent <you> --folder "$PWD"
    ```
 2. Give the person those lines as they are, and ask: "Shall I install it?" Wait for their yes. Without it, stop here.
 3. Install what they saw. `<commit>` is the one in the first line of step 1:
    ```
-   curl -fsSL https://raw.githubusercontent.com/roy651/cc-plugins/main/plugins/river-board/install.sh | sh -s -- --yes --agent <you> --folder "$PWD" --commit <commit>
+   curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh | sh -s -- --yes --agent <you> --folder "$PWD" --commit <commit>
    ```
 4. Read what it printed. If it failed, its last sentence says what to do: tell the person, and do not work around it.
 5. Tell the person the address of the board, that it is open in their browser, and that work starts there: they write a card and

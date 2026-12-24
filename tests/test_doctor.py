@@ -489,7 +489,7 @@ class InitTest(unittest.TestCase):
         (self.home / ".codex" / "hooks.json").write_bytes(b'{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo mine"}]}]}}\n')
         files = self.files()
         moved = temporary(self, "board-moved-") / "river-board"
-        shutil.copytree(PLUGIN, moved, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+        shutil.copytree(PLUGIN, moved, ignore=shutil.ignore_patterns(".git", "tests", "__pycache__"))
         self.assertEqual(self.init("--yes", commands=["codex"], cli=moved / "skills" / "board" / "board.py").returncode, 0)
         self.assertIn(str(moved), (self.home / ".codex" / "hooks.json").read_text())
         done = self.init("--yes", commands=["codex"])
