@@ -287,7 +287,8 @@ def replies_text(server, folder, session, sid, only_new=False):
     if os.environ.get(DRIVEN_VARIABLE):
         return ("river-board: the person wrote on the board for session " + str(session) + ", and the board runs this turn. Do what "
                 "each reply below asks. The board marks the replies read, closes them when your turn ends, and puts your last "
-                "message of the turn on their cards: write it for the person, and do not run board.py for any of that. A line "
+                "message of the turn on their cards: write it for the person, and do not run board.py for any of that. With replies on "
+                "several cards, write one part for each card, after a line with only its number in brackets, such as [W3]. A line "
                 "of kind moved gives you that card: read it with board.py get streams <stream>, then go on with its work. When a reply "
                 "asks you to close or finish its card, do it at once: board.py finish <stream> --text \"<the result in one line>\" when you have a result "
                 "to show, else board.py update streams <stream> --data '{\"state\": \"done\"}' --person-said-so. A teammate's "

@@ -48,9 +48,10 @@ import agent
 import board_alone
 import board_doctor
 import board_hooks
+import board_parts
 import board_platform
 from acp_client import AcpClient, AgentError, AgentGone, STOP_SECONDS
-from board_cards import Refused, whole
+from board_cards import Refused, label_of, whole
 
 STATE_FILE = "drive.json"
 SETTLE_SECONDS = 3
@@ -567,7 +568,8 @@ class Session:
         if not board_aside.pick(self, turn) or not board_close.still_wanted(self, turn):
             return
         words = "" if turn.resumed else PROMPT_AGAIN if self.driver.is_again(turn.waiting) else PROMPT
-        prompt = [{"type": "text", "text": " ".join(part for part in (words, board_aside.prompt(self, turn)) if part)}] + self.images(turn.waiting)
+        about = board_parts.rule(list(self.labels([turn.card] + [card["id"] for card, _ in turn.waiting]).values()))
+        prompt = [{"type": "text", "text": " ".join(part for part in (words, board_aside.prompt(self, turn), about) if part)}] + self.images(turn.waiting)
         call = self.client.begin("session/prompt", {"sessionId": turn.sid, "prompt": prompt})
         self.now, heard = turn, time.monotonic()
         looked = heard
@@ -593,6 +595,11 @@ class Session:
         reason = call.value().get("stopReason")
         self.begin(turn)
         self.end(turn, reason)
+
+    def labels(self, card_ids):
+        """{card id: its number, such as W3, or its title when it has none}, of the cards that are there, each once."""
+        cards = {card_id: self.store.get("streams", card_id) for card_id in dict.fromkeys(card_ids)}
+        return {card_id: label_of(doc["data"]) or one_line(doc["data"].get("title") or card_id, 60) for card_id, doc in cards.items() if doc}
 
     def images(self, waiting):
         import board
@@ -726,15 +733,17 @@ class Session:
                 self.close_ask(item_id)
 
     def end(self, turn, reason):
-        """The turn is over: its asks and replies close, and each card gets the agent's last message, or its own last
-        line there the cost. A reply the person changed meanwhile stays, for the next turn."""
+        """The turn is over: its asks and replies close, and each card gets its part of the agent's last message (board_parts), or
+        the agent's own last line there the cost. A reply the person changed meanwhile stays, for the next turn."""
         import board
         name, now = self.adapter.SHORT_NAME, now_iso()
         for item_id in turn.asks:
             self.close_unanswered(item_id)
         text = "".join(turn.words).strip()
-        if reason != "end_turn":
-            text = (text + "\n\n" + name + " stopped early: " + str(reason) + ".").strip()
+        labels = self.labels([turn.card] + [card_id for card_id, _ in turn.replies])
+        texts = board_parts.parts(text, list(labels.values()))
+        nothing = name + (" wrote nothing for this card in its answer." if text and len(labels) > 1 else " ended its turn without a message.")
+        early = "" if reason == "end_turn" else name + " stopped early: " + str(reason) + "."
         cost = turn.cost - self.spent if turn.cost is not None and self.spent is not None else None
         extra = dict({} if cost is None else {"cost": round(cost + turn.cost_before, 4)}, **board_alone.ran(turn.ran_before + turn.ran()))
         with self.store.lock:
@@ -753,7 +762,7 @@ class Session:
                     writes += [{"op": "update", "collection": "talk", "doc_id": written[card_id], "data": price}] if price else []
                     continue
                 item_id = next((item for card, item in reversed(turn.replies) if card == card_id), "")
-                line = {"stream": card_id, "item": item_id, "who": "claude", "kind": "answer", "text": board_hooks.cut(text or name + " ended its turn without a message."), "at": now, "sid": turn.sid}
+                line = {"stream": card_id, "item": item_id, "who": "claude", "kind": "answer", "text": board_hooks.cut("\n\n".join(part for part in (texts.get(labels.get(card_id)) or ("" if early else nothing), early) if part)), "at": now, "sid": turn.sid}
                 writes += [{"op": "add", "collection": "talk", "data": dict(line, **price)}, {"op": "update", "collection": "streams", "doc_id": card_id, "data": touched(now)}]
             self.store.write(writes)
             turn.over = True
@@ -1037,7 +1046,7 @@ class Driver:
         return next((adapter for adapter in driven_adapters() if adapter.SESSION_NAME == name), None)
 
     def driven_names(self):
-        """The sessions of this board whose turns it runs now: those with a card not archived, or an area."""
+        """The sessions of this board whose turns it runs now: those with a card not archived, an area, or a tab the board keeps."""
         return sorted(name for name, adapter in self.agents_here().items() if self.can_run(adapter))
 
     def agents_here(self):
@@ -1045,7 +1054,7 @@ class Driver:
         with self.store.lock:
             home = self.store.home_session()
             names = {doc["data"].get("owner") or home for doc in self.store.docs["streams"].values() if not doc["data"].get("archived")}
-            names |= {home} | {entry["session"] for entry in self.store.areas()}
+            names |= {home} | {entry["session"] for entry in self.store.areas()} | set(self.store.tabs())
             found = {name: self.adapter_of(name) for name in names if name}
         return {name: adapter for name, adapter in found.items() if adapter}
 

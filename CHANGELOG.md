@@ -42,6 +42,16 @@ plugin.json has no heading here.
   says what ends with it and asks once. On a card Bob works on it ends his turn. A recurring card stops, with Pause as the other choice, and a card
   that waited on this one goes on. "Open again..." brings the card back.
 - A note that did not get to anybody after all brings its card back to you with the ask, also when you marked the card done meanwhile.
+- An open page reloads by itself after an update, also in the background, and comes back on the same tab and card, scrolled as it
+  was. It waits while you type, have something not sent, have a menu, a form or a dialog open, or a write is on its way.
+- A session the board runs (IBM Bob) looks like one that listens: its name stands alone on the tabs and the cards, and the header says
+  "listening". "The board runs it" moved to the tooltip of the name and the i beside it.
+- A session's tab goes only when you close it with its x. It stays when its last card is archived, when the session ends and when the
+  server starts again. An empty tab has a button for a new card; on Bob's, that card starts Bob.
+- What Bob writes on a card is about that card only. When one turn answers several cards, each card gets its own part of the answer.
+- The title of a card you have read is thin, and a card with something new keeps the bold title, as in a mail program.
+- The phone page opens with every card folded, and a card you open stays open. The home session publishes the page again for it.
+- A card's title is no longer squeezed by the pills beside it: where it would take more than two lines, they go under it.
 
 ## 0.47.0 (2026-12-24)
 

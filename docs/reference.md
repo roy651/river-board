@@ -19,10 +19,13 @@ A session that was already running loads it with `/reload-plugins`, a new sessio
 auto-update, in a shell: `claude plugin marketplace update cc-plugins && claude plugin update river-board@cc-plugins`.
 
 After an update, the next board command of an updated session restarts the board's server on the new version, and
-`/river-board:board` does it at once. The open page reconnects by itself.
+`/river-board:board` does it at once. The open page reconnects by itself, and reloads once the server runs a newer version than
+the page, also in the background. It comes back on the same tab and card, scrolled as it was. It waits while you type, while
+words, a choice or a file are not sent, while a menu, a form or a dialog is open, while a write is on its way, and on the Team
+page while a card is open there or the page is scrolled. It reloads once for each version of the server.
 
 A dot by the settings button says when an update waits, in the most urgent of three states: reload this page (the
-board's server runs a newer version than the page), type `/reload-plugins` in your sessions (Claude Code installed a
+board's server runs a newer version than the page, which waits to reload by itself or could not), type `/reload-plugins` in your sessions (Claude Code installed a
 newer version than the server runs), or a newer version is published (update the marketplace in `/plugin`: the
 Marketplaces tab, the marketplace, Update marketplace). Hover it for what to do. It pulses slowly until you open it
 for that version (not at all with reduced motion on), and a click opens **What's new**: the changelog, newest first,
@@ -127,7 +130,8 @@ check off there.
   name is a link that opens that card, also when another tab or a folded group hides it (the tab changes, and the
   opened group is not kept). A recurring card's result keeps its "From W57 <title>, run ..." line.
 - **Alerts**: a chime when a new item needs you while the tab is not in front, and a rising three-tone chime when a
-  team note comes in, also with the tab in front ("Alerts" in the cog, per viewer).
+  team note comes in, also with the tab in front ("Alerts" in the cog, per viewer). The sound needs one click on the page
+  after each load. When the page reloads by itself, Chrome and Edge remember the click; elsewhere it needs a new one.
 - **An ice box** for cards with no date and ideas for later, in a drawer above the archive (see [Cards on ice](#cards-on-ice)).
 - **An archive** for finished streams, and **a log**: every card's transcript in one timeline, one short line each,
   folded until you open it, and off in the cog if you do not use it.
@@ -394,6 +398,8 @@ reply to the same ask sent from the same page, before the session copied your fi
 your latest reply is the answer. When the ask closed or changed in between, or someone answered it on the board since,
 the reply comes in as a note on the card instead, and the page says so under the reply. Replies to asks no longer on the page show under "Your recent replies".
 
+Every card is folded when the page opens. A tap opens one, and it stays open while the page is.
+
 A note to any card: each card, once unfolded, has a "Note to Claude" button under its asks. It opens a text box with
 Send (up to 4,000 characters). The note shows on the card as a reply does, "Waiting for the session" then "Received
 HH:MM", and counts on the bar. The session puts it on the card as your note, as if you had written it on the board
@@ -490,7 +496,9 @@ phone. You still handle the note on the page.
 
 A tab is an area, and every area has one session behind it. With one session and no added area there are no tabs. Else
 All comes first, then each session's own tab, the home session's first, each followed by its areas. A session's own tab
-holds its cards that are in no other area. A tab shows only its area's cards, on the board and in the archive, and how many
+holds its cards that are in no other area. A session gets its tab when it listens, has a card on the board or runs an area. The
+tab then stays until you close it with its x, also with no card, after the session ended and over a restart (`meta/tabs`, written
+by the board's server). An empty tab has a button for a new card. A tab shows only its area's cards, on the board and in the archive, and how many
 of its cards need you; the log stays whole. An area's tab also shows the session that runs it, with a filled dot while that
 session listens. Each tab, All included, comes back to where you left it: in the split view the chosen card, the tab open in
 it and both scrolls, in the stacked view the open cards and the scroll. When that card has left the area, the next one in the
@@ -1063,7 +1071,8 @@ board has, so on a new board you set them again.
   show the board's turns until you resume it (`bob --resume`). Bob's process closes after 10 minutes without work.
 - **The answer**: the replies are marked read once Bob works, and close when the turn ends. Bob's last message goes on the
   card's Chat, unless Bob wrote a line there itself, with what the turn cost, as Bob counts it. With replies on several
-  cards the message goes on each, and the cost on the first.
+  cards each gets only its part, and the cost goes on the first: the board asks Bob to head each part with the card's number, and
+  a paragraph under no number goes to the cards it names, or to all of them when it names none.
 - **What Bob asks** is an ask on the card whose reply started the turn, "Bob asks: ...": a permission request with the
   command or the path, its other arguments and Bob's own options, or a follow-up question. The answer goes back to Bob and
   starts no turn. A permission is given only when you press that button on that ask and say nothing else: with words beside
@@ -1130,7 +1139,9 @@ The board tells the Bob it starts which board it works for (`RIVER_BOARD_DRIVEN`
 commands reach that board whatever board its folder has. No conversation is told to restart a waiter for a session the board
 runs, also when one listened under that name before.
 
-A session the board runs shows "the board runs it" in place of "not listening". The server stays up while a turn runs or
+A session the board runs looks like one that listens: its tab and its cards' chips show its name alone, and the header says
+"listening". "The board runs it" stands in the tooltip of the name and behind the i beside it. A card made on its
+empty tab starts it. The server stays up while a turn runs or
 waits for Bob. `.claude/board/drive.json` (git-ignored) keeps the start times of the last hour's turns and the turn under
 way. The asks have a `drive` field, and no session is handed their answers. On a card of a Bob or Codex session the page names
 that agent where it says Claude on others.

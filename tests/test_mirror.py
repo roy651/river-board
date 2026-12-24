@@ -592,6 +592,7 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
   const out = { first: seen() };
   await click(document.querySelector("#tabs [data-tab=all]"));
   out.all = seen();
+  await click(all(".cardhead")[0]); out.opened = seen();
   // Folding: the running card opens on a tap, and closes again.
   const two = all(".cardhead")[1];
   await click(two); out.unfolded = seen().open;
@@ -746,8 +747,8 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
         self.assertEqual(all_cards["groups"], ["Needs you", "Running", "Idle", "Parked"])
         self.assertEqual([h.split("your move")[0].split("running")[0].split("idle")[0].split("parked")[0] for h in all_cards["heads"]],
                          ["W35Card that asks", "W36Card with two asks", "Card without a number", "W7Parked card"])
-        # The card in state you opens unfolded, the rest folded; a tap toggles.
-        self.assertEqual(all_cards["open"], ["true", "false", "false", "false"])
+        # Every card is folded when the page opens; a tap toggles.
+        self.assertEqual((result["first"]["open"], all_cards["open"], result["opened"]["open"]), (["false"], ["false"] * 4, ["true", "false", "false", "false"]))
         self.assertEqual(result["unfolded"][1], "true")
         self.assertEqual(result["folded"][1], "false")
         # A folded card shows its news, or what a parked card waits on, on one line.
@@ -829,13 +830,12 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
   document.getElementById("sendNow").click(); await tick();
   const panel = document.getElementById("sendPanel");
   out.panel = rect(panel); out.modals = document.querySelectorAll("dialog").length;
-  out.cardTap = await tap(document.querySelector(".cardhead")); out.folded = document.querySelector(".cardhead").getAttribute("aria-expanded");
+  out.cardTap = await tap(document.querySelector(".cardhead")); out.unfolded = document.querySelector(".cardhead").getAttribute("aria-expanded");
   out.tabTap = await tap(document.querySelector("#tabs [data-tab=running]")); out.tab = texts("#tabs button[aria-pressed=true]");
   out.copyTap = await tap(document.getElementById("copyBlock")); await tick();
   out.copied = window.copied; out.note = document.getElementById("copyNote").textContent; out.barAfterCopy = bar();
   out.closeTap = await tap(document.getElementById("closeSend")); out.panelHidden = panel.hidden;
   out.tabAfterClose = await tap(document.querySelector("#tabs [data-tab=you]")); out.tabAfter = texts("#tabs button[aria-pressed=true]");
-  await tap(document.querySelector(".cardhead"));
   out.row = texts(".replies .status"); out.writes = window.writes.length; out.stored = JSON.parse(localStorage.getItem("board-copy-copied"));
   // The session receives it: it leaves the copied set.
   window.fixture.replies = [{ id: "rAAAAAAAAAAAA", data: Object.assign({}, window.fixture.replies[0].data, { status: "received", receivedAt: "2026-12-09T10:04:00Z" }) }];
@@ -853,7 +853,7 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
         self.assertGreaterEqual(result["panel"][0], height - 844)
         self.assertEqual(result["modals"], 0)
         # While it is open, a card and a tab take taps; after Close too.
-        self.assertEqual((result["cardTap"], result["folded"]), (True, "false"))
+        self.assertEqual((result["cardTap"], result["unfolded"]), (True, "true"))
         self.assertEqual((result["tabTap"], result["tab"]), (True, ["Running 1"]))
         self.assertTrue(result["copyTap"])
         self.assertEqual((result["closeTap"], result["panelHidden"]), (True, True))
@@ -866,6 +866,31 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
         self.assertEqual((result["writes"], result["stored"]), (0, ["rAAAAAAAAAAAA"]))
         self.assertEqual(result["storedAfterReceived"], [])
         self.assertTrue(result["rowAfterReceived"][0].startswith("Received "), result["rowAfterReceived"])
+
+    @unittest.skipUnless(CHROME, "needs Chrome to run the page")
+    def test_every_card_is_folded_at_first_and_an_opened_one_stays_open(self):
+        waiting = {"id": "rAAAAAAAAAAAA", "data": {"item": board_phone.ref("open1"), "card": mirror.doc_id({"id": "ask"}), "rev": "", "ans": "", "choice": "A",
+                                                    "text": "first", "at": "2026-12-09T10:01:00Z", "status": "waiting"}}
+        probe = """<script>
+(async () => {""" + self.TAPS + """
+  window.fixture = FIXTURE; await tick(); feed("copy"); feed("cards"); feed("replies"); await tick();
+  const click = async (el) => { el.click(); await tick(); }, open = () => [...document.querySelectorAll(".cardhead")].map(b => b.dataset.fold + " " + b.getAttribute("aria-expanded")).sort();
+  await click(document.querySelector("#tabs [data-tab=all]"));
+  const id = document.querySelector(".cardhead").dataset.fold, out = { id, folded: open(), badges: texts(".badges") };
+  await click(document.querySelector("[data-fold='" + id + "']")); out.tapped = open();
+  // Its state changes, its reply is received and its asks go.
+  const card = window.fixture.cards.find(c => c.id === id);
+  window.fixture.replies = []; feed("replies"); await tick(); out.received = open();
+  window.fixture.cards = window.fixture.cards.map(c => c === card ? { id, data: Object.assign({}, card.data, { group: "running", state: "running", asks: [] }) } : c); feed("cards"); await tick(); out.moved = open();
+  parent.postMessage(JSON.stringify(out), "*");
+})();
+</script>"""
+        result = self.run_framed(self.STAND_IN, probe.replace("FIXTURE", self.fixture([waiting])), 390, 3000)
+        self.assertGreater(len(result["folded"]), 1)
+        self.assertEqual([line for line in result["folded"] if not line.endswith(" false")], [])
+        self.assertIn("1 ask · 1 reply waiting", result["badges"])
+        for moment in ("tapped", "received", "moved"):
+            self.assertEqual([line for line in result[moment] if line.endswith(" true")], [result["id"] + " true"], moment)
 
     @unittest.skipUnless(CHROME, "needs Chrome to run the page")
     def test_a_note_to_any_card_is_written_once_and_shows_waiting(self):
@@ -900,9 +925,9 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
 })();
 </script>"""
         result = self.run_framed(self.STAND_IN, probe.replace("FIXTURE", self.fixture([])), 760)
-        # Every open card has the button, its box folded until tapped; a folded card shows only its head.
-        self.assertEqual((result["buttons"], result["boxes"]), (["Note to Claude"], 0))
-        self.assertEqual(result["buttonsOpen"], ["Note to Claude", "Note to Claude"])
+        # An unfolded card has the button, its box folded until tapped; a folded card shows only its head.
+        self.assertEqual((result["buttons"], result["boxes"]), ([], 0))
+        self.assertEqual(result["buttonsOpen"], ["Note to Claude"])
         self.assertEqual((result["emptyDisabled"], result["typedDisabled"]), (True, False))
         # One write for a double tap, counted on the bar while it saves.
         self.assertEqual(result["saving"], {"writes": 1, "bar": "1 reply waiting"})
@@ -927,6 +952,7 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
         probe = """<script>
 (async () => {""" + self.TAPS + """
   window.fixture = FIXTURE; await tick(); feed("copy"); feed("cards"); feed("replies"); await tick();
+  document.querySelector(".cardhead").click(); await tick();
   const ref = REF, box = document.querySelector("textarea[data-ask='" + ref + "']");
   box.focus(); box.value = "go ahead"; box.dispatchEvent(new Event("input", { bubbles: true })); await tick();
   // A snapshot while typing leaves the box under the finger as it is.

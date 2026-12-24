@@ -57,6 +57,7 @@ import board_platform
 import board_results
 import board_sign_in
 import board_stops
+import board_tabs
 import board_team
 import board_teams
 import board_updates
@@ -608,6 +609,7 @@ class Store:
                 self.docs[name][doc["id"]] = doc
         self.number_old_items()
         self.follow_home()
+        self.commit([], restore=True, tabs=board_tabs.sessions_in((name, doc_id, doc) for name in ("streams", "meta") for doc_id, doc in self.docs[name].items()))
 
     def listing(self, collection):
         with self.lock:
@@ -775,9 +777,28 @@ class Store:
                 planned += [("streams", doc_id, doc) for doc_id, doc in changed.items()]
             self.commit(planned, restore=True)
 
-    def commit(self, planned, restore):
-        """Writes the planned documents, all of them or none, and tells the open streams and the team link."""
+    def tabs(self):
+        """The sessions whose tab the board keeps (board_tabs)."""
+        return board_tabs.sessions_of(self.docs["meta"].get(board_tabs.DOCUMENT))
+
+    def with_tabs(self, planned, sessions):
+        """The batch with meta/tabs, when it or `sessions` give a session a tab that has none yet."""
+        given = [doc for collection, doc_id, doc in planned if collection == "meta" and doc_id == board_tabs.DOCUMENT]  # a restore's
+        kept = board_tabs.sessions_of(given[0]) if given else self.tabs()
+        after = sorted((set(kept) | board_tabs.sessions_in(planned) | set(sessions)) - {self.home_session()})
+        if after == sorted(kept):
+            return planned
+        return [entry for entry in planned if entry[:2] != ("meta", board_tabs.DOCUMENT)] + [self.tabs_doc(after)]
+
+    def tabs_doc(self, sessions):
+        before = self.docs["meta"].get(board_tabs.DOCUMENT)
+        return "meta", board_tabs.DOCUMENT, {"id": board_tabs.DOCUMENT, "data": {"sessions": sessions}, "version": (before["version"] if before else 0) + 1}
+
+    def commit(self, planned, restore, tabs=()):
+        """Writes the planned documents, all of them or none, and tells the open streams and the team link. `tabs`: sessions
+        that get a tab without a document, as one whose waiter connects does."""
         with self.lock:
+            planned = self.with_tabs(planned, tabs)
             done = []
             try:
                 for collection, doc_id, doc in planned:
@@ -841,7 +862,7 @@ class Store:
             found = current["version"] if current else "none"
             raise Refused(409, collection + "/" + doc_id + " is at version " + str(found) + ", not " + str(expected) + ". Read it again.")
         if op == "delete":
-            if collection == "meta" and doc_id in (board_items.COUNTERS, board_areas.HOME):
+            if collection == "meta" and doc_id in (board_items.COUNTERS, board_areas.HOME, board_tabs.DOCUMENT):
                 raise Refused(400, "meta/" + doc_id + " is written by the board's server only")
             return collection, doc_id, None
         data = write.get("data")
@@ -867,6 +888,8 @@ class Store:
             raise Refused(400, "meta/itemNumbers is written by the board's server only")
         if collection == "meta" and doc_id == board_areas.HOME and not restore:
             raise Refused(400, "meta/homeSession is written by the board's server only")
+        if collection == "meta" and doc_id == board_tabs.DOCUMENT and not restore:
+            raise Refused(400, "meta/tabs is written by the board's server only")
         # A state the board does not know is refused, but on a card that has it already, whose other fields stay writable.
         if collection == "streams" and not restore and "state" in write["data"] and state_problem(data["state"]):
             if not current or data["state"] != current["data"].get("state"):
@@ -1101,6 +1124,8 @@ class Store:
             # `tabclosed` goes first, before anything it could wake for.
             if role == "waiter" and self.end_marks.pop(session, 0) > time.monotonic():
                 stream.put(event_text("tabclosed", {}))
+            elif role == "waiter" and session:
+                self.commit([], restore=False, tabs=[session])
             # A waiter learns at once whether the board page is in use, so a reconnected waiter knows it.
             if role in ("waiter", "phone"):
                 stream.put(event_text("presence", {"active": self.in_use}))
@@ -1130,7 +1155,8 @@ class Store:
     def end_waiter(self, session):
         """Sends `tabclosed` to the waiter of that session, which then ends. When none is connected (a waiter
         reconnects after each wake), the session is marked for END_MARK_SECONDS, and its next waiter ends as it
-        connects. Never the home session or an unnamed one. True when a connected waiter was told."""
+        connects. The board no longer keeps its tab (board_tabs). Never the home session or an unnamed one. True when a
+        connected waiter was told."""
         if not session or session == self.home_session():
             raise Refused(409, "the home session's waiter, or one without a name, is not ended from the page")
         running = [entry["name"] for entry in self.areas() if entry["session"] == session]
@@ -1142,6 +1168,8 @@ class Store:
                 stream.put(event_text("tabclosed", {}))
             if not found:
                 self.end_marks[session] = time.monotonic() + END_MARK_SECONDS
+            if session in self.tabs():
+                self.commit([self.tabs_doc([name for name in self.tabs() if name != session])], restore=False)
             return bool(found)
 
     def note_phone_helper(self):

@@ -6,7 +6,7 @@
 <meta name="claude:search" content="A private phone view of a work board: the open cards in tabs by state, each folding open to its news, next step, findings and the questions that wait for an answer. Each question has its options as buttons and a text box, and a reply is saved here for the session to read. One plain column on a white background, with small coloured state labels and a bar at the bottom for replies still waiting.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-/* Shell version 10: raise mirror.SHELL_VERSION with every change of this page, so the session republishes it.
+/* Shell version 11: raise mirror.SHELL_VERSION with every change of this page, so the session republishes it.
    The board's Slate colours, light and dark. The card text comes from the page's database. */
 :root { color-scheme: light dark; --bg: light-dark(#ffffff, #14161c); --ink: light-dark(#171a22, #e8eaf0); --muted: light-dark(#485062, #a9b0bf);
   --line: light-dark(#aab0bd, #4a5160); --soft: light-dark(#f3f4f7, #1f232c); --accent: light-dark(#3836c4, #a5a4ff);
@@ -355,7 +355,7 @@ textarea { width: 100%; min-height: 72px; font: inherit; color: var(--ink); back
     const group = groupOf(id, card), asks = asksOf(card);
     const waiting = asks.reduce((sum, ask) => sum + repliesTo(ask.ref).filter((r) => r.status === "waiting").length, 0)
       + notesTo(id).filter((r) => r.status === "waiting").length;
-    const open = id in opened ? opened[id] : group === "you" || group === "sent" || waiting > 0;
+    const open = opened[id] === true;  // folded until a tap, and as the person left it while the page is open
     const section = node("section", "card " + group), head = node("button", "cardhead");
     head.type = "button"; head.dataset.fold = id; head.setAttribute("aria-expanded", String(open));
     const title = node("span", "cardtitle");

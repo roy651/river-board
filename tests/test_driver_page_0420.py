@@ -50,7 +50,7 @@ finish({ row: row.textContent, late, about: byId("sessionBody").textContent });
         self.assertEqual((result["late"]["chip"], result["late"]["owner"]), ("not listening", ["bob", "home"]))
         self.assertTrue(result["about"].startswith("Bob reads your cards at its next prompt. Bob is too old."), result["about"])
 
-    def test_switched_on_the_board_runs_it_in_place_of_not_listening(self):
+    def test_switched_on_the_session_is_not_marked_not_listening(self):
         result = self.probe(self.fixture(True), """
 window.board.answer = record("answer", { passedOn: true });
 const talk = await chat(), row = talk.querySelector(".row").textContent;
@@ -61,14 +61,14 @@ tabs.w1 = "updates"; render();
 finish({ row, late, updates: byId("streams").querySelector(".face").textContent, about: (openSessionInfo("bob"), byId("sessionBody").textContent) });
 """)
         self.assertEqual(result["row"], "The board starts Bob.")
-        self.assertEqual(result["late"]["owner"], ["bobthe board runs it", "home"])
-        self.assertEqual((result["late"]["tabs"], result["late"]["deaf"]), (["All", "homenot listening", "bobthe board runs it"], 3))  # home's tab, chip and the header's
-        self.assertIn("Session bob: the board runs it.", result["updates"])
-        self.assertTrue(result["about"].startswith("Each turn costs coins."), result["about"])
+        self.assertEqual(result["late"]["owner"], ["bob", "home"])
+        self.assertEqual((result["late"]["tabs"], result["late"]["deaf"]), (["All", "homenot listening", "bob"], 3))  # home's tab, chip and the header's
+        self.assertIn("Session bob is listening.", result["updates"])
+        self.assertTrue(result["about"].startswith("The board runs it. Each turn costs coins."), result["about"])
 
     def test_a_home_session_the_board_runs_and_a_bob_no_conversation_is_known_of(self):
         result = self.probe(self.fixture(True, records={}, home="bob"), "await wait(61000); render(); finish(see());")
-        self.assertEqual((result["chip"], result["deaf"]), ("the board runs it", 0))
+        self.assertEqual((result["chip"], result["deaf"]), ("listening", 0))
 
     def test_an_old_waiter_under_the_name_does_not_hide_bob(self):
         old = {"01d0-1": {"agent": "claude", "agentName": "Claude Code", "shortName": "Claude", "drive": None, "repliesThroughHooks": False,
@@ -76,7 +76,7 @@ finish({ row, late, updates: byId("streams").querySelector(".face").textContent,
                                     "home": {"since": "2026-11-30T08:00:00Z", "heard": "2026-11-30T09:01:00Z", "listening": False}}}}  # which alone would mark it "two names"
         look = """state.items = []; await wait(601000); render(); const out = see(); out.marks = document.querySelectorAll('#tab-s\\\\:bob .deafmark, [id="tab-s:bob"] .deafmark').length; out.name = agentName("bob"); finish(out);"""
         result = probe_in_frame(self, 1280, self.fixture(True, records=dict(RECORDS, **old)), SEE + look, ["--virtual-time-budget=700000"])
-        self.assertEqual((result["tabs"][-1], result["owner"][0], result["marks"], result["name"]), ("bobthe board runs it", "bobthe board runs it", 0, "Bob"))
+        self.assertEqual((result["tabs"][-1], result["owner"][0], result["marks"], result["name"]), ("bob", "bob", 0, "Bob"))
 
     def test_a_board_without_such_a_session_shows_none_of_it(self):
         fixture = self.fixture(False, streams=[card("w1", 1, "idle"), card("w2", 2, "idle")], records={})
@@ -112,7 +112,7 @@ button(byId("src-w1-ia"), "Send").click(); await wait(30);
 finish({ text: item.textContent, sent: byId("src-w1-ib").querySelector(".row").textContent, wide: document.documentElement.scrollWidth, look, box: !!byId("reply-a") });
 """, 390)
         self.assertIn("W1-D2Bob asks: date -u", result["text"])
-        self.assertEqual((result["sent"], result["look"]["owner"][0]), ("Sent to Bob.Change", "bobthe board runs it"))
+        self.assertEqual((result["sent"], result["look"]["owner"][0]), ("Sent to Bob.Change", "bob"))
         self.assertLessEqual(result["wide"], 390)
         self.assertFalse(result["box"])  # Bob takes a button and no words
         # The answer goes to the board's server, which writes the item and the chat line: no write of the page's own.

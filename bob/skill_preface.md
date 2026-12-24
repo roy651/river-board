@@ -30,7 +30,9 @@ sections; this section is added. Where the text below and this section differ, t
 - The board runs you itself, from Bob Shell 2.2.0 on: what the person writes on your cards starts
   a turn with no one in the terminal. The hook's text says so ("the board runs this turn"). In such a turn do what the
   replies ask and write your last message for the person: the board stamps and closes the replies, sets the card to
-  running and back, and puts that message on their cards. So do not run `board.py` to stamp, close or answer; each command
+  running and back, and puts that message on their cards. Each card reads as if an agent of its own worked on it: write only about the card
+  you answer on, and with replies on several cards write one part for each, after a line with only its number in brackets, such as
+  `[W3]`. So do not run `board.py` to stamp, close or answer; each command
   can cost the person a permission request. Run it only to change what is on a card, or to open one. To ask the person
   something, use your tool for follow-up questions: it shows on the card as an ask. An item with a `drive` field ("Bob
   asks: ...") is the board's own: only the person answers it, and `board.py` refuses a write on it. A card of yours that you

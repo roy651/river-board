@@ -27,6 +27,7 @@ import agent_claude
 import board_doctor
 import board_driver
 import board_hooks
+import board_parts
 import board_phone
 import board_server
 import board_share
@@ -181,7 +182,7 @@ class TurnTest(DriverTest):
         self.assertIn("1 answered (W1-Q1)", opened["context"])
         self.assertNotIn("How many files", opened["context"])  # the prompt hook hands the replies over
         prompt, = self.log("prompt")
-        self.assertEqual(prompt["prompt"], [{"type": "text", "text": board_driver.PROMPT}])
+        self.assertEqual(prompt["prompt"], [{"type": "text", "text": board_driver.PROMPT + " " + board_parts.rule(["W1"])}])
         self.assertIn("the board runs this turn", prompt["context"])
         self.assertEqual(prompt["context"].count("How many files are there?"), 2)  # the title and the reply, once
         line, = self.lines()
@@ -462,7 +463,7 @@ class StopTest(DriverTest):
         os.kill(self.log("start")[0]["pid"], signal.SIGKILL)
         self.closed(note, ask)
         self.assertEqual(self.item(ask)["answer"], "Bob stopped waiting.")
-        self.assertEqual([entry["prompt"][0]["text"] for entry in self.log("prompt")], [board_driver.PROMPT, board_driver.PROMPT_AGAIN])
+        self.assertEqual([entry["prompt"][0]["text"] for entry in self.log("prompt")], [words + " " + board_parts.rule(["W1"]) for words in (board_driver.PROMPT, board_driver.PROMPT_AGAIN)])
         self.assertIn("Try", self.log("prompt")[1]["context"])
         self.assertEqual((self.lines()[-1]["text"], self.state()), ("Better now.", "idle"))
 

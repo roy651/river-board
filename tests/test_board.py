@@ -64,7 +64,7 @@ def page_function(name, html=None):
 # The page's helpers that decide a card's session and draw its session chip.
 # The session record's helpers, which the chips, the tabs and the header read (see test_sessions.py).
 RECORD_FUNCTIONS = ["sessionRecords", "nameHeard", "hooksSeen", "sessionRecord", "recordHover", "stopOf", "stopTime", "stopWords", "sessionMarks", "markSpans", "infoButton"]
-SESSION_FUNCTIONS = ["cardSession", "sessionNames", "sessionLabels", "sessionLabel", "ownerChip", "waits", "isBusy", "notListening", "notListeningTip"] + RECORD_FUNCTIONS
+SESSION_FUNCTIONS = ["cardSession", "sessionsAtWork", "sessionNames", "sessionLabels", "sessionLabel", "ownerChip", "waits", "isBusy", "notListening", "notListeningTip"] + RECORD_FUNCTIONS
 # The state the page's notListening reads: the minute, the time the page opened, and when each session's waiter left.
 # The areas behind the tabs (0.41.0), and the readable id of an ask, which most drawings use.
 AREA_FUNCTIONS = ["areaEntries", "cardArea", "areaOf", "ownKey", "tabOf", "inTab", "places", "boardTabs", "keptHere", "keepHere", "chosenTab", "chooseTab", "sessionChoiceLabel", "canMoveArea"]
@@ -1782,6 +1782,7 @@ FakeNode.prototype.replaceChildren = function (...n) { this.children = []; this.
 FakeNode.prototype.addEventListener = function (name, handler) { (this.handlers = this.handlers || {})[name] = handler; };
 const state = { meta: [] };
 let listening = { sessions: [], home: "home" };
+const boardRuns = () => false;
 const stored = {};
 globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); } };
 """ + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + "\n"
@@ -1841,6 +1842,7 @@ for (const id of ["updateWrap", "updateDot", "updateTip", "newsNotice", "newsBod
 nodes.updateWrap.hidden = true;
 document.getElementById = (id) => nodes[id];
 const newsDialog = { open: false, showModal() { this.open = true; } };
+const reloadForUpdate = () => {};  // see test_reload_0480
 let updateShown = null;
 const UPDATE_SEEN = "board-update-seen";
 const settle = () => new Promise(r => setTimeout(r, 10));
@@ -3633,7 +3635,7 @@ const zedTab = () => drawn()[2][0].slice(3);
                                             [dict(doc, data={"labels": {"home": "Main", "zed": "Build"}}, if_version=3)],
                                             [dict(doc, data={"labels": {"home": "Main", "alpha": "Other viewer", "zed": "Build"}}, if_version=4)]])
 
-    REMIND_NAMES = ["isRecurring", "remindOffered", "whyNoReminder", "dropReminder", "sayNotSaved", "sayBriefly", "dayAfter", "morningOf", "dueText", "openReminder", "closeReminder", "remindForm", "cardTouch", "talkAdd",
+    REMIND_NAMES = ["isRecurring", "remindOffered", "whyNoReminder", "dropReminder", "sayNotSaved", "sayBriefly", "dayAfter", "morningOf", "dueText", "formHolds", "openReminder", "closeReminder", "remindForm", "cardTouch", "talkAdd",
                     "saveReminder", "unpark"]
 
     def remind_consts(self, page):
@@ -4384,7 +4386,7 @@ const button = (node, label) => all(node).find(n => n.tag === "button" && textOf
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith(("const FILE_MAX_BYTES", "const SERVER_DOWN", "const COLLECTIONS"))]
         names = ["timed", "unseen", "fail", "clearSendFailure", "sendItem", "logTalk", "replyPatch", "acceptFiles", "isImageFile", "fileSize",
-                 "fileLink", "fileLinks", "pendingFiles", "noteBox", "actionsMenu", "menuKeys", "remindOffered", "whyNoReminder", "isRecurring", "enterSends", "start", "jumpToHash", "askNamed"]
+                 "fileLink", "fileLinks", "pendingFiles", "noteBox", "actionsMenu", "menuKeys", "remindOffered", "whyNoReminder", "isRecurring", "enterSends", "draftInReach", "dropSettledChoices", "start", "jumpToHash", "askNamed"]
         script = self.structure_script() + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 let actionsOpen = "";
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
@@ -4470,7 +4472,7 @@ console.log(JSON.stringify({ others: others.map(after), kept: others, cleared: [
         self.assertEqual(result["cleared"], ["", ""])
 
     RECURRING_NAMES = ["isRecurring", "scheduleWords", "runTimeoutMs", "runStopped", "runUnderWay", "recurringNote", "markSchedule", "scheduleOf", "freshSchedule", "scheduleFields",
-                       "openSchedule", "scheduleForm", "pushTick", "noteWrites", "writeRecurring", "pauseSchedule", "resumeSchedule", "runNow", "saveSchedule", "recurringButtons"]
+                       "openSchedule", "formHolds", "scheduleForm", "pushTick", "noteWrites", "writeRecurring", "pauseSchedule", "resumeSchedule", "runNow", "saveSchedule", "recurringButtons"]
 
     def recurring_consts(self, page):
         return "\n".join(line for line in page.splitlines() if line.startswith(("const DAY_NAMES", "const SCHEDULE_KINDS"))) + "\nfunction phonePossible() { return false; }\n"
@@ -4629,7 +4631,7 @@ console.log(JSON.stringify({ rows, samePill, tips, titleTips }));
         result = self.run_page_code(script)
         rows = result["rows"]
         stamp = ["stream-meta", "12-16 10:00"]
-        self.assertEqual(rows["parked"], {"cls": "splitrow st-parked dim", "id": "row-p", "current": "", "lines": [
+        self.assertEqual(rows["parked"], {"cls": "splitrow st-parked dim wasread", "id": "row-p", "current": "", "lines": [
             [["wno", "W5"], ["rowtitle", "Wait for the review"], ["pill parked", "parked"]],
             ["rowtext", "The patch is sent."],
             [["rowtext", "Parked. Waiting on the review. Due 2026-12-17 09:00 UTC."], stamp]]})
@@ -4638,7 +4640,7 @@ console.log(JSON.stringify({ rows, samePill, tips, titleTips }));
         self.assertEqual(rows["recurring"]["lines"][0][2], ["pill scheduled", "scheduled"])
         self.assertTrue(rows["recurring"]["lines"][1][0][1].startswith("Next run 2026-12-17 09:00 UTC. Repeats daily"), rows["recurring"])
         # A result card: its number under the recurring card's, its ask, its next step. The back line stays in the pane.
-        self.assertEqual(rows["result"], {"cls": "splitrow need st-you", "id": "row-r1", "current": "", "lines": [
+        self.assertEqual(rows["result"], {"cls": "splitrow need st-you wasread", "id": "row-r1", "current": "", "lines": [
             [["wno", "W57.1"], ["rowtitle", "Nightly suite (W57): run 09:00"], ["pill you", "your move"], ["rowdot", ""]],
             [["rowtext", "Read the failures"], stamp]]})
         # The chosen row is marked, its class the state's alone. No "needs you" and no "new" pill: "your move" and the
@@ -4775,9 +4777,9 @@ console.log(JSON.stringify({ closedLine: textOf(closedLine), closedLinks: linksO
         self.assertEqual(result["homeTab"], [["famlink st-you", "W20.1 needs you", "Child 1"], ["famlink st-parked", "W20.5 parked", "Child 5"]])
         self.assertEqual(result["many"], "W20.1, W20.2, W20.3, W20.4, W20.5, W20.6, +2")
         # No indent: the card, its row and the pane's card carry no child class; the pane's card keeps its line.
-        self.assertEqual(result["childCard"].split(), ["stream", "need", "st-running"])
-        self.assertEqual(result["childRow"].split(), ["splitrow", "need", "st-running"])
-        self.assertEqual(result["paneCard"].split(), ["stream", "need", "st-running"])
+        self.assertEqual(result["childCard"].split(), ["stream", "need", "st-running", "wasread"])
+        self.assertEqual(result["childRow"].split(), ["splitrow", "need", "st-running", "wasread"])
+        self.assertEqual(result["paneCard"].split(), ["stream", "need", "st-running", "wasread"])
         self.assertTrue(result["paneUnder"])
         self.assertNotIn(".stream.child", page)
         self.assertNotIn("childchip", page)
@@ -4806,8 +4808,8 @@ console.log(JSON.stringify(out));
         self.assertEqual(dim, {"parked": [True, True], "overdue": [False, False], "parkedNews": [False, False], "scheduled": [True, True],
                                "done": [True, True], "doneNews": [False, False], "idle": [False, False], "odd": [False, False]})
         # One state class per card, a state not in the order going with idle.
-        self.assertEqual(result["odd"][0].split(), ["stream", "st-idle"])
-        self.assertEqual(result["overdue"][0].split(), ["stream", "st-parked"])
+        self.assertEqual(result["odd"][0].split(), ["stream", "st-idle", "wasread"])
+        self.assertEqual(result["overdue"][0].split(), ["stream", "st-parked", "wasread"])
         self.assertIn(".stream.dim .stream-title, .splitrow.dim .rowtitle { color: var(--muted); }", page)
 
     def test_page_a_parked_card_that_comes_due_is_drawn_again(self):
@@ -4963,7 +4965,7 @@ document.getElementById("out").textContent = JSON.stringify(out);
 let dragging = false;
 state.loaded = COLLECTIONS.length; state.error = "";
 const noop = () => {};
-const readingAnchor = () => null, liveCards = () => [], drawView = noop, watchCardParts = noop, renderBar = noop, renderLog = noop, carryOldAreas = noop, offerFirstCard = noop, drawDriveQuestion = noop;
+const readingAnchor = () => null, liveCards = () => [], drawView = noop, watchCardParts = noop, placeBadges = noop, renderBar = noop, renderLog = noop, carryOldAreas = noop, offerFirstCard = noop, drawDriveQuestion = noop;
 drawTabs = noop; drawAreaChoice = noop; chosenTab = () => null;
 const keepBoxSizes = noop, readBoxSizes = noop, placeOpenMenu = noop, keepJumpMark = noop, chatInView = () => null;
 foldedStates.clear();

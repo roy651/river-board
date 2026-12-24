@@ -299,6 +299,8 @@ parent's number and one of its own under it: `W57.1`, `W57.2`. It holds the pare
   streams no=<n> sub=<k>`).
 - When a card or a transcript line speaks of another card, name it as `W<n> <title>`, for example `W3 Nightly
   suite`, or `W<n>.<k> <title>` for a result card.
+- What you write on a card is about that card only, with no heading of its own number. Name another card only when it matters
+  there, such as "This waits until W3 Nightly suite is done".
 - Merging two cards: the emptied card's `summary` starts with "Merged into W<n>.", and the receiving card's `news`
   names the card it took in, as `W<n> <title>`.
 - Moving a card under another card: `board.py move-under <id> <parent id>`, or "Move under..." on the page. The card
@@ -815,6 +817,7 @@ change.
 | `meta` | `areas` | `areas`: a list of `{id, name, session}`, one per area besides the sessions' own, in the order of the tabs (see "Areas"). The page writes it; the server refuses an empty or doubled name, one over 40 characters, and an entry without a session |
 | `meta` | `itemNumbers` | `last`: the highest item number each card gave. Written by the board's server only |
 | `meta` | `sessionLabels` | `labels`: session name to the label the person gave that session's tab on the page (1 to 20 characters). Written by the page only; a session never writes it. The server refuses any other shape |
+| `meta` | `tabs` | `sessions`: the sessions whose tab the board keeps until the person closes it, but for the home session. Written by the board's server only |
 | `streams` | one per work stream, a short stable id | `no` (the card number, see "Card numbers"), `order`, `title`, `state`, `summary`, `news`, `running`, `blocked`, `next`, `blocks`, `updated`, `updatedAt`, `archived`, `onIce` (see "Cards on ice"), on a parked card `waitingOn`, `due`, `atDue`, `dueHandled` and `parkedBy` (see "Parked cards"), `unparkedAt` (stamped by the server when the card leaves parking), `titleBy` (`you` after the person renamed the card from the page), on a blocked card `blockedBy` (see "Blocked cards"), optional `deadline` and `area` (see below), `doneBy` and `doneAt` (see "Finishing a card"), and optional `readAt` (marks the card read up to that time) and `owner` (the name of the session that owns the card). A recurring card has `repeat`; a result card has `sub`, `parent` and `run` (see "Recurring cards") |
 | `items` | one per thing that needs the person | `n` (its number on the card, written by the server, see "Naming an ask"), `order`, `stream`, `kind`, `title`, `blocks`, `options`, `recommend`, `status`, `askedBy`, `answer`, `seenAt`, `updated` (short time text beside the title). The page writes `choice`, `reply`, `repliedAt`, and `files` (`{id, name, type, size}` per file attached to the reply; the file is `.claude/board/attachments/<id>`). An ask that holds a note for other people has `to` and optionally `expects`, and `sent` and `sentNotes` once it went out (see "Team"). An item with `finish` is a finished card's Read, written by `board.py finish`. An item with `drive` is an ask of an agent the board's server runs: only the person answers it and the server closes it. `board.py` refuses a write on it |
 | `talk` | one per line of a stream's transcript, which the page shows on the card's Chat tab | `stream`, `item`, `who` (`you`, `claude`, or `team` for a teammate's line, with `by`: `{id, name}`), `kind`, `text`, `at`, on the person's lines `files` as on the item, and `cost` on the line that ends a turn the board's server ran |
@@ -1282,6 +1285,7 @@ Several sessions may work behind one board, each on its own cards.
   server refuses a second waiter under a name that already listens.
 - The person can close another session's tab on the page (the x beside it). The page archives that session's open
   cards, their `owner` kept, and ends its waiter (exit code 4, see "Wake-up"). Not while the session runs other areas.
+  Until then the tab stays, also with no card and after the session ended. The board's server keeps the list in `meta/tabs`.
 - A session acts only on replies, notes and items on the cards it owns, and runs "Before a report" only on those.
   It leaves the other cards as they are, with no `seenAt` stamp, so their owner still sees the replies as new.
 - A card whose owner is not running is handled by nobody. Its replies wait until the home session takes the card

@@ -283,6 +283,8 @@ input.line.plandate { width: auto; padding: 2px 8px; }
    muted title; the frame stays. Its due line keeps its colour. */
 .dim { --dim-edge: color-mix(in srgb, var(--state-c) 50%, var(--bg)); }
 .stream.dim .stream-title, .splitrow.dim .rowtitle { color: var(--muted); }
+/* A card with nothing new has a thin title, as a mail that was read. Not while placeBadges measures it. */
+.stream.wasread .stream-head:not(.measuring) .stream-title, .splitrow.wasread .rowtitle { font-weight: 400; }
 /* A card's left edge in the state's colour. The class is doubled to win over the need and unread frames, which keep
    the other three sides. A row of the split view's list has the same edge (see .splitrow below). */
 .stream.stream { border-left: 3px solid var(--dim-edge, var(--state-c)); }
@@ -373,6 +375,8 @@ select.line.schedkind, input.line.schednum { width: auto; padding: 4px 8px; }
   .stream-head:has(.pill.doing) { grid-template-columns: auto minmax(10em, 1fr) auto; }
   .stream-head.movable:has(.pill.doing) { grid-template-columns: auto auto minmax(10em, 1fr) auto; }
 }
+/* The pills under the title, across the card, where the title would take more than two lines beside them (see placeBadges). */
+.stream-head.badgesunder .badges { grid-column: 1 / -1; justify-content: flex-start; }
 button.pill { border: 0; font-family: var(--mono); font-size: 12px; cursor: pointer; }
 button.pill:hover { text-decoration: underline; }
 .stream-meta { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
@@ -478,8 +482,6 @@ button.pill:hover { text-decoration: underline; }
 .sessiontab .titlepen { margin: 0 4px 0 -8px; }
 /* The x that closes another session's tab, after its pencil, shown the same way. */
 .sessiontab .tabclose { margin-left: -4px; font-size: 16px; line-height: 14px; }
-/* The same place, quiet, for a session whose turns the board runs (see boardRuns). */
-.runmark { margin-left: 6px; font-size: 11px; font-weight: 400; color: var(--muted); }
 /* The mark after the name of a session that is not listening (see notListening). */
 .tab .deafmark { font-family: var(--mono); font-size: 11px; margin-left: 6px; color: var(--bad); }
 .tabask { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 10px; font-size: 13px; }
@@ -1060,13 +1062,13 @@ function driveOf(name) {
 // What the server says of that agent: {agent, name, problem, about}. `problem` is why it cannot run it, "" when it can.
 function driveKnown(drive) { return Object.values(listening.drivable || {}).find(d => d && d.agent === drive.agent) || drive; }
 function boardRuns(name) { const drive = driveOf(name); return !!drive && !waits(name) && driveKnown(drive).problem === ""; }
+// Said in the tooltips of a session's name and in its i, never beside the name: there such a session looks like one that listens.
 const RUNS_IT = "the board runs it";
 // What a session does with a card it is given, after its name: it wakes, but for an agent that has no waiter while the
 // board does not run it.
 function takesCard(session) { return waits(session) || boardRuns(session) || !noWaiter(session) ? "wakes" : "reads it at its next prompt"; }
 // True for a session of an agent that no waiter wakes: only a prompt, the person's or the board's, starts its turn.
 function noWaiter(session) { const record = recordBehind(session); return record ? record.repliesThroughHooks === true : !!driveOf(session) || serverAgent().repliesThroughHooks; }
-function runMark() { const mark = el("span", "runmark", RUNS_IT); mark.title = "What you write on its cards starts a turn at once."; return mark; }
 // What a session the board runs is doing: {state, line, cards}, the line for those cards.
 function driveView(name) { return (listening.drive || {})[name] || { state: "", line: "", cards: [] }; }
 // The agent of the home session as the board's server knows it, with `problem`, "" when the board can run it, or null.
@@ -1088,6 +1090,14 @@ function noCardsYet() {
   const drive = homeDrive(), start = newForm.hidden ? "No cards yet. The plus button in the header opens the form for the first one. " : "No cards yet. ";
   if (boardRuns(listening.home)) return start + drive.name + " starts on a card as soon as you send it.";
   return start + drive.name + " reads a card at its next prompt in this folder. " + (drive.problem ? sentence(drive.problem) : "");
+}
+// The line on an empty tab, with the button of the New card form.
+function noCardOnTab(key) {
+  const session = boardTabs().find(t => t.key === key).session, line = el("div", "empty", boardRuns(session) ? "No card yet. Write one, and " + driveOf(session).name + " starts. " : "No cards. ");
+  if (!state.canWrite) return line;
+  const open = el("button", null, "New card");
+  open.id = "emptyNewCard"; open.addEventListener("click", openNewForm); line.append(open);
+  return line;
 }
 // The status of a reply on a card of such an agent, as a row, or null for any other session and for a settled reply.
 function driveStatus(s, item) {
@@ -1120,11 +1130,12 @@ function driveStatus(s, item) {
   return row;
 }
 // The one-line hover of a session's chips and tab: "d159aa24 · Claude Code · listening since 13:32 · started in
-// island-platform", for an agent without a waiter "hooks seen 14:02"; "" when no conversation is recorded for it.
+// island-platform", for an agent without a waiter "hooks seen 14:02"; "" when no conversation is recorded for it. Before it
+// "the board runs it", for such a session.
 function recordHover(name) {
-  const found = sessionRecord(name);
-  if (!found) return "";
-  const { id, record, held } = found, parts = [id.slice(0, 8), record.agentName || record.agent || ""];
+  const found = sessionRecord(name), runs = boardRuns(name) ? RUNS_IT : "";
+  if (!found) return runs;
+  const { id, record, held } = found, parts = [runs, id.slice(0, 8), record.agentName || record.agent || ""];
   if (held) parts.push(held.listening ? "listening since " + showTime(held.since) : "last heard " + showTime(held.heard));
   else parts.push("hooks seen " + showTime(hooksSeen(record)));
   const folder = String(record.folder || "").split(/[\\/]/).filter(Boolean).pop();
@@ -1440,8 +1451,9 @@ function drawMeters() {
   const hint = document.getElementById("metersHint"); hint.textContent = off ? setupLine() : ""; hint.hidden = !off;
   if (off) { const o = el("span", "metersoff", "Meters off"); o.title = setupLine(); box.append(o); return; }
   if (!m || typeof m !== "object") return;
-  // The compact button only beside a context number that is not stale.
-  if (typeof m.ctx === "number" && isFinite(m.ctx) && !isStale(m.ctxAt, now)) box.append(compactButton(m.ctx));
+  // The compact button only beside a context number that is not stale, and not for a home session the board runs, which has no
+  // waiter to take the request: a click would call it "Not listening".
+  if (!boardRuns(listening.home) && typeof m.ctx === "number" && isFinite(m.ctx) && !isStale(m.ctxAt, now)) box.append(compactButton(m.ctx));
   for (const [key, label, name] of METERS) {
     if (typeof m[key] !== "number" || !isFinite(m[key])) continue;
     const percent = Math.min(100, Math.max(0, m[key]));
@@ -2349,7 +2361,7 @@ function dimmed(s, f) {
   return !(isFinite(due) && due <= Date.now());
 }
 function frameClasses(s, f) {
-  return (f.open.length && !finishedUnread(s, f) ? " need" : f.unread ? " unread" : "") + " st-" + placeKey(s) + (dimmed(s, f) ? " dim" : "");
+  return (f.open.length && !finishedUnread(s, f) ? " need" : f.unread ? " unread" : "") + " st-" + placeKey(s) + (dimmed(s, f) ? " dim" : "") + (f.unread ? "" : " wasread");
 }
 // The tab whose cards render() draws, null for all: a parent's line names only children shown with it.
 let shownTab = null;
@@ -2612,6 +2624,8 @@ function sayBriefly(message) {
 // The form per card id, kept across re-renders: { due (ISO UTC, or "" before a day is chosen), waitingOn, edit (on a
 // parked card: it also offers Un-park) }.
 const reminding = {};
+// What a reminder's or a schedule's form holds. Kept in it as `was` when it opens, it tells later whether the person changed it.
+function formHolds(form) { const { was, error, ...fields } = form; return JSON.stringify(fields); }
 const WAITING_ON_MAX = 120;
 const REMIND_DAYS = [["Tomorrow", 1], ["In 3 days", 3], ["In a week", 7]];
 // The day `days` after today in the chosen zone, as YYYY-MM-DD.
@@ -2627,6 +2641,7 @@ function dueText(due) { const ms = logTime(due); return showTime(ms, "day") + " 
 function openReminder(s) {
   const edit = s.state === "parked";
   reminding[s.id] = { due: edit ? String(s.due) : "", waitingOn: edit ? String(s.waitingOn) : "", edit };
+  reminding[s.id].was = formHolds(reminding[s.id]);
   expanded[s.id] = true; render();
   const box = document.getElementById("remind-wait-" + s.id); if (box) box.focus();
 }
@@ -2815,6 +2830,7 @@ function pushTick(form, key) {
 const scheduling = {};
 function openSchedule(s) {
   scheduling[s.id] = { every: s.repeat.every, hours: s.repeat.hours || 1, at: s.repeat.at || "09:00", day: Number.isInteger(s.repeat.day) ? s.repeat.day : 0, tz: s.repeat.tz || zone, push: s.repeat.push === true, error: "" };
+  scheduling[s.id].was = formHolds(scheduling[s.id]);
   expanded[s.id] = true; render();
 }
 function scheduleForm(s) {
@@ -2921,7 +2937,7 @@ function updatesFace(s, f) {
   if (kv.children.length) face.append(kv);
   if (Array.isArray(s.blocks) && s.blocks.length) face.append(renderBlocks(s.blocks, { stream: s.id }));
   const owner = cardSession(s);
-  if (owner !== listening.home) face.append(el("div", "wait", "Session " + owner + (waits(owner) ? " is listening." : boardRuns(owner) ? ": " + RUNS_IT + "." : " reads replies at its next turn.")));
+  if (owner !== listening.home) face.append(el("div", "wait", "Session " + owner + (waits(owner) || boardRuns(owner) ? " is listening." : " reads replies at its next turn.")));
   const read = onlyRead(f);
   if (read) { const row = readRow(read); row.append(rich("span", "wait", read.title || "")); face.append(row); }
   return face;
@@ -4418,7 +4434,7 @@ function renderStream(s, inPane) {
 // the home session is marked so (see notListening), as its
 // cards' chips and its tab are; "running" while a card on the board runs, or while the home session works on a reply
 // it has read (an answered item on one of its cards, stamped seen and not closed yet); "listening" while the home
-// session's waiter is connected; "the board runs it" for one whose turns the board runs; else "away". `look` is the chip's class.
+// session's waiter is connected, or the board runs its turns; else "away". `look` is the chip's class.
 function sessionStatus(streams, items) {
   const stop = stopOf(listening.home);
   if (stop) return { text: stopTime(stop), look: "notlistening", title: "It " + stopWords(stop) };
@@ -4426,8 +4442,7 @@ function sessionStatus(streams, items) {
   const home = new Set(streams.filter(s => cardSession(s) === listening.home).map(s => s.id));
   const working = items.some(i => home.has(i.stream) && i.status === "answered" && !unseen(i));
   if (working || streams.some(s => !s.archived && s.state === "running")) return { text: "running", look: "running", title: "" };
-  if (waits(listening.home)) return { text: "listening", look: "listening", title: "" };
-  if (boardRuns(listening.home)) return { text: RUNS_IT, look: "listening", title: runMark().title };
+  if (waits(listening.home) || boardRuns(listening.home)) return { text: "listening", look: "listening", title: "" };
   return { text: "away", look: "away", title: "No session is listening. Replies are read at " + agentName(listening.home) + "'s next turn." };
 }
 // The title row: the title, with its full text as the tooltip since a short row cuts it, the chip with the number
@@ -4465,7 +4480,7 @@ function drawSessionLines() {
   let hidden = "", stopsHidden = {};
   try { hidden = localStorage.getItem(SIGN_IN_HIDDEN) || ""; stopsHidden = JSON.parse(localStorage.getItem(STOPS_HIDDEN)) || {}; } catch (e) {}
   const hideButton = (id, label, keep) => { const b = el("button", "small", "Hide"); b.type = "button"; b.id = id; b.setAttribute("aria-label", label); b.addEventListener("click", () => { keep(); drawSessionLines(); }); return b; };
-  const lines = sessionNames().map(name => [name, stopOf(name)]).filter(([name, stop]) => stop && stopsHidden[name] !== stop.at).map(([name, stop]) => {
+  const lines = sessionsAtWork().map(name => [name, stopOf(name)]).filter(([name, stop]) => stop && stopsHidden[name] !== stop.at).map(([name, stop]) => {
     const line = el("div", "row");
     line.append(el("span", "err", "Session " + sessionChoiceLabel(name) + " " + stopWords(stop)), hideButton("stopHide-" + name, "Hide that session " + name + " stopped", () => keepChoice(STOPS_HIDDEN, JSON.stringify(Object.assign(stopsHidden, { [name]: stop.at })))));
     return line;
@@ -4561,6 +4576,28 @@ function watchCardParts() {
   cardParts.disconnect();
   for (const part of document.querySelectorAll(".stream-head.stick, .tabs.stick, .chatfind, .notebar:not(.intop)")) cardParts.observe(part);
 }
+// The pills at the right of a card's title go under it where the title would take more than two lines beside them, and
+// while it is edited, where its text does not fit the box. Measured at each drawing, and again for a card whose width
+// changed, by the window or the divider. A title is measured in its weight of a card with news, and keeps that height when the
+// card is read, so that nothing moves then. All are read before any is changed, to lay the page out as seldom as possible.
+let headWidths = new WeakMap();
+function placeBadges() {
+  const heads = [...document.querySelectorAll(".stream-head")].map(head => [head, head.offsetWidth]).filter(([head, width]) => headWidths.get(head) !== width)
+    .map(([head, width]) => ({ head, width, title: head.querySelector(".stream-title") }));
+  for (const { head, width, title } of heads) { headWidths.set(head, width); head.classList.remove("badgesunder"); head.classList.add("measuring"); title.style.minHeight = ""; }
+  const line = (title) => parseFloat(getComputedStyle(title).lineHeight);
+  const crowded = heads.filter(({ title }) => {
+    const box = title.querySelector(".titlebox");
+    return box ? box.scrollWidth > box.clientWidth : title.offsetHeight > 2.5 * line(title);
+  });
+  for (const { head } of crowded) head.classList.add("badgesunder");
+  const heights = heads.map(({ title }) => title.offsetHeight > 1.5 * line(title) ? title.offsetHeight + "px" : "");
+  heads.forEach(({ head, title }, n) => { title.style.minHeight = heights[n]; head.classList.remove("measuring"); });
+}
+// After the observer's own call: a height changed inside it is an error to the browser.
+if (window.ResizeObserver) new ResizeObserver(() => setTimeout(placeBadges, 0)).observe(document.getElementById("splitPane"));
+// The page's own font comes after the first drawing and is not as wide as the one before it.
+if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => { headWidths = new WeakMap(); placeBadges(); });
 // The board's search. Every word of the query must be somewhere on the card, case and accents ignored (é finds e):
 // in its label, title, summary, news, next, blocked or waitingOn text, its blocks, its items' titles, replies and
 // answers, or its talk lines. A word matches inside a longer one, so "W12" finds W12.3 and "relea" finds release.
@@ -4750,8 +4787,9 @@ function render() {
     document.getElementById("archiveSum").textContent = "Archive (" + old.length + ")";
     document.getElementById("archive").replaceChildren(...(split ? [] : old.map(s => renderStream(s))));
     const anyLive = state.streams.some(x => !x.archived);
-    if (!live.length && !state.error && !sb.children.length) sb.append(el("div", "empty", state.query ? "No card matches the search." : anyLive ? "No work streams in this area." : noCardsYet()));
+    if (!live.length && !state.error && !sb.children.length) sb.append(!state.query && tab !== null ? noCardOnTab(tab) : el("div", "empty", state.query ? "No card matches the search." : anyLive ? "No work streams in this area." : noCardsYet()));
   }
+  placeBadges();
   watchCardParts();
   keepBoxSizes();
   // What depends on the agents behind the board: the new card's form, the phone settings, what an explanation costs.
@@ -4815,6 +4853,7 @@ function armSound() {
 }
 function chime(tones = ASK_TONES) {
   const c = alerts.ctx; if (!c) return;
+  if (c.state === "suspended" && navigator.userActivation && !navigator.userActivation.hasBeenActive) return;  // else all of them sound at the first click
   try {
     const t = c.currentTime;
     for (const [freq, delay] of tones) {
@@ -4954,7 +4993,79 @@ function showUpdate(p) {
   dot.className = "updatedot " + updateShown.kind + (updateSeen(updateShown) ? "" : " pulse");
   dot.setAttribute("aria-label", updateShown.tip + ". Opens What's new.");
   document.getElementById("updateTip").textContent = updateShown.tip;
+  if (updateShown.kind === "page") reloadForUpdate(updateShown.version);
 }
+
+// An open page reloads by itself when its server runs a newer version, also in the background, once nothing would be lost by
+// it (reloadWaitsFor). Once per version of the server, noted in this window before the reload, so that a page that comes back
+// just as old does not go on reloading. The dot stays for that page, and while the reload waits.
+const RELOADED_FOR = "board-reloaded-for", RELOAD_LOOKS_MS = 1000;
+let reloadTimer = 0;
+function reloadPage() { location.reload(); }
+function reloadForUpdate(version) {
+  if (reloadTimer) return;
+  try { if (sessionStorage.getItem(RELOADED_FOR) === version) return; } catch (e) { return; }
+  if (reloadWaitsFor()) { reloadTimer = setTimeout(lookAgain, RELOAD_LOOKS_MS); return; }
+  try { sessionStorage.setItem(RELOADED_FOR, version); } catch (e) { return; }
+  keepPlace();
+  reloadPage();
+}
+// A page that came back by itself takes up its sound again, where the browser remembers the click from before (Chrome and Edge do).
+try { if (alerts.on && window.board && sessionStorage.getItem(RELOADED_FOR) === window.board.version) armSound(); } catch (e) {}
+// Once free, the server is asked again before the reload: it may have stopped since, and a reload would lose the page.
+function lookAgain() {
+  reloadTimer = 0;
+  if (reloadWaitsFor()) reloadTimer = setTimeout(lookAgain, RELOAD_LOOKS_MS); else checkInstalled();
+}
+// What the reload waits for, or "".
+function reloadWaitsFor() {
+  const focused = document.activeElement, shown = (e) => e.getClientRects().length > 0;
+  if (state.loaded < COLLECTIONS.length) return "the board to load";
+  if (focused && focused.matches(TEXT_BOX) && document.hasFocus() && !isAway()) return "the person who types";
+  if (wordsNotSent()) return "words not sent";
+  if (document.querySelector("dialog[open]") || [...document.querySelectorAll("#menu, .popmenu, #newForm, .remindform, #movedNote")].some(shown)) return "what is open";
+  // Only what the person can come back to: a form of a card, a tab or an area that is gone would hold the page for good.
+  const cardThere = (id) => state.streams.some(s => s.id === id && !s.archived), ownTab = (name) => boardTabs().some(t => !t.entry && t.session === name);
+  const changed = (forms) => Object.keys(forms).some(id => cardThere(id) && formHolds(forms[id]) !== forms[id].was);
+  if (panel || areaChange && areaEntries().some(a => a.id === areaChange.id) || Object.keys(relabeling).concat(closingTab === null ? [] : closingTab).some(ownTab) || Object.keys(renaming).some(cardThere)
+      || changed(reminding) || changed(scheduling) || Object.keys(drafts).some(key => /^(blockedby|reopen|tell):/.test(key) && draftInReach(key))) return "an open form";
+  if (dragging || sendingNow.size || callsOpen || Date.now() - callEndedAt < RELOAD_LOOKS_MS) return "a write";
+  // The Team page comes back on its tab, but at the top and without the card or the form that was open on it, or a new invite's link.
+  if (teamOn && (teamView.panel || teamForm.choosing || teamForm.made || window.scrollY > 0)) return "the Team page";
+  return "";
+}
+// Words, choices and files not sent yet: in the drafts, also those of a card that is not drawn now, or in a box that is.
+const TEXT_BOX = "textarea, input:not([type=checkbox]):not([type=radio])";
+const typedBoxes = new Set();  // ids of the boxes typed in (a box drawn again keeps its id), or a box without an id itself
+document.addEventListener("input", (ev) => { if (ev.target.matches(TEXT_BOX)) typedBoxes.add(ev.target.id || ev.target); });
+function wordsNotSent() {
+  const begun = (d) => !!d && !!(String(d.reply || "").trim() || d.choice || noteBegun(d) || (d.files || []).length || d.uploading);
+  const inBox = (key) => { const box = typeof key === "string" ? document.getElementById(key) : key; return !!box && box.getClientRects().length > 0 && !!box.value.trim(); };
+  return Object.entries(drafts).some(([key, d]) => begun(d) && draftInReach(key)) || Object.values(sendingTo).some(f => f.text.trim()) || !!newFormKept() || newStreamDraft.uploading > 0 || !!state.query
+    || Object.keys(planDrafts).length > 0 || [teamForm.link, teamForm.inviteName, teamForm.area].some(text => text.trim()) || [...typedBoxes].some(inBox);
+}
+// Whether the box of a draft can still be shown: its ask is open (or its answer is being changed), or its card is on the board.
+// The words of another one stay in `drafts`, also over a reload, but the page does not wait for them.
+function draftInReach(key) {
+  const id = key.replace(/^(ask|team|tell|reopen|blockedby):/, ""), item = state.items.find(i => i.id === id), card = state.streams.find(s => s.id === id);
+  if (item && (item.status === "open" || item.status === "answered" && editing.has(id))) return true;
+  if (id === key) return key === ICE_IDEA;
+  return !!card && (!card.archived || key.startsWith("reopen:"));
+}
+// A choice pressed on an ask that was settled elsewhere means nothing any more, and nobody could clear it.
+function dropSettledChoices() {
+  const more = (d) => String(d.reply || "").trim() || noteBegun(d) || (d.files || []).length || d.uploading;
+  for (const [key, d] of Object.entries(drafts)) if (d.choice && !more(d) && !/^(ask|team|tell|reopen|blockedby):/.test(key) && !sendingNow.has(key) && !draftInReach(key)) delete drafts[key];
+}
+// The calls to the board's server under way, but for those that only look, and when the last one ended: a write can read
+// first, so the page counts as busy for a second after each.
+let callsOpen = 0, callEndedAt = 0;
+const plainFetch = window.fetch.bind(window);
+window.fetch = (...call) => {
+  if (/^\/api\/(ping|meters|presence)\b/.test(call[0])) return plainFetch(...call);
+  callsOpen++;
+  return plainFetch(...call).finally(() => { callsOpen--; callEndedAt = Date.now(); });
+};
 function commandBox(command) { const box = el("div", "codebox"); box.append(el("pre", null, command), copyButton(command)); return box; }
 // What's new: the changelog the board's server sends, newest first, each version with its date and its lines, the
 // versions above the one this page runs marked New. With the dot showing, its full text comes first.
@@ -5007,7 +5118,7 @@ function driveAbout(name) {
   const drive = driveOf(name);
   if (!drive || waits(name)) return [];
   const { problem, about } = driveKnown(drive);
-  return [problem ? drive.name + " reads your cards at its next prompt. " + sentence(problem) : problem === "" ? about : ""].filter(Boolean).map(text => el("p", "hint", text));
+  return [problem ? drive.name + " reads your cards at its next prompt. " + sentence(problem) : problem === "" ? "The board runs it. " + about : ""].filter(Boolean).map(text => el("p", "hint", text));
 }
 function sessionDetail(name) {
   const found = sessionRecord(name), about = driveAbout(name);
@@ -5225,12 +5336,12 @@ overviewBox.addEventListener("change", async () => {
   overviewBox.disabled = false;
 });
 // "Bob works without asking" writes meta/settings.bobWithoutAsking, off when absent. The row shows on a board with a session of
-// IBM Bob, as its home or with a card. Absent also means that it was never switched on here: then the page asks first.
+// IBM Bob, as its home, with a card or with a tab. Absent also means that it was never switched on here: then the page asks first.
 const bobAloneBox = document.getElementById("bobAlone"), bobAloneHint = document.getElementById("bobAloneHint");
 const ALONE_LIMITS = "On a card with a text from a teammate, and on the cards under it, Bob asks as it does without the switch, but not on the card above it. What it remembers from an earlier turn can include such a text. The switch guards against mistakes. It is not a lock: a program that runs as you can switch it on too.";
 function showBobAlone() {
   bobAloneBox.checked = settingsDoc().bobWithoutAsking === true;
-  document.getElementById("bobAloneRow").hidden = bobAloneHint.hidden = !(homeDrive() || state.streams.some(s => driveOf(cardSession(s))));
+  document.getElementById("bobAloneRow").hidden = bobAloneHint.hidden = !(homeDrive() || state.streams.map(cardSession).concat(sessionNames()).some(name => driveOf(name)));
 }
 bobAloneBox.addEventListener("change", async () => {
   if (bobAloneBox.checked && settingsDoc().bobWithoutAsking === undefined && !confirm("Let Bob work without asking?\n\n" + bobAloneHint.textContent + "\n\n" + ALONE_LIMITS)) { bobAloneBox.checked = false; return; }
@@ -5611,11 +5722,17 @@ async function takeNumber() {
   throw new Error("the card counter stayed busy");
 }
 
-// The sessions the page knows: the home session first, then the listening sessions, the sessions of the cards on the
-// board and those that run an area, each once.
-function sessionNames() {
+// The sessions at work here: the home session first, then the listening sessions, the sessions of the cards on the board
+// and those that run an area, each once.
+function sessionsAtWork() {
   const others = listening.sessions.concat(state.streams.filter(s => !s.archived).map(cardSession), areaEntries().map(a => a.session)).sort();
   return [...new Set([listening.home].concat(others).filter(Boolean))];
+}
+// The sessions the page knows: those, and each whose tab the board keeps until the person closes it (meta/tabs, written by the
+// server, see board_tabs.py).
+function sessionNames() {
+  const doc = (state.meta || []).find(m => m.id === "tabs"), kept = doc && Array.isArray(doc.sessions) ? doc.sessions : [], [home, ...others] = sessionsAtWork();
+  return [...new Set([home].concat(others.concat(kept).sort()).filter(Boolean))];
 }
 // With tabs, the New work stream form offers a choice of area, the tab's own chosen when it opens, on All the home
 // session's own area. The options are rebuilt only when the tabs' names change, so an open list and a choice made are
@@ -6131,7 +6248,8 @@ try { history.scrollRestoration = "manual"; } catch (e) {}
 // tab has the session's marks and i, a pencil that changes its label, and, but for the home session's, an x that closes
 // it (see closeSessionTab). An area's tab says which session runs it when there are several, and has a menu.
 function drawTabs() {
-  const row = document.getElementById("boardTabs"), tabs = boardTabs(), chosen = chosenTab();
+  const row = document.getElementById("boardTabs"), tabs = boardTabs(), chosen = chosenTab(), atWork = sessionsAtWork();
+  if (!tabs.some(t => !t.entry && t.session === closingTab)) closingTab = null;  // closed in another window
   row.hidden = !tabs.length;
   if (row.hidden) { row.replaceChildren(); return; }
   const tab = (key, label, tip) => {
@@ -6149,8 +6267,8 @@ function drawTabs() {
     if (session === closingTab) return wrapped(closeTabAsk(session));
     const { t, count } = tab(key, name, [sessionLabel(session) ? session : "", recordHover(session)].filter(Boolean).join(" · "));
     if (notListening(session) && !stopOf(session)) { const mark = el("span", "deafmark", "not listening"); mark.title = notListeningTip(session); t.append(mark); }
-    if (boardRuns(session)) t.append(runMark());
-    t.append(...markSpans(session));
+    // A kept tab of a session that is gone has no marks: nothing waits for it.
+    if (atWork.includes(session)) t.append(...markSpans(session));
     const wrap = wrapped(count());
     if (sessionRecord(session) || driveAbout(session).length) wrap.append(infoButton(session));
     if (session && state.canWrite) wrap.append(tabPencil(session));
@@ -6269,7 +6387,6 @@ function ownerChip(name) {
   if (label || hover) chip.title = [label ? name : "", hover].filter(Boolean).join(" · ");
   if (marks.length) { chip.className += " notlistening"; chip.append(...marks); }
   if (notListening(name) && !stopOf(name)) { if (!marks.length) chip.className += " notlistening"; chip.title = notListeningTip(name); }
-  if (boardRuns(name)) chip.append(runMark());
   return chip;
 }
 // Relabeling a tab works as renaming a card: `relabeling` holds the text typed so far per session name, so a
@@ -7888,6 +8005,7 @@ function start() {
     if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showBobAlone(); showPhoneSettings(); }
     const last = !seen.has(name) && state.loaded === COLLECTIONS.length - 1;
     if (!seen.has(name)) { seen.add(name); state.loaded++; }
+    if (state.loaded >= COLLECTIONS.length) dropSettledChoices();
     if (state.loaded >= COLLECTIONS.length) { clearTimeout(timer); if (state.error.startsWith("The board")) state.error = ""; }
     render();
     if (last) comeBack();

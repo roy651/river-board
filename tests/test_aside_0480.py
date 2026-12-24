@@ -17,6 +17,7 @@ from test_driver_page_0420 import BOB, RECORDS
 from test_layout_0380 import card, probe_in_frame
 import board_aside
 import board_driver
+import board_parts
 
 REMOVE = {"permit": "rm -rf build"}
 
@@ -30,7 +31,8 @@ class AsideTest(DriverTest):
         self.put("streams", "third", title="Third", no=4, state="idle", owner="bob")
 
     def prompts(self):
-        return [entry["prompt"][0]["text"] for entry in self.log("prompt")]
+        """What each turn's prompt said, before its rule for the last message (test_parts_0480)."""
+        return [entry["prompt"][0]["text"].split(" " + board_parts.rule(["W1"]))[0] for entry in self.log("prompt")]
 
     def handed(self, words):
         return sum(words in entry["context"] for entry in self.log("prompt"))

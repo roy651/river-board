@@ -40,7 +40,7 @@ class FirstCardTest(unittest.TestCase):
             result = self.probe('byId("cog").click(); await wait(30); const now = see(), info = !byId("homeInfo").hidden; byId("homeInfo").click(); finish(Object.assign(now, { info, about: byId("sessionBody").textContent }));', width)
             self.assertEqual((result["form"], result["heading"], result["empty"], result["cog"]),
                              (True, "Write your first card: what should Bob do in this project?", "No cards yet. Bob starts on a card as soon as you send it.", True))
-            self.assertEqual((result["info"], result["about"]), (True, "Each turn costs coins.No conversation is recorded for this session yet."))
+            self.assertEqual((result["info"], result["about"]), (True, "The board runs it. Each turn costs coins.No conversation is recorded for this session yet."))
             self.assertLessEqual(result["wide"], width)
             self.assertEqual([c for c in result["calls"] if "settings" in c[0]], [])
 
