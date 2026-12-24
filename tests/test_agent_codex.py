@@ -51,7 +51,7 @@ ASKED_WHERE_PRESENT = {"stop_failure", "error_words", "update_commands", "update
                        # of an agent that can have a phone helper (board_phone_helper.with_helpers)
                        "HELPER_LIST", "helper_start", "helper_cannot_run", "helper_was_stopped", "helper_take_away",
                        # of Claude Code, for the list on the start page
-                       "running_sessions"}
+                       "sessions_now"}
 
 
 def fixture(name, project):
@@ -77,6 +77,12 @@ class ContractTest(unittest.TestCase):
         self.assertEqual(asked - set(CONTRACT), set())
         for adapter in agent.AGENTS.values():
             self.assertEqual([name for name in CONTRACT if not hasattr(adapter, name)], [], adapter.NAME)
+
+    def test_no_adapter_has_a_name_twice(self):
+        """Two changes that each add a function of the same name join without a word, and the later one takes the place of the other."""
+        for path in SKILL.glob("agent*.py"):
+            names = re.findall(r"^(?:def|class) (\w+)", path.read_text(encoding="utf-8"), re.M)
+            self.assertEqual(sorted({name for name in names if names.count(name) > 1}), [], path.name)
 
     def test_both_adapters_have_the_whole_contract(self):
         for adapter in (agent_claude, agent_codex):

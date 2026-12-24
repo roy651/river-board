@@ -334,7 +334,7 @@ def sessions():
     adapter = agent.AGENTS["claude"]
     if not adapter.cli_executable():
         raise Refused(409, adapter.DISPLAY_NAME + " is not on this machine.")
-    running = adapter.running_sessions()
+    running = adapter.sessions_now()
     if running is None:
         raise Refused(502, adapter.DISPLAY_NAME + " did not say which sessions run. An older version cannot: update it, then look again.")
     ids = {str(project): board_id for board_id, project in listed().items()}

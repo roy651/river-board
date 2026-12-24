@@ -738,9 +738,9 @@ def signed_in():
     return answer if isinstance(answer, bool) else None
 
 
-def running_sessions():
-    """[{name, folder, kind, status, waitingFor, startedAt}] of the sessions that run now, or None when Claude Code does not say.
-    `claude agents --json` is its supported way to read them from outside; `startedAt` is in milliseconds."""
+def sessions_now():
+    """For the start page's list, which shows more of a session than running_sessions gives Connect: [{name, folder, kind,
+    status, waitingFor, startedAt}] of the sessions that run now, or None when Claude Code does not say. `claude agents --json` is its supported way to read them from outside; `startedAt` is in milliseconds."""
     done = quiet_run([shutil.which("claude") or "claude", "agents", "--json"])
     try:
         listed = json.loads(done.stdout) if done and done.returncode == 0 else None
