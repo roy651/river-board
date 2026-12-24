@@ -19,7 +19,9 @@ import agent_antigravity
 import agent_bob
 import board_allow
 import board_alone
+import board_aside
 import board_driver
+import board_hooks
 
 ALICE = {"member": "alice", "name": "Alice"}
 SAY_MORE = "To say more to Antigravity, write a note on the card."
@@ -99,6 +101,7 @@ class AllowTest(AloneTest):
         self.script([{"permit": "File a.txt", "call": call}, {"say": "Written."}])
         self.closed(self.write("Go"))
         self.assertEqual((self.answers(), self.lines("agy")[-1]["text"]), (["allow"], "Written."))
+        self.assertEqual(self.lines("agy")[-1]["ran"], {"n": 1, "commands": ["changed /tmp/a.txt"], "others": 1})
 
     def test_a_question_of_its_own_always_comes_to_the_card(self):
         self.script([{"permit": "ls"}, {"form": test_antigravity_0490.ONE}, {"say": "Tea."}])
@@ -201,6 +204,214 @@ class StillAskedTest(AloneTest):
         self.store.write([{"op": "delete", "collection": "streams", "doc_id": "agy"}])
         self.assertFalse(allowed())
         self.assertEqual(session.client.answer.call_count, 1)
+
+
+TWICE = {"options": [ALLOW, dict(ALLOW, optionId="more"), DENY]}   # the board does not know which one, so it asks
+
+
+class NoHoldsTest(AloneTest):
+    """A no of the person, and an Allow they took back, holds until they say otherwise: over a turn that is cut, set aside or put back."""
+
+    def asked(self, title):
+        """Waits for the one open ask. Gives its id."""
+        self.assertTrue(wait_until(lambda: [item["title"] for _, item in self.asks()] == ["Antigravity asks: " + title], 15), [[item["title"] for _, item in self.asks()], self.heard()])
+        return self.asks()[0][0]
+
+    def aside(self, item_id):
+        self.assertTrue(wait_until(lambda: self.item(item_id)["drive"].get("aside"), 10), self.heard())
+
+    def answer_changed_in_time(self, change):
+        """An answer that was Allow when the prompt was made, and that `change` changes before the agent works."""
+        real, changed = board_aside.take_up, []
+
+        def take_up(session, turn, given):
+            if turn.resumed and not changed:
+                changed.append(change())
+            return real(session, turn, given)
+        return mock.patch.object(board_aside, "take_up", take_up)
+
+    def test_after_the_agent_died(self):
+        self.script([{"permit": "a", "request": TWICE}], [{"die": True}], [{"permit": "another way"}, {"say": "Done."}], [{"permit": "free"}])
+        note = self.write("Go")
+        self.answer(self.asked("a"), "Deny")
+        ask = self.asked("another way")
+        self.answer(ask, "Allow")
+        self.closed(note, ask)
+        self.assertEqual(self.store.driver.kept["careful"], {"antigravity": []})  # that turn came to its end
+        self.closed(self.write("Next"))
+        self.assertEqual(self.commands(), ["another way", "free"])
+
+    def test_after_the_server_stopped(self):
+        self.script([{"permit": "a", "request": TWICE}], [{"until": "never"}], [{"permit": "another way"}])
+        note = self.write("Go")
+        self.answer(self.asked("a"), "Deny")
+        self.assertTrue(wait_until(lambda: len(self.heard("prompt")) == 2, 10))
+        self.stop_board(self.server)
+        self.open_board()
+        ask = self.asked("another way")
+        self.answer(ask, "Allow")
+        self.closed(note, ask)
+
+    def test_after_a_question_was_set_aside(self):
+        self.script([{"permit": "a", "request": TWICE}], [{"permit": "b"}], [{"permit": "other"}], [{"permit": "b"}, {"permit": "another way"}, {"say": "Done."}])
+        note = self.write("Go")
+        self.answer(self.asked("a"), "Deny")
+        ask = self.asked("b")
+        self.closed(self.write("Something else", card="agy2"))  # in a turn of its own, which had no no
+        self.aside(ask)
+        self.assertEqual(self.commands(), ["other"])
+        self.answer(ask, "Allow")
+        last = self.asked("another way")
+        self.answer(last, "Allow")
+        self.closed(note, ask, last)
+        self.assertEqual(self.commands(), ["other", "b", "another way"])
+
+    def test_after_one_of_two_questions_was_gone_on_with(self):
+        self.script([{"permit": "a", "request": TWICE}], [{"permit": "b", "beside": "c"}], [{"permit": "other"}], [{"say": "One."}], [{"permit": "another way"}])
+        note = self.write("Go")
+        self.answer(self.asked("a"), "Deny")
+        questions = {item["title"][-1]: item_id for item_id, item in self.open_asks(2)}
+        self.closed(self.write("Something else", card="agy2"))
+        self.aside(questions["b"])
+        self.answer(questions["b"], "Allow")
+        self.assertTrue(wait_until(lambda: self.lines("agy")[-1]["text"] == "One.", 10), self.heard())
+        self.answer(questions["c"], "Allow")
+        last = self.asked("another way")
+        self.answer(last, "Allow")
+        self.closed(note, last)
+
+    def test_a_turn_that_is_told_of_the_no_asks_also_on_another_card(self):
+        with self.store.lock:
+            self.store.driver.kept["tell"]["antigravity"] = [board_hooks.SAID_NO + "The person said no."]  # as go_on_later leaves it
+        self.script([{"permit": "another way"}])
+        note = self.write("Go on", card="agy2")
+        ask = self.asked("another way")
+        self.answer(ask, "Allow")
+        self.closed(note, ask)
+
+    def test_after_the_turn_was_put_back(self):
+        """Another program opened the conversation when the no was given: what the turn had waits for the next one."""
+        self.script([{"permit": "a", "request": TWICE}], [{"permit": "another way"}])
+        note, elsewhere = self.write("Go"), board_driver.Session.open_elsewhere
+        ask, once = self.asked("a"), []
+
+        def opened(session, sid):  # true at the look before the prompt that tells of the no
+            if session.now and session.now.refused and not once:
+                once.append(True)
+                return True
+            return elsewhere(session, sid)
+        with mock.patch.object(board_driver.Session, "open_elsewhere", opened):
+            self.answer(ask, "Deny")
+            last = self.asked("another way")
+        self.assertEqual(once, [True])
+        self.answer(last, "Allow")
+        self.closed(note, last)
+
+    def test_what_they_said_no_to_is_asked_in_a_later_turn_until_they_allow_it(self):
+        words = lambda text: {"arguments": {"CommandLine": "make", "WaitMsBeforeAsync": 5000, "toolSummary": text}}  # differs each time, as with the real one
+        self.script([{"permit": "make", "request": TWICE, **words("Build")}], [{"say": "Fine."}], [{"permit": "ls"}, {"permit": "make", **words("Build again")}], [{"permit": "make", **words("Once more")}])
+        note = self.write("Go")
+        self.answer(self.asked("make"), "Deny")
+        self.closed(note)
+        note = self.write("Next")
+        ask = self.asked("make")
+        self.assertEqual(self.commands(), ["ls"])  # only that request
+        self.answer(ask, "Allow")
+        self.closed(note, ask)
+        self.closed(self.write("And again", card="agy2"))
+        self.assertEqual(self.commands(), ["ls", "make", "make"])
+
+    def test_a_question_that_is_still_open_is_not_allowed_on_another_card(self):
+        self.script([{"permit": "make", "request": TWICE}], [{"permit": "ls"}, {"permit": "make"}, {"say": "Done."}], [{"say": "Made."}])
+        first = self.write("Go")
+        ask = self.asked("make")
+        other = self.write("Something else", card="agy2")
+        self.assertTrue(wait_until(lambda: len(self.asks()) == 2, 10), self.heard())
+        self.assertEqual(self.commands(), ["ls"])
+        second = next(item_id for item_id, item in self.asks() if item["stream"] == "agy2")
+        self.answer(second, "Allow")
+        self.closed(other, second)
+        self.answer(ask, "Allow")
+        self.closed(first, ask)
+
+    def test_an_allow_taken_back_by_a_note_is_asked_again(self):
+        self.script([{"permit": "make", "request": TWICE}], [{"say": "Other."}], [{"permit": "make", "after": "go"}], [{"permit": "make"}, {"say": "Done."}])
+        first = self.write("Go")
+        ask = self.asked("make")
+        self.closed(self.write("Something else", card="agy2"))
+        self.aside(ask)
+        self.answer(ask, "Allow")
+        self.assertTrue(wait_until(lambda: len(self.heard("prompt")) == 3 and self.item(ask)["status"] == "closed", 10), self.heard())
+        note = self.write("No, leave that")
+        self.flag("go")
+        self.assertTrue(wait_until(lambda: len(self.heard("prompt")) == 4, 10), self.heard())  # the note withdrew it, and has a turn of its own
+        again = self.asked("make")
+        self.assertEqual(self.commands(), [])
+        self.answer(again, "Allow")
+        self.closed(first, note, again)
+        self.assertEqual(self.commands(), ["make"])
+
+    def test_an_allow_taken_back_that_the_turn_did_not_come_to_is_asked_in_the_next(self):
+        self.script([{"permit": "make", "request": TWICE}], [{"say": "Other."}], [{"say": "Working.", "until": "go"}, {"say": "Not yet."}], [{"permit": "make"}, {"say": "Done."}])
+        first = self.write("Go")
+        ask = self.asked("make")
+        self.closed(self.write("Something else", card="agy2"))
+        self.aside(ask)
+        self.answer(ask, "Allow")
+        self.assertTrue(wait_until(lambda: len(self.heard("prompt")) == 3, 10), self.heard())
+        self.assertTrue(wait_until(lambda: self.item(ask)["status"] == "closed", 10))
+        note = self.write("Wait with that")
+        self.flag("go")
+        again = self.asked("make")
+        self.assertEqual(self.commands(), [])
+        self.answer(again, "Deny")
+        self.closed(first, note, again)
+
+    def test_a_question_withdrawn_by_a_note_is_asked_again(self):
+        self.script([{"permit": "make", "request": TWICE}], [{"permit": "make"}, {"say": "Done."}])
+        first = self.write("Go")
+        ask = self.asked("make")
+        note = self.write("Look at the tests first")
+        self.assertTrue(wait_until(lambda: self.item(ask)["status"] == "closed", 10), self.heard())
+        again = self.asked("make")
+        self.answer(again, "Deny")
+        self.closed(first, note, again)
+        self.assertEqual(self.commands(), [])
+
+    def changed_after_the_prompt(self, choice):
+        """A question set aside is answered with Allow, and with `choice` once the prompt is on its way. Gives the note and the ask."""
+        self.script([{"permit": "make", "request": TWICE}], [{"say": "Other."}], [{"permit": "make"}, {"say": "Done."}])
+        first = self.write("Go")
+        ask = self.asked("make")
+        self.closed(self.write("Something else", card="agy2"))
+        self.aside(ask)
+        change = self.answer_changed_in_time(lambda: self.store.driver.answer({"item": ask, "choice": choice, "reply": ""}))
+        change.start()
+        self.addCleanup(change.stop)
+        self.answer(ask, "Allow")
+        return first, ask
+
+    def test_an_allow_changed_to_deny_after_the_prompt_was_made_is_asked_again(self):
+        first, ask = self.changed_after_the_prompt("Deny")
+        again = self.asked("make")
+        self.assertEqual(self.commands(), [])
+        self.answer(again, "Deny")
+        self.closed(first, ask, again)
+
+    def test_the_same_answer_given_twice_counts(self):
+        self.closed(*self.changed_after_the_prompt("Allow"))
+        self.assertEqual(self.commands(), ["make"])
+
+
+class DoneTest(unittest.TestCase):
+    def test_what_was_done_to_a_file_is_told_in_words(self):
+        call = lambda kind, *paths, **more: dict({"kind": kind, "locations": [{"path": path} for path in paths]}, **more)
+        self.assertEqual([board_allow.done(one, "/work/app") for one in (call("edit", "/work/app/auth/a.txt"), call("delete", "/tmp/b"), call("move", "/work/app/a", "/work/app/b"), call("search", title="TODO"))],
+                         ["changed auth/a.txt", "deleted /tmp/b", "moved a, b", "searched TODO"])
+
+    def test_the_line_keeps_a_files_name_and_hides_a_token_in_it(self):
+        ran = board_alone.ran(["ls", {"did": "changed auth/token.py"}, {"did": "deleted " + "ghp_" + "a1B2" * 9}])["ran"]
+        self.assertEqual(ran, {"n": 3, "commands": ["ls", "changed auth/token.py", "deleted " + board_alone.NOT_SHOWN], "others": 2})
 
 
 class KnownRequestTest(unittest.TestCase):
@@ -339,6 +550,12 @@ finish({ link: !!link, text: card.textContent, menu: open(byId("menu")), ...seen
         theirs = dict(self.ASK, drive=dict(self.ASK["drive"], since="this card has a text from Alice"))
         result = self.probe(self.fixture(items=[theirs], alone=True), look)
         self.assertEqual((result["link"], "Antigravity asks here, since this card has a text from Alice." in result["text"]), (False, True))
+
+    def test_the_chat_says_what_it_did(self):
+        line = {"id": "t2", "stream": "w1", "item": "", "who": "claude", "kind": "answer", "text": "Done.", "at": "2026-12-01T10:05:00Z"}
+        for ran, words in (({"n": 2, "commands": ["ls", "changed a.txt"], "others": 1}, "Antigravity did 2 things without asking"), ({"n": 2, "commands": ["ls", "pwd"]}, "Antigravity ran 2 commands")):
+            result = self.probe(self.fixture(talk=[dict(line, ran=ran)]), 'expanded.w1 = true; tabs.w1 = "talk"; render(); await wait(50); finish({ said: [...byId("talk-w1").querySelectorAll("summary")].map(s => s.textContent) });')
+            self.assertIn(words, result["said"])
 
     def test_the_i_of_the_tab_names_the_switch(self):
         result = self.probe(self.fixture(), 'openSessionInfo("antigravity"); finish({ text: byId("sessionBody").textContent });')

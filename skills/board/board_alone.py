@@ -77,7 +77,11 @@ def may_hold_a_secret(command):
 
 def shown(command):
     """The command in one line, cut, or its first two words when it may hold a secret: the program, and a second word only when
-    it reads as a subcommand, since in `echo x` or `TOKEN=x` the words are the secret. Before a pipe the program alone."""
+    it reads as a subcommand, since in `echo x` or `TOKEN=x` the words are the secret. Before a pipe the program alone. What was done to a
+    file, {"did": words}, stays as it is but for its length: a file's name is no secret, unless it has the shape of a token."""
+    if isinstance(command, dict):
+        words = " ".join(command["did"].split())
+        return {"did": words.split(" ")[0] + " " + NOT_SHOWN if board_share.secrets_in(words) else words if len(words) <= COMMAND_MAX else words[:COMMAND_MAX - 1] + "…"}
     if not may_hold_a_secret(command):
         text = " ".join(command.split())
         return text if len(text) <= COMMAND_MAX else text[:COMMAND_MAX - 1] + "…"
@@ -88,5 +92,10 @@ def shown(command):
 
 
 def ran(commands):
-    """The field `ran` of a turn's line on the card, {n, commands}, or {} when nothing ran."""
-    return {"ran": {"n": len(commands), "commands": [shown(command) for command in commands[:COMMANDS_MAX]]}} if commands else {}
+    """The field `ran` of a turn's line on the card, {n, commands}, or {} when nothing ran. With `others`, how many of them are no commands but
+    something done to a file, when there are any."""
+    if not commands:
+        return {}
+    others = sum(isinstance(command, dict) for command in commands)
+    listed = [one["did"] if isinstance(one, dict) else one for one in map(shown, commands[:COMMANDS_MAX])]
+    return {"ran": dict({"n": len(commands), "commands": listed}, **({"others": others} if others else {}))}

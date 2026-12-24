@@ -223,6 +223,9 @@ class Turn:
         self.started = {}            # tool call id -> title, of the tools that ran or may have run
         self.refused = set()         # tool call ids the person said no to
         self.asked = set()           # tool call ids the person was asked about
+        self.allowed = set()         # and those the board allowed by itself (board_allow.py)
+        self.whole = False           # it came to its end by itself
+        self.folder = ""             # where the agent works
         self.over = False            # its line is on the card
         # Of a turn that goes on with a question set aside (board_aside.py):
         self.resumed = None          # (the ask's item id, what was kept of it, the item as answered)
@@ -237,8 +240,17 @@ class Turn:
         self.denied = ""             # what the person said no to last, until the agent was told in words
 
     def ran(self):
-        """The commands that ran without a question to the person."""
-        return [command_of(call) for call_id, call in self.tools.items() if call.get("ran") and command_of(call) and call_id not in self.asked]
+        """What ran without a question to the person: each command, and {"did": words} for what else the board allowed by itself."""
+        import board_allow
+        found = []
+        for call_id, call in self.tools.items():
+            if not call.get("ran") or call_id in self.asked:
+                continue
+            if command_of(call):
+                found.append(command_of(call))
+            elif call_id in self.allowed:
+                found.append({"did": board_allow.done(call, self.folder)})
+        return found
 
     def tool_open(self):
         return any(call.get("status") not in ("completed", "failed") for call in self.tools.values())
@@ -556,6 +568,7 @@ class Session:
         try:
             self.connect(alone)
             turn = Turn(self.sid, waiting)
+            turn.folder = self.driver.conversation(self.name)[1]
             self.follow(turn)
             return 1
         except OpenElsewhere:
@@ -588,6 +601,9 @@ class Session:
             self.turning, self.now = False, None
             if not (turn and turn.begun):
                 self.driver.release_slot(slot)
+            if turn:
+                import board_allow
+                board_allow.turn_is_over(self, turn, turn.whole)
             if turn and turn.ran() and not turn.over and self.store.get("streams", turn.card):
                 self.say(turn.card, self.adapter.SHORT_NAME + " stopped before it answered.", **board_alone.ran(turn.ran()))
         return None
@@ -839,6 +855,7 @@ class Session:
 
     def pass_answers(self, turn):
         """Gives the agent what the person answered on its asks."""
+        import board_allow
         for item_id, ask in list(turn.asks.items()):
             doc = self.store.get("items", item_id)
             status = doc["data"].get("status") if doc else "closed"
@@ -851,6 +868,7 @@ class Session:
             del turn.asks[item_id]
             if status == "answered" and doc["data"].get("choice") in ask.runs:
                 self.tool_started(turn, ask.call)
+                board_allow.note_yes(self, ask.call)
             elif status == "answered":
                 self.note_answer(turn, ask.request, ask.call, doc["data"])
             self.pass_on(ask.request, result)
@@ -860,6 +878,8 @@ class Session:
     def note_answer(self, turn, request, call, data):
         """Keeps what the agent may have to be told in words: a no, and the answers to a form that is not whole yet."""
         if request["method"] == "session/request_permission":
+            import board_allow
+            board_allow.note_no(self, call, turn)
             turn.denied = subject_of(call)
             turn.refused.add(str(call.get("toolCallId")))
             self.not_started(turn, call.get("toolCallId"))
@@ -902,6 +922,7 @@ class Session:
                 writes += [{"op": "add", "collection": "talk", "data": dict(line, **price)}, {"op": "update", "collection": "streams", "doc_id": card_id, "data": touched(now)}]
             self.store.write(writes)
             turn.over = True
+        turn.whole = reason == "end_turn" and self.driver.switched_on(self.adapter)
         self.driver.end_turn(self.name)
         self.driver.allow_again(turn.waiting)
         self.spent, self.ended = turn.cost if turn.cost is not None else self.spent, board_doctor.stamp(datetime.now(timezone.utc))
@@ -1044,7 +1065,7 @@ class Driver:
             kept = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             kept = {}
-        self.kept = {"started": [], "turns": {}, "again": [], "closed": [], "aside": {}, "tell": {}, "done": {}, "switched": {}}
+        self.kept = {"started": [], "turns": {}, "again": [], "closed": [], "aside": {}, "tell": {}, "done": {}, "switched": {}, "refused": {}, "careful": {}}
         self.kept.update({key: kept[key] for key, empty in self.kept.items() if isinstance(kept, dict) and isinstance(kept.get(key), type(empty))})
 
         import board_closed  # they import this file

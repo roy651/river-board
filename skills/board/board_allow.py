@@ -2,16 +2,25 @@
 DRIVE_ALONE_BOARD_ALLOWS: Antigravity, whose switch is meta/settings antigravityWithoutAsking).
 
 Such an agent stays in the mode that asks. In a turn that runs without asking (board_driver.Driver.share) the board answers
-each of its permission requests with the option that allows it once, at once. So every request passes through here, and what
-was allowed stands in the turn's `ran` and in the window of board_watch.py, as the board's answer.
+each of its permission requests with the option that allows it once, at once. So every request passes through here. What was
+allowed stands on the turn's line on the card (board_alone.ran): a command as it is, anything else as what it did to which file. The
+window of board_watch.py shows it as the board's answer.
 
 The person is asked as without the switch (allow gives False):
 - when the switch, or the one that lets the board run the agent, was turned off since the turn began;
 - when a card of the turn has a teammate's text by now (board_alone.py), also one that came during the turn;
-- for the rest of the turn once the person said no in it: the agent could try the same thing in another way;
+- for the rest of the turn once the person said no in it: the agent could try the same thing in another way. When such a turn is cut off,
+  set aside or put back, this holds for its cards until a turn on them came to its end (`careful` in drive.json);
+- when it is about the same as a question that is still open, or as one the person said no to, or took their answer to back, until
+  they allow it (`refused` in drive.json);
 - when the request offers not exactly one option of the kind allow_once, or holds anything not known here.
 A question of the agent (elicitation/create) never comes here."""
 
+import hashlib
+import json
+import os
+
+import board_aside
 import board_close
 import board_driver
 
@@ -19,6 +28,8 @@ REQUEST_KEYS = {"sessionId", "toolCall", "options"}
 CALL_KEYS = {"sessionUpdate", "toolCallId", "name", "args", "title", "kind", "status", "content", "locations", "rawInput", "rawOutput"}
 CALL_KINDS = ("execute", "edit", "delete", "move", "read", "search", "fetch")   # not "other" or "switch_mode": it could be anything
 OPTION_KINDS = ("allow_once", "allow_always", "reject_once", "reject_always")
+REFUSED_KEPT = 1000   # how many things the person said no to are kept, the newest
+DONE_TO_A_FILE = {"edit": "changed", "delete": "deleted", "move": "moved", "read": "read", "search": "searched", "fetch": "fetched"}
 
 
 def why_it_asks(session, turn):
@@ -35,7 +46,7 @@ def why_it_asks(session, turn):
 
 def allow(session, turn, request, params, call):
     """Allows the permission request, `params` about the tool call `call`, once. False when the person has to be asked."""
-    if not session.adapter.DRIVE_ALONE_BOARD_ALLOWS or said_no(turn):
+    if not session.adapter.DRIVE_ALONE_BOARD_ALLOWS:
         return False
     option_id = option_to_allow(turn, params, call)
     if option_id is None:
@@ -45,17 +56,16 @@ def allow(session, turn, request, params, call):
         _, alone = why_it_asks(session, turn)
         if not alone or board_close.is_closed(session, turn) or session.store.get("streams", turn.card) is None:
             return False
+        if is_careful(session, turn) or is_the_persons(session, turn, call):
+            return False
         call_id = call["toolCallId"]
         turn.tools.setdefault(call_id, {}).update(call, ran=True)
         turn.asked.discard(call_id)
+        turn.allowed.add(call_id)
+        turn.given = [given for given in turn.given if not given["call"] or subject(given["call"]) != subject(call)]  # an answer that is used now
         session.tool_started(turn, call)  # before the Allow goes out, so that a restarted server knows that it may have run
     session.client.answer(request, {"outcome": {"outcome": "selected", "optionId": option_id}}, by_board=True)
     return True
-
-
-def said_no(turn):
-    """Whether the person said no to something in this turn, or the turn goes on with their no to an earlier question."""
-    return bool(turn.refused) or any(str(given["option"].get("kind")).startswith("reject") for given in turn.given)
 
 
 def option_to_allow(turn, params, call):
@@ -78,3 +88,83 @@ def says_what(call):
     if call.get("kind") == "execute":
         return bool(board_driver.command_of(call))
     return call.get("kind") in CALL_KINDS and bool(call.get("rawInput") or call.get("locations"))
+
+
+def done(call, folder):
+    """What a tool call that runs no command did, for the turn's line: "changed notes/a.txt". A file in `folder` without that part."""
+    paths = [str(place["path"]) for place in call.get("locations") or [] if isinstance(place, dict) and place.get("path")]
+    inside = str(folder).rstrip(os.sep) + os.sep
+    paths = [path[len(inside):] if path.startswith(inside) else path for path in paths]
+    return DONE_TO_A_FILE.get(call.get("kind"), "did") + " " + (", ".join(paths) or str(call.get("title") or "something it did not name"))
+
+
+# What the person said no to. It holds until they say otherwise, also over a turn that was cut and a restart, so it is in drive.json.
+
+def subject(call):
+    """What a request is about, as a key: the command, or what it does to which files. Not the agent's own words beside it, which differ
+    each time it asks for the same thing. A hash, since a command can hold a password."""
+    command, paths = board_driver.command_of(call), sorted(str(place.get("path")) for place in call.get("locations") or [] if isinstance(place, dict))
+    about = [command.split()] if command else [call.get("kind"), paths or [call.get("title"), call.get("rawInput")]]
+    return hashlib.sha256(json.dumps(about, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def is_careful(session, turn):
+    """Whether the person said no in this turn, or in one it goes on with."""
+    return bool(board_close.cards_of(turn) & set(session.driver.kept["careful"].get(session.name) or []))
+
+
+def be_careful(session, turn):
+    """The rest of this turn asks, and what goes on with it when it is cut. The caller holds the store's lock and saves drive.json."""
+    careful = session.driver.kept["careful"]
+    if session.adapter.DRIVE_ALONE_BOARD_ALLOWS:
+        careful[session.name] = sorted(board_close.cards_of(turn) | set(careful.get(session.name) or []))
+
+
+def is_the_persons(session, turn, call):
+    """Whether the request is about something the person was asked and did not allow: the question is open, they said no, or they took
+    their Allow back with a note."""
+    about = subject(call)
+    asked = [kept["call"] for kept in board_aside.of(session).values() if kept["request"]["method"] == board_aside.PERMISSION]
+    asked += [ask.call for ask in turn.asks.values() if ask.request["method"] == board_aside.PERMISSION]
+    taken_back = [given["call"] for given in turn.given if given["call"] and board_aside.noted_after(session, turn.card, given["at"])]
+    return about in (session.driver.kept["refused"].get(session.name) or []) or about in map(subject, asked + taken_back)
+
+
+def note_no(session, call, turn=None):
+    """Keeps that the person did not allow this tool call: they said no, took their Allow back, or the question is gone. With `turn`, that
+    they did so in that turn."""
+    if not session.adapter.DRIVE_ALONE_BOARD_ALLOWS:
+        return
+    driver, about = session.driver, subject(call)
+    with session.store.lock:
+        refused = [one for one in driver.kept["refused"].get(session.name) or [] if one != about]
+        driver.kept["refused"][session.name] = (refused + [about])[-REFUSED_KEPT:]
+        if turn:
+            be_careful(session, turn)
+        driver.save()
+
+
+def note_yes(session, call):
+    """The person allowed this tool call, so an earlier no to the same thing is over."""
+    driver, about = session.driver, subject(call)
+    with session.store.lock:
+        refused = driver.kept["refused"].get(session.name) or []
+        if about in refused:
+            driver.kept["refused"][session.name] = [one for one in refused if one != about]
+            driver.save()
+
+
+def turn_is_over(session, turn, whole):
+    """Before the turn is forgotten: an Allow they took back that it did not come to counts as a no. A turn that came to its end (`whole`)
+    ends the care for its cards, but for one with a question that is still set aside."""
+    for given in turn.given:
+        if given["call"] and board_aside.noted_after(session, turn.card, given["at"]):
+            note_no(session, given["call"])
+    driver = session.driver
+    with session.store.lock:
+        careful = driver.kept["careful"].get(session.name) or []
+        waiting = {kept["card"] for kept in board_aside.of(session).values()}
+        left = [card_id for card_id in careful if card_id not in board_close.cards_of(turn) or card_id in waiting]
+        if whole and left != careful:
+            driver.kept["careful"][session.name] = left
+            driver.save()

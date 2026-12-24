@@ -1245,12 +1245,15 @@ as the other one is. When you turn that one off, this one goes off too, and does
 
 - **The board presses Allow.** Antigravity stays in its mode `default`, which asks. The board answers each request of the turn with the option that
   allows it once, at once, and never allows anything for good. Antigravity's own mode `auto` is not used.
-- **What was allowed is written down.** The turn's line in the Chat says "Antigravity ran 3 commands" and lists them, as with Bob. "Watch
-  Antigravity" shows each request, also those that changed a file, with "The board answered, without asking you: Allow".
+- **What was allowed is written down.** The turn's line in the Chat says "Antigravity ran 3 commands" and lists them, as with Bob. With files among them it says
+  "Antigravity did 3 things without asking" and lists those as "changed notes/a.txt" or "deleted notes/b.txt". "Watch Antigravity" shows each
+  request with "The board answered, without asking you: Allow".
 - **It counts from the next turn.** Turned off, it ends at Antigravity's next request, also in the middle of a turn.
 - **The board still asks you**: Antigravity's own questions, always. A request with no option to allow it once, or with anything the board does not know,
   such as another kind of tool than a command, a file, a search or an address. And, once you said no in a turn, everything in the rest of that turn, so that
-  Antigravity does not get the same thing done in another way.
+  Antigravity does not get the same thing done in another way. When that turn is cut off or set aside, this holds for the one that goes on.
+- **Your no holds until you say otherwise.** What you said no to is asked again in every later turn, also after a restart, until you allow it. So is
+  a request you answered with a note, an Allow you took back or changed, and anything that is the same as a question still open on another card.
 - **On a card with a teammate's text the switch does not count**, as with Bob: the same cards, a turn of their own, the same limits. When
   such a text comes to a card of the turn while it works, the next request is an ask, which says why.
 - **It guards against mistakes. It is not a lock**, as Bob's is none.

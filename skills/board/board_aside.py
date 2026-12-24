@@ -10,7 +10,8 @@ something else meanwhile, the board ends that turn (`session/cancel`), which the
   cards that the ended turn had taken wait again.
 
 A turn that works is never ended, only one that waits. Two things are kept in drive.json: `aside`, by the ask's item id
-{session, card, state, replies, request, call, cost, tokens, ran, form, said}, and `tell`, by session, sentences for the agent's next turn. The replies
+{session, card, state, replies, request, call, cost, tokens, ran, form, said}, and `tell`, by session, sentences for the agent's next turn. What
+the person said no to or took back is kept beside them (board_allow.note_no). The replies
 on the question's card stay read and open until its answer came. The questions of one form (`form`) are set aside together, and gone
 on with in one turn once the last one is answered."""
 
@@ -18,10 +19,12 @@ import json
 import time
 from datetime import datetime, timezone
 
+import board_allow
 import board_alone
 import board_close
 import board_doctor
 import board_driver
+import board_hooks
 
 CANCEL_SECONDS = 10   # how long the agent may take to end a cancelled turn
 WITHDRAWN = "Withdrawn, you wrote a note."
@@ -112,6 +115,8 @@ def forget(session, item_id, kept):
     if card and card["data"].get("state") == "you" and not session.open_asks(card_id):
         session.set_state(card_id, kept["state"])
     session.driver.kept["aside"].pop(item_id, None)
+    if kept["request"]["method"] == PERMISSION:
+        board_allow.note_no(session, kept["call"])
     session.driver.save()
 
 
@@ -332,11 +337,20 @@ def take_up(session, turn, given):
     left = [sentence for sentence in kept_of["tell"].pop(session.name, []) if sentence not in turn.told]
     if left:
         kept_of["tell"][session.name] = left
+    if any(sentence.startswith(board_hooks.SAID_NO) for sentence in turn.told):
+        board_allow.be_careful(session, turn)  # it goes on after a no (go_on_later)
     if turn.resumed:
         kept = turn.resumed[1]
         for one_id, one, data in [turn.resumed] + turn.resumed_with:
-            if is_answer(session, one, (session.store.get("items", one_id) or {"data": {}})["data"]):  # else the person took it back or changed it since: the agent has to ask again
-                turn.given.append({"about": signature(one["request"], one["call"]), "choice": data.get("choice") or "", "words": words_of(data), "option": option_of(session, one, data), "at": data.get("repliedAt")})
+            now, permission = (session.store.get("items", one_id) or {"data": {}})["data"], one["request"]["method"] == PERMISSION
+            same = is_answer(session, one, now) and (now.get("choice"), words_of(now)) == (data.get("choice"), words_of(data))
+            if same:
+                turn.given.append({"about": signature(one["request"], one["call"]), "call": one["call"] if permission else None, "choice": data.get("choice") or "", "words": words_of(data), "option": option_of(session, one, data), "at": now.get("repliedAt")})
+            # Else the person took it back or changed it since the prompt was made: the agent has to ask again.
+            if permission and same and data.get("choice") in made_again(session, one).runs:
+                board_allow.note_yes(session, one["call"])
+            elif permission:
+                board_allow.note_no(session, one["call"], turn)
             kept_of["aside"].pop(one_id, None)
         turn.tokens += kept.get("tokens") or 0
         turn.cost_before, turn.ran_before = kept.get("cost") or 0, kept.get("ran") or []

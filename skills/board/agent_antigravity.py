@@ -259,7 +259,7 @@ DRIVE_ALONE_BOARD_ALLOWS = True     # so the board answers each request with the
 # What the page needs to know beside the agent's name. `alone`: its "works without asking" in meta/settings. `overview`: false, it writes none.
 DRIVE_FOR_THE_PAGE = {"switch": DRIVE_SWITCH, "warning": DRIVE_WARNING_FOR_THE_PAGE, "optOutUrl": DRIVE_OPT_OUT_URL, "alone": DRIVE_ALONE_SETTING, "overview": False}
 DRIVE_WHY = "Antigravity asks for what its own permission settings do not allow."
-DRIVE_WHY_ALONE = "Antigravity works without asking here. The board still asks you about a request it does not know whole, and for the rest of a turn in which you said no."
+DRIVE_WHY_ALONE = "Antigravity works without asking here. The board still asks you about a request it does not know whole, about what you did not allow before, and for the rest of a turn in which you said no."
 DRIVE_ALLOW = ""                    # it offers no "always allow", so there is no advice
 DRIVE_MODE = "default"              # asks before edits and commands. Never "auto" or "accept-edits", which do not
 DRIVE_FORM_FIELDS = True            # in its forms the question is the title of the field, and one form can have several

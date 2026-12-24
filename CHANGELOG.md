@@ -11,8 +11,10 @@ plugin.json has no heading here.
 - **Antigravity works without asking (risky)**, a second switch under "Let the board run Antigravity", off by default. Antigravity then runs
   commands and changes files without a question: the board answers each of its requests with Allow, once, and lists the commands on the turn's
   line and in "Watch Antigravity". Its own questions still come to you, and so does everything on a card with a teammate's text, a request the board does not know
-  whole, and the rest of a turn in which you said no. Turned off, it ends at the next request. Only you can set it, on the page, and it goes off
+  whole, the rest of a turn in which you said no, and what you said no to before, until you allow it. Turned off, it ends at the next request. Only you can set it, on the page, and it goes off
   with the first switch. An ask of Antigravity's for a permission has the link "Let Antigravity work without asking".
+- An answer you change from Allow to Deny while the board starts the turn that goes on with it no longer counts as Allow, for Bob and for
+  Antigravity: the agent has to ask again.
 - While the team server does not answer, the Team button shows a small red flag instead of the amber dot, and the Team page has a red-edged
   warning box on top of every tab: "Not connected to the team server since 14:05", and below it that the VPN is usually off and your notes wait.
 - Where the board warns that Google may read what is written in Antigravity (the question at the switch, its i, the check, the installer),

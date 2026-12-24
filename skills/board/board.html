@@ -5642,11 +5642,12 @@ antigravityAloneBox.addEventListener("change", () => {
 document.getElementById("antigravityAloneOn").addEventListener("click", async () => { askAntigravityAlone(false); await setAntigravityAlone(true); antigravityAloneBox.focus(); });
 document.getElementById("antigravityAloneCancel").addEventListener("click", () => { askAntigravityAlone(false); antigravityAloneBox.focus(); });
 
-// The commands a turn ran without a question, on the turn's line in the Chat.
+// The commands a turn ran without a question, and what else the board allowed by itself, on the turn's line in the Chat.
 function ranFold(t) {
   if (!Array.isArray(t.ran.commands)) return null;
   const more = t.ran.n - t.ran.commands.length, list = t.ran.commands.concat(more > 0 ? ["and " + more + " more"] : []);
-  return fold("ran-" + t.id, lineAgent(t) + " ran " + plural(t.ran.n, "command"), [codeBox({ t: "code", v: list.join("\n") })]);
+  const what = t.ran.others ? " did " + plural(t.ran.n, "thing") + " without asking" : " ran " + plural(t.ran.n, "command");
+  return fold("ran-" + t.id, lineAgent(t) + what, [codeBox({ t: "code", v: list.join("\n") })]);
 }
 pushBox.addEventListener("change", async () => {
   pushBox.disabled = true;
