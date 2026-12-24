@@ -392,7 +392,9 @@ class Notes:
             self.conversation.touch(tool, state="asks")
         elif request["method"] == "elicitation/create":
             import board_driver  # it imports this file
-            words = "\n".join(str(question.get("message") or "a question") for question in board_forms.questions_of(params)) or str(params.get("message") or "a question")
+            # The question as the card has it: for an agent whose form has a question in each field, those.
+            questions = self.session.adapter.DRIVE_FORM_FIELDS and board_forms.questions_of(params) or [params]
+            words = "\n".join(str(question.get("message") or "a question") for question in questions)
             schema = params.get("requestedSchema") if isinstance(params.get("requestedSchema"), dict) else {}
             named = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
             fields = {key: board_driver.choices_of(field) if isinstance(field, dict) else {} for key, field in named.items()}
