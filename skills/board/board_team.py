@@ -11,6 +11,7 @@ Files in .claude/board/, all readable by the owner only, and kept out of git by 
   team_sent.json         the FYI notes the person sent, newest last, each {id, to, card, title, at}: where an answer to one
                          belongs. `card` is null for one from the Team page
   team_removals.json     the ids of cards to take off the hub, sent first in every cycle until the hub confirms
+  team_restored          empty, there only while a restore's sharing question could not be written into team_state.json
   data/team_cache.json   the team cache: the roster, the overview, teammates' shared cards and the insights (see below)
 
 team_state.json also keeps the team's visibility as last seen, the person's answer to the sharing question (sharing:
@@ -58,6 +59,7 @@ and the next team may have a member with the same id, so nothing goes out from s
 """
 
 import hashlib
+import contextlib
 import http.client
 import json
 import os
@@ -88,8 +90,9 @@ from snapshot import DOC_ID
 TEAM_FILE, STATE_FILE, OUTBOX_FILE, QUARANTINE_FILE = "team.json", "team_state.json", "outbox.json", "team_quarantine.jsonl"
 SHARED_FILE, REMOVALS_FILE, SENT_FILE = "team_shared.json", "team_removals.json", "team_sent.json"
 SENT_KEPT = 500            # FYI notes remembered, the newest
+RESTORED_FILE = "team_restored"  # there while a restore's sharing question is not in team_state.json yet
 CACHE_FILE = "team_cache.json"  # in data/; its name in .gitignore matches it there
-TEAM_FILES = (TEAM_FILE, STATE_FILE, OUTBOX_FILE, QUARANTINE_FILE, SHARED_FILE, REMOVALS_FILE, SENT_FILE, CACHE_FILE)
+TEAM_FILES = (TEAM_FILE, STATE_FILE, OUTBOX_FILE, QUARANTINE_FILE, SHARED_FILE, REMOVALS_FILE, SENT_FILE, RESTORED_FILE, CACHE_FILE)
 FEATURES = "cards"         # announced on the event stream, so the hub sends this board the team event
 QUIET_SECONDS = float(os.environ.get("RIVER_BOARD_TEAM_QUIET_SECONDS", 5))  # cards go out after this long without a change ...
 MOST_SECONDS = 30          # ... or this long after the first change, whichever comes first
@@ -101,6 +104,7 @@ STREAM_HELD_SECONDS = 30  # a stream open for this long worked, also without an 
 READ_TIMEOUT = 45          # the hub pings every 15 s: a stream silent this long is dead
 UNREACHED_TOLD_SECONDS = 60  # the page is told the hub does not answer after this long, so a flap is not told
 EVENT_RETRY_SECONDS = 2    # an event that failed on a file of the board is tried once more after this long
+UNREAD_TOLD_SECONDS = 2    # the page is told that a file cannot be read after this long, so one in use for a moment is not told
 FILE_WORDS = "a file of the board could not be written or read: "
 PRESENCE_SECONDS = 60      # how often the sender tells the hub a page is open, besides each change
 TEXT_MAX = 20000
@@ -158,6 +162,43 @@ class LocalFile(OSError):
         super().__init__(FILE_WORDS + (str(error) if error.filename else str(path) + ": " + str(error)))
 
 
+class NotWoken(Refused):
+    """A card is done, and the cards that wait on it could not be written."""
+
+    def __init__(self, card_id, refusal):
+        super().__init__(refusal.status, str(refusal))
+        self.card_id = card_id
+
+
+HELD = threading.local()  # .once: this thread is inside files_once
+
+
+@contextlib.contextmanager
+def files_once(once=True):
+    """In here a team file that is in use is not waited for: it fails at once. For code that holds a lock others wait for."""
+    before = getattr(HELD, "once", False)
+    HELD.once = once
+    try:
+        yield
+    finally:
+        HELD.once = before
+
+
+def files_tried(work):
+    """What work() returns. It takes its locks itself, and when a team file is in use on Windows it runs again from its start, as long
+    as board_platform.replace tries: so nobody waits for a lock meanwhile. Work that failed must be able to run again. Inside
+    files_once, or another files_tried, it runs once, and the outer one tries again."""
+    tries = 1 if getattr(HELD, "once", False) or not board_platform.windows() else board_platform.REPLACE_TRIES
+    for left in reversed(range(tries)):
+        try:
+            with files_once():
+                return work()
+        except LocalFile:
+            if not left:
+                raise
+        time.sleep(board_platform.REPLACE_PAUSE)
+
+
 def of_a_file(error):
     """Whether the error is one of the board's own files: of the team's, or of the store's, whose write refuses the batch then."""
     return isinstance(error, LocalFile) or (isinstance(error, Refused) and isinstance(error.__cause__, OSError))
@@ -174,7 +215,7 @@ def private_write(path, data):
         temporary.unlink(missing_ok=True)
         with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
             file.write(json.dumps(data, indent=2, ensure_ascii=False))
-        board_platform.replace(temporary, path)
+        board_platform.replace(temporary, path, once=getattr(HELD, "once", False))
     except OSError as error:
         raise LocalFile(path, error) from error
 
@@ -183,7 +224,7 @@ def read_file(path, fallback):
     """The file's JSON, or the fallback when it is missing or no JSON. One that is there and cannot be read raises LocalFile: with
     the fallback in its place, the next write would lose what the file holds."""
     try:
-        return json.loads(board_platform.read_text(path))
+        return json.loads(board_platform.read_text(path, once=getattr(HELD, "once", False)))
     except (FileNotFoundError, ValueError):
         return fallback
     except OSError as error:
@@ -356,7 +397,12 @@ class TeamLink:
         self.unreached_at = None
         self.state, self.error = "not joined", ""
         self.last_info = None  # what info last answered, for when a file of the team cannot be read
-        self.restore_unasked = False  # a restore whose sharing question is not in the file yet (ask_after_restore)
+        self.unread_since = None  # since when it cannot (time.monotonic())
+        # What a write of the store or an event left over because a file was in use: the sender does it first in every cycle (catch_up).
+        self.restore_unasked = (board_dir / RESTORED_FILE).exists()  # a restore whose sharing question is not in the file yet
+        self.unjudged = set()  # cards whose removal could not be queued
+        self.untracks = []     # (member, card, target): tracks to drop that could not go into the outbox
+        self.unwoken = None    # a card that an event made done, while the cards that wait on it could not be written
         self.names = {}  # member id -> name, from every roster read, for a new tracking card's first line and for one who left
         self.server_row = None  # {owner: whether this member owns the hub's server}, from the same read; None from a hub before 0.48.0
         self.wake = threading.Event()
@@ -447,8 +493,25 @@ class TeamLink:
 
     def update_state(self, **changes):
         """Changes team_state.json under its lock: the receiver, the sender and the person's actions all write it."""
-        with self.state_lock:
-            private_write(self.board_dir / STATE_FILE, dict(self.read_state(), **changes))
+        def change():
+            with self.state_lock:
+                private_write(self.board_dir / STATE_FILE, dict(self.read_state(), **changes))
+        files_tried(change)
+
+    def read_outbox(self):
+        def read():
+            with self.outbox_lock:
+                return read_file(self.board_dir / OUTBOX_FILE, [])
+        return files_tried(read)
+
+    def change_outbox(self, change):
+        """Writes what change(outbox) gives in place of the outbox, under its lock. Returns the outbox as it was."""
+        def rewrite():
+            with self.outbox_lock:
+                outbox = read_file(self.board_dir / OUTBOX_FILE, [])
+                private_write(self.board_dir / OUTBOX_FILE, change(outbox))
+                return outbox
+        return files_tried(rewrite)
 
     def leaving(self):
         return self.read_state().get("leaving") is True
@@ -469,7 +532,7 @@ class TeamLink:
         """Cards go out when the board is on a team, not removed, not leaving, and no sharing question is open (a
         join, a restore or a switch to public asks one, on either kind of team). On a private team a board that
         was never asked shares the cards ticked public."""
-        if self.team() is None or self.removed() or self.leaving():
+        if self.team() is None or self.removed() or self.leaving() or self.restore_unasked:
             return False
         state = self.read_state()
         if state.get("ask"):
@@ -508,14 +571,18 @@ class TeamLink:
                 self.store.write([{"op": "update", "collection": "items", "doc_id": doc["id"], "data": {"toTeam": self.team_key()}} for doc in drafts])
 
     def info(self):
-        """The link's state for the page, as read_info gives it. While a file of the team cannot be read: the last answer, with that
-        as its error."""
+        """The link's state for the page, as read_info gives it. While a file of the team cannot be read: the last answer, after
+        UNREAD_TOLD_SECONDS with that as its error. The page and board.py ask often and do not wait long, so nothing is tried again here."""
         try:
-            self.last_info = self.read_info()
+            with files_once():
+                self.last_info = self.read_info()
         except LocalFile as error:
+            now = time.monotonic()
+            self.unread_since = now if self.unread_since is None else self.unread_since
             if self.last_info is None:
                 raise
-            return dict(self.last_info, error=str(error))
+            return dict(self.last_info, error=str(error)) if now - self.unread_since >= UNREAD_TOLD_SECONDS else self.last_info
+        self.unread_since = None
         return self.last_info
 
     def info_for_ping(self):
@@ -581,17 +648,21 @@ class TeamLink:
             with self.store.lock:
                 cards = sum(1 for doc in self.store.docs["streams"].values() if not doc["data"].get("archived") and doc["data"].get("team") is None)
         return {"visibility": self.visibility(), "ticked": len(self.ticked_public()), "sharing": "leaving" if self.leaving() else "asking" if asking else "on" if self.sharing_on() else "off",
-                "ask": state.get("ask") or "update" if asking else None, "leaving": self.leaving(),
+                "ask": ("restore" if self.restore_unasked else state.get("ask") or "update") if asking else None, "leaving": self.leaving(),
                 "shared": sum(1 for entry in ledger.values() if entry.get("hash")), "marks": marks, "cards": cards,
                 "skipped": (str(skipped) + " event" + ("s" if skipped > 1 else "") + " of a newer version skipped: update river-board") if skipped else ""}
 
     def pending(self):
-        """True while a removal or a leave waits for the hub: the board's server does not exit idle then."""
+        """True while a removal or a leave waits for the hub, or something for a file (catch_up): the board's server does not exit
+        idle then."""
         try:
-            if self.team() is None:
-                return False
-            with self.share_lock:
-                return bool(self.removals()) or self.leaving()
+            with files_once():
+                if self.team() is None:
+                    return False
+                if self.restore_unasked or self.unjudged or self.untracks:
+                    return True
+                with self.share_lock:
+                    return bool(self.removals()) or self.leaving()
         except LocalFile:
             return True  # not known: the server stays
 
@@ -645,8 +716,9 @@ class TeamLink:
             with self.outbox_lock:
                 private_write(self.board_dir / OUTBOX_FILE, [])
             with self.share_lock:
-                for name in (SHARED_FILE, REMOVALS_FILE):
+                for name in (SHARED_FILE, REMOVALS_FILE, RESTORED_FILE):
                     (self.board_dir / name).unlink(missing_ok=True)
+            self.restore_unasked = False
         self.insights_read_at = float("-inf")  # the new team's insights at the cache's next pass
         self.start(joined=True)
         return dict(public(team), sharing="only cards you tick public" if self.sharing_on() else "waits for your choice on the Team page")
@@ -690,9 +762,10 @@ class TeamLink:
             self.not_sent()
             self.end_followers(self.team_name())
         with self.outbox_lock, self.state_lock, self.share_lock:
-            for name in (TEAM_FILE, STATE_FILE, OUTBOX_FILE, SHARED_FILE, REMOVALS_FILE, SENT_FILE):
+            for name in (TEAM_FILE, STATE_FILE, OUTBOX_FILE, SHARED_FILE, REMOVALS_FILE, SENT_FILE, RESTORED_FILE):
                 (self.board_dir / name).unlink(missing_ok=True)
             self.dirty, self.reconcile_due = {}, False
+            self.restore_unasked, self.unjudged, self.untracks, self.unwoken = False, set(), [], None
         with self.cache_lock:
             self.cache_path().unlink(missing_ok=True)
             self.cache, self.cache_tasks, self.full_due = self.read_cache(), [], True
@@ -713,9 +786,7 @@ class TeamLink:
         """Empties the outbox of a board that leaves, and says on the cards what did not go out. A note's tracking card ends
         with that; the words stay in its chat. The ask a note went out from is open again (refused). What went to the hub without
         an answer may have arrived, and is told apart (not_confirmed)."""
-        with self.outbox_lock:
-            outbox = read_file(self.board_dir / OUTBOX_FILE, [])
-            private_write(self.board_dir / OUTBOX_FILE, [])
+        outbox = self.change_outbox(lambda outbox: [])
         why = "the hub did not take it before you left " + str(self.team_name())
         for entry in outbox:
             if self.store is None or not carries_words(entry):
@@ -907,18 +978,24 @@ class TeamLink:
         """Applies one event. One that fails on a file of the board is tried once more after EVENT_RETRY_SECONDS, while the next
         ones wait. One that fails for any other reason, or again, goes to the quarantine file. Either way the event count moves past
         it, so a reconnect does not replay it and the next event is applied. A count that cannot be saved does not end the stream:
-        the next event saves a higher one, and after a reconnect before that the hub sends this event again, which changes nothing."""
+        the next event saves a higher one, and after a reconnect before that the hub sends this event again, which changes nothing.
+        An event that is neither applied nor kept in the quarantine file, as on a full disk, ends the stream (LocalFile) and its count
+        is not saved, nor a higher one: the hub sends it again at the next connect."""
         seq = int(seq_text) if seq_text and seq_text.isdigit() else None
         membership = self.cache_generation
         for tries_left in (1, 0):
             try:
                 event = json.loads(text)
                 seq = event["seq"]
-                self.apply(event)
+                files_tried(lambda: self.apply(event))
+                self.wake_unwoken()  # what the first try left, since the second one finds the event applied
                 break
             except Exception as error:
+                if isinstance(error, NotWoken):
+                    self.unwoken = error.card_id
                 if not tries_left or not of_a_file(error):
                     self.quarantine(text, seq, error)
+                    self.unwoken = None
                     break
                 print("Hub event " + str(seq) + " is tried again: " + str(error), file=sys.stderr, flush=True)
             time.sleep(EVENT_RETRY_SECONDS)
@@ -934,13 +1011,15 @@ class TeamLink:
             self.files_work()
 
     def quarantine(self, text, seq, error):
+        """Keeps the event in the quarantine file, or raises LocalFile."""
         why = type(error).__name__ + ": " + str(error)
         try:
             with open(self.board_dir / QUARANTINE_FILE, "a", encoding="utf-8") as file:
                 file.write(json.dumps({"at": now_text(), "seq": seq, "error": why, "event": text}, ensure_ascii=False) + "\n")
             os.chmod(self.board_dir / QUARANTINE_FILE, 0o600)
-        except OSError:
-            self.error = "a hub event could not be applied, nor kept (a full disk?): " + why  # the page shows the quarantine file's line otherwise
+        except OSError as not_kept:
+            print("A hub event could not be applied, nor kept: " + why, file=sys.stderr, flush=True)
+            raise LocalFile(self.board_dir / QUARANTINE_FILE, not_kept) from not_kept
 
     def apply(self, event):
         # Events carry their kind in `type`; the phase 3 contract writes it `kind`, so either is read.
@@ -978,7 +1057,10 @@ class TeamLink:
             self.wake.clear()
             try:
                 team = self.team()
-                if team is None or self.state != "connected" or self.removed():
+                if team is None or self.removed():
+                    continue
+                self.catch_up()
+                if self.state != "connected":
                     continue
                 self.send_removals(team)
                 if self.leaving():
@@ -1005,14 +1087,28 @@ class TeamLink:
                 delay = min(delay * 2, BACKOFF_MAX)
                 self.wake.set()
 
+    def catch_up(self):
+        """Does what a write of the store left over because a file was in use."""
+        self.ask_after_restore()
+        if self.unjudged:
+            files_tried(lambda: self.judge_removals(()))
+        while self.untracks:
+            member_id, card_id, target = track = self.untracks.pop(0)
+            try:
+                self.queue("/api/untrack", {"member": member_id, "card": card_id, "target": target})
+            except Refused:
+                pass  # as in queue_untrack
+            except LocalFile:
+                self.untracks.insert(0, track)
+                raise
+
     def flush(self, team):
         """Posts the outbox, oldest first. An entry leaves the outbox when the hub took it, or refused it for good (a
         4xx other than 401). A 401 means the member was removed: the flush stops and nothing more is queued. A hub
         that does not answer stops the flush with OSError. Holds link_lock throughout, so a leave waits for it."""
         with self.link_lock:
             while self.team() == team and not self.removed():
-                with self.outbox_lock:
-                    outbox = read_file(self.board_dir / OUTBOX_FILE, [])
+                outbox = self.read_outbox()
                 if not outbox:
                     return
                 entry = outbox[0]
@@ -1039,16 +1135,12 @@ class TeamLink:
                     self.refused(entry, self.error)
                 elif entry["path"] == "/api/send":
                     self.on_sent(entry["body"]["clientId"], answer.get("to") or [])
-                with self.outbox_lock:
-                    outbox = read_file(self.board_dir / OUTBOX_FILE, [])
-                    private_write(self.board_dir / OUTBOX_FILE, [e for e in outbox if e["clientId"] != entry["clientId"]])
+                self.change_outbox(lambda outbox: [e for e in outbox if e["clientId"] != entry["clientId"]])
 
     def note_tried(self, entry):
         """This change went to the hub and no answer came, so the hub may have it. The next flush finds out. A leave before that
         cannot (not_sent)."""
-        with self.outbox_lock:
-            outbox = read_file(self.board_dir / OUTBOX_FILE, [])
-            private_write(self.board_dir / OUTBOX_FILE, [dict(e, tried=True) if e["clientId"] == entry["clientId"] else e for e in outbox])
+        self.change_outbox(lambda outbox: [dict(e, tried=True) if e["clientId"] == entry["clientId"] else e for e in outbox])
 
     def goes_to_the_rest(self, entry, status, answer):
         """The hub refused a note because some of its receivers are no longer on the team: it goes to the others, once, and
@@ -1078,9 +1170,7 @@ class TeamLink:
                 writes.append(talk(entry["card"], "you", "note", " and ".join(missed) + " did not get the note: no longer on the team.", at, doc_id="missed-" + note_id))
             if writes:
                 self.store.write(writes)
-        with self.outbox_lock:
-            outbox = read_file(self.board_dir / OUTBOX_FILE, [])
-            private_write(self.board_dir / OUTBOX_FILE, [dict(e, body=dict(e["body"], to=rest), rest=True) if e["clientId"] == entry["clientId"] else e for e in outbox])
+        self.change_outbox(lambda outbox: [dict(e, body=dict(e["body"], to=rest), rest=True) if e["clientId"] == entry["clientId"] else e for e in outbox])
         return True
 
     def ask_of_note(self, note_id):
@@ -1141,10 +1231,11 @@ class TeamLink:
         there by then or is refused."""
         client_id = body.get("clientId") or new_id()
         body = dict(body, clientId=client_id)
-        with self.outbox_lock:
+
+        def added(outbox):
             self.require_link()
-            outbox = read_file(self.board_dir / OUTBOX_FILE, [])
-            private_write(self.board_dir / OUTBOX_FILE, outbox + [dict({"clientId": client_id, "path": path, "body": body}, **({"card": card} if card else {}))])
+            return outbox + [dict({"clientId": client_id, "path": path, "body": body}, **({"card": card} if card else {}))]
+        self.change_outbox(added)
         self.wake.set()
         return client_id
 
@@ -1163,40 +1254,58 @@ class TeamLink:
         Marks them and their descendants dirty, and queues at once the removal of any that is on the hub and may no longer
         be (private, archived, deleted, held back, moved under an excluded card). A restore asks the sharing question
         again: a restored card may have lost a later Private tick. First, a blocked-by card these writes took out of
-        blocked is released (release_blocked). Called with the store's lock held."""
+        blocked is released (release_blocked). Called with the store's lock held, so no file is waited for: what one that is in use
+        keeps from being done, the sender does (catch_up)."""
         self.restore_unasked = self.restore_unasked or restore
-        if restore:
-            self.settle_drafts(restored=True)
-        else:
-            self.release_blocked(card_ids)
-        try:
-            if self.team() is None:
-                self.restore_unasked = False
-                return
-            self.ask_after_restore()
-            with self.share_lock:
-                cards = {card_id: doc["data"] for card_id, doc in self.store.docs["streams"].items()}
-                marked = set()
-                for card_id in card_ids:
-                    marked |= {card_id} | descendants(cards, card_id)
-                now = time.monotonic()
-                for card_id in marked:
-                    self.dirty.setdefault(card_id, now)
-                self.last_dirty = now
-                self.queue_removals(marked)
-        except Exception:
-            # A removal may not be queued: the next cycle compares every card with what the hub holds.
-            self.reconcile_due = True
-            raise
-        finally:
-            self.wake.set()
+        with files_once():
+            try:
+                if restore:
+                    self.settle_drafts(restored=True)
+                else:
+                    self.release_blocked(card_ids)
+                if self.team() is None:
+                    self.restore_unasked = False
+                    return
+                self.ask_after_restore()
+                with self.share_lock:
+                    marked, now = self.with_descendants(card_ids), time.monotonic()
+                    for card_id in marked:
+                        self.dirty.setdefault(card_id, now)
+                    self.last_dirty = now
+                    self.judge_removals(marked)
+            except Exception:
+                if self.restore_unasked:
+                    with contextlib.suppress(OSError):
+                        (self.board_dir / RESTORED_FILE).touch()  # keeps it over a restart
+                # A removal may not be queued: the next cycle does it, and compares every card with what the hub holds.
+                self.unjudged |= self.with_descendants(card_ids)
+                self.reconcile_due = True
+                raise
+            finally:
+                self.wake.set()
+
+    def with_descendants(self, card_ids):
+        cards = {card_id: doc["data"] for card_id, doc in self.store.docs["streams"].items()}
+        return set(card_ids).union(*(descendants(cards, card_id) for card_id in card_ids))
+
+    def judge_removals(self, card_ids):
+        """queue_removals for these cards and for those it failed for before."""
+        # The store's lock first, then the share lock: the order a write's hook takes them in.
+        with self.store.lock, self.share_lock:
+            self.unjudged |= set(card_ids)
+            self.queue_removals(list(self.unjudged))
+            self.unjudged = set()
 
     def ask_after_restore(self):
-        """Asks the sharing question again after a restore. When its file cannot be written, the sender does it before it sends
-        any card."""
+        """Asks the sharing question again after a restore. Until that is written the board shares nothing (sharing_on)."""
         if self.restore_unasked:
             self.update_state(sharing=None, ask="restore")
-            self.restore_unasked = False
+            self.restore_was_asked()
+
+    def restore_was_asked(self):
+        self.restore_unasked = False
+        with contextlib.suppress(OSError):
+            (self.board_dir / RESTORED_FILE).unlink(missing_ok=True)
 
     def queue_removals(self, card_ids):
         """Adds to the removals each of these cards the hub holds that is no longer shared as it stands."""
@@ -1290,8 +1399,7 @@ class TeamLink:
     def send_removals(self, team):
         """Posts the pending removals, first in every cycle, so a failing note never holds one back."""
         with self.link_lock:
-            with self.share_lock:
-                ids = self.removals()
+            ids = files_tried(self.removals)
             if not ids or self.team() != team:
                 return
             with self.store.lock:
@@ -1300,18 +1408,21 @@ class TeamLink:
             answer = self.post_cards(team, dict({"drop": ids}, **({"archived": archived} if archived else {})))
             if answer is None:
                 return
-            with self.share_lock:
-                private_write(self.board_dir / REMOVALS_FILE, [card_id for card_id in self.removals() if card_id not in ids])
-                ledger = self.ledger()
-                for card_id in ids:
-                    entry = ledger.get(card_id)
-                    if entry is None:
-                        continue
-                    if entry.get("status") == "shared":
-                        del ledger[card_id]
-                    else:
-                        ledger[card_id] = dict(entry, hash=None)
-                private_write(self.board_dir / SHARED_FILE, ledger)
+
+            def keep():
+                with self.share_lock:
+                    private_write(self.board_dir / REMOVALS_FILE, [card_id for card_id in self.removals() if card_id not in ids])
+                    ledger = self.ledger()
+                    for card_id in ids:
+                        entry = ledger.get(card_id)
+                        if entry is None:
+                            continue
+                        if entry.get("status") == "shared":
+                            del ledger[card_id]
+                        else:
+                            ledger[card_id] = dict(entry, hash=None)
+                    private_write(self.board_dir / SHARED_FILE, ledger)
+            files_tried(keep)
 
     def finish_leave(self, team):
         """The pending leave: the hub confirms (or says the member is gone), then the board forgets the team."""
@@ -1325,8 +1436,8 @@ class TeamLink:
         """Reads the team's visibility from the roster, so a board that missed the team event catches up."""
         status, answer = hub_request(team["hub"], team["token"], "GET", "/api/members")
         if status == 200 and isinstance(answer.get("team"), dict):
-            self.visibility_changed(answer["team"].get("visibility"))
-            self.asked_since_switch(answer["team"])
+            files_tried(lambda: self.visibility_changed(answer["team"].get("visibility")))
+            files_tried(lambda: self.asked_since_switch(answer["team"]))
 
     def asked_since_switch(self, hub_team):
         """A switch there and back while the board was stopped leaves the visibility as it was, but the team went
@@ -1357,16 +1468,13 @@ class TeamLink:
                 changes.update(ask="ticked" if ticked else None, joining=ticked)
             self.update_state(**changes)
         if self.store is not None:
-            self.reconcile_due = True  # first, so that the compare finds a removal that cannot be queued below
-            # The store's lock first, then the share lock: the order a write's hook takes them in.
-            with self.store.lock, self.share_lock:
-                self.queue_removals(list(self.store.docs["streams"]))
-        self.wake.set()
+            self.reconcile_due = True  # first, since a second try finds the visibility changed and ends above
+            self.wake.set()
+            self.judge_removals(list(self.store.docs["streams"]))
 
     def sync_cards(self, team):
         """Sends the cards that changed, or after a (re)connect every card: puts in batches of at most 512 KB, drops
         for cards that are no longer shared, then reconciled. The ledger follows the hub's answers."""
-        self.ask_after_restore()
         full, self.reconcile_due = self.reconcile_due, False  # before the hub is asked, so that a request made meanwhile stays
         if full:
             try:
@@ -1424,14 +1532,16 @@ class TeamLink:
                 raise OSError("the hub did not list this board's cards (" + str(status) + ")")
             held = answer.get("cards") or {}
             on_hub = set(held)
-            with self.share_lock:
-                old = self.ledger()
-                ledger = {card_id: dict(old.get(card_id) or {}, hash=value, status=(old.get(card_id) or {}).get("status") or "shared") for card_id, value in held.items()}
-                ledger.update({card_id: dict(entry, hash=None) for card_id, entry in old.items() if card_id not in held and entry.get("status") != "shared"})
-                private_write(self.board_dir / SHARED_FILE, ledger)
+
+            def follow_hub():
+                with self.share_lock:
+                    old = self.ledger()
+                    ledger = {card_id: dict(old.get(card_id) or {}, hash=value, status=(old.get(card_id) or {}).get("status") or "shared") for card_id, value in held.items()}
+                    ledger.update({card_id: dict(entry, hash=None) for card_id, entry in old.items() if card_id not in held and entry.get("status") != "shared"})
+                    private_write(self.board_dir / SHARED_FILE, ledger)
+            files_tried(follow_hub)
         view = self.view()
-        with self.share_lock:
-            ledger = self.ledger()
+        ledger = files_tried(self.ledger)
         candidates = set(view["cards"]) | set(ledger) if full else set(marked) | set(view["over"]) | self.over_before
         self.over_before = set(view["over"])
         puts, drops, archived = [], [], set()
@@ -1497,15 +1607,17 @@ class TeamLink:
                 ledger[card_id] = dict(ledger.get(card_id) or {"hash": None}, status="refused", reason=str(why))
         # Merge only the entries this send decided, so marks the write hook set meanwhile on other cards stay. A card
         # written while its put was on the way had no hash when the hook looked: it is judged again now.
-        with self.store.lock, self.share_lock:
-            current = self.ledger()
-            for card_id in candidates:
-                if card_id in ledger:
-                    current[card_id] = ledger[card_id]
-                else:
-                    current.pop(card_id, None)
-            private_write(self.board_dir / SHARED_FILE, current)
-            self.queue_removals([card_id for card_id, _ in puts if card_id in self.dirty])
+        def merge():
+            with self.store.lock, self.share_lock:
+                current = self.ledger()
+                for card_id in candidates:
+                    if card_id in ledger:
+                        current[card_id] = ledger[card_id]
+                    else:
+                        current.pop(card_id, None)
+                private_write(self.board_dir / SHARED_FILE, current)
+                self.queue_removals([card_id for card_id, _ in puts if card_id in self.dirty])
+        files_tried(merge)
         return full and self.post_cards(team, {"reconciled": True}) is not None
 
     # The sharing question and the team's default.
@@ -1537,6 +1649,7 @@ class TeamLink:
             if writes:
                 self.store.write(writes)
         self.update_state(sharing={"answer": answer, "at": now_text()}, ask=None, joining=False)
+        self.restore_was_asked()
         self.reconcile_due = True
         self.wake.set()
         return {"sharing": "on", "ticked": len(writes)}
@@ -1547,7 +1660,7 @@ class TeamLink:
         if visibility not in ("public", "private"):
             raise Refused(400, "visibility is public or private")
         answer = self.ask_hub("POST", "/api/team", {"visibility": visibility})
-        self.visibility_changed(visibility)
+        files_tried(lambda: self.visibility_changed(visibility))
         return answer
 
     def set_areas(self, body):
@@ -1857,7 +1970,7 @@ class TeamLink:
         """GET /api/team's part from the cache: members, rosterError (why the last hub read failed), overview,
         fetchedAt and hubOk. A board removed from the team shows none of it. The call also wakes the cache's thread,
         which reads the hub when its last poll is older than 15 s: the page's own refresh keeps the copy fresh."""
-        if self.removed():
+        if self.info()["state"] == REMOVED:
             return {"members": None, "rosterError": roster_error(Refused(401, REMOVED)), "overview": None, "fetchedAt": None, "hubOk": False, "areas": []}
         self.wake_poll()
         with self.cache_lock:
@@ -1979,9 +2092,8 @@ class TeamLink:
         private_write(self.board_dir / SENT_FILE, (self.fyis_sent() + [entry])[-SENT_KEPT:])
 
     def unqueue(self, client_id):
-        with self.outbox_lock:
-            outbox = read_file(self.board_dir / OUTBOX_FILE, [])
-            private_write(self.board_dir / OUTBOX_FILE, [entry for entry in outbox if entry["clientId"] != client_id])
+        with files_once(False):  # waited for also inside files_tried: a note left there would go out beside the one of the next try
+            self.change_outbox(lambda outbox: [entry for entry in outbox if entry["clientId"] != client_id])
 
     def area_to_tell(self, card_id):
         """The area a note from this card carries: none from a private card, whose area can say what it is about."""
@@ -2263,7 +2375,23 @@ class TeamLink:
     def card_done(self, doc):
         """Called by the store when a card enters done, through any write: the cards the person blocked by it wake. A note
         card tells its sender from done above only, at the person's press."""
-        self.wake_blocked_by(doc)
+        try:
+            self.wake_blocked_by(doc)
+        except Refused as error:
+            if not of_a_file(error):
+                raise
+            raise NotWoken(doc["id"], error) from error.__cause__
+
+    def wake_unwoken(self):
+        """Wakes the cards that wait on a card an event made done, when they could not be written then. Those that were are not
+        blocked any more."""
+        if self.unwoken is None:
+            return
+        with self.store.lock:
+            doc = self.store.get("streams", self.unwoken)
+            if doc is not None and doc["data"].get("state") == "done":
+                self.wake_blocked_by(doc)
+        self.unwoken = None
 
     # Tracking a teammate's card, and cards blocked by a card.
 
@@ -2316,7 +2444,10 @@ class TeamLink:
         """POST /api/track, sent direct so its refusal reaches the page, after the outbox is flushed: untracks are
         queued, and a track sent before an untrack queued earlier would be dropped by it."""
         try:
+            self.catch_up()  # an untrack may wait there
             self.flush(self.team())
+        except LocalFile:
+            raise
         except (OSError, http.client.HTTPException) as error:
             raise HubDown(error)
         self.ask_hub("POST", "/api/track", body)
@@ -2487,8 +2618,8 @@ class TeamLink:
             self.queue("/api/untrack", {"member": member_id, "card": card_id, "target": target})
         except Refused:
             pass  # not on a team any more: the hub dropped this member's tracks with it
-        except LocalFile as error:  # the card's own write is done and goes on. The hub's further events for it change nothing
-            print("A track was not dropped: " + str(error), file=sys.stderr, flush=True)
+        except LocalFile:  # the card's own write is done and goes on, and the sender drops the track (catch_up)
+            self.untracks.append((member_id, card_id, target))
 
     def wake_blocked(self, doc, what, line):
         """A blocked card turns to you: a talk line, and one open item that offers Unblock and Keep waiting."""
@@ -2569,8 +2700,8 @@ class TeamLink:
         note = event["note"]
         card_id = "note-" + note["id"]
         with self.store.lock:
-            if self.store.get("streams", card_id):
-                return
+            if self.store.get("streams", card_id) or self.store.get("talk", line_id(event)):
+                return  # applied before: as a card, or as an answer on another one, which the person may have read since
             track = self.linked_track(note)
             if track is not None:
                 line = talk(None, "team", "reply", note["text"], note["at"], by=note["from"], doc_id=line_id(event))

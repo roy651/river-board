@@ -13,6 +13,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -178,19 +179,119 @@ class FilesTest(LinkCase):
         with reads_refused("team_shared.json", ALWAYS), mock.patch("sys.stderr"):
             self.store.write([{"op": "update", "collection": "streams", "doc_id": "w12", "data": {"private": True}}])
         self.assertEqual((self.read("team_shared.json"), (self.board_dir / "team_removals.json").exists(), self.link.reconcile_due), (ledger, False, True))
+        self.assertTrue(self.link.pending(), "the server may end")
+        self.link.catch_up()  # the sender does so in its next cycle, also while the sharing question is open
+        self.assertEqual((self.read("team_removals.json"), self.link.unjudged), (["w12"], set()))
+
+    def test_a_removal_is_queued_later_also_when_the_team_could_not_be_read(self):
+        self.write("team_shared.json", {"w12": {"hash": "h", "status": "shared", "reason": None}})
+        with reads_refused("team.json", ALWAYS), mock.patch("sys.stderr"):
+            self.store.write([{"op": "update", "collection": "streams", "doc_id": "w12", "data": {"private": True}}])
+        self.link.catch_up()
+        self.assertEqual(self.read("team_removals.json"), ["w12"])
+
+    def test_a_note_whose_card_cannot_be_written_leaves_the_outbox(self):
+        """Also when the outbox is in use at that moment: left there, it would go out although the person was told it failed."""
+        self.link.names["bob"] = "Bob"
+        ids = iter(["one", "two"])
+        with on_windows(), swaps_refused("track-one.json", lambda n: True), swaps_refused("track-two.json", lambda n: True), swaps_refused("outbox.json", lambda n: n == 2), \
+                mock.patch.object(board_team, "new_id", lambda: next(ids)), self.assertRaises(board_team.Refused) as refused:
+            board_team.files_tried(lambda: self.link.send({"to": ["bob"], "text": "Hi"}))
+        self.assertIn("the batch was not applied", str(refused.exception))
+        self.assertEqual(self.read("outbox.json"), [])
+
+    def test_a_track_that_cannot_be_dropped_at_once_is_dropped_by_the_sender(self):
+        self.store.write([{"op": "set", "collection": "streams", "doc_id": "waits", "data": {
+            "title": "Waits", "state": "blocked", "blocked": "Bob's W4", "blockedBy": {"member": "bob", "card": "c4", "label": "W4"}}}])
+        self.write("outbox.json", [])
+        with reads_refused("outbox.json", ALWAYS), mock.patch("sys.stderr"):
+            self.store.write([{"op": "delete", "collection": "streams", "doc_id": "waits"}])
+        self.assertTrue(self.link.pending(), "the server may end")
+        self.link.catch_up()
+        self.assertEqual([(entry["path"], entry["body"]["target"]) for entry in self.read("outbox.json")], [("/api/untrack", "waits")])
+
+    def test_no_lock_is_held_while_a_file_is_tried_again(self):
+        """Each case meets a file that is in use, and the pause before the next try finds every lock free."""
+        self.write("outbox.json", [{"clientId": "a", "path": "/api/reply", "body": {"clientId": "a"}}])
+        self.write("team_removals.json", ["w12"])
+        hub = lambda url, token, method, path, body=None, timeout=10: (200, {"team": {"visibility": "public"}} if path == "/api/members" else {})
+        card_write = lambda: self.store.write([{"op": "update", "collection": "streams", "doc_id": "w12", "data": {"title": "Again"}}])
+        cases = [("pending", "team_removals.json", self.link.pending, 0), ("info", "outbox.json", self.link.info, 0), ("a card write", "team.json", card_write, 0),
+                 ("a count", "team_state.json", lambda: self.link.update_state(lastSeq=9), 1), ("the outbox", "outbox.json", lambda: self.link.flush(TEAM), 1),
+                 ("removals", "team_shared.json", lambda: self.link.send_removals(TEAM), 1), ("a note", "team_state.json", lambda: self.handle(self.note(9, "n9")), 1),
+                 ("the visibility", "team_state.json", lambda: self.link.check_visibility(TEAM), 1), ("catching up", "team_shared.json", self.catch_up_a_removal, 1)]
+        self.link.info()  # what it falls back to
+        for name, file, work, least in cases:
+            pauses = []
+
+            def pause(seconds):
+                taken = []
+
+                def look():  # from another thread: the locks can be taken twice by the one that has them
+                    for lock in (self.store.lock, self.link.state_lock, self.link.share_lock, self.link.outbox_lock):
+                        taken.append(lock.acquire(blocking=False))
+                        if taken[-1]:
+                            lock.release()
+                thread = threading.Thread(target=look)
+                thread.start()
+                thread.join()
+                pauses.append(all(taken))
+            with self.subTest(name), on_windows(), reads_refused(file, 1) as tries, mock.patch.object(board_platform.time, "sleep", pause), mock.patch.object(board_team, "hub_request", hub), \
+                    mock.patch("sys.stderr"):
+                work()
+                self.assertTrue(tries, "the file was not read")
+                self.assertGreaterEqual(len(pauses), least)
+                self.assertTrue(all(pauses), pauses)
+
+    def catch_up_a_removal(self):
+        self.link.unjudged = {"w12"}
+        self.link.catch_up()
+
+    def test_a_note_that_could_not_be_queued_goes_out_once(self):
+        """The person's press is tried again from its start."""
+        self.link.names["bob"] = "Bob"
+        with on_windows(), reads_refused("outbox.json", 2):
+            sent = board_team.files_tried(lambda: self.link.send({"to": ["bob"], "text": "Hi"}))
+        self.assertEqual([entry["clientId"] for entry in self.read("outbox.json")], [sent["note"]])
+        self.assertEqual([card for card in self.store.docs["streams"] if card.startswith("track-")], [sent["tracking"]])
 
     def test_broken_json_is_read_as_before(self):
         (self.board_dir / "outbox.json").write_text("{not json")
         self.assertEqual(board_team.read_file(self.board_dir / "outbox.json", []), [])
 
-    def test_a_restore_asks_the_sharing_question_before_any_card_goes_out(self):
-        with reads_refused("team_state.json", ALWAYS), mock.patch("sys.stderr"):
-            self.store.write([{"op": "update", "collection": "streams", "doc_id": "w12", "data": {"title": "Restored"}}], restore=True)
+    def test_a_restore_whose_question_cannot_be_written_shares_nothing_also_after_a_restart(self):
+        with swaps_refused("team_state.json", lambda n: True), mock.patch("sys.stderr"):
+            self.store.write([{"op": "update", "collection": "streams", "doc_id": "w12", "data": {"title": "Restored", "private": False}}], restore=True)
         self.assertIsNone(self.read("team_state.json")["ask"])
-        with mock.patch.object(board_team, "hub_request", return_value=(200, {})) as hub:
-            self.link.reconcile_due = False
-            self.link.sync_cards(TEAM)
-        self.assertEqual((self.read("team_state.json")["ask"], hub.call_count), ("restore", 0))
+        restarted = board_team.TeamLink(board_server.Store(self.board_dir / "data", self.board_dir / "board.json"), self.board_dir, lambda: 0)
+        posted = []
+
+        def hub(hub_url, token, method, path, body=None, timeout=10):
+            posted.append(path)
+            return 200, {"/api/cards/mine": {"cards": {}}, "/api/cards": {"hashes": {}}}.get(path, {})
+        for name, link in (("running", self.link), ("restarted", restarted)):
+            with self.subTest(name), mock.patch.object(board_team, "hub_request", hub):
+                self.assertTrue(link.pending(), "the server may end")
+                info = link.info()
+                self.assertEqual((info["sharing"], info["ask"]), ("asking", "restore"))
+                link.reconcile_due = True
+                link.sync_cards(TEAM)
+                self.assertNotIn("/api/cards", posted)
+        restarted.catch_up()
+        self.assertEqual((self.read("team_state.json")["ask"], restarted.restore_unasked, (self.board_dir / "team_restored").exists()), ("restore", False, False))
+
+    def test_a_restore_while_the_team_cannot_be_read_is_kept_too(self):
+        with reads_refused("team.json", ALWAYS), mock.patch("sys.stderr"):
+            self.store.write([{"op": "update", "collection": "streams", "doc_id": "w12", "data": {"title": "Restored"}}], restore=True)
+        restarted = board_team.TeamLink(self.store, self.board_dir, lambda: 0)
+        self.assertEqual((restarted.info()["ask"], restarted.sharing_on()), ("restore", False))
+
+    def test_the_answer_to_a_restores_question_ends_it(self):
+        with swaps_refused("team_state.json", lambda n: True), mock.patch("sys.stderr"):
+            self.store.write([{"op": "update", "collection": "streams", "doc_id": "w12", "data": {"title": "Restored"}}], restore=True)
+        self.link.share({"answer": "all"})
+        self.link.catch_up()
+        self.assertEqual((self.read("team_state.json")["ask"], self.link.info()["sharing"], (self.board_dir / "team_restored").exists()), (None, "on", False))
 
     def test_the_server_starts_and_stays_with_an_unreadable_team(self):
         with reads_refused("team.json", ALWAYS), mock.patch.object(board_team.threading, "Thread") as thread:
@@ -198,13 +299,21 @@ class FilesTest(LinkCase):
             self.assertTrue(self.link.pending(), "the server may end while a removal waits")
         self.assertEqual(thread.call_count, 3)
 
+    def test_track_keeps_the_words_of_the_file(self):
+        self.write("outbox.json", [])
+        with reads_refused("outbox.json", ALWAYS), mock.patch.object(board_team, "hub_request", return_value=(200, {})), self.assertRaises(board_team.LocalFile) as failed:
+            self.link.post_track({"member": "bob", "card": "c1", "target": "t", "filter": {"kind": "any"}})
+        self.assertTrue(str(failed.exception).startswith(WORDS), failed.exception)
+
     def test_a_ping_is_answered_and_the_page_keeps_what_it_knew(self):
         with reads_refused("team_state.json", ALWAYS):
             self.assertIn(WORDS, self.link.info_for_ping()["error"])
             with self.assertRaises(board_team.LocalFile):
                 self.link.info()  # a page that knows nothing yet is told, not given an empty team
         known = self.link.info()
-        with reads_refused("team_state.json", ALWAYS):
+        with on_windows(), reads_refused("team_state.json", ALWAYS) as tries:
+            self.assertEqual((self.link.info(), len(tries)), (known, 1))  # in use for a moment: not told, and not waited for
+            self.link.unread_since -= board_team.UNREAD_TOLD_SECONDS
             info = self.link.info()
         self.assertIn(WORDS, info["error"])
         self.assertEqual(dict(info, error=""), known)
@@ -266,6 +375,81 @@ class StreamTest(LinkCase):
         self.assertIsNone(self.store.get("streams", "note-n1"))
         self.assertFalse((self.board_dir / "team_state.json").exists())
 
+    def full_disk(self, connects, full):
+        """What the hub sends at each connect, from the count the board kept: notes 4 and 5. While full(seq, number of the connect)
+        no file of the board can be written, the quarantine file neither."""
+        now_full = [False]
+        real_os_open, real_open = os.open, open
+
+        def os_open(path, flags, *args, **kwargs):
+            if now_full[0] and flags & os.O_CREAT and str(path).startswith(str(self.board_dir)):
+                raise OSError(28, "No space left on device", str(path))
+            return real_os_open(path, flags, *args, **kwargs)
+
+        def plain_open(path, mode="r", *args, **kwargs):
+            if now_full[0] and "a" in mode and str(path).startswith(str(self.board_dir)):
+                raise OSError(28, "No space left on device", str(path))
+            return real_open(path, mode, *args, **kwargs)
+
+        def connect(hub, timeout):
+            lines = []
+
+            def request(method, path, headers):
+                connects.append(int(headers["Last-Event-ID"]))
+                for seq in (4, 5):
+                    if seq > connects[-1]:
+                        lines.extend([(seq, b"id: %d\n" % seq), (seq, b"data: " + json.dumps(self.note(seq, "n" + str(seq))).encode() + b"\n"), (seq, b"\n")])
+
+            def readline():
+                if not lines:
+                    return b""
+                seq, line = lines.pop(0)
+                now_full[0] = full(seq, len(connects))
+                return line
+            return mock.Mock(request=request, getresponse=lambda: mock.Mock(status=200, fp=mock.Mock(readline=readline)))
+        return mock.patch.multiple(board_team, connection_to=connect), mock.patch.object(os, "open", os_open), mock.patch("builtins.open", plain_open)
+
+    def test_no_event_is_lost_when_the_disk_is_full(self):
+        connects = []
+        connect, os_open, plain_open = self.full_disk(connects, lambda seq, number: seq == 4 and number == 1)
+        with connect, os_open, plain_open, mock.patch("sys.stderr"):
+            with self.assertRaises(board_team.LocalFile):
+                self.link.listen(TEAM)
+            self.assertEqual(self.read("team_state.json")["lastSeq"], 3)
+            self.link.listen(TEAM)
+        self.assertEqual((connects, self.read("team_state.json")["lastSeq"], self.quarantined()), ([3, 3], 5, []))
+        self.assertIsNotNone(self.store.get("streams", "note-n4"))
+        self.assertIsNotNone(self.store.get("streams", "note-n5"))
+
+    def test_the_count_stays_when_only_the_quarantine_file_cannot_be_written(self):
+        (self.board_dir / "team_quarantine.jsonl").mkdir()
+        with mock.patch.object(self.link, "apply", side_effect=ValueError("no such thing")), mock.patch("sys.stderr"), self.assertRaises(board_team.LocalFile):
+            self.handle(self.note(4, "n4"))
+        self.assertEqual(self.read("team_state.json")["lastSeq"], 3)
+
+    def waiting_on_an_answer(self):
+        """A note to Bob that his Done finishes, a card that waits on it, and that Done."""
+        self.store.write([
+            {"op": "set", "collection": "streams", "doc_id": "track-x", "data": {"no": 1, "title": "To Bob", "state": "blocked", "blocked": "Bob", "team": {
+                "noteId": "x", "role": "sender", "to": [BOB], "expects": "done", "status": {"bob": {"name": "Bob", "taken": False, "answered": False, "done": False}}}}},
+            {"op": "set", "collection": "streams", "doc_id": "waits", "data": {"no": 2, "title": "Waits", "state": "blocked", "blocked": "Waiting on W1", "blockedBy": {"card": "track-x", "label": "W1"}}}])
+        return {"type": "status", "seq": 4, "noteId": "x", "member": BOB, "status": "done", "text": None, "at": "2026-12-20T14:10:00Z"}
+
+    def test_a_card_that_waits_on_an_answer_wakes_at_the_second_try(self):
+        done = self.waiting_on_an_answer()
+        with swaps_refused("waits.json", lambda n: n == 1), mock.patch("sys.stderr"):
+            self.handle(done)
+        self.assertEqual((self.store.get("streams", "track-x")["data"]["state"], self.store.get("streams", "waits")["data"]["state"]), ("done", "you"))
+        self.assertEqual((self.quarantined(), self.link.unwoken), ([], None))
+
+    def test_a_card_that_cannot_be_woken_is_told(self):
+        done = self.waiting_on_an_answer()
+        with swaps_refused("waits.json", lambda n: True), mock.patch("sys.stderr"):
+            self.handle(done)
+        self.assertEqual((self.quarantined(), self.link.unwoken), ([4], None))
+        self.handle(self.note(5, "n5"))  # the next event has no part in it
+        self.assertEqual(self.quarantined(), [4])
+
     def test_a_switch_to_private_whose_removals_cannot_be_queued_is_compared_again(self):
         self.write("team_state.json", dict(STATE, visibility="public"))
         with reads_refused("team_shared.json", 1), mock.patch("sys.stderr"):
@@ -303,6 +487,27 @@ class TwiceTest(LinkCase):
                 time.sleep(0.002)  # a second change would carry a later time
                 self.link.apply(event)
                 self.assertEqual(json.dumps([self.store.docs, self.read("team_state.json")], sort_keys=True, default=str), after)
+
+
+    def test_an_answer_the_person_has_read_does_not_come_back(self):
+        """An FYI note that landed as an answer on another card, which is read and done by the time the hub sends it again."""
+        self.store.write([
+            {"op": "set", "collection": "streams", "doc_id": "src", "data": {"title": "Source", "state": "idle"}},
+            {"op": "set", "collection": "talk", "doc_id": "sent-orig", "data": {"stream": "src", "item": "", "who": "you", "kind": "note", "text": "Sent to the team (FYI): Hi", "at": "2026-12-20T14:00:00Z"}},
+            {"op": "set", "collection": "streams", "doc_id": "track-x", "data": {"no": 12, "sub": 1, "parent": "w12", "title": "To Bob", "state": "blocked", "blocked": "Bob", "team": {
+                "noteId": "x", "role": "sender", "to": [BOB], "status": {"bob": {"name": "Bob", "taken": False, "answered": False, "done": False}}}}}])
+        answer, about = self.note(4, "n4", "Looks good"), self.note(5, "n5", "Fine")
+        answer["note"].update(fyi=True, answers="orig")
+        about["note"].update(fyi=True, about={"member": "alice", "card": "w12", "label": "W12", "title": "Release"})
+        for event, card_id in ((answer, "src"), (about, "track-x")):
+            with self.subTest(card_id):
+                self.link.apply(event)
+                self.assertEqual(self.store.get("streams", card_id)["data"]["state"], "you")
+                self.link.done({"card": card_id})
+                self.store.write([{"op": "update", "collection": "streams", "doc_id": card_id, "data": {"state": "done"}}])
+                before = json.dumps(self.store.docs, sort_keys=True, default=str)
+                self.link.apply(event)
+                self.assertEqual(json.dumps(self.store.docs, sort_keys=True, default=str), before)
 
 
 class WordsTest(LinkCase):
@@ -350,6 +555,8 @@ class ServersTest(unittest.TestCase):
         alice.call("GET", "/api/team")
         state.chmod(0)
         self.addCleanup(lambda: state.exists() and state.chmod(0o600))
+        self.assertTrue(wait_until(lambda: alice.call("GET", "/api/ping")[1]["team"]["error"], 10))
+        self.assertEqual(alice.call("GET", "/api/team")[0], 200)
         ping = alice.call("GET", "/api/ping")
         self.assertEqual((ping[0], ping[1]["team"]["connected"]), (200, True))
         self.assertTrue(ping[1]["team"]["error"].startswith(WORDS), ping)
@@ -367,7 +574,7 @@ class PageTest(LinkCase):
     def test_the_team_page_names_the_file_and_not_the_hub(self):
         self.link.state = "connected"
         self.link.info()
-        with reads_refused("team_state.json", ALWAYS):
+        with reads_refused("team_state.json", ALWAYS), mock.patch.object(board_team, "UNREAD_TOLD_SECONDS", 0):
             info = self.link.info()
         team = {"link": info, "members": [{"id": "alice", "name": "Alice", "presence": "online", "timeZone": "UTC", "cards": 1, "asks": 0}], "overview": None, "hubOk": True}
         result = probe_in_frame(self, 1280, {"docs": {"streams": [card("w1", 1, "idle")], "items": [], "talk": [], "meta": []}, "team": team}, """

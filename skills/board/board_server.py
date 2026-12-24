@@ -1423,7 +1423,7 @@ class Handler(BaseHTTPRequestHandler):
             # The link's state, and from the team cache (never waiting on the hub) the roster, today's overview,
             # fetchedAt (the last good hub read), hubOk and the team's areas. rosterError is why the last hub read failed
             # (board_team.roster_error).
-            link = self.server.team.info()
+            link = board_team.files_tried(self.server.team.info)
             answer = {"link": link, "members": None, "rosterError": "", "overview": None, "fetchedAt": None, "hubOk": False, "areas": []}
             if link["state"] != "not joined":
                 answer.update(self.server.team.cached_team())
@@ -1621,10 +1621,12 @@ class Handler(BaseHTTPRequestHandler):
         if action == "invite":
             return team.ask_hub("POST", "/api/invites", {"name": body.get("name"), "role": body.get("role") or "member"})
         if action == "send-item":
-            return team.send_item(body)
+            return board_team.files_tried(lambda: team.send_item(body))
         if action == "send" and self.headers.get("Origin") is not None and not isinstance(body.get("inTeam"), str):
             raise Refused(409, board_team.OLDER_PAGE)  # a page from before 0.48.0, whose ticks may be from a team the board has left
-        if action in ("send", "reply", "take", "done", "share", "track", "untrack", "stopwaiting", "blockedby", "unblock"):
+        if action in ("send", "reply", "done"):  # each writes the outbox first, so nothing is done yet when a file fails
+            return board_team.files_tried(lambda: getattr(team, action)(body))
+        if action in ("take", "share", "track", "untrack", "stopwaiting", "blockedby", "unblock"):
             return getattr(team, action)(body)
         if action == "visibility":
             return team.set_visibility(body)

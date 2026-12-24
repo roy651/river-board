@@ -321,10 +321,11 @@ def open_in_browser(url):
         webbrowser.open(url)
 
 
-def replace(source, target):
+def replace(source, target, once=False):
     """os.replace. On Windows a replace fails while another process has the target open, for example a second
-    command reading it at that moment, so it is tried again for up to about a second."""
-    if not windows():
+    command reading it at that moment, so it is tried again for up to about a second. `once` is for a caller that holds a lock
+    and tries again itself."""
+    if once or not windows():
         os.replace(source, target)
         return
     for _ in range(REPLACE_TRIES - 1):
@@ -336,11 +337,11 @@ def replace(source, target):
     os.replace(source, target)
 
 
-def read_text(path):
+def read_text(path, once=False):
     """A file's text. On Windows a file cannot be opened at the moment another thread or process swaps a new one into its
     place, so the read is tried again as long as replace is. A missing file raises FileNotFoundError at once. Any other error that
     stays is raised too: a caller must not take such a file for a missing one."""
-    for _ in range(REPLACE_TRIES - 1 if windows() else 0):
+    for _ in range(REPLACE_TRIES - 1 if windows() and not once else 0):
         try:
             return path.read_text(encoding="utf-8")
         except FileNotFoundError:

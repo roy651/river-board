@@ -20,7 +20,8 @@ plugin.json has no heading here.
   denied", and one such failed read could ask the sharing question again or lose notes that waited to go out. The board now tries
   again, and never takes a file it cannot read for a missing one.
 - When a file of the board cannot be written or read, the Team page says so and names the file. It no longer says that the hub did not answer.
-- A team event that failed on such a file is tried once more before it is put aside.
+- A team event that failed on such a file is tried once more before it is put aside. When it cannot even be put aside, as on a full disk,
+  it stays with the team server and comes again.
 
 ## 0.49.0 (2026-12-24)
 
