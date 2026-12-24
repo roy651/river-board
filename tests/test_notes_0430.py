@@ -152,8 +152,8 @@ class SendTest(NotesTest):
         box = alice.board_dir / "outbox.json"
         box.unlink(missing_ok=True)
         box.mkdir()  # no file can take its place
-        with self.assertRaises(Exception):
-            alice.call("POST", "/api/team/send-item", {"inTeam": self.in_team(alice), "item": "ask", "to": "bob", "text": "First", "how": "board"})
+        said = self.refused(alice, "/api/team/send-item", {"inTeam": self.in_team(alice), "item": "ask", "to": "bob", "text": "First", "how": "board"}, 500)
+        self.assertIn("a file of the board could not be written or read: ", said)
         box.rmdir()
         self.assertEqual((alice.docs("items")["ask"]["data"]["status"], [c for c in alice.docs("streams") if c.startswith("track-")]), ("open", []))
 
