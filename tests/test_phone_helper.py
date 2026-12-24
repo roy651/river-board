@@ -27,6 +27,9 @@ from test_phone import ON, PUSH, at, hm, item, reply
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "board"
 sys.path.insert(0, str(SKILL))
+import agent_bob  # noqa: E402
+import agent_claude  # noqa: E402
+import agent_codex  # noqa: E402
 import board  # noqa: E402
 import board_doctor  # noqa: E402
 import board_hooks  # noqa: E402
@@ -236,7 +239,7 @@ class StartTest(HelperTest):
         self.assertEqual(len(self.calls()), 1)
         call = self.calls()[0]
         given = call["arguments"]
-        self.assertEqual(given[:6], ["--bg", "--model", "haiku", "--name", "Test phone", board_phone_helper.PROMPT])
+        self.assertEqual(given[:6], ["--bg", "--model", "haiku", "--name", "Test phone", agent_claude.HELPER_PROMPT])
         wait = "python3 " + str(CLI.resolve()) + " --project " + str(self.project.resolve()) + " wait --phone"
         self.assertEqual(given[given.index("--allowedTools") + 1:], ["ToolSearch,mcp__claude-artifacts__db_query,mcp__claude-artifacts__get_artifact,Bash(" + wait + ")"])
         self.assertEqual(given[given.index("--permission-mode") + 1], "dontAsk")
@@ -326,6 +329,19 @@ class StartTest(HelperTest):
         self.assertEqual(self.cli("phone-helper", "start").returncode, 1)
         self.assertEqual(self.copy()["helperId"], "")
 
+    def test_an_agent_whose_adapter_has_no_helper_gets_none(self):
+        self.page(pushAt=utc_in(-125), polledAt=utc_in(-125))
+        for name, adapter in (("bob", agent_bob), ("codex", agent_codex)):
+            self.assertFalse([word for word in dir(adapter) if word.startswith("helper_")])
+            with mock.patch.dict(os.environ, {"RIVER_BOARD_AGENT": name}):
+                done = subprocess.run([sys.executable, str(CLI), "--project", str(self.project), "phone-helper", "start"], capture_output=True, text=True)
+                self.assertEqual(done.returncode, 1)
+                self.assertIn(adapter.DISPLAY_NAME + " cannot read the phone page", done.stderr)
+                self.assertNotIn("helper", json.loads(self.cli("mirror").stdout))
+                self.assertIsNone(board_phone_helper.view(self.copy(), board.utc_now()))
+        self.assertEqual(self.calls(), [])
+        self.assertIn("helper", json.loads(self.cli("mirror").stdout))
+
     def test_no_page_no_helper(self):
         self.page(wanted=False)
         self.assertEqual(self.cli("phone-helper", "start").returncode, 1)
@@ -333,7 +349,7 @@ class StartTest(HelperTest):
 
     def test_stop_ends_only_the_one_the_board_knows(self):
         self.helped()
-        self.assertIn("small Claude session reads the page", self.cli("phone-helper", "status").stdout)
+        self.assertIn("small session reads the page", self.cli("phone-helper", "status").stdout)
         self.assertEqual(self.cli("phone-helper", "stop").returncode, 0)
         self.assertEqual([call["arguments"] for call in self.calls()], [["stop", SHORT], ["rm", SHORT]])
         self.assertIn("It was stopped", self.cli("phone-helper", "status").stdout)
@@ -488,7 +504,7 @@ class WaitTest(HelperTest):
         self.assertTrue(wait_until(lambda: "home" in self.call("GET", "/api/ping")[1]["sessions"], 10))
         time.sleep(1)
         self.assertIsNone(home.poll(), "the home session woke for a read the helper makes")
-        with mock.patch.object(board_phone_helper, "take_read"), mock.patch.object(board_phone_helper.agent_claude, "session_id", return_value=SID):
+        with mock.patch.object(board_phone_helper, "take_read"), mock.patch.object(agent_claude, "session_id", return_value=SID):
             self.assertEqual(board_phone_helper.wait_phone(self.project), 0)
         self.assertAlmostEqual((board.parse_time(self.copy()["pollHandled"]) - board.parse_time(self.copy()["pushAt"])).total_seconds(), 60)
         self.assertIsNone(home.poll())
@@ -514,7 +530,7 @@ class WaitTest(HelperTest):
     def test_it_ends_when_no_ask_is_on_the_page_for_a_while(self):
         self.helped(pushAt=utc_in(-5))
         self.write({"op": "update", "collection": "items", "doc_id": "i1", "data": {"status": "closed"}})
-        with mock.patch.object(board_phone_helper, "take_read"), mock.patch.object(board_phone_helper.agent_claude, "session_id", return_value=SID), \
+        with mock.patch.object(board_phone_helper, "take_read"), mock.patch.object(agent_claude, "session_id", return_value=SID), \
                 mock.patch.object(board_phone_helper, "NO_ASK", timedelta(seconds=2)):
             began = time.monotonic()
             self.assertEqual(board_phone_helper.wait_phone(self.project), board_phone_helper.END)
@@ -628,11 +644,20 @@ class PageTest(unittest.TestCase):
         fixture = self.board([card("w1", 1, "running")], meta=[copy])
         return self.probe(fixture, 'const chip = byId("mirrorChip"); finish({ hidden: chip.hidden, text: chip.textContent, tip: chip.title, hint: byId("phoneSettings").textContent });')
 
+    def test_a_board_of_another_agent_says_nothing_of_it(self):
+        copy = dict(ON, id="mirror", url="https://claude.ai/artifact/abc", publishedAt=utc_in(-60), helperId=SHORT, helperListening=True, readRefused="shared")
+        fixture = self.board([card("w1", 1, "running")], meta=[copy])
+        fixture["listening"] = dict(fixture.get("listening") or {}, sessions=[], home="bob", records={}, agent={"name": "Bob", "repliesThroughHooks": True})
+        found = self.probe(fixture, 'const chip = byId("mirrorChip"); finish({ text: chip.textContent, tip: chip.title, hint: byId("phoneHelperHint").textContent, all: byId("phoneSettings").textContent });')
+        self.assertEqual((found["text"], found["hint"]), ("published", ""))
+        self.assertRegex(found["tip"], r"^Board on the phone, as of \d\d:\d\d \S+\. Click to open\.$")
+        self.assertNotIn("claude agents", found["all"])
+
     def test_who_reads_the_page_and_why_not(self):
         listens = self.tip(helperId=SHORT, helperListening=True)
         self.assertEqual((listens["hidden"], listens["text"]), (False, "published"))
         self.assertRegex(listens["tip"], r"A small Claude session reads it\. It was last read at \d\d:03\. Click to open\.")
-        self.assertIn("A small Claude session of its own reads it. You see it in claude agents.", listens["hint"])
+        self.assertIn("A small Claude session of its own reads the page. You see it in claude agents.", listens["hint"])
         self.assertIn("A small Claude session reads it.", self.tip(helperId=SHORT, helperHeard=utc_in(-100))["tip"])
         self.assertIn("No small session reads it now.", self.tip(helperId=SHORT, helperHeard=utc_in(-200))["tip"])
         ended = self.tip(helperId=SHORT, helperListening=True, helperWhy="It ended after 60 reads.")["tip"]

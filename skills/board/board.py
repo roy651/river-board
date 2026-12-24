@@ -1199,7 +1199,7 @@ def phone_read(project, board, slot):
     if slot is None:
         return None, None, None
     copy = next((m for m in board["meta"] if m["id"] == "mirror"), {})
-    return copy.get("slug"), slot, board_phone_helper.command(project, "phone-helper", "start") if board_phone.helper_may_start(copy, utc_now()) else None
+    return copy.get("slug"), slot, board_phone_helper.start_line(project, copy, utc_now())
 
 
 def listening_line(project, session):
@@ -2064,8 +2064,9 @@ def write_mirror(project, off, records, slug):
     extra = {"slug": slug, "shellVersion": mirror.SHELL_VERSION, **({"migrate": True} if old_page and not off else {})}
     if not off:
         extra["read"] = board_phone.turn_read_due(copy, settings, now, active, has_ask) and not board_phone.helper_alive(copy, now)
-        if has_ask and board_phone.helper_may_start(copy, now):
-            extra["helper"] = board_phone_helper.command(project, "phone-helper", "start")
+        helper = board_phone_helper.start_line(project, copy, now) if has_ask else None
+        if helper:
+            extra["helper"] = helper
         withheld = mirror.withheld(ops)
         if withheld:
             extra["withheld"] = withheld
@@ -3016,8 +3017,8 @@ def main():
         project = board_folder(board_project(args.project))[0]
         if args.command == "wait":
             sys.exit(board_phone_helper.wait_phone(project))
-        if agent.current().NAME != "claude":
-            sys.exit("Only Claude Code has the tools that read the phone page.")
+        if not board_phone_helper.with_helpers():
+            sys.exit(agent.current().DISPLAY_NAME + " cannot read the phone page: only Claude Code has the tools for it.")
         sys.exit({"start": board_phone_helper.start, "status": board_phone_helper.status, "stop": board_phone_helper.stop, "hook": board_phone_helper.hook}[args.action](project))
     if args.command == "wait":
         wait(args.project, args.session)
