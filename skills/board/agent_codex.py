@@ -22,6 +22,7 @@ import board_trust
 NAME = "codex"
 DISPLAY_NAME = "Codex"
 SHORT_NAME = "Codex"
+LETTERS = "Cx"
 RUNS_FROM_CLONE = True      # no plugin system: init connects the clone it runs from
 BOARD_COMMAND = "$river-board open"   # what the person types to open a board
 FIRST_STEPS = ('start codex in this folder, press Enter at "Folder access", choose "Trust all and continue" at "Hooks need review" '

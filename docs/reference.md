@@ -173,16 +173,18 @@ check off there.
 - **Size and width per viewer** in the cog: Size zooms the whole page to 100, 110, 125, 140 or 150 percent, and
   Width sets the column to Narrow (920 px), Wide (1280 px, the default) or Full (the whole window).
 - **A header that keeps to one row**: the title (cut with an ellipsis on a short row, the full title on hover), a
-  chip with the number of items that need you, the session chip, the board's last change time ("changed HH:MM", with
-  the date when it is not today, and the full time on hover), the usage strip and the cog. When the row is short, the
-  strip keeps only the agent nearest to its quota, then the last change time goes, and at last the strip is an icon; the session chip
-  always stays. Only when even that is too wide (a phone, a large Size) does it wrap. Countdowns, when set, take a second row, with four
-  icon buttons at its right: New work stream, Collapse all, Expand all and the view toggle. Without countdowns those
-  buttons sit left of the cog.
+  chip with the number of items that need you, the session chip, the phone page's sign, the board's last change time (a clock and `HH:MM`, with
+  the date when it is not today, and the full time on hover), the usage strip and the cog. When the row is short, it gives way in this order: the
+  curve of the last hours, the last change time (it is on the strip's hover and in its panel), the words of the chips and the length of the bars,
+  the search box, all agents but the fullest one, and the strip, which is then an icon. The chips are then signs with their words on
+  hover: a number, and a dot that is filled while the session runs, a ring while it listens, crossed when it does not. "not listening" stays
+  a word until the strip is an icon. Only when even that is too wide (a phone, a large Size) does it wrap. Countdowns, when set, take a second
+  row, with the search box and four icon buttons at its right: New work stream, Collapse all, Expand all and the view toggle. Without countdowns
+  those sit left of the cog.
 - **Colour palettes**: Slate, Paper, Ocean or Contrast, each with a light and a dark set, chosen in the cog per viewer.
 - **A time zone per viewer** in the cog: UTC by default, this device's zone, or any name such as `Europe/Berlin`.
 - **Times in card text** written as `HH:MM UTC` show in your zone, with the written time on hover.
-- **The usage of all agents** in the header: how much of each agent's quota is used, green, amber or red by its pace, and the last hours'
+- **The usage of all agents** in the header, each by two letters (Cl, Cx, An, Bo) with its name on hover: how much of each agent's quota is used, green, amber or red by its pace, and the last hours'
   burn rate. A click opens the panel with every quota, the burn rate by the hour and each session's context. See
   [Usage panel](#usage-panel). Claude's figures need one setup command once (see [Session meters](#session-meters)). Until then
   the header says "Meters off".
@@ -196,7 +198,7 @@ check off there.
   asks nothing.
 - **The board on your phone** (optional, off by default): tick "Board on my phone (private claude.ai page)" in the
   cog, and the home session keeps a private page with the open cards and their asks on claude.ai; reply there and the
-  session reads it. A red "published" chip beside the title links to it. See [Board on the phone](#board-on-the-phone).
+  session reads it. A small blue phone in the header links to it. See [Board on the phone](#board-on-the-phone).
 
 ## How it works
 
@@ -557,15 +559,15 @@ scheduled now." A new chat on claude.ai cannot reach the board. The session also
 times while an ask is open.
 
 A read by the home session runs in a small subagent on Claude Haiku, so its context grows by one line a read. A
-read that fails (the VPN down, signed out of claude.ai, a list of replies it cannot read) is noted on the "published" chip's tooltip, and the session
+read that fails (the VPN down, signed out of claude.ai, a list of replies it cannot read) is noted on the tooltip of the phone in the header, and the session
 tries again at the next read time. When the page is shared with anyone, nobody reads a reply, and the reads stop until the page is
-private again, which is looked at once an hour. The chip, `board.py phone-helper status` and the doctor say so, a line stands in the log, and
+private again, which is looked at once an hour. The header's chip ("shared, not read", in red), `board.py phone-helper status` and the doctor say so, a line stands in the log, and
 your home session tells you once.
 
 You can also answer by typing to the session through Remote Control in the Claude app, for example `W35 A` (`W36 2 A`
 on a card with several asks). Note that Remote Control shows the whole session in the Claude app, not only the board.
 
-The header shows a muted "publishing" chip until the first copy, then a red "published" chip that opens the page; its
+The header shows a muted "publishing" chip until the first copy, then a small blue phone that opens the page; its
 tooltip gives the time of the copy. Clear the box and the session marks the page off first (it hides the Reply
 buttons), takes any reply still waiting, then deletes every document from the page's database, and the page says
 "This copy is switched off.". A reply sent from the phone after that stays on the page until you tick the box again:
@@ -692,8 +694,8 @@ and side tabs stay under the page header while you scroll a long card.
 
 ## Board search
 
-The search box sits in the header ("Search (press /)") and widens while you use it. On a narrow window it folds to a
-magnifier, which opens it over the header, and `/` does the same. `/` puts the focus in the box when you are not
+The search box sits in the header beside the + ("Search (press /)") and widens while you use it. On a narrow window it folds to a
+magnifier, which opens it over its row, and `/` does the same. `/` puts the focus in the box when you are not
 typing somewhere else, Esc clears it, and a second Esc leaves the box. It is not shown on the Team page.
 
 A card matches when every word you type is somewhere on it, case and accents ignored (é finds e), also inside a

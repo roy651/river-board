@@ -303,7 +303,7 @@ finish({ before, during, writes: calls.filter(c => c[0] === "set meta/order").ma
     # 4. The search box in the title row and the jump to a match.
 
     HEADER = """
-const header = document.querySelector("header.top"), out = [];
+const header = toolsRow(), out = [];  // the row with the search box: the second one, since the fixture has a countdown
 for (const n of document.querySelectorAll("#pageHead *")) {
   const r = n.getBoundingClientRect();
   if (!r.width || getComputedStyle(n).visibility === "hidden") continue;
@@ -311,7 +311,7 @@ for (const n of document.querySelectorAll("#pageHead *")) {
 }
 const box = byId("boardSearch"), shownBox = box.getClientRects().length > 0, magnifier = byId("searchOpen").getClientRects().length > 0;
 const result = { width: innerWidth, clipped: out, pageWide: document.documentElement.scrollWidth <= innerWidth, classes: header.className, shownBox, magnifier,
-                 placeholder: box.placeholder, inTitleRow: !!box.closest("header.top"), searchRow: byId("searchRow").getClientRects().length > 0 };
+                 placeholder: box.placeholder, inSecondRow: !!box.closest("#bar"), searchRow: byId("searchRow").getClientRects().length > 0 };
 // The box widens on focus.
 const narrow = box.getBoundingClientRect().width;
 // The placeholder's room to spare in the box, negative when it is cut.
@@ -331,7 +331,7 @@ result.widens = box.getBoundingClientRect().width > narrow;
         self.assertEqual(result["width"], 1280)
         self.assertEqual(result["clipped"], [])
         self.assertTrue(result["pageWide"])
-        self.assertEqual((result["shownBox"], result["magnifier"], result["inTitleRow"], result["searchRow"]), (True, False, True, False))
+        self.assertEqual((result["shownBox"], result["magnifier"], result["inSecondRow"], result["searchRow"]), (True, False, True, False))
         # The placeholder fits: the short one in the narrow box, the whole hint in the wide one.
         self.assertEqual(result["placeholder"], "Search (press /)")
         self.assertGreaterEqual(result["spareNarrow"], 0)
@@ -365,6 +365,7 @@ finish(result);
         call started the animation again, and the header flickered without end."""
         fixture = self.header_fixture()
         fixture["docs"]["meta"][0]["title"] = "River Board for the team, with a title long enough to give way to the search box beside it in the row"
+        fixture["docs"]["meta"][0]["clocks"] = []  # so that the box is in the title's row
         result = self.probe_in_real_time(1280, fixture, """
 const fits = [], add = DOMTokenList.prototype.add, box = byId("boardSearch"), title = byId("boardTitle");
 DOMTokenList.prototype.add = function (...names) { if (names.includes("fitting")) fits.push(performance.now()); return add.apply(this, names); };

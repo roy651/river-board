@@ -34,6 +34,7 @@ import board_platform
 NAME = "antigravity"
 DISPLAY_NAME = "Antigravity"
 SHORT_NAME = "Antigravity"
+LETTERS = "An"
 PROCESS_NAME = "agy"        # as ps shows it (agent.nearest_agent)
 RUNS_FROM_CLONE = True      # river-board reads no list of its plugins: init connects the clone it runs from
 BOARD_COMMAND = "/board open"

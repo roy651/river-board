@@ -594,8 +594,8 @@ out.burn = panel.querySelector(".useburn").innerText; out.columns = panel.queryS
 document.body.click(); out.outside = panel.hidden; strip().click(); document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); out.escaped = [panel.hidden, document.activeElement.id];
 finish(out);
 """)
-        self.assertEqual(result["strip"][:2], [["usage-bad", "Claude 83% wk"], ["more", "Bob 1.2 today"]])
-        self.assertEqual((result["strip"][2][0], result["strip"][2][1]), ("usecurve more", "1.9%/h"))
+        self.assertEqual(result["strip"][:2], [["usage-bad", "Cl 83%"], ["more", "Bo 1.2"]])
+        self.assertEqual((result["strip"][2][0], result["strip"][2][1]), ("usecurve", "1.9%/h"))
         self.assertIn("Claude: 83% of 7 days, used up", result["label"])
         self.assertEqual((result["shut"], result["zone"], result["open"], result["expanded"]), (True, "UTC", True, "true"))
         five, week, today, month = result["limits"]
@@ -619,8 +619,8 @@ finish(out);
         self.assertIn("read 31 min ago", result["old"])
         self.assertNotIn("used up", result["old"])
 
-    def test_a_short_row_keeps_the_tightest_agent_then_an_icon(self):
-        for width, more, agent, icon in ((1400, True, True, False), (1000, False, True, False), (330, False, False, True)):
+    def test_a_short_row_keeps_the_fullest_agent_then_an_icon(self):
+        for width, more, agent, icon in ((1400, True, True, False), (650, False, True, False), (330, False, False, True)):
             result = self.probe(self.usage(self.TIGHT), """
 finish({ more: [...strip().querySelectorAll(".more")].some(seen), agent: seen(strip().querySelector(".usage-bad")), icon: seen(strip().querySelector(".useicon")), wide: document.documentElement.scrollWidth > innerWidth, label: strip().getAttribute("aria-label") });
 """, width)

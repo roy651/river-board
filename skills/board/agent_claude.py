@@ -25,6 +25,7 @@ import board_platform
 NAME = "claude"
 DISPLAY_NAME = "Claude Code"
 SHORT_NAME = "Claude"     # how the page names it on a card
+LETTERS = "Cl"           # and in the usage strip, where there is no room for it
 RUNS_FROM_CLONE = False     # Claude Code installs river-board and lists it (installs)
 BOARD_COMMAND = "/board"   # what the person types to open a board
 FIRST_STEPS = "start Claude Code in this folder and type " + BOARD_COMMAND + " (in a session that is already open, /reload-plugins first)"

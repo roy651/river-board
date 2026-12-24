@@ -34,6 +34,7 @@ import board_platform
 NAME = "bob"
 DISPLAY_NAME = "IBM Bob"
 SHORT_NAME = "Bob"
+LETTERS = "Bo"
 RUNS_FROM_CLONE = True      # Bob lists no installs: init connects the clone it runs from
 BOARD_COMMAND = "/river-board:board open"   # what the person types to open a board
 FIRST_STEPS = "start bob in this folder, trust the folder when Bob asks, and type " + BOARD_COMMAND

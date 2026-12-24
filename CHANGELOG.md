@@ -10,6 +10,8 @@ plugin.json has no heading here.
 
 - The short usage strip keeps the agent that is fullest. It showed one at 0 percent beside one at 95. The panel names Antigravity's groups in
   full ("Claude and GPT, 5 hours"), and an update renews the copied status line scripts at once, so the week keeps its reset and forecast.
+- A slimmer header: each agent by two letters, a small phone for the phone page, a clock for the last change, the search beside the +. On a
+  short row the chips become a number and a dot, with their words on hover, so four agents fit on half a screen.
 
 ## 0.51.0 (2026-12-24)
 

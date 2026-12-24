@@ -2085,12 +2085,13 @@ console.log(JSON.stringify({ defaults, kept, bad, refused, storedAfterRefused: s
         moved between parents, a class list, storage, and the board state the need-you count reads."""
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith(("const FIT_STEPS", "const NOBODY_LISTENS", "let mirrorRefused", "let drawnAt", "const HELPER_AWAY") + LISTENING_CONSTS)]
-        names = ["pad", "nextUtc", "untilUtc", "boardMeta", "boardTitle", "lastChange", "drawLastChange", "tick", "cameDue", "placeTools", "fitHeader", "facts",
+        names = ["pad", "nextUtc", "untilUtc", "boardMeta", "boardTitle", "lastChange", "drawLastChange", "tick", "cameDue", "placeTools", "toolsRow", "fitHeader", "facts",
                  "unseen", "sessionStatus", "cardSession", "renderBar", "waits", "isBusy", "notListening", "notListeningTip", "setAlerts", "mirrorDoc", "phoneReader", "mirrorView", "drawMirror"] + RECORD_FUNCTIONS
         return self.page_helpers(page) + """
 globalThis.window = globalThis;
 function placeSearchRow() {}
 function drawSessionLines() {}
+function boardTabs() { return []; }
 const nodes = {};
 document.getElementById = (id) => nodes[id] || (nodes[id] = new FakeNode("div"));
 document.querySelector = (selector) => selector === "header.top" ? document.getElementById("top") : null;
@@ -2101,6 +2102,7 @@ FakeNode.prototype.append = function (...n) { for (const c of n) if (c instanceo
 FakeNode.prototype.insertBefore = function (n, ref) { detach(n); n.parent = this; this.children.splice(this.children.indexOf(ref), 0, n); };
 FakeNode.prototype.replaceChildren = function (...n) { this.children = []; this.append(...n); };
 FakeNode.prototype.removeAttribute = function (name) { delete this[name]; };
+FakeNode.prototype.contains = () => false;
 Object.defineProperty(FakeNode.prototype, "parentElement", { get() { return this.parent || null; } });
 Object.defineProperty(FakeNode.prototype, "classList", { get() {
   const n = this, list = () => n.className.split(" ").filter(Boolean);
@@ -2120,6 +2122,8 @@ function chime() { chimed++; }
 // The header as the page builds it: the title row's right part holds the last change time, the meters, the tools and
 // the cog.
 const headRight = document.getElementById("headRight"), menuWrap = document.getElementById("menuWrap"), tools = document.getElementById("tools"), bar = document.getElementById("bar");
+document.getElementById("clock").append(document.getElementById("changedAt"));
+document.getElementById("mirrorChip").append(document.getElementById("mirrorWords"));
 headRight.append(document.getElementById("clock"), document.getElementById("meters"), tools, menuWrap);
 bar.append(document.getElementById("counts")); bar.hidden = true;
 const top = document.getElementById("top"), title = document.getElementById("boardTitle");
@@ -2134,7 +2138,7 @@ const rows = () => ({
   tools: tools.parentElement === bar ? "second row" : tools.parentElement === headRight ? "title row" : "lost",
   beforeCog: headRight.children.indexOf(menuWrap) - headRight.children.indexOf(tools),
   secondRowHidden: bar.hidden,
-  clock: nodes.clock.children.map(textOf),
+  clock: nodes.changedAt.children.map(textOf),
   counts: nodes.counts.children.map(c => [textOf(c), c.title]),
 });
 tick(); const noCountdowns = rows();
@@ -2250,8 +2254,8 @@ setTimeout(() => console.log(JSON.stringify({ two, zero, without, failed: docume
 
     def test_page_title_row_never_wraps(self):
         script = self.header_script() + """
-// A title row 1000 px wide. What the usage strip leaves out takes 120 px, the last change time 80, the search box 150 for the
-// magnifier's 30, the rest of the row `rest`. The title shows `room` px plus whatever the hidden parts free, at most
+// A title row 1000 px wide. The other agents take 120 px, the last change time 80, the search box 150 for the
+// magnifier's 30, the curve, the words of the chips and the long bars nothing, the rest of the row `rest`. The title shows `room` px plus whatever the hidden parts free, at most
 // its full 400 px. The box is measured narrow (the class fitting) and the class goes once the row is fitted.
 const freed = () => (top.classList.contains("noml") ? 120 : 0) + (top.classList.contains("noclock") ? 80 : 0) + (top.classList.contains("nosearch") ? 120 : 0);
 let rest = 0, room = 0, fitting = [];
@@ -2260,18 +2264,18 @@ Object.defineProperty(top, "scrollWidth", { get: () => { fitting.push(top.classL
 title.scrollWidth = 400;
 Object.defineProperty(title, "clientWidth", { get: () => Math.min(400, room + freed()) });
 const fit = (r, t) => { rest = r; room = t; fitHeader(); return top.className; };
-const fits = [fit(1300, 400), fit(1100, 400), fit(1000, 400), fit(900, 400), fit(400, 400), fit(0, 60), fit(0, 200)];
+const fits = [fit(1300, 400), fit(1100, 400), fit(1000, 400), fit(880, 400), fit(400, 400), fit(0, 60), fit(0, 200)];
 console.log(JSON.stringify({ fits, measuredNarrow: fitting.every(Boolean) }));
 """
         result = self.run_page_code(script)
         self.assertTrue(result["measuredNarrow"])
         self.assertEqual(result["fits"], [
-            "noml noclock nosearch nousage wrapall",  # even with the magnifier for the box and an icon for the usage it does not fit: the last resort, it wraps
-            "noml noclock nosearch",  # the magnifier takes the search box's place
-            "noml noclock",
-            "noml",
+            "nocurve noclock signs nosearch noml nousage wrapall",  # even with the magnifier for the box and an icon for the usage it does not fit: the last resort, it wraps
+            "nocurve noclock signs nosearch noml",  # after the magnifier took the search box's place all agents go but one
+            "nocurve noclock signs nosearch",
+            "nocurve noclock",
             "",                      # a wider row takes every step back
-            "noml",                  # the title cut to less than 8 em (176 px at 22 px) counts as not fitting
+            "nocurve noclock signs nosearch",  # the title cut to less than 8 em (176 px at 22 px) counts as not fitting
             "",                      # cut, but 8 em or more of it shows
         ])
         page = PAGE.read_text()
@@ -2279,7 +2283,7 @@ console.log(JSON.stringify({ fits, measuredNarrow: fitting.every(Boolean) }));
         self.assertIn(".headright { display: flex; flex-wrap: nowrap;", page)
         self.assertIn(".bar { display: flex; flex-wrap: nowrap;", page)
         self.assertIn("white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }", page[page.index("header.top h1 {"):])
-        self.assertIn("header.top.noml .usagestrip .more, header.top.noclock .clock { display: none; }", page)
+        self.assertIn("header.top.nocurve .usecurve, header.top.noclock .clock, header.top.noml .usagestrip .more { display: none; }", page)
         # The session chip never hides: no step names it.
         self.assertNotIn("nohint", page)
 
@@ -2287,7 +2291,7 @@ console.log(JSON.stringify({ fits, measuredNarrow: fitting.every(Boolean) }));
     def test_page_last_change_time(self):
         script = self.header_script() + """
 Date.now = () => Date.UTC(2026, 11, 8, 12, 0);
-const shown = () => [nodes.clock.children.map(textOf), nodes.clock.title];
+const shown = () => [[textOf(nodes.changedAt)].filter(Boolean), nodes.clock.title];
 const run = (streams, items) => { state.streams = streams; state.items = items; tick(); return shown(); };
 const cards = [{ id: "a", updatedAt: "2026-12-08T09:00:00Z" }, { id: "b", updatedAt: "2026-12-08T09:30:00Z" }, { id: "old", archived: true, updatedAt: "2026-12-08T11:50:00Z" }];
 applyZone("UTC");
@@ -2304,15 +2308,15 @@ applyZone("UTC");
 console.log(JSON.stringify({ fromCards, fromItem, fromReply, archivedIgnored, otherDay, zonedSameDay, empty }));
 """
         result = self.run_page_code(script)
-        self.assertEqual(result["fromCards"], [["changed 09:30"], "Last change 2026-12-08 09:30 UTC"])
-        self.assertEqual(result["fromItem"], [["changed 10:15"], "Last change 2026-12-08 10:15 UTC"])
-        self.assertEqual(result["fromReply"], [["changed 10:40"], "Last change 2026-12-08 10:40 UTC"])
+        self.assertEqual(result["fromCards"], [["Last change 09:30"], "Last change 2026-12-08 09:30 UTC"])
+        self.assertEqual(result["fromItem"], [["Last change 10:15"], "Last change 2026-12-08 10:15 UTC"])
+        self.assertEqual(result["fromReply"], [["Last change 10:40"], "Last change 2026-12-08 10:40 UTC"])
         # An archived card and its items do not count, however recent.
-        self.assertEqual(result["archivedIgnored"], [["changed 09:30"], "Last change 2026-12-08 09:30 UTC"])
+        self.assertEqual(result["archivedIgnored"], [["Last change 09:30"], "Last change 2026-12-08 09:30 UTC"])
         # Another day shows the short date; a card with only the short text `updated` has no time to count.
-        self.assertEqual(result["otherDay"], [["changed 12-07 21:05"], "Last change 2026-12-07 21:05 UTC"])
+        self.assertEqual(result["otherDay"], [["Last change 12-07 21:05"], "Last change 2026-12-07 21:05 UTC"])
         # 23:05 UTC on the 7th is 01:05 on the 8th in Jerusalem: today there, so no date.
-        self.assertEqual(result["zonedSameDay"], [["changed 01:05"], "Last change 2026-12-08 01:05 GMT+2"])
+        self.assertEqual(result["zonedSameDay"], [["Last change 01:05"], "Last change 2026-12-08 01:05 GMT+2"])
         self.assertEqual(result["empty"], [[], ""])
 
     def test_page_sent_to_claude_pill(self):
@@ -3135,14 +3139,12 @@ console.log(JSON.stringify({
         # A card stored with the home session's name is a home card.
         self.assertEqual(result["homeNamedReply"], running)
         page = PAGE.read_text()
-        # The chip sits after the need-you chip and the search box, outside the part of the row that fitHeader() trims,
-        # with the home session's record marks and its i after it.
-        self.assertIn('<span class="needchip" id="needChip" hidden></span>\n    <span class="headsearch" id="headSearch">', page)
-        self.assertIn('    </span>\n    <span class="sessionchip" id="listening"></span>\n    <span class="sessionmarks" id="homeMarks"></span>\n'
-                      '    <button type="button" class="infobtn" id="homeInfo" hidden aria-label="The home session\'s conversation" title="The home session\'s conversation">i</button>\n    <div class="headright" id="headRight">', page)
+        # The chip sits after the need-you chip, with the home session's record marks and its i after it, then the phone page's.
+        self.assertIn('<span class="needchip" id="needChip" hidden></span>\n    <span class="sessionchip" id="listening"></span>\n    <span class="sessionmarks" id="homeMarks"></span>\n'
+                      '    <button type="button" class="infobtn" id="homeInfo" hidden aria-label="The home session\'s conversation" title="The home session\'s conversation">i</button>\n    <a class="mirrorchip" id="mirrorChip" hidden><svg ', page)
         self.assertIn(".sessionchip.running { background: var(--accent-soft); color: var(--accent); }", page)
         self.assertIn(".pill.running { background: var(--accent-soft); color: var(--accent); }", page)
-        self.assertIn('const FIT_STEPS = ["noml", "noclock", "nosearch", "nousage", "wrapall"];', page)
+        self.assertIn('const FIT_STEPS = ["nocurve", "noclock", "signs", "nosearch", "noml", "nousage", "wrapall"];', page)
         self.assertNotIn("Claude reads replies at its next turn", page)
 
     def test_page_mirror_chip(self):
@@ -3169,7 +3171,7 @@ console.log(JSON.stringify(result));
         nobody = " No small session reads it now. The home session reads it, less often. It was not read yet."
         self.assertEqual(result["none"][0], True)
         self.assertEqual(result["publishing"], [False, "mirrorchip", "publishing", "", "", ""])
-        self.assertEqual(result["published"], [False, "mirrorchip published", "published", "Board on the phone, as of 09:05 UTC." + nobody + " Click to open.",
+        self.assertEqual(result["published"], [False, "mirrorchip published", "", "Board on the phone, as of 09:05 UTC." + nobody + " Click to open.",
                                                "https://claude.ai/artifact/abc", "_blank"])
         self.assertEqual(result["failedRead"][3], "Board on the phone, as of 09:05 UTC." + nobody + " The last read failed at 09:06: the VPN is down. Click to open.")
         self.assertEqual(result["wantedFalse"][0], True)
@@ -3178,8 +3180,8 @@ console.log(JSON.stringify(result));
         self.assertTrue(result["hintWhileHomeListens"])
         self.assertEqual(result["hintWhileAway"], [False, "No session is listening. Your choice is kept for the home session."])
         page = PAGE.read_text()
-        self.assertIn('<h1 id="boardTitle">River Board</h1>\n    <a class="mirrorchip" id="mirrorChip" hidden></a>', page)
-        self.assertIn("a.mirrorchip.published { background: var(--bad); color: var(--bg); }", page)
+        self.assertIn(".mirrorchip.published { background: var(--phone-soft); color: var(--phone); }", page)
+        self.assertIn(".mirrorchip.unread { background: var(--bad); color: var(--bg); }", page)
         self.assertIn('<label class="check"><input type="checkbox" id="mirrorWanted"> Board on my phone (private claude.ai page)</label>', page)
         self.assertIn("Clearing the box deletes the page's card text and replies. A reply sent from the phone after that stays on the page until you tick "
                       "the box again: Claude then takes it as a late note and deletes it.", page)

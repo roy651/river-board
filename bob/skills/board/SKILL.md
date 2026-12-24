@@ -405,7 +405,7 @@ itself. The pointer then differs from the board: the board wins, so fix the poin
 
 ## Countdowns
 
-The header shows the board's last change time in its title row ("changed HH:MM", the newest `updatedAt` of the
+The header shows the board's last change time in its title row (a clock and HH:MM, the newest `updatedAt` of the
 cards on the board and their items, or the newest `repliedAt`) and up to four countdowns to daily events in a
 second row, read from `meta/board.clocks`. A board without clocks has a one-row header. `/river-board:board countdowns <line>` sets them. The line names each countdown and its
 hour, separated by commas, for example `daily update 20, smoke 22`. The hours are UTC.

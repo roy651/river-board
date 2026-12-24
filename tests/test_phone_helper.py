@@ -649,13 +649,13 @@ class PageTest(unittest.TestCase):
         fixture = self.board([card("w1", 1, "running")], meta=[copy])
         fixture["listening"] = dict(fixture.get("listening") or {}, sessions=[], home="bob", records={}, agent={"name": "Bob", "repliesThroughHooks": True})
         found = self.probe(fixture, 'const chip = byId("mirrorChip"); finish({ text: chip.textContent, tip: chip.title, hint: byId("phoneHelperHint").textContent, all: byId("phoneSettings").textContent });')
-        self.assertEqual((found["text"], found["hint"]), ("published", ""))
+        self.assertEqual((found["text"], found["hint"]), ("", ""))
         self.assertRegex(found["tip"], r"^Board on the phone, as of \d\d:\d\d \S+\. Click to open\.$")
         self.assertNotIn("claude agents", found["all"])
 
     def test_who_reads_the_page_and_why_not(self):
         listens = self.tip(helperId=SHORT, helperListening=True)
-        self.assertEqual((listens["hidden"], listens["text"]), (False, "published"))
+        self.assertEqual((listens["hidden"], listens["text"]), (False, ""))
         self.assertRegex(listens["tip"], r"A small Claude session reads it\. It was last read at \d\d:03\. Click to open\.")
         self.assertIn("A small Claude session of its own reads the page. You see it in claude agents.", listens["hint"])
         self.assertIn("A small Claude session reads it.", self.tip(helperId=SHORT, helperHeard=utc_in(-100))["tip"])

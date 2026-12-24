@@ -235,7 +235,7 @@ class Usage:
             limits = self.coin_limits(now) if coins else self.limits_now(name, now)
             if limits or getattr(adapter, "LIMITS", None):
                 note = ("coins, what the board runs" if quota_of(self.settings()) else "coins, no limit known") if coins else getattr(adapter, "LIMITS_NOTE", "")
-                found.append({"agent": name, "name": adapter.SHORT_NAME, "note": note, "limits": limits})
+                found.append({"agent": name, "name": adapter.SHORT_NAME, "letters": adapter.LETTERS, "note": note, "limits": limits})
         return found
 
     def limits_now(self, name, now):

@@ -361,7 +361,7 @@ itself. The pointer then differs from the board: the board wins, so fix the poin
 
 ## Countdowns
 
-The header shows the board's last change time in its title row ("changed HH:MM", the newest `updatedAt` of the
+The header shows the board's last change time in its title row (a clock and HH:MM, the newest `updatedAt` of the
 cards on the board and their items, or the newest `repliedAt`) and up to four countdowns to daily events in a
 second row, read from `meta/board.clocks`. A board without clocks has a one-row header. `/board countdowns <line>` sets them. The line names each countdown and its
 hour, separated by commas, for example `daily update 20, smoke 22`. The hours are UTC.
@@ -574,7 +574,7 @@ can be a missing document or the rules refusing: never guess which, relist.
      file in your scratch space, and run `board.py mirror --slug <slug> --record <that file>`.
   5. Update `meta/mirror` with `state` `published`, `format` `db`, the `url`, `slug`, `version`, `shellVersion`,
      `publishedAt` (the plan's `copiedAt`), `handledWanted` `true` and `handledAt`. The board page's header then shows
-     a red "published" chip that opens `url`.
+     a small phone that opens `url`.
   6. When the person ticks the box again after it was off, read the page once (below) before anything else: a reply
      sent after the box went off is still there, and it comes in as a late note.
 - Only while `wanted` is true and `state` is `published`: before ending any turn in which you wrote to the board, run
