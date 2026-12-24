@@ -34,6 +34,8 @@ plugin.json has no heading here.
   unread. The card comes to you now.
 - Fixed: each time the connection to the team's server broke off, the board waited twice as long before it connected again, up to a
   minute, and what teammates sent came that much later. It is back after a second now. Nothing was lost in between.
+- Fixed: a board that had joined a team asked the server about seven times a second for as long as the question how to share your cards was
+  not answered.
 - The hub serves 256 connections at once (64 before), and refuses an address that sends many unknown tokens.
 - "Mark this card done" in the Actions menu closes a card yourself, without asking its session. When something is open on it, the page
   says what ends with it and asks once. On a card Bob works on it ends his turn. A recurring card stops, with Pause as the other choice, and a card

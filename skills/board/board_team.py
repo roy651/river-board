@@ -1228,6 +1228,12 @@ class TeamLink:
             self.check_visibility(team)
             self.read_hub_fields(team)
         if not self.sharing_on():
+            # Nothing is due before the person answers the sharing question. Their answer asks for a full compare (share), as do a
+            # switch of the team and the next connect. One that came in this very moment is asked for again here.
+            with self.share_lock:
+                self.dirty, self.reconcile_due = {}, False
+            if self.sharing_on():
+                self.reconcile_due = True
             return
         full = self.reconcile_due
         if not full and not self.cards_due():

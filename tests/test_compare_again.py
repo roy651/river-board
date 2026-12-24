@@ -119,6 +119,39 @@ class CompareAgainTest(unittest.TestCase):
         self.cycle()
         self.assertEqual(self.hub.compares, 1, "each cycle compares every card again")
 
+    def test_an_open_sharing_question_does_not_ask_the_hub_over_and_over(self):
+        """The board has joined and changes a card, and the person has not said yet what the team may see."""
+        self.board()
+        self.link.update_state(sharing=None, ask="join")
+        asked = []
+        answer = self.hub.request
+        with mock.patch.object(board_team, "hub_request", lambda hub, token, method, path, *rest, **more: asked.append(path) or answer(hub, token, method, path, *rest, **more)):
+            for change in range(3):
+                self.link.store.write([{"op": "update", "collection": "streams", "doc_id": "w1", "data": {"title": "Change " + str(change)}}])
+                for _ in range(10):
+                    self.cycle()
+                self.assertEqual(self.link.next_wait(), 5)  # nothing is due: the sender sleeps
+            self.assertEqual(asked, ["/api/members", "/api/hello"])  # once for the connect: a switch it missed, and what the hub takes
+            # The answer brings a compare of every card, also of those that changed meanwhile.
+            self.link.share({"answer": "all"})
+            self.cycle()
+        self.assertEqual((self.hub.compares, self.hub.cards["w1"]["title"]), (1, "Change 2"))
+
+    def test_an_answer_in_the_middle_of_a_cycle_is_not_lost(self):
+        self.board()
+        self.link.update_state(sharing=None, ask="join")
+        sharing_on, looks = self.link.sharing_on, []
+
+        def answered_after_the_first_look():
+            looks.append(sharing_on())
+            if len(looks) == 1:
+                self.link.share({"answer": "all"})
+            return looks[-1]
+        with mock.patch.object(self.link, "sharing_on", answered_after_the_first_look):
+            self.cycle()
+        self.cycle()
+        self.assertEqual((looks[0], self.hub.compares, sorted(self.hub.cards)), (False, 1, ["w1"]))
+
 
 if __name__ == "__main__":
     unittest.main()
