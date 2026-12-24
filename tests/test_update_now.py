@@ -5,6 +5,7 @@ Run from the plugin folder:
   python3 -m unittest discover -s tests -p test_update_now.py
 """
 
+import http.client
 import json
 import os
 import shutil
@@ -67,8 +68,8 @@ def ended(test, machine):
     def over():
         try:
             found.update(press(machine, "/api/update")[1])
-        except (OSError, ValueError):
-            return False  # its server restarts
+        except (OSError, ValueError, http.client.HTTPException):
+            return False  # its server restarts, also in the middle of an answer
         return (found.get("last") or {}).get("state") in ("done", "failed")
     test.assertTrue(wait_until(over, 90), found)
     return found
