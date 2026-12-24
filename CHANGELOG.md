@@ -6,7 +6,7 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
-## Unreleased
+## 0.47.0 (2026-12-24)
 
 - The board now runs IBM Bob on every board with a Bob session, also where "Let the board run Bob" was off: what you write on a card
   starts Bob. Each turn costs coins, about 0.1 for a small one, and Bob asks you only for what its own approval settings do not
@@ -42,9 +42,6 @@ plugin.json has no heading here.
 - A line that seems to hold a key, a token or a password is not copied to the phone. The page says so in its place.
 - The check for secrets, also before a card is shared with a team, now finds "password: ..." and "password is ..." from 8 characters,
   and no longer takes a cache_key or an idempotency_key for one.
-
-## 0.47.0 (2026-12-24)
-
 - A card that asks you something is under You and says "your move", also while its session goes on with it, or while it is
   blocked, idle or parked. A small second pill says what it does meanwhile: "running", "blocked by W81" or "parked". It is the
   same in the split view, the tabs, a search and on the phone. The card goes back to its place after your answer, once you click
