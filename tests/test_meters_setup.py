@@ -266,7 +266,7 @@ class MetersHookTest(unittest.TestCase):
         before = (self.folder / "statusline.py").stat().st_ino
         board.install_scripts(self.folder)
         self.assertNotEqual((self.folder / "statusline.py").stat().st_ino, before)
-        self.assertEqual(sorted(path.name for path in self.folder.iterdir()), ["board_meters.py", "statusline.py"])
+        self.assertEqual(sorted(path.name for path in self.folder.iterdir()), ["board_meters.py", "scripts_version", "statusline.py"])
 
     def test_the_hooks_json_command(self):
         """The SessionStart command exactly as hooks.json holds it, run through sh as Claude Code runs it. The second

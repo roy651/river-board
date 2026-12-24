@@ -111,7 +111,7 @@ class SessionStartContractTest(unittest.TestCase):
         self.assertIn("river-board pointed your status line at its meters script", json.loads(said)["systemMessage"])
         settings = json.loads((home / ".claude" / "settings.json").read_text())
         self.assertEqual(settings["statusLine"], {"type": "command", "command": "python3 ~/.claude/river-board/statusline.py"})
-        self.assertEqual(sorted(path.name for path in (home / ".claude" / "river-board").iterdir()), ["board_meters.py", "settings.lock", "statusline.py"])
+        self.assertEqual(sorted(path.name for path in (home / ".claude" / "river-board").iterdir()), ["board_meters.py", "scripts_version", "settings.lock", "statusline.py"])
 
 
 class AgentChoiceTest(unittest.TestCase):
