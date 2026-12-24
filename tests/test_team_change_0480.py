@@ -528,6 +528,29 @@ button(document.querySelector(".leftnote"), "Discard").click(); result.after = l
         self.assertIn("A note to Alice you began in a team you have left", box)
         self.assertIn("Your release looks late", box)
 
+    def test_what_of_a_team_holds_the_pages_own_reload(self):
+        """The page reloads by itself after an update (test_reload_0480), but not over what the person would lose."""
+        result = self.probe(self.fixture(self.held("nobody"), {"id": "ask", "stream": "w1", "kind": "question", "askedBy": "claude", "title": "Which?", "status": "open", "order": 3, "n": 3}), self.LOOK + """
+await loadTeam(); await wait(1500); const out = {}, waits = () => { document.activeElement.blur(); typedBoxes.clear(); return reloadWaitsFor(); };
+out.free = waits();
+byId("to-nobody-alice").click(); out.ticks = waits();
+sendingTo["about:alice:a12"] = { to: ["alice"], text: "Your release looks late", waits: true, inTeam: teamKey, name: "Alice", about: { member: "alice", card: "a12" } }; const ticks = drafts.nobody; delete drafts.nobody; out.about = waits(); drafts.nobody = ticks;
+// On the next team the ticks are gone, and the words of the note about Alice's card wait on the Team page, also over a reload.
+await joins("team-bb", () => {}); await wait(1500); out.after = [waits(), Object.values(sendingTo).filter(f => f.left).length];
+// The forms of the Team page, also when the person looks at the board meanwhile.
+for (const [key, text] of [["openLink", "http://hub/join/x.open"], ["openTeam", "Platform"], ["openName", "Bob"], ["closeName", "Plat"], ["rename", "New name"]]) { const before = serverForm[key]; serverForm[key] = text; out[key] = waits(); serverForm[key] = before; }
+serverForm.rename = teamName(team.link); out.sameName = waits(); serverForm.rename = null;
+teamOn = true; window.scrollTo(0, 0); out.team = waits(); serverForm.made = { link: "x" }; out.made = waits(); serverForm.made = null; serverForm.closing = "platform"; out.closing = waits(); serverForm.closing = ""; teamOn = false;
+// The question before a card is marked done.
+window.board.closeCard = async (body) => body.sure ? { card: "w1", stay: [] } : { card: "w1", asks: ["1 question is open on it, and it closes with it."], sure: ["x"], pause: false };
+await closeCard(state.streams[0]); await wait(1500); out.asks = [waits(), !!byId("closeleave-w1")]; byId("closeleave-w1").click(); out.left = waits();
+finish(out);""")
+        words = "words not sent"
+        self.assertEqual((result["free"], result["ticks"], result["about"], result["after"]), ("", words, words, ["", 1]))
+        self.assertEqual([result[key] for key in ("openLink", "openTeam", "openName", "closeName", "rename", "sameName")], [words] * 5 + [""])
+        self.assertEqual([result[key] for key in ("team", "made", "closing")], ["", "the Team page", "the Team page"])
+        self.assertEqual((bool(result["asks"][0]), result["asks"][1], result["left"]), (True, True, ""))
+
     def test_a_session_that_changed_the_text_too_is_named(self):
         result = self.probe(self.fixture(self.held("q", to="alice", toTeam="team-a")), self.LOOK + """
 byId("to-q-cara").click(); await joins("team-bb", () => Object.assign(state.items[0], { to: "cara", toTeam: "team-bb", blocks: [{ t: "note", v: "Other words" }] }));

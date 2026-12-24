@@ -349,6 +349,19 @@ class BobTest(DriverTest):
         self.assertEqual(self.close()[0], ["1 question is open on it, and it closes with it.", "1 reply of yours was not read yet, and it closes with it."])
         self.closed(first, hold)
 
+    def test_an_empty_tab_after_its_last_card_was_closed_starts_a_new_card(self):
+        """The board keeps Bob's tab. The first card made on it starts Bob, who hears which cards are done and writes on the new one."""
+        for card_id in ("card", "second"):
+            self.close(card_id)
+            self.put("streams", card_id, op="update", archived=True)
+        self.assertEqual((self.store.tabs(), self.store.driver.driven_names()), (["bob"], ["bob"]))
+        self.plan([{"say": "On it."}])
+        self.put("streams", "new", title="New", no=4, state="idle", owner="bob")
+        self.closed(self.note("Start here", card="new"))
+        said = self.log("prompt")[0]["prompt"][0]["text"]
+        self.assertIn("The person marked W1 done, so leave that card. The person marked W3 done, so leave that card. Your last message goes on this card only.", said)
+        self.assertEqual([(line["stream"], line["text"]) for line in (doc["data"] for doc in self.store.docs["talk"].values()) if line["kind"] == "answer"], [("new", "On it.")])
+
     def test_open_again_takes_the_sentence_back(self):
         import board_waits
         self.plan([{"say": "Here."}], [{"say": "There."}])

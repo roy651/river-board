@@ -5067,19 +5067,20 @@ function reloadWaitsFor() {
   if (panel || areaChange && areaEntries().some(a => a.id === areaChange.id) || Object.keys(relabeling).concat(closingTab === null ? [] : closingTab).some(ownTab) || Object.keys(renaming).some(cardThere)
       || changed(reminding) || changed(scheduling) || Object.keys(drafts).some(key => /^(blockedby|reopen|tell):/.test(key) && draftInReach(key))) return "an open form";
   if (dragging || sendingNow.size || callsOpen || Date.now() - callEndedAt < RELOAD_LOOKS_MS) return "a write";
-  // The Team page comes back on its tab, but at the top and without the card or the form that was open on it, or a new invite's link.
-  if (teamOn && (teamView.panel || teamForm.choosing || teamForm.made || window.scrollY > 0)) return "the Team page";
+  // The Team page comes back on its tab, but at the top and without the card or the form that was open on it, or the link of a new invite or for a new team.
+  if (teamOn && (teamView.panel || teamForm.choosing || teamForm.made || serverForm.made || serverForm.closing || window.scrollY > 0)) return "the Team page";
   return "";
 }
-// Words, choices and files not sent yet: in the drafts, also those of a card that is not drawn now, or in a box that is.
+// Words, choices and files not sent yet: in the drafts, also those of a card that is not drawn now, or in a box that is. The words
+// about a card of a team the board has left (leftNotes) do not count: they are kept over a reload, and nobody goes on with them.
 const TEXT_BOX = "textarea, input:not([type=checkbox]):not([type=radio])";
 const typedBoxes = new Set();  // ids of the boxes typed in (a box drawn again keeps its id), or a box without an id itself
 document.addEventListener("input", (ev) => { if (ev.target.matches(TEXT_BOX)) typedBoxes.add(ev.target.id || ev.target); });
 function wordsNotSent() {
   const begun = (d) => !!d && !!(String(d.reply || "").trim() || d.choice || noteBegun(d) || (d.files || []).length || d.uploading);
   const inBox = (key) => { const box = typeof key === "string" ? document.getElementById(key) : key; return !!box && box.getClientRects().length > 0 && !!box.value.trim(); };
-  return Object.entries(drafts).some(([key, d]) => begun(d) && draftInReach(key)) || Object.values(sendingTo).some(f => f.text.trim()) || !!newFormKept() || newStreamDraft.uploading > 0 || !!state.query
-    || Object.keys(planDrafts).length > 0 || [teamForm.link, teamForm.inviteName, teamForm.area].some(text => text.trim()) || [...typedBoxes].some(inBox);
+  return Object.entries(drafts).some(([key, d]) => begun(d) && draftInReach(key)) || Object.values(sendingTo).some(f => f.text.trim() && !f.left) || !!newFormKept() || newStreamDraft.uploading > 0 || !!state.query
+    || Object.keys(planDrafts).length > 0 || [teamForm.link, teamForm.inviteName, teamForm.area, ...serverWords()].some(text => text.trim()) || [...typedBoxes].some(inBox);
 }
 // Whether the box of a draft can still be shown: its ask is open (or its answer is being changed), or its card is on the board.
 // The words of another one stay in `drafts`, also over a reload, but the page does not wait for them.
@@ -7147,7 +7148,12 @@ function linkParts(link) {
 // server's owner: the section "This server", with the teams and a link that lets someone open another. The owner sees no
 // card of a team they are not on.
 const serverForm = { openLink: "", openTeam: "", openName: "", rename: null, teams: null, most: 0, error: "", made: null, closing: "", closeName: "" };
-function teamName(link) { return team.name || link.team || "the team"; }
+// What is typed in its forms, and not kept over a reload.
+function serverWords() {
+  const { openLink, openTeam, openName, closeName, rename } = serverForm;
+  return [openLink, openTeam, openName, closeName, rename === null || rename.trim() === teamName(team && team.link || {}) ? "" : rename];
+}
+function teamName(link) { return team && team.name || link.team || "the team"; }
 function ownsServer() { return !!(team && team.server && team.server.owner); }
 // A box of text that keeps what is typed in `form[key]` through the page's redraws.
 function typedBox(id, form, key, placeholder, label) {
