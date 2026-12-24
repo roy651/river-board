@@ -620,12 +620,8 @@ class Session:
             for message in self.client.take():
                 heard = time.monotonic()
                 self.hear(turn, message)
-            stop = "" if over else self.stops_at_ask(turn, call)
-            if stop == "ended":
+            if not over and self.stops_at_ask(turn, call):
                 return
-            if stop == "wait":
-                time.sleep(ROOM_SECONDS)
-                continue
             self.pass_answers(turn)
             if over:
                 call = self.told_no(turn, call)
@@ -652,32 +648,33 @@ class Session:
         return {card_id: label_of(doc["data"]) or one_line(doc["data"].get("title") or card_id, 60) for card_id, doc in cards.items() if doc}
 
     def stops_at_ask(self, turn, call):
-        """Before an answer goes to the agent: "ended" when the turn that waits for one was ended, since the person turned the agent's
-        switch off, or since another program has the conversation open now and would lose a turn, or lose us ours. "wait" while a tool
-        still runs beside the ask, else ""."""
+        """Before an answer goes to the agent: ends the turn that waits for one when the person turned the agent's switch off, or when
+        another program has the conversation open now and would lose a turn, or lose us ours. True when it did. Not while a tool runs
+        beside the ask: an answer the person gave then reaches the agent, or it would wait for as long as the tool runs."""
         import board_aside
-        if not turn.asks:
-            return ""
+        if not turn.asks or board_aside.works(turn):
+            return False
         off = not self.driver.switched_on(self.adapter)
         answers = [item_id for item_id in turn.asks if (self.store.get("items", item_id) or {"data": {}})["data"].get("status") == "answered"]
         if not off and not (answers and self.open_elsewhere(turn.sid)):
-            return ""
-        if board_aside.works(turn):
-            return "wait"
+            return False
         (board_aside.switched_off if off else board_aside.set_aside)(self, turn, call)
-        return "ended"
+        return True
 
     def told_no(self, turn, call):
         """A prompt is over. With an agent whose turn ends without a word when the person says no, gives the call of one more prompt
         that says so, else the call that is over. The prompt hook hands over nothing at it: what the person wrote meanwhile gets a
-        turn of its own (board_hooks.SAID_NO). None when the turn was ended, to go on once no other program has the conversation."""
+        turn of its own (board_hooks.SAID_NO). None when the turn was ended: its card was marked done, or it goes on once no other
+        program has the conversation."""
         import board_aside
         import board_close
         result = call.result if isinstance(call.result, dict) else {}
+        silent = self.adapter.DRIVE_DENIED and turn.denied and result.get("stopReason") == "end_turn" and not "".join(turn.words).strip()
+        if silent and board_close.is_closed(self, turn):
+            board_close.end_turn(self, turn, call)  # it answered nothing yet: what it took from other cards waits again
+            return None
         turn.tokens += tokens_in(result)
-        if board_close.is_closed(self, turn):
-            return call  # the person marked its card done: nothing more goes to the agent
-        if not (self.adapter.DRIVE_DENIED and turn.denied) or result.get("stopReason") != "end_turn" or "".join(turn.words).strip():
+        if not silent:
             return call
         # Nothing of the prompt that is over waits any more: neither its other asks nor a tool it left open.
         for item_id in list(turn.asks):

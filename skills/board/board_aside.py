@@ -174,12 +174,18 @@ def make_room(session, turn, call):
         docs = [session.store.get("items", item_id) for item_id in turn.asks]
         if not all(doc and doc["data"].get("status") == "open" for doc in docs):
             return False  # answered this moment: the agent gets the answer first
-        set_aside(session, turn, call)
+        questions = keep_questions(session, turn)
+    end_aside(session, turn, call, questions)
     return True
 
 
 def set_aside(session, turn, call):
     """Ends the turn and keeps its questions, whose answers start a turn of their own later."""
+    end_aside(session, turn, call, keep_questions(session, turn))
+
+
+def keep_questions(session, turn):
+    """Writes down the questions of a turn that is about to end, and gives them, by item. What it took from other cards waits again."""
     driver, ran = session.driver, [board_alone.shown(command) for command in turn.ran()]
     with session.store.lock:
         docs = {item_id: session.store.get("items", item_id) for item_id in turn.asks}
@@ -201,6 +207,13 @@ def set_aside(session, turn, call):
             tell(session, "Your last turn was ended at your question, and what the person wrote on the other cards comes again. What you did of it already, do not do again: say what came of it.")
         driver.kept["aside"].update(questions)
         driver.end_turn(session.name)  # in one write of drive.json: a restart finds the turn, or the question set aside
+    return questions
+
+
+def end_aside(session, turn, call, questions):
+    """Ends the prompt of a turn whose questions are kept. Not with the store's lock held: the agent can take its time to stop, and
+    nothing else on the board could be read or written meanwhile."""
+    driver = session.driver
     driver.allow_again(turn.waiting)
     turn.over = True
     stop_prompt(session, turn, call)

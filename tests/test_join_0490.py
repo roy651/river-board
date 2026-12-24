@@ -1,11 +1,14 @@
 """Tests of what meets in 0.49.0: Stop waiting on the card of a note the person sent, half a character in a command of an agent
 the board runs, the read answers the person opened, over a reload of the page, and the window with the conversation of
-Antigravity, whose turns count tokens, end their program and go on after a Deny.
+Antigravity, whose turns count tokens, end their program and go on after a Deny. And how such a turn ends: beside a tool that still
+runs, for another card, and when its card is marked done.
 
 Run from the plugin folder:
   python3 -m unittest discover -s tests -p test_join_0490.py
 """
 
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -22,6 +25,7 @@ from test_layout_0380 import card
 import board_driver
 import board_hooks
 import board_notes
+import board_platform
 import board_team
 
 BOB = {"id": "bob", "name": "Bob"}
@@ -172,7 +176,8 @@ class AntigravityWindowTest(test_antigravity_0490.AntigravityTest, test_watch.Wa
         self.assertEqual(([part["words"] for part in first["parts"]], second["parts"], second["text"].startswith(board_hooks.SAID_NO)), (["Go"], [], True))
         self.assertEqual((window.shown("tool")[0]["state"], window.shown("end")[0]["tokens"]), ("refused", 41000))
 
-    def test_a_card_marked_done_at_the_no_gets_no_second_prompt(self):
+    def marked_done_at_the_no(self):
+        """The person marks the card of the turn done in the moment its prompt ends after their Deny."""
         told_no = board_driver.Session.told_no
 
         def closes_first(session, turn, call):
@@ -180,12 +185,73 @@ class AntigravityWindowTest(test_antigravity_0490.AntigravityTest, test_watch.Wa
             self.call("POST", "/api/close", {"card": "agy", "page": True, "sure": asks.get("sure")})
             return told_no(session, turn, call)
 
+        return mock.patch.object(board_driver.Session, "told_no", closes_first)
+
+    def test_a_card_marked_done_at_the_no_gets_no_second_prompt(self):
         self.script([{"permit": "make a"}], [{"say": "Never."}])
-        with mock.patch.object(board_driver.Session, "told_no", closes_first):
+        with self.marked_done_at_the_no():
             self.write("Go")
             self.answer(self.open_asks()[0][0], "Deny")
             self.assertTrue(wait_until(lambda: self.heard("end"), 10), self.heard())
         self.assertEqual((len(self.heard("prompt")), self.store.get("streams", "agy")["data"]["state"]), (1, "done"))
+
+    def test_what_the_turn_took_from_another_card_comes_again(self):
+        self.script([{"permit": "make a"}], [{"say": "The other card."}])
+        with self.marked_done_at_the_no():
+            with self.store.lock:  # so that one turn takes both
+                self.write("Go")
+                other = self.write("And this", card="agy2")
+            self.answer(self.open_asks()[0][0], "Deny")
+            self.closed(other)
+        prompts = self.heard("prompt")
+        self.assertEqual(len(prompts), 2)
+        self.assertEqual(("And this" in prompts[0]["context"], "And this" in prompts[1]["context"], "Go" in prompts[1]["context"]), (True, True, False))
+        self.assertEqual((self.lines("agy2")[-1]["text"], self.store.get("streams", "agy")["data"]["state"]), ("The other card.", "done"))
+
+
+class AnswerBesideAToolTest(test_antigravity_0490.AntigravityTest):
+    """The person answers while another tool is still at work. The answer reaches the agent, or it would wait as long as the tool runs."""
+
+    def answered(self, before):
+        self.script([{"permit": "make a", "left": "sleep 100"}, {"say": "Made."}])
+        note = self.write("Go")
+        ask = self.open_asks()[0][0]
+        before()
+        self.stays(lambda: self.item(ask)["status"] == "open", 1)  # and the turn is not ended under the tool
+        self.answer(ask, "Allow")
+        self.closed(note, ask)
+        self.assertEqual(([entry["command"] for entry in self.heard("ran")], self.lines("agy")[-1]["text"], len(self.heard("prompt"))), (["make a"], "Made.", 1))
+
+    def test_with_the_switch_turned_off(self):
+        self.answered(lambda: self.put("meta", "settings", "update", runAntigravity=False))
+
+    def test_with_the_conversation_open_in_a_terminal(self):
+        elsewhere = []
+        with mock.patch.object(board_platform, "others_with_open", lambda path, group=None: bool(elsewhere)):
+            self.answered(lambda: elsewhere.append(True))
+
+
+class SlowEndTest(test_antigravity_0490.AntigravityTest):
+    def test_the_board_is_not_held_while_the_agent_takes_its_time_to_end(self):
+        self.script([{"permit": "make a", "slow": 3}], [{"say": "The other card."}])
+        self.write("Go")
+        self.open_asks()
+        waits, over = [], threading.Event()
+
+        def another_reader():
+            while not over.is_set():
+                began = time.monotonic()
+                with self.store.lock:
+                    waits.append(time.monotonic() - began)
+                time.sleep(0.01)
+
+        reader = threading.Thread(target=another_reader)
+        reader.start()
+        self.addCleanup(reader.join)
+        self.addCleanup(over.set)
+        self.closed(self.write("Something else", card="agy2"))  # for it the turn on the first card is ended
+        self.assertLess(max(waits), 1.5)
+        self.assertEqual(self.lines("agy2")[-1]["text"], "The other card.")
 
 
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
@@ -204,7 +270,7 @@ finish({ watch: !!watch, calls });
 
 def load_tests(loader, tests, pattern):
     """Only the tests written here, not those of the classes they build on."""
-    own = (StopWaitingTest, HalfCharacterTest, HalfCharacterOnTheCardTest, PageTest, AntigravityWindowTest, AntigravityPageTest)
+    own = (StopWaitingTest, HalfCharacterTest, HalfCharacterOnTheCardTest, PageTest, AntigravityWindowTest, AntigravityPageTest, AnswerBesideAToolTest, SlowEndTest)
     return unittest.TestSuite(kind(name) for kind in own for name in vars(kind) if name.startswith("test_"))
 
 

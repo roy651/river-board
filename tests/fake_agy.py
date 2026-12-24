@@ -69,6 +69,7 @@ def permission(sid, step, number):
         {"optionId": "allow", "name": "Allow", "kind": "allow_once"}, {"optionId": "deny", "name": "Deny", "kind": "reject_once"}]})
     allowed = answer["result"]["outcome"].get("optionId") == "allow"
     if answer["result"]["outcome"]["outcome"] == "cancelled":
+        fake_bob.time.sleep(step.get("slow", 0))  # it takes its time to end
         tool(sid, "failed", **call)
         return None
     tool(sid, "in_progress", **call)
