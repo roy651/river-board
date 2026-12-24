@@ -205,6 +205,8 @@ LINES_BEHIND_MAX = 5      # Claude's transcript lines after the last write of a 
 # before the server's `unparkedAt` stamp. A line up to this long before the stamp still counts.
 RESUME_MARGIN = timedelta(minutes=5)
 STATUS_LINES_MAX = 40
+SAID_DONE_FOR = timedelta(days=7)  # how long status names a card the person marked done, and at most how many
+SAID_DONE_MOST = 10
 COMPACT_MAX_AGE = timedelta(minutes=30)  # a compact request older than this is not acted on
 # The times a session writes as text, which the page and the waiter compare with the clock (see correct_future_times).
 SESSION_TIMES = ("at", "updatedAt", "seenAt", "handledAt")
@@ -1351,6 +1353,10 @@ def status(board, session, home):
     iced = sum(1 for card in owned if is_on_ice(card))
     head = ["Board '" + str(meta_board(board).get("title") or "") + "', session " + str(session) + ": " + str(len(live)) + " open cards, " + str(len(owned) - len(live) - iced) + " archived"
             + (", " + str(iced) + " on ice" if iced else "") + "."]
+    closed = [card for card in owned if card.get("doneBy") == "you" and card.get("state") == "done" and now - (parse_time(card.get("doneAt")) or now) < SAID_DONE_FOR]
+    if closed:
+        closed = sorted(closed, key=lambda card: str(card.get("doneAt")))[-SAID_DONE_MOST:]
+        head.append("The person marked done: " + ", ".join(card_name(card) + " (" + str(card.get("doneAt"))[5:16].replace("T", " ") + " UTC)" for card in closed) + ". Leave " + ("it." if len(closed) == 1 else "them."))
     areas = [entry["name"] for entry in board_entries(board) if entry["session"] == session]
     if areas:
         head.append("Areas of this session, besides its own: " + ", ".join(areas) + ".")

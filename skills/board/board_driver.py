@@ -558,7 +558,8 @@ class Session:
     def follow(self, turn):
         """Sends the prompt and serves the agent until its turn ends."""
         import board_aside
-        if not board_aside.pick(self, turn):
+        import board_close
+        if not board_aside.pick(self, turn) or not board_close.still_wanted(self, turn):
             return
         words = "" if turn.resumed else PROMPT_AGAIN if self.driver.is_again(turn.waiting) else PROMPT
         prompt = [{"type": "text", "text": " ".join(part for part in (words, board_aside.prompt(self, turn)) if part)}] + self.images(turn.waiting)
@@ -567,6 +568,9 @@ class Session:
         looked = heard
         while True:
             over = call.wait(TICK_SECONDS)
+            if not over and board_close.is_closed(self, turn):
+                board_close.end_turn(self, turn, call)
+                return
             for message in self.client.take():
                 heard = time.monotonic()
                 self.hear(turn, message)

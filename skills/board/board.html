@@ -2846,7 +2846,7 @@ function pauseSchedule(s) {
 }
 function resumeSchedule(s) {
   const at = new Date().toISOString();
-  return writeRecurring(s.id, [{ op: "update", collection: "streams", doc_id: s.id, data: Object.assign({ repeat: { paused: false } }, cardTouch(s, at)) }]
+  return writeRecurring(s.id, [{ op: "update", collection: "streams", doc_id: s.id, data: Object.assign({ repeat: { paused: false } }, s.state === "done" ? { state: "idle", doneBy: null, doneAt: null } : {}, cardTouch(s, at)) }]
     .concat(s.repeat.by === "server" ? [talkAdd(s.id, "note", "Resumed from the page.", at)] : noteWrites(s.id, "Resumed from the page: set the next run and park the card for it.", at)));
 }
 function runNow(s) {
@@ -2959,6 +2959,7 @@ function noteBox(s, inTop) {
     if (stale) { delete reminding[s.id]; setTimeout(() => sayNotSaved(stale), 0); }
     if (s.id in reminding) bar.append(remindForm(s));
     if (!s.archived) actions.push(...cardTeamButtons(s));
+    if (canClose(s)) actions.push(closeButton(s));
     if (canGoOnIce(s)) actions.push(iceButton(s));
     if (planShown(s)) actions.push(...planButtons(s));
     if (planShown(s) && planOpen[s.id]) bar.append(planForm(s));
@@ -3011,18 +3012,18 @@ function actionsMenu(s, entries) {
   }
   return wrap;
 }
-// A form of the Actions menu, in a small panel in the menu's place: Send to..., Move under..., Move to area... and Open
-// again.... One is open at a time (`panel`: the card, the kind and the card's tab when it opened). A click outside, Escape,
+// A form of the Actions menu, in a small panel in the menu's place: Send to..., Move under..., Move to area..., Open
+// again... and what Mark this card done asks first. One is open at a time (`panel`: the card, the kind and the card's tab when it opened). A click outside, Escape,
 // and the card going to another area close it. What was typed in it stays for the next time, until Cancel or a press.
 let panel = null;
-const PANELS = { send: (s) => sendForm(s), under: (s) => moveForm(s), area: (s) => moveAreaForm(s), reopen: (s) => reopenForm(s) };
+const PANELS = { send: (s) => sendForm(s), under: (s) => moveForm(s), area: (s) => moveAreaForm(s), reopen: (s) => reopenForm(s), close: (s) => closeForm(s) };
 function openPanel(s, kind) {
   panel = { id: s.id, kind, tab: tabOf(s) };
   if (kind === "send" && !(s.id in sendingTo)) sendingTo[s.id] = { to: [], text: "", waits: true, inTeam: teamKey };
   if (kind === "under") movingUnder[s.id] = { parent: "" };
   if (kind === "area") movingArea[s.id] = { to: "", subs: false };
   render();
-  focusFirst({ send: "sendtext-", under: "under-", area: "movearea-", reopen: "reopentext-" }[kind] + s.id);
+  focusFirst({ send: "sendtext-", under: "under-", area: "movearea-", reopen: "reopentext-", close: "closeleave-" }[kind] + s.id);
 }
 function closePanel(focus) {
   if (!panel) return;
@@ -3499,6 +3500,43 @@ function reopenForm(s) {
   cancel.addEventListener("click", () => { delete drafts["reopen:" + s.id]; closePanel(true); });
   const row = el("div", "row"); row.append(go, cancel);
   form.append(el("div", "sub", "Open again"), ta, say, row);
+  return form;
+}
+// Mark this card done (board_close.py). The board's server says what closes with the card, and with any of that the panel asks
+// once. A finished card has Read instead, a teammate's note its own Done..., and a card that follows a teammate's Stop tracking.
+const closing = {};  // card id -> {asks: the lines, pause}, while the panel asks
+function canClose(s) {
+  return !!(window.board && window.board.closeCard) && state.canWrite && !s.archived && !s.team && !["done", "incoming"].includes(s.state) && !facts(s).open.some(isReadAsk);
+}
+function closeButton(s) {
+  const b = el("button", null, "Mark this card done"); b.title = "Closes the card, with what is open on it. \u201cOpen again...\u201d brings it back.";
+  b.addEventListener("click", () => closeCard(s));
+  return b;
+}
+async function closeCard(s, sure) {
+  let asks = false;
+  await sendOnce("close:" + s.id, async () => {
+    try {
+      const answer = await window.board.closeCard(Object.assign({ card: s.id }, sure ? { sure } : {}));
+      clearSendFailure();
+      if (answer.asks) { closing[s.id] = answer; asks = true; return; }
+      delete closing[s.id];
+      if (panel && panel.id === s.id) closePanel(true);
+      const stay = answer.stay || [];
+      sayBelow((hasNumber(s) ? cardLabel(s) : s.title || s.id) + " is done." + (stay.length ? " Under it, " + stay.join(", ") + (stay.length === 1 ? " stays." : " stay.") : ""));
+    } catch (e) { if (e instanceof TypeError || e && e.noAnswer) fail(e); else sayNotSaved(e && e.message || "the board's server refused"); }
+  });
+  if (asks) openPanel(s, "close");  // now that its buttons can take the focus
+}
+function closeForm(s) {
+  const { asks, pause } = closing[s.id], off = sendingNow.has("close:" + s.id);
+  const form = el("div", "teamform"); form.setAttribute("role", "group"); form.setAttribute("aria-label", "Mark this card done");
+  form.append(el("div", "sub", "Mark this card done"), ...asks.map(line => el("div", null, line)));
+  const row = el("div", "row"), button = (id, label, look, press) => { const b = el("button", look, label); b.id = id + "-" + s.id; b.disabled = off; b.addEventListener("click", press); row.append(b); };
+  button("closeyes", "Yes, close it", "primary", () => closeCard(s, asks));
+  if (pause) button("closepause", "Pause", null, () => { closePanel(true); pauseSchedule(s); });
+  button("closeleave", "Leave it", null, () => closePanel(true));
+  form.append(row);
   return form;
 }
 // Moving a card under another card gives it that card's number and the next sub (W57 becomes W20.7); it keeps

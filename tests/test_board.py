@@ -83,7 +83,7 @@ for (const [name, plain] of Object.entries({ explainCosts: () => "", drawExplain
 // Nor of finished and waiting cards, notes to teammates, and where the person was (test_page_0430.py shows them).
 Object.assign(globalThis, { finishedUnread: () => false, blockerOf: () => null, waitersLines: () => [], noteArea: () => [], heldNotes: () => null, noteBegun: (d) => d.note !== undefined, canReopen: () => false, panel: null, checkPanel() {},
   onlyRead: () => null, comeBack() {}, settlePlace() {}, keepPlaceSoon() {}, goToTab: (key) => { chooseTab(key); render(); }, drawnTab: {}, listed: [],
-  onIce: () => false, icedCards: () => [], canGoOnIce: () => false, drawIce() {}, openDrawer() { document.getElementById("archiveFold").open = true; }, sessionStorage: { getItem: () => null, setItem() {} } });
+  onIce: () => false, icedCards: () => [], canGoOnIce: () => false, canClose: () => false, drawIce() {}, openDrawer() { document.getElementById("archiveFold").open = true; }, sessionStorage: { getItem: () => null, setItem() {} } });
 """
 LISTENING_CONSTS = ("const NOT_LISTENING_AFTER_MS", "const BUSY_AWAY_MS", "const pageOpenedAt", "const leftAt")
 

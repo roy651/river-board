@@ -563,7 +563,7 @@ then "Claude is working on this", and nothing once it is closed.
 
 **The Actions menu** beside Send holds the card's other actions: Remind me, Pause or Resume, Run now and Edit schedule
 on a recurring card, Send to..., Move under..., Move to area..., Blocked by... or Unblock, Deadline...,
-Put on ice or Take off ice, and Move to archive or Bring back to the board. The menu opens upward near the bottom of the window. Esc or a click
+Mark this card done, Put on ice or Take off ice, and Move to archive or Bring back to the board. The menu opens upward near the bottom of the window. Esc or a click
 outside closes it, and Arrow Up and Arrow Down move through it, Arrow Down also from the button.
 
 **The note box** sits at the bottom of the card, on the Chat side above the lines, and keeps what you typed when you switch sides. Drag
@@ -629,6 +629,16 @@ Next waits on another open card, an ask, a date, or something "once", "after" or
 text only waits for a run, a person or a time: idle means that nothing is planned, running that a session works on it now.
 
 ## Finished cards
+
+"Mark this card done" in the Actions menu closes a card yourself, whatever its session thinks of it. When something ends with it, the page
+says so first and asks once, Yes, close it or Leave it: questions open on it, replies of yours nobody has read, a turn of Bob's the board
+runs on it (it is ended, and what it did stays), and cards that wait on this one and now go on. A recurring card stops running, and
+Pause is offered beside; Resume starts it again. Cards under it stay. No session wakes: a session reads of it in `board.py status`, and
+Bob in its next prompt. A turn of a session you run yourself is not ended.
+
+The button is not on every card. A card its session finished has Read. A teammate's note has Done..., which asks what to tell them, or
+its buttons on Needs you while nobody took it. A card that follows a teammate's card or note ends with Stop tracking, or by itself. A done or archived card has
+"Open again...", one on ice "Take off ice".
 
 You finish a card, not a session. When its work is done, a session runs `board.py finish <card> --text "<the result in one
 line>"`: the card comes to Needs you, below the cards that ask something, as "finished, unread", with one button, Read. The

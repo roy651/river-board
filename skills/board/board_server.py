@@ -42,6 +42,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import agent
 import board_areas
+import board_close
 import board_doctor
 import board_driver
 import board_explain
@@ -113,7 +114,7 @@ STAND_IN = """
 
   // What a person's press waits for ends after WAIT_MS without an answer, so that their button comes back. A press has an id,
   // so the same one again writes nothing twice. Explain, and what asks the hub first, may take longer.
-  const WAIT_MS = 20000, SENDS = ["write", "answer", "reopen", "ice", "acquire", "team/send", "team/send-item", "team/reply", "team/take", "team/done"].map(name => "/api/" + name);
+  const WAIT_MS = 20000, SENDS = ["write", "answer", "reopen", "close", "ice", "acquire", "team/send", "team/send-item", "team/reply", "team/take", "team/done"].map(name => "/api/" + name);
   async function ask(path, options) {
     if (!SENDS.includes(path) && !path.startsWith("/api/docs/")) return fetch(path, options);
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), WAIT_MS);
@@ -290,6 +291,9 @@ STAND_IN = """
     moveOut: (card) => call("POST", "/api/move-out", { card }),
     // Open again on a done or archived card, {card, text}: idle, and a text wakes the card's session.
     reopen: (body) => call("POST", "/api/reopen", body),
+    // The person marks a card done (board_close.py), {card, sure}: {card, stay}, or {card, asks, pause} with what closes with it, and
+    // nothing written until `sure` holds those lines.
+    closeCard: (body) => call("POST", "/api/close", Object.assign({ page: true }, body)),
     // The ice box (board_ice.py): {action: "put", card}, or {action: "add", text, owner, area, press} for an idea. Take off
     // ice is `reopen` without a text.
     ice: (body) => call("POST", "/api/ice", body),
@@ -1439,6 +1443,11 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/reopen":
             # Open again on the page, or board.py reopen (`by` "session").
             self.send_json(200, board_waits.reopen(self.server.store, body, page=body.get("by") != "session"))
+        elif url.path == "/api/close":
+            # Mark this card done, on the page. A session has board.py finish, which asks the person.
+            if body.get("page") is not True:
+                raise Refused(403, "only the person marks a card done, on the page. A session runs board.py finish")
+            self.send_json(200, board_close.close(self.server.store, body))
         elif url.path == "/api/ice":
             # Put on ice and the drawer's line for an idea, or board.py ice (`by` "session").
             self.send_json(200, board_ice.act(self.server.store, body, page=body.get("by") != "session"))
