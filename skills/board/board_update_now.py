@@ -26,6 +26,7 @@ from pathlib import Path
 
 import agent
 import board_doctor
+import board_launcher
 import board_platform
 import board_updates
 
@@ -132,9 +133,11 @@ def app_lines(project, running):
     import board_install
     names = agents_of_app(project)
     files = [board_install.tilde(path) for name in names for path in board_install.places(name, project)]
+    command = board_launcher.script_path()
     source = os.environ.get("RIVER_BOARD_SOURCE") or board_updates.SOURCE
     return ["It fetches River Board from " + source + " and puts it in " + board_install.tilde(app_folder()) + ", in place of " + running + ".",
             *(["It brings the files of " + board_install.listed([agent.AGENTS[name].DISPLAY_NAME for name in names]) + " up to date: " + board_install.listed(files) + "."] if names else []),
+            *(["It writes the command " + board_launcher.NAME + " again: " + board_install.tilde(command) + "."] if command.exists() else []),
             "Then this board restarts and the page reloads. Your cards and settings stay."]
 
 

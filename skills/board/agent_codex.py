@@ -310,3 +310,15 @@ def cli_executable():
 explain_executable = agent_claude.explain_executable
 explain_command = agent_claude.explain_command
 explain_environment = agent_claude.explain_environment
+
+
+# River Board's start page (board_start.py).
+
+SIGN_IN_COMMAND = "codex login"
+SHELL_NAMES = ("CODEX_HOME",)     # variables that say where its folders are, which an icon's program has to ask the login shell for
+
+
+def signed_in():
+    """True or False, or None when Codex does not say: the exit code of `codex login status`, whose words are not read."""
+    done = agent_claude.quiet_run([cli_executable() or "codex", "login", "status"])
+    return {0: True, 1: False}.get(done.returncode) if done else None

@@ -42,6 +42,7 @@ import board_updates  # noqa: E402
 TOOLS = ("sh", "env", "uname", "mktemp", "rm", "mkdir", "curl", "tar", "gzip", "head", "tail", "grep", "cat", "ps", "xcode-select", "git")
 VERSION = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())["version"]
 GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null"]
+ICON_QUESTION = re.compile(r"Make an icon .*\? \[Y/n\] $")
 CLAUDE = """#!/bin/sh
 echo "$@" >> "{log}"
 if [ "$1" = --version ]; then echo "2.1.351 (Claude Code)"; exit; fi
@@ -152,7 +153,10 @@ class Machine:
                     if not read:
                         break
                     screen += read.decode("utf-8", errors="replace").replace("\r\n", "\n")
-                if left and re.search(r"\[(Y/n|y/N|1)\] $", screen):
+                if ICON_QUESTION.search(screen):  # only where there is a desktop: test_launcher.py has the icon
+                    os.write(ours, b"n\n")
+                    screen += "\n"
+                elif left and re.search(r"\[(Y/n|y/N|1)\] $", screen):
                     os.write(ours, left.pop(0).encode())
                     screen += "\n"
             return running.wait(30), screen
@@ -229,7 +233,7 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(machine.pointer(), {"mode": "local", "title": "Dana's shop", "session": "bob"})
         self.assertEqual(machine.docs("meta")["board"]["title"], "Dana's shop")
         self.assertIn("What you write on a card starts Bob. Each turn costs coins, about 0.1 for a small one.", screen.split("Go on? [Y/n]")[0])
-        self.assertEqual(sorted(path.name for path in machine.app.parent.iterdir()), ["app", "boards"])
+        self.assertEqual(sorted(path.name for path in machine.app.parent.iterdir()), ["app", "bin", "boards"])
         command = json.loads(machine.hooks.read_text())["hooks"]["SessionStart"][0]["hooks"][0]["command"]
         self.assertIn(str(machine.app / "plugins" / "river-board" / "skills" / "board" / "board_hooks.py"), command)
         given = json.dumps({"session_id": "a" * 32, "cwd": str(machine.project), "hook_event_name": "SessionStart"})
@@ -269,7 +273,7 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(git(machine.copy, "rev-parse", "HEAD"), commit)
         self.assertEqual(machine.request("GET", "/api/ping")["version"], "9.0.0")  # the board of this folder moved along
         self.assertEqual({name: content for name, content in machine.files().items() if "/.claude/board/data/" in name}, data)
-        self.assertEqual(sorted(path.name for path in machine.app.parent.iterdir()), ["app", "boards"])
+        self.assertEqual(sorted(path.name for path in machine.app.parent.iterdir()), ["app", "bin", "boards"])
 
     def test_an_install_with_changes_of_the_persons_own_is_left_alone(self):
         machine = Machine(self)
@@ -460,7 +464,7 @@ class InstallTest(unittest.TestCase):
         code, said = machine.run("--yes")
         self.assertEqual(code, 0, said)
         self.assertEqual(log.read_text().splitlines().count("plugin install river-board --marketplace roy651/river-board"), 1)
-        self.assertFalse(machine.app.parent.exists())  # no second way beside Claude's own
+        self.assertFalse(machine.app.exists())  # no second way beside Claude's own
         self.assertEqual(machine.pointer()["session"], "claude")
         self.assertEqual(machine.request("GET", "/api/ping")["board"], str(copy / "skills" / "board" / "board.py"))
         self.assertIn("Next, start Claude Code in this folder and type /board", said)
@@ -577,7 +581,7 @@ class InstallTest(unittest.TestCase):
         before = machine.files()
         code, screen = machine.on_terminal(["1\n", "\n"])
         said = " ".join(screen.split())
-        named = ["~/.river-board/app", "~/.river-board/boards", "~/.bob/plugins/river-board", "~/.codex/hooks.json", "~/.codex/river-board-init", "~/.agents/skills/river-board"]
+        named = ["~/.river-board/app", "~/.river-board/bin", "~/.river-board/boards", "~/.bob/plugins/river-board", "~/.codex/hooks.json", "~/.codex/river-board-init", "~/.agents/skills/river-board"]
         self.assertEqual([place for place in named if place not in said], [])
         self.assertIn("in .claude/board.json and .claude/board (kept out of git by a line in .git/info/exclude)", said)
         inside = tuple(place[2:] for place in named) + ("work/Dana's shop/.claude", "work/Dana's shop/.git/info/exclude")

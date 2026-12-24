@@ -31,6 +31,10 @@ of this folder opens in your browser. The same line again updates River Board. I
 no sudo and leaves your shell's files alone. To look first, end the line with `sh -s -- --dry-run`. To take it out, with
 `sh -s -- --uninstall`: your boards stay. With a team's invite, `sh -s -- --join <link>` also joins the team. A new board shows the first steps for your agent. A board stays out of your git repository. More in [Install](docs/reference.md#install), also the steps by hand.
 
+**All your boards on one page**: type `river-board`, or open River Board's icon, which the installer offers to make. The page shows each
+board with what needs you, the agents on this machine, and a button for a new board. More in
+[Start page](docs/reference.md#start-page).
+
 ### IBM Bob
 
 Or tell Bob: "Install River Board: read https://raw.githubusercontent.com/roy651/river-board/main/INSTALL.md
@@ -210,7 +214,7 @@ flowchart LR
 The full reference is in [docs/reference.md](docs/reference.md):
 
 - [Install](docs/reference.md#install), also by hand, and [Updates](docs/reference.md#updates)
-- [Quick start](docs/reference.md#quick-start), every way in, as a table
+- [Quick start](docs/reference.md#quick-start), every way in, as a table, and the [Start page](docs/reference.md#start-page)
 - [What you get](docs/reference.md#what-you-get), every feature
 - [How it works](docs/reference.md#how-it-works) and [Use](docs/reference.md#use)
 - [Board on the phone](docs/reference.md#board-on-the-phone)

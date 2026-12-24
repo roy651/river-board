@@ -7,6 +7,7 @@ Run from the plugin folder:
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,7 @@ sys.path.insert(0, str(SKILL))
 import board_update_now  # noqa: E402
 import board_updates  # noqa: E402
 
+ICON = "Applications/River Board.app" if sys.platform == "darwin" else ".local/share/applications/river-board.desktop"
 # What the stand-in for `claude` does at `plugin update`: the copy that GitHub holds becomes the installed one.
 CLAUDE_UPDATES = """
 if [ "$2" = marketplace ]; then echo "Updated marketplace $4"; exit; fi
@@ -113,6 +115,39 @@ class InstallersFolderTest(unittest.TestCase):
         self.assertFalse((machine.home / ".codex").exists())  # Codex did not run from that folder, so it is not connected now
         self.assertNotIn("steps", machine.docs("meta"))       # and Bob is no agent that came later
         self.assertIn("update.json", (machine.project / ".claude" / "board" / ".gitignore").read_text())
+
+    def test_the_command_and_the_icon_stay_through_an_update_that_asks_nothing(self):
+        machine = self.machine()
+        self.assertEqual(machine.run("--yes", "--agent", "bob", "--icon", DISPLAY=":0")[0], 0)
+        record = machine.app / board_updates.INSTALL_RECORD
+        self.assertEqual(json.loads(record.read_text())["source"], board_updates.SOURCE)
+        command, icon = machine.home / ".river-board" / "bin" / "river-board", machine.home / ICON
+        made = lambda: {str(path): path.read_bytes() for path in [icon, *icon.rglob("*")] if path.is_file()}
+        before, folders = made(), command.read_text().split("folders=")[1].splitlines()[0]
+        self.assertTrue(before)
+        command.write_text("copy=" + str(machine.copy) + "\nfolders=" + folders + ":" + str(machine.root) + ":/gone\n")
+        machine.publish("9.0.0")
+        self.assertIn("It writes the command river-board again: ~/.river-board/bin/river-board.", press(machine, "/api/update")[1]["lines"])
+        press(machine, "/api/update", {"version": "9.0.0"})
+        done = ended(self, machine)
+        self.assertEqual(done["last"]["state"], "done", done)
+        self.assertNotIn("[Y/n]", done["log"])
+        self.assertEqual(made(), before)
+        self.assertIn("board_start.py", command.read_text())
+        found = command.read_text().split("folders=")[1].splitlines()[0].split(":")
+        self.assertEqual((str(machine.root) in found, "/gone" in found), (True, False))  # where agents were found before, while it is there
+
+    def test_an_update_by_the_button_makes_no_command_that_was_not_there(self):
+        """The page did not show it. The next run of the line in a terminal asks."""
+        machine = self.machine()
+        folder = machine.home / ".river-board" / "bin"
+        shutil.rmtree(folder)
+        machine.publish("9.0.0")
+        self.assertNotIn("river-board again", " ".join(press(machine, "/api/update")[1]["lines"]))
+        press(machine, "/api/update", {"version": "9.0.0"})
+        done = ended(self, machine)
+        self.assertEqual((done["last"]["state"], folder.exists()), ("done", False), done)
+        self.assertNotIn("The command river-board", done["log"])
 
     def test_a_failed_update_says_why_and_the_old_one_goes_on(self):
         machine = self.machine()

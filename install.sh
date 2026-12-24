@@ -12,6 +12,7 @@
 #                     can be given more than once
 #   --join <link>     the board joins the team of this invite link. The link is a secret: run the line yourself
 #   --folder <path>   the project to open a board for, in place of this folder
+#   --icon            make an icon for the page with all your boards, without asking
 #   --no-open         do not open the browser
 #   --commit <id>     install only when this is the commit that comes, as a dry run showed it
 #   --app <path>      where River Board's files go, in place of ~/.river-board/app
