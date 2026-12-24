@@ -5,8 +5,10 @@ Run from the plugin folder:
   python3 -m unittest discover -s tests -p test_team_change_0480.py
 """
 
+import http.client
 import json
 import shutil
+import socket
 import sys
 import tempfile
 import time
@@ -28,6 +30,7 @@ from test_layout_0380 import card
 from test_page_0430 import NOTE, item
 
 sys.path.insert(0, str(SKILL))
+import board_close  # noqa: E402
 import board_notes  # noqa: E402
 import board_team  # noqa: E402
 import mirror  # noqa: E402
@@ -203,15 +206,15 @@ class TeamChangeTest(test_teams_board.BoardsTest):
         self.assertEqual(self.press("ask", to=["dan"], draft={"v": "One", "to": "dan"}, inTeam=self.key)[0], 200)
         self.assertEqual(self.press("followed", to=["dan"], draft={"v": "Three", "to": "dan"}, inTeam=self.key, waits=True)[0], 200)
         self.assertEqual(self.close("w2")[0], 200)
-        asks = self.close("w1")[1]["asks"]
-        self.assertEqual(asks, ["1 question is open on it, and it closes with it."])
-        self.assertEqual(self.close("w1", sure=asks)[0], 200)
+        answer = self.close("w1")[1]
+        self.assertEqual(answer["asks"], ["1 question is open on it, and it closes with it."])
+        self.assertEqual(self.close("w1", sure=answer["sure"]), (200, {"card": "w1", "stay": []}))
         self.assertEqual(self.press("later", to=["dan"], draft={"v": "Two", "to": "dan"}, inTeam=self.key), (409, {"error": "this ask holds no note to send any more"}))
         self.ok(self.alice, "POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": "w1", "data": {"archived": True}}]})
         self.assertIn("pending", self.ok(self.alice, "POST", "/api/team/leave", {}))
         card = self.alice.card("w1")
         self.assertEqual((self.item("ask")["status"], self.item("later")["status"]), ("open", "closed"))
-        self.assertEqual((card["state"], card["archived"], card["doneBy"], card["doneAt"]), ("you", False, None, None))
+        self.assertEqual((card["state"], card["archived"], card.get("doneBy"), card.get("doneAt")), ("you", False, None, None))
         self.assertEqual((self.item("followed")["status"], self.alice.card("w2")["state"]), ("open", "you"))
 
     def test_a_closed_card_waits_on_nobody_of_the_team_before(self):
@@ -227,7 +230,7 @@ class TeamChangeTest(test_teams_board.BoardsTest):
         self.assertEqual((self.alice.card("w5")["state"], self.alice.card("w5").get("blockedBy"), "reply-left-w5" in self.alice.docs("items")), ("done", None, False))
         # The other says whom it waited on, and closes with that.
         self.assertEqual((self.alice.card("w6")["state"], self.item("reply-left-w6")["status"]), ("you", "open"))
-        self.assertEqual(self.close("w6", sure=self.close("w6")[1]["asks"])[0], 200)
+        self.assertEqual(self.close("w6", sure=self.close("w6")[1]["sure"])[0], 200)
         self.assertEqual((self.alice.card("w6")["state"], self.item("reply-left-w6")["status"]), ("done", "closed"))
 
     def test_cards_of_a_team_left_end_in_their_own_way(self):
@@ -287,12 +290,12 @@ class LinkTest(unittest.TestCase):
         patched.start()
         self.addCleanup(patched.stop)
 
-    def sent_from_an_ask(self):
+    def sent_from_an_ask(self, send=True, **more):
         """The note of an ask, sent to Bob and Cara. Gives its id."""
         self.link.cache["members"] = [{"id": member, "name": member.title()} for member in ("alice", "bob", "cara")]
         self.link.names = {"bob": "Bob", "cara": "Cara"}
-        self.store.write([{"op": "set", "collection": "items", "doc_id": "ask", "data": {"stream": "w12", "kind": "action", "askedBy": "claude", "title": "Tell them", "status": "open", "to": ["bob", "cara"], "blocks": [{"t": "note", "v": "Out"}]}}])
-        return self.link.send_item({"item": "ask", "how": "board", "to": ["bob", "cara"], "waits": True, "inTeam": self.link.team_key()})["sent"]["noteId"]
+        self.store.write([{"op": "set", "collection": "items", "doc_id": "ask", "data": {"stream": "w12", "kind": "action", "askedBy": "claude", "title": "Tell them", "status": "open", "to": ["bob", "cara"], "blocks": [{"t": "note", "v": "Out"}], **more}}])
+        return send and self.link.send_item({"item": "ask", "how": "board", "to": ["bob", "cara"], "waits": True, "inTeam": self.link.team_key()})["sent"]["noteId"]
 
     def lines(self, card_id):
         return [(doc["data"]["who"], doc["data"]["text"]) for doc in self.store.docs["talk"].values() if doc["data"]["stream"] == card_id]
@@ -312,10 +315,86 @@ class LinkTest(unittest.TestCase):
 
     def test_a_note_the_hub_never_heard_of_is_offered_again(self):
         self.sent_from_an_ask()
-        self.hub(send=ConnectionRefusedError(61, "Connection refused"))
+        self.hub(send=board_team.NotReached(61, "Connection refused"))
         self.link.leave()
         self.assertEqual((self.store.get("items", "ask")["data"]["status"], self.store.get("items", "ask")["data"]["sentNotes"]), ("open", []))
         self.assertIn(("board", "Not delivered: the hub did not take it before you left the team"), self.lines("w12"))
+
+    def request(self, reused=False, **fails):
+        """What a call to the hub raises when these steps of its connection fail, `reused`: over the kept connection first."""
+        steps = {"connect": None, "request": None, "getresponse": None, "close": None}
+        patches = [mock.patch.object(http.client.HTTPConnection, name, side_effect=fails.get(name)) for name in steps]
+        for patched in patches:
+            patched.start()
+            self.addCleanup(patched.stop)
+        kept = board_team.KeptConnection()
+        if reused:
+            here, there = socket.socketpair()
+            self.addCleanup(here.close)
+            self.addCleanup(there.close)
+            kept.idle = ("http://127.0.0.1:9", http.client.HTTPConnection("127.0.0.1", 9))
+            kept.idle[1].sock = here
+            if reused == "closed":
+                there.close()
+        with mock.patch.object(board_team, "KEPT", kept), self.assertRaises(OSError) as raised:
+            board_team.hub_request("http://127.0.0.1:9", "t", "POST", "/api/send", {})
+        for patched in patches:
+            patched.stop()
+        return raised.exception
+
+    def test_only_a_request_that_may_have_gone_counts_as_tried(self):
+        away = (TimeoutError("timed out"), OSError(65, "No route to host"), ConnectionRefusedError(61, "Connection refused"), socket.gaierror(8, "not known"))
+        for error in away:  # the VPN is off: nothing went out
+            raised = self.request(connect=error)
+            self.assertIsInstance(raised, board_team.NotReached, error)
+            self.assertEqual(str(raised), str(error))
+        self.assertNotIsInstance(self.request(getresponse=TimeoutError("timed out")), board_team.NotReached)
+        # It went over the kept connection, which broke then, and there is no new one. One the hub closed before is not used.
+        broke = {"getresponse": ConnectionResetError(54, "reset"), "connect": ConnectionRefusedError(61, "refused")}
+        self.assertNotIsInstance(self.request(reused="open", **broke), board_team.NotReached)
+        self.assertIsInstance(self.request(reused="closed", **broke), board_team.NotReached)
+
+    def test_a_card_closed_with_its_choice_open_comes_back_too(self):
+        """An ask with options stays open after the send, so it was the card that closed it."""
+        for name, options, archived in (("with options", ["Ship", "Wait"], False), ("archived since", ["Ship", "Wait"], True), ("without", [], False)):
+            with self.subTest(name):
+                self.setUp()
+                self.sent_from_an_ask(options=options)
+                board_close.close(self.store, {"card": "w12", "sure": board_close.close(self.store, {"card": "w12"}).get("sure")})
+                self.assertEqual((self.card("w12")["state"], self.store.get("items", "ask")["data"]["status"]), ("done", "closed"))
+                self.store.write([{"op": "update", "collection": "streams", "doc_id": "w12", "data": {"archived": archived}}])
+                self.hub(send=board_team.NotReached(61, "Connection refused"))
+                self.link.leave()
+                ask, card = self.store.get("items", "ask")["data"], self.card("w12")
+                self.assertEqual((ask["status"], ask.get("answer"), ask.get("choice"), ask["sentNotes"]), ("open", None, None, []))
+                self.assertEqual((card["state"], card["archived"], card.get("doneBy")), ("you", False, None))
+
+    def test_a_card_comes_back_although_its_ask_was_answered(self):
+        self.sent_from_an_ask(options=["Ship", "Wait"])
+        self.store.write([{"op": "update", "collection": "items", "doc_id": "ask", "data": {"status": "closed", "choice": "Ship"}},
+                          {"op": "update", "collection": "streams", "doc_id": "w12", "data": {"state": "done"}}])
+        self.hub(send=board_team.NotReached(61, "Connection refused"))
+        self.link.leave()
+        ask = self.store.get("items", "ask")["data"]
+        self.assertEqual((ask["status"], ask["choice"], ask["sentNotes"], self.card("w12")["state"]), ("closed", "Ship", [], "you"))
+
+    def test_a_card_that_was_only_archived_comes_back(self):
+        self.sent_from_an_ask()
+        self.store.write([{"op": "update", "collection": "streams", "doc_id": "w12", "data": {"state": "idle", "archived": True}}])
+        self.hub(send=board_team.NotReached(61, "Connection refused"))
+        self.link.leave()
+        self.assertEqual((self.card("w12")["state"], self.card("w12")["archived"], self.store.get("items", "ask")["data"]["status"]), ("you", False, "open"))
+
+    def test_a_note_can_go_another_way_while_the_board_leaves_or_was_removed(self):
+        for name, state in (("leaving", {"leaving": True}), ("removed", {"removed": True})):
+            with self.subTest(name):
+                self.setUp()
+                self.sent_from_an_ask(send=False)
+                self.link.update_state(**state)
+                press = lambda how: self.link.send_item({"item": "ask", "how": how, "to": ["bob"], "inTeam": self.link.team_key()})
+                with self.assertRaises(board_team.Refused):
+                    press("board")
+                self.assertEqual((press("self")["sent"]["by"], self.store.get("items", "ask")["data"]["status"]), ("self", "closed"))
 
     def test_an_answer_and_a_note_to_all_that_may_have_arrived(self):
         self.store.write([{"op": "set", "collection": "streams", "doc_id": "note-n5", "data": {"no": 5, "title": "From Bob", "state": "idle", "team": {"noteId": "n5", "role": "recipient", "from": {"id": "bob", "name": "Bob"}}}}])

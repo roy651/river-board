@@ -62,7 +62,7 @@ import json
 import os
 import re
 import secrets
-import socket
+import selectors
 import string
 import sys
 import threading
@@ -73,6 +73,7 @@ from urllib.parse import urlencode, urlparse
 
 import agent
 import board_areas
+import board_close
 import board_items
 import board_notes
 import board_share
@@ -178,10 +179,10 @@ class KeptConnection:
         self.idle = None  # (hub, connection) while no call uses it
 
     def take(self, hub, timeout):
-        """(connection, reused): the kept one when it is free and for this hub, else a new one."""
+        """(connection, reused): the kept one when it is free, for this hub and not closed by it meanwhile, else a new one."""
         with self.lock:
             idle, self.idle = self.idle, None
-        if idle and idle[0] == hub:
+        if idle and idle[0] == hub and not closed_by_hub(idle[1]):
             connection = idle[1]
             connection.timeout = timeout
             if connection.sock is not None:
@@ -199,14 +200,27 @@ class KeptConnection:
         connection.close()
 
 
+def closed_by_hub(connection):
+    """Whether the hub closed this connection while no call used it: there is something to read then, its end."""
+    if connection.sock is None:
+        return False
+    with selectors.DefaultSelector() as selector:
+        selector.register(connection.sock, selectors.EVENT_READ)
+        return bool(selector.select(0))
+
+
 KEPT = KeptConnection()
 # What a kept connection the hub closed while it sat idle raises: the request is sent once more on a new one.
 CLOSED_WHILE_IDLE = (http.client.RemoteDisconnected, BrokenPipeError, ConnectionResetError)
 
 
+class NotReached(OSError):
+    """There was no connection to the hub, so nothing went out. After any other error of a request the hub may have it."""
+
+
 def hub_request(hub, token, method, path, body=None, timeout=10):
-    """(status, answer) from the hub, over the kept connection. A hub that does not answer raises OSError or
-    HTTPException. Each call writes one line to the server's log: the route, how long it took and the status."""
+    """(status, answer) from the hub, over the kept connection. A hub that does not answer raises OSError (NotReached when there
+    was no connection) or HTTPException. Each call writes one line to the server's log: the route, how long it took and the status."""
     headers = {"Content-Type": "application/json"}
     if token:
         headers["X-River-Token"] = token
@@ -216,6 +230,14 @@ def hub_request(hub, token, method, path, body=None, timeout=10):
     try:
         for attempt in (1, 2):
             connection, reused = KEPT.take(hub, timeout)
+            if connection.sock is None:
+                try:
+                    connection.connect()
+                except OSError as error:
+                    connection.close()
+                    if attempt == 1:
+                        raise NotReached(*error.args) from error
+                    raise  # the first attempt went out, over the kept connection
             try:
                 connection.request(method, path, body=data, headers=headers)
                 response = connection.getresponse()
@@ -868,7 +890,7 @@ class TeamLink:
                 try:
                     status, answer = hub_request(team["hub"], team["token"], "POST", entry["path"], entry["body"])
                 except (OSError, http.client.HTTPException) as error:
-                    if not isinstance(error, (ConnectionRefusedError, socket.gaierror)):
+                    if not isinstance(error, NotReached):
                         self.note_tried(entry)
                     raise
                 if status == 401:
@@ -938,8 +960,9 @@ class TeamLink:
                      if any(record.get("noteId") == note_id for record in doc["data"].get("sentNotes") or [])), None)
 
     def opened_again(self, note_id):
-        """The writes that take back, on the ask of a note nobody got, that it was sent: open again when the send closed it. A card
-        that was marked done or archived since comes back to the person with it, or nobody would see the ask."""
+        """The writes that take back, on the ask of a note nobody got, that it was sent. The ask is open again when the send closed it,
+        or the card did as the person marked it done. A card that is done or archived comes back to the person, or nobody would see
+        that the note did not go out."""
         ask = self.ask_of_note(note_id)
         if ask is None:
             return []
@@ -948,11 +971,14 @@ class TeamLink:
         if (data.get("sent") or {}).get("noteId") == note_id:
             fields["sent"] = None
         writes = [{"op": "update", "collection": "items", "doc_id": ask["id"], "data": fields}]
-        if data.get("status") == "closed" and data.get("choice") == SENT_BY_BOARD:
+        with_the_card = data.get("answer") == board_close.CLOSED
+        if data.get("status") == "closed" and (data.get("choice") == SENT_BY_BOARD or with_the_card):
             fields.update(status="open", choice=None, repliedAt=None, seenAt=None)
-            card = self.store.get("streams", data.get("stream"))
-            if card and (card["data"].get("state") == "done" or card["data"].get("archived")):
-                writes.append({"op": "update", "collection": "streams", "doc_id": card["id"], "data": {"state": "you", "archived": False, "doneBy": None, "doneAt": None}})
+            if with_the_card:
+                fields["answer"] = None
+        card = self.store.get("streams", data.get("stream"))
+        if card and (card["data"].get("state") == "done" or card["data"].get("archived")):
+            writes.append({"op": "update", "collection": "streams", "doc_id": card["id"], "data": {"state": "you", "archived": False}})
         return writes
 
     def refused(self, entry, why):
@@ -1841,8 +1867,7 @@ class TeamLink:
                 raise Refused(409, "this ask holds no note to send any more")
             if draft is None:
                 raise self.changed_note(item)
-            self.require_link()
-            key = self.team_key()
+            key = self.team_key()  # whether the hub takes a note now, `send` asks
             if not isinstance(body.get("inTeam"), str):
                 raise Refused(409, OLDER_PAGE)
             if body["inTeam"] != key:
