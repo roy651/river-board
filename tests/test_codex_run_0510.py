@@ -655,10 +655,12 @@ class NameTest(CodexTest):
         self.seen("old-one", "claude")
         self.seen("old-two", "codex")
         self.assertEqual((board.agent_session(self.project), self.store.driver.adapter_of("home")), ("codex", None))
+        self.assertIsNone(self.store.records_for_page()["old-two"]["drive"])  # so the page does not say that the board starts it
         self.write("For Claude", card="other")
         self.stays(lambda: not self.heard("start"), 1)
         self.store.records.pop("old-one")
         self.assertIs(self.store.driver.adapter_of("home"), agent_codex)
+        self.assertEqual(self.store.records_for_page()["old-two"]["drive"]["agent"], "codex")
         self.store.claude_ids["home"] = "a-waiter"  # a Claude session listened under the name once
         self.assertIsNone(self.store.driver.adapter_of("home"))
 

@@ -1089,10 +1089,17 @@ class Store:
             names = {name: held for name, held in (entry.get("names") or {}).items() if isinstance(held, dict)}
             folders = [held["folder"] for held in names.values() if held.get("folder")]
             entry.update(resume_fields(sid, entry.get("agent"), entry.get("folder") or (folders[0] if folders else None)))
+            if entry["drive"] and entry.get("folderSession") and not self.may_run(entry["folderSession"], entry.get("agent")):
+                entry["drive"] = None  # the page would say that the board starts it on a card of another agent's session
             for name, held in names.items():
                 held["listening"] = connected.get(name) == sid
             entry["names"] = names
         return records
+
+    def may_run(self, session, agent_name):
+        import board_home
+        with self.lock:
+            return board_home.may_run(self, session, agent.AGENTS.get(agent_name))
 
     def busy_sessions(self):
         """The sessions the page counts as busy, for doctor's "not listening" rule (board_doctor.busy_sessions)."""
