@@ -151,7 +151,7 @@ class NamesTest(unittest.TestCase):
 const at = new Date().toISOString(), limit = { id: "5h", label: "5 hours", used: 20, even: null, resets: null, forecast: { state: "unknown", at: null }, at, amount: null };
 const show = (limits) => { usage = { agents: [{ agent: "claude", name: "Claude", note: "", limits }], burn: null, sessions: [{ name: listening.home, agent: "claude", home: true, context: 50, contextAt: at, now: 0, today: 0, coins: null, helpers: null, compact: true }] }; showUsage(true); };
 show([]); const off = !byId("metersHint").hidden || byId("meters").innerText.includes("Meters off");
-show([limit]); finish({ off, compact: !!document.querySelector("#usagePanel .compact"), strip: byId("usageOpen").title });"""
+show([limit]); finish({ off, compact: !!document.querySelector("#usagePanel .compact"), strip: byId("usageOpen").title.split("\\n")[0] });"""
         for on in (True, False):
             result = self.probe(self.fixture(on=on), look)
             self.assertEqual((result["off"], result["compact"], result["strip"]), (False, False, "Claude: 20% of 5 hours"))

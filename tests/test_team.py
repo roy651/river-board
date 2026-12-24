@@ -1041,12 +1041,12 @@ window.board.moveUnder = async (card, under) => { calls.push(["moveUnder", card,
         title, the app badge, the card's Needs you tab and its frame."""
         script = self.order_script() + "".join(test_board.page_function(name) for name in ["renderBar", "cardTabs"]) + """
 const nodes = {};
-document.getElementById = (id) => nodes[id] || (nodes[id] = { id, replaceChildren() {} });
+document.getElementById = (id) => nodes[id] || (nodes[id] = Object.assign(new FakeNode("div"), { replaceChildren(...n) { this.children = []; this.append(...n); } }));
 const boardTitle = () => "Board";
 let badge = null;
 Object.defineProperty(globalThis, "navigator", { value: { setAppBadge: async (n) => { badge = n; }, clearAppBadge: async () => { badge = 0; } }, configurable: true });
 function sessionStatus() { return { text: "", look: "", title: "" }; }
-function drawMirror() {} function drawLastChange() {} function fitHeader() {} function drawSessionLines() {}
+function drawMirror() {} function drawLastChange() {} function fitHeader() {} function drawSessionLines() {} function boardTabs() { return []; }
 const pinsOn = false;
 const card = (id, state, team) => ({ id, no: 1, title: id, state, team });
 state.streams = [card("note-fyi", "incoming", { role: "recipient", fyi: true }), card("note-ask", "incoming", { role: "recipient", fyi: false }),

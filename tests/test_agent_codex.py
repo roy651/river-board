@@ -42,7 +42,7 @@ CONTRACT = ["NAME", "DISPLAY_NAME", "INSTALL_HINT", "REPLIES_THROUGH_HOOKS", "ST
             "project_dir", "plugin_option", "river_board_folder", "settings_path", "project_settings_paths", "installs",
             "published_source", "hook_session", "turn_from_hook", "hook_output", "hooks_check", "cli_executable",
             "explain_executable", "explain_command", "explain_environment", "phone_push", "PUSH_TOOL",
-            "background_commands", "stop_block", "resume_context", "typed_turn", "SHORT_NAME", "DRIVE_COMMAND", "RUNS_FROM_CLONE", "BOARD_COMMAND", "FIRST_STEPS",
+            "background_commands", "stop_block", "resume_context", "typed_turn", "SHORT_NAME", "LETTERS", "DRIVE_COMMAND", "RUNS_FROM_CLONE", "BOARD_COMMAND", "FIRST_STEPS",
             "signed_in", "SIGN_IN_COMMAND", "SHELL_NAMES"]
 # Asked of an adapter only where it has them (agent.py names them): SESSION_NAME and what goes with DRIVE_COMMAND, of an
 # agent whose turns the board runs; the closed turn, of one that can explain in it; HOOKS_TRUST_HINT, of one whose replies come
