@@ -7,7 +7,6 @@ Run from the plugin folder:
 """
 
 import json
-import os
 import time
 import unittest
 from pathlib import Path

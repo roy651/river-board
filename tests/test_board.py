@@ -64,7 +64,7 @@ def page_function(name, html=None):
 # The page's helpers that decide a card's session and draw its session chip.
 # The session record's helpers, which the chips, the tabs and the header read (see test_sessions.py).
 RECORD_FUNCTIONS = ["sessionRecords", "nameHeard", "hooksSeen", "sessionRecord", "recordHover", "stopOf", "stopTime", "stopWords", "sessionMarks", "markSpans", "infoButton"]
-SESSION_FUNCTIONS = ["cardSession", "sessionsAtWork", "sessionNames", "switchedOn", "sessionLabels", "sessionLabel", "ownerChip", "waits", "isBusy", "notListening", "notListeningTip"] + RECORD_FUNCTIONS
+SESSION_FUNCTIONS = ["cardSession", "sessionsAtWork", "sessionNames", "sessionLabels", "sessionLabel", "ownerChip", "waits", "isBusy", "notListening", "notListeningTip"] + RECORD_FUNCTIONS
 # The state the page's notListening reads: the minute, the time the page opened, and when each session's waiter left.
 # The areas behind the tabs (0.41.0), and the readable id of an ask, which most drawings use.
 AREA_FUNCTIONS = ["areaEntries", "cardArea", "areaOf", "ownKey", "tabOf", "inTab", "places", "boardTabs", "keptHere", "keepHere", "chosenTab", "chooseTab", "sessionChoiceLabel", "canMoveArea"]

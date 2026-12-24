@@ -346,7 +346,7 @@ def page_session_script(records, now, sessions=(), home="home"):
     """The page's session helpers under node with the record and the clock given."""
     page = PAGE.read_text()
     consts = [line for line in page.splitlines() if line.startswith(("const NOT_LISTENING_AFTER_MS", "const BUSY_AWAY_MS", "const pageOpenedAt", "const leftAt"))]
-    names = ["cardSession", "sessionsAtWork", "sessionNames", "switchedOn", "sessionLabels", "sessionLabel", "ownerChip", "waits", "isBusy", "notListening", "notListeningTip",
+    names = ["cardSession", "sessionsAtWork", "sessionNames", "sessionLabels", "sessionLabel", "ownerChip", "waits", "isBusy", "notListening", "notListeningTip",
              "sessionRecords", "nameHeard", "hooksSeen", "sessionRecord", "recordHover", "stopOf", "stopTime", "stopWords", "sessionMarks", "markSpans"]
     helpers = ["zoneName", "applyZone", "logTime", "showTime"]
     el_line = next(line for line in page.splitlines() if line.startswith("const el = "))
