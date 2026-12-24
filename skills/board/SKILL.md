@@ -265,6 +265,21 @@ folder as a background command (the Bash tool with `run_in_background`). `<name>
   it."). The page writes nothing for either: the stored `state` stays yours to write, and it still sets the card's
   place.
 
+## Connected on the page
+
+A new session in a folder with a board shows on the page by itself, and the person presses Connect there and gives it a
+name. The plugin's hook then wakes the session, with no command typed:
+
+- `river-board: the person pressed Connect for this session on their board <title> (<folder>). ...` names the session.
+  Follow "Resume a board" as that session, also when it is not the home session (then "Several sessions on one board"
+  holds too), and start the waiter with the command in the message. Then end the turn with one line. The page shows the
+  session as connected once its waiter runs; after two minutes without one it tells the person what to type.
+- `river-board: something waits for this session on the board <title> ...` comes when your waiter has been gone for a
+  minute and a reply or a due card waits. Run the command in the message in the background: it prints what waits. Stamp and
+  handle it as "Reading replies" says, and start the waiter again.
+
+The hook's messages say what happened; the person did not type them. What the person wants is in their replies on the board.
+
 ## Card numbers
 
 Every card has a number, shown on the page as `W<n>` (W for workstream): W1, W2, and so on. It is the integer field
@@ -1223,6 +1238,8 @@ The page sends Claude no requests. In the cog the person can:
 - tick "Board on my phone (private claude.ai page)", which the page writes as `meta/mirror.wanted`, and set the
   phone pushes for done cards, results and due cards, the hours of reads after a push and the quiet hours, which it
   writes to `meta/settings` (see "Board on the phone" and "Phone push");
+- tick "Offer new sessions to connect", on by default, which the page writes as `meta/settings.offerSessions`: the page
+  offers each new session in the board's folder, and the plugin's hooks look after the connected ones. It needs nothing from you;
 - tick "Overview in the morning digest", which the page writes as `meta/settings.overviewInDigest` (see "Written
   overview");
 - tick "Bob works without asking (risky)", shown on a board with an IBM Bob session, which the page writes as

@@ -12,7 +12,7 @@ A name river-board does not know gets one warning on stderr per process, and the
 Bob's adapter has three names the others lack, asked for only where present: note_session (the hooks note Bob's
 session id, which its shell does not have), more_checks (doctor's lines for Bob only) and SESSION_NAME (the session
 name board.py works as in a Bob shell, see board.agent_session). Claude Code's has stop_failure and stop_words (why a turn failed,
-board_stops.py), sign_in_ends (board_sign_in.py) and the helper_ names (the small session that reads the
+board_stops.py), sign_in_ends (board_sign_in.py) background_hook_session and running_sessions (Connect, board_waker.py and board_connect.py), and the helper_ names (the small session that reads the
 phone page, board_phone_helper.py). An adapter whose DRIVE_COMMAND is not None has the other
 DRIVE_ names too, and drive_problem: how the board runs that agent's turns (board_driver.py). Where it has conversation_file, the board looks before a turn
 whether another program has that file open. One with closed_mode can answer in

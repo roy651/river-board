@@ -314,7 +314,8 @@ class FindTest(ConnectBase):
         below = self.project / "src"
         below.mkdir()
         entry = lambda sid, folder, **more: dict({"sessionId": sid, "cwd": str(folder), "kind": "interactive", "name": "n-" + sid[:1], "startedAt": 1782990000000, "status": "idle", "pid": 1}, **more)
-        self.listed.write_text(json.dumps([entry(ALPHA_ID, self.project), entry(OTHER_ID, below, kind="background", state="blocked", status="waiting"), entry(THIRD_ID, tempfile.gettempdir()),
+        other_session = self.session()
+        self.listed.write_text(json.dumps([entry(ALPHA_ID, self.project), entry(OTHER_ID, below, kind="background", state="blocked", status="waiting", pid=other_session.pid), entry(THIRD_ID, tempfile.gettempdir()),
                                            {"cwd": str(self.project), "kind": "background"}, "x"]))
         self.start_server()
         self.waker()
@@ -329,6 +330,9 @@ class FindTest(ConnectBase):
         other = rows[OTHER_ID]
         self.assertEqual((other["reached"], other["type"], other["folder"], other["doing"]), (False, "/reload-plugins", "src", "in the background, waits for you"))
         self.assertEqual(self.press(OTHER_ID, name="docs")[0], 409)
+        other_session.kill()
+        other_session.wait()
+        self.assertEqual([row["sid"] for row in self.offers()], [ALPHA_ID])
         # One that was sent away is found again, and the board still does not reach it.
         self.press(answer="no")
         self.call("POST", "/api/connect/find", {"page": True})
@@ -422,6 +426,8 @@ class PageTest(unittest.TestCase):
         result = self.look(rows, """
 const lines = () => [...byId("offers").children].map(l => l.textContent);
 const result = { lines: lines(), buttons: buttons(byId("offers")), first: byId("offers").compareDocumentPosition(byId("streams")) & 4 };
+const inside = (inner, outer) => { const a = inner.getBoundingClientRect(), b = outer.getBoundingClientRect(); return a.top >= b.top && a.bottom <= b.bottom && a.left >= b.left && a.right <= b.right; };
+result.inside = [...byId("offers").querySelectorAll(".offer button")].every(b => inside(b, b.closest(".offer")));
 byId("offersMore").click(); await wait(50); result.all = lines().length; result.codex = lines()[3];
 const box = byId("offerName-""" + ALPHA_ID + """"); type(box, "taken"); box.focus();
 listeningChanged(listening); await wait(20); result.kept = [box.isConnected, document.activeElement === box];
@@ -434,9 +440,11 @@ finish(result);
         self.assertIn("Claude session does not listen as docs yet", result["lines"][1])
         self.assertIn("Type in itWork on the board as docsCopyTry again", result["lines"][1])
         self.assertIn("Running, not on this board: Claude session", result["lines"][2])
+        self.assertIn("After this and any message, it shows here with Connect", result["lines"][2])
         self.assertIn("/reload-plugins", result["lines"][2])
         self.assertEqual((result["lines"][3], result["all"], bool(result["first"])), ("1 more session", 5, True))
         self.assertEqual(result["buttons"], ["Connect", "Not this one", "Copy", "Try again", "Not this one", "Copy", "Not this one", "1 more session"])
+        self.assertTrue(result["inside"], "a button stands outside its line")
         self.assertIn("Codex reads what you write at its next turn", result["codex"])
         self.assertEqual((result["kept"], result["name"], result["after"]), ([True, True], "taken", False))
         self.assertEqual(result["refused"], "Not done: another session works as taken: choose another name.")

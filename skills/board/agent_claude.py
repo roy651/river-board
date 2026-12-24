@@ -590,7 +590,7 @@ def background_hook_session(hook):
 
 def running_sessions():
     """The sessions that run on this machine and the background ones that wait, from `claude agents --json`, the supported way to read
-    them: [{sid, folder, name, at, doing}], or None when it does not answer. A session without an id is left out."""
+    them: [{sid, folder, name, at, doing, pid}], or None when it does not answer. A session without an id is left out."""
     worked, printed = run_helper_command("agents", "--json") if cli_executable() else (False, "")
     try:
         listed = json.loads(printed) if worked else None
@@ -606,7 +606,7 @@ def session_entry(entry):
     doing = "works" if entry.get("status") == "busy" else "waits for you" if entry.get("status") == "waiting" or entry.get("state") == "blocked" else "idle"
     began = entry.get("startedAt")
     at = datetime.fromtimestamp(began / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if isinstance(began, (int, float)) else ""
-    return {"sid": entry["sessionId"], "folder": entry["cwd"], "name": str(entry.get("name") or ""), "at": at,
+    return {"sid": entry["sessionId"], "folder": entry["cwd"], "name": str(entry.get("name") or ""), "at": at, "pid": entry.get("pid"),
             "doing": ("in the background, " if entry.get("kind") == "background" else "") + doing}
 
 

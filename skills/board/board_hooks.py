@@ -34,6 +34,9 @@ names the adapter for a hook whose environment does not tell (Codex's hooks.json
 failed, when a turn ended with an error of the agent's service (Claude Code's StopFailure): it leaves a file for each board of
 the conversation that says why (board_stops.py), and asks no server, so a server that is down or hangs costs it nothing.
 
+start and prompt also offer the session of an agent without a waiter to the board (board_offers.py). On Claude Code a hook of its own
+does, which waits in the background and wakes the session (board_waker.py).
+
 An agent whose shell has no session id (the adapter has note_session: Bob) learns it from start and prompt, which note
 the session as the folder's latest (note_session below).
 An agent that names its own sessions (the adapter has SESSION_NAME: Bob) works as the session board.agent_session

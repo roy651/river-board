@@ -80,7 +80,7 @@ claude plugin install river-board --marketplace roy651/river-board
 
 A session that was already running loads it with `/reload-plugins`. A new session needs nothing. Then, in a session in your
 project's folder, type `/board open` (full form `/river-board:board`). The session offers the work streams it would put on the
-board and opens the page. Pick an option or write a reply, and press Send: while the header says "listening", your reply wakes the
+board and opens the page. From then on a new session in that folder shows on the page by itself: press Connect, and nothing is typed in it. Pick an option or write a reply, and press Send: while the header says "listening", your reply wakes the
 session with nothing typed in the chat.
 
 Updates: turn on auto-update once (`/plugin`, the Marketplaces tab, `river-board`, or `cc-plugins` when you installed it from there), and Claude Code installs new

@@ -8,6 +8,15 @@ plugin.json has no heading here.
 
 ## Unreleased
 
+- **A new session connects with one press.** A Claude Code session you start in the board's folder shows in a line above the cards, with
+  Connect and "Not this one". After Connect it wakes, joins the board under the name you see in the box, and listens. You type nothing,
+  and it spends nothing before that. `/board` works as before.
+- "Find running sessions" in the + menu shows the sessions that run in this folder already and are not on the board. A session that does not
+  know this version yet needs `/reload-plugins` typed in it once.
+- A session on the board that has stopped listening is woken when something waits for it, also after you resumed it.
+- Codex, Bob and Antigravity sessions show there too. Connect gives them their name on the board; they read what you write at their next turn, as before.
+- To turn all of this off, clear "Offer new sessions to connect" in the settings menu.
+
 - **The board runs Antigravity as it runs Bob, without a switch of its own.** "Let the board run Antigravity" is gone from the settings menu:
   what you write on a card of the session `antigravity` starts it, and each turn uses up some of your quota. Where that switch was off,
   what you wrote before this update starts nothing by itself. It goes along with your next note there.

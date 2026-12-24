@@ -13,6 +13,7 @@ from pathlib import Path
 import agent
 import board_hooks
 import board_offers
+import board_platform
 from board_cards import Refused
 from board_doctor import BUSY_AWAY, NOT_LISTENING_AFTER, parse_time
 
@@ -45,6 +46,9 @@ class Connect:
                 if offer and not board_offers.is_alive(offer):
                     board_offers.withdraw(self.project, sid)
                     offer = {}
+                if found and isinstance(found.get("pid"), int) and not board_platform.process_alive(found["pid"]):
+                    self.found.pop(sid)
+                    found = None
                 if not offer and not found:
                     continue
                 if self.on_the_board(sid) or (answer.get("answer") == "no" and not found):

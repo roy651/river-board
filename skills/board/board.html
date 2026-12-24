@@ -218,7 +218,8 @@ button.compactbtn.bad { color: var(--bad); border-color: var(--bad); }
 .offer .offerdo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 .offer label { color: var(--muted); font-size: 13px; }
 .offer input.line { width: 14em; max-width: 100%; padding: 4px 8px; }
-.offer code { font-family: var(--mono); font-size: 12.5px; padding: 2px 6px; background: var(--surface); border-radius: 3px; overflow-wrap: anywhere; }
+.offer .copy { position: static; }
+.offer pre { margin: 0; border: 0; white-space: pre-wrap; font-family: var(--mono); font-size: 12.5px; padding: 2px 6px; background: var(--surface); border-radius: 3px; overflow-wrap: anywhere; }
 h2 { font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
 section { min-width: 0; }
 .stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -6825,6 +6826,7 @@ function offerWords(offer) {
   else words.append("New session in this folder: ", who);
   const about = [offer.title ? offer.agent : "", offer.folder && "in " + offer.folder, offer.at && "since " + showTime(offer.at, Date.now() - logTime(offer.at) < 43200000 ? "time" : "stamp"), offer.doing].filter(Boolean).join(", ");
   words.append(" ", el("span", "offermeta", about));
+  if (offer.type && !offer.reached) words.append(el("div", "offermeta", offer.type === "/reload-plugins" ? "The board cannot reach it yet. After this and any message, it shows here with Connect." : "It was sent away here before."));
   if (!offer.wakes) words.append(el("div", "offermeta", offer.agent + " reads what you write at its next turn. Connect gives it its name on the board."));
   if (offerErrors[offer.sid]) words.append(el("div", "err", offerErrors[offer.sid]));
   return words;
@@ -6832,7 +6834,7 @@ function offerWords(offer) {
 function offerLine(offer) {
   const line = el("div", "offer"), act = el("div", "offerdo"), sid = offer.sid;
   const no = offerButton("offerNo-" + sid, "Not this one", () => answerOffer(sid, { answer: "no" }));
-  if (offer.type && (offer.state === "late" || !offer.reached)) act.append(el("label", null, "Type in it"), el("code", null, offer.type), copyButton(offer.type));
+  if (offer.type && (offer.state === "late" || !offer.reached)) act.append(el("label", null, "Type in it"), el("pre", null, offer.type), copyButton(offer.type));
   if (offer.state === "late") act.append(offerButton("offerAgain-" + sid, "Try again", () => answerOffer(sid, { answer: "connect", name: offer.name })));
   if (offer.state === "new" && offer.reached) {
     const name = el("input", "line"), label = el("label", null, "as");
