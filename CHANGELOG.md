@@ -6,34 +6,25 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
-## Unreleased
+## 0.51.0 (2026-12-24)
 
-- The page names the agent it means, or fits all of them. A card the board runs with Bob or Antigravity says so, and no longer that a
-  session listens. A due run waits for its agent by name. Compact shows only with Claude Code at home, and Claude Code's meters
-  say whose they are beside another agent.
-- The phone page's button on a card is "Write a note", since the note goes to whichever agent works on the card. The session publishes the
-  page once more for it.
-- **What Bob and Antigravity ask reaches your phone**, when the home session is one of Claude Code's: a permission, a question, or why the
-  board stopped, and a card they finished when you ticked "Cards done". The home session wakes for it after 20 seconds, once for all that
-  waits, and not while you are at the board's page. You can answer on the phone page. It costs a turn of the home session, and none where you switched
-  Claude's phone push off.
-- A turn's list of what ran without a question names the files Bob changed too, such as "changed auth/a.txt", as Antigravity's does.
-- The i of an Antigravity tab says why Explain and the written overview do not run through it: it has no mode without tools.
-- The i of a Bob tab and the connection check have the line that opens Bob's conversation again in a terminal, as for the other agents.
-- When a conversation of Bob or Antigravity is in use in another window, the card says since when and what to do there. The board goes on by itself.
-- Quota used up, signed out, too old or gone: the same words and the same two buttons, "Try again" and "Leave it", for Bob and for Antigravity.
-  A used-up quota is told as such, with what the agent says, and no longer as "could not finish" with a line of code. While an agent is
-  too old or gone, the line under your reply says that the board looks again every 2 minutes.
-- **First steps.** A new board shows what to do first, for its agent, in place of the empty page: what to start, what to press when Codex asks
-  about the folder and the hooks, what to type, each with a Copy button. A step gets its tick by itself once the board noticed it, and the
-  panel goes when all are done. The settings menu opens it again, and an agent you add to a board later brings its own.
-- **Update now** in What's new. The board shows what the update does, and one press does it: it runs the installer again for the agents that
-  use its copy, or Claude Code's own two commands, then restarts, and the page reloads. It waits while an agent the board runs is at work.
-  An update that fails says why, and the version you had goes on. Where the board cannot do it, it shows the command once.
-- **One line that installs and joins a team**: `... install.sh | sh -s -- --join <link>`. It asks once, with everything it will do. The
-  invite on the Team page shows that line beside the link.
-- `--agent` of the installer can be given more than once.
-- Fixed: the log of the board's server (`.claude/board/server.log`) had the invite link of a team in it. It no longer writes it.
+- **The board runs Codex.** What you write on a card of the session `codex` starts it, from Codex 0.180 on, and each turn uses up some of your plan's
+  limits. Its requests and questions come to the card as asks, with "Allow once" and "Deny", and "Watch Codex" shows what it says and does. It keeps
+  its own sandbox. What you wrote before this update starts nothing by itself: it goes along with your next note there.
+- In a folder Codex does not know, the board asks you once, "May Codex work in this folder?", names the whole repository that Codex then trusts, and starts nothing before.
+- By itself Codex lets a model answer its requests when it may write files. In a turn the board runs, they come to you, also when you told Codex in a terminal, or in its settings, never to ask.
+- In a turn of the board Codex never has the network open, also when your Codex settings open it: it asks you for each request.
+- What decides whether an agent asks you is now kept outside the project too, where no agent's sandbox can write: the "works without asking" switches, what you
+  said no to, the folders you allowed, and your answers to requests set aside. After you move a board to another folder or machine these switches are off, and
+  the page says so once. This update takes over what your board has.
+- A no to a request holds more widely while an agent works without asking, for Codex and Antigravity: for the same command in another folder, and for each file of a change.
+- "Codex works without asking (risky)" in the settings menu, off by default, as for Antigravity: the board allows each request once, and still asks on a card with a
+  teammate's text and about what you said no to.
+- River Board's hooks need no trust for these turns: the board hands over your words itself. The hooks are for the sessions you type in.
+- A Codex session works as the session `codex` on a board, as Bob works as `bob`. Where the home session was always
+  Codex's, it stays that. A note on a card of Claude Code's never starts Codex.
+- When Codex's sandbox keeps `board.py` from the board, it says that, with the two ways you have. It said that the server did not start.
+- `doctor` asks Codex whether you trust river-board's hooks. The first steps say what Codex really asks, and the page gives `codex resume <id>` for a Codex session.
 - **A new session connects with one press.** A Claude Code session you start in the board's folder shows in a line above the cards, with
   Connect and "Not this one". After Connect it wakes, joins the board under the name you see in the box, and listens. You type nothing,
   and it spends nothing before that. `/board` works as before.
@@ -51,19 +42,6 @@ plugin.json has no heading here.
 - The installer makes the command `river-board`, and offers an icon once: an app on a Mac, an entry of the applications menu on Linux.
   With `--yes` it makes no icon, with `--icon` it does. `--uninstall` takes both away. If you have River Board already, run the install line
   again to get them.
-- **The board runs Codex.** What you write on a card of the session `codex` starts it, from Codex 0.180 on, and each turn uses up some of your plan's
-  limits. Its requests and questions come to the card as asks, with "Allow once" and "Deny", and "Watch Codex" shows what it says and does. It keeps
-  its own sandbox. What you wrote before this update starts nothing by itself: it goes along with your next note there.
-- In a folder Codex does not know, the board asks you once, "May Codex work in this folder?", names the whole repository that Codex then trusts, and starts nothing before.
-- By itself Codex lets a model answer its requests when it may write files. In a turn the board runs, they come to you, also when you told Codex in a terminal, or in its settings, never to ask.
-- A no to a request holds more widely while an agent works without asking, for Codex and Antigravity: for the same command in another folder, and for each file of a change.
-- "Codex works without asking (risky)" in the settings menu, off by default, as for Antigravity: the board allows each request once, and still asks on a card with a
-  teammate's text and about what you said no to.
-- River Board's hooks need no trust for these turns: the board hands over your words itself. The hooks are for the sessions you type in.
-- A Codex session works as the session `codex` on a board, as Bob works as `bob`. Where the home session was always
-  Codex's, it stays that. A note on a card of Claude Code's never starts Codex.
-- When Codex's sandbox keeps `board.py` from the board, it says that, with the two ways you have. It said that the server did not start.
-- `doctor` asks Codex whether you trust river-board's hooks. The first steps say what Codex really asks, and the page gives `codex resume <id>` for a Codex session.
 - **The header shows the usage of all agents, and a click opens the panel**: each quota with its reset, a mark where an even pace would stand,
   and whether it lasts until then. The burn rate of your Claude sessions and their helpers by the hour. Each session's context window, tokens
   and share of today. It takes the place of the three meters and the Compact button. Compact is now a menu beside the home session in the panel.
@@ -72,10 +50,32 @@ plugin.json has no heading here.
 - Antigravity's quota and the limits of Codex's plan come from their own commands, every 15 minutes while a page is open.
 - When a quota will be used up at least 30 minutes before its reset, the log and the morning digest say so. "A quota that will not last until its
   reset" in the cog, under Phone, sends it to your phone too. It is off by default.
-- What decides whether an agent asks you is now kept outside the project too, where no agent's sandbox can write: the "works without asking" switches, what you
-  said no to, the folders you allowed, and your answers to requests set aside. After you move a board to another folder or machine these switches are off, and
-  the page says so once. This update takes over what your board has.
-- In a turn of the board Codex never has the network open, also when your Codex settings open it: it asks you for each request.
+- **First steps.** A new board shows what to do first, for its agent, in place of the empty page: what to start and what to
+  type, each with a Copy button. A step gets its tick by itself once the board noticed it, and the
+  panel goes when all are done. The settings menu opens it again, and an agent you add to a board later brings its own.
+- **Update now** in What's new. The board shows what the update does, and one press does it: it runs the installer again for the agents that
+  use its copy, or Claude Code's own two commands, then restarts, and the page reloads. It waits while an agent the board runs is at work.
+  An update that fails says why, and the version you had goes on. Where the board cannot do it, it shows the command once.
+- **One line that installs and joins a team**: `... install.sh | sh -s -- --join <link>`. It asks once, with everything it will do. The
+  invite on the Team page shows that line beside the link.
+- `--agent` of the installer can be given more than once.
+- **What Bob and Antigravity ask reaches your phone**, when the home session is one of Claude Code's: a permission, a question, or why the
+  board stopped, and a card they finished when you ticked "Cards done". The home session wakes for it after 20 seconds, once for all that
+  waits, and not while you are at the board's page. You can answer on the phone page. It costs a turn of the home session, and none where you switched
+  Claude's phone push off.
+- A turn's list of what ran without a question names the files Bob changed too, such as "changed auth/a.txt", as Antigravity's does.
+- Quota used up, signed out, too old or gone: the same words and the same two buttons, "Try again" and "Leave it", for Bob and for Antigravity.
+  A used-up quota is told as such, with what the agent says, and no longer as "could not finish" with a line of code. While an agent is
+  too old or gone, the line under your reply says that the board looks again every 2 minutes.
+- When a conversation of Bob or Antigravity is in use in another window, the card says since when and what to do there. The board goes on by itself.
+- The i of a Bob tab and the connection check have the line that opens Bob's conversation again in a terminal, as for the other agents.
+- The i of an Antigravity tab says why Explain and the written overview do not run through it: it has no mode without tools.
+- The page names the agent it means, or fits all of them. A card the board runs with Bob or Antigravity says so, and no longer that a
+  session listens. A due run waits for its agent by name. Compact shows only with Claude Code at home, and Claude Code's meters
+  say whose they are beside another agent.
+- The phone page's button on a card is "Write a note", since the note goes to whichever agent works on the card. The session publishes the
+  page once more for it.
+- Fixed: the log of the board's server (`.claude/board/server.log`) had the invite link of a team in it. It no longer writes it.
 
 ## 0.50.1 (2026-12-24)
 
