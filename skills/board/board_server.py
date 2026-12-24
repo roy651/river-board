@@ -822,7 +822,7 @@ class Store:
                     self.persist(collection, doc_id, doc)
             except OSError as error:
                 self.put_back(done)
-                raise Refused(500, "the batch was not applied: " + str(error))
+                raise Refused(500, "the batch was not applied: " + str(error)) from error
             for collection in dict.fromkeys(collection for collection, _, _ in planned if collection in SNAPSHOT_COLLECTIONS):
                 self.broadcast(event_text("docs", {"collection": collection, "docs": self.listing(collection)}))
             if any(collection == board_work.COLLECTION for collection, _, _ in planned):
@@ -1354,6 +1354,8 @@ class Handler(BaseHTTPRequestHandler):
             route(urlparse(self.path))
         except Refused as refusal:
             self.send_json(refusal.status, {"error": str(refusal)})
+        except board_team.LocalFile as error:
+            self.send_json(500, {"error": str(error)})
 
     def check_caller(self):
         """Only this server's own page and board.py get in. Another web page on this machine cannot send this
@@ -1412,7 +1414,7 @@ class Handler(BaseHTTPRequestHandler):
                                  "driven": store.driver.driven_names() if store.driver else [], "working": bool(store.driver and store.driver.working()),
                                  "version": self.server.version, "board": str(PAGE.resolve().with_name("board.py")),
                                  "installed": install[1]["version"] if install else None,
-                                 "published": published["version"] if published else None, "clone": clone, "team": self.server.team.info(),
+                                 "published": published["version"] if published else None, "clone": clone, "team": self.server.team.info_for_ping(),
                                  "explain": board_explain.for_page(store), "signIn": board_sign_in.reminder() if store.count("page") else None,
                                  "phone": store.phone_view()})
         elif url.path == "/api/changelog":

@@ -2416,7 +2416,7 @@ def replace_file(path, data):
             file.write(data)
         if path.exists():
             shutil.copymode(path, temporary)
-        os.replace(temporary, path)
+        board_platform.replace(temporary, path)
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise

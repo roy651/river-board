@@ -334,3 +334,17 @@ def replace(source, target):
         except PermissionError:
             time.sleep(REPLACE_PAUSE)
     os.replace(source, target)
+
+
+def read_text(path):
+    """A file's text. On Windows a file cannot be opened at the moment another thread or process swaps a new one into its
+    place, so the read is tried again as long as replace is. A missing file raises FileNotFoundError at once. Any other error that
+    stays is raised too: a caller must not take such a file for a missing one."""
+    for _ in range(REPLACE_TRIES - 1 if windows() else 0):
+        try:
+            return path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            raise
+        except OSError:
+            time.sleep(REPLACE_PAUSE)
+    return path.read_text(encoding="utf-8")

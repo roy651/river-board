@@ -28,6 +28,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import agent
+import board_platform
 
 OPTION = "check_updates"
 OFF_FILE = "check_updates_off"
@@ -173,7 +174,7 @@ def keep(base, entry):
         descriptor, temporary = tempfile.mkstemp(dir=folder(), prefix=CACHE_FILE + ".", suffix=".tmp")
         with os.fdopen(descriptor, "w", encoding="utf-8") as file:
             json.dump(kept, file)
-        os.replace(temporary, folder() / CACHE_FILE)
+        board_platform.replace(temporary, folder() / CACHE_FILE)
     except OSError:
         if temporary:
             try:
