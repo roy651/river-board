@@ -3,13 +3,15 @@ order and their fields as recorded from the real one, and no model. The requests
 that waits are built from its own schema (`codex app-server generate-json-schema`), since the real one sent none in the tries.
 Its folder is $FAKE_CODEX, with plan.json {"version", "turns": [[step, ...], ...]} and log.jsonl, as fake_bob.py has them. Beside those:
 
-  plan.json      "trusted": [folder, ...], "sandbox_mode": what its settings hold, "hooks": the entries of hooks/list
+  plan.json      "trusted": [folder, ...], "config": what else its settings hold, "hooks": the entries of hooks/list
+                 "forces": what holds for a conversation whatever the client asks for, as a company's rule does
   signed_out     while that file is there, no account is signed in
   busy           while it is there, another program has every conversation open
 """
 
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -160,12 +162,31 @@ def step_of(turn, step):
         turn.ask(step["unknown"], itemId="x", command="rm -r .")
     if "helper" in step:  # an agent of the agent, with a conversation of its own
         tell("item/agentMessage/delta", threadId="another", turnId="t", itemId="h", delta=step["helper"])
+        for when, status in (("started", "inProgress"), ("completed", "completed")) if "runs" in step else ():
+            tell("item/" + when, threadId="another", turnId="t", item={"type": "commandExecution", "id": "helpers", "command": "/bin/zsh -lc '" + step["runs"] + "'", "cwd": os.getcwd(), "status": status})
         tell("turn/completed", threadId="another", turn={"id": "t", "status": "completed", "items": []})
     if "fail" in step:
         return {"status": "failed", "error": dict({"message": "It failed.", "codexErrorInfo": None}, **step["fail"])}
     if "die" in step:
         os._exit(3)
+    if "lingers" in step:
+        linger(turn, step["lingers"])
     return None
+
+
+def linger(turn, seconds):
+    """A command that runs for long, in a group of its own as the real one has it, and that the server ends itself once its input closes, in
+    its own time."""
+    turn.command("sleep 600")
+    child = subprocess.Popen(["sleep", "600"], start_new_session=True)
+    log("child", number=child.pid)
+    for line in sys.stdin:
+        if json.loads(line).get("method") == "turn/interrupt":
+            log("interrupt")
+    fake_bob.time.sleep(seconds)
+    child.kill()
+    log("end")
+    os._exit(0)
 
 
 def run(sid, turn_input):
@@ -188,6 +209,17 @@ def run(sid, turn_input):
     tell("turn/completed", threadId=sid, turn=dict({"id": turn.id, "items": [], "itemsView": "summary"}, **(end or {"status": "completed", "error": None})))
 
 
+def settings_of(sid, params):
+    """What holds for the conversation now, as the real one says it: what it had, changed by what the client names."""
+    more = plan().get("config", {}).get("sandbox_workspace_write") or {}
+    kinds = {"read-only": {"type": "readOnly", "networkAccess": False}, "danger-full-access": {"type": "dangerFullAccess"},
+             "workspace-write": {"type": "workspaceWrite", "writableRoots": more.get("writable_roots") or [], "networkAccess": more.get("network_access") is True}}
+    named = dict({key: params[key] for key in ("approvalPolicy", "approvalsReviewer") if key in params}, **({"sandbox": kinds[params["sandbox"]]} if "sandbox" in params else {}))
+    first = {"approvalPolicy": "on-request", "approvalsReviewer": "auto_review", "sandbox": kinds["read-only"]}
+    now = kept("settings", lambda before: dict(before or {}, **{sid: dict((before or {}).get(sid) or first, **named)}))[sid]
+    return dict(now, **plan().get("forces", {}))
+
+
 def refused(text, code=-32600):
     return {"error": {"code": code, "message": text}}
 
@@ -201,7 +233,7 @@ def answer(method, params):
         return {"result": {"account": None if flag("signed_out") else {"type": "chatgpt", "email": "mia@example.com", "planType": "pro"}, "requiresOpenaiAuth": True}}
     if method == "config/read":
         projects = {folder: {"trust_level": "trusted"} for folder in plan()["trusted"]}
-        return {"result": {"config": {"projects": projects or None, "sandbox_mode": plan().get("sandbox_mode")}, "origins": {}}}
+        return {"result": {"config": {"projects": projects or None, "sandbox_mode": None, **plan().get("config", {})}, "origins": {}}}
     if method == "hooks/list":
         return {"result": {"data": [{"cwd": params["cwds"][0], "hooks": plan().get("hooks", []), "warnings": [], "errors": []}]}}
     if method == "account/rateLimits/read":
@@ -209,14 +241,14 @@ def answer(method, params):
     if method == "thread/start":
         sid = "thread-" + str(kept("opened", lambda n: (n or 0) + 1))
         log("open", sid=sid, params=params)
-        return {"result": {"thread": {"id": sid}, "approvalPolicy": "on-request"}}
+        return {"result": dict(settings_of(sid, params), thread={"id": sid})}
     if method == "thread/resume":
         log("load", sid=params["threadId"], params=params)
         if flag("busy"):
             return refused("thread " + params["threadId"] + " already has an active writer")
         if params["threadId"] not in (kept("items") or {}):
             return refused("no rollout found for thread id " + params["threadId"])
-        return {"result": {"thread": {"id": params["threadId"]}}}
+        return {"result": dict(settings_of(params["threadId"], params), thread={"id": params["threadId"]})}
     if method == "thread/items/list":  # in pages of two
         items, start = (kept("items") or {}).get(params["threadId"], []), int(params.get("cursor") or 0)
         return {"result": {"data": items[start:start + 2], "nextCursor": str(start + 2) if start + 2 < len(items) else None}}
@@ -234,7 +266,7 @@ def main():
         message = fake_bob.receive()
         if message.get("method") == "turn/start":
             send(id=message["id"], result={"turn": {"id": "turn-" + str((kept("turns") or 0) + 1), "status": "inProgress", "items": []}})
-            log("reviewer", reviewer=message["params"].get("approvalsReviewer"))
+            log("settings", **{key: message["params"].get(key) for key in ("approvalsReviewer", "approvalPolicy", "sandboxPolicy")})
             run(message["params"]["threadId"], message["params"]["input"])
         elif "id" in message and "method" in message:
             send(id=message["id"], **answer(message["method"], message.get("params") or {}))

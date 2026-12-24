@@ -17,9 +17,12 @@ from unittest import mock
 
 from test_board import wait_until
 from test_driver_0420 import DriverTest, TESTS, after
+import agent_antigravity
 import agent_codex
 import app_server_client
+import acp_client
 import board_allow
+import board_aside
 import board_driver
 import board_handover
 import board_parts
@@ -104,15 +107,30 @@ class TurnTest(CodexTest):
         self.assertNotIn("Its status:", self.heard("prompt")[1]["context"])  # the board's status comes once
         self.assertEqual(self.lines("cx")[-1]["tokens"], 1100)  # of this turn alone
 
-    def test_the_person_reviews_and_the_sandbox_is_codexs_own(self):
-        """Else a model of Codex would answer the requests by itself, as the real one did in the try."""
+    def test_a_conversation_set_to_never_ask_in_a_terminal_asks_on_the_board(self):
+        """The real one keeps "never" and "no sandbox" over a resume, and lets a model answer unless the person is named as the reviewer."""
         self.closed(self.write("One"))
+        kept = json.loads((self.fake / "kept.json").read_text())
+        kept["settings"]["thread-1"] = {"approvalPolicy": "never", "approvalsReviewer": "auto_review", "sandbox": {"type": "dangerFullAccess"}}
+        (self.fake / "kept.json").write_text(json.dumps(kept))
         self.closed(self.write("Two"))
-        opened, loaded = self.heard("open")[0]["params"], self.heard("load")[0]["params"]
-        self.assertEqual([place["approvalsReviewer"] for place in (opened, loaded)], ["user", "user"])
-        self.assertEqual({entry["reviewer"] for entry in self.heard("reviewer")}, {"user"})
-        self.assertNotIn("sandbox", opened)
-        self.assertNotIn("approvalPolicy", opened)
+        wanted = {"approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "workspace-write"}
+        for params in (self.heard("open")[0]["params"], self.heard("load")[0]["params"]):
+            self.assertEqual({key: params.get(key) for key in wanted}, wanted)
+        self.assertEqual([(entry["approvalPolicy"], entry["approvalsReviewer"], entry["sandboxPolicy"]["type"]) for entry in self.heard("settings")], [("on-request", "user", "workspaceWrite")] * 2)
+
+    def test_when_codex_confirms_something_else_no_turn_starts(self):
+        full, root = {"type": "dangerFullAccess"}, {"type": "workspaceWrite", "networkAccess": False, "writableRoots": ["/elsewhere"]}
+        for forced, named in (({"approvalPolicy": "never"}, "approvalPolicy"), ({"approvalsReviewer": "auto_review"}, "approvalsReviewer"), ({"sandbox": full}, "sandbox"),
+                              ({"sandbox": {"type": "workspaceWrite", "networkAccess": True}}, "sandbox"), ({"sandbox": root}, "sandbox"), ({"sandbox": None}, "sandbox")):
+            with self.subTest(forced):
+                self.script(forces=forced)
+                self.write("Hello")
+                (ask, item), = self.open_asks()
+                self.assertEqual((item["title"], item["blocks"][0]["v"]), ("Codex could not finish", "Codex did not take the settings under which it asks you (" + named + "), so the board started nothing."))
+                self.answer(ask, "Leave it")
+                self.assertTrue(wait_until(lambda: not self.asks(), 10))
+        self.assertEqual(self.heard("prompt"), [])
 
     def test_no_word_of_ours_names_a_command_of_the_board(self):
         self.put("items", "gave", stream="cx2", kind="moved", askedBy="you", status="answered", title="Moved to codex", reply="", repliedAt=after(0))
@@ -154,10 +172,10 @@ class TurnTest(CodexTest):
         self.assertTrue(entries[1]["text"].startswith(board_driver.PROMPT))
         self.assertNotIn("reply", entries[1]["text"])
 
-    def test_a_helper_with_its_own_conversation_ends_no_turn(self):
-        self.script([{"helper": "Not for the card."}, {"say": "Mine."}])
+    def test_a_helper_with_its_own_conversation_ends_no_turn_and_what_it_runs_is_said(self):
+        self.script([{"helper": "Not for the card.", "runs": "make docs"}, {"say": "Mine."}])
         self.closed(self.write("Go"))
-        self.assertEqual(self.lines("cx")[-1]["text"], "Mine.")
+        self.assertEqual((self.lines("cx")[-1]["text"], self.lines("cx")[-1]["ran"]["commands"]), ("Mine.", ["make docs"]))
 
 
 class AskTest(CodexTest):
@@ -204,7 +222,17 @@ class AskTest(CodexTest):
         note, ask, item = self.one_ask({"permit": "curl https://example.com", "request": request})
         self.assertEqual(item["title"], "Codex asks: reach example.com (https)")
         self.assertIn("curl https://example.com", json.dumps(item["blocks"]))
+        turn = self.store.driver.sessions["codex"].now
+        self.assertEqual(([call["status"] for call in turn.tools.values()][0], board_aside.works(turn)), ("in_progress", True))  # the command runs and waits for the network
+        self.assertEqual(self.store.driver.kept["turns"]["codex"]["tool"], "curl https://example.com")  # which a restarted server must know
         self.answer(ask, "Allow once")
+        self.closed(note, ask)
+        self.assertEqual(self.lines("cx")[-1]["ran"]["commands"], ["curl https://example.com"])
+
+    def test_words_for_a_running_command_leave_it_started(self):
+        note, ask, item = self.one_ask({"permit": "python3", "request": {"kind": "writeStdin"}})
+        self.assertEqual((item["title"], self.store.driver.kept["turns"]["codex"]["tool"]), ("Codex asks: write to a command that runs", "python3"))
+        self.answer(ask, "Deny")
         self.closed(note, ask)
 
     def test_more_access_is_for_this_turn_only(self):
@@ -290,14 +318,15 @@ class FolderTest(CodexTest):
     def test_the_person_is_asked_once_before_anything_starts(self):
         note = self.write("Hello")
         (ask, item), = self.open_asks()
-        self.assertEqual((item["title"], item["options"], item["blocks"][0]["v"]), ("May Codex work in this folder?", ["Yes, trust this folder", "Leave it"], str(self.project)))
+        self.assertEqual((item["title"], item["options"], item["blocks"][0]["v"]), ("May Codex work in this folder?", ["Yes, trust this folder", "Leave it"], str(self.project.resolve())))
+        self.assertIn("Codex notes nothing", item["blocks"][1]["v"])
         self.assertEqual((self.heard("open"), self.heard("prompt")), ([], []))
         self.answer(ask, "Yes, trust this folder")
         self.closed(note, ask)
         self.assertEqual(self.heard("open")[0]["params"]["sandbox"], "workspace-write")
         self.closed(self.write("Again"))
         self.assertEqual((self.asks(), self.heard("load")[0]["params"]["sandbox"]), ([], "workspace-write"))
-        self.assertEqual(json.loads((self.project / ".claude" / "board" / "drive.json").read_text())["folders"], {"codex": [str(self.project)]})
+        self.assertEqual(json.loads((self.project / ".claude" / "board" / "drive.json").read_text())["folders"], {"codex": [str(self.project.resolve())]})
 
     def test_leave_it_starts_nothing(self):
         note = self.write("Hello")
@@ -308,13 +337,44 @@ class FolderTest(CodexTest):
         self.write("And now?")
         self.assertEqual(self.open_asks()[0][1]["title"], "May Codex work in this folder?")
 
-    def test_a_sandbox_of_the_persons_settings_stays(self):
-        self.script(sandbox_mode="read-only")
-        self.write("Hello")
-        (ask, _), = self.open_asks()
-        self.answer(ask, "Yes, trust this folder")
-        self.assertTrue(wait_until(lambda: self.heard("open"), 10))
-        self.assertNotIn("sandbox", self.heard("open")[0]["params"])
+    def test_the_question_names_the_repository_that_codex_will_trust(self):
+        (self.project / ".git").mkdir()
+        inside = self.project / "docs" / "deep"
+        inside.mkdir(parents=True)
+        self.assertEqual(agent_codex.trust_target(inside), self.project.resolve())
+        with mock.patch.object(self.store.driver, "conversation", return_value=(None, str(inside), "")):
+            note = self.write("Hello")
+            (ask, item), = self.open_asks()
+            self.assertEqual(item["blocks"][0]["v"], str(self.project.resolve()))
+            self.assertIn("as trusted: that counts in the terminal too", item["blocks"][1]["v"])
+            self.answer(ask, "Yes, trust this folder")
+            self.closed(note, ask)
+
+    def test_the_home_folder_is_not_offered(self):
+        for home in (self.project.resolve(), self.project.resolve() / "mia"):
+            with self.subTest(home), mock.patch.dict(os.environ, HOME=str(home)):
+                self.write("Hello")
+                (ask, item), = self.open_asks()
+                self.assertEqual((item["title"], item["options"], item["blocks"][1]["v"]), ("Codex cannot work in this folder", ["Try again"], agent_codex.FOLDER_TOO_WIDE))
+                self.put("items", ask, "update", status="closed")
+        self.assertEqual(self.heard("open"), [])
+
+    def test_the_persons_settings_make_it_narrower_and_never_wider(self):
+        def place(level="trusted", **config):
+            client = mock.Mock()
+            client.call.return_value = {"config": dict({"projects": {str(self.project.resolve()): {"trust_level": level}}}, **config)}
+            found = agent_codex.folder_place(client, self.project, False)
+            return found["sandbox"], found["approvalPolicy"], found["sandboxLimits"]["network"]
+        self.assertEqual(place(), ("workspace-write", "on-request", False))
+        self.assertEqual(place(sandbox_workspace_write={"network_access": True}), ("workspace-write", "on-request", True))
+        self.assertEqual(place(sandbox_mode="danger-full-access", approval_policy="never"), ("workspace-write", "on-request", False))
+        self.assertEqual(place(default_permissions=":danger-full-access"), ("workspace-write", "on-request", False))
+        self.assertEqual(place(approval_policy="untrusted")[1], "untrusted")
+        self.assertEqual(place(approval_policy={"granular": {}})[1], "untrusted")
+        self.assertEqual(place(level="untrusted")[1], "untrusted")
+        for narrow in ({"sandbox_mode": "read-only"}, {"default_permissions": ":read-only"}, {"default_permissions": "mine"}, {"sandbox_mode": "something new"},
+                       {"sandbox_mode": "workspace-write", "default_permissions": ":read-only"}, {"sandbox_workspace_write": {"something_new": True, "network_access": True}}):
+            self.assertEqual(place(**narrow), ("read-only", "on-request", False), narrow)
 
     def test_a_trusted_checkout_counts_for_its_folders_and_worktrees(self):
         base = Path(tempfile.mkdtemp(prefix="board-git-")).resolve()
@@ -324,9 +384,12 @@ class FolderTest(CodexTest):
         (base / "tree").mkdir()
         (base / "tree" / ".git").write_text("gitdir: " + str(base / "repo" / ".git" / "worktrees" / "tree") + "\n")
         (base / "beside").mkdir()
+        (base / "repo" / ".git" / "modules" / "mod").mkdir(parents=True)
+        (base / "repo" / "mod").mkdir()
+        (base / "repo" / "mod" / ".git").write_text("gitdir: ../.git/modules/mod\n")  # a submodule, which Codex trusts for itself
         client = mock.Mock()
         client.call.return_value = {"config": {"projects": {str(base / "repo"): {"trust_level": "trusted"}}}}
-        self.assertEqual([agent_codex.folder_place(client, base / name, False) for name in ("repo", "repo/sub", "tree", "beside")], [{}, {}, {}, None])
+        self.assertEqual([agent_codex.folder_place(client, base / name, False) is not None for name in ("repo", "repo/sub", "tree", "beside", "repo/mod")], [True, True, True, False, False])
 
 
 class AloneTest(CodexTest):
@@ -362,7 +425,7 @@ class AloneTest(CodexTest):
         session_no = {"rawInput": {"command": "touch b"}, "kind": "execute"}
         note = self.write("Go")
         (form, _), = self.open_asks()
-        self.store.driver.kept["refused"]["codex"] = [board_allow.subject(session_no)]  # an earlier no to this command
+        board_allow.note_no(self.store.driver.sessions["codex"], session_no)  # an earlier no to this command
         self.answer(form, "Tea")
         (ask, item), = [pair for pair in self.wait_for_title("Codex asks: touch b")]
         self.answer(ask, "Deny")
@@ -440,6 +503,96 @@ class StopTest(CodexTest):
         self.assertEqual((self.answered(), self.heard("ran")), ({"decision": "cancel"}, []))
 
 
+    def test_a_command_that_runs_is_gone_after_the_board_ends_the_turn(self):
+        """It is in a group of its own, so only Codex can end it: it is told to stop, and gets longer than the three seconds of the others."""
+        with mock.patch.object(acp_client, "STOP_SECONDS", 0.5):
+            self.script([{"lingers": 1.5}])
+            self.write("Wait")
+            self.assertTrue(wait_until(lambda: self.heard("child"), 10))
+            self.store.driver.sessions["codex"].client.stop()
+        self.assertEqual([entry["what"] for entry in self.heard()][-2:], ["interrupt", "end"])
+        self.assertFalse(self.alive(self.heard("child")[0]["number"]))
+
+    def test_the_end_of_the_boards_server_gives_it_that_time_too(self):
+        with mock.patch.object(board_driver, "STOP_SECONDS", 0.5):
+            self.script([{"lingers": 1.5}])
+            self.write("Wait")
+            self.assertTrue(wait_until(lambda: self.heard("child"), 10))
+            self.store.driver.stop()
+        self.assertIn("interrupt", [entry["what"] for entry in self.heard()])
+        self.assertFalse(self.alive(self.heard("child")[0]["number"]))
+
+    def alive(self, pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
+
+
+class SameThingTest(CodexTest):
+    """A no holds for the same thing in another form."""
+
+    def setUp(self):
+        super().setUp()
+        self.session = board_driver.Session(self.store.driver, "codex", agent_codex)
+        self.turn = board_driver.Turn("thread-1", [({"id": "cx"}, {"id": "x"})])
+
+    def persons(self, call):
+        return board_allow.is_the_persons(self.session, self.turn, call)
+
+    def network(self, host, command="curl x", protocol="https"):
+        return {"kind": "fetch", "title": "reach " + host, "rawInput": {"host": host, "protocol": protocol, "for the command": command}}
+
+    def files(self, *paths, kind="edit"):
+        return {"kind": kind, "locations": [{"path": path} for path in paths], "content": []}
+
+    def command(self, text, cwd=None):
+        return {"kind": "execute", "rawInput": dict({"command": text}, **({"cwd": cwd} if cwd else {}))}
+
+    def test_a_host_is_the_same_by_any_command_and_protocol(self):
+        board_allow.note_no(self.session, self.network("example.com"))
+        self.assertTrue(self.persons(self.network("Example.com", "wget y", "http")))
+        self.assertTrue(self.persons(self.command("wget https://example.com/a")))
+        self.assertFalse(self.persons(self.network("example.org")))
+        board_allow.note_yes(self.session, self.network("example.com", "other"))
+        self.assertFalse(self.persons(self.network("example.com")))
+
+    def test_the_network_for_a_command_that_got_a_no(self):
+        board_allow.note_no(self.session, self.command("make"))
+        self.assertTrue(self.persons(self.network("example.com", "make")))
+
+    def test_each_file_of_a_change_counts(self):
+        board_allow.note_no(self.session, self.files("/x/a", "/x/b"))
+        for call in (self.files("/x/b"), self.files("/x/c", "/x/a"), self.files("/x/a", kind="delete"), self.files("/x/../x/B")):
+            self.assertTrue(self.persons(call), call)
+        self.assertFalse(self.persons(self.files("/x/c")))
+        board_allow.note_yes(self.session, self.files("/x/a"))
+        self.assertEqual((self.persons(self.files("/x/a")), self.persons(self.files("/x/b"))), (False, True))
+
+    def test_an_allow_in_another_folder_does_not_clear_a_no(self):
+        board_allow.note_no(self.session, self.command("rm -r build", "/a"))
+        self.assertTrue(self.persons(self.command("rm  -r build", "/b")))
+        board_allow.note_yes(self.session, self.command("rm -r build", "/b"))
+        self.assertTrue(self.persons(self.command("rm -r build", "/a")))
+        board_allow.note_yes(self.session, self.command("rm -r build", "/a"))
+        self.assertFalse(self.persons(self.command("rm -r build", "/a")))
+
+    def test_a_no_from_before_still_holds(self):
+        """The keys that 0.49.1 and 0.50.0 wrote."""
+        self.store.driver.kept["refused"]["codex"] = [board_allow.subject(self.command("make")), board_allow.subject(self.files("/x/a"))]
+        self.assertTrue(self.persons(self.command("make", "/b")) and self.persons(self.files("/x/a")))
+        board_allow.note_yes(self.session, self.command("make", "/b"))
+        self.assertFalse(self.persons(self.command("make", "/b")))
+
+    def test_why_it_asks_is_known_of_codex_alone(self):
+        call = dict(self.command("make"), toolCallId="t")
+        params = {"sessionId": "thread-1", "toolCall": call, "options": app_server_client.OPTIONS, "reason": "To build."}
+        self.assertIsNone(board_allow.option_to_allow(self.turn, params, call))  # any other agent: the person is asked
+        self.assertEqual(board_allow.option_to_allow(self.turn, params, call, agent_codex.DRIVE_REQUEST_KEYS), "accept")
+        self.assertFalse(hasattr(agent_antigravity, "DRIVE_REQUEST_KEYS"))
+
+
 class OldVersionTest(CodexTest):
     def script(self, *turns, **more):
         super().script(*turns, **dict({"version": "0.178.0"}, **more))
@@ -486,11 +639,28 @@ class NameTest(CodexTest):
         import board
         os.environ["RIVER_BOARD_AGENT"] = "codex"
         self.assertEqual(board.agent_session(self.project), "codex")
-        self.call("POST", "/api/seen", {"sid": "old-one", "event": "prompt", "agent": "claude", "folder": str(self.project), "session": "home"})
-        self.assertEqual(board.agent_session(self.project), "codex")
-        self.call("POST", "/api/seen", {"sid": "old-two", "event": "prompt", "agent": "codex", "folder": str(self.project), "session": "home"})
+        self.seen("old-two", "codex")
         self.assertEqual(board.agent_session(self.project), "home")
         self.assertIs(self.store.driver.adapter_of("home"), agent_codex)  # and the board runs it
+        self.put("talk", "theirs", stream="other", who="claude", kind="update", text="Done", sid="forgotten", at=after(0))  # of a conversation the record no longer has
+        self.assertEqual((board.agent_session(self.project), self.store.driver.adapter_of("home")), ("codex", None))
+
+    def seen(self, sid, agent):
+        self.assertEqual(self.call("POST", "/api/seen", {"sid": sid, "event": "prompt", "agent": agent, "folder": str(self.project), "session": "home"})[0], 200)
+
+    def test_a_note_on_a_card_of_claudes_never_goes_to_codex(self):
+        """Also when a conversation of Codex was the last one seen in the folder of a board that Claude Code opened."""
+        import board
+        os.environ["RIVER_BOARD_AGENT"] = "codex"
+        self.seen("old-one", "claude")
+        self.seen("old-two", "codex")
+        self.assertEqual((board.agent_session(self.project), self.store.driver.adapter_of("home")), ("codex", None))
+        self.write("For Claude", card="other")
+        self.stays(lambda: not self.heard("start"), 1)
+        self.store.records.pop("old-one")
+        self.assertIs(self.store.driver.adapter_of("home"), agent_codex)
+        self.store.claude_ids["home"] = "a-waiter"  # a Claude session listened under the name once
+        self.assertIsNone(self.store.driver.adapter_of("home"))
 
 
 class SandboxTest(unittest.TestCase):

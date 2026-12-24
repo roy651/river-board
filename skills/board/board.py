@@ -194,7 +194,7 @@ STREAM_TIMEOUT = 30       # seconds without a line from the server, pings includ
 DUE_MARGIN = 0.1          # seconds the waiter reads past a due time, so the card counts as due when the read ends
 NAME_TAKEN_SECONDS = float(os.environ.get("RIVER_BOARD_NAME_TAKEN_SECONDS", 15))  # a dead session's waiter holds its name until the server's next ping, up to 10 s
 RECONNECT_SECONDS = float(os.environ.get("RIVER_BOARD_RECONNECT_SECONDS", 2))  # the waiter's pause before it starts a vanished server again
-STOP_SECONDS = 5
+STOP_SECONDS = 12   # longer than an agent the server ends may take (AppServerClient.END_SECONDS)
 STALE_AFTER = timedelta(hours=24)
 BLOCKED_STALE_AFTER = timedelta(days=7)  # a blocked card with no change this long: nudge or unblock
 BLOCK_LINES_MAX = 30
@@ -494,10 +494,15 @@ def agent_session(folder):
 
 
 def was_home(folder, adapter, home):
-    """Whether a conversation of this agent worked here as the home session, as an agent did before it had a name of its own. It keeps
-    that one, else the cards it has there would lose it."""
-    records = board_doctor.read_records(board_dir(Path(folder))).values()
-    return bool(home) and any(entry.get("agent") == adapter.NAME and entry.get("folderSession") == home for entry in records)
+    """Whether this agent was always the home session here, as before it had a name of its own (board_home.py). It keeps that name then, else
+    the cards it has there would lose it."""
+    import board_home
+    data = board_dir(Path(folder))
+    try:
+        waiters = json.loads((data / "claude_ids.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        waiters = {}
+    return board_home.always_its(adapter, home, board_doctor.read_records(data), waiters, [doc["data"] for doc in board_hooks.docs_on_disk(folder, "talk")])
 
 
 # Other boards of this user, and joining one.

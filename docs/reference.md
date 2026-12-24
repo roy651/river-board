@@ -1026,11 +1026,16 @@ some of your plan's limits. The i beside its tab says so. What you wrote before 
 your next note. The board talks to `codex app-server`, the interface Codex has for programs, with your own sign-in and settings, and reads none of them itself.
 This is different from Bob:
 
-- **The folder.** In a folder Codex has no decision for, the board asks you on the card: "May Codex work in this folder?". Until your yes no conversation
-  and no turn starts. The board notes the yes (`drive.json`), and Codex notes a git repository, or a folder with settings of its own for Codex, as trusted in
-  its settings. A folder you trusted in Codex needs no yes.
+- **Whose cards.** Those of the session `codex`. A card of the home session is Codex's only on a board that was always Codex's: where another agent ever worked as
+  the home session, your notes there never start Codex.
+- **The folder.** In a folder Codex has no decision for, the board asks you on the card: "May Codex work in this folder?". It names what Codex will trust: the whole
+  git repository, for a worktree the one it belongs to. That counts in the terminal too. Until your yes no conversation and no turn starts. The board notes the yes
+  (`drive.json`), and Codex notes a repository, or a folder with settings of its own for Codex, in its settings. A folder you trusted in Codex needs no yes. When the repository is
+  your home folder or holds it, the board does not offer it and says what to do.
 - **The sandbox is Codex's own.** In it Codex changes files of the project and runs commands without a question, and the turn's line lists the commands. It
-  asks for what the sandbox does not allow. What your Codex settings say about the sandbox and about asking holds. The tools of an MCP server you gave
+  asks for what the sandbox does not allow. Your Codex settings can make the sandbox narrower. "Never ask" and "no sandbox" do not count in a turn of the board, neither
+  from the settings nor from what you chose for the conversation in a terminal: the board names the sandbox and the asking each time, and starts nothing when Codex does not
+  confirm them. The conversation keeps them, so choose again in the terminal if you want it otherwise there. The tools of an MCP server you gave
   Codex work outside the sandbox, and not each of them asks: one that ran without a question stands on the turn's line too ("used notes: add").
 - **You answer, not a model.** By itself Codex 0.180 lets a model of its own answer such requests ("auto review"). In a turn of the board they come to you.
 - **Allow once or Deny.** Codex's "for this session" and "always for commands that begin so" are not offered, since it is not plain what they let through later.
@@ -1040,7 +1045,7 @@ This is different from Bob:
   sessions you type in.
 - **It does not run `board.py`.** So it cannot open a card or close one: when you ask it to close its card, it says that you can mark it done.
 - **One window at a time.** Codex refuses a conversation that is open in another program. The board then waits: "Codex's conversation is open in another
-  window. Close it there". Its own process ends with each turn, so you can go on in a terminal with `codex resume <id>` (the Sessions table has the command).
+  window. Close it there". Its own process ends with each turn, and with it a command that still runs, so you can go on in a terminal with `codex resume <id>` (the Sessions table has the command).
 - **Tokens** stand on the turn's line in place of a cost, counted as Codex counts them for you: without what came from its cache.
 - **Explain and the written overview** are not run by Codex: they need a turn that can only answer, and what Codex has for that is an experiment of its own.
 
@@ -1048,7 +1053,7 @@ This is different from Bob:
 
 The switch stands in the cog on a board with a Codex session (`meta/settings.codexWithoutAsking`, off by default), and works as "Antigravity works without asking
 (risky)" does: the board answers each request with "Allow once", lists what it allowed on the turn's line, and still asks you about a card with a teammate's text,
-the rest of a turn in which you said no, what you said no to before, more access, a tool of an MCP server, and anything it does not know whole. No option of Codex is
+the rest of a turn in which you said no, what you said no to before (a host by any command, each file of a change, a command in any folder), more access, a tool of an MCP server, and anything it does not know whole. No option of Codex is
 used for it: the sandbox stays, and a command leaves it only by such a request.
 
 ### Bob
@@ -1918,6 +1923,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_hooks.py`, `hooks/hooks.json`, `hooks/stop_failure.json` | The hooks: the Stop hook that sends each turn's full text to the board's server, the session start, and, in a file of its own that Claude Code before 2.1.78 leaves out, the note of why a turn failed; on Codex and Bob they also hand replies to the session |
 | `skills/board/board_driver.py`, `skills/board/board_forms.py`, `skills/board/acp_client.py` | The board running the turns of Bob, Antigravity and Codex, the questions of a form that has several, and the client of the Agent Client Protocol it uses |
 | `skills/board/app_server_client.py`, `skills/board/board_handover.py` | The client of Codex's app server, which the driver uses like the other one, and the replies handed over in the prompt, with no hook of the agent |
+| `skills/board/board_home.py` | Whether a board's home session was always Codex's |
 | `skills/board/board_allow.py` | The board's own Allow, while Antigravity or Codex works without asking |
 | `skills/board/board_watch.py`, `skills/board/watch.html` | "Watch Bob": the conversation of an agent the board runs, kept in memory, and the window that shows it |
 | `skills/board/board_explain.py` | Explain: the prompt, who explains, the `claude -p` call and the kept answers |

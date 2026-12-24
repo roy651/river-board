@@ -58,6 +58,8 @@ class Call:
 
 
 class AcpClient:
+    END_SECONDS = None   # how long this program gets to end by itself, when that is not STOP_SECONDS
+
     def __init__(self, command, folder, environment):
         """Starts the program. Raises OSError when it cannot be started."""
         self.process = subprocess.Popen(command, cwd=folder, env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -179,7 +181,7 @@ class AcpClient:
         """Closes the program's input, and ends the program when it does not end by itself in time."""
         self.close()
         try:
-            self.process.wait(STOP_SECONDS if seconds is None else seconds)
+            self.process.wait(self.END_SECONDS or STOP_SECONDS if seconds is None else seconds)
         except subprocess.TimeoutExpired:
             board_platform.end_group(self.process.pid)
             self.process.wait()

@@ -367,7 +367,7 @@ DRIVE_HANDS_OVER = True             # the replies come with the prompt, so no ho
 DRIVE_HAD_SWITCH = True             # until 0.50.0 the board did not run it: see board_driver.Driver.since_of
 DRIVE_WARNING = ""
 APPROVALS = ("Codex works in its sandbox: there it changes files in this folder and runs commands without a question. It asks you for what the sandbox does not allow, "
-             "such as the network or a file elsewhere. Its own settings can change the sandbox and what it asks.")
+             "such as the network or a file elsewhere. Your own Codex settings can make both narrower. That it never asks, or has no sandbox, does not count here.")
 DRIVE_ABOUT = "What you write on a card starts Codex. Each turn uses up some of your plan's limits. " + APPROVALS
 DRIVE_INFO = DRIVE_ABOUT
 DRIVE_SPENDS = "uses up some of your plan's limits"
@@ -375,12 +375,12 @@ DRIVE_ALONE = []                    # no option of its own: "never ask" would re
 DRIVE_ALONE_SETTING = "codexWithoutAsking"   # its switch in meta/settings
 DRIVE_ALONE_BOARD_ALLOWS = True     # the board answers each request with the option that allows it once (board_allow.py)
 DRIVE_FOR_THE_PAGE = {"alone": DRIVE_ALONE_SETTING, "overview": False}
+DRIVE_REQUEST_KEYS = {"reason"}     # what its requests may hold beside the usual: why it wants it, which the person sees
+DRIVE_ONLY_ITS_NAME = True          # the board runs it for its own session, and the home session only where that was always its (board_home.py)
 DRIVE_WHY = "Codex asks for what its sandbox does not allow, such as the network or a file outside this folder."
 DRIVE_WHY_ALONE = ("Codex works without asking here. The board still asks you about a request it does not know whole, about what you did not allow before, "
                    "and for the rest of a turn in which you said no.")
 DRIVE_ALLOW = ""                    # what its "always" lets through later is not plain, so the board does not offer it
-DRIVE_FOLDER_QUESTION = ("Codex does not know this folder yet. With your yes it changes files in it and runs commands in its sandbox, reads the folder's own Codex settings, "
-                         "and may note the folder as trusted. Until then nothing starts.")
 DRIVE_MODE = None
 DRIVE_FORM_FIELDS = True            # each question is a field of the form, with the question as its title
 DRIVE_ENDS_WITH_TURN = True         # so that the person can open the conversation in a terminal
@@ -424,36 +424,66 @@ def handed_text(output):
     return str((said.get("hookSpecificOutput") or {}).get("additionalContext") or "")
 
 
-def repositories_of(folder):
-    """The folder, and the git checkouts it is in, for a worktree also the one it belongs to: a trust noted for one of these counts."""
+def trust_target(folder):
+    """What Codex notes as trusted when it takes this folder for trusted: the whole git checkout it is in, for a worktree the repository
+    that belongs to, and without git the folder itself. A submodule counts for itself."""
     folder = Path(folder).resolve()
-    places = [folder]
     for place in [folder, *folder.parents]:
         git = place / ".git"
         if not git.exists():
             continue
-        places.append(place)
-        if git.is_file():
-            named = git.read_text(encoding="utf-8", errors="replace").partition("gitdir:")[2].strip()
-            shared = (place / named).resolve().parent.parent if named else None  # <repository>/.git/worktrees/<name>
-            if shared is not None and shared.name == ".git":
-                places.append(shared.parent)
-        break
-    return places
+        named = git.read_text(encoding="utf-8", errors="replace").partition("gitdir:")[2].strip() if git.is_file() else ""
+        kept = (place / named).resolve() if named else git   # of a worktree <repository>/.git/worktrees/<name>
+        return kept.parents[2] if kept.parent.name == "worktrees" and kept.parents[1].name == ".git" else place
+    return folder
+
+
+def holds_the_home_folder(target):
+    """A yes there would count for everything the person has."""
+    home = Path.home().resolve()
+    return target == home or target in home.parents
+
+
+def folder_question(target):
+    """What the person has to know before their yes, by what Codex does with it (trust_target)."""
+    noted = (target / ".git").exists() or (target / ".codex").exists()
+    return ("Codex has no decision of yours for this folder yet. With your yes it changes files in the project and runs commands in its sandbox"
+            + (", and it notes the whole folder above, with everything in it, as trusted: that counts in the terminal too, where it then follows the folder's own Codex settings and hooks."
+               if noted else ". The board notes your yes, and Codex notes nothing.") + " Until then nothing starts.")
+
+
+FOLDER_TOO_WIDE = ("Codex would trust this whole folder, and it is your home folder or holds it, so the board does not offer that. Give the project a git repository "
+                   "of its own (git init in its folder), or open the board in a folder that has one. Then choose Try again.")
 
 
 def folder_place(client, folder, allowed):
     """What a conversation in this folder is opened with, beside the folder, or None when the person has to be asked first: a
     conversation that may write notes the folder as trusted in Codex's settings, without a question. `allowed` is their yes on the
-    board. Where Codex has a decision for the folder, or a sandbox in its settings, that holds."""
+    board. All of it is named each time, since a conversation keeps what was chosen for it in a terminal, such as to never ask."""
     config = client.call("config/read", {"cwd": str(folder)}, 30).get("config") or {}
     projects = config.get("projects") if isinstance(config.get("projects"), dict) else {}
-    decided = {str(Path(path).resolve()) for path, entry in projects.items() if isinstance(entry, dict) and entry.get("trust_level")}
-    if any(str(place) in decided for place in repositories_of(folder)):
-        return {}
-    if not allowed:
+    decided = {str(Path(path).resolve()): entry["trust_level"] for path, entry in projects.items() if isinstance(entry, dict) and entry.get("trust_level")}
+    level = next((decided[place] for place in (str(Path(folder).resolve()), str(trust_target(folder))) if place in decided), None)
+    if level is None and not allowed:
         return None
-    return {} if config.get("sandbox_mode") else {"sandbox": "workspace-write"}
+    return dict(sandbox_in(config), approvalPolicy=policy_in(config, level))
+
+
+def policy_in(config, level):
+    """Codex asks for what its sandbox does not allow, or for more where the person's settings, or their word on the folder, say so. Never less, so
+    that "never" in the settings is no way around the person. What the board does not know is taken for the one that asks most."""
+    known = config.get("approval_policy") in (None, "on-request", "on-failure", "never") and level in (None, "trusted")
+    return "on-request" if known else "untrusted"
+
+
+def sandbox_in(config):
+    """The sandbox by the person's settings, but never none: {sandbox, sandboxLimits}, the second what their settings add to it. There are
+    two ways to set it, and the narrower counts. What the board does not know gives the one that can only read."""
+    more = config.get("sandbox_workspace_write") or {}
+    writes = config.get("sandbox_mode") in (None, "workspace-write", "danger-full-access") and config.get("default_permissions") in (None, ":workspace", ":danger-full-access")
+    if not writes or not isinstance(more, dict) or set(more) - {"network_access", "writable_roots", "exclude_tmpdir_env_var", "exclude_slash_tmp"}:
+        return {"sandbox": "read-only", "sandboxLimits": {"network": False, "roots": []}}
+    return {"sandbox": "workspace-write", "sandboxLimits": {"network": more.get("network_access") is True, "roots": list(more.get("writable_roots") or [])}}
 
 
 def rate_limits(folder):

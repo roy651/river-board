@@ -10,8 +10,11 @@ What it makes of what:
 - A request for a command, a change to files, more access or a tool of an MCP server becomes a permission request with two options: Allow
   once and Deny. Its "for the session" and "always for commands that begin so" are not offered: what they let through later is
   not plain. Questions become a form. A request this client does not know goes on as it is, and the driver refuses it.
-- The person decides, always: with a writable sandbox Codex would let a model of its own answer the requests (`auto_review`), so each
-  conversation is opened with the person as the reviewer.
+- The person decides, always: with a writable sandbox Codex would let a model of its own answer the requests (`auto_review`), and a
+  conversation set to never ask in a terminal stays so. So the reviewer, the asking and the sandbox are named at each start, resume and
+  turn, and no turn starts when the server confirms anything else (check_settings).
+- The program ends by itself once its input closes, and with it the commands it runs. Those are in groups of their own, so ending the program's group
+  would leave them: it gets END_SECONDS, and an interrupt before.
 """
 
 import json
@@ -147,9 +150,12 @@ def input_of(block):
 
 
 class AppServerClient(AcpClient):
+    END_SECONDS = 10
+
     def __init__(self, command, folder, environment):
         self.thread = None        # the conversation's id
         self.folder = str(folder)
+        self.settings = {}        # under which each turn runs, as the server confirmed them (check_settings)
         self.turn_id = None       # of the turn that runs
         self.cancelled = False    # the caller ended the prompt before the server named its turn
         self.items = {}           # id -> the item as last told, of the tools of this turn
@@ -203,13 +209,28 @@ class AppServerClient(AcpClient):
             raise AgentError({"code": SIGNED_OUT, "message": "signed out"})
 
     def place_of(self, params):
-        """Where a conversation works. Its sandbox only where the caller names one: else it is Codex's own choice for the folder."""
+        """Where and how a conversation works. All of it is named, since a conversation keeps what was chosen for it in a terminal."""
         self.folder = str(params["cwd"])
-        return dict(REVIEWER, cwd=self.folder, **{key: params[key] for key in ("sandbox",) if key in params})
+        return dict(REVIEWER, cwd=self.folder, sandbox=params["sandbox"], approvalPolicy=params["approvalPolicy"])
+
+    def check_settings(self, opened, params):
+        """The server's answer says how the conversation works now. When that is not what was asked for, such as by a rule of the person's
+        company, no turn starts. What it says of the sandbox goes with each turn."""
+        sandbox, limits = opened.get("sandbox") if isinstance(opened.get("sandbox"), dict) else {}, params["sandboxLimits"]
+        wrong = [name for name, asked in (("approvalPolicy", params["approvalPolicy"]), ("approvalsReviewer", REVIEWER["approvalsReviewer"])) if opened.get(name) != asked]
+        roots = {os.path.realpath(str(root)) for root in list(limits["roots"]) + [self.folder]}
+        if (sandbox.get("type") != {"read-only": "readOnly", "workspace-write": "workspaceWrite"}[params["sandbox"]] or sandbox.get("networkAccess") not in (False, None, limits["network"])
+                or any(os.path.realpath(str(root)) not in roots for root in sandbox.get("writableRoots") or [])):
+            wrong.append("sandbox")
+        if wrong:
+            raise AgentError({"message": "Codex did not take the settings under which it asks you (" + ", ".join(wrong) + "), so the board started nothing."})
+        self.settings = dict(REVIEWER, approvalPolicy=params["approvalPolicy"], sandboxPolicy=sandbox)
 
     def open_new(self, params):
         self.check_signed_in()
-        self.thread = self.ask("thread/start", self.place_of(params))["thread"]["id"]
+        opened = self.ask("thread/start", self.place_of(params))
+        self.check_settings(opened, params)
+        self.thread = opened["thread"]["id"]
         return {"sessionId": self.thread}
 
     def open_again(self, params):
@@ -217,11 +238,12 @@ class AppServerClient(AcpClient):
         self.check_signed_in()
         self.thread = params["sessionId"]
         try:
-            self.ask("thread/resume", dict(self.place_of(params), threadId=self.thread, excludeTurns=True))
+            opened = self.ask("thread/resume", dict(self.place_of(params), threadId=self.thread, excludeTurns=True))
         except AgentError as error:
             if "no rollout found" in error.text:
                 raise AgentError({"code": NO_SESSION, "message": error.text})
             raise
+        self.check_settings(opened, params)
         for update in self.history():
             self.update(**update)
         return {}
@@ -261,7 +283,7 @@ class AppServerClient(AcpClient):
             self.calls[PROMPT] = call   # among the open calls, so that the program's end ends it
         self.turn_id, self.cancelled, self.before, self.tokens = None, False, None, 0
         self.items, self.outputs, self.told, self.spoken = {}, {}, set(), {"words": None, "thought": None}
-        started = AcpClient.begin(self, "turn/start", dict(REVIEWER, threadId=params["sessionId"], input=[input_of(block) for block in params["prompt"]]))
+        started = AcpClient.begin(self, "turn/start", dict(self.settings, threadId=params["sessionId"], input=[input_of(block) for block in params["prompt"]]))
         threading.Thread(target=self.watch_start, args=(started,), daemon=True).start()
         return call
 
@@ -294,6 +316,14 @@ class AppServerClient(AcpClient):
         else:
             self.cancelled = True
 
+    def close(self):
+        """Ends the turn that runs, and closes the input behind that."""
+        with self.lock:
+            runs = PROMPT in self.calls and self.turn_id
+        if runs:
+            self.interrupt()
+        super().close()
+
     def interrupt(self):
         AcpClient.begin(self, "turn/interrupt", {"threadId": self.thread, "turnId": self.turn_id})
 
@@ -313,7 +343,7 @@ class AppServerClient(AcpClient):
 
     def hear(self, method, params):
         if self.thread and params.get("threadId") not in (None, self.thread):
-            self.received.put({"method": method})  # of a helper of the agent, with a conversation of its own
+            self.hear_helper(method, params)
             return
         if method == "turn/started":
             self.runs(params.get("turn"))
@@ -336,6 +366,16 @@ class AppServerClient(AcpClient):
             self.count(params["tokenUsage"])
         else:
             self.received.put({"method": method})  # it says nothing for the board, but that the server works
+
+    def hear_helper(self, method, params):
+        """A helper of the agent has a conversation of its own. What it says is not for the person, what it does is."""
+        item = params.get("item") if method in ("item/started", "item/completed") else None
+        if not isinstance(item, dict) or tool_of(item, self.folder) is None:
+            self.received.put({"method": method})
+        elif method == "item/started":
+            self.item_started(item)
+        else:
+            self.item_completed(item)
 
     def say(self, kind, item_id, text):
         """A piece of the agent's words or thoughts. Two messages after each other are two paragraphs."""
@@ -429,7 +469,9 @@ class AppServerClient(AcpClient):
             call["rawInput"]["cwd"] = given["cwd"]
         if place:
             call.update(kind="fetch", title="reach " + str(place.get("host")) + " (" + str(place.get("protocol")) + ")", rawInput=dict(place, **({"for the command": command} if command else {})))
+            call["toolCallId"] += "/network"  # the command runs already and waits for this, so it stays a tool that started
         elif given.get("kind") not in (None, "command"):
+            call["toolCallId"] += "/" + str(given["kind"])
             call.update(kind="other", title="write to a command that runs" if given["kind"] == "writeStdin" else str(given["kind"]))
         if more or not (command or place):
             call.update(kind="other", rawInput=dict(call["rawInput"], **more))
@@ -487,6 +529,8 @@ class AppServerClient(AcpClient):
         tool = ((request.get("params") or {}).get("toolCall") or {}).get("toolCallId")
         if outcome == "accept" and tool in self.items:
             self.update(sessionUpdate="tool_call_update", toolCallId=tool, status="in_progress")
+        elif tool and tool not in self.items:  # no tool of its own, so no word on it comes any more
+            self.update(sessionUpdate="tool_call_update", toolCallId=tool, status="completed" if outcome == "accept" else "failed")
         self.send({"id": request["id"], "result": make(result) if make else result})
 
 

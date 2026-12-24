@@ -33,7 +33,7 @@ added. Where the text below and this section differ, this section wins.
   `new-card` (a result card made with `--parent` keeps its parent's owner), and the hooks say so ("You work on this board as the session
   codex."). On a board another agent opened you are not the home session. When you open a board, or write a missing session name in
   "Resume a board", write `codex` as the session name, whatever the folder is called: you are then the home session. A joined folder
-  keeps the name it joined as, and so does a board where Codex was the home session before it had this name.
+  keeps the name it joined as, and so does a board whose home session was always Codex's.
   `RIVER_BOARD_SESSION` in the environment names another session.
 - There is no waiter on Codex. Never start `board.py wait`: Codex documents no way to wake an idle session when a
   background command ends. In a session the person types in, replies reach you through the hooks: when a turn ends with a reply waiting, the

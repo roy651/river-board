@@ -11,13 +11,14 @@ plugin.json has no heading here.
 - **The board runs Codex.** What you write on a card of the session `codex` starts it, from Codex 0.180 on, and each turn uses up some of your plan's
   limits. Its requests and questions come to the card as asks, with "Allow once" and "Deny", and "Watch Codex" shows what it says and does. It keeps
   its own sandbox. What you wrote before this update starts nothing by itself: it goes along with your next note there.
-- In a folder Codex does not know, the board asks you once, "May Codex work in this folder?", and starts nothing before.
-- By itself Codex lets a model answer its requests when it may write files. In a turn the board runs, they come to you.
+- In a folder Codex does not know, the board asks you once, "May Codex work in this folder?", names the whole repository that Codex then trusts, and starts nothing before.
+- By itself Codex lets a model answer its requests when it may write files. In a turn the board runs, they come to you, also when you told Codex in a terminal, or in its settings, never to ask.
+- A no to a request holds more widely while an agent works without asking, for Codex and Antigravity: for the same command in another folder, and for each file of a change.
 - "Codex works without asking (risky)" in the settings menu, off by default, as for Antigravity: the board allows each request once, and still asks on a card with a
   teammate's text and about what you said no to.
 - River Board's hooks need no trust for these turns: the board hands over your words itself. The hooks are for the sessions you type in.
-- A Codex session works as the session `codex` on a board, as Bob works as `bob`. Where it worked as the board's home session before this update, it
-  stays that.
+- A Codex session works as the session `codex` on a board, as Bob works as `bob`. Where the home session was always
+  Codex's, it stays that. A note on a card of Claude Code's never starts Codex.
 - When Codex's sandbox keeps `board.py` from the board, it says that, with the two ways you have. It said that the server did not start.
 - `doctor` asks Codex whether you trust river-board's hooks. The first steps say what Codex really asks, and the page gives `codex resume <id>` for a Codex session.
 

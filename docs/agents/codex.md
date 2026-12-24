@@ -131,10 +131,14 @@ that `codex app-server generate-json-schema` writes for this version. P = the so
 |---|---|
 | JSON messages, one per line, on the standard input and output, as JSON-RPC without its `jsonrpc` field. `initialize`, then the notification `initialized`. `userAgent` holds the version (`river_board/0.180.0 (...)`). It starts in a fraction of a second and ends when its input closes. | A, T |
 | `account/read` gives `account: null` with `requiresOpenaiAuth: true` when signed out. A turn is accepted all the same, and fails with status 401 after about 20 seconds of retries. | T |
-| `thread/start` with no `sandbox` in a folder with no trust decision opens it read-only and notes nothing. With `workspace-write` it notes a git checkout as trusted in the person's `config.toml`, without a question. A folder with neither `.git` nor `.codex` is not noted. | T, P |
+| `thread/start` with no `sandbox` in a folder with no trust decision opens it read-only and notes nothing. With `workspace-write` it notes a git checkout as trusted in the person's `config.toml`, without a question: the whole repository, for a worktree the main one, for a submodule itself. A folder with neither `.git` nor `.codex` is not noted. | T, P |
+| A command runs in a process group of its own. Killing the group of the app server leaves it running. When the input of the app server closes, it ends its commands and itself, in about a second. | T |
 | `config/read` gives those decisions as `projects.<folder>.trust_level`. | T |
 | With a writable sandbox `approvalsReviewer` is `auto_review`: a model answers the requests, and none reaches the client. With `"approvalsReviewer": "user"` they do. | T |
-| `thread/resume` does not bring the sandbox back in a folder with no trust decision, so it is given again. An unknown id answers "no rollout found for thread id ...". | T |
+| `thread/resume` keeps `approvalPolicy: never` and `dangerFullAccess` that the conversation was given before. With `approvalPolicy`, `approvalsReviewer` and `sandbox` named, those hold, and the answers to `thread/start` and `thread/resume` say all three. The board reads them back, and names them with each `turn/start` too. | T |
+| `sandbox: "workspace-write"` keeps `network_access` and `writable_roots` of the person's `[sandbox_workspace_write]`, and goes over `default_permissions` (`:read-only`, `:workspace`, `:danger-full-access` or one of the person's own). So the board looks at both settings and takes the narrower, and `read-only` for what it does not know. | T |
+| In a folder marked `untrusted` the asking is `untrusted` by itself: for all but harmless commands. | T |
+| An unknown id answers "no rollout found for thread id ...". | T |
 | One program per conversation: a second one gets "thread ... already has an active writer", also while the first is idle. | T |
 | `item/commandExecution/requestApproval` comes after `item/started` of the same item. `decline` works although `availableDecisions` does not list it: the item ends as `declined` and the turn goes on. | T |
 | The other requests: `item/fileChange/requestApproval`, `item/permissions/requestApproval`, `item/tool/requestUserInput`, `mcpServer/elicitation/request`. Of these only the one for a file outside the folder came in the tries. | A, J, T |

@@ -55,6 +55,7 @@ import board_alone
 import board_doctor
 import board_forms
 import board_handover
+import board_home
 import board_hooks
 import board_parts
 import board_platform
@@ -402,7 +403,9 @@ class Session:
                 command(init_command(adapter, reason or self.driver.conversation(self.name)[1])), said(adapter.HOOKS_TRUST_HINT)]}
         elif why == "folder":
             item = {"kind": "decision", "title": "May " + name + " work in this folder?", "options": ["Yes, trust this folder", LEAVE], "blocks": [
-                command(reason), said(adapter.DRIVE_FOLDER_QUESTION)]}
+                command(reason), said(adapter.folder_question(Path(reason)))]}
+        elif why == "wide":
+            item = {"kind": "action", "title": name + " cannot work in this folder", "blocks": [command(reason), said(adapter.FOLDER_TOO_WIDE)]}
         elif why == "limit":
             limit = self.driver.turns_an_hour()
             room = datetime.now(timezone.utc) + timedelta(seconds=self.seconds_to_room())
@@ -565,9 +568,10 @@ class Session:
         know, the person is asked first, once."""
         if not hasattr(self.adapter, "folder_place"):
             return {}
-        place = self.adapter.folder_place(self.client, folder, self.driver.may_work_in(self.adapter, folder))
+        target = self.adapter.trust_target(folder)
+        place = self.adapter.folder_place(self.client, folder, self.driver.may_work_in(self.adapter, target))
         if place is None:
-            raise Hold("folder", folder)
+            raise Hold("wide" if self.adapter.holds_the_home_folder(target) else "folder", str(target))
         return place
 
     def open_elsewhere(self, sid):
@@ -1315,6 +1319,9 @@ class Driver:
             if name in self.store.waiting_sessions():
                 return None
             sid, entry = self.newest_record(name)
+            its_own = not sid or board_home.may_run(self.store, name, agent.AGENTS.get(entry.get("agent")))
+        if not its_own:
+            return None
         if sid:
             return next((adapter for adapter in driven_adapters() if adapter.NAME == entry.get("agent")), None)
         return next((adapter for adapter in driven_adapters() if adapter.SESSION_NAME == name), None)
@@ -1479,9 +1486,9 @@ class Driver:
         clients = [client for client in [session.client for session in list(self.sessions.values())] if client] + list(self.closed_turns.clients)
         for client in clients:
             client.close()
-        deadline = time.monotonic() + STOP_SECONDS
+        began = time.monotonic()
         for client in clients:
-            client.stop(max(0, deadline - time.monotonic()))
+            client.stop(max(0, began + (client.END_SECONDS or STOP_SECONDS) - time.monotonic()))
 
     # The person's answer on the page (POST /api/answer).
 
