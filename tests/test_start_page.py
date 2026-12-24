@@ -21,6 +21,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from test_board import CHROME, wait_until  # puts the skill's folder on the path
 import board_start
@@ -171,6 +172,13 @@ class BoardsTest(StartTest):
         self.assertEqual(rows["The shop"]["changed"], "2026-12-21T10:00:00Z")   # the archived card changed later, and does not count
         self.assertEqual(machine.ask("GET", "/api/boards")[1]["boards"][-1]["title"], "gone")
         self.assertFalse((shop / ".claude" / "board" / "server.json").exists())  # looking at a board that sleeps does not wake it
+
+    def test_a_board_whose_agent_is_in_a_turn_says_so(self):
+        project = self.machine().board("shop")
+        for answer, wanted in (({"working": True}, ("running", True, "http://127.0.0.1:7/")), ({"working": False}, ("running", False, "http://127.0.0.1:7/")), (None, ("asleep", False, None))):
+            with mock.patch.object(board_start.board_install, "answering_server", return_value=({"port": 7}, answer)):
+                row = board_start.board_row("0" * 16, project)
+            self.assertEqual((row["state"], row["working"], row["url"]), wanted)
 
     def test_the_counts_follow_the_files(self):
         machine = self.machine()
