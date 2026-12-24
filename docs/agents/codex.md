@@ -136,7 +136,9 @@ that `codex app-server generate-json-schema` writes for this version. P = the so
 | `config/read` gives those decisions as `projects.<folder>.trust_level`. | T |
 | With a writable sandbox `approvalsReviewer` is `auto_review`: a model answers the requests, and none reaches the client. With `"approvalsReviewer": "user"` they do. | T |
 | `thread/resume` keeps `approvalPolicy: never` and `dangerFullAccess` that the conversation was given before. With `approvalPolicy`, `approvalsReviewer` and `sandbox` named, those hold, and the answers to `thread/start` and `thread/resume` say all three. The board reads them back, and names them with each `turn/start` too. | T |
-| `sandbox: "workspace-write"` keeps `network_access` and `writable_roots` of the person's `[sandbox_workspace_write]`, and goes over `default_permissions` (`:read-only`, `:workspace`, `:danger-full-access` or one of the person's own). So the board looks at both settings and takes the narrower, and `read-only` for what it does not know. | T |
+| In `workspace-write` a command can write the project's `.claude` folder, with the board's files. `.git`, `.codex` and `.agents` are protected. So the board keeps what decides over asking outside (`board_trust.py`). | T |
+| With `network_access = true` a command in the sandbox reaches 127.0.0.1. `config: {"sandbox_workspace_write.network_access": false}` at `thread/start` and `thread/resume` goes over the person's settings, and the answer says `networkAccess: false`. | T |
+| `sandbox: "workspace-write"` keeps `writable_roots` of the person's `[sandbox_workspace_write]`, and goes over `default_permissions` (`:read-only`, `:workspace`, `:danger-full-access` or one of the person's own). So the board looks at both settings and takes the narrower, and `read-only` for what it does not know. | T |
 | In a folder marked `untrusted` the asking is `untrusted` by itself: for all but harmless commands. | T |
 | An unknown id answers "no rollout found for thread id ...". | T |
 | One program per conversation: a second one gets "thread ... already has an active writer", also while the first is idle. | T |

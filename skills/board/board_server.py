@@ -63,6 +63,7 @@ import board_steps
 import board_stops
 import board_tabs
 import board_team
+import board_trust
 import board_teams
 import board_update_now
 import board_updates
@@ -1524,6 +1525,8 @@ class Handler(BaseHTTPRequestHandler):
                     board_waits.note_writer(store, writes, person)
                 notes = [] if person or restore else board_close.check_writes(store, writes)
                 results = store.write(writes, restore=restore, by_session=not person and not restore)
+                if store.driver:
+                    board_trust.note_writes(store.driver, writes, board_driver.driven_adapters())
             self.send_json(200, dict({"results": results}, **({"notes": notes} if notes else {})))
         elif url.path == "/api/answer":
             # The page's answer to an ask of an agent the board runs: {item, choice, reply}. No other address of the page or

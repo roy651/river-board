@@ -32,7 +32,8 @@ Session per session name, each with its own thread, talks to the agent over acp_
   itself, but not after the agent had started a tool: that is a hold.
 
 drive.json beside the data keeps what a restart needs: when the last hour's turns started, the turns under way, the
-replies of a turn cut off, so that a second one asks, and the folders the person let an agent work in. This module takes the store and the adapters; Bob's own words are in
+replies of a turn cut off, so that a second one asks, and the folders the person let an agent work in. What
+of it decides whether the person is asked is kept outside the project too, and counts from there at a start (board_trust.py). This module takes the store and the adapters; Bob's own words are in
 agent_bob.py.
 
 A turn that must not be able to act, for Explain and the written overview, is not run here but in board_closed.py. The driver
@@ -59,6 +60,7 @@ import board_home
 import board_hooks
 import board_parts
 import board_platform
+import board_trust
 import board_unable
 import board_watch
 from acp_client import AgentError, AgentGone, STOP_SECONDS
@@ -427,8 +429,8 @@ class Session:
             if choice == data["options"][0]:
                 if why == "limit":
                     self.driver.forget_turns()
-                if why == "folder":
-                    self.driver.let_work_in(self.adapter, data["drive"].get("folder"))
+                if why == "folder" and data["drive"].get("folder") == str(self.adapter.trust_target(self.driver.conversation(self.name)[1])):
+                    self.driver.let_work_in(self.adapter, data["drive"]["folder"])
                 if words:
                     self.store.write([{"op": "add", "collection": "items", "data": {
                         "stream": data["stream"], "kind": "question", "askedBy": "you", "title": words[:90], "reply": words, "status": "answered",
@@ -1122,6 +1124,10 @@ class Driver:
         self.kept = {"started": [], "turns": {}, "again": [], "closed": [], "aside": {}, "tell": {}, "done": {}, "switched": {}, "tabbed": [], "refused": {}, "careful": {}, "folders": {}}
         self.kept.update({key: kept[key] for key, empty in self.kept.items() if isinstance(kept, dict) and isinstance(kept.get(key), type(empty))})
 
+        self.asks_always = False      # the switches count for nothing, when they could not be checked at the start
+        self.trust = board_trust.Trust(project)   # what counts of it for whether the person is asked, also at the next start
+        self.takes_over = board_trust.take_over(self.kept, self.trust, isinstance(kept, dict) and kept.get(board_trust.MARK) is True)
+
         import board_closed  # they import this file
         import board_overview_turn
         self.closed_turns, self.overview = board_closed, board_overview_turn.Writer(self)
@@ -1132,6 +1138,11 @@ class Driver:
         self.note_since()
 
     def start(self):
+        try:
+            board_trust.settle(self, driven_adapters())
+        except Exception as error:  # nothing runs without asking then, and no answer counts that the board cannot check
+            print("What the person allowed could not be read: " + repr(error), file=sys.stderr, flush=True)
+            self.asks_always, self.kept["aside"], self.kept["folders"] = True, {}, {}
         threading.Thread(target=self.run, daemon=True).start()
         threading.Thread(target=self.look_again, daemon=True).start()
         threading.Thread(target=self.closed_turns.clean_up, args=(self, list(self.kept["closed"])), daemon=True).start()
@@ -1266,7 +1277,8 @@ class Driver:
 
     def settings(self):
         doc = self.store.get("meta", "settings")
-        return doc["data"] if doc else {}
+        switches = {adapter.DRIVE_ALONE_SETTING for adapter in driven_adapters()} if self.asks_always else set()
+        return {key: value for key, value in doc["data"].items() if key not in switches} if doc else {}
 
     def can_run(self, adapter):
         return self.problem(adapter) == ""
@@ -1383,10 +1395,12 @@ class Driver:
     def save(self):
         first = not self.path.exists()
         temporary = self.path.with_name(self.path.name + ".tmp")
-        temporary.write_text(json.dumps(dict(self.kept, since=self.since), indent=1), encoding="utf-8")
+        temporary.write_text(json.dumps(dict(self.kept, since=self.since, **{board_trust.MARK: True}), indent=1), encoding="utf-8")
         board_platform.replace(temporary, self.path)
         if first:
             board_doctor.ignore_in_git(self.board_dir, STATE_FILE)
+        self.trust.kept.update({name: self.kept[name] for name in ("refused", "careful", "folders", "aside")})
+        self.trust.write()
 
     def turns_an_hour(self):
         limit = self.settings().get("turnsPerHour")
@@ -1529,6 +1543,9 @@ class Driver:
             line = {"stream": item["stream"], "item": item_id, "who": "you", "kind": "reply", "at": now, "text": said if waits else said + "\n(Sent after the ask closed: it was not passed on.)"}
             writes = [{"op": "update", "collection": "items", "doc_id": item_id, "data": {"status": "answered", "choice": choice, "reply": words, "repliedAt": now}}] if waits else []
             self.store.write(writes + [{"op": "add", "collection": "talk", "data": line}])
+            if waits:
+                self.trust.note_answer(item_id, self.store.get("items", item_id)["data"])
+                self.trust.write()
         return {"passedOn": waits}
 
 

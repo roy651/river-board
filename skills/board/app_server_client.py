@@ -35,6 +35,7 @@ OUTPUT_KEPT = 200000     # characters of an output kept while the command runs
 SIGNED_OUT, NO_SESSION = -32000, -32002   # the error codes of the other protocol
 PROMPT = "prompt"        # the place of the running prompt among the open calls
 REVIEWER = {"approvalsReviewer": "user"}
+CLOSED = {"sandbox_workspace_write.network_access": False}   # over the person's own settings: the board's server is on the network of this machine, and its key in the project
 LIMITS = ("usageLimitExceeded", "sessionBudgetExceeded", "apiKeySpendLimitExceeded", "projectSpendLimitExceeded",
           "organizationSpendLimitExceeded", "gatewaySpendLimitExceeded")
 SILENT_ITEMS = ("userMessage", "hookPrompt", "agentMessage", "reasoning", "plan", "contextCompaction", "functionCallOutput",
@@ -211,15 +212,15 @@ class AppServerClient(AcpClient):
     def place_of(self, params):
         """Where and how a conversation works. All of it is named, since a conversation keeps what was chosen for it in a terminal."""
         self.folder = str(params["cwd"])
-        return dict(REVIEWER, cwd=self.folder, sandbox=params["sandbox"], approvalPolicy=params["approvalPolicy"])
+        return dict(REVIEWER, cwd=self.folder, sandbox=params["sandbox"], approvalPolicy=params["approvalPolicy"], config=CLOSED)
 
     def check_settings(self, opened, params):
         """The server's answer says how the conversation works now. When that is not what was asked for, such as by a rule of the person's
         company, no turn starts. What it says of the sandbox goes with each turn."""
-        sandbox, limits = opened.get("sandbox") if isinstance(opened.get("sandbox"), dict) else {}, params["sandboxLimits"]
+        sandbox = opened.get("sandbox") if isinstance(opened.get("sandbox"), dict) else {}
         wrong = [name for name, asked in (("approvalPolicy", params["approvalPolicy"]), ("approvalsReviewer", REVIEWER["approvalsReviewer"])) if opened.get(name) != asked]
-        roots = {os.path.realpath(str(root)) for root in list(limits["roots"]) + [self.folder]}
-        if (sandbox.get("type") != {"read-only": "readOnly", "workspace-write": "workspaceWrite"}[params["sandbox"]] or sandbox.get("networkAccess") not in (False, None, limits["network"])
+        roots = {os.path.realpath(str(root)) for root in list(params["sandboxRoots"]) + [self.folder]}
+        if (sandbox.get("type") != {"read-only": "readOnly", "workspace-write": "workspaceWrite"}[params["sandbox"]] or sandbox.get("networkAccess") is not False
                 or any(os.path.realpath(str(root)) not in roots for root in sandbox.get("writableRoots") or [])):
             wrong.append("sandbox")
         if wrong:

@@ -211,7 +211,8 @@ def run(sid, turn_input):
 
 def settings_of(sid, params):
     """What holds for the conversation now, as the real one says it: what it had, changed by what the client names."""
-    more = plan().get("config", {}).get("sandbox_workspace_write") or {}
+    more = dict(plan().get("config", {}).get("sandbox_workspace_write") or {})
+    more.update({key.split(".")[1]: value for key, value in (params.get("config") or {}).items() if key.startswith("sandbox_workspace_write.")})
     kinds = {"read-only": {"type": "readOnly", "networkAccess": False}, "danger-full-access": {"type": "dangerFullAccess"},
              "workspace-write": {"type": "workspaceWrite", "writableRoots": more.get("writable_roots") or [], "networkAccess": more.get("network_access") is True}}
     named = dict({key: params[key] for key in ("approvalPolicy", "approvalsReviewer") if key in params}, **({"sandbox": kinds[params["sandbox"]]} if "sandbox" in params else {}))

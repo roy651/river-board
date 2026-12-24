@@ -51,6 +51,7 @@ import board_join
 import board_launcher
 import board_platform
 import board_steps
+import board_trust
 import board_updates
 
 HERE = Path(__file__).resolve().parent
@@ -475,7 +476,7 @@ class Plan:
         if not self.place.new:
             where = "this folder" if self.place.project == self.folder else tilde(self.place.project) + ", which holds this folder,"
             return "The board " + title + " of " + where + " is there already." + (" It starts it." if self.args.no_open else " It opens in your browser.")
-        return "It makes a board for this folder, " + title + ", " + ("for " + home.DISPLAY_NAME + ", " if home and len(self.usable) > 1 else "") + "in .claude/board.json and .claude/board" + self.git_words() + ", notes it in " + tilde(self.boards_list(home)) + "," + opens + "."
+        return "It makes a board for this folder, " + title + ", " + ("for " + home.DISPLAY_NAME + ", " if home and len(self.usable) > 1 else "") + "in .claude/board.json and .claude/board" + self.git_words() + ", notes it in " + tilde(self.boards_list(home)) + ", keeps what you allow its agents in " + tilde(board_trust.place()) + "," + opens + "."
 
     def boards_list(self, adapter):
         """Where the board's server notes the board: this machine's list of boards."""
@@ -645,6 +646,7 @@ def uninstall(args):
         if app.parent == own:
             if not claude and not any(board_init.copy_in_use(name) for name in ("codex", "bob")):
                 shutil.rmtree(own / "boards", ignore_errors=True)  # the list only: a board enters itself again when it is opened
+                shutil.rmtree(own / board_trust.FOLDER, ignore_errors=True)  # so a board that is opened again asks as at first
                 (own / board_updates.CACHE_FILE).unlink(missing_ok=True)
         board_init.remove_empty(own)
         print("River Board is taken out" + (", but for " + listed(stuck) + ", which could not be removed. Take it away yourself" if stuck else "") + ".")

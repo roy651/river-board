@@ -72,6 +72,10 @@ plugin.json has no heading here.
 - Antigravity's quota and the limits of Codex's plan come from their own commands, every 15 minutes while a page is open.
 - When a quota will be used up at least 30 minutes before its reset, the log and the morning digest say so. "A quota that will not last until its
   reset" in the cog, under Phone, sends it to your phone too. It is off by default.
+- What decides whether an agent asks you is now kept outside the project too, where no agent's sandbox can write: the "works without asking" switches, what you
+  said no to, the folders you allowed, and your answers to requests set aside. After you move a board to another folder or machine these switches are off, and
+  the page says so once. This update takes over what your board has.
+- In a turn of the board Codex never has the network open, also when your Codex settings open it: it asks you for each request.
 
 ## 0.50.1 (2026-12-24)
 

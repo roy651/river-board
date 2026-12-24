@@ -17,6 +17,7 @@ from pathlib import Path
 
 import agent_claude
 import board_platform
+import board_trust
 
 NAME = "codex"
 DISPLAY_NAME = "Codex"
@@ -367,7 +368,7 @@ DRIVE_HANDS_OVER = True             # the replies come with the prompt, so no ho
 DRIVE_HAD_SWITCH = True             # until 0.50.0 the board did not run it: see board_driver.Driver.since_of
 DRIVE_WARNING = ""
 APPROVALS = ("Codex works in its sandbox: there it changes files in this folder and runs commands without a question. It asks you for what the sandbox does not allow, "
-             "such as the network or a file elsewhere. Your own Codex settings can make both narrower. That it never asks, or has no sandbox, does not count here.")
+             "such as the network or a file elsewhere. Your own Codex settings can make both narrower. That it never asks, has no sandbox or has the network open does not count here.")
 DRIVE_ABOUT = "What you write on a card starts Codex. Each turn uses up some of your plan's limits. " + APPROVALS
 DRIVE_INFO = DRIVE_ABOUT
 DRIVE_SPENDS = "uses up some of your plan's limits"
@@ -473,7 +474,7 @@ def folder_place(client, folder, allowed):
     level = next((decided[place] for place in (str(Path(folder).resolve()), str(trust_target(folder))) if place in decided), None)
     if level is None and not allowed:
         return None
-    return dict(sandbox_in(config), approvalPolicy=policy_in(config, level))
+    return dict(sandbox_in(config, folder), approvalPolicy=policy_in(config, level))
 
 
 def policy_in(config, level):
@@ -483,14 +484,18 @@ def policy_in(config, level):
     return "on-request" if known else "untrusted"
 
 
-def sandbox_in(config):
-    """The sandbox by the person's settings, but never none: {sandbox, sandboxLimits}, the second what their settings add to it. There are
-    two ways to set it, and the narrower counts. What the board does not know gives the one that can only read."""
+def sandbox_in(config, folder):
+    """The sandbox by the person's settings, but never none, and never with the network: a command could give the board an answer to its own request
+    there (app_server_client.CLOSED). {sandbox, sandboxRoots}, the second the folders their settings add to it. There are two ways to set it, and the
+    narrower counts. What the board does not know gives the one that can only read."""
     more = config.get("sandbox_workspace_write") or {}
     writes = config.get("sandbox_mode") in (None, "workspace-write", "danger-full-access") and config.get("default_permissions") in (None, ":workspace", ":danger-full-access")
     if not writes or not isinstance(more, dict) or set(more) - {"network_access", "writable_roots", "exclude_tmpdir_env_var", "exclude_slash_tmp"}:
-        return {"sandbox": "read-only", "sandboxLimits": {"network": False, "roots": []}}
-    return {"sandbox": "workspace-write", "sandboxLimits": {"network": more.get("network_access") is True, "roots": list(more.get("writable_roots") or [])}}
+        return {"sandbox": "read-only", "sandboxRoots": []}
+    roots = list(more.get("writable_roots") or [])
+    if any(board_trust.is_within(root) for root in [folder] + roots):
+        return {"sandbox": "read-only", "sandboxRoots": []}   # it could write there what the person allowed
+    return {"sandbox": "workspace-write", "sandboxRoots": roots}
 
 
 def rate_limits(folder):

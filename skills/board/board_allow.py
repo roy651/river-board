@@ -17,6 +17,7 @@ The person is asked as without the switch (allow gives False):
 A question of the agent (elicitation/create) never comes here."""
 
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -123,7 +124,8 @@ def done(call, folder):
 ITS_OWN_WORDS = ("toolSummary", "WaitMsBeforeAsync")   # what the agent writes beside a request, in other words each time
 
 
-HOST = re.compile(r"[\w-]+(?:\.[\w-]+)+")
+HOST = re.compile(r"[\w-]+(?:\.[\w-]+)*")
+ADDRESS = re.compile(r"[0-9a-fA-F:]*:[0-9a-fA-F:.]*")   # an IPv6 one, in brackets or not
 
 
 def hashed(about):
@@ -143,7 +145,22 @@ def subject(call):
 def host_of(call):
     """The host of a request for the network, or ""."""
     given = call.get("rawInput")
-    return str(given.get("host") or "").lower() if call.get("kind") == "fetch" and isinstance(given, dict) else ""
+    return plain_host(str(given.get("host") or "")) if call.get("kind") == "fetch" and isinstance(given, dict) else ""
+
+
+def plain_host(name):
+    """One way to write a host: this machine and an address have several."""
+    name = name.strip().strip("[]").rstrip(".").lower()
+    try:
+        address = ipaddress.ip_address(name)
+    except ValueError:
+        return name
+    return "localhost" if address.is_loopback else str(address)
+
+
+def hosts_in(command):
+    """Every word of the command that could name a host. Most name none, and then no no was ever kept for them."""
+    return {plain_host(word) for word in HOST.findall(command) + ADDRESS.findall(command)}
 
 
 def folder_of(session, call):
@@ -171,7 +188,7 @@ def touches(session, call):
     command = board_driver.command_of(call) or str(given.get("for the command") or "")
     found = {key.split(":")[0] for key in keys_of(session, call)} | {subject(call)}
     if command:
-        found |= {hashed([command.split()])} | {hashed(["host", host.lower()]) for host in HOST.findall(command)}
+        found |= {hashed([command.split()])} | {hashed(["host", host]) for host in hosts_in(command)}
     return found
 
 

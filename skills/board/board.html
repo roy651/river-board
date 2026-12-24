@@ -977,6 +977,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
     <label class="check"><input type="checkbox" id="searchArchived"> Include archived</label>
     <button type="button" class="linkbtn" id="searchAsk" hidden></button>
   </div>
+  <div class="wait" id="switchedOff" role="status" hidden></div>
   <div class="bar" id="bar" hidden>
     <div class="counts" id="counts"></div>
   </div>
@@ -6203,6 +6204,16 @@ codexAloneBox.addEventListener("change", () => {
 document.getElementById("codexAloneOn").addEventListener("click", async () => { askCodexAlone(false); await setCodexAlone(true); codexAloneBox.focus(); });
 document.getElementById("codexAloneCancel").addEventListener("click", () => { askCodexAlone(false); codexAloneBox.focus(); });
 
+// Said once, on a board that came from another folder or machine with a "works without asking" on (board_trust.py): that stays behind.
+function showSwitchedOff() {
+  const box = document.getElementById("switchedOff"), names = settingsDoc().switchedOff;
+  box.hidden = !Array.isArray(names) || !names.length;
+  if (box.hidden) return;
+  const ok = el("button", "linkbtn", "OK"); ok.type = "button";
+  ok.addEventListener("click", async () => { ok.disabled = true; try { await saveSettings({ switchedOff: [] }); box.hidden = true; } catch (e) { ok.disabled = false; sayBriefly("Could not save."); } });
+  box.replaceChildren(el("span", null, names.map(name => "\"" + name + " works without asking\"").join(" and ") + (names.length > 1 ? " are" : " is") + " off now: this board's files said it was on, but it was not switched on for this folder on this machine. You can switch it on in the settings menu. "), ok);
+}
+
 // The commands a turn ran without a question, and what else the board allowed by itself, on the turn's line in the Chat.
 function ranFold(t) {
   if (!Array.isArray(t.ran.commands)) return null;
@@ -8964,7 +8975,7 @@ function start() {
     state[name] = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
     if (name === "items" || name === "streams") noticeNew(name);
     if (name === "items") for (const item of state.items) if (drafts[item.id] || onTheWay[item.id]) forgetOldAnswer(item);
-    if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showBobAlone(); showAntigravityAlone(); showCodexAlone(); showPhoneSettings(); }
+    if (name === "meta") { tick(); showEcho(); showMirror(); showPushSetting(); showOverviewSetting(); showBobAlone(); showAntigravityAlone(); showCodexAlone(); showSwitchedOff(); showPhoneSettings(); }
     if (name === "meta" && window.board && window.board.connect) showOfferSetting();
     const last = !seen.has(name) && state.loaded === COLLECTIONS.length - 1;
     if (!seen.has(name)) { seen.add(name); state.loaded++; }

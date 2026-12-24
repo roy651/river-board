@@ -1158,7 +1158,7 @@ This is different from Bob:
   (`drive.json`), and Codex notes a repository, or a folder with settings of its own for Codex, in its settings. A folder you trusted in Codex needs no yes. When the repository is
   your home folder or holds it, the board does not offer it and says what to do.
 - **The sandbox is Codex's own.** In it Codex changes files of the project and runs commands without a question, and the turn's line lists the commands. It
-  asks for what the sandbox does not allow. Your Codex settings can make the sandbox narrower. "Never ask" and "no sandbox" do not count in a turn of the board, neither
+  asks for what the sandbox does not allow. Your Codex settings can make the sandbox narrower. "Never ask", "no sandbox" and an open network do not count in a turn of the board, neither
   from the settings nor from what you chose for the conversation in a terminal: the board names the sandbox and the asking each time, and starts nothing when Codex does not
   confirm them. The conversation keeps them, so choose again in the terminal if you want it otherwise there. The tools of an MCP server you gave
   Codex work outside the sandbox, and not each of them asks: one that ran without a question stands on the turn's line too ("used notes: add").
@@ -1244,6 +1244,12 @@ has no card, the form for the first one is open.
 
 The settings that cost money, start an agent or let one work without asking are yours alone: "Bob works without asking (risky)", "Antigravity works without asking (risky)", "Codex works without asking (risky)", "Explain with" and "Overview in the morning digest". The server refuses a session's write to them, and a restored snapshot keeps the values this
 board has, so on a new board you set them again.
+
+An agent can write files in your project, also from its own sandbox, and the board's files are there. So what decides whether you are asked is kept a second time
+outside the project: the switches "works without asking", what you said no to, the folders an agent may work in, and your answers to requests set aside, in
+`~/.river-board/trust/` (or `$RIVER_BOARD_HOME/trust/`), one file per board that only you can read. When the board's server starts, that file decides: a switch that is on only
+in the project is turned off, a no counts from either place, and an answer that is only in the project is asked for again. A board you moved to another folder or
+machine starts with these switches off, and the page says so once. The first start after the update to 0.51.0 takes over what your board has. An uninstall that leaves no agent with River Board takes these files away.
 
 - **What starts a turn**: only your own words or press. A reply or a note of yours on a card of a Bob session, or a card you move to it.
   What another session answers there, or moves there, waits for the next turn. A Bob card that was blocked by a card or an ask
@@ -2064,6 +2070,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_hooks.py`, `hooks/hooks.json`, `hooks/stop_failure.json` | The hooks: the Stop hook that sends each turn's full text to the board's server, the session start, and, in a file of its own that Claude Code before 2.1.78 leaves out, the note of why a turn failed; on Codex and Bob they also hand replies to the session |
 | `skills/board/board_driver.py`, `skills/board/board_forms.py`, `skills/board/acp_client.py` | The board running the turns of Bob, Antigravity and Codex, the questions of a form that has several, and the client of the Agent Client Protocol it uses |
 | `skills/board/app_server_client.py`, `skills/board/board_handover.py` | The client of Codex's app server, which the driver uses like the other one, and the replies handed over in the prompt, with no hook of the agent |
+| `skills/board/board_trust.py` | What decides whether the person is asked, kept outside the project |
 | `skills/board/board_home.py` | Whether a board's home session was always Codex's |
 | `skills/board/board_allow.py` | The board's own Allow, while Antigravity or Codex works without asking |
 | `skills/board/board_watch.py`, `skills/board/watch.html` | "Watch Bob": the conversation of an agent the board runs, kept in memory, and the window that shows it |
@@ -2103,6 +2110,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `tests/test_antigravity_0490.py`, `tests/test_antigravity_page_0490.py`, `tests/test_agent_antigravity.py`, `tests/fake_agy.py` | Tests for Antigravity: the turns the board runs, with a stand-in for `agy acp`, the page, and its hooks, init, skill and place in the installer |
 | `tests/test_agy_noswitch_0501.py` | Tests for Antigravity without a switch of its own: what the old value does, notes from before the update, the tab before the first card, and where Google's warning stands |
 | `tests/test_agy_alone_0491.py` | Tests for "Antigravity works without asking": what the board allows and what it still asks, what is written down, whose the switch is, and its place on the page |
+| `tests/test_trust_0510.py` | Tests for what is kept outside the project: files of the board that an agent changed, a board that moved, and the first start after the update |
 | `tests/test_codex_run_0510.py`, `tests/test_codex_page_0510.py`, `tests/fake_codex.py` | Tests for the board running Codex, with a stand-in for `codex app-server`: turns, requests, the folder question, works without asking, doctor's line on trust, and the page |
 | `tests/test_doctor.py` | Tests for `doctor`, the hook sightings and `init` |
 | `tests/test_sessions.py` | Tests for the session record, the waiter's first line, the check (exit code 5), the board found through the record, `sessions` and the move of a card to another session |

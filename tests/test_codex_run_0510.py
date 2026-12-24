@@ -120,6 +120,15 @@ class TurnTest(CodexTest):
             self.assertEqual({key: params.get(key) for key in wanted}, wanted)
         self.assertEqual([(entry["approvalPolicy"], entry["approvalsReviewer"], entry["sandboxPolicy"]["type"]) for entry in self.heard("settings")], [("on-request", "user", "workspaceWrite")] * 2)
 
+    def test_the_persons_open_network_is_closed_on_the_board(self):
+        """Else a command in the sandbox could answer its own request: the board's key is in the project."""
+        self.script(config={"sandbox_workspace_write": {"network_access": True}})
+        self.closed(self.write("One"))
+        self.closed(self.write("Two"))
+        for params in (self.heard("open")[0]["params"], self.heard("load")[0]["params"]):
+            self.assertEqual(params["config"], {"sandbox_workspace_write.network_access": False})
+        self.assertEqual([entry["sandboxPolicy"]["networkAccess"] for entry in self.heard("settings")], [False, False])
+
     def test_when_codex_confirms_something_else_no_turn_starts(self):
         full, root = {"type": "dangerFullAccess"}, {"type": "workspaceWrite", "networkAccess": False, "writableRoots": ["/elsewhere"]}
         for forced, named in (({"approvalPolicy": "never"}, "approvalPolicy"), ({"approvalsReviewer": "auto_review"}, "approvalsReviewer"), ({"sandbox": full}, "sandbox"),
@@ -365,17 +374,22 @@ class FolderTest(CodexTest):
             client = mock.Mock()
             client.call.return_value = {"config": dict({"projects": {str(self.project.resolve()): {"trust_level": level}}}, **config)}
             found = agent_codex.folder_place(client, self.project, False)
-            return found["sandbox"], found["approvalPolicy"], found["sandboxLimits"]["network"]
-        self.assertEqual(place(), ("workspace-write", "on-request", False))
-        self.assertEqual(place(sandbox_workspace_write={"network_access": True}), ("workspace-write", "on-request", True))
-        self.assertEqual(place(sandbox_mode="danger-full-access", approval_policy="never"), ("workspace-write", "on-request", False))
-        self.assertEqual(place(default_permissions=":danger-full-access"), ("workspace-write", "on-request", False))
+            return found["sandbox"], found["approvalPolicy"]
+        self.assertEqual(place(), ("workspace-write", "on-request"))
+        self.assertEqual(place(sandbox_workspace_write={"network_access": True}), ("workspace-write", "on-request"))
+        self.assertEqual(place(sandbox_mode="danger-full-access", approval_policy="never"), ("workspace-write", "on-request"))
+        self.assertEqual(place(default_permissions=":danger-full-access"), ("workspace-write", "on-request"))
         self.assertEqual(place(approval_policy="untrusted")[1], "untrusted")
         self.assertEqual(place(approval_policy={"granular": {}})[1], "untrusted")
         self.assertEqual(place(level="untrusted")[1], "untrusted")
         for narrow in ({"sandbox_mode": "read-only"}, {"default_permissions": ":read-only"}, {"default_permissions": "mine"}, {"sandbox_mode": "something new"},
                        {"sandbox_mode": "workspace-write", "default_permissions": ":read-only"}, {"sandbox_workspace_write": {"something_new": True, "network_access": True}}):
-            self.assertEqual(place(**narrow), ("read-only", "on-request", False), narrow)
+            self.assertEqual(place(**narrow), ("read-only", "on-request"), narrow)
+        # Where it could write what the person allowed (board_trust.py), it only reads.
+        kept = os.environ["RIVER_BOARD_HOME"]
+        self.assertEqual(place(sandbox_workspace_write={"writable_roots": [str(Path(kept).parent)]})[0], "read-only")
+        with mock.patch.dict(os.environ, RIVER_BOARD_HOME=str(self.project / "home")):
+            self.assertEqual(place()[0], "read-only")
 
     def test_a_trusted_checkout_counts_for_its_folders_and_worktrees(self):
         base = Path(tempfile.mkdtemp(prefix="board-git-")).resolve()
@@ -559,6 +573,16 @@ class SameThingTest(CodexTest):
         self.assertFalse(self.persons(self.network("example.org")))
         board_allow.note_yes(self.session, self.network("example.com", "other"))
         self.assertFalse(self.persons(self.network("example.com")))
+
+    def test_a_host_without_a_dot_and_an_address(self):
+        for host, other, commands in (("localhost", "127.0.0.1", ["curl http://localhost:8080/x", "nc 127.0.0.1 80", "curl 'http://[::1]:80/'"]), ("intranet", "INTRANET.", ["curl http://intranet/a", "ssh mia@intranet"]),
+                                      ("2001:db8::1", "[2001:db8:0:0::1]", ["curl http://[2001:db8::1]:80/", "ping6 2001:db8::1"]), ("192.0.2.7", "192.0.2.7", ["curl 192.0.2.7:80"])):
+            with self.subTest(host):
+                self.store.driver.kept["refused"] = {}
+                board_allow.note_no(self.session, self.network(host))
+                self.assertTrue(self.persons(self.network(other, "other")))
+                self.assertEqual([command for command in commands if not self.persons(self.command(command))], [])
+                self.assertFalse(self.persons(self.command("curl http://elsewhere/ 10:30")))
 
     def test_the_network_for_a_command_that_got_a_no(self):
         board_allow.note_no(self.session, self.command("make"))
