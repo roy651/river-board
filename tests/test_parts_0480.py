@@ -36,6 +36,10 @@ class SplitTest(unittest.TestCase):
         self.assertEqual(self.split("[W1]\n" + inside + "\n\n[W3]\nDone.", "W1", "W3"), {"W1": inside, "W3": "Done."})
         self.assertEqual(self.split("```\n[W1]\n```\nW1: One.\nW3: Two.", "W1", "W3")["W3"], "Two.")
 
+    def test_a_sentence_that_begins_with_a_bracket_starts_no_part_beside_bracket_lines(self):
+        inside = "It waits.\n[W3] must be closed first.\nThen it goes on."
+        self.assertEqual(self.split("[W1]\n" + inside + "\n\n**[W3]**:\nDone.", "W1", "W3"), {"W1": inside, "W3": "Done."})
+
     def test_words_after_the_bracket_belong_to_the_part(self):
         text = "[W1] The report is ready.\n\nW3: see there.\n\n**[W3]**: Two files."
         self.assertEqual(self.split(text, "W1", "W3"), {"W1": "The report is ready.\n\nW3: see there.", "W3": "Two files."})

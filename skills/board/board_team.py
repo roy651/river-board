@@ -95,6 +95,7 @@ POST_CARDS_MAX = 512 * 1024
 MEMBER_CARDS_MAX = 2000
 REMOVED = "removed from the team"
 BACKOFF_FIRST, BACKOFF_MAX = 1, 60
+STREAM_HELD_SECONDS = 30  # a stream open for this long worked, also without an event
 READ_TIMEOUT = 45          # the hub pings every 15 s: a stream silent this long is dead
 PRESENCE_SECONDS = 60      # how often the sender tells the hub a page is open, besides each change
 TEXT_MAX = 20000
@@ -314,6 +315,7 @@ class TeamLink:
         self.names = {}  # member id -> name, from every roster read, for a new tracking card's first line and for one who left
         self.server_row = None  # {owner: whether this member owns the hub's server}, from the same read; None from a hub before 0.48.0
         self.wake = threading.Event()
+        self.stream_opened, self.event_kept = 0.0, False  # of the last open stream: when (time.monotonic()), and whether an event's count was saved
         self.outbox_lock = threading.Lock()
         # Held by a flush from start to end, and by join and leave, so leave never deletes the outbox under a flush.
         self.link_lock = threading.Lock()
@@ -755,8 +757,8 @@ class TeamLink:
             self.hub_ok = False  # the page says "as of" until the cache reads the hub again
             if self.team() != team:
                 continue  # left or joined again: start over at once
-            if self.state == "connected":
-                delay = BACKOFF_FIRST  # the stream was open, however it ended
+            if self.state == "connected" and (self.event_kept or time.monotonic() - self.stream_opened >= STREAM_HELD_SECONDS):
+                delay = BACKOFF_FIRST  # the stream worked. One that ends at once, as in a folder that takes no writes, is opened less and less often
             self.state = "retrying"
             time.sleep(delay)
             delay = min(delay * 2, BACKOFF_MAX)
@@ -774,6 +776,7 @@ class TeamLink:
             if response.status != 200:
                 self.error = "the hub refused the stream (" + str(response.status) + "): " + str(read_error(response))
                 return
+            self.stream_opened, self.event_kept = time.monotonic(), False
             self.state, self.error = "connected", ""
             self.reconcile_due = True  # every (re)connect compares every card with what the hub holds
             self.wake.set()  # the outbox goes out now
@@ -806,6 +809,7 @@ class TeamLink:
             self.quarantine(text, seq, error)
         if seq is not None:
             self.update_state(lastSeq=seq)
+            self.event_kept = True
 
     def quarantine(self, text, seq, error):
         why = type(error).__name__ + ": " + str(error)
@@ -961,8 +965,8 @@ class TeamLink:
 
     def opened_again(self, note_id):
         """The writes that take back, on the ask of a note nobody got, that it was sent. The ask is open again when the send closed it,
-        or the card did as the person marked it done. A card that is done or archived comes back to the person, or nobody would see
-        that the note did not go out."""
+        or the card did as the person marked it done: with an answer of the person's in it, it is answered again. A card that is done
+        or archived comes back to the person, or nobody would see that the note did not go out."""
         ask = self.ask_of_note(note_id)
         if ask is None:
             return []
@@ -976,6 +980,8 @@ class TeamLink:
             fields.update(status="open", choice=None, repliedAt=None, seenAt=None)
             if with_the_card:
                 fields["answer"] = None
+                if data.get("choice") != SENT_BY_BOARD and (data.get("choice") or data.get("reply") or data.get("files")):
+                    fields.update(status="answered", choice=data.get("choice"), repliedAt=data.get("repliedAt"))
         card = self.store.get("streams", data.get("stream"))
         if card and (card["data"].get("state") == "done" or card["data"].get("archived")):
             writes.append({"op": "update", "collection": "streams", "doc_id": card["id"], "data": {"state": "you", "archived": False}})
@@ -1245,8 +1251,6 @@ class TeamLink:
                 return
             with self.share_lock:
                 marked, self.dirty = self.dirty, {}
-            if full:
-                self.reconcile_due = False  # before the compare, so that a request made while it runs stays
             reconciled = False
             try:
                 reconciled = self.send_cards(team, full, marked)

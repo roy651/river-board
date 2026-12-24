@@ -5069,6 +5069,10 @@ function reloadWaitsFor() {
   if (dragging || sendingNow.size || callsOpen || Date.now() - callEndedAt < RELOAD_LOOKS_MS) return "a write";
   // The Team page comes back on its tab, but at the top and without the card or the form that was open on it, or the link of a new invite or for a new team.
   if (teamOn && (teamView.panel || teamForm.choosing || teamForm.made || serverForm.made || serverForm.closing || window.scrollY > 0)) return "the Team page";
+  // What its forms hold outlives a switch to the Board tab, but not a reload: a link not copied yet, the cards ticked while the sharing question is open, a phrase to track.
+  const uncopied = [teamForm.made, serverForm.made].some(made => made && !made.copied), track = teamView.track;
+  const ticked = !!team && !!team.link && team.link.sharing === "asking" && Object.values(teamForm.choosing || {}).some(Boolean);
+  if (uncopied || ticked || track && track.phrase.trim() !== track.was) return "the Team page";
   return "";
 }
 // Words, choices and files not sent yet: in the drafts, also those of a card that is not drawn now, or in a box that is. The words
@@ -5104,6 +5108,12 @@ window.fetch = (...call) => {
   callsOpen++;
   return plainFetch(...call).finally(() => { callsOpen--; callEndedAt = Date.now(); });
 };
+// The box of a link that is shown once. `copied` is noted for reloadWaitsFor, by the button or by hand.
+function linkBox(made) {
+  const box = codeBox({ t: "code", v: made.link }), copied = () => { made.copied = true; };
+  box.querySelector(".copy").addEventListener("click", copied); box.addEventListener("copy", copied);
+  return box;
+}
 function commandBox(command) { const box = el("div", "codebox"); box.append(el("pre", null, command), copyButton(command)); return box; }
 // What's new: the changelog the board's server sends, newest first, each version with its date and its lines, the
 // versions above the one this page runs marked New. With the dot showing, its full text comes first.
@@ -7223,7 +7233,7 @@ function serverParts() {
   if (make.disabled) make.title = "The server holds " + f.most + " teams, the most it takes.";
   make.addEventListener("click", () => teamCall("pass", undefined, make).then((made) => { f.made = made; render(); }, () => {}));
   row.append(make); box.append(row);
-  if (f.made) box.append(codeBox({ t: "code", v: f.made.link }), el("div", "hint", "It opens one team, once, until " + showTime(f.made.expiresAt, "day") + ". They paste it on their Team page, under Open a new team."));
+  if (f.made) box.append(linkBox(f.made), el("div", "hint", "It opens one team, once, until " + showTime(f.made.expiresAt, "day") + ". They paste it on their Team page, under Open a new team."));
   return [box];
 }
 function closeTeamForm(t) {
@@ -7630,7 +7640,7 @@ function trackButtons(member, c) {
   // One's own card is never tracked: the link refuses it.
   if (!(window.board.team.track && window.board.team.untrack) || member === team.link.memberId) return [];
   const held = trackingCardOf(member, c.id), filter = held && held.team && held.team.track && held.team.track.filter;
-  const open = (from) => { teamView.track = { member, card: c.id, kind: from ? from.kind : "any", phrase: from && from.phrase || "" }; render(); focusFirst("trackKind-" + teamView.track.kind); };
+  const open = (from) => { teamView.track = { member, card: c.id, kind: from ? from.kind : "any", phrase: from && from.phrase || "", was: from && from.phrase || "" }; render(); focusFirst("trackKind-" + teamView.track.kind); };
   if (!held) { const b = el("button", null, "Track"); b.id = "teamTrack"; b.addEventListener("click", () => open(null)); return [b]; }
   const change = el("button", null, "Change"); change.id = "teamTrackChange"; change.addEventListener("click", () => open(filter));
   const stop = el("button", null, "Stop tracking"); stop.addEventListener("click", () => teamCall("untrack", { card: held.id }, stop).then(render, () => {}));
@@ -8028,7 +8038,7 @@ function adminParts() {
   });
   const row = el("div", "row"); row.append(name, role, make); parts.push(row);
   if (teamForm.made) {
-    parts.push(codeBox({ t: "code", v: teamForm.made.link }), el("div", "hint", "One use, for " + teamForm.made.invite.name + ", until " + showTime(teamForm.made.invite.expiresAt, "day") + ". They join with it on their Team view, or with board.py team join."));
+    parts.push(linkBox(teamForm.made), el("div", "hint", "One use, for " + teamForm.made.invite.name + ", until " + showTime(teamForm.made.invite.expiresAt, "day") + ". They join with it on their Team view, or with board.py team join."));
   }
   return parts;
 }

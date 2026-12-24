@@ -739,9 +739,10 @@ class NoteLinkTest(unittest.TestCase):
         self.link.on_sent("slow", [bob])
         self.assertEqual((self.card("track-slow")["state"], self.card("track-slow")["blocked"]), ("blocked", "Sent, not opened yet"))
 
-    def test_a_stream_that_was_open_is_opened_again_after_a_second(self):
-        """However it ended, and however often: only a hub that cannot be reached is asked less and less often."""
-        slept = []
+    def test_a_stream_that_worked_is_opened_again_after_a_second(self):
+        """It worked when it was open for a while, or an event came and its count was saved. A hub that cannot be reached, and a
+        stream that ends at once, are tried less and less often: a folder that takes no writes would ask for one each second."""
+        slept, clock = [], [1000.0]
 
         class Enough(BaseException):
             pass
@@ -751,17 +752,29 @@ class NoteLinkTest(unittest.TestCase):
             if len(slept) == 4:
                 raise Enough()
 
-        def broken(team):
-            self.link.state = "connected"
-            raise ConnectionResetError(104, "Connection reset by peer")
+        def stream(*lines, held=0):
+            """A connection whose stream gives these lines, and ends after `held` seconds."""
+            def readline():
+                line = next(lines_left[0], b"")
+                clock[0] += 0 if line else held
+                return line
 
-        def away(team):
-            raise ConnectionRefusedError(61, "Connection refused")
-        for listen, waits in ((broken, [1, 1, 1, 1]), (away, [1, 2, 4, 8])):
-            with self.subTest(listen.__name__):
+            def connect(hub, timeout):
+                lines_left[0] = iter(lines)
+                return mock.Mock(getresponse=lambda: mock.Mock(status=200, fp=mock.Mock(readline=readline)))
+            lines_left = [None]
+            return connect
+
+        event = (b"id: 7\n", b'data: {"seq": 7, "type": "something new"}\n', b"\n")
+        away, full = mock.Mock(side_effect=ConnectionRefusedError(61, "Connection refused")), mock.Mock(side_effect=OSError(28, "No space left on device"))
+        for name, connect, update_state, waits in (("an event", stream(*event), self.link.update_state, [1, 1, 1, 1]), ("open for long", stream(held=30), self.link.update_state, [1, 1, 1, 1]),
+                                                   ("no writes", stream(*event), full, [1, 2, 4, 8]), ("ends at once", stream(held=29), self.link.update_state, [1, 2, 4, 8]),
+                                                   ("away", away, self.link.update_state, [1, 2, 4, 8])):
+            with self.subTest(name):
                 slept.clear()
                 self.link.state = "not joined"
-                with mock.patch.object(self.link, "listen", listen), mock.patch.object(board_team.time, "sleep", sleep), self.assertRaises(Enough):
+                with mock.patch.object(board_team, "connection_to", connect), mock.patch.object(self.link, "update_state", update_state), mock.patch.object(board_team.time, "sleep", sleep), \
+                        mock.patch.object(board_team.time, "monotonic", lambda: clock[0]), self.assertRaises(Enough):
                     self.link.receive()
                 self.assertEqual(slept, waits)
 

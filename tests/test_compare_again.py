@@ -154,6 +154,25 @@ class CompareAgainTest(unittest.TestCase):
             self.cycle()
         self.assertEqual((self.link.visibility(), self.link.read_state()["ask"]), ("public", "join"))
 
+    def test_a_switch_during_the_read_is_asked_about_after_the_compare(self):
+        """As above, on a board that shares already: the compare that follows the old word does not end the request to read again."""
+        self.board()
+        self.link.update_state(visibility="private")
+        self.hub.visibility = "private"
+        answer = self.hub.request
+
+        def switched_meanwhile(hub, token, method, path, *rest, **more):
+            found = answer(hub, token, method, path, *rest, **more)
+            if path == "/api/members" and self.hub.visibility == "private":
+                self.hub.visibility = "public"
+                self.link.visibility_changed("public")
+            return found
+        with mock.patch.object(board_team, "hub_request", switched_meanwhile):
+            self.cycle()
+            self.assertEqual((self.link.visibility(), self.hub.compares), ("private", 1))
+            self.cycle()
+        self.assertEqual((self.link.visibility(), self.link.read_state()["ask"]), ("public", "public"))
+
     def test_a_read_that_failed_is_done_again(self):
         self.board()
         self.link.update_state(sharing=None, ask="join")

@@ -74,6 +74,10 @@ const cases = {
   "a press being sent": [() => sendingNow.add("x"), () => sendingNow.delete("x")],
   "the Team page's words": [() => { teamForm.link = "http"; }, () => { teamForm.link = ""; }],
   "an invite's link": [() => { teamOn = true; teamForm.made = { link: "x", invite: { name: "Mia" } }; }, () => { teamForm.made = null; teamOn = false; }],
+  "an invite's link behind the Board tab": [() => { teamForm.made = { link: "x", invite: { name: "Mia" } }; }, () => linkBox(teamForm.made).querySelector(".copy").click()],
+  "a link to open a team, behind the Board tab": [() => { serverForm.made = { link: "x" }; }, () => linkBox(serverForm.made).dispatchEvent(new Event("copy"))],
+  "ticked cards behind the Board tab": [() => { team = { link: { sharing: "asking" } }; teamForm.choosing = { w1: true }; }, () => { team.link.sharing = "on"; }],
+  "a phrase to track behind the Board tab": [() => { teamView.track = { member: "b", card: "w1", kind: "phrase", phrase: "release", was: "" }; }, () => { teamView.track.was = "release"; }],
 };
 const seen = {};
 document.activeElement.blur();
@@ -84,7 +88,7 @@ for (const [name, [begin, end]] of Object.entries(cases)) {
 }
 finish({ seen });
 """)
-        self.assertEqual(len(result["seen"]), 18)
+        self.assertEqual(len(result["seen"]), 22)
         for name, (free, waits, meanwhile, after) in result["seen"].items():
             with self.subTest(name):
                 self.assertEqual((free, bool(waits), meanwhile, after), ("", True, 0, 1), waits)

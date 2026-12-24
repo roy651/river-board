@@ -2,8 +2,8 @@
 gets only what is about it, as if an agent of its own had written it.
 
 The prompt asks for one part per card, each after a line with only the card's number in brackets, such as [W3]. In a message with
-such a line, also one that goes on after the bracket, nothing else starts a part. An agent that heads its parts another way
-("W3: ...", "**W3**", "- W3: ...") is understood in a message without. What stands under no card's number goes, paragraph
+such a line nothing else starts a part. Without one, a line that goes on after the bracket does, and in a message without either, an
+agent that heads its parts another way ("W3: ...", "**W3**", "- W3: ...") is understood. What stands under no card's number goes, paragraph
 by paragraph, to the cards it names, and to all of them when it names none, so that nothing is lost."""
 
 import re
@@ -24,10 +24,10 @@ def names_of(labels):
     return "|".join(re.escape(label) for label in sorted(labels, key=len, reverse=True))
 
 
-def bracketed(labels):
-    """Matches a line that starts a card's part the way the prompt asks for: its number in brackets, and what may follow. Not a
-    list item, nor a link."""
-    return re.compile(r"\s*(?:#{1,6}\s+)?[*_`]*\[(" + names_of(labels) + r")\](?!\()[*_`]*(?:\s*[:–—][*_]*)?\s*(\S.*)?", re.IGNORECASE)
+def bracketed(labels, alone=False):
+    """Matches a line that starts a card's part the way the prompt asks for: its number in brackets, and what may follow, or
+    with `alone` nothing. Not a list item, nor a link."""
+    return re.compile(r"\s*(?:#{1,6}\s+)?[*_`]*\[(" + names_of(labels) + r")\](?!\()[*_`]*(?:\s*[:–—][*_]*)?\s*" + ("" if alone else r"(\S.*)?"), re.IGNORECASE)
 
 
 def heading(labels):
@@ -62,8 +62,8 @@ def parts(text, labels):
     if not labels:
         return {}
     lines, before, own = outside_code(text), [], {label: [] for label in labels}
-    asked_for = bracketed(labels)
-    starts = asked_for if any(outside and asked_for.fullmatch(line) for line, outside in lines) else heading(labels)
+    asked_for = (bracketed(labels, alone=True), bracketed(labels))
+    starts = next((form for form in asked_for if any(outside and form.fullmatch(line) for line, outside in lines)), heading(labels))
     named = {label.lower(): label for label in labels}
     current = before
     for line, outside in lines:
