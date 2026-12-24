@@ -1,34 +1,38 @@
 """The person marks a card done themselves, with "Mark this card done" in its Actions menu.
 
 Whatever is open on the card closes with it, so `close` first says what that is, and writes nothing until the person has said
-yes to those very lines. The card keeps `doneBy` "you" and `doneAt`, by which board.py status tells its session, since no session
-wakes for it. A turn the board runs on the card (board_driver.py) is ended. "Open again..." brings the card back, Resume a
-recurring one.
+yes to those very things. The card keeps `doneBy` "you" and `doneAt` while it is done (board_server.Store.plan). By them board.py
+status tells its session, since no session wakes for it, and a session cannot open the card again by itself (`check_writes`). A
+turn the board runs on the card (board_driver.py) is ended. "Open again..." brings the card back, Resume a recurring one, and a
+session may take it up when the person writes on it again.
 
 Not every card has the button: a finished one has Read, a teammate's note "Done...", which asks what to tell them, and a card
 that follows a teammate's Stop tracking or Got it."""
 
 import board_doctor
+import board_hooks
 import board_items
 import board_waits
 from board_cards import Refused, is_on_ice, recurring
 
 YOU = "you"
 CLOSED = "Closed with the card."
+PARKED = ("state", "waitingOn", "due", "atDue", "dueHandled", "parkedBy")  # what the end of a run writes to park its card
 MADE_BY_THE_BOARD = ("moved", board_waits.UNBLOCKED)  # items that only tell a session something
 
 
 def close(store, body):
-    """{card, sure} -> {card, stay}, or {card, asks, pause} with nothing written. `asks` are the lines the person has to say yes to,
-    and `sure` those the page showed: when something changed since, it asks again. `stay`: the names of the open cards under it."""
+    """{card, sure} -> {card, stay}, or {card, asks, sure, pause} with nothing written. `asks` are the lines the person has to say yes
+    to, and `sure` names what they are about: the page sends it back with the yes, and when something changed since, it asks
+    again. `stay`: the names of the open cards under it."""
     with store.lock:
         card = board_waits.card_named(store.docs["streams"], body.get("card"))
         problem = why_not(store, card)
         if problem:
             raise Refused(409, board_waits.name_of(card) + " " + problem)
-        lines, repeat = what_ends(store, card), recurring(card)
-        if lines and body.get("sure") != lines:
-            return {"card": card["id"], "asks": lines, "pause": bool(repeat) and not repeat.get("paused")}
+        (lines, about), repeat = what_ends(store, card), recurring(card)
+        if lines and body.get("sure") != about:
+            return {"card": card["id"], "asks": lines, "sure": about, "pause": bool(repeat) and not repeat.get("paused")}
 
         data, at = card["data"], board_waits.now_text()
         said = "Marked done."
@@ -42,7 +46,8 @@ def close(store, body):
         # A card that leaves parking says so with a line of kind resume (board.py check).
         kind = "resume" if data.get("state") == "parked" and not repeat else "done"
         writes = [{"op": "update", "collection": "items", "doc_id": item["id"], "data": dict({"status": "closed", "seenAt": at}, **({} if item["data"].get("answer") else {"answer": CLOSED}))}
-                  for item in unsettled(store, card)]
+                  for item in unsettled(store, card) if not held_elsewhere(store, item)]
+        writes += [write for item in unsettled(store, card) for write in moved_hold(store, item, at)]
         tell_driven(store, card)
         store.write(writes + [{"op": "update", "collection": "streams", "doc_id": card["id"], "data": fields}, board_waits.line(card["id"], "you", kind, said, at)])
         return {"card": card["id"], "stay": children(store, card)}
@@ -69,11 +74,21 @@ def unsettled(store, card):
 
 
 def what_ends(store, card):
-    """What the person should know before the card closes, a sentence each, or []."""
+    """(what the person should know before the card closes, a sentence each, and what the sentences are about: they count, so the
+    ids of the asks, the replies and the turn stand beside them), or ([], ...)."""
     items, lines = unsettled(store, card), []
-    asks = [item for item in items if item["data"].get("status") == "open" and item["data"].get("askedBy") != "you"]
+    holds = [item for item in items if held_elsewhere(store, item)]
+    asks = [item for item in items if item["data"].get("status") == "open" and item["data"].get("askedBy") != "you" and item not in holds]
     if asks:
         lines.append("1 question is open on it, and it closes with it." if len(asks) == 1 else str(len(asks)) + " questions are open on it, and they close with it.")
+
+    for hold in holds:
+        others = sorted({board_waits.name_of(other) for other, _ in held_elsewhere(store, hold)})
+        lines.append("\u201c" + str(hold["data"].get("title")) + "\u201d also holds back what you wrote on " + and_words(others) + ", so that question moves there.")
+    late = [item for item in items if item["data"].get("status") == "answered" and item["data"].get("drive") and item not in holds]
+    if late:
+        name = agent_name(store, card)
+        lines.append("Your answer to a question on it has not reached " + name + " yet, and never does when the card closes.")
 
     turn, name = turn_on(store, card["id"])
     replies = [] if turn else [item for item in items if is_unread(item["data"])]
@@ -83,6 +98,8 @@ def what_ends(store, card):
         lines.append(name + " works on it now: this ends its turn.")
     elif card["data"].get("state") == "running" and not board_waits.is_driven(store, card):
         lines.append("Its session may be at work on it. That turn is not ended: it reads of this later.")
+    elif card["data"].get("state") == "running" and at_work_elsewhere(store, card):
+        lines.append(agent_name(store, card) + " may be at work on it, in a turn for another card. That turn is not ended.")
 
     on_their_own, ask_first = waiters(store, card)
     if on_their_own:
@@ -94,7 +111,79 @@ def what_ends(store, card):
     under = children(store, card)
     if lines and under:
         lines.append(and_words(under) + (" stays" if len(under) == 1 else " stay") + " on the board.")
-    return lines
+    about = [board_hooks.reply_key(dict(item["data"], id=item["id"])) for item in asks + holds + late + replies]
+    return lines, lines + sorted(about) + (["turn " + turn.sid + " " + turn.start] if turn else [])
+
+
+# A hold: an ask of the board's that stops the agent until the person says how to go on (board_driver.Session.hold).
+
+def held_elsewhere(store, item):
+    """The (card, reply) pairs on other cards that this hold keeps back, oldest first, or [] when it is none or for this card alone."""
+    drive = item["data"].get("drive")
+    about = drive.get("about") or [] if isinstance(drive, dict) and drive.get("hold") else []
+    found = []
+    for reply in store.docs["items"].values() if about else []:
+        card = store.docs["streams"].get(reply["data"].get("stream"))
+        if card and card["id"] != item["data"].get("stream") and reply["data"].get("status") == "answered" and board_hooks.reply_key(dict(reply["data"], id=reply["id"])) in about:
+            found.append((card, reply))
+    return sorted(found, key=lambda pair: str(pair[1]["data"].get("repliedAt") or ""))
+
+
+def moved_hold(store, item, at):
+    """The writes that put a hold on the next card it is about, where it stands as before: nothing starts before the person's
+    answer."""
+    others = held_elsewhere(store, item)
+    if not others:
+        return []
+    card = others[0][0]
+    drive = {"about": [board_hooks.reply_key(dict(reply["data"], id=reply["id"])) for _, reply in others], "state": card["data"].get("state")}
+    said = board_waits.line(card["id"], "claude", "ask", str(item["data"].get("title")), at)
+    said["data"]["item"] = item["id"]
+    return [{"op": "update", "collection": "items", "doc_id": item["id"], "data": {"stream": card["id"], "drive": drive}}, said,
+            {"op": "update", "collection": "streams", "doc_id": card["id"], "data": dict(board_waits.touched(at), **({} if recurring(card) else {"state": "you"}))}]
+
+
+# What a session writes on such a card.
+
+def is_marked(data):
+    return data.get("state") == "done" and data.get("doneBy") == YOU
+
+
+def wrote_since(store, card):
+    """Whether the person wrote on the card after they marked it done, and nobody has dealt with it yet."""
+    since = board_doctor.parse_time(card["data"].get("doneAt"))
+    for item in unsettled(store, card):
+        written = board_doctor.parse_time(item["data"].get("repliedAt"))
+        if item["data"].get("status") == "answered" and item["data"].get("kind") not in MADE_BY_THE_BOARD and written and since and written > since:
+            return True
+    return False
+
+
+def check_writes(store, writes):
+    """A session's batch, before anything is written: it does not open a card the person marked done, unless they wrote on it
+    again. The end of a recurring card's run keeps its results and leaves that card done, with a line for the session. Gives
+    those lines. The caller holds the store's lock."""
+    said = []
+    for write in writes:
+        data, card = write.get("data"), store.docs["streams"].get(str(write.get("doc_id", "")))
+        if write.get("collection") != "streams" or write.get("op") not in ("set", "update") or not isinstance(data, dict) or card is None or not is_marked(card["data"]):
+            continue
+        whole, name = write["op"] == "set", " ".join(part for part in (board_waits.label_of(card["data"]), str(card["data"].get("title") or "")) if part)
+        opens = data.get("state") != "done" if whole or "state" in data else False
+        if opens and wrote_since(store, card):
+            continue
+        if opens and recurring(card):
+            said.append(name + " stays done: the person marked it done. The rest of what you wrote is there.")
+            for key in PARKED:
+                data.pop(key, None)
+            data.update(state="done")
+        elif opens:
+            raise Refused(403, "the person marked " + name + " done, so it stays done, and nothing of this was written. Leave out its state. Only when they say so: board.py reopen")
+        for key in ("doneBy", "doneAt"):
+            data.pop(key, None)
+            if whole:
+                data[key] = card["data"].get(key)
+    return said
 
 
 def is_unread(item):
@@ -134,6 +223,23 @@ def cards_of(turn):
     return {turn.card} | {card_id for card_id, _ in turn.replies} | {card["id"] for card, _ in turn.waiting}
 
 
+def agent_name(store, card):
+    """The name of the agent the board runs for the card's session."""
+    adapter = store.driver.adapter_of(session_of(store, card)) if store.driver else None
+    return adapter.SHORT_NAME if adapter else "the agent"
+
+
+def session_of(store, card):
+    return card["data"].get("owner") or store.home_session()
+
+
+def at_work_elsewhere(store, card):
+    """Whether the board runs a turn of the card's session. The card is none of those it was started for (turn_on)."""
+    session = store.driver.sessions.get(session_of(store, card)) if store.driver else None
+    turn = session.now if session else None
+    return bool(turn and not turn.over)
+
+
 def turn_on(store, card_id):
     """(the turn the board runs that is about this card, the agent's name), or (None, "")."""
     for session in list(store.driver.sessions.values()) if store.driver else []:
@@ -144,11 +250,28 @@ def turn_on(store, card_id):
 
 
 def tell_driven(store, card):
-    """An agent the board runs hears of it in its next prompt."""
+    """An agent the board runs hears of it in its next prompt (`told`)."""
     if board_waits.is_driven(store, card):
-        session = card["data"].get("owner") or store.home_session()
-        store.driver.kept["tell"].setdefault(session, []).append("The person marked " + board_waits.name_of(card) + " done, so leave that card.")
+        kept = store.driver.kept["done"].setdefault(session_of(store, card), [])
+        kept += [] if card["id"] in kept else [card["id"]]
         store.driver.save()
+
+
+def told(session, turn):
+    """The sentences for this turn's prompt, one for each card that is still done as the person left it. A card that is open again,
+    or on which they wrote since, needs none."""
+    with session.store.lock:
+        turn.told_done = list(session.driver.kept["done"].get(session.name) or [])
+        cards = [session.store.get("streams", card_id) for card_id in turn.told_done]
+        return ["The person marked " + board_waits.name_of(card) + " done, so leave that card." for card in cards
+                if card and is_marked(card["data"]) and not wrote_since(session.store, card)]
+
+
+def heard(session, turn):
+    """The agent works, so it has read them. The caller holds the store's lock, and saves drive.json with the turn."""
+    left = [card_id for card_id in session.driver.kept["done"].pop(session.name, []) if card_id not in turn.told_done]
+    if left:
+        session.driver.kept["done"][session.name] = left
 
 
 def still_wanted(session, turn):
@@ -160,14 +283,24 @@ def still_wanted(session, turn):
 
 
 def is_closed(session, turn):
-    """Whether the person marked a card of this turn done since it began."""
+    """Whether the person marked a card of this turn done since it began. Not by its state, which the agent may have written since."""
     started = board_doctor.parse_time(turn.start)
     for card_id in cards_of(turn):
-        data = (session.store.get("streams", card_id) or {"data": {}})["data"]
-        at = board_doctor.parse_time(data.get("doneAt")) if data.get("state") == "done" and data.get("doneBy") == YOU else None
+        at = board_doctor.parse_time((session.store.get("streams", card_id) or {"data": {}})["data"].get("doneAt"))
         if at is not None and at >= started:
             return True
     return False
+
+
+def not_closed(store, waiting):
+    """These (card, reply) pairs without the replies that closed with their card."""
+    left = []
+    for card, item in waiting:
+        at = board_doctor.parse_time((store.get("streams", card["id"]) or {"data": {}})["data"].get("doneAt"))
+        written = board_doctor.parse_time(item.get("repliedAt"))
+        if at is None or (written is not None and written > at):
+            left.append((card, item))
+    return left
 
 
 def end_turn(session, turn, call):

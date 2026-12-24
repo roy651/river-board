@@ -41,6 +41,10 @@ class CloseTest(test_board.BoardTest):
     def press(self, card_id, **body):
         return self.call("POST", "/api/close", dict({"card": card_id, "page": True}, **body))
 
+    def sure(self, card_id):
+        """Yes, close it, on what the panel shows now."""
+        return self.press(card_id, sure=self.press(card_id)[1]["sure"])[1]
+
     def lines(self, card_id):
         return [(line["who"], line["kind"], line["text"]) for line in sorted(self.docs("talk").values(), key=lambda line: line["at"]) if line["stream"] == card_id]
 
@@ -62,7 +66,7 @@ class CloseTest(test_board.BoardTest):
         # Its session reads of it, until the card is open again.
         self.assertRegex(self.cli("status").stdout, r"The person marked done: W1 w1 \(\d\d-\d\d \d\d:\d\d UTC\), W2 w2 \(.*\)\. Leave them\.")
         self.assertEqual(self.call("POST", "/api/reopen", {"card": "w1"})[0], 200)
-        self.assertEqual((self.docs("streams")["w1"]["state"], self.docs("streams")["w1"]["doneBy"]), ("idle", None))
+        self.assertEqual((self.docs("streams")["w1"]["state"], self.docs("streams")["w1"].get("doneBy")), ("idle", None))
         self.assertIn("marked done: W2 w2 (", self.cli("status").stdout)
         self.write({"op": "update", "collection": "streams", "doc_id": "w2", "data": {"doneAt": utc_in(-8 * 86400)}})
         self.assertNotIn("marked done", self.cli("status").stdout)
@@ -80,16 +84,76 @@ class CloseTest(test_board.BoardTest):
         self.ask("moved", "w1", kind="moved", askedBy="you", status="answered", repliedAt=utc_in(-5))
         self.ask("old", "w1", status="closed", answer="Said")
         asks = ["2 questions are open on it, and they close with it.", "2 replies of yours were not read yet, and they close with it."]
-        self.assertEqual(self.press("w1"), (200, {"card": "w1", "asks": asks, "pause": False}))
+        self.assertEqual(self.press("w1"), (200, {"card": "w1", "asks": asks, "sure": self.press("w1")[1]["sure"], "pause": False}))
         self.assertEqual((self.docs("streams")["w1"]["state"], self.docs("items")["a"]["status"]), ("you", "open"))  # nothing written
         # A question that came since is asked about again.
+        sure = self.press("w1")[1]["sure"]
         self.ask("c", "w1")
         asks[0] = "3 questions are open on it, and they close with it."
-        self.assertEqual(self.press("w1", sure=["2 questions are open on it, and they close with it.", asks[1]])[1]["asks"], asks)
-        self.assertEqual(self.press("w1", sure=asks)[1]["stay"], [])
+        self.assertEqual(self.press("w1", sure=sure)[1]["asks"], asks)
+        self.assertEqual(self.sure("w1")["stay"], [])
         items = self.docs("items")
         self.assertEqual({item["status"] for item in items.values()}, {"closed"})
         self.assertEqual((items["a"]["answer"], items["old"]["answer"], bool(items["mine"]["seenAt"])), ("Closed with the card.", "Said", True))
+
+    def test_the_yes_is_for_what_was_shown_and_not_for_its_words(self):
+        self.put("w1", 1, "you")
+        self.ask("a", "w1")
+        shown = self.press("w1")[1]
+        # One question went and another came: the words are the same.
+        self.write({"op": "update", "collection": "items", "doc_id": "a", "data": {"status": "closed"}})
+        self.ask("b", "w1")
+        again = self.press("w1", sure=shown["sure"])[1]
+        self.assertEqual((again.get("asks"), self.docs("items")["b"]["status"]), (shown["asks"], "open"))
+        # The same for a reply that was written anew.
+        self.ask("mine", "w1", askedBy="you", status="answered", reply="Look here", repliedAt=utc_in(-5))
+        shown = self.press("w1")[1]
+        self.write({"op": "update", "collection": "items", "doc_id": "mine", "data": {"reply": "No, there", "repliedAt": utc_in(-1)}})
+        again = self.press("w1", sure=shown["sure"])[1]
+        self.assertEqual(again.get("asks"), shown["asks"])
+        self.assertEqual(self.press("w1", sure=again["sure"])[1], {"card": "w1", "stay": []})
+
+    def session(self, *writes):
+        return self.call("POST", "/api/write", {"writes": list(writes)})
+
+    def test_a_session_does_not_open_the_card_again(self):
+        self.put("w1", 1, "running", summary="Kept")
+        self.sure("w1")
+        done_at = self.docs("streams")["w1"]["doneAt"]
+        update = lambda **data: {"op": "update", "collection": "streams", "doc_id": "w1", "data": data}
+        for write in (update(state="idle", news="At the end of my turn"), update(state="you"), {"op": "set", "collection": "streams", "doc_id": "w1", "data": {"no": 1, "title": "w1"}}):
+            status, answer = self.session(write)
+            self.assertEqual((status, answer["error"].startswith("the person marked W1 w1 done")), (403, True), answer)
+        # Anything else it writes stays, and does not take the mark off.
+        for write in (update(summary="All in", doneBy=None, doneAt=None), {"op": "set", "collection": "streams", "doc_id": "w1", "data": {"no": 1, "title": "w1", "state": "done", "summary": "All in"}}):
+            self.assertEqual(self.session(write)[0], 200)
+            done = self.docs("streams")["w1"]
+            self.assertEqual((done["state"], done["summary"], done.get("doneBy"), done.get("doneAt")), ("done", "All in", "you", done_at))
+        self.assertIn("marked done: W1 w1 (", self.cli("status").stdout)
+        # The person writes on it: its session may take it up.
+        self.write({"op": "add", "collection": "items", "data": {"stream": "w1", "kind": "question", "askedBy": "you", "title": "One more", "reply": "One more", "status": "answered", "repliedAt": utc_in(1)}})
+        self.assertEqual(self.session(update(state="running"))[0], 200)
+        self.assertNotIn("doneBy", self.docs("streams")["w1"])
+        self.assertEqual(self.session(update(state="idle"))[0], 200)
+
+    def test_the_end_of_a_run_does_not_open_a_recurring_card_and_keeps_its_result(self):
+        self.put("w1", 1, "running", repeat=dict(DAILY, paused=False, running=True, runStartedAt=utc_in(-60)))
+        self.sure("w1")
+        result = self.cli("batch", self.batch({"op": "update", "collection": "streams", "doc_id": "w1", "data": {"state": "parked", "waitingOn": "the next run", "due": utc_in(86400), "atDue": "check", "news": "Ran", "repeat": {"running": False, "lastSub": 1, "lastRunAt": utc_in(-1)}}},
+                                              {"op": "set", "collection": "streams", "doc_id": "r1", "data": {"no": 1, "sub": 1, "parent": "w1", "title": "Result", "state": "you", "run": {"at": utc_in(-1)}}}))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        cards = self.docs("streams")
+        self.assertEqual((cards["w1"]["state"], cards["w1"].get("due"), cards["w1"]["news"], cards["w1"]["repeat"]["lastSub"], cards["w1"]["repeat"]["paused"], cards["r1"]["state"]), ("done", None, "Ran", 1, True, "you"))
+        self.assertIn("W1 w1 stays done: the person marked it done", result.stderr)
+        # Resumed on the page, its session parks it for the next run.
+        self.write({"op": "update", "collection": "streams", "doc_id": "w1", "data": {"state": "idle", "repeat": {"paused": False}}})
+        self.assertEqual(self.session({"op": "update", "collection": "streams", "doc_id": "w1", "data": {"state": "parked", "waitingOn": "the next run", "due": utc_in(86400), "atDue": "check"}})[0], 200)
+        self.assertEqual(self.docs("streams")["w1"]["state"], "parked")
+
+    def batch(self, *writes):
+        path = self.project / "batch.json"
+        path.write_text(json.dumps(writes))
+        return str(path)
 
     def test_no_session_wakes(self):
         self.put("w1", 1, "you")
@@ -113,7 +177,7 @@ class CloseTest(test_board.BoardTest):
         self.put("sub5", 1, "done", sub=5, parent="w1")
         asks = ["W82 and W83 wait on this and go on.", "W84 waits on this and asks you whether to go on.", "W1.1, W1.2 and 2 more stay on the board."]
         self.assertEqual(self.press("w1")[1]["asks"], asks)
-        self.assertEqual(self.press("w1", sure=asks)[1]["stay"], ["W1.1", "W1.2", "W1.3", "W1.4"])
+        self.assertEqual(self.sure("w1")["stay"], ["W1.1", "W1.2", "W1.3", "W1.4"])
         self.assertTrue(wait_until(lambda: self.docs("streams")["person"]["state"] == "you", 5))
         cards = self.docs("streams")
         self.assertEqual([cards[card_id]["state"] for card_id in ("alone", "other", "sub1", "sub4")], ["running", "running", "idle", "idle"])
@@ -129,13 +193,13 @@ class CloseTest(test_board.BoardTest):
         self.assertEqual(self.cli("block", "W2", "--by", "W1-Q1").returncode, 0)
         asks = self.press("w1")[1]["asks"]
         self.assertEqual(asks[1:], ["W2 waits on this and goes on."])
-        self.press("w1", sure=asks)
+        self.sure("w1")
         self.assertEqual(self.docs("streams")["w2"]["state"], "running")
 
     def test_a_recurring_card_stops_and_can_be_resumed(self):
         self.put("w1", 1, "parked", waitingOn="the next run", due=utc_in(86400), atDue="check", repeat=dict(DAILY, paused=False, running=True, runStartedAt=utc_in(-60)))
-        self.assertEqual(self.press("w1")[1], {"card": "w1", "asks": ["It stops running."], "pause": True})
-        self.press("w1", sure=["It stops running."])
+        self.assertEqual(self.press("w1")[1], {"card": "w1", "asks": ["It stops running."], "sure": ["It stops running."], "pause": True})
+        self.sure("w1")
         done = self.docs("streams")["w1"]
         self.assertEqual((done["state"], done["due"], done["repeat"]["paused"], done["repeat"]["running"], done["repeat"]["every"]), ("done", None, True, False, "daily"))
         self.assertEqual(self.lines("w1")[-1][1], "done")
@@ -179,8 +243,8 @@ class BobTest(DriverTest):
 
     def close(self, card_id="card"):
         import board_close
-        asks = board_close.close(self.store, {"card": card_id}).get("asks")
-        return asks, board_close.close(self.store, {"card": card_id, "sure": asks})
+        first = board_close.close(self.store, {"card": card_id})
+        return first.get("asks"), board_close.close(self.store, {"card": card_id, "sure": first["sure"]}) if "asks" in first else first
 
     def over(self):
         self.assertTrue(wait_until(lambda: not self.store.driver.working() and not self.store.driver.kept["turns"], 15), self.store.driver.kept)
@@ -201,6 +265,8 @@ class BobTest(DriverTest):
         self.closed(self.note("Look here", card="second"))
         self.assertTrue(self.log("prompt")[1]["prompt"][0]["text"].endswith("The person marked W1 done, so leave that card."))
         self.assertEqual(self.state(), "done")
+        self.closed(self.note("And here", card="second"))
+        self.assertNotIn("leave that card", self.log("prompt")[2]["prompt"][0]["text"])  # said once
 
     def test_a_turn_that_works_is_ended_and_another_cards_reply_comes_again(self):
         self.plan([self.WORKS, {"until": "never"}], [{"say": "The second is done."}])
@@ -242,6 +308,112 @@ class BobTest(DriverTest):
             self.over()
         self.assertEqual((self.state(), len(self.log("prompt")), self.lines("second")[-1]["text"]), ("done", 1, "The second is done."))
         self.assertEqual(self.lines(), [])  # nothing of Bob's on the closed card
+
+    def test_a_hold_goes_on_for_the_other_cards(self):
+        busy = {"send": {"sessionUpdate": "tool_call", "toolCallId": "long", "title": "make", "status": "in_progress", "rawInput": {"command": "make"}}}
+        self.plan([busy, {"die": 1}], [{"say": "Both."}])
+        with self.store.lock:
+            first, second = self.note("Go"), self.note("And this", card="second")
+        hold, _ = self.the_ask("Bob could not finish")
+        asks, _ = self.close()
+        self.assertEqual(asks, ["\u201cBob could not finish\u201d also holds back what you wrote on W3, so that question moves there.", "1 reply of yours was not read yet, and it closes with it."])
+        self.stays(lambda: len(self.log("prompt")) == 1)
+        moved = self.item(hold)
+        self.assertEqual((moved["status"], moved["stream"], self.item(first)["status"], self.item(second)["status"], self.state("second")), ("open", "second", "closed", "answered", "you"))
+        import board_hooks
+        self.assertEqual((moved["drive"]["about"], moved["drive"]["state"]), ([board_hooks.reply_key(dict(self.item(second), id=second))], "idle"))
+        self.reply(hold, "Try again")
+        self.closed(second, hold)
+        self.over()
+        self.assertEqual((self.state(), self.state("second"), len(self.log("prompt")), self.lines("second")[-1]["text"]), ("done", "idle", 2, "Both."))
+
+    def test_a_hold_that_comes_after_the_close_is_for_the_other_cards(self):
+        import board_driver
+        self.plan([])
+        with self.store.lock:  # as when Bob dies while the person presses
+            waiting = [(dict(self.store.get("streams", card_id)["data"], id=card_id), dict(self.item(item_id), id=item_id)) for card_id, item_id in (("card", self.note("Go")), ("second", self.note("And this", card="second")))]
+            self.close()
+            session = board_driver.Session(self.store.driver, "bob", board_driver.driven_adapters()[0])
+            session.hold(waiting[:1], "failed", "it is gone")
+            self.assertEqual(self.asks("open"), [])
+            session.hold(waiting, "failed", "it is gone")
+            [(hold, item)] = self.asks("open")
+            self.assertEqual((item["stream"], len(item["drive"]["about"]), self.state()), ("second", 1, "done"))
+        self.reply(hold, "Leave it")
+        self.closed(hold)
+
+    def test_a_hold_for_this_card_alone_closes(self):
+        self.plan([self.WORKS, {"die": 1}])
+        first = self.note("Go")
+        hold, _ = self.the_ask("Bob could not finish")
+        self.assertEqual(self.close()[0], ["1 question is open on it, and it closes with it.", "1 reply of yours was not read yet, and it closes with it."])
+        self.closed(first, hold)
+
+    def test_open_again_takes_the_sentence_back(self):
+        import board_waits
+        self.plan([{"say": "Here."}], [{"say": "There."}])
+        self.close()
+        board_waits.reopen(self.store, {"card": "card", "text": "One more thing"})
+        self.assertTrue(wait_until(lambda: self.lines(), 10))
+        self.over()
+        self.assertNotIn("leave that card", self.log("prompt")[0]["prompt"][0]["text"])
+        # A note on the closed card, without opening it, is no reason to leave it either.
+        self.close()
+        self.closed(self.note("And this"))
+        self.over()
+        self.assertNotIn("leave that card", self.log("prompt")[1]["prompt"][0]["text"])
+
+    def test_an_answer_that_bob_did_not_get_yet_is_named(self):
+        self.plan(self.WAITS, [{"say": "Seen."}, {"until": "go"}])
+        first = self.note("Clean up")
+        ask, _ = self.the_ask("Bob asks: rm -rf build")
+        second = self.note("Look", card="second")
+        self.assertTrue(wait_until(lambda: self.state("second") == "running", 15))
+        self.answer(ask, "Allow once")
+        self.assertEqual(self.close()[0], ["Your answer to a question on it has not reached Bob yet, and never does when the card closes."])
+        self.flag("go")
+        self.closed(first, ask, second)
+        self.over()
+        self.assertEqual((self.log("ran"), self.state()), ([], "done"))
+
+    def test_a_card_bob_took_up_himself_says_that_he_is_not_stopped(self):
+        self.plan([{"say": "Working."}, {"until": "go"}, {"say": "Done."}])
+        second = self.note("Go", card="second")
+        self.assertTrue(wait_until(lambda: self.state("second") == "running", 15))
+        self.put("streams", "card", op="update", state="running")
+        self.assertEqual(self.close()[0], ["Bob may be at work on it, in a turn for another card. That turn is not ended."])
+        self.stays(lambda: self.store.driver.working())
+        self.flag("go")
+        self.closed(second)
+        self.over()
+        self.assertEqual((self.state(), len(self.log("prompt"))), ("done", 1))
+
+    def test_a_question_that_comes_between_the_close_and_the_look_does_not_undo_it(self):
+        self.plan([self.WORKS, {"until": "never"}])
+        first = self.note("Go")
+        self.assertTrue(wait_until(lambda: "bob" in self.store.driver.sessions and self.store.driver.sessions["bob"].now and self.state() == "running", 15))
+        session = self.store.driver.sessions["bob"]
+        request = {"id": 99, "method": "session/request_permission", "params": {}}
+        with self.store.lock:  # the board does not get to look
+            self.close()
+            session.ask(session.now, request, {"options": [], "toolCall": {"toolCallId": "t1", "title": "rm -rf build", "rawInput": {"command": "rm -rf build"}}})
+            self.assertEqual((self.state(), self.asks("open")), ("done", []))
+        self.closed(first)
+        self.over()
+        self.assertEqual((self.state(), self.store.get("streams", "card")["data"]["doneBy"]), ("done", "you"))
+
+    def test_a_turn_is_ended_whatever_state_the_card_was_given_since(self):
+        import board_close
+        self.plan([self.WORKS, {"until": "never"}])
+        self.note("Go")
+        self.assertTrue(wait_until(lambda: "bob" in self.store.driver.sessions and self.store.driver.sessions["bob"].now and self.state() == "running", 15))
+        session = self.store.driver.sessions["bob"]
+        turn = session.now
+        self.close()
+        card = self.store.docs["streams"]["card"]
+        with mock.patch.dict(card["data"], {"state": "running"}):
+            self.assertTrue(board_close.is_closed(session, turn))
+        self.over()
 
     def test_a_question_set_aside_goes_too(self):
         self.plan(self.WAITS, [{"say": "Seen."}], [{"say": "Third."}])
@@ -295,7 +467,7 @@ const result = {}; answers = [{ stay: ["W1.1", "W1.2"] }]; await press("w1"); re
 answers = [{ asks: """ + json.dumps(self.ASKS) + """, pause: false }]; await press("w2"); result.form = [form("w2").textContent, buttons(form("w2")), document.activeElement.id];
 result.inside = (() => { const r = form("w2").getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })(); result.wide = document.documentElement.scrollWidth - innerWidth;
 button(form("w2"), "Leave it").click(); await wait(30); result.left = [!!form("w2"), document.activeElement.id];
-answers = [{ asks: """ + json.dumps(self.ASKS[:1]) + """ }, { asks: """ + json.dumps(self.ASKS) + """ }, {}]; await press("w2"); button(form("w2"), "Yes, close it").click(); await wait(50); result.again = form("w2").textContent.includes("W82");
+answers = [{ asks: """ + json.dumps(self.ASKS[:1]) + """, sure: ["a"] }, { asks: """ + json.dumps(self.ASKS) + """, sure: ["a", "b"] }, {}]; await press("w2"); button(form("w2"), "Yes, close it").click(); await wait(50); result.again = form("w2").textContent.includes("W82");
 button(form("w2"), "Yes, close it").click(); await wait(50); result.closed = [!!form("w2"), byId("movedText").textContent];
 answers = [{ error: "W2 waits for your Read, which closes it" }]; await press("w2"); result.refused = byId("err").textContent;
 finish(result);"""
@@ -305,7 +477,7 @@ finish(result);"""
         self.assertEqual(result["form"], ["Mark this card done" + "".join(self.ASKS) + "Yes, close itLeave it", ["Yes, close it", "Leave it"], "closeleave-w2"])
         self.assertEqual((result["left"], result["again"], result["closed"]), ([False, "actions-w2"], True, [False, "W2 is done."]))
         self.assertEqual(result["refused"], "Not saved: W2 waits for your Read, which closes it.")
-        self.assertEqual([c[1].get("sure") for c in result["calls"] if c[0] == "close"], [None, None, None, self.ASKS[:1], self.ASKS, None])
+        self.assertEqual([c[1].get("sure") for c in result["calls"] if c[0] == "close"], [None, None, None, ["a"], ["a", "b"], None])
         small = probe_in_frame(self, 760, fixture, self.STUB + script, ["--virtual-time-budget=20000"])
         self.assertEqual((small["form"], small["inside"], small["wide"] <= 0, result["inside"]), (result["form"], True, True, True))
 
@@ -330,7 +502,7 @@ answers = [{ asks: ["It stops running."], pause: true }]; await press("w1"); but
 byId("head-w2").click(); await wait(30); byId("actions-w2").click(); await wait(20); button(menu("w2"), "Resume").click(); await wait(50); finish({ closed });""")
         batches = [body for name, body in result["calls"] if name == "batch"]
         self.assertEqual((result["closed"], batches[0][0]["data"]["repeat"], batches[0][0]["data"]["state"]), (True, {"paused": True}, "idle"))
-        self.assertEqual({key: batches[1][0]["data"][key] for key in ("repeat", "state", "doneBy")}, {"repeat": {"paused": False}, "state": "idle", "doneBy": None})
+        self.assertEqual({key: batches[1][0]["data"][key] for key in ("repeat", "state")}, {"repeat": {"paused": False}, "state": "idle"})
 
 
 if __name__ == "__main__":

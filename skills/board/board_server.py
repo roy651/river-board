@@ -291,8 +291,8 @@ STAND_IN = """
     moveOut: (card) => call("POST", "/api/move-out", { card }),
     // Open again on a done or archived card, {card, text}: idle, and a text wakes the card's session.
     reopen: (body) => call("POST", "/api/reopen", body),
-    // The person marks a card done (board_close.py), {card, sure}: {card, stay}, or {card, asks, pause} with what closes with it, and
-    // nothing written until `sure` holds those lines.
+    // The person marks a card done (board_close.py), {card, sure}: {card, stay}, or {card, asks, sure, pause} with what closes with
+    // it, and nothing written until that `sure` comes back.
     closeCard: (body) => call("POST", "/api/close", Object.assign({ page: true }, body)),
     // The ice box (board_ice.py): {action: "put", card}, or {action: "add", text, owner, area, press} for an idea. Take off
     // ice is `reopen` without a text.
@@ -897,6 +897,9 @@ class Store:
         # without a `resume` transcript line. A restore keeps the snapshot's stamp.
         if collection == "streams" and not restore and current and current["data"].get("state") == "parked" and data.get("state") != "parked":
             data = dict(data, unparkedAt=datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"))
+        # `doneBy` says that the person marked the card done (board_close.py), until it is open again, by whatever write.
+        if collection == "streams" and not restore and data.get("state") != "done":
+            data = {key: value for key, value in data.items() if key not in ("doneBy", "doneAt")}
         # Only an archived card is on ice. One that comes back to the board, by whatever write, is off it, so that a later
         # archiving puts it in the archive, also when an older board brought it back and left the field.
         if collection == "streams" and not restore and "onIce" in data:
@@ -1431,8 +1434,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not restore:
                     board_waits.check_done(store, writes, body.get("personSaidSo") is True)
                     board_waits.note_writer(store, writes, person)
+                notes = [] if person or restore else board_close.check_writes(store, writes)
                 results = store.write(writes, restore=restore, by_session=not person and not restore)
-            self.send_json(200, {"results": results})
+            self.send_json(200, dict({"results": results}, **({"notes": notes} if notes else {})))
         elif url.path == "/api/answer":
             # The page's answer to an ask of an agent the board runs: {item, choice, reply}. No other address of the page or
             # of board.py writes such an ask, but for the import from the phone page (`phone` on /api/write).

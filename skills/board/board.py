@@ -371,7 +371,10 @@ def list_docs(server, collection):
 
 def write(server, writes, person_said_so=False):
     """`person_said_so` lets a write set a card to done, which otherwise only the person does (board_waits.check_done)."""
-    return checked(*request(server, "POST", "/api/write", dict({"writes": writes}, **({"personSaidSo": True} if person_said_so else {}))))["results"]
+    answer = checked(*request(server, "POST", "/api/write", dict({"writes": writes}, **({"personSaidSo": True} if person_said_so else {}))))
+    if answer.get("notes"):
+        print("\n".join(answer["notes"]), file=sys.stderr)
+    return answer["results"]
 
 
 def news_lines(server, writes):

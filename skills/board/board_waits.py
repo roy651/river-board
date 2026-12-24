@@ -414,7 +414,6 @@ def reopen(store, body, page=True):
             raise Refused(409, name + " is neither done nor archived")
         at = now_text()
         fields = dict(wait_ended(data), state="idle", archived=False, **touched(at))
-        fields.update({key: None for key in ("doneBy", "doneAt") if data.get(key)})  # see board_close.py
         if page:
             fields["readAt"] = at  # the person's own act is no news to them
         kind = "resume" if data.get("state") == "parked" else "click" if page else "update"

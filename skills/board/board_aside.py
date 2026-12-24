@@ -18,6 +18,7 @@ import time
 from datetime import datetime, timezone
 
 import board_alone
+import board_close
 import board_doctor
 import board_driver
 
@@ -236,7 +237,7 @@ def prompt(session, turn):
             said.append("Your request was rejected: " + subject(kept) + ". Do not do that, and go on without it.")
         said.append("What the person wrote meanwhile, if anything, is in your context, from river-board.")
     turn.told = list(session.driver.kept["tell"].get(session.name) or [])
-    return " ".join(said + turn.told)
+    return " ".join(said + turn.told + board_close.told(session, turn))
 
 
 def take_up(session, turn, given):
@@ -244,6 +245,7 @@ def take_up(session, turn, given):
     question whose card got a note that this turn's hook handed over (`given`) is withdrawn, which the next turn is told. The
     caller holds the store's lock, and saves drive.json with the turn."""
     kept_of = session.driver.kept
+    board_close.heard(session, turn)
     left = [sentence for sentence in kept_of["tell"].pop(session.name, []) if sentence not in turn.told]
     if left:
         kept_of["tell"][session.name] = left

@@ -214,6 +214,7 @@ class Turn:
         self.resumed = None          # (the ask's item id, what was kept of it, the item as answered)
         self.given = None            # the person's answer, for the same request once more
         self.told = []               # what else its prompt says
+        self.told_done = []          # and the cards the person marked done (board_close.py)
         self.cost_before, self.ran_before = 0, []
         self.words = []              # the agent's message since its last tool call
         self.cost = None             # what the conversation cost so far
@@ -336,6 +337,10 @@ class Session:
                          and doc["data"].get("status") in ("open", "answered")), None)
 
     def hold(self, waiting, why, reason=""):
+        import board_close
+        waiting = board_close.not_closed(self.store, waiting)
+        if not waiting:
+            return
         name, adapter = self.adapter.SHORT_NAME, self.adapter
         command = lambda text: {"t": "code", "v": text}
         said = lambda text: {"t": "p", "v": text}
@@ -691,12 +696,14 @@ class Session:
             self.client.refuse(request)
             return
         import board_aside
+        import board_close
         made.request, made.call = request, call
         if board_aside.give(self, turn, request, made):
             return
-        item_id = self.put_ask(turn.card, made.item, drive)
+        with self.store.lock:  # a card the person marked done a moment ago gets no question any more: the turn ends
+            item_id = None if board_close.is_closed(self, turn) else self.put_ask(turn.card, made.item, drive)
         if item_id is None:
-            self.client.answer(request, made.cancelled)  # the card is gone
+            self.client.answer(request, made.cancelled)  # the card is gone, or done
         else:
             turn.asks[item_id] = made
 
@@ -862,7 +869,7 @@ class Driver:
             kept = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             kept = {}
-        self.kept = {"started": [], "turns": {}, "again": [], "closed": [], "aside": {}, "tell": {}}
+        self.kept = {"started": [], "turns": {}, "again": [], "closed": [], "aside": {}, "tell": {}, "done": {}}
         self.kept.update({key: kept[key] for key, empty in self.kept.items() if isinstance(kept, dict) and isinstance(kept.get(key), type(empty))})
 
         import board_closed  # they import this file

@@ -634,7 +634,9 @@ text only waits for a run, a person or a time: idle means that nothing is planne
 says so first and asks once, Yes, close it or Leave it: questions open on it, replies of yours nobody has read, a turn of Bob's the board
 runs on it (it is ended, and what it did stays), and cards that wait on this one and now go on. A recurring card stops running, and
 Pause is offered beside; Resume starts it again. Cards under it stay. No session wakes: a session reads of it in `board.py status`, and
-Bob in its next prompt. A turn of a session you run yourself is not ended.
+Bob in its next prompt. A turn of a session you run yourself is not ended, nor one of Bob's that is for another card, but no session
+can open the card again by itself. When you write on it, it may. A question of the board's that holds Bob back for other cards too, such as "Bob could
+not finish", moves to the next of them.
 
 The button is not on every card. A card its session finished has Read. A teammate's note has Done..., which asks what to tell them, or
 its buttons on Needs you while nobody took it. A card that follows a teammate's card or note ends with Stop tracking, or by itself. A done or archived card has

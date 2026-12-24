@@ -2855,7 +2855,7 @@ function pauseSchedule(s) {
 }
 function resumeSchedule(s) {
   const at = new Date().toISOString();
-  return writeRecurring(s.id, [{ op: "update", collection: "streams", doc_id: s.id, data: Object.assign({ repeat: { paused: false } }, s.state === "done" ? { state: "idle", doneBy: null, doneAt: null } : {}, cardTouch(s, at)) }]
+  return writeRecurring(s.id, [{ op: "update", collection: "streams", doc_id: s.id, data: Object.assign({ repeat: { paused: false } }, s.state === "done" ? { state: "idle" } : {}, cardTouch(s, at)) }]
     .concat(s.repeat.by === "server" ? [talkAdd(s.id, "note", "Resumed from the page.", at)] : noteWrites(s.id, "Resumed from the page: set the next run and park the card for it.", at)));
 }
 function runNow(s) {
@@ -2887,7 +2887,7 @@ function recurringButtons(s) {
   const button = (label, act) => { const b = el("button", null, label); b.disabled = sendingNow.has("repeat:" + s.id); b.addEventListener("click", () => { b.disabled = true; act(s); }); return b; };
   const shown = [s.repeat.paused ? button("Resume", resumeSchedule) : button("Pause", pauseSchedule)];
   if (!s.repeat.paused && !runUnderWay(s)) shown.push(button("Run now", runNow));
-  if (!(s.id in scheduling)) shown.push(button("Edit schedule", openSchedule));
+  if (!(s.id in scheduling) && s.state !== "done") shown.push(button("Edit schedule", openSchedule));
   return shown;
 }
 
@@ -3515,7 +3515,7 @@ function reopenForm(s) {
 }
 // Mark this card done (board_close.py). The board's server says what closes with the card, and with any of that the panel asks
 // once. A finished card has Read instead, a teammate's note its own Done..., and a card that follows a teammate's Stop tracking.
-const closing = {};  // card id -> {asks: the lines, pause}, while the panel asks
+const closing = {};  // card id -> {asks: the lines, sure: what they are about, pause}, while the panel asks
 function canClose(s) {
   return !!(window.board && window.board.closeCard) && state.canWrite && !s.archived && !s.team && !["done", "incoming"].includes(s.state) && !facts(s).open.some(isReadAsk);
 }
@@ -3540,11 +3540,11 @@ async function closeCard(s, sure) {
   if (asks) openPanel(s, "close");  // now that its buttons can take the focus
 }
 function closeForm(s) {
-  const { asks, pause } = closing[s.id], off = sendingNow.has("close:" + s.id);
+  const { asks, sure, pause } = closing[s.id], off = sendingNow.has("close:" + s.id);
   const form = el("div", "teamform"); form.setAttribute("role", "group"); form.setAttribute("aria-label", "Mark this card done");
   form.append(el("div", "sub", "Mark this card done"), ...asks.map(line => el("div", null, line)));
   const row = el("div", "row"), button = (id, label, look, press) => { const b = el("button", look, label); b.id = id + "-" + s.id; b.disabled = off; b.addEventListener("click", press); row.append(b); };
-  button("closeyes", "Yes, close it", "primary", () => closeCard(s, asks));
+  button("closeyes", "Yes, close it", "primary", () => closeCard(s, sure));
   if (pause) button("closepause", "Pause", null, () => { closePanel(true); pauseSchedule(s); });
   button("closeleave", "Leave it", null, () => closePanel(true));
   form.append(row);

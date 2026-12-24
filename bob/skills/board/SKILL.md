@@ -676,8 +676,10 @@ their first line, so when a turn touched several cards, write its last message w
 You never set a card to `done`: the person does.
 
 - The person can also press "Mark this card done" in a card's Actions menu. It closes what is open on the card, stops a recurring one,
-  and writes `doneBy` "you" and `doneAt`. You are not woken for it: `status` names such cards of yours for a week. Leave them, and do not
-  set them to another state. A card you blocked by one goes on by itself.
+  and writes `doneBy` "you" and `doneAt`. You are not woken for it: `status` names such cards of yours for a week. Leave them: a
+  write that gives one another state is refused, with everything else in that batch, so write again without that state. When
+  the person writes on the card again you may take it up, and `board.py reopen` is for when they said so in the chat. The end of a
+  recurring card's run is kept, and the card stays done. A card you blocked by one goes on by itself.
 
 - When a card's work is done, run `board.py finish <card> --text "<the result in one line>"`. The card goes to `you` with
   one ask, "Finished: <text>", and the button Read. The press makes it done, and no session wakes. The page shows it as
