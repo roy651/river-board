@@ -36,6 +36,8 @@ river-board reads nothing under `~/.gemini`, where the sign-in, the settings and
 | A new or loaded conversation is in the mode `default`, which asks "before edits and commands, per your permission settings". The terminal starts in `auto`, which does not. The board sets `default` with `session/set_mode` all the same. | L, D |
 | `session/load` replays the conversation before it answers. An unknown id answers -32002, and signed out is -32000. | L, D |
 | A tool call is told of as `in_progress`, then `pending`, then `session/request_permission` comes. Nothing ran before the answer. The options are Allow (`allow_once`) and Deny (`reject_once`). | L |
+| "Antigravity works without asking (risky)" rests on that: the conversation stays in `default`, and the board answers each request with the option of the kind `allow_once` (`board_allow.py`). Its own mode `auto` was not tried, and what it lets through is Google's to change. | L for the request and the answer |
+| The kinds of tool seen in a request: `execute`, with the command, and `edit` and `read`, with the file in `locations`. The board also allows `delete`, `move`, `search` and `fetch` of the protocol, and asks about any other kind. | L, and the protocol's schema |
 | A command is in `rawInput.CommandLine`, beside `WaitMsBeforeAsync` and `toolSummary`. | L |
 | After Deny the prompt ends with `end_turn` and no text, and no Stop hook runs. A prompt that says so makes it go on. | L |
 | A question is `elicitation/create`. The message is "The agent has a question."; the question is the title of the field `q1`, and `q1_other` takes words. Several questions are `q1`, `q2`, ... in one form. It reads both the choice and the words. | L |
@@ -46,5 +48,5 @@ river-board reads nothing under `~/.gemini`, where the sign-in, the settings and
 
 ## Not tried
 
-A turn typed in a terminal beside the board (the terminal stood at its first-run screen), a used-up quota, images in a prompt, a signed-out
+The switch "Antigravity works without asking" with the real program (its tests use a stand-in), a turn typed in a terminal beside the board (the terminal stood at its first-run screen), a used-up quota, images in a prompt, a signed-out
 turn, a very long conversation.

@@ -138,7 +138,7 @@ check off there.
 - **An ice box** for cards with no date and ideas for later, in a drawer above the archive (see [Cards on ice](#cards-on-ice)).
 - **An archive** for finished streams, and **a log**: every card's transcript in one timeline, one short line each,
   folded until you open it, and off in the cog if you do not use it.
-- **A settings menu** (the cog in the header), in two columns, or one on a small window. **Agents**: Bob works without asking,
+- **A settings menu** (the cog in the header), in two columns, or one on a small window. **Agents**: Bob works without asking, Let the board run Antigravity and Antigravity works without asking,
   Overview in the morning digest, Echo my replies in the chat (each of them off by default) and Explain with. **Phone**: the board on
   your phone, its pushes and its reads. **Look**: theme, colours, size and width, for your own view. **Board**: title, countdowns, time
   zone, Order cards manually, Alerts, Show pins, Show the log, Keep the header in view. The i beside a setting says what it means. At
@@ -1074,8 +1074,8 @@ Shell 2.2.0 or later: the server looks at `bob --version` when it starts, and ag
 missing. Until then Bob reads your cards at its next prompt, and the page says why. As long as a board whose home session is Bob
 has no card, the form for the first one is open.
 
-The settings that cost money, start an agent or let Bob work without asking are yours alone: "Bob works without asking (risky)", "Let the board run
-Antigravity", "Explain with" and "Overview in the morning digest". The server refuses a session's write to them, and a restored snapshot keeps the values this
+The settings that cost money, start an agent or let one work without asking are yours alone: "Bob works without asking (risky)", "Let the board run
+Antigravity", "Antigravity works without asking (risky)", "Explain with" and "Overview in the morning digest". The server refuses a session's write to them, and a restored snapshot keeps the values this
 board has, so on a new board you set them again.
 
 - **What starts a turn**: only your own words or press. A reply or a note of yours on a card of a Bob session, or a card you move to it.
@@ -1225,7 +1225,7 @@ your answer is ended: its ask closes and says so, and your note waits.
 It works as with Bob ("The board runs Bob"), but for this:
 
 - **It asks for every command, every change to a file and every file outside the project**, unless Antigravity's own permission settings
-  allow it. The board sets the mode `default` before each turn, and starts none when that fails. There is no "Always allow", and "Bob works without asking" does not count.
+  allow it, or you switched on "Antigravity works without asking (risky)" (below). The board sets the mode `default` before each turn, and starts none when that fails. There is no "Always allow", and "Bob works without asking" does not count.
 - **Deny**: Antigravity ends its turn at a Deny without a word. So the board tells it in one more prompt that you said no, and it goes
   on with the rest. That prompt is part of the same turn, and what you wrote meanwhile waits for the next one.
 - **A question with several parts** comes as one ask for each. Antigravity gets the answers together, once you gave the last.
@@ -1235,6 +1235,25 @@ It works as with Bob ("The board runs Bob"), but for this:
   it is idle. It looks again before it passes on an answer of yours, which then waits too. After 30 minutes the board asks. Its own process ends with each turn, so a command Antigravity left running in the background can end then.
   Do not open the conversation while the board's turn works: the board cannot stop that. On Windows, and where neither `lsof` nor `/proc` is there, the board cannot look.
 - **Tokens** stand on the turn's line in place of a cost ("21k tokens"). They count what was read again from the cache.
+
+##### Antigravity works without asking (risky)
+
+The switch stands in the cog under "Let the board run Antigravity", only while that one is on (`meta/settings.antigravityWithoutAsking`, off by
+default). Ticking it says what it means and asks, right there. Antigravity then runs commands and changes files without a question. A
+command can reach everything you can reach on this machine, and the network. Antigravity can delete or damage things. The switch is yours alone,
+as the other one is. When you turn that one off, this one goes off too, and does not come back with it.
+
+- **The board presses Allow.** Antigravity stays in its mode `default`, which asks. The board answers each request of the turn with the option that
+  allows it once, at once, and never allows anything for good. Antigravity's own mode `auto` is not used.
+- **What was allowed is written down.** The turn's line in the Chat says "Antigravity ran 3 commands" and lists them, as with Bob. "Watch
+  Antigravity" shows each request, also those that changed a file, with "The board answered, without asking you: Allow".
+- **It counts from the next turn.** Turned off, it ends at Antigravity's next request, also in the middle of a turn.
+- **The board still asks you**: Antigravity's own questions, always. A request with no option to allow it once, or with anything the board does not know,
+  such as another kind of tool than a command, a file, a search or an address. And, once you said no in a turn, everything in the rest of that turn, so that
+  Antigravity does not get the same thing done in another way.
+- **On a card with a teammate's text the switch does not count**, as with Bob: the same cards, a turn of their own, the same limits. When
+  such a text comes to a card of the turn while it works, the next request is an ask, which says why.
+- **It guards against mistakes. It is not a lock**, as Bob's is none.
 
 ### doctor
 
@@ -1858,6 +1877,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_push.py` | The lines of the phone push (`board.py push-text`) |
 | `skills/board/board_hooks.py`, `hooks/hooks.json`, `hooks/stop_failure.json` | The hooks: the Stop hook that sends each turn's full text to the board's server, the session start, and, in a file of its own that Claude Code before 2.1.78 leaves out, the note of why a turn failed; on Codex and Bob they also hand replies to the session |
 | `skills/board/board_driver.py`, `skills/board/board_forms.py`, `skills/board/acp_client.py` | The board running Bob's and Antigravity's turns, the questions of a form that has several, and the client of the Agent Client Protocol it uses |
+| `skills/board/board_allow.py` | The board's own Allow, while Antigravity works without asking |
 | `skills/board/board_watch.py`, `skills/board/watch.html` | "Watch Bob": the conversation of an agent the board runs, kept in memory, and the window that shows it |
 | `skills/board/board_explain.py` | Explain: the prompt, who explains, the `claude -p` call and the kept answers |
 | `skills/board/board_closed.py` | A turn of an agent the board can run in which it can only answer, for Explain and the overview |
@@ -1889,6 +1909,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `tests/test_driver_0420.py`, `tests/test_driver_page_0420.py`, `tests/test_acp_client.py`, `tests/fake_bob.py` | Tests for the board running Bob: the turns, what the page shows and the protocol client, with a stand-in for `bob acp` |
 | `tests/test_watch.py` | Tests for "Watch Bob": what the window shows, its limits, who gets it, and the window in Chrome |
 | `tests/test_antigravity_0490.py`, `tests/test_antigravity_page_0490.py`, `tests/test_agent_antigravity.py`, `tests/fake_agy.py` | Tests for Antigravity: the turns the board runs, with a stand-in for `agy acp`, the page, and its hooks, init, skill and place in the installer |
+| `tests/test_agy_alone_0491.py` | Tests for "Antigravity works without asking": what the board allows and what it still asks, what is written down, whose the switch is, and its place on the page |
 | `tests/test_doctor.py` | Tests for `doctor`, the hook sightings and `init` |
 | `tests/test_sessions.py` | Tests for the session record, the waiter's first line, the check (exit code 5), the board found through the record, `sessions` and the move of a card to another session |
 | `tests/test_wave2_0410.py` | Tests for the server a command starts (the newer of this code and the installed copy), the hooks finding the board through the session record, the Stop hook's waiter check, the board line at a resume or a compaction, and the "no hooks" mark |

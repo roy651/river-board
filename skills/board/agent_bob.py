@@ -439,6 +439,7 @@ DRIVE_INFO = DRIVE_ABOUT + " " + APPROVALS
 # workspace. The deny list holds too. Never --trust, which is about the folder.
 DRIVE_ALONE = ["--auto-approve"]
 DRIVE_ALONE_SETTING = "bobWithoutAsking"   # its switch in meta/settings
+DRIVE_ALONE_BOARD_ALLOWS = False    # the option above does it: the board answers no request itself
 # On the ask for a permission: why Bob asks, as far as the board can know it, and the way to allow a command for good. {here}
 # is the option that does it, when Bob offers one.
 DRIVE_WHY = "Bob asks for what its own approval settings do not allow, and for what it finds risky. The board does not read those settings, so it cannot say which part it is."

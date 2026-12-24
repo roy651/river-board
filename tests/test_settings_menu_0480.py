@@ -57,7 +57,7 @@ const before = byId("menu").classList.contains("onecol"); parent.document.getEle
 
     def test_what_a_setting_means_is_behind_its_i(self):
         result = self.probe("""
-const infos = [...byId("menu").querySelectorAll(".infobtn")], tips = infos.map(b => b.nextElementSibling), shown = () => tips.map(open);
+const infos = [...byId("menu").querySelectorAll(".infobtn")].filter(b => !b.closest("#antigravityAloneRow")), tips = infos.map(b => b.nextElementSibling), shown = () => tips.map(open);
 const out = { closed: shown(), said: infos.map((b, n) => b.getAttribute("aria-describedby") === tips[n].id && !!b.getAttribute("aria-label")) };
 infos[0].click(); out.clicked = shown(); infos[1].click(); out.other = shown(); infos[1].click(); out.again = shown();
 infos[2].click(); byId("menuLook").click(); out.elsewhere = shown();

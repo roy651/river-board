@@ -167,7 +167,7 @@ const MAKERS = {
       box.classList.toggle("open", entry.state === "open");
       setText(words, agent + " asks: " + entry.text);
       setText(options, (entry.options || []).join(" · ")); options.hidden = entry.state !== "open" || !(entry.options || []).length;
-      setText(answer, entry.state === "open" ? "Answer it on the card." : entry.state === "answered" ? "You answered: " + entry.answer
+      setText(answer, entry.state === "open" ? "Answer it on the card." : entry.state === "answered" ? (entry.byBoard ? "The board answered, without asking you: " : "You answered: ") + entry.answer
         : entry.state === "declined" ? "The board declined it, since it cannot show it." : "No answer in this turn.");  // the board can set a question aside, and it stays open on its card
     } };
   },

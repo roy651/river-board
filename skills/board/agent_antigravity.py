@@ -15,6 +15,7 @@ What differs from Bob, and shapes this module and what board_driver.py asks of i
   (conversation_file), by the name of the file alone, and ends its own process after each turn (DRIVE_ENDS_WITH_TURN).
 - A Deny ends its turn without a word, so the board says it once more in words (DRIVE_DENIED).
 - It asks for every command and every change, unless the person's own permission settings allow it, and has no "always".
+  "Antigravity works without asking" is the board's own Allow, given to each request (DRIVE_ALONE_BOARD_ALLOWS, board_allow.py).
 
 river-board reads nothing under ~/.gemini: no sign-in, no settings, no conversation.
 """
@@ -225,7 +226,7 @@ def version_line():
     return ("version", "ok", text + " (1.6 or later)", "")
 
 
-APPROVALS = "Antigravity asks before each command, each change to a file and each file outside this folder, unless its own permission settings allow it. river-board does not read those."
+APPROVALS = "Antigravity asks before each command, each change to a file and each file outside this folder, unless its own permission settings allow it. river-board does not read those. In a turn the board runs, \"Antigravity works without asking (risky)\" in the board's settings menu allows it too."
 
 
 def more_checks(project):
@@ -252,11 +253,13 @@ DRIVE_OFF = "The board runs Antigravity only when you let it: tick \"Let the boa
 DRIVE_ABOUT = "River Board runs Antigravity only once you switch that on, on the board's page. " + DRIVE_WARNING
 DRIVE_INFO = "What you write on a card starts Antigravity. Each turn uses up some of your quota. " + APPROVALS + " " + DRIVE_WARNING_FOR_THE_PAGE
 DRIVE_SPENDS = "uses up some of your quota"
-# What the page needs to know beside the agent's name. `asksAlways`: no "works without asking". `overview`: false, it writes none.
-DRIVE_FOR_THE_PAGE = {"switch": DRIVE_SWITCH, "warning": DRIVE_WARNING_FOR_THE_PAGE, "optOutUrl": DRIVE_OPT_OUT_URL, "asksAlways": True, "overview": False}
-DRIVE_ALONE, DRIVE_ALONE_SETTING = [], None   # it always asks
+DRIVE_ALONE = []                    # no option of its own. Its mode "auto" was never tried, and what that lets through is Google's to change
+DRIVE_ALONE_SETTING = "antigravityWithoutAsking"   # its switch in meta/settings
+DRIVE_ALONE_BOARD_ALLOWS = True     # so the board answers each request with the option that allows it once (board_allow.py)
+# What the page needs to know beside the agent's name. `alone`: its "works without asking" in meta/settings. `overview`: false, it writes none.
+DRIVE_FOR_THE_PAGE = {"switch": DRIVE_SWITCH, "warning": DRIVE_WARNING_FOR_THE_PAGE, "optOutUrl": DRIVE_OPT_OUT_URL, "alone": DRIVE_ALONE_SETTING, "overview": False}
 DRIVE_WHY = "Antigravity asks for what its own permission settings do not allow."
-DRIVE_WHY_ALONE = DRIVE_WHY
+DRIVE_WHY_ALONE = "Antigravity works without asking here. The board still asks you about a request it does not know whole, and for the rest of a turn in which you said no."
 DRIVE_ALLOW = ""                    # it offers no "always allow", so there is no advice
 DRIVE_MODE = "default"              # asks before edits and commands. Never "auto" or "accept-edits", which do not
 DRIVE_FORM_FIELDS = True            # in its forms the question is the title of the field, and one form can have several

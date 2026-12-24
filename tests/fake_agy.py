@@ -50,7 +50,7 @@ def remember(sid, **said):
 def permission(sid, step, number):
     """True when the person allowed it. The tool is told of as running before the request comes."""
     arguments = step.get("arguments") or {"CommandLine": step["permit"], "WaitMsBeforeAsync": 5000, "toolSummary": "A summary"}
-    call = {"toolCallId": "call_" + str(number), "title": step["permit"], "kind": "execute", "rawInput": arguments}
+    call = dict({"toolCallId": "call_" + str(number), "title": step["permit"], "kind": "execute", "rawInput": arguments}, **step.get("call", {}))
     tool(sid, "in_progress", True, **call)
     if "meanwhile" in step:  # another tool that runs, without a question, before this one asks
         other = {"toolCallId": "beside_" + str(number), "title": step["meanwhile"], "kind": "execute", "rawInput": {"CommandLine": step["meanwhile"]}}
@@ -65,9 +65,14 @@ def permission(sid, step, number):
         tool(sid, "pending", **second)
         send(id="second" + str(number), method="session/request_permission", params={"sessionId": sid, "toolCall": second, "options": [
             {"optionId": "allow", "name": "Allow", "kind": "allow_once"}, {"optionId": "deny", "name": "Deny", "kind": "reject_once"}]})
-    answer = ask(str(number), "session/request_permission", {"sessionId": sid, "toolCall": dict(call, status="pending"), "options": [
-        {"optionId": "allow", "name": "Allow", "kind": "allow_once"}, {"optionId": "deny", "name": "Deny", "kind": "reject_once"}]})
+    if "after" in step:  # the test does something before this request comes
+        while not (fake_bob.HOME / step["after"]).exists():
+            fake_bob.time.sleep(0.05)
+    answer = ask(str(number), "session/request_permission", dict({"sessionId": sid, "toolCall": dict(call, status="pending"), "options": [
+        {"optionId": "allow", "name": "Allow", "kind": "allow_once"}, {"optionId": "deny", "name": "Deny", "kind": "reject_once"}]}, **step.get("request", {})))
     allowed = answer["result"]["outcome"].get("optionId") == "allow"
+    if allowed and "dies" in step:  # before it says that it runs
+        os._exit(3)
     if answer["result"]["outcome"]["outcome"] == "cancelled":
         fake_bob.time.sleep(step.get("slow", 0))  # it takes its time to end
         tool(sid, "failed", **call)

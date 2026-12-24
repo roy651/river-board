@@ -251,9 +251,9 @@ class Watched(AcpClient):
         """The driver's word that the agent works, and on which replies."""
         self.notes.take(self.notes.show_given, turn)
 
-    def answer(self, request, result):
+    def answer(self, request, result, by_board=False):
         super().answer(request, result)
-        self.notes.take(self.notes.answered, request, result)
+        self.notes.take(self.notes.answered, request, result, by_board)
 
     def refuse(self, request):
         super().refuse(request)
@@ -403,9 +403,9 @@ class Notes:
             words, shown = "It sent a request the board does not know: " + str(request["method"]), []
         self.asks[request["id"]] = (self.conversation.add("ask", words, options=shown, answer="", state="open"), options, call_id, fields)
 
-    def answered(self, request, result):
-        """What went back to the agent. A choice is the person's, now or before (board_aside.give); a form or a request the
-        board cannot show it declines itself."""
+    def answered(self, request, result, by_board=False):
+        """What went back to the agent. A choice is the person's, now or before (board_aside.give), or the board's in a turn that
+        runs without asking (`by_board`, board_allow.py); a form or a request the board cannot show it declines itself."""
         if request["id"] not in self.asks:
             return  # its turn ended
         entry, options, call_id, fields = self.asks.pop(request["id"])
@@ -418,7 +418,7 @@ class Notes:
             state, said = "answered", ", ".join(form_words(fields.get(key) or {}, value) for key, value in (result.get("content") or {}).items())
         elif not outcome and result.get("action") != "cancel":
             state = "declined"
-        self.conversation.touch(entry, state=state, answer=said)
+        self.conversation.touch(entry, state=state, answer=said, **({"byBoard": True} if by_board else {}))
         tool = self.tools.get(call_id)
         if tool:
             self.conversation.touch(tool, state="refused" if refused else "runs" if state == "answered" else "stopped")

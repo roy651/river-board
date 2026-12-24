@@ -1,5 +1,6 @@
-"""Bob works without asking (meta/settings bobWithoutAsking, board_driver.py): which cards hold a teammate's text, so that a turn on
-them asks all the same, and what the card says ran without a question.
+"""Bob works without asking (meta/settings bobWithoutAsking, board_driver.py), and Antigravity (antigravityWithoutAsking,
+board_allow.py): which cards hold a teammate's text, so that a turn on them asks all the same, and what the card says ran without
+a question.
 
 It is a guard among teammates who trust each other, against a command in a note that runs with no one looking. It is not a
 wall: what the agent remembers from an earlier turn, what it copied to another card and what it reads by itself are not

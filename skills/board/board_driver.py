@@ -21,7 +21,8 @@ Session per session name, each with its own thread, talks to the agent over acp_
 - At the turn's end the replies close, and the agent's last message goes on each card it wrote no line on itself.
 - With "Bob works without asking" on (DRIVE_ALONE_SETTING), a turn starts the agent with DRIVE_ALONE, which approves what the
   agent's own check does not hold back; the board answers no request itself. Replies on a card with a teammate's text
-  (board_alone.py) wait for a turn of their own, in which the agent asks, in the same conversation.
+  (board_alone.py) wait for a turn of their own, in which the agent asks, in the same conversation. An agent with no such start
+  (DRIVE_ALONE_BOARD_ALLOWS) goes on asking, and in such a turn the board itself allows each request once (board_allow.py).
 - An agent that loses a turn when two programs have its conversation open (the adapter's conversation_file) gets no turn while
   another one has it, and its process ends with each turn. One whose turn ends without a word at a Deny gets one more prompt.
 - What stops the board (signed out, too old, busy for long, too many turns, a failure) is an open item too, a hold:
@@ -221,7 +222,7 @@ class Turn:
         self.tools = {}              # tool call id -> what the agent said of it so far
         self.started = {}            # tool call id -> title, of the tools that ran or may have run
         self.refused = set()         # tool call ids the person said no to
-        self.asked = set()           # tool call ids the agent asked the person about
+        self.asked = set()           # tool call ids the person was asked about
         self.over = False            # its line is on the card
         # Of a turn that goes on with a question set aside (board_aside.py):
         self.resumed = None          # (the ask's item id, what was kept of it, the item as answered)
@@ -780,7 +781,11 @@ class Session:
         self.client.began(turn)
 
     def ask(self, turn, request, params):
-        """Puts a request of the agent on the card, or answers it at once when the board cannot show it."""
+        """Puts a request of the agent on the card, or answers it at once: when the board cannot show it, when the person answered it
+        before, or when the turn runs without asking."""
+        import board_allow
+        import board_aside
+        import board_close
         name = self.adapter.SHORT_NAME
         turn.words = []
         call, drive = {}, {}
@@ -789,8 +794,8 @@ class Session:
             call = dict(turn.tools.get(str(given.get("toolCallId")), {}), **given)  # a request may name a call told of before
             turn.asked.add(str(given.get("toolCallId")))
             self.not_started(turn, given.get("toolCallId"))
-            since = self.driver.teammates_texts().get(turn.card, "")
-            made = permission_ask(params, call, self.adapter, self.alone, bool(since))
+            since, alone = board_allow.why_it_asks(self, turn)
+            made = permission_ask(params, call, self.adapter, alone, bool(since))
             drive = {"permission": True, "since": since}  # for the page: why it asks here
         elif request["method"] == "elicitation/create" and "form" not in request and self.adapter.DRIVE_FORM_FIELDS and self.ask_each(turn, request):
             return
@@ -804,10 +809,10 @@ class Session:
         else:
             self.client.refuse(request)
             return
-        import board_aside
-        import board_close
         made.request, made.call = request, call
         if board_aside.give(self, turn, request, made):
+            return
+        if request["method"] == "session/request_permission" and board_allow.allow(self, turn, request, params, call):
             return
         with self.store.lock:  # a card the person marked done a moment ago gets no question any more: the turn ends
             item_id = None if board_close.is_closed(self, turn) else self.put_ask(turn.card, made.item, drive)
@@ -990,7 +995,7 @@ def check_settings(store, writes, restore=False):
         changed = [key for key in persons if after.get(key) != held.get(key)]
         if changed:
             raise Refused(403, "meta/settings: " + ", ".join(changed) + " can cost the person money or let an agent work without asking, so only the person changes it, on the page in "
-                          "the settings menu (the cog): \"Bob works without asking (risky)\", \"Let the board run Antigravity\", \"Explain with\", \"Overview in the morning digest\"")
+                          "the settings menu (the cog): \"Bob works without asking (risky)\", \"Let the board run Antigravity\", \"Antigravity works without asking (risky)\", \"Explain with\", \"Overview in the morning digest\"")
 
 
 def first_of(started):
@@ -1084,8 +1089,13 @@ class Driver:
 
     def note_switches(self):
         """Keeps since when each such switch is on. The store calls it within every write of the settings, so that what the person
-        writes after it is later."""
+        writes after it is later. Such a switch that is off takes the agent's "works without asking" with it, so that this is not on
+        when the person lets the board run the agent again."""
         with self.store.lock:
+            settings = self.settings()
+            ended = [adapter.DRIVE_ALONE_SETTING for adapter in driven_adapters() if not self.switched_on(adapter) and settings.get(adapter.DRIVE_ALONE_SETTING) is True]
+            if ended:
+                self.store.write([{"op": "update", "collection": "meta", "doc_id": "settings", "data": dict.fromkeys(ended, False)}])
             before = self.kept["switched"]
             now = {name: before.get(name) or now_iso() for name, on in self.switches().items() if on}
             if now != before:

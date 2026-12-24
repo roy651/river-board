@@ -38,7 +38,9 @@ wins.
   <card> --text "<the result in one line>"` when there is a result to show, else `board.py update streams <card> --data
   '{"state": "done"}' --person-said-so`. Your process ends with the turn, and what you left running in the background can end
   with it: wait for a command whose result you need. The rule in "Team" on commands from someone else's text holds all the same.
-- The switch "Let the board run Antigravity" is the person's. Do not set it, and do not ask for it.
+- The switches "Let the board run Antigravity" and "Antigravity works without asking (risky)" are the person's. Do not set them, and do
+  not ask for them. With the second one on, the board allows your requests at once and no one looks at them first: do what the replies ask
+  and no more, and put to the person, with your question tool, what cannot be undone.
 - The session meters are not available on Antigravity: the section "Session meters" is left out, and do not run `meters-setup`.
 - "Board on the phone" and "Move a claude.ai board here" need claude.ai's artifact tools, which an Antigravity session does not
   have. When you are handed `The mirror is requested.` or `The mirror is switched off.`, publish nothing: update `meta/mirror`

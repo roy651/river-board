@@ -154,6 +154,7 @@ header.top.wrapall .headright { flex: 0 1 auto; min-width: 0; }
 .menusub { display: flex; flex-direction: column; gap: 8px; padding-left: 22px; }
 .menuitem { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .menuitem[hidden] { display: none; }
+.menuitem.under { margin-left: 22px; }
 #pollHours { width: 64px; padding: 4px 8px; }
 /* What a setting means, behind the i beside it: under its row, as wide as the column, while the i is hovered or has the
    keyboard focus, and from a click, which is the way on a touch screen, until the next one. */
@@ -855,6 +856,8 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
             <div class="menuask" id="bobAloneAsk" role="alertdialog" aria-labelledby="bobAloneAskTitle" aria-describedby="bobAloneAskText" hidden><b id="bobAloneAskTitle">Let Bob work without asking?</b><div id="bobAloneAskText"></div><div class="row"><button type="button" id="bobAloneOn">Turn on</button><button type="button" id="bobAloneCancel">Cancel</button></div></div>
             <div class="menuitem" id="runAntigravityRow" hidden><label class="check"><input type="checkbox" id="runAntigravity"> Let the board run Antigravity</label></div>
             <div class="menuask" id="runAntigravityAsk" role="alertdialog" aria-labelledby="runAntigravityAskTitle" aria-describedby="runAntigravityAskText" hidden><b id="runAntigravityAskTitle">Let the board run Antigravity?</b><div id="runAntigravityAskText"></div><div class="row"><button type="button" id="runAntigravityOn">Turn on</button><button type="button" id="runAntigravityCancel">Cancel</button></div></div>
+            <div class="menuitem under" id="antigravityAloneRow" hidden><label class="check"><input type="checkbox" id="antigravityAlone"> Antigravity works without asking (risky)</label><button type="button" class="infobtn" aria-label="About: Antigravity works without asking (risky)" aria-describedby="antigravityAloneTip" aria-expanded="false">i</button><span class="menutip" role="tooltip" id="antigravityAloneTip"><span id="antigravityAloneHint">Antigravity then runs commands and changes files without a question: the board allows each of its requests at once. A command can reach everything you can reach on this machine, and the network. Antigravity can delete or damage things.</span> It counts from Antigravity's next turn. Turned off, it asks from its next request on. On a card with a text from a teammate, Antigravity asks as it does without the switch.</span></div>
+            <div class="menuask" id="antigravityAloneAsk" role="alertdialog" aria-labelledby="antigravityAloneAskTitle" aria-describedby="antigravityAloneAskText" hidden><b id="antigravityAloneAskTitle">Let Antigravity work without asking?</b><div id="antigravityAloneAskText"></div><div class="row"><button type="button" id="antigravityAloneOn">Turn on</button><button type="button" id="antigravityAloneCancel">Cancel</button></div></div>
             <div class="menuitem"><label class="check"><input type="checkbox" id="overviewInDigest"> Overview in the morning digest</label><button type="button" class="infobtn" aria-label="About: Overview in the morning digest" aria-describedby="overviewInDigestTip" aria-expanded="false">i</button><span class="menutip" role="tooltip" id="overviewInDigestTip">On: each morning digest asks the session to write an overview, a model turn a day, and shows the latest one of the last 24 hours. Off: the digest calls no model.</span></div>
             <label class="check"><input type="checkbox" id="echoReplies"> Echo my replies in the chat</label>
             <div class="menurow"><span id="explainWithLabel" hidden>Explain with</span><div class="opts" id="explainWith" role="group" aria-labelledby="explainWithLabel" hidden></div></div>
@@ -5538,7 +5541,8 @@ const bobAloneBox = document.getElementById("bobAlone"), bobAloneHint = document
 const ALONE_LIMITS = "On a card with a text from a teammate, and on the cards under it, Bob asks as it does without the switch, but not on the card above it. What it remembers from an earlier turn can include such a text. The switch guards against mistakes. It is not a lock: a program that runs as you can switch it on too.";
 function showBobAlone() {
   bobAloneBox.checked = settingsDoc().bobWithoutAsking === true;
-  document.getElementById("bobAloneRow").hidden = !(mayWorkAlone(homeDrive()) || state.streams.map(cardSession).concat(sessionNames()).some(name => mayWorkAlone(driveOf(name))));
+  const bobsSwitch = drive => !!drive && aloneSetting(drive) === "bobWithoutAsking";
+  document.getElementById("bobAloneRow").hidden = !(bobsSwitch(homeDrive()) || state.streams.map(cardSession).concat(sessionNames()).some(name => bobsSwitch(driveOf(name))));
 }
 const bobAloneAsk = document.getElementById("bobAloneAsk");
 document.getElementById("bobAloneAskText").append(el("p", null, bobAloneHint.textContent), el("p", null, ALONE_LIMITS));
@@ -5558,21 +5562,22 @@ bobAloneBox.addEventListener("change", () => {
 });
 document.getElementById("bobAloneOn").addEventListener("click", async () => { askBobAlone(false); await setBobAlone(true); bobAloneBox.focus(); });
 document.getElementById("bobAloneCancel").addEventListener("click", () => { askBobAlone(false); bobAloneBox.focus(); });
-// Whether the agent has a "works without asking" at all: Antigravity always asks.
-function mayWorkAlone(drive) { return !!drive && !drive.asksAlways; }
-function openBobAlone() {
+// The agent's "works without asking" in meta/settings: its own, which the server names, or the first one there was.
+function aloneSetting(drive) { return drive.alone || "bobWithoutAsking"; }
+function openAlone(setting) {
   showMenu(true);
-  bobAloneBox.focus();  // which also scrolls the menu to it
+  ({ bobWithoutAsking: bobAloneBox, antigravityWithoutAsking: antigravityAloneBox })[setting].focus();  // which also scrolls the menu to it
 }
-// Under Bob's ask for a permission: why it asks here although it works without asking, or the way to be asked less. A card with
+// Under an agent's ask for a permission: why it asks here although it works without asking, or the way to be asked less. A card with
 // a teammate's text (drive.since) gets no such offer.
 function permissionNote(item) {
-  if (!mayWorkAlone(driveOf(item.drive.session))) return null;
-  const alone = settingsDoc().bobWithoutAsking === true;
-  if (item.drive.since) return alone ? el("div", "wait", "Bob asks here, since " + item.drive.since + ".") : null;
+  const drive = driveOf(item.drive.session);
+  if (!drive) return null;
+  const setting = aloneSetting(drive), alone = settingsDoc()[setting] === true;
+  if (item.drive.since) return alone ? el("div", "wait", drive.name + " asks here, since " + item.drive.since + ".") : null;
   if (alone || !state.canWrite) return null;
-  const row = el("div", "row"), open = el("button", "linkbtn", "Let Bob work without asking"); open.type = "button";
-  open.addEventListener("click", (ev) => { ev.stopPropagation(); openBobAlone(); });
+  const row = el("div", "row"), open = el("button", "linkbtn", "Let " + drive.name + " work without asking"); open.type = "button";
+  open.addEventListener("click", (ev) => { ev.stopPropagation(); openAlone(setting); });
   row.append(el("span", "wait", "Tired of these questions?"), open);
   return row;
 }
@@ -5588,10 +5593,11 @@ function antigravityKnown() { return Object.values(listening.drivable || {}).fin
 function showRunAntigravity() {
   runAntigravityBox.checked = settingsDoc().runAntigravity === true;
   document.getElementById("runAntigravityRow").hidden = !(antigravityKnown().installed || runAntigravityBox.checked);
+  showAntigravityAlone();
 }
 function askRunAntigravity(on) {
   runAntigravityAsk.hidden = !on;
-  if (!on) return;
+  if (!on) { askAntigravityAlone(false); return; }
   const known = antigravityKnown(), warning = el("p", null, known.warning);
   if (known.optOutUrl) warning.append(" ", googleLink(known.optOutUrl));
   document.getElementById("runAntigravityAskText").replaceChildren(warning,
@@ -5600,7 +5606,7 @@ function askRunAntigravity(on) {
 }
 async function setRunAntigravity(on) {
   runAntigravityBox.disabled = true;
-  try { await saveSettings({ runAntigravity: on }); runAntigravityBox.checked = on; menuHint.textContent = "Saved."; }
+  try { await saveSettings({ runAntigravity: on }); runAntigravityBox.checked = on; showAntigravityAlone(); menuHint.textContent = "Saved."; }
   catch (e) { menuHint.textContent = "Could not save: " + (e && e.message || "unknown error") + "."; showRunAntigravity(); }
   runAntigravityBox.disabled = false;
 }
@@ -5610,8 +5616,33 @@ runAntigravityBox.addEventListener("change", () => {
 });
 document.getElementById("runAntigravityOn").addEventListener("click", async () => { askRunAntigravity(false); await setRunAntigravity(true); runAntigravityBox.focus(); });
 document.getElementById("runAntigravityCancel").addEventListener("click", () => { askRunAntigravity(false); runAntigravityBox.focus(); });
+// "Antigravity works without asking" writes meta/settings.antigravityWithoutAsking, off when absent, as Bob's switch does its own. The
+// row shows only while the board runs Antigravity: the server turns this off together with that switch (board_driver.note_switches).
+const antigravityAloneBox = document.getElementById("antigravityAlone"), antigravityAloneAsk = document.getElementById("antigravityAloneAsk");
+document.getElementById("antigravityAloneAskText").append(el("p", null, document.getElementById("antigravityAloneHint").textContent), el("p", null, ALONE_LIMITS.replace("Bob", "Antigravity")));
+function showAntigravityAlone() {
+  antigravityAloneBox.checked = runAntigravityBox.checked && settingsDoc().antigravityWithoutAsking === true;
+  document.getElementById("antigravityAloneRow").hidden = !runAntigravityBox.checked;
+  if (!runAntigravityBox.checked) askAntigravityAlone(false);
+}
+function askAntigravityAlone(on) {
+  antigravityAloneAsk.hidden = !on;
+  if (on) document.getElementById("antigravityAloneCancel").focus();
+}
+async function setAntigravityAlone(on) {
+  antigravityAloneBox.disabled = true;
+  try { await saveSettings({ antigravityWithoutAsking: on }); antigravityAloneBox.checked = on; menuHint.textContent = "Saved."; }
+  catch (e) { menuHint.textContent = "Could not save: " + (e && e.message || "unknown error") + "."; showAntigravityAlone(); }
+  antigravityAloneBox.disabled = false;
+}
+antigravityAloneBox.addEventListener("change", () => {
+  if (!antigravityAloneBox.checked) { askAntigravityAlone(false); setAntigravityAlone(false); return; }
+  antigravityAloneBox.checked = false; askAntigravityAlone(true);
+});
+document.getElementById("antigravityAloneOn").addEventListener("click", async () => { askAntigravityAlone(false); await setAntigravityAlone(true); antigravityAloneBox.focus(); });
+document.getElementById("antigravityAloneCancel").addEventListener("click", () => { askAntigravityAlone(false); antigravityAloneBox.focus(); });
 
-// The commands a turn of Bob's ran without a question, on the turn's line in the Chat.
+// The commands a turn ran without a question, on the turn's line in the Chat.
 function ranFold(t) {
   if (!Array.isArray(t.ran.commands)) return null;
   const more = t.ran.n - t.ran.commands.length, list = t.ran.commands.concat(more > 0 ? ["and " + more + " more"] : []);

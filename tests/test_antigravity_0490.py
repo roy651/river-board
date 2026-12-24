@@ -112,8 +112,8 @@ class SwitchTest(AntigravityTest):
         told_last = lambda: ([data for name, data in events if name == "listening"] or [{"drivable": {"antigravity": {}}}])[-1]["drivable"]["antigravity"]
         self.assertTrue(wait_until(lambda: told_last().get("problem") == "", 10), told_last())
         known = told_last()
-        self.assertEqual({key: known[key] for key in ("agent", "name", "switch", "warning", "installed", "problem", "asksAlways", "overview")},
-                         {"agent": "antigravity", "name": "Antigravity", "switch": "runAntigravity", "warning": agent_antigravity.DRIVE_WARNING_FOR_THE_PAGE, "installed": True, "problem": "", "asksAlways": True, "overview": False})
+        self.assertEqual({key: known[key] for key in ("agent", "name", "switch", "warning", "installed", "problem", "alone", "overview")},
+                         {"agent": "antigravity", "name": "Antigravity", "switch": "runAntigravity", "warning": agent_antigravity.DRIVE_WARNING_FOR_THE_PAGE, "installed": True, "problem": "", "alone": "antigravityWithoutAsking", "overview": False})
 
     def test_an_old_version_is_not_run_and_the_page_says_so(self):
         self.script(version="1.5.9")
@@ -390,7 +390,7 @@ class DenyTest(AntigravityTest):
         call = mock.Mock(result={"stopReason": "end_turn"})
         self.assertIs(session.told_no(turn, call), call)
 
-    def test_a_teammates_text_changes_nothing_it_always_asks(self):
+    def test_bobs_switch_does_not_count_for_it(self):
         self.put("meta", "settings", "update", bobWithoutAsking=True)
         self.assertEqual(self.store.driver.share(agent_antigravity, [1]), ([1], False))
 

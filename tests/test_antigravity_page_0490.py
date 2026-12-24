@@ -78,12 +78,12 @@ finish(out);
         self.assertEqual(sorted(who.split("answered · ")[1] for who in result["who"]), ["21k tokens", "900 tokens"])
         self.assertTrue(all(who.startswith("Antigravity") for who in result["who"]))
 
-    def test_bobs_switch_and_its_offer_are_not_for_antigravity(self):
+    def test_bobs_switch_is_not_for_antigravity(self):
         ask = {"id": "a", "stream": "w1", "kind": "decision", "askedBy": "claude", "title": "Antigravity asks: ls", "status": "open", "order": 2, "n": 2,
                "drive": {"session": "antigravity", "permission": True, "since": ""}, "blocks": [{"t": "code", "v": "ls"}], "options": ["Allow", "Deny"]}
         script = 'byId("cog").click(); await wait(50); const bob = open(byId("bobAloneRow")); expanded.w1 = true; tabs.w1 = "needs"; render(); await wait(50); finish({ bob, text: byId("streams").textContent });'
         result = self.probe(self.fixture(on=True, items=[ask]), script)
-        self.assertEqual((result["bob"], "Tired of these questions?" in result["text"], "Antigravity asks: ls" in result["text"]), (False, False, True))
+        self.assertEqual((result["bob"], "Let Bob work without asking" in result["text"], "Antigravity asks: ls" in result["text"]), (False, False, True))
         ask = dict(ask, title="Bob asks: ls", drive=dict(ask["drive"], session="bob"))
         result = self.probe(self.fixture(on=True, owner="bob", items=[ask]), script)
         self.assertEqual((result["bob"], "Tired of these questions?" in result["text"]), (True, True))
