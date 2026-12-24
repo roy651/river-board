@@ -437,7 +437,7 @@ class ConsentTest(DriverTest):
         self.assertIn("Allow once\n(Sent after the ask closed: it was not passed on.)", [doc["data"]["text"] for doc in self.store.listing("talk")])
 
     def test_teammates_see_nothing_of_an_ask(self):
-        secret = "curl -H 'X-River-Token: abcdef0123456789abcdef'"
+        secret = "curl -H 'X-River-Token: " + "abcdef0123456789abcdef'"
         self.plan([{"permit": secret}])
         note = self.note("Go")
         self.assertTrue(wait_until(lambda: self.asks(), 10))

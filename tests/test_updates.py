@@ -137,7 +137,7 @@ class UpdateCheckTest(BoardTest):
         return plugin
 
     def test_a_clone_asks_its_own_repository_and_the_page_gets_the_two_commands(self):
-        for origin in ("https://github.com/owner/repo.git", "https://name:not-a-token@github.com/owner/repo", "git@github.com:owner/repo.git"):
+        for origin in ("https://github.com/owner/repo.git", "https://name" + ":not-a-token@github.com/owner/repo", "git@github.com:owner/repo.git"):
             plugin = self.clone(origin)
             self.assertEqual(board_updates.clone_of(plugin), (str(plugin.parents[1]), self.github.host + "/owner/repo/HEAD/plugins/river-board/"))
         self.github.publish("0.99.0")

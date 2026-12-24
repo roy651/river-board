@@ -25,19 +25,22 @@ import board_team
 
 PLUGIN = Path(__file__).resolve().parent.parent
 ALICE = {"id": "alice", "name": "Alice"}
+# Made-up secrets are put together from parts, so that secret scanners do not take them for real ones.
+MADE_UP = "hunter" + "2"
+PRIVATE_KEY = "PRIVATE " + "KEY"
 SECRETS = [  # every one holds "hunter2"
- "echo hunter2 | gh auth login --with-token", "mongosh -u admin -p hunter2", "mariadb -u root -phunter2 db", "twine upload -u me -p hunter2 dist/*",
- "vault login hunter2", "zip -P hunter2 a.zip b", "7z x -phunter2 a.7z", "ldapsearch -D cn=a -w hunter2", "curl --cookie 'JSESSIONID=hunter2' x", "curl -b 'sid=hunter2' x",
- "curl --proxy-user me:hunter2 x", "curl -U me:hunter2 x", "export DB_PW=hunter2", "CREDENTIALS=hunter2 make", "tool --password \\\n  hunter2", 'PASSWORD="a\\"b hunter2" make',
- "psql postgres://u:p@hunter2@host/db", "kubectl create secret generic db --from-literal=db=hunter2", "oc login -u me --password=hunter2", "oc login --token sha256~hunter2",
- "ibmcloud login --apikey hunter2", "ibmcloud login -u me -p hunter2", "curl -H 'X-Api-Key: hunter2' x", "export AWS_SECRET_ACCESS_KEY=hunter2", "curl https://x/?api_key=hunter2&b=1",
- "curl 'https://x.blob/?sig=hunter2'", "curl https://hooks.slack.example/services/T0AAAAAAA/B0AAAAAAA/hunter2hunter2hunt", "openssl enc -k hunter2", "openssl rsa -passin pass:hunter2",
- "git clone https://hunter2@github.com/a/b", "export TOKEN='hunter2'", "echo 'machine h login me password hunter2' >> ~/.netrc", "PGPASSWORD=$'hunter2' psql", "sudo -S <<< hunter2 ls", "echo hunter2 | sudo -S ls",
- "docker login -u me -p=hunter2", "printf 'hunter2' | docker login --password-stdin", "cat <<EOF | docker login --password-stdin\nhunter2\nEOF", "export OPENAI_API_KEY = hunter2", "setx API_TOKEN hunter2", "curl -H \"Authorization: Bearer 'hunter2'\" x",
- "htpasswd -b f me hunter2", "python3 -c \"login('me','hunter2')\"", "export PASSPHRASE=hunter2", "gh secret set K --body hunter2", "gh secret set K -b hunter2", "npm config set _auth hunter2", "http -a me:hunter2 x", "wget --http-password hunter2 x",
- 'curl -H "Authorization: Bearer hunter2" x', "PGPASSWORD=hunter2 psql", "docker login -u me -p hunter2 x", "curl -d 'user=a&pass=hunter2' x", "redis-cli -a hunter2 ping",
- "docker run -e PG=hunter2 x", "docker run --env PG=hunter2 x", "helm install a b --set adminPin=hunter2", "curl -H 'X-Vault: hunter2' x", "curl https://x.example/a?k=hunter2", "sqlplus u/hunter2@db",
- "anyclient -p hunter2", "bw unlock hunter2", "psql <<EOF\nDB=hunter2\nEOF", "/bin/echo hunter2 | sudo -S ls", "yes hunter2 | passwd", "hunter hunter2 | login", "sshpass -p hunter2 ssh h", "echo '-----BEGIN RSA PRIVATE KEY-----\nhunter2'",
+ f"echo {MADE_UP} | gh auth login --with-token", f"mongosh -u admin -p {MADE_UP}", f"mariadb -u root -p{MADE_UP} db", f"twine upload -u me -p {MADE_UP} dist/*",
+ f"vault login {MADE_UP}", f"zip -P {MADE_UP} a.zip b", f"7z x -p{MADE_UP} a.7z", f"ldapsearch -D cn=a -w {MADE_UP}", f"curl --cookie 'JSESSIONID={MADE_UP}' x", f"curl -b 'sid={MADE_UP}' x",
+ f"curl --proxy-user me:{MADE_UP} x", f"curl -U me:{MADE_UP} x", f"export DB_PW={MADE_UP}", f"CREDENTIALS={MADE_UP} make", f"tool --password \\\n  {MADE_UP}", f'PASSWORD="a\\"b {MADE_UP}" make',
+ "psql postgres://u" + f":p@{MADE_UP}@host/db", f"kubectl create secret generic db --from-literal=db={MADE_UP}", f"oc login -u me --password={MADE_UP}", f"oc login --token sha256~{MADE_UP}",
+ f"ibmcloud login --apikey {MADE_UP}", f"ibmcloud login -u me -p {MADE_UP}", f"curl -H 'X-Api-Key: {MADE_UP}' x", f"export AWS_SECRET_ACCESS_KEY={MADE_UP}", f"curl https://x/?api_key={MADE_UP}&b=1",
+ f"curl 'https://x.blob/?sig={MADE_UP}'", "curl https://hooks.slack" + f".com/services/T0AAAAAAA/B0AAAAAAA/{MADE_UP}{MADE_UP}hunt", f"openssl enc -k {MADE_UP}", f"openssl rsa -passin pass:{MADE_UP}",
+ f"git clone https://{MADE_UP}@github.com/a/b", f"export TOKEN='{MADE_UP}'", f"echo 'machine h login me password {MADE_UP}' >> ~/.netrc", f"PGPASSWORD=$'{MADE_UP}' psql", f"sudo -S <<< {MADE_UP} ls", f"echo {MADE_UP} | sudo -S ls",
+ f"docker login -u me -p={MADE_UP}", f"printf '{MADE_UP}' | docker login --password-stdin", f"cat <<EOF | docker login --password-stdin\n{MADE_UP}\nEOF", f"export OPENAI_API_KEY = {MADE_UP}", f"setx API_TOKEN {MADE_UP}", f"curl -H \"Authorization: Bearer '{MADE_UP}'\" x",
+ f"htpasswd -b f me {MADE_UP}", f"python3 -c \"login('me','{MADE_UP}')\"", f"export PASSPHRASE={MADE_UP}", f"gh secret set K --body {MADE_UP}", f"gh secret set K -b {MADE_UP}", f"npm config set _auth {MADE_UP}", f"http -a me:{MADE_UP} x", f"wget --http-password {MADE_UP} x",
+ f'curl -H "Authorization: Bearer {MADE_UP}" x', f"PGPASSWORD={MADE_UP} psql", f"docker login -u me -p {MADE_UP} x", f"curl -d 'user=a&pass={MADE_UP}' x", f"redis-cli -a {MADE_UP} ping",
+ f"docker run -e PG={MADE_UP} x", f"docker run --env PG={MADE_UP} x", f"helm install a b --set adminPin={MADE_UP}", f"curl -H 'X-Vault: {MADE_UP}' x", f"curl https://x.example/a?k={MADE_UP}", f"sqlplus u/{MADE_UP}@db",
+ f"anyclient -p {MADE_UP}", f"bw unlock {MADE_UP}", f"psql <<EOF\nDB={MADE_UP}\nEOF", f"/bin/echo {MADE_UP} | sudo -S ls", f"yes {MADE_UP} | passwd", f"hunter {MADE_UP} | login", f"sshpass -p {MADE_UP} ssh h", f"echo '-----BEGIN RSA {PRIVATE_KEY}-----\n{MADE_UP}'",
 ]
 
 
@@ -46,7 +49,7 @@ class ShownCommandsTest(unittest.TestCase):
         for command in SECRETS:
             with self.subTest(command):
                 shown = board_alone.ran([command])["ran"]["commands"][0]
-                self.assertNotIn("hunter2", shown)
+                self.assertNotIn(MADE_UP, shown)
                 self.assertTrue(shown.endswith(board_alone.NOT_SHOWN), shown)
         shown = board_alone.ran(["docker login -u me x", "echo abc | sudo -S ls", "TOKEN=abc make", "vault Abc1 login", "cat .netrc && ls", "echo ghp_" + "a1B2" * 9])["ran"]["commands"]
         self.assertEqual([one.replace(board_alone.NOT_SHOWN, "*") for one in shown], ["docker login *", "echo *", "*", "vault *", "cat *", "echo *"])

@@ -273,7 +273,7 @@ class SignInTest(unittest.TestCase):
         self.folder = Path(tempfile.mkdtemp(prefix="sign-in-"))
         (self.folder / "bin").mkdir()
         environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.folder / "registry"), "PATH": str(self.folder / "bin") + ":/usr/bin:/bin", "RIVER_BOARD_AGENT": "claude",
-                                                   "ANTHROPIC_API_KEY": "sk-secret"})
+                                                   "ANTHROPIC_API_KEY": "sk-" + "secret"})
         environment.start()
         self.addCleanup(environment.stop)
         os.environ.pop(board_sign_in.VARIABLE, None)

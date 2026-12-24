@@ -63,8 +63,8 @@ class ExplainTest(BoardTest):
         self.behave(stdout=json.dumps(ANSWER))
         # Variables a server started from a session can have: none of them may reach `claude`.
         environment = mock.patch.dict(os.environ, {"PATH": str(self.bin) + os.pathsep + os.environ.get("PATH", ""),
-                                                   "ANTHROPIC_API_KEY": "test-value-not-a-key", "ANTHROPIC_AUTH_TOKEN": "test-value-not-a-token",
-                                                   "ANTHROPIC_BASE_URL": "http://test.invalid", "CLAUDE_CODE_MESSAGING_TOKEN": "test-value",
+                                                   "ANTHROPIC_API_KEY": "test-value-" + "not-a-key", "ANTHROPIC_AUTH_TOKEN": "test-value-" + "not-a-token",
+                                                   "ANTHROPIC_BASE_URL": "http://test.invalid", "CLAUDE_CODE_MESSAGING_TOKEN": "test-" + "value",
                                                    "CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "s", "RIVER_BOARD_HOME": os.environ.get("RIVER_BOARD_HOME", "")})
         environment.start()
         self.addCleanup(environment.stop)

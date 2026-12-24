@@ -117,23 +117,28 @@ class FormTest(unittest.TestCase):
         self.assertEqual(len(form["decisions"][0]["choice"]), 300)
 
 
+# Made-up secrets are put together from parts, so that secret scanners do not take them for real ones.
+MADE_UP = "hunter" + "2"
+PASS_WORD = "pass" + "word"
+BEARER = "Bear" + "er"
+
 SECRETS = {
     "a private key": "-----BEGIN RSA " + "PRIVATE KEY-----\nMIIE...",
     "a GitHub token": "token ghp_" + "a1B2c3D4e5" * 3 + "a1B2c3",
     "a GitLab token": "glpat-" + "x1Y2z3W4v5U6t7S8r9Q0",
-    "a Slack token": "xoxb-1234567890-abcdef",
+    "a Slack token": "xo" + "xb-1234567890-abcdef",
     "an Anthropic key": "sk-ant-" + "api03-" + "Ab1" * 11,
     "an API key": "OPENAI key sk-proj-" + "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1W",
     "a Stripe key": "sk_live_" + "4eC39HqLyjWDarjtT1zdp7dc",
     "a Hugging Face token": "hf_" + "AbCdEfGhIjKlMnOpQrStUvWxYz12345678",
     "a Google API key": "AIza" + "SyD-1234567890abcdefghijklmnopqrstu",
     "an AWS key": "AKIA" + "IOSFODNN7EXAMPLE",
-    "a JWT": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
-    "a Bearer token": "curl -H 'Authorization: Bearer abcdefghij0123456789xyz'",
-    "a Basic auth header": "Authorization: Basic dXNlcjpwYXNzd29yZDEyMw==",
-    "credentials in an address": "git clone https://roy:hunter2pass@github.example.com/repo.git",
+    "a JWT": "ey" + "JhbGciOiJIUzI1NiJ9.ey" + "JzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+    "a Bearer token": "curl -H 'Authorization: " + BEARER + " abcdefghij0123456789xyz'",
+    "a Basic auth header": "Authorization: Ba" + "sic dXNlcjpwYXNzd29yZDEyMw==",
+    "credentials in an address": "git clone https://roy" + ":" + MADE_UP + "pass@github.example.com/repo.git",
     "an invite link": "http://team-hub:8790/join/" + "Zm9vYmFyYmF6cXV4cXV1eGNvcmdl",
-    "a key or password": "apikey: 0123456789abcdefABCDEF0123456789abcdefABCD",
+    "a key or password": "api" + "key: " + "0123456789abcdefABCDEF0123456789abcdefABCD",
     "an npm token": "npm_" + "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2",
     "a Google OAuth token": "ya29." + "a0AfB_byC1d2E3f4G5h6I7j8K9l0M",
     "a river token": "curl -H 'X-River-Token: " + "Qx7Lm2Pz9Rt4Vw8Ky3Nb6Hj1" + "' http://hub/api/members",
@@ -143,33 +148,33 @@ SECRETS_ALSO = [
     ("a GitHub token", "github_pat_" + "11ABCDEFG0" * 7),
     ("credentials in an address", "https://" + "ghp0123456789abcdefghij" + "@github.com/x"),
     ("a key or password", "IBMCLOUD_API_KEY=" + "Ab1Cd2Ef3G" * 4 + "h4Ij"),  # an IBM Cloud key is caught only as an assignment
-    ("a key or password", "IBMCLOUD_TOKEN=0123456789abcdef0123"),
-    ("a key or password", "password=MyExamplePass2024!"),  # a placeholder word counts only as the whole value
+    ("a key or password", "IBMCLOUD_TOKEN=" + "0123456789abcdef0123"),
+    ("a key or password", PASS_WORD + "=" + "MyExamplePass2024!"),  # a placeholder word counts only as the whole value
     # Measured on review: each of these must be held.
     ("a key or password", "aws_secret_access_key = " + "wJalrXUtnFEMI/K7MDENG/bPxRfiCYzq8Rk2LmN4"),
     ("a key or password", "AWS_SECRET_ACCESS_KEY: " + "wJalrXUtnFEMI/K7MDENG/bPxRfiCYzq8Rk2LmN4"),
     ("an API key", "LITELLM_MASTER_KEY: sk-" + "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1W"),
     ("a Bearer token", "Authorization: Bearer\t" + "abcdefghij0123456789xyzQ"),
-    ("a key or password", "password=$ecretPa55w0rd"),  # a $ before text that is not an environment name is no placeholder
+    ("a key or password", PASS_WORD + "=" + "$ecretPa55w0rd"),  # a $ before text that is not an environment name is no placeholder
     ("a key or password", '{"token": "' + "Zt8Kq2Wm5Rx9Lp3Vn7Bc4Hd6" + '"}'),
     ("a key or password", "token=" + "Zt8Kq2Wm5Rx9Lp3Vn7Bc4Hd6"),
 ]
 
 # Synthetic lines of the shapes that occur on real boards and must pass.
 FALSE_POSITIVES = [
-    "Task sk-12 and sk-abc123 and sk-a1b2c3 are done.", "see task-sk-0042 in the tracker", "risk-1234567890abcdefghij is a run id",
+    "Task sk-12 and sk-abc123 and sk-a1b2c3 are done.", "see task-sk-0042 in the tracker", "ri" + "sk-1234567890abcdefghij is a run id",
     "The hub needs a Bearer token in phase 3.", "Pass the Bearer token; see below.", "the token: see below", "secret: none yet",
     "Our secret sauce is the gate.", "Basic setup is done.", "api_key=<your key>", "api_key=<your-api-key-here>", "OPENAI_API_KEY=sk-xxxx",
-    "OPENAI_API_KEY=${OPENAI_API_KEY}", "LITELLM_KEY=$LITELLM_KEY", "password: ********", "password: changeme-later-now", "SECRET_KEY=xxxxxxxxxxxxxxxx",
-    "apikey: see the example file", "token", "secret", "token:", "secret:",
+    "OPENAI_API_KEY=${OPENAI_API_KEY}", "LITELLM_KEY=$LITELLM_KEY", PASS_WORD + ": ********", PASS_WORD + ": changeme-later-now", "SECRET_KEY=" + "xxxxxxxxxxxxxxxx",
+    "api" + "key: see the example file", "token", "secret", "token:", "secret:",
     "9902c39", "3c8f1b2a9e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b", "e0be391", "f190f70a1b", "181d8ed", "bcb8379", "73097b5", "eaef2db", "9f6e263",
     "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", "card w20-team-phase2 and note-abcdefghij0123456789",
     "id Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0Z2Fy1234 with no assignment",
     "Run http://team-hub:8790/api/members to check.", "eyJ alone is fine", "AKIA is a prefix",
     # Measured on review: each of these must pass.
-    "task sk-20261218-gaia-l3-run", "the sk-proj-island-collector-v2 id", "MAX_TOKEN=128000000000", "CACHE_KEY=trace-ids-per-tenant",
-    "UPSTREAM_KEY=llm-gateway.ai-models", "api_key: rotated-2026-11-18-by-Avery", "password: in-the-1Password-vault-entry",
-    "Basic internationalization/localization", "postgres://island:5432@db",
+    "task s" + "k-20261218-gaia-l3-run", "the s" + "k-proj-island-collector-v2 id", "MAX_TOKEN=128000000000", "CACHE_KEY=trace-ids-per-tenant",
+    "UPSTREAM_KEY=llm-gateway.ai-models", "api_key: " + "rotated-2026-11-18-by-Avery", PASS_WORD + ": in-the-1Password-vault-entry",
+    "Basic internationalization/localization", "postgres://island" + ":5432@db",
 ]
 
 
@@ -232,7 +237,7 @@ class SecretTest(unittest.TestCase):
         self.assertEqual(board_share.verdict({"id": "w3", "version": 1, "data": cards()["w3"]}, form, (), whole)[0], "held")
 
     def test_a_secret_in_a_title_or_a_decision(self):
-        data = dict(cards()["w3"], title="Rotate AKIAIOSFODNN7EXAMPLE")
+        data = dict(cards()["w3"], title="Rotate AKIA" + "IOSFODNN7EXAMPLE")
         self.assertEqual(board_share.secret_reason(board_share.shared_form("w3", data, [], "public")), "looks like an AWS key in the title")
 
 
