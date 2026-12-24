@@ -79,6 +79,9 @@ class AcpClient:
         for line in self.process.stdout:
             try:
                 message = json.loads(line.decode("utf-8", "replace"))
+                if b"\\ud" in line.lower():
+                    # Half a character, which JSON can carry and no file can: it becomes "?". Whole ones stay.
+                    message = json.loads(json.dumps(message, ensure_ascii=False).encode("utf-8", "replace"))
             except ValueError:
                 continue
             if not isinstance(message, dict):
