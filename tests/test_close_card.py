@@ -263,7 +263,7 @@ class BobTest(DriverTest):
         done = self.store.get("streams", "card")["data"]
         self.assertGreaterEqual(done["readAt"], line["at"])  # no news
         self.closed(self.note("Look here", card="second"))
-        self.assertTrue(self.log("prompt")[1]["prompt"][0]["text"].endswith("The person marked W1 done, so leave that card."))
+        self.assertIn(" The person marked W1 done, so leave that card. Your last message", self.log("prompt")[1]["prompt"][0]["text"])
         self.assertEqual(self.state(), "done")
         self.closed(self.note("And here", card="second"))
         self.assertNotIn("leave that card", self.log("prompt")[2]["prompt"][0]["text"])  # said once

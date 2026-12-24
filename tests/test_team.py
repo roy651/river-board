@@ -1099,7 +1099,7 @@ console.log(JSON.stringify({ order, key: stateKey(note), frame: frameClasses(not
 """
         result = self.run_page_code(script)
         self.assertEqual(result["order"], ["note", "you", "run", "idle", "done"])
-        self.assertEqual((result["key"], result["frame"], result["dim"]), ("incoming", " st-incoming", False))
+        self.assertEqual((result["key"], result["frame"], result["dim"]), ("incoming", " st-incoming wasread", False))
         self.assertEqual(result["remind"], "the card is a team note")
         page = test_board.PAGE.read_text()
         self.assertIn(".st-incoming { --state-c: var(--pink); }", page)

@@ -283,9 +283,10 @@ class PhoneOrderTest(unittest.TestCase):
         fixture = {"copy": [{"id": "board", "data": {"title": "B", "order": ["c1"], "copiedAt": "2026-12-09T10:00:00Z"}}], "replies": replies,
                    "cards": [{"id": "c1", "data": {"label": "W20.10", "title": "Card", "state": "you", "blocks": [], "asks": [ask, dict(ask, ref="a2", id=None, title="Older copy")]}}]}
         seen = self.run_framed(test_mirror.CopyPageTest.STAND_IN.replace("window.fixture = { copy: [], cards: [], replies: [] }", "window.fixture = " + json.dumps(fixture)), """<script>
+setTimeout(() => document.querySelector(".cardhead").click(), 400);  // a card is folded at first
 setTimeout(() => { const text = (selector) => [...document.querySelectorAll(selector)].map(n => n.textContent);
   const replies = text(".replies li > span:first-child"); document.getElementById("sendNow").click();
-  parent.postMessage(JSON.stringify({ asks: text(".ask h4"), replies, block: document.getElementById("sendBlock").textContent.split("\\n").slice(1).map(l => /"(.*)"$/.exec(l)[1]) }), "*"); }, 500);
+  parent.postMessage(JSON.stringify({ asks: text(".ask h4"), replies, block: document.getElementById("sendBlock").textContent.split("\\n").slice(1).map(l => /"(.*)"$/.exec(l)[1]) }), "*"); }, 600);
 </script>""", 390)
         self.assertEqual(seen["asks"], ["W20.10-D2Which?", "Ask 2: Older copy"])
         self.assertEqual(seen["replies"], ["Word 3", "Word 2", "Word 1"])
