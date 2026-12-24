@@ -5750,8 +5750,8 @@ function showPhonePossible() {
   document.getElementById("phoneHelperHint").textContent = agentCan(listening.home, "phone") ? " A small Claude session of its own reads the page. You see it in claude agents." : "";
   const names = agentsRunHere().join(" and "), agents = document.getElementById("phoneAgents");
   agents.hidden = !names || !agentCan(listening.home, "phone");
-  agents.textContent = agents.hidden ? "" : "What " + names + " asks is pushed too. Claude Code's home session wakes for it, one turn for all that waits, once you are away from this page.";
-  document.getElementById("phoneNeedsClaude").textContent = PHONE_NEEDS + (names ? " Without it, what " + names + " asks waits here on the page." : "");
+  agents.textContent = agents.hidden ? "" : "Questions from " + names + " are pushed too. Claude Code's home session wakes for it, one turn for all that waits, once you are away from this page.";
+  document.getElementById("phoneNeedsClaude").textContent = PHONE_NEEDS + (names ? " Without it, questions from " + names + " wait here on the page." : "");
   document.getElementById("phoneSettings").hidden = !possible; document.getElementById("phoneNeedsClaude").hidden = possible;
 }
 function showPhoneSettings() {

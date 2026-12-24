@@ -9,7 +9,7 @@ session's Codex's, anything else Claude Code's. A shell with the variables of se
 shell) belongs to the agent whose process is the nearest above this one.
 A name river-board does not know gets one warning on stderr per process, and the Claude Code adapter.
 
-Bob's adapter has three names the others lack, asked for only where present: note_session (the hooks note Bob's
+Bob's adapter has four names the others lack, asked for only where present: error_words (what an error of Bob's says, board_unable.py), note_session (the hooks note Bob's
 session id, which its shell does not have), more_checks (doctor's lines for Bob only) and SESSION_NAME (the session
 name board.py works as in a Bob shell, see board.agent_session). Claude Code's has stop_failure and stop_words (why a turn failed,
 board_stops.py), sign_in_ends (board_sign_in.py) and the helper_ names (the small session that reads the

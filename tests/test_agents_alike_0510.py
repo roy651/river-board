@@ -19,6 +19,7 @@ import test_bob_alone_0440 as bob_page
 
 import agent
 import agent_antigravity
+import board_driver
 import board_platform
 import board_server
 import board_unable
@@ -53,16 +54,17 @@ class UnableTest(unittest.TestCase):
     def test_the_four_are_said_alike_for_each_agent(self):
         for why in board_unable.WHYS:
             asks = {}
-            for name in ("bob", "antigravity"):
-                adapter = agent.AGENTS[name]
+            for adapter in board_driver.driven_adapters():  # so that one that joins says them too
                 item = board_unable.item(adapter, why, "1.0")
                 self.assertEqual((item["kind"], item["options"]), ("action", ["Try again", "Leave it"]))
                 words = json.dumps([item["title"], item["blocks"]])
                 for own, common in ((adapter.INSTALL_HINT, "<how>"), (adapter.DRIVE_UPDATE, "<update>"), ('"v": "' + adapter.DRIVE_SIGN_IN + '"', "<sign in>"), (adapter.SHORT_NAME, "<name>"),
                                     (".".join(map(str, adapter.DRIVE_MIN_VERSION)), "<version>")):
                     words = words.replace(own, common)
-                asks[name] = words
-            self.assertEqual(asks["bob"], asks["antigravity"], why)
+                asks[adapter.NAME] = words
+                self.assertTrue(adapter.DRIVE_QUOTA.pattern and adapter.DRIVE_BUSY_DO, adapter.NAME)
+            self.assertGreaterEqual(set(asks), {"bob", "antigravity"})
+            self.assertEqual(len(set(asks.values())), 1, asks)
 
     def test_which_errors_are_a_used_up_quota(self):
         said = lambda name, text, code=-32603: board_unable.why(agent.AGENTS[name], AgentError({"code": code, "message": "Internal error", "data": {"details": text}}))

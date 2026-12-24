@@ -192,10 +192,10 @@ finish({ agents: visible(byId("phoneAgents")) ? byId("phoneAgents").textContent 
 
     def test_the_menu_says_whether_bobs_asks_reach_the_phone(self):
         result = self.probe(self.fixture(home="home", agent={"name": "Claude", "repliesThroughHooks": False}), self.LOOK)
-        self.assertEqual((result["agents"], result["needs"]), ("What Bob asks is pushed too. Claude Code's home session wakes for it, one turn for all that waits, once you are away from this page.", ""))
+        self.assertEqual((result["agents"], result["needs"]), ("Questions from Bob are pushed too. Claude Code's home session wakes for it, one turn for all that waits, once you are away from this page.", ""))
         result = self.probe(self.fixture(), self.LOOK)
         self.assertEqual(result["agents"], "")
-        self.assertTrue(result["needs"].endswith("need Claude Code as the home session. Without it, what Bob asks waits here on the page."), result)
+        self.assertTrue(result["needs"].endswith("need Claude Code as the home session. Without it, questions from Bob wait here on the page."), result)
         result = self.probe(self.fixture(on=False, home="home", agent={"name": "Claude", "repliesThroughHooks": False}), self.LOOK)
         self.assertEqual((result["agents"], result["needs"]), ("", ""))
 
