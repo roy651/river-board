@@ -7361,7 +7361,7 @@ function tabLabelBox(name) {
   box.value = relabeling[name]; box.setAttribute("aria-label", "Label of the tab of session " + name);
   box.addEventListener("input", () => { relabeling[name] = box.value; });
   box.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter") { ev.preventDefault(); saveTabLabel(name); focusFirst("tabrename-" + name); }
+    if (ev.key === "Enter") { ev.preventDefault(); saveTabLabel(name); render(); focusFirst("tabrename-" + name); }
   });
   // Only a blur that leaves the focus outside the box saves, as with a card's title. Escape closes the panel and saves nothing.
   box.addEventListener("blur", () => setTimeout(() => {

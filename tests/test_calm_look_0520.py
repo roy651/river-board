@@ -292,8 +292,10 @@ const wrote = () => calls.filter(c => c[0] === "changeAreas").map(c => c[1]), ou
 await bring("a:lab"); await press("arearename-lab"); type(byId("areachange-lab"), "Works"); await press("areachange-go"); out.renamed = [open(), at()];
 await press("areagive-lab"); const pick = byId("areachange-lab"); pick.value = "docs"; pick.dispatchEvent(new Event("change")); await wait(30); out.says = document.querySelector("#placeDo .tabask span").textContent; await press("areachange-go"); out.given = open();
 await press("areaclose-lab"); out.asks = document.querySelector("#placeDo .tabask span").textContent; await press("areachange-go"); await wait(50); out.closed = [open(), at()];
-finish(Object.assign(out, { wrote: wrote() }));
+await bring("s:docs"); await press("tabrename-docs"); type(byId("sessionlabel-docs"), "Writing"); key(byId("sessionlabel-docs"), "Enter"); out.label = [open(), at(), !!byId("sessionlabel-docs")]; await wait(50);
+finish(Object.assign(out, { wrote: wrote(), labels: calls.filter(c => c[0] === "batch").map(c => c[1][0].data.labels) }));
 """)
+        self.assertEqual((result["label"], result["labels"]), ([True, "tabrename-docs", False], [{"docs": "Writing"}]))
         self.assertEqual(result["wrote"], [{"action": "rename", "id": "lab", "name": "Works"}, {"action": "give", "id": "lab", "session": "docs"}, {"action": "close", "id": "lab"}])
         self.assertEqual((result["renamed"], result["given"], result["closed"]), ([True, "arearename-lab"], True, [False, "tab-*"]))
         self.assertTrue(result["says"].startswith("docs runs Lab then.") and result["asks"].startswith("Close Lab?"), result)
