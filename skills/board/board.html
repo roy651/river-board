@@ -423,10 +423,16 @@ button.famlink:hover { text-decoration: underline; }
 .newdot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 /* The chips' row: the pills and the other small parts, which go under each other where they do not fit, and the date at the right. */
 .chiprow { display: flex; gap: 0 10px; align-items: baseline; min-width: 0; }
+/* On a card too narrow for both, the date goes under the chips, still at the right. */
+.stream-head .chiprow { flex-wrap: wrap; }
+.stream-head .chips { flex-basis: 136px; }
+.stream-head .chiprow > .stream-meta { margin-left: auto; }
 .chips { flex: 1 1 auto; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; min-width: 0; }
 .chips > * { box-sizing: border-box; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .chiprow > .stream-meta { flex: none; }
 .relations { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* The run's time follows the title without the line's gap, and stays when the title is cut. */
+.relations .ranat { flex: none; margin-left: -4px; }
 .relations .famno { font-family: inherit; font-weight: 600; }
 .wno { font-family: var(--mono); font-size: 12px; font-weight: 500; line-height: 18px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; cursor: copy; white-space: nowrap; }
 .wno:hover { color: var(--fg); border-color: var(--fg); }
@@ -448,9 +454,6 @@ input.line.titlebox { width: min(100%, 60ch); padding: 2px 8px; }
 /* A parked card's line where the page can write: a button with the line's look, which opens the reminder form. */
 button.stream-line.parkline { justify-self: start; border: 0; background: none; padding: 0; font: inherit; text-align: left; cursor: pointer; }
 button.stream-line.parkline:hover { text-decoration: underline; }
-/* A result card's line back to its recurring card: a button with the line's look. */
-button.stream-line.backlink { justify-self: start; border: 0; background: none; padding: 0; font: inherit; text-align: left; cursor: pointer; }
-button.stream-line.backlink:hover { text-decoration: underline; }
 /* The reminder form, and the schedule form of a recurring card, in the card's note box above the note. */
 .remindform { display: flex; flex-direction: column; gap: 8px; }
 .planform { flex-wrap: nowrap; }
@@ -530,6 +533,8 @@ button.pill:hover { text-decoration: underline; }
 /* The chips are one line here: a part that does not fit wraps out of sight, whole, and the pills never shrink. */
 .splitrow .chips { height: 22px; overflow: hidden; }
 .splitrow .chips > .pill, .splitrow .chips > .hitcount { flex: none; }
+/* The red chip stays as long as its shortest form fits, and takes the room there is. */
+.splitrow .chips > .owner { flex: 1 1 0; min-width: min-content; max-width: max-content; }
 .rowuntil { flex: none; font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
 .rowuntil.overdue { color: var(--warn); }
 .rowdot { display: none; flex: none; align-self: center; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
@@ -651,7 +656,9 @@ input.line:focus-visible, select.line:focus-visible { outline: 2px solid var(--a
 .item-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
 .item-title { font-weight: 600; font-size: 15px; text-wrap: balance; flex: 1 1 260px; min-width: 0; }
 .chip { font-family: var(--mono); font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--idle-soft); color: var(--idle); white-space: nowrap; }
-.chip.owner { background: var(--bad-soft); color: var(--bad); }
+/* Its session's name is cut where there is no room, down to three letters, and the words after it never. */
+.chip.owner { background: var(--bad-soft); color: var(--bad); display: inline-grid; grid-template-columns: minmax(3ch, max-content); grid-auto-flow: column; grid-auto-columns: max-content; gap: 0 6px; align-items: baseline; }
+.ownername { overflow: hidden; text-overflow: ellipsis; }
 .said { border-left: 2px solid var(--line); padding: 2px 0 2px 12px; display: flex; flex-direction: column; gap: 2px; }
 .said .who { font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
 .said.claude { border-left-color: var(--accent); }
@@ -2903,19 +2910,29 @@ function childLine(s) {
   if (children.length > CHILD_LINE_MOST) line.append(", +" + (children.length - CHILD_LINE_MOST));
   return line;
 }
-// A child card's line: "Parent:", then its parent's number and title, a link to the parent. Null for a card without a
-// parent, or whose parent is gone.
+// A relation's line: a word, then the other card's number and title, a link to it.
+function relationLine(word, card) {
+  const line = el("div", "familyline underline"), link = familyLink(card, placeKey(card));
+  if (hasNumber(card)) link.append(el("span", "famno", cardLabel(card)), " ");
+  link.append(card.title || card.id);
+  line.append(word, link);
+  return line;
+}
+// A child card's line to its parent, and a result card's to the recurring card it came from, with the run's time. Null for a card
+// without a parent. A recurring card whose parent is gone has only its schedule.
 function parentLine(s) {
-  const parent = s.parent && !s.run ? state.streams.find(p => p.id === s.parent) : null;
-  if (!parent) return null;
-  const line = el("div", "familyline underline"), link = familyLink(parent, placeKey(parent));
-  if (hasNumber(parent)) link.append(el("span", "famno", cardLabel(parent)), " ");
-  link.append(parent.title || parent.id);
-  line.append("Parent: ", link);
+  if (!s.parent) return null;
+  const parent = state.streams.find(p => p.id === s.parent);
+  if (parent && !s.run) return relationLine("Parent: ", parent);
+  if (recurringNote(s)) return null;
+  const at = s.run && logTime(s.run.at);
+  const run = el("span", "ranat", (isFinite(at) ? ", run " + showTime(at, "day") + " " + showTime(at, "time") + " " + zoneLabel(at) : "") + ".");
+  const line = parent ? relationLine("From ", parent) : el("div", "familyline underline", "From a card that is gone");
+  line.append(run);
   return line;
 }
 // The third row of a card's head, of its row in the split view's list and of the open card, only when there is something in it.
-// This row is the place for relations between cards, for good: today the parent, and whatever relation comes later goes
+// This row is the place for relations between cards, for good: today the parent or the recurring card, and whatever relation comes later goes
 // in here as one more line, never on top of the title or among the chips.
 function relationsRow(s) {
   const lines = [parentLine(s)].filter(Boolean);
@@ -3060,11 +3077,11 @@ function noteArea(s) {
 }
 // The one area chip of a card: the area's name, or for a card in a session's own area that session's label. A teammate's note
 // that is in no area here has the area it was sent from. None on an area's own tab, nor on a board with one area only, and the
-// session's label only on a board with tabs.
+// session's label only on a board with tabs. An area that has no tab shows on its session's own.
 function areaName(s) { return cardArea(s) || sessionLabel(cardSession(s)) || cardSession(s) || "home session"; }
 function areaChip(s) {
   if (s.team && typeof s.team.area === "string" && s.team.area && !cardArea(s)) return [noteArea(s)];
-  if (chosenTab() !== null) return [];
+  if (chosenTab() !== null && (!cardArea(s) || areaOf(s))) return [];
   const tabs = boardTabs(), names = new Set(tabs.map(t => t.name).concat(state.streams.filter(c => !c.archived).map(areaName), areaName(s)));
   return names.size > 1 && (tabs.length || cardArea(s)) ? [el("span", "areatag", areaName(s))] : [];
 }
@@ -3296,21 +3313,10 @@ function recurringNote(s) {
   const when = "Next run " + showTime(due, "day") + " " + showTime(due, "time") + " " + zoneLabel(due) + ".";
   return when + (due <= Date.now() ? (server ? " The board's server runs it within a minute of its start." : (noWaiter(cardSession(s)) ? " " + cardAgent(s.id) + " runs it at its next prompt." : " Waiting for " + cardAgent(s.id) + " to run it.")) : "") + " " + words;
 }
-// Under a recurring card's title, its schedule line; under a result card's title, a line back to its recurring card
-// with the run's time. Any other child has its parent among its relations instead (relationsRow), unless its parent
-// is gone.
+// A recurring card's schedule line, under its relations.
 function markSchedule(s, head, title) {
   const note = recurringNote(s);
-  if (note) { title.title += "\n" + note; head.append(el("span", "stream-line", note)); return; }
-  if (!s.parent) return;
-  const parent = state.streams.find(x => x.id === s.parent);
-  if (parent && !s.run) return;
-  const at = s.run && logTime(s.run.at);
-  const run = isFinite(at) ? ", run " + showTime(at, "day") + " " + showTime(at, "time") + " " + zoneLabel(at) : "";
-  if (!parent) { head.append(el("span", "stream-line", "From a card that is gone" + run + ".")); return; }
-  const line = el("button", "stream-line backlink", "From " + cardLabel(parent) + " " + (parent.title || parent.id) + run + ".");
-  line.addEventListener("click", () => openFromLog(parent));
-  head.append(line);
+  if (note) { title.title += "\n" + note; head.append(el("span", "stream-line", note)); }
 }
 // A schedule from the form's fields, {every, hours, at, day, tz} with the keys the kind does not use as null, or a
 // line on what is missing. The zone must be one this browser knows.
@@ -5039,7 +5045,7 @@ function renderStream(s, inPane) {
   // A parent's line of its children: on a closed card at the end of the head, on an open one under the summary.
   const children = childLine(s);
   if (children && !isOpen) head.append(children);
-  if (!editingTitle && !inPane) head.addEventListener("click", (ev) => { if (ev.target.closest("button.pill, .wno, .titlepen, .grip, .parkline, .backlink, .famlink, .workline, .searchjump, .searchmore")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
+  if (!editingTitle && !inPane) head.addEventListener("click", (ev) => { if (ev.target.closest("button.pill, .wno, .titlepen, .grip, .parkline, .famlink, .workline, .searchjump, .searchmore")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
   card.append(head);
   if (!isOpen) return card;
   head.className += " stick";
@@ -5967,22 +5973,23 @@ function drawPlacePanel() {
   }
 }
 // Rename, Give to another session (an area's, while the page knows another session) and Close (not for the home session), or the
-// form that one of them opened.
+// form that one of them opened. A button stays through a drawing that changes nothing in it (drawPlacePanel), so what it needs of
+// the place, which another window may have changed, is read at the press.
 function placeActions(place) {
-  const { key, session, entry, name } = place;
+  const { key, session, entry } = place, nameNow = () => (panelPlace() || place).name;
   if (!state.canWrite) return [];
   const action = (id, label, open) => { const b = el("button", null, label); b.type = "button"; b.id = id; b.addEventListener("click", open); return b; };
   if (entry) {
     if (!(window.board && window.board.changeAreas)) return [];
     if (areaChange) return [areaChangeForm(entry)];
-    const opens = (what, value) => () => { areaChange = { id: entry.id, action: what, value, error: "" }; render(); focusFirst("areachange-" + entry.id, "areachange-cancel"); };
-    return [action("arearename-" + entry.id, "Rename", opens("rename", entry.name)), ...(sessionNames().length > 1 ? [action("areagive-" + entry.id, "Give to another session", opens("give", ""))] : []),
-      action("areaclose-" + entry.id, "Close", opens("close", ""))];
+    const opens = (what) => () => { const name = nameNow(); areaChange = { id: entry.id, action: what, value: what === "rename" ? name : "", was: name, error: "" }; render(); focusFirst("areachange-" + entry.id, "areachange-cancel"); };
+    return [action("arearename-" + entry.id, "Rename", opens("rename")), ...(sessionNames().length > 1 ? [action("areagive-" + entry.id, "Give to another session", opens("give"))] : []),
+      action("areaclose-" + entry.id, "Close", opens("close"))];
   }
   if (!session || !boardTabs().some(t => t.key === key)) return [];
   if (session in relabeling) return [tabLabelBox(session), el("span", "hint", "Enter saves the name.")];
   if (closingTab === session) return [closeTabAsk(session)];
-  const rename = () => { relabeling[session] = name; render(); const box = document.getElementById("sessionlabel-" + session); if (box) { box.focus(); box.select(); } };
+  const rename = () => { relabeling[session] = relabelFrom = nameNow(); render(); const box = document.getElementById("sessionlabel-" + session); if (box) { box.focus(); box.select(); } };
   const close = () => { closingTab = session; render(); focusFirst("tabclose-cancel"); };
   return [action("tabrename-" + session, "Rename", rename), ...(listening.home && session !== listening.home ? [action("tabclose-" + session, "Close", close)] : [])];
 }
@@ -5998,10 +6005,14 @@ function placePlacePanel() {
 window.addEventListener("resize", placePlacePanel);
 sessionDialog.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); closePlacePanel(); } });
 sessionDialog.addEventListener("close", () => { if (!sessionDialog.open) closePlacePanel(); });  // closed by the browser: it tells a moment later
-sessionDialog.addEventListener("click", (ev) => {
+// A press that began in the panel, as when text is selected, does not close it wherever it ends.
+let pressedBeside = false;
+function besidePanel(ev) {
   const r = sessionDialog.getBoundingClientRect();
-  if (ev.target === sessionDialog && (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom)) closePlacePanel();
-});
+  return ev.target === sessionDialog && (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom);
+}
+sessionDialog.addEventListener("pointerdown", (ev) => { pressedBeside = besidePanel(ev); });
+sessionDialog.addEventListener("click", (ev) => { if (pressedBeside && besidePanel(ev)) closePlacePanel(); });
 function googleLink(url) {
   const link = el("a", null, "Google's page on this setting");
   link.href = url; link.target = "_blank"; link.rel = "noopener";
@@ -6966,7 +6977,7 @@ function selectCard(id) {
 function showChosen(id) { const pane = cardPane(); if (pane) pane.scrollTop = 0; if (tabs[id] === "talk") showNewest(id); }
 // A row of the list, with the rows of a card's head (see renderStream): the title, the archive button of a done card, and at the right
 // the dots and the number; the pills, the search hits, a parked card's date, the area, and at the right the last change; the
-// relations. The tooltip gives the title, the summary and what comes next whole, one to a line.
+// relations. The tooltip gives the title, what a red chip says, the summary and what comes next whole, one to a line.
 function listRow(s) {
   const f = facts(s);
   const row = el("button", "splitrow" + frameClasses(s, f)); row.id = "row-" + s.id; row.dataset.stream = s.id;
@@ -6979,20 +6990,22 @@ function listRow(s) {
   if (f.open.length) number.push(el("span", "rowdot"));
   if (hasNumber(s)) { const no = el("span", "wno"); no.append(el("span", "wnoW", "W"), cardLabel(s).slice(1)); number.push(no); }
   top.append(numberedParts(f, ...number));
-  chips.append(...cardPills(s, f));
+  // In the order of what stays longest where the row is short: the area is the first to go.
+  const [pill, ...small] = cardPills(s, f), red = sessionChip(cardSession(s));
+  chips.append(pill);
   const hits = state.query && state.hits[s.id];
   if (hits) chips.append(el("span", "hitcount", hits.length + (hits.length === 1 ? " match" : " matches")));
+  chips.append(...red, ...small);
   const parked = parkedNote(s) || blockedNote(s), repeats = recurringNote(s);
   const until = parkedNote(s) ? showTime(s.due, "day").slice(5) : "";
   if (until) chips.append(el("span", "rowuntil" + (parked.overdue ? " overdue" : ""), "until " + until));
-  // The area last: the first to go where the row is short.
-  chips.append(...sessionChip(cardSession(s)), ...areaChip(s));
+  chips.append(...areaChip(s));
   chipRow.append(chips, el("span", "stream-meta rowstamp", stamp(s)));
   row.append(top, chipRow);
   if (related) row.append(related);
   const summary = s.summary ? timed("span", "rowtext", s.summary).textContent : "";
   const next = parked ? parked.text.split("\n").join(" ") : repeats ? repeats : s.next ? timed("span", "rowtext", s.next).textContent : "";
-  row.title = [s.title || s.id, summary, next].filter(Boolean).join("\n");
+  row.title = [s.title || s.id, ...red.map(chip => chip.textContent), summary, next].filter(Boolean).join("\n");
   row.addEventListener("click", () => selectCard(s.id));
   return row;
 }
@@ -7272,8 +7285,8 @@ function drawTabs() {
   };
   row.replaceChildren(tab(null, "All").count(), ...tabs.map(t => t.entry ? areaTab(t) : ownTab(t)));
 }
-// What an area's Rename, Give and Close open in its panel: areaChange {id, action, value, error}. The board's server moves the area's
-// cards along (board_areas.keep_in_step).
+// What an area's Rename, Give and Close open in its panel: areaChange {id, action, value, was, error}, `was` the name when it opened. The board's
+// server moves the area's cards along (board_areas.keep_in_step).
 let areaChange = null;
 function areaChangeForm(entry) {
   const c = areaChange, form = el("form", "tabask"), cards = state.streams.filter(s => !s.archived && tabOf(s) === "a:" + entry.id).length;
@@ -7299,7 +7312,7 @@ function areaChangeForm(entry) {
     ev.preventDefault();
     const value = c.value.trim();
     if (c.action !== "close" && !value) return;
-    if (c.action === "rename" && value === entry.name) { close(); return; }
+    if (c.action === "rename" && value === c.was) { close(); return; }
     go.disabled = true;
     try { await window.board.changeAreas(Object.assign({ action: c.action, id: entry.id }, c.action === "rename" ? { name: value } : c.action === "give" ? { session: value } : {})); clearSendFailure(); close(); }
     catch (e) { if (e instanceof TypeError) return fail(e); c.error = "Not changed: " + (e && e.message || "the board's server refused") + "."; render(); }
@@ -7347,7 +7360,8 @@ function sessionChoiceLabel(name) { const label = sessionLabel(name); return lab
 function sessionChip(name) {
   const marks = markSpans(name), deaf = notListening(name) && !stopOf(name);
   if ((!marks.length && !deaf) || sessionNames().length < 2) return [];
-  const label = sessionLabel(name), chip = el("span", "chip owner", label || name || "home session");
+  const label = sessionLabel(name), chip = el("span", "chip owner");
+  chip.append(el("span", "ownername", label || name || "home session"));
   chip.title = deaf ? notListeningTip(name) : [label ? name : "", recordHover(name)].filter(Boolean).join(" \u00b7 ");
   if (deaf) marks.push(el("span", "deafmark", "not listening"));
   for (const mark of marks) chip.append(" ", mark);
@@ -7356,6 +7370,7 @@ function sessionChip(name) {
 // Relabeling a tab works as renaming a card: `relabeling` holds the text typed so far per session name, so a
 // re-render keeps it. The box is in the tab's panel.
 const relabeling = {};
+let relabelFrom = "";  // the name the box opened with: left as it was, it writes nothing, also when a newer one came in meanwhile
 function tabLabelBox(name) {
   const box = el("input", "line tabbox"); box.id = "sessionlabel-" + name; box.type = "text"; box.maxLength = SESSION_LABEL_MAX;
   box.value = relabeling[name]; box.setAttribute("aria-label", "Label of the tab of session " + name);
@@ -7378,7 +7393,7 @@ async function saveTabLabel(name) {
   if (!(name in relabeling)) return;
   const typed = relabeling[name].trim(); delete relabeling[name];
   const label = typed === name ? "" : typed;
-  if (label === sessionLabel(name)) { render(); return; }
+  if (typed === relabelFrom || label === sessionLabel(name)) { render(); return; }
   const write = async () => {
     const now = await state.db.doc("meta/sessionLabels").get();
     const labels = Object.assign({}, now.exists ? now.data().labels : {});

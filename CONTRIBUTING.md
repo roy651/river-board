@@ -14,7 +14,7 @@
 
 ## The page
 - A card has up to three rows, in the list, in the split view's list and when it is open: the title, the chips, the relations.
-- The third row is for relations between cards, for good. Today it holds the parent. A new kind of relation is one more line there
+- The third row is for relations between cards, for good. Today it holds the parent, or the recurring card a result came from. A new kind of relation is one more line there
   (`relationsRow` in `skills/board/board.html`), never above the title and never a chip.
 
 ## Tests

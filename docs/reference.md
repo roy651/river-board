@@ -85,7 +85,7 @@ check off there.
 - **One card per work stream**, with a status, a stable title and a one-line tagline that says what is new, what
   blocks, or whose move it is. Cards that need you come first, cards with news second.
 - **A card's rows**: its title with the number at the right, a dot before the number when there is news since you last read, then its
-  state, its area and the date, and, when it has one, its parent. A long title is cut; hover it, or open the card, for all of it. "your move · 2" says
+  state, its area and the date, and, when it has one, its parent (a result's recurring card). A long title is cut; hover it, or open the card, for all of it. "your move · 2" says
   that two questions wait for you. The row under the chips is the place of relations between cards.
 - **Rename a card**: the pencil after a card's title lets you change the title on the page. Its number stays.
 - **Card numbers**: every card has a number, W1, W2 and so on, given once and never reused. Say "merge W3 into W7"

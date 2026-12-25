@@ -6,10 +6,18 @@ Run from the plugin folder:
 """
 
 import json
+import os
+import re
+import shutil
+import tempfile
 import unittest
+from pathlib import Path
 
+import test_board
 import test_layout_0380
 import test_slim_0511
+import test_team3_page
+import test_watch
 from test_board import CHROME
 from test_layout_0380 import card, probe_in_frame
 
@@ -48,7 +56,9 @@ const wrongIn = (root, titleName) => {
   if (text && tail && box(text).right > box(tail).left + 0.6) wrong.push("the title is over its buttons");
   if (box(title).right > box(number).left) wrong.push("the title is over the number");
   if (!near(box(number).right, box(date).right)) wrong.push("the number and the date do not end at the same place");
-  if (box(chips).right > box(date).left) wrong.push("the chips are over the date");
+  // On a card too narrow for both the date is under the chips.
+  if (box(chips).right > box(date).left && box(chips).bottom > box(date).top + 0.6) wrong.push("the chips are over the date");
+  const pill = chips.querySelector(".pill"); if (pill.scrollWidth > pill.clientWidth + 1) wrong.push("the state is cut");
   if (box(root.querySelector(".toprow")).bottom > box(root.querySelector(".chiprow")).top + 0.6) wrong.push("the title is over the chips");
   for (const e of root.querySelectorAll(".toprow *, .chiprow, .chips, .chips > *")) if (box(e).width && box(e).right > edge.right + 0.6 && !e.closest(".splitrow .chips > *, .titletext")) wrong.push("out of the head: " + e.className);
   return wrong;
@@ -268,8 +278,8 @@ const out = {}; await bring("a:lab"); await escape(); out.plain = [open(), at()]
 await bring("a:lab"); await press("arearename-lab"); type(byId("areachange-lab"), "Half"); out.typing = [at(), sessionDialog.contains(document.activeElement)]; render(); out.redrawn = [at(), byId("areachange-lab").value]; await escape(); out.form = [open(), at(), areaChange];
 await bring("s:docs"); await press("tabrename-docs"); type(byId("sessionlabel-docs"), "Half"); await escape(); await wait(50); out.label = [open(), at(), Object.keys(relabeling).length, calls.filter(c => c[0] === "batch").length];
 await bring("s:docs"); await press("tabclose-docs"); out.ask = [document.querySelector("#placeDo .tabask").textContent, at()]; await press("tabclose-cancel"); out.cancel = [open(), at(), actions()];
-const r = box(sessionDialog); sessionDialog.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: r.left + 4, clientY: r.top + 4 })); out.inside = open();
-sessionDialog.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: r.right + 40, clientY: r.top + 4 })); await wait(50); out.beside = [open(), at()];
+const r = box(sessionDialog); const pressAt = (x) => { for (const type of ["pointerdown", "click"]) sessionDialog.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: r.top + 4 })); };
+pressAt(r.left + 4); out.inside = open(); pressAt(r.right + 40); await wait(50); out.beside = [open(), at()];
 finish(out);
 """)
         shut = [False, "info-a:lab"]
@@ -378,6 +388,137 @@ finish(out);
                     self.assertNotEqual(look["board"][3], "teamSec")
                     # 0.51.1 had 28 px or more above the title.
                     self.assertLessEqual(look["board"][0], 18)
+
+
+class ReviewTest(CalmLookTest):
+    """What the review of 0.52.0 found."""
+
+    # The server's answer to a write and the change that comes back to every page arrive in either order.
+    ECHO = """
+const later = (fn) => setTimeout(fn, 40), out = {};
+const setLabels = (labels) => { state.meta = state.meta.filter(m => m.id !== "sessionLabels").concat({ id: "sessionLabels", labels }); render(); };
+const setName = (name) => { state.meta = state.meta.map(m => m.id === "areas" ? Object.assign({}, m, { areas: m.areas.map(a => a.id === "lab" ? Object.assign({}, a, { name }) : a) }) : m); render(); };
+const wrote = () => calls.filter(c => c[0] === "batch" || c[0] === "changeAreas").length;
+"""
+
+    def test_rename_offers_the_new_name_whichever_comes_first(self):
+        result = self.probe(1280, PANEL + self.ECHO + """
+for (const first of ["echo", "answer"]) {
+  setLabels({}); setName("Lab"); calls.length = 0;
+  state.db.batch = async (writes) => { calls.push(["batch", writes]); const echo = () => setLabels(writes[0].data.labels); if (first === "echo") echo(); else later(echo); };
+  window.board.changeAreas = async (body) => { calls.push(["changeAreas", body]); if (first === "echo") setName(body.name); else later(() => setName(body.name)); return {}; };
+  await bring("s:docs"); await press("tabrename-docs"); type(byId("sessionlabel-docs"), "Writing"); key(byId("sessionlabel-docs"), "Enter"); await wait(100);
+  await press("tabrename-docs"); const label = byId("sessionlabel-docs").value; key(byId("sessionlabel-docs"), "Enter"); await wait(100); await escape();
+  await bring("a:lab"); await press("arearename-lab"); type(byId("areachange-lab"), "Works"); await press("areachange-go"); await wait(100);
+  await press("arearename-lab"); const name = byId("areachange-lab").value; await press("areachange-go"); await wait(100); await escape();
+  out[first] = [label, name, wrote()];
+}
+finish(out);
+""")
+        self.assertEqual(result, {"echo": ["Writing", "Works", 2], "answer": ["Writing", "Works", 2]})
+
+    def test_a_name_left_as_it_was_is_not_written_over_a_newer_one(self):
+        """The box was opened before the change came in, from this page's own write or from another window."""
+        result = self.probe(1280, PANEL + self.ECHO + """
+await bring("s:docs"); await press("tabrename-docs"); setLabels({ docs: "Writing" }); out.label = byId("sessionlabel-docs").value; key(byId("sessionlabel-docs"), "Enter"); await wait(100); await escape();
+await bring("a:lab"); await press("arearename-lab"); setName("Works"); out.name = byId("areachange-lab").value; await press("areachange-go"); await wait(100); await escape();
+finish(Object.assign(out, { wrote: wrote() }));
+""")
+        self.assertEqual(result, {"label": "docs", "name": "Lab", "wrote": 0})
+
+    def test_on_a_tab_only_that_area_has_no_chip(self):
+        streams = [card("own", 1, "idle"), card("lab", 2, "idle", area="Lab"), card("stray", 3, "idle", area="Old tag"), card("other", 4, "idle", owner="docs", area="Old tag")]
+        result = self.probe(1280, """
+const tags = () => Object.fromEntries([...document.querySelectorAll("#streams .stream-head")].map(h => [h.id.slice(5), texts(h, ".areatag")])), out = {};
+for (const key of [null, "s:", "a:lab", "s:docs"]) { chooseTab(key); render(); out[key || "all"] = tags(); } finish(out);
+""", streams, ())
+        self.assertEqual(result, {"all": {"own": ["home"], "lab": ["Lab"], "stray": ["Old tag"], "other": ["Old tag"]}, "s:": {"own": [], "stray": ["Old tag"]}, "a:lab": {"lab": []}, "s:docs": {"other": ["Old tag"]}})
+
+    # The session named here does not listen: 61 s after the page opened it is marked so.
+    DEAF = """
+await wait(61000); render(); await wait(30);
+// All of a node's box is inside its row's line of chips.
+const whole = (e, box_) => { const r = box(e), b = box(box_); return r.width > 0 && r.left >= b.left - 0.6 && r.right <= b.right + 0.6 && r.top >= b.top - 0.6 && r.bottom <= b.bottom + 1.6; };
+const uncut = (e) => e.scrollWidth <= e.clientWidth + 1;
+"""
+
+    def test_the_red_chip_outlasts_the_area_and_the_small_pill_in_the_list(self):
+        streams = [card("w1", 1, "parked", owner="docs", area="A rather long area name"), card("w2", 2, "blocked", owner="docs", area="Docs")]
+        items = [ask("a1", "w1"), ask("a2", "w1"), ask("a3", "w2")]
+        result = self.probe(1280, self.DEAF + """
+setView("split"); const out = {};
+for (const px of [560, 416, 400, 320, 250]) { setListWidth(px); await wait(30); for (const id of ["w1", "w2"]) {
+  const row = byId("row-" + id), chips = row.querySelector(".chips"), shown = (name) => [...row.querySelectorAll(name)].every(e => whole(e, chips));
+  out[px + " " + id] = { state: whole(row.querySelector(".pill"), chips), red: shown(".chip.owner"), later: [".pill.doing", ".areatag"].filter(name => row.querySelector(name) && box(row.querySelector(name)).width && shown(name)), hover: row.title.includes("docs not listening") };
+} }
+finish(out);
+""", streams, items, (), ("home",))
+        for case, look in result.items():
+            with self.subTest(case):
+                self.assertEqual((look["state"], look["hover"]), (True, True))
+                self.assertTrue(look["red"] or not look["later"], look)     # the others are gone before it
+        self.assertEqual([result[case]["red"] for case in ("560 w1", "560 w2", "416 w1", "416 w2")], [True] * 4)
+
+    def test_a_long_session_name_is_cut_and_the_words_after_it_are_not(self):
+        name = "the-session-that-writes-the-documentation-of-the-whole-platform-and-its-release-notes"
+        for width, size in ((1280, 100), (430, 100), (430, 150)):
+            result = self.probe(width, self.DEAF + """
+applySize(%d); render(); const look = (root) => { const chip = root.querySelector(".chip.owner"), words = chip.querySelector(".deafmark"); return [chip.textContent.endsWith(" not listening"), whole(words, chip), whole(chip, root), uncut(words)]; }, out = { head: look(byId("head-w1")) };
+if (splitFits()) { setView("split"); setListWidth(416); await wait(30); out.row = look(byId("row-w1")); } finish(out);
+""" % size, [card("w1", 1, "you", owner=name)], (), (), ("home",))
+            self.assertEqual(set(map(tuple, result.values())), {(True,) * 4}, (width, size, result))
+
+    def test_the_line_of_a_result_card_is_a_relation_like_the_parent(self):
+        streams = [card("digest", 63, "parked", title="Morning digest", due="2027-01-01T08:30:00Z", repeat=REPEAT), card("run", 63, "you", sub=1, parent="digest", title="Morning digest: 12-01", run={"at": "2026-12-01T08:30:00Z"}),
+                   card("new", 1, "idle"), card("child", 1, "idle", sub=1, parent="new"), card("gone", 9, "idle", sub=1, parent="nobody", run={"at": "2026-12-01T08:30:00Z"})]
+        result = self.probe(1280, """
+const look = (id, prefix) => { const line = byId(prefix + id).querySelector(".relations > *"), s = getComputedStyle(line), link = line.querySelector(".famlink"), l = link && getComputedStyle(link); return { text: line.textContent, style: [s.fontSize, s.color, l && l.color, l && l.fontSize], link: link && link.textContent }; };
+const rows = (id) => [...byId("head-" + id).children].map(e => e.className.split(" ")[0]).filter(c => c !== "grip"), out = { run: look("run", "head-"), child: look("child", "head-"), gone: byId("head-gone").querySelector(".relations").textContent, rows: rows("run") };
+byId("head-run").querySelector(".relations .famlink").click(); await wait(300); out.opened = [byId("head-digest").getAttribute("aria-expanded"), byId("head-run").getAttribute("aria-expanded")];
+setView("split"); await wait(30); out.row = look("run", "row-"); finish(out);
+""", streams, ())
+        words = "From W63 Morning digest, run 2026-12-01 08:30 UTC."
+        self.assertEqual((result["run"]["text"], result["run"]["link"], result["row"]["text"]), (words, "W63 Morning digest", words))
+        self.assertEqual(result["run"]["style"], result["child"]["style"])
+        self.assertEqual((result["rows"], result["opened"]), (["toprow", "chiprow", "relations"], ["true", "false"]))
+        self.assertEqual(result["gone"], "From a card that is gone, run 2026-12-01 08:30 UTC.")
+
+
+@unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
+@unittest.skipIf(os.name == "nt", "the browser is driven over a pipe")
+class MouseTest(unittest.TestCase):
+    """The panel with a real mouse, over Chrome's debugging pipe."""
+
+    def setUp(self):
+        folder = Path(tempfile.mkdtemp(prefix="board-calm-"))
+        self.browser = test_watch.Browser(folder / "profile")
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        self.addCleanup(self.browser.close)
+        fixture = {"docs": {"streams": KINDS, "items": ASKS, "talk": [], "meta": [{"id": "settings"}, AREAS]}, "listening": {"sessions": ["home", "docs"], "home": "home"}, "folds": []}
+        page = re.sub(r'<link rel="stylesheet" href="https://fonts[^>]*>\n', "", test_board.PAGE.read_text())
+        (folder / "page.html").write_text('<!doctype html><html lang="en"><head><meta charset="utf-8"><script>' + test_team3_page.STUBS.replace("__FIXTURE__", json.dumps(fixture)) + "</script>\n"
+                                          + page + '<pre id="out" hidden></pre><script>' + test_team3_page.PROBE_HELPERS + "</script></html>")
+        self.page = self.browser.open((folder / "page.html").as_uri())
+        self.assertTrue(test_board.wait_until(lambda: self.run_("return typeof wait === 'function' && !!document.getElementById('info-a:lab')"), 20))
+
+    def run_(self, script):
+        return self.browser.run(self.page, script)
+
+    def mouse(self, kind, point, **more):
+        self.browser.send("Input.dispatchMouseEvent", self.page, type=kind, x=point[0], y=point[1], **more)
+
+    def drag(self, start, end):
+        self.mouse("mousePressed", start, button="left", buttons=1, clickCount=1)
+        self.mouse("mouseMoved", end, button="left", buttons=1)
+        self.mouse("mouseReleased", end, button="left", clickCount=1)
+        return self.run_("await wait(50); const box = document.getElementById('areachange-lab'); return [sessionDialog.open, box && box.value]")
+
+    def test_only_a_press_that_also_began_beside_the_panel_closes_it(self):
+        inside, outside = self.run_("""document.getElementById("info-a:lab").click(); document.getElementById("arearename-lab").click(); type(document.getElementById("areachange-lab"), "Half a name"); await wait(50);
+const b = document.getElementById("areachange-lab").getBoundingClientRect(), p = sessionDialog.getBoundingClientRect(); return [[b.left + 20, b.top + b.height / 2], [p.right + 60, b.top + b.height / 2]];""")
+        self.assertEqual(self.drag(inside, outside), [True, "Half a name"])     # as when text is selected
+        self.assertEqual(self.drag(outside, inside), [True, "Half a name"])
+        self.assertEqual(self.drag(outside, outside), [False, None])
 
 
 if __name__ == "__main__":

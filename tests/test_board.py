@@ -69,7 +69,7 @@ SESSION_FUNCTIONS = ["cardSession", "sessionsAtWork", "sessionNames", "sessionLa
 # The areas behind the tabs (0.41.0), and the readable id of an ask, which most drawings use.
 AREA_FUNCTIONS = ["areaEntries", "cardArea", "areaOf", "ownKey", "tabOf", "inTab", "places", "boardTabs", "keptHere", "keepHere", "chosenTab", "chooseTab", "sessionChoiceLabel", "canMoveArea"]
 # The rows of a card's head and of its row in the split view's list (0.52.0).
-HEAD_FUNCTIONS = ["cardPills", "numberedParts", "relationsRow", "areaChip", "areaName", "dragsHere"]
+HEAD_FUNCTIONS = ["cardPills", "numberedParts", "relationsRow", "relationLine", "areaChip", "areaName", "dragsHere"]
 ASK_FUNCTIONS = ["hasNumber", "cardLabel", "askId", "askChip", "isFinishAsk", "isReadAsk", "isSettled"]
 PAGE_CONSTS = ("const AREA_MAX", "const ALL_TABS", "let windowTab", "const ASK_LETTERS", "let shownTab")
 # What the drawings ask of the sessions the board runs, for page code that runs by function: none here. The whole page in
@@ -3279,7 +3279,7 @@ console.log(JSON.stringify({ alone, oneSession, two, chosen, keptOnRedraw: keptO
 
     def session_tabs_script(self, page):
         """The session tabs row with the stand-in document: handlers kept per event, focus, and ids found in the row."""
-        consts = [line for line in page.splitlines() if line.startswith(("const SESSION_LABEL_MAX", "const relabeling", "const SERVER_DOWN", "let closingTab", "let areaChange", "let panelKey") + LISTENING_CONSTS)]
+        consts = [line for line in page.splitlines() if line.startswith(("const SESSION_LABEL_MAX", "const relabeling", "const SERVER_DOWN", "let closingTab", "let areaChange", "let panelKey", "let relabelFrom") + LISTENING_CONSTS)]
         names = ["facts", "unseen", "drawTabs", "areaChangeForm", "focusFirst", "plural", "tabLabelBox", "saveTabLabel", "fail", "clearSendFailure", "openPlacePanel", "closePlacePanel", "panelPlace", "sessionWord", "drawPlacePanel", "placeActions", "openCardsOf", "closeTabQuestion",
                  "closeTabAsk", "closeSessionTab"]
         return self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
@@ -3461,7 +3461,7 @@ console.log(JSON.stringify({ after, labelled, before }));
         # A labelled session keeps its label on the chip; the tooltip names the session.
         self.assertEqual(result["labelled"], [["chip owner", "Build not listening", tip.format("zed")]])
         self.assertEqual(result["before"], [[], []])
-        self.assertIn(".chip.owner { background: var(--bad-soft); color: var(--bad); }", page)
+        self.assertIn(".chip.owner { background: var(--bad-soft); color: var(--bad);", page)
 
     def test_page_not_listening_session_tab(self):
         page = PAGE.read_text()
@@ -3662,7 +3662,7 @@ setTimeout(() => console.log(JSON.stringify({ offered, readOnly, withButton, row
         self.assertEqual(result["droppedForm"], [False, False, "", "Not saved: the card is running now."])
         # An archived parked card has no line at all, so no button.
         self.assertEqual(result["archivedLine"], 0)
-        self.assertIn('if (ev.target.closest("button.pill, .wno, .titlepen, .grip, .parkline, .backlink, .famlink, .workline, .searchjump, .searchmore")) return;', page)
+        self.assertIn('if (ev.target.closest("button.pill, .wno, .titlepen, .grip, .parkline, .famlink, .workline, .searchjump, .searchmore")) return;', page)
 
     def test_page_remind_days_are_nine_in_the_chosen_zone(self):
         page = PAGE.read_text()
@@ -4419,7 +4419,7 @@ console.log(JSON.stringify({ others: others.map(after), kept: others, cleared: [
         script = self.card_script(page) + self.recurring_consts(page) + "\n".join(page_function(name, page) for name in names + ["manualOrder"]) + """
 FakeNode.prototype.addEventListener = function (name, handler) { (this.on || (this.on = {}))[name] = handler; };
 const opened = [];
-function openFromLog(s) { opened.push(s.id); }
+function openCard(s) { opened.push(s.id); }
 const parent = { id: "nightly", no: 57, title: "Nightly suite", state: "parked", waitingOn: "the next run", due: "2099-01-01T09:00:00Z", atDue: "check",
                  repeat: { every: "daily", at: "09:00", tz: "UTC", paused: false } };
 const child = { id: "r1", no: 57, sub: 1, parent: "nightly", title: "Nightly suite (W57): run 09:00", state: "you", run: { at: "2026-12-16T09:00:00Z", missed: 0 } };
@@ -4427,20 +4427,20 @@ state.streams = [parent, child];
 const head = (s) => { expanded[s.id] = false; return renderStream(s).children[0]; };
 const childHead = head(child);
 const chip = all(childHead).find(n => n.className === "wno");
-const back = all(childHead).find(n => String(n.className).includes("backlink"));
-back.on.click();
-const orphan = all(head(Object.assign({}, child, { parent: "gone" }))).filter(n => String(n.className).startsWith("stream-line")).map(n => [n.tag, textOf(n)]);
+const relations = (h) => all(h).find(n => n.className === "relations"), back = all(relations(childHead)).find(n => n.className.startsWith("famlink"));
+back.on.click({ stopPropagation() {} });
+const orphan = relations(head(Object.assign({}, child, { parent: "gone" })));
 const cards = [{ id: "w57", no: 57 }, { id: "w57.1", no: 57, sub: 1 }, { id: "w58", no: 58 }, { id: "w57.2", no: 57, sub: 2 }];
 console.log(JSON.stringify({ chip: textOf(chip), labels: [cardLabel(parent), cardLabel(child), cardLabel({ no: 3, sub: "1" })],
-  back: [back.tag, textOf(back)], opened, orphan, newest: manualOrder(cards, []).map(c => c.id) }));
+  back: [back.tag, textOf(back), textOf(relations(childHead))], opened, orphan: [textOf(orphan), all(orphan).some(n => n.tag === "button")], newest: manualOrder(cards, []).map(c => c.id) }));
 """
         result = self.run_page_code(script)
         self.assertEqual(result["chip"], "W57.1")
         self.assertEqual(result["labels"], ["W57", "W57.1", "W3"])
-        # The line under a result card's title opens its recurring card.
-        self.assertEqual(result["back"], ["button", "From W57 Nightly suite, run 2026-12-16 09:00 UTC."])
+        # The line among a result card's relations has a link that opens its recurring card.
+        self.assertEqual(result["back"], ["button", "W57 Nightly suite", "From W57 Nightly suite, run 2026-12-16 09:00 UTC."])
         self.assertEqual(result["opened"], ["nightly"])
-        self.assertEqual(result["orphan"], [["span", "From a card that is gone, run 2026-12-16 09:00 UTC."]])
+        self.assertEqual(result["orphan"], ["From a card that is gone, run 2026-12-16 09:00 UTC.", False])
         # A new card goes on top in the manual order, the highest number first, and a result card above its parent.
         self.assertEqual(result["newest"], ["w58", "w57.2", "w57.1", "w57"])
         self.assertIn('const chip = e.card && hasNumber(e.card) ? el("span", "wno", cardLabel(e.card)) : el("span");', page)
@@ -4573,9 +4573,9 @@ console.log(JSON.stringify({ rows, samePill, tips, titleTips }));
         self.assertEqual(rows["overdue"]["chips"][1], ["rowuntil overdue", "until 12-15"])
         # A recurring card: the "scheduled" pill, and no date of its own; its next run is in the tooltip, not its `next`.
         self.assertEqual((rows["recurring"]["right"], rows["recurring"]["chips"]), ([["wno", "W57"]], [["pill scheduled", "scheduled"], stamp]))
-        # A result card: its number under the recurring card's, its ask. The back line stays in the pane.
+        # A result card: its number under the recurring card's, its ask, and the card it came from.
         self.assertEqual(rows["result"], {"cls": "splitrow need st-you wasread", "id": "row-r1", "current": "", "title": "Nightly suite (W57): run 09:00", "right": [["rowdot", ""], ["wno", "W57.1"]],
-                                          "chips": [["pill you", "your move"], stamp], "related": ""})
+                                          "chips": [["pill you", "your move"], stamp], "related": "From W57 Nightly suite, run 2026-12-16 09:00 UTC."})
         # The chosen row is marked, its class the state's alone. News is a dot before the number, and no pill says "new".
         self.assertEqual(rows["needsNew"], {"cls": "splitrow need st-you", "id": "row-y", "current": "true", "title": "A very long title that the list cuts with an ellipsis",
                                             "right": [["newdot", ""], ["rowdot", ""], ["wno", "W7"]], "chips": [["pill you", "your move"], ["stream-meta rowstamp", "12-16 11:00"]], "related": ""})
