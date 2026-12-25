@@ -5,8 +5,11 @@ Run from the plugin folder:
   python3 -m unittest discover -s tests -p test_calm_look_0520.py
 """
 
+import json
 import unittest
 
+import test_layout_0380
+import test_slim_0511
 from test_board import CHROME
 from test_layout_0380 import card, probe_in_frame
 
@@ -18,6 +21,11 @@ AREAS = {"id": "areas", "areas": [{"id": "lab", "name": "Lab", "session": "home"
 
 def ask(id, stream, **extra):
     return dict({"id": id, "stream": stream, "kind": "question", "askedBy": "claude", "title": "Which?", "status": "open", "order": 1, "n": 1}, **extra)
+
+
+# A page with a mouse, and one on a touch screen: a machine without a mouse would say "hover: none" by itself.
+MOUSE = ("--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",)
+TOUCH = ("--blink-settings=primaryHoverType=1,availableHoverTypes=1,primaryPointerType=2,availablePointerTypes=2",)
 
 
 # A card of every kind that could start its title somewhere else.
@@ -50,10 +58,10 @@ const wrongIn = (root, titleName) => {
 
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
 class CalmLookTest(unittest.TestCase):
-    def probe(self, width, script, streams=KINDS, items=ASKS, meta=(AREAS,), sessions=("home", "docs"), **more):
+    def probe(self, width, script, streams=KINDS, items=ASKS, meta=(AREAS,), sessions=("home", "docs"), flags=MOUSE, **more):
         fixture = dict({"docs": {"streams": list(streams), "items": list(items), "talk": [], "meta": [{"id": "settings"}, *meta]},
                         "listening": {"sessions": list(sessions), "home": "home"}, "folds": []}, **more)
-        result = probe_in_frame(self, width, fixture, LOOK + script, ["--virtual-time-budget=120000"])
+        result = probe_in_frame(self, width, fixture, LOOK + script, ["--virtual-time-budget=120000", *flags])
         result.pop("calls")
         return result
 
@@ -197,6 +205,177 @@ const out = { all: all() }; chooseTab("a:lab"); render(); out.lab = all(); choos
         self.assertEqual((result["lab"], result["row"]), ({"asks": []}, ["Lab"]))
         alone = self.probe(1280, script, [card("asks", 1, "idle"), card("own", 2, "idle")], (), (), ("home",))
         self.assertEqual((alone["all"], alone["row"]), ({"asks": [], "own": []}, []))
+
+
+RECORDS = {"5b1f3e62-aaaa": {"agent": "claude", "agentName": "Claude Code", "folder": "/work/docs", "names": {"docs": {"since": "2026-12-01T09:00:00Z", "heard": "2026-12-01T09:00:00Z", "listening": True}},
+                             "repliesThroughHooks": True, "resume": "claude --resume 5b1f3e62-aaaa"}}
+PANEL = """
+const tab = (key) => byId("tab-" + key), info = (key) => byId("info-" + key), open = () => sessionDialog.open;
+const facts_ = () => [...byId("placeFacts").children].map(e => e.textContent), actions = () => texts(byId("placeDo"), "button");
+const bring = async (key) => { info(key).focus(); info(key).click(); await wait(30); }, press = async (id) => { byId(id).click(); await wait(50); }, at = () => document.activeElement.id;
+const escape = async () => { key(document.activeElement, "Escape"); await wait(50); };
+"""
+
+
+class TabsTest(CalmLookTest):
+    """3. A tab is its name, its count and its i. The rest is in the i's panel."""
+
+    def test_the_i_shows_on_focus_or_a_touch_screen_and_moves_nothing(self):
+        script = PANEL + """
+const wrap = info("a:lab").parentElement, seen = () => getComputedStyle(info("a:lab")).opacity, widths = () => [...document.querySelectorAll("#boardTabs > *")].map(t => box(t).left).join();
+const out = { tabs: [...document.querySelectorAll("#boardTabs .tab")].map(t => t.textContent), parts: [...wrap.children].map(e => e.className), rest: seen() }, before = widths();
+tab("a:lab").focus({ focusVisible: true }); out.tabFocus = seen(); info("a:lab").focus({ focusVisible: true }); out.focus = seen(); info("a:lab").blur(); out.left = seen(); out.moved = widths() !== before;
+out.rule = [...document.styleSheets].flatMap(s => [...s.cssRules]).some(r => /\\.sessiontab:hover \\.infobtn/.test(r.selectorText || "") && r.style.opacity === "1");
+out.after = box(info("a:lab")).left >= box(tab("a:lab")).left && box(info("a:lab")).right <= box(wrap).right; finish(out);
+"""
+        mouse, touch = self.probe(1280, script), self.probe(1280, script, flags=TOUCH)
+        self.assertEqual(mouse["tabs"], ["All2", "home1", "Lab1", "docs", "Docs"])
+        self.assertEqual(mouse["parts"], ["tab hot", "infobtn"])
+        self.assertEqual([mouse[k] for k in ("rest", "tabFocus", "focus", "left", "moved", "rule", "after")], ["0", "1", "1", "0", False, True, True])
+        self.assertEqual((touch["rest"], touch["moved"]), ("1", False))
+
+    def test_not_listening_stays_on_the_tab_in_red(self):
+        result = self.probe(1280, PANEL + """
+await wait(61000); render(); const mark = tab("s:docs").querySelector(".deafmark"), probe = document.createElement("i"); probe.style.color = "var(--bad)"; document.body.append(probe);
+const red = getComputedStyle(mark).color === getComputedStyle(probe).color; await bring("s:docs"); const err = byId("placeFacts").querySelector(".err");
+finish({ words: mark.textContent, red, facts: facts_(), err: err && err.textContent });
+""", [card("deaf", 2, "idle", owner="docs")], (), (), ("home",))
+        self.assertEqual((result["words"], result["red"]), ("not listening", True))
+        self.assertEqual((result["facts"], result["err"]), (["Session", "docs, not listening", "Cards", "1 open"], "not listening"))
+
+    def test_what_the_panel_says_and_offers(self):
+        result = self.probe(1280, PANEL + """
+listening.records = %s; render(); const out = {};
+for (const key of ["a:lab", "a:docs", "s:docs", "s:"]) { await bring(key); const p = box(sessionDialog), t = box(info(key).parentElement);
+  out[key] = { title: byId("sessionTitle").textContent, facts: facts_(), actions: actions(), body: byId("sessionBody").innerText.replace(/\\s+/g, " "), under: p.top >= t.bottom && p.top - t.bottom < 12 && near(p.left, t.left), label: info(key).getAttribute("aria-label"), expanded: info(key).getAttribute("aria-expanded"), focus: at() };
+  await escape(); }
+finish(out);
+""" % json.dumps(RECORDS))
+        lab, docs, session, home = (result[key] for key in ("a:lab", "a:docs", "s:docs", "s:"))
+        self.assertEqual((lab["title"], lab["facts"], lab["actions"], lab["body"]), ("Lab", ["Run by", "home, listening", "Cards", "3 open, 1 needs you"], ["Rename", "Give to another session", "Close"], ""))
+        self.assertEqual((docs["title"], docs["facts"]), ("Docs", ["Run by", "docs, listening", "Cards", "0 open"]))
+        self.assertEqual((session["title"], session["facts"], session["actions"]), ("docs", ["Session", "docs, listening", "Cards", "0 open"], ["Rename", "Close"]))
+        for words in ("5b1f3e62-aaaa", "Claude Code", "/work/docs", "claude --resume 5b1f3e62-aaaa"):
+            self.assertIn(words, session["body"])
+        self.assertEqual((home["facts"][3], home["actions"], home["body"]), ("8 open, 1 needs you", ["Rename"], "No conversation is recorded for this session yet."))    # the home session's tab never closes
+        for look in result.values():
+            self.assertEqual((look["under"], look["expanded"], look["focus"]), (True, "true", "sessionDialog"))
+        self.assertEqual((lab["label"], session["label"]), ("About the area Lab", "About session docs"))
+
+    def test_the_keyboard_and_a_click_beside_it_close_it_and_go_back_to_the_i(self):
+        result = self.probe(1280, PANEL + """
+const out = {}; await bring("a:lab"); await escape(); out.plain = [open(), at()];
+await bring("a:lab"); await press("arearename-lab"); type(byId("areachange-lab"), "Half"); out.typing = [at(), sessionDialog.contains(document.activeElement)]; render(); out.redrawn = [at(), byId("areachange-lab").value]; await escape(); out.form = [open(), at(), areaChange];
+await bring("s:docs"); await press("tabrename-docs"); type(byId("sessionlabel-docs"), "Half"); await escape(); await wait(50); out.label = [open(), at(), Object.keys(relabeling).length, calls.filter(c => c[0] === "batch").length];
+await bring("s:docs"); await press("tabclose-docs"); out.ask = [document.querySelector("#placeDo .tabask").textContent, at()]; await press("tabclose-cancel"); out.cancel = [open(), at(), actions()];
+const r = box(sessionDialog); sessionDialog.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: r.left + 4, clientY: r.top + 4 })); out.inside = open();
+sessionDialog.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: r.right + 40, clientY: r.top + 4 })); await wait(50); out.beside = [open(), at()];
+finish(out);
+""")
+        shut = [False, "info-a:lab"]
+        self.assertEqual((result["plain"], result["beside"]), (shut, [False, "info-s:docs"]))
+        self.assertEqual((result["typing"], result["redrawn"], result["form"]), (["areachange-lab", True], ["areachange-lab", "Half"], shut + [None]))
+        self.assertEqual(result["label"], [False, "info-s:docs", 0, 0])
+        self.assertEqual((result["ask"][1], result["cancel"], result["inside"]), ("tabclose-cancel", [True, "tabclose-docs", ["Rename", "Close"]], True))
+        self.assertTrue(result["ask"][0].startswith("docs still runs Docs."), result["ask"])
+
+    def test_a_close_by_the_browser_puts_all_back_too(self):
+        """As with the back gesture of a phone. The browser tells of it with its next frame, and draws none under virtual time."""
+        fixture = {"docs": {"streams": KINDS, "items": ASKS, "talk": [], "meta": [{"id": "settings"}, AREAS]}, "listening": {"sessions": ["home", "docs"], "home": "home"}}
+        result = test_layout_0380.LayoutChromeTest.probe_in_real_time(self, 1280, fixture, LOOK + PANEL + """
+await bring("a:lab"); await press("arearename-lab"); sessionDialog.close(); await wait(300); finish({ closed: [open(), at(), panelKey, areaChange] });""")
+        self.assertEqual(result["closed"], [False, "info-a:lab", None, None])
+
+    def test_its_actions_write_what_the_tab_s_wrote(self):
+        result = self.probe(1280, PANEL + """
+const wrote = () => calls.filter(c => c[0] === "changeAreas").map(c => c[1]), out = {}; window.board.changeAreas = async (body) => { calls.push(["changeAreas", body]); if (body.action === "close") { state.meta = state.meta.filter(m => m.id !== "areas"); render(); } return {}; };
+await bring("a:lab"); await press("arearename-lab"); type(byId("areachange-lab"), "Works"); await press("areachange-go"); out.renamed = [open(), at()];
+await press("areagive-lab"); const pick = byId("areachange-lab"); pick.value = "docs"; pick.dispatchEvent(new Event("change")); await wait(30); out.says = document.querySelector("#placeDo .tabask span").textContent; await press("areachange-go"); out.given = open();
+await press("areaclose-lab"); out.asks = document.querySelector("#placeDo .tabask span").textContent; await press("areachange-go"); await wait(50); out.closed = [open(), at()];
+finish(Object.assign(out, { wrote: wrote() }));
+""")
+        self.assertEqual(result["wrote"], [{"action": "rename", "id": "lab", "name": "Works"}, {"action": "give", "id": "lab", "session": "docs"}, {"action": "close", "id": "lab"}])
+        self.assertEqual((result["renamed"], result["given"], result["closed"]), ([True, "arearename-lab"], True, [False, "tab-*"]))
+        self.assertTrue(result["says"].startswith("docs runs Lab then.") and result["asks"].startswith("Close Lab?"), result)
+
+    def test_it_stays_inside_a_narrow_or_enlarged_page(self):
+        for width, size in ((430, 100), (430, 150), (900, 150)):
+            result = self.probe(width, PANEL + """
+applySize(%d); listening.records = %s; render(); const out = [];
+for (const b of document.querySelectorAll("#boardTabs .infobtn")) { b.click(); await wait(30); const r = box(sessionDialog); out.push([b.id, r.left >= 0, r.right <= innerWidth + 0.5, r.bottom <= innerHeight + 0.5, r.height > 60]); closePlacePanel(); }
+finish({ out });
+""" % (size, json.dumps(RECORDS)))
+            self.assertEqual([look for look in result["out"] if not all(look[1:])], [], (width, size))
+            self.assertEqual(len(result["out"]), 4)
+
+    def test_without_tabs_the_i_is_in_the_header(self):
+        result = self.probe(1280, PANEL + """
+listening.records = { "s-1": Object.assign({}, Object.values(%s)[0], { names: { home: { since: "2026-12-01T09:00:00Z", heard: "2026-12-01T09:00:00Z" } } }) }; render();
+const out = { tabs: byId("boardTabs").hidden, seen: box(byId("homeInfo")).width > 0 }; byId("homeInfo").click(); await wait(30);
+Object.assign(out, { facts: facts_(), actions: actions(), folder: byId("sessionBody").textContent.includes("/work/docs") }); await escape(); finish(Object.assign(out, { closed: [open(), at()] }));
+""" % json.dumps(RECORDS), [card("w1", 1, "idle")], (), (), ("home",))
+        self.assertEqual(result, {"tabs": True, "seen": True, "facts": ["Session", "home, listening", "Cards", "1 open"], "actions": [], "folder": True, "closed": [False, "homeInfo"]})
+
+
+@unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
+class HeaderTest(unittest.TestCase):
+    """4. The agents by name while there is room, then by two letters."""
+
+    limit, usage, four_agents, probe = (getattr(test_slim_0511.HeaderTest, name) for name in ("limit", "usage", "four_agents", "probe"))
+
+    def test_the_names_give_way_after_the_time_and_before_the_signs(self):
+        result = self.probe(1800, """
+const names = () => [...document.querySelectorAll(".usagestrip .agentname")].filter(seen).map(e => e.textContent), letters = () => [...document.querySelectorAll(".usagestrip .agentbox")].filter(seen).map(e => e.textContent), steps = [];
+draw({ clocks: false }); document.querySelector(".wrap").style.maxWidth = "none";
+for (let width = 1700; width > 400; width -= 6) {
+  document.querySelector(".wrap").style.width = width + "px"; fitHeader();
+  const now = [seen(byId("clock")), names().join(), letters().join(), !top_.classList.contains("signs")]; if (JSON.stringify(steps[steps.length - 1]) !== JSON.stringify(now)) steps.push(now);
+}
+finish({ steps: steps.slice(0, 5), curve: document.querySelectorAll(".usagestrip .bars").length, panel: (showUsage(true), !!byId("usagePanel").querySelector(".usehours")) });
+""")
+        names, letters = "Claude,Codex,Antigravity,Bob", "Cl,Cx,An,Bo"
+        self.assertEqual(result["steps"][:4], [[True, names, "", True], [False, names, "", True], [False, "", letters, True], [False, "", letters, False]])
+        self.assertEqual((result["curve"], result["panel"]), (0, True))     # the last hours are in the panel only
+
+    def test_a_thin_line_stands_between_two_agents(self):
+        result = self.probe(1440, """
+const look = () => [...document.querySelectorAll(".usagestrip > span")].filter(seen).map(s => parseFloat(getComputedStyle(s).borderLeftWidth)), out = {};
+draw({}); out.four = look(); draw({ agents: 1 }); out.one = look(); draw({}); top_.classList.add("nonames", "signs", "noml"); out.kept = look(); top_.classList.add("nousage"); out.icon = look(); finish(out);
+""")
+        self.assertEqual({key: result[key] for key in ("four", "one", "kept", "icon")}, {"four": [0, 1, 1, 1], "one": [0], "kept": [0], "icon": [0]})
+
+
+class SpacingTest(CalmLookTest):
+    """5. The room above and below the title's line, and down to the content."""
+
+    ROOM = """
+// In the page's own pixels: the top of the title, the line under it, the first thing below the header.
+const room = () => {
+  const zoom = pageZoom(), head = box(document.querySelector("header.top")), title = box(byId("boardTitle")), below = [...document.querySelector(".wrap").children].slice(1).find(e => box(e).height > 0);
+  return [title.top, head.bottom - title.bottom, box(below).top - head.bottom].map(v => Math.round(v / zoom * 100) / 100).concat(below.id || below.className);
+};
+const team_ = async (on) => { showTeamPage(on); await wait(50); window.scrollTo(0, 0); };
+"""
+
+    def test_it_is_the_same_on_board_and_team_in_both_views(self):
+        for width in (1280, 900):
+            result = self.probe(width, self.ROOM + """
+const out = {};
+for (const size of [100, 150]) for (const view of ["stacked", "split"]) for (const tabs of [true, false]) for (const sticky of [true, false]) {
+  applySize(size); byId("pageHead").classList.toggle("sticky", sticky); state.streams = tabs ? STREAMS : STREAMS.filter(s => !s.owner && !s.area); listening.sessions = tabs ? ["home", "docs"] : ["home"]; state.meta = tabs ? META : [];
+  setView(view); await wait(30); window.scrollTo(0, 0); const board = room(); await team_(true); const team = room(); await team_(false);
+  out[[size, view, tabs ? "tabs" : "no tabs", sticky ? "in view" : "scrolls"].join(", ")] = { board, team, back: room() };
+}
+finish(out);
+""".replace("const out", "const STREAMS = state.streams, META = state.meta, out", 1), [*KINDS, card("other", 12, "idle", owner="docs")])
+            self.assertEqual(len(result), 16)
+            for case, look in result.items():
+                with self.subTest(width=width, case=case):
+                    self.assertEqual(look["team"][:3], look["board"][:3])
+                    self.assertEqual((look["back"], look["team"][3]), (look["board"], "teamSec"))
+                    self.assertNotEqual(look["board"][3], "teamSec")
+                    # 0.51.1 had 28 px or more above the title.
+                    self.assertLessEqual(look["board"][0], 18)
 
 
 if __name__ == "__main__":

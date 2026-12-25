@@ -96,7 +96,7 @@
    laid over it (the stuck title row, the note box) move out by this much, not by 1px times the zoom. */
 :root { --edge: calc(1px / var(--page-zoom, 1)); }
 body { background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 15px; line-height: 1.5;
-  padding-block: 20px 60px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  padding-block: 8px 60px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 /* Width, a viewer's choice in the settings menu: Wide by default, Narrow, or Full with no cap. */
 .wrap { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
 :root[data-width="narrow"] .wrap { max-width: 920px; }
@@ -186,25 +186,28 @@ header.top.wrapall, header.top.wrapall .headright { flex-wrap: wrap; }
 .clock[hidden] { display: none; }
 .clock svg { width: 14px; height: 14px; }
 .counts b { color: var(--fg); font-weight: 500; }
-/* The usage strip in the title row (see drawMeters): one button that opens the usage panel. For each agent two
-   letters and its fullest limit, then the last hours' pace. On a short row the pace goes (.nocurve), the bars are shorter (.signs), only the
-   fullest agent stays (.noml), then an icon (.nousage). */
+/* The usage strip in the title row (see drawMeters): one button that opens the usage panel. For each agent its name and its
+   fullest limit, with a thin line between two agents. On a short row two letters take the names' place (.nonames), the bars are
+   shorter (.signs), only the fullest agent stays (.noml), then an icon (.nousage). */
 .meters { display: flex; flex: none; }
 .meters[hidden] { display: none; }
 button.usagestrip { display: inline-flex; align-items: center; gap: 4px 10px; padding: 4px 8px; font-family: var(--mono); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .usagestrip > span { display: inline-flex; align-items: center; gap: 6px; }
+.usagestrip > span + span:not(.useicon) { padding-left: 10px; border-left: 1px solid var(--line); }
+header.top.noml .usagestrip > span { padding-left: 0; border-left: 0; }
+.agentbox, header.top.nonames .agentname { display: none; }
 .usagestrip b { font-weight: 500; }
-.agentbox { min-width: 20px; box-sizing: border-box; padding: 1px 3px; border: 1px solid var(--line); border-radius: 3px; background: var(--surface); font-family: var(--sans); font-size: 10px; font-weight: 600; line-height: 14px; text-align: center; }
+header.top.nonames .agentbox { display: inline-block; min-width: 20px; box-sizing: border-box; padding: 1px 3px; border: 1px solid var(--line); border-radius: 3px; background: var(--surface); font-family: var(--sans); font-size: 10px; font-weight: 600; line-height: 14px; text-align: center; }
 .usage-ok { --mc: var(--ok); } .usage-warn { --mc: var(--warn); } .usage-bad { --mc: var(--bad); } .usage-stale { --mc: var(--muted); }
 .usagestrip .usage-warn b, .usagestrip .usage-bad b, .usagestrip .usage-stale b { color: var(--mc); }
 .usebar { position: relative; display: inline-block; width: 40px; height: 8px; border-radius: 4px; background: var(--surface); }
 .usebar i { position: absolute; left: 0; top: 0; bottom: 0; max-width: 100%; border-radius: 4px; background: var(--mc); }
 /* Where an even pace would stand now. */
 .usebar u { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--fg); }
-.usecurve { color: var(--accent); } .usecurve .bars, .useicon { display: inline-flex; align-items: flex-end; gap: 1px; height: 14px; }
-.usecurve i, .useicon i { width: 6px; min-height: 1px; background: var(--accent); } .useicon i { width: 3px; background: currentColor; }
+.useicon { display: inline-flex; align-items: flex-end; gap: 1px; height: 14px; }
+.useicon i { width: 3px; background: currentColor; }
 .usagestrip .useicon { display: none; }
-header.top.nocurve .usecurve, header.top.noclock .clock, header.top.noml .usagestrip .more { display: none; }
+header.top.noclock .clock, header.top.noml .usagestrip .more { display: none; }
 header.top.signs .usagestrip .usebar { width: 22px; }
 header.top.nousage .usagestrip > span { display: none; } header.top.nousage .usagestrip > .useicon { display: inline-flex; align-items: flex-end; gap: 1px; }
 .metersoff { color: var(--muted); }
@@ -497,10 +500,12 @@ button.pill:hover { text-decoration: underline; }
    Inside the pane an open card's title row and tabs stick at the pane's top: --head-h is 0 there. */
 :root[data-view="split"] .wrap, :root[data-behind="split"] .wrap { max-width: none; }
 :root[data-view="split"] body { box-sizing: border-box; margin-block: 8px; height: calc(100vh / var(--page-zoom, 1) - 16px); padding-bottom: 12px; }
-:root[data-view="split"] .wrap { height: 100%; gap: 8px; }
-:root[data-view="split"] .pagehead { gap: 6px; }
-:root[data-view="split"] .pagehead.sticky { padding-bottom: 0; }
-:root[data-view="split"] header.top { padding-bottom: 6px; }
+:root[data-view="split"] .wrap { height: 100%; }
+/* The Team page has the room around the title's line that the board behind it has, so that nothing jumps between the two. */
+:root:is([data-view="split"], [data-behind="split"]) .wrap { gap: 8px; }
+:root:is([data-view="split"], [data-behind="split"]) .pagehead { gap: 6px; }
+:root:is([data-view="split"], [data-behind="split"]) .pagehead.sticky { padding-bottom: 0; }
+:root:is([data-view="split"], [data-behind="split"]) header.top { padding-bottom: 6px; }
 .split.on { flex: 1 1 auto; min-height: 240px; display: grid; grid-template-columns: clamp(56px, var(--list-w, calc(100% / 3)), 50%) 14px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .split.on .splitpane { overflow-y: auto; min-height: 0; --head-h: 0px; }
 .split.on .splitpane > h2 { display: none; }
@@ -574,30 +579,22 @@ button.pill:hover { text-decoration: underline; }
 .sessiontabs .tab.droptarget { outline: 2px dashed var(--accent); outline-offset: -3px; color: var(--fg); }
 /* The row of tabs under the header, one per area, with the look of a card's tabs. */
 .sessiontabs { flex-wrap: wrap; border-radius: 4px; }
-/* A tab and the controls beside it: a session's own tab has a pencil and an x, shown while the tab is hovered or they
-   have the keyboard focus; an area's tab has its menu's button. A form they open takes the tab's place. */
+/* A tab and its i, which opens the panel about it (see drawPlacePanel). The i shows while the tab is hovered or has the keyboard
+   focus, always where there is no hover (touch screens), and keeps its room, so that nothing moves. */
 .sessiontab { position: relative; display: inline-flex; align-items: center; }
-/* The session that runs an area, after its name: a dot, filled while the session listens, and the session's label. */
-.runby { margin-left: 6px; font-size: 11px; font-weight: 400; color: var(--muted); }
-.runby::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 4px; border: 1px solid var(--muted); border-radius: 50%; box-sizing: border-box; vertical-align: 1px; }
-.runby.listens::before { background: var(--muted); }
-.areamenubtn { border: 0; background: none; padding: 2px 6px; margin-left: -10px; margin-right: 4px; font-size: 13px; color: var(--muted); }
-.areamenubtn:hover, .areamenubtn[aria-expanded="true"] { color: var(--fg); }
-.sessiontab .popmenu { right: auto; left: 0; min-width: 11em; }
+.sessiontab .infobtn { margin: 0 8px 0 -10px; opacity: 0; }
+.sessiontab:hover .infobtn, .sessiontab:has(:focus-visible) .infobtn, .sessiontab .infobtn[aria-expanded="true"] { opacity: 1; }
+@media (hover: none) { .sessiontab .infobtn { opacity: 1; } }
 /* The readable id of an ask, in front of its title: small and quiet, a click copies it. */
 .askid { border: 0; border-radius: 3px; background: none; padding: 0 2px; font-family: var(--mono); font-size: 12px; font-weight: 400; color: var(--muted); cursor: copy; white-space: nowrap; }
 .askid:hover { color: var(--fg); background: var(--surface); }
 /* What a drop did, with Undo, for a few seconds. */
 .movednote { position: fixed; z-index: 21; left: 50%; bottom: max(20px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: min(90vw, 60ch); display: flex; gap: 12px; align-items: baseline;
   padding: 8px 14px; font-size: 13px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18); }
-.sessiontab:hover .titlepen { opacity: 1; }
-.sessiontab .titlepen { margin: 0 4px 0 -8px; }
-/* The x that closes another session's tab, after its pencil, shown the same way. */
-.sessiontab .tabclose { margin-left: -4px; font-size: 16px; line-height: 14px; }
 /* The mark after the name of a session that is not listening (see notListening). */
 .tab .deafmark { font-family: var(--mono); font-size: 11px; margin-left: 6px; color: var(--bad); }
-.tabask { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 10px; font-size: 13px; }
-input.line.tabbox { width: 22ch; margin: 3px 8px; padding: 3px 8px; font-size: 13px; }
+.tabask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+input.line.tabbox { width: 22ch; padding: 3px 8px; font-size: 13px; }
 .scene { perspective: 1400px; }
 .face { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 14px; min-width: 0; transform-origin: center; backface-visibility: hidden; }
 @keyframes flip { from { transform: rotateY(-88deg); opacity: 0.2; } to { transform: rotateY(0); opacity: 1; } }
@@ -723,7 +720,7 @@ button.logtxt:hover { color: var(--accent); }
 .noterow textarea { flex: 1 1 auto; width: auto; min-width: 0; }
 .noterow textarea[style*="width"] { flex-grow: 0; }
 .noterow > button, .noterow > .actionswrap { flex: none; }
-/* A small menu under or over its button: a card's Actions, +, and an area's menu. */
+/* A small menu under or over its button: a card's Actions, and +. */
 .actionswrap, .addwrap { position: relative; display: inline-flex; }
 .popmenu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 12; display: flex; flex-direction: column; gap: 2px; min-width: 13em; width: max-content; max-width: min(320px, 90vw);
   padding: 4px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); }
@@ -818,6 +815,14 @@ a { color: var(--accent); overflow-wrap: anywhere; }
    past the window, and its body scrolls inside it. */
 dialog.explain { width: min(1000px, calc(94vw / var(--page-zoom, 1))); max-height: calc(80vh / var(--page-zoom, 1)); box-sizing: border-box; padding: 16px 18px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); }
 dialog.explain[open] { display: flex; flex-direction: column; gap: 12px; }
+/* The panel of a tab's i, under the tab (its place is set by placePlacePanel). */
+dialog.explain.placepanel { width: min(460px, calc(100vw / var(--page-zoom, 1) - 24px)); padding: 14px 16px; border-radius: 4px; font-size: 14px; }
+dialog.explain.placepanel::backdrop { background: none; }
+dialog.explain.placepanel:focus { outline: none; }
+.placefacts { flex: none; display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 4px 12px; overflow-wrap: anywhere; }
+.placefacts > :nth-child(odd) { color: var(--muted); }
+#sessionBody:empty, .placedo:empty { display: none; }
+.placedo { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 .dialogbody { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 #explainBody:empty { display: none; }
 .explainof { flex: none; margin: 0; max-height: 7.5em; overflow-y: auto; padding: 2px 0 2px 12px; border-left: 3px solid var(--line); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -842,7 +847,7 @@ dialog.explain[open] { display: flex; flex-direction: column; gap: 12px; }
 .sessionmarks .deafmark { margin-left: 6px; }
 .sessionmarks { flex: none; white-space: nowrap; }
 .sessionmarks:empty { display: none; }
-/* The i that opens a session's conversation (see openSessionInfo). */
+/* The i that opens the panel about a session or an area. */
 button.infobtn { flex: none; font-family: var(--mono); font-size: 11px; line-height: 14px; padding: 0 5px; border-radius: 8px; }
 .sessiondetail .row > .sub { min-width: 10ch; }
 dialog.explain details.fold > dl { margin-top: 8px; }
@@ -1065,10 +1070,11 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
     <div class="dialogbody stack" id="newsBody"></div>
     <div class="row"><button type="button" id="newsClose">Close</button></div>
   </dialog>
-  <dialog class="explain" id="sessionDialog" aria-labelledby="sessionTitle">
-    <h3 id="sessionTitle">Session</h3>
+  <dialog class="explain placepanel" id="sessionDialog" aria-labelledby="sessionTitle" tabindex="-1">
+    <h3 id="sessionTitle"></h3>
+    <div class="placefacts" id="placeFacts"></div>
     <div class="dialogbody stack sessiondetail" id="sessionBody"></div>
-    <div class="row"><button type="button" id="sessionClose">Close</button></div>
+    <div class="placedo" id="placeDo"></div>
   </dialog>
   <dialog class="explain" id="doctorDialog" aria-labelledby="doctorTitle">
     <h3 id="doctorTitle">Connection check</h3>
@@ -1353,11 +1359,12 @@ function sessionMarks(name) {
 // The mark elements of sessionMarks, each with its reason as the tooltip. None on a session the board runs: they are a
 // waiter's, and an older conversation's may still be recorded under the name.
 function markSpans(name, without) { return (boardRuns(name) ? [] : sessionMarks(name)).filter(m => m.text !== without).map(m => { const mark = el("span", "deafmark", m.text); mark.title = m.tip; return mark; }); }
-// The i beside a session's tab and the header's chip: it opens the session's conversation.
-function infoButton(name) {
-  const b = el("button", "infobtn", "i"); b.type = "button";
-  b.title = "The conversation of session " + (name || "home session"); b.setAttribute("aria-label", b.title);
-  b.addEventListener("click", () => openSessionInfo(name));
+// The i beside a tab, which opens the panel about its session or its area.
+function infoButton(place) {
+  const b = el("button", "infobtn", "i"); b.type = "button"; b.id = "info-" + place.key;
+  b.title = "About " + (place.entry ? "the area " + place.name : "session " + (place.session || "home session")); b.setAttribute("aria-label", b.title);
+  b.setAttribute("aria-haspopup", "dialog"); b.setAttribute("aria-expanded", String(panelKey === place.key));
+  b.addEventListener("click", () => openPlacePanel(place.key));
   return b;
 }
 
@@ -1526,14 +1533,14 @@ function toolsRow() {
   const bar = document.getElementById("bar");
   return document.getElementById("tools").parentElement === bar ? bar : document.querySelector("header.top");
 }
-// The title row never wraps. When it does not fit, these classes go on one by one until it does: the curve goes, then the
-// last change time, then the chips become signs and the bars short, then the search box, when it is in this row, gives its place to the
+// The title row never wraps. When it does not fit, these classes go on one by one until it does: the last
+// change time goes, then two letters stand for each agent's name, then the chips become signs and the bars short, then the search box, when it is in this row, gives its place to the
 // magnifier, then all agents go but the fullest, then the strip gives its place to an icon and "not listening" becomes a sign. The
 // row fits when nothing spills over its edge and the title, when it is cut, still shows 8 em. Both are measured in the
 // page's own pixels, with the search box at its narrow width, so the Size zoom and the box's focus change nothing
 // here. Only when the icons and the cog alone are too wide may the row wrap. The second row, with the tools in it, has the
 // magnifier when a countdown would be cut. A box being typed in when the magnifier takes its place stays open over its row.
-const FIT_STEPS = ["nocurve", "noclock", "signs", "nosearch", "noml", "nousage", "wrapall"];
+const FIT_STEPS = ["noclock", "nonames", "signs", "nosearch", "noml", "nousage", "wrapall"];
 function fitHeader() {
   const top = document.querySelector("header.top"), title = document.getElementById("boardTitle"), box = document.getElementById("boardSearch");
   const bar = document.getElementById("bar"), counts = document.getElementById("counts"), row = toolsRow(), shown8em = 8 * parseFloat(getComputedStyle(title).fontSize);
@@ -1562,7 +1569,7 @@ function placeSearchRow() {
 // name, note, limits}], burn, sessions, reading}. The strip in the title row shows each agent's fullest limit and opens the panel
 // with the rest. A limit's colour goes by its pace: green while its use is under an even pace or lasts until the reset, amber
 // over an even pace, red when it will be used up before, or above 95 percent. Figures older than 30 minutes are greyed out with their age.
-const METERS_STALE_MS = 30 * 60000, USAGE_READING_MS = 2000, USAGE_CURVE_HOURS = 6;
+const METERS_STALE_MS = 30 * 60000, USAGE_READING_MS = 2000;
 let usage = null;           // null until the server answers
 let setupCommand = "";      // "python3 '<this plugin's board.py>' meters-setup", from the server's ping
 let usageOpen = false, compactOpen = false;
@@ -1707,28 +1714,21 @@ function drawMeters() {
   drawUsagePanel();
 }
 // The strip's parts, each {node, words}. All but the fullest agent are `more`, which a short row leaves out. An agent's two
-// letters come from its adapter. The strip's words name it in full.
+// letters, which a short row has in its name's place, come from its adapter. The strip's words name it in full.
 function usageStrip(off) {
   const now = Date.now(), parts = [], fullest = fullestLimit(usage.agents.flatMap(a => a.limits), now);
   if (off) parts.push({ node: el("span", "metersoff", "Meters off"), words: "Meters off: the panel says how to turn them on" });
   for (const a of usage.agents) {
-    const letters = el("span", "agentbox", a.letters || a.name.slice(0, 2));
+    const name = [el("span", "agentname", a.name), el("span", "agentbox", a.letters || a.name.slice(0, 2))];
     const limit = fullestLimit(a.limits, now), today = a.limits.find(l => l.id === "today" && l.amount);
     if (limit) {
       const level = limitLevel(limit, now), node = el("span", "usage-" + level + (limit === fullest ? "" : " more"));
-      node.append(letters, useBar(limit.used, level), el("b", null, Math.round(limit.used) + "%"));
+      node.append(...name, useBar(limit.used, level), el("b", null, Math.round(limit.used) + "%"));
       parts.push({ node, words: a.name + ": " + Math.round(limit.used) + "% of " + limit.label + (level === "stale" ? ", read " + ago(ageOf(limit.at, now)) : forecastWords(limit) ? ", " + forecastWords(limit) : "") });
     } else if (today) {
-      const node = el("span", fullest || off ? "more" : null); node.append(letters, el("b", null, coinWords(today.amount.used)));
+      const node = el("span", fullest || off ? "more" : null); node.append(...name, el("b", null, coinWords(today.amount.used)));
       parts.push({ node, words: a.name + ": " + coinWords(today.amount.used) + " " + today.amount.unit + " today" });
     }
-  }
-  const hours = (usage.burn && usage.burn.hours || []).slice(-USAGE_CURVE_HOURS), sum = h => h.session + h.helpers + h.others, most = Math.max(0, ...hours.map(sum));
-  if (most > 0) {
-    const node = el("span", "usecurve"), bars = el("span", "bars"), week = usage.burn.weekPerHour;
-    for (const h of hours) { const bar = el("i"); bar.style.height = Math.round(100 * sum(h) / most) + "%"; bars.append(bar); }
-    node.append(bars); if (typeof week === "number") node.append(week.toFixed(1) + "%/h");
-    parts.push({ node, words: typeof week === "number" ? "Claude: " + week.toFixed(1) + "% of the week per hour" : "" });
   }
   if (!parts.length) return parts;
   const icon = el("span", "useicon"); for (const height of [5, 9, 13]) { const bar = el("i"); bar.style.height = height + "px"; icon.append(bar); }
@@ -3675,8 +3675,6 @@ function placeMenu(button, list) {
   if (shift) list.style.transform = "translateX(" + shift / pageZoom() + "px)";
 }
 function placeOpenMenu() {
-  const areaButton = areaMenuOpen && document.getElementById("areamenu-" + areaMenuOpen);
-  if (areaButton) placeMenu(areaButton, document.getElementById("areamenulist-" + areaMenuOpen));
   const id = actionsOpen || panel && panel.id, button = id && document.getElementById("actions-" + id), list = id && document.getElementById((actionsOpen ? "actionsmenu-" : "panel-") + id);
   if (button && list) placeMenu(button, list);
 }
@@ -5922,14 +5920,85 @@ document.getElementById("stepsOpen").addEventListener("click", () => {
   window.scrollTo(0, 0);  // the panel is the first thing under the header
   if (panel) panel.querySelector("button").focus({ preventScroll: true });
 });
-// A session's conversation, from the info click: the conversation id, its agent, where it started, its waiter, the
-// marks with their reasons, and the command that resumes it, with a copy button.
+// The panel behind the i of a tab, and behind the header's i on a board without tabs: who runs the session or the area and whether it
+// listens, how many cards there are, for a session its conversation (sessionDetail), and what can be done with it. A form or a
+// question that one of the actions opens takes the actions' place, and gives it back when it ends. Escape or a click beside the
+// panel closes it, with what was typed, and the focus goes back to the i.
 const sessionDialog = document.getElementById("sessionDialog");
-function openSessionInfo(name) {
-  document.getElementById("sessionTitle").textContent = "Session " + (name || "home session");
-  document.getElementById("sessionBody").replaceChildren(...sessionDetail(name));
+let panelKey = null;  // the key of the tab whose panel is open
+function openPlacePanel(key) {
+  panelKey = key; drawTabs(); drawPlacePanel();
   if (!sessionDialog.open) sessionDialog.showModal();
+  sessionDialog.focus(); placePlacePanel();
 }
+function openSessionInfo(name) { openPlacePanel(ownKey(name || listening.home)); }
+function closePlacePanel() {
+  if (panelKey === null) return;
+  const key = panelKey;
+  panelKey = null; areaChange = null; closingTab = null;
+  for (const name of Object.keys(relabeling)) delete relabeling[name];
+  if (sessionDialog.open) sessionDialog.close();
+  render(); focusFirst("info-" + key, boardTabs().length ? "tab-*" : "homeInfo");
+}
+// A session has its panel also where it has no tab, on a board without tabs. Null for an area that is gone.
+function panelPlace() {
+  const place = boardTabs().find(t => t.key === panelKey);
+  if (place || !panelKey.startsWith(HOME_TAB)) return place || null;
+  const session = panelKey.slice(HOME_TAB.length) || listening.home;
+  return { key: panelKey, session, entry: null, name: sessionLabel(session) || session || "home session" };
+}
+function sessionWord(name) { return stopOf(name) ? stopTime(stopOf(name)) : waits(name) ? "listening" : boardRuns(name) ? RUNS_IT : notListening(name) ? "not listening" : "away"; }
+// Drawn again with every drawing of the page, but only the parts that changed, so that a box keeps what is typed in it.
+function drawPlacePanel() {
+  if (panelKey === null) return;
+  const place = panelPlace();
+  if (!place) { setTimeout(closePlacePanel, 0); return; }  // the area was closed, here or in another window; after this drawing
+  const { key, session, entry, name } = place, cards = state.streams.filter(s => !s.archived && inTab(s, key)), need = cards.filter(s => facts(s).open.length).length;
+  const word = sessionWord(session), who = el("span", null, (sessionChoiceLabel(session) || "home session") + ", ");
+  who.append(el("span", stopOf(session) || notListening(session) ? "err" : null, word));
+  const parts = { sessionTitle: [document.createTextNode(name)],
+    placeFacts: [el("span", null, entry ? "Run by" : "Session"), who, el("span", null, "Cards"), el("span", null, cards.length + " open" + (need ? ", " + need + (need === 1 ? " needs" : " need") + " you" : ""))],
+    sessionBody: entry ? [] : sessionDetail(session), placeDo: placeActions(place) };
+  for (const [id, nodes] of Object.entries(parts)) {
+    const box = document.getElementById(id), next = box.cloneNode(false); next.append(...nodes);
+    if (!next.isEqualNode(box)) box.replaceChildren(...next.childNodes);
+  }
+}
+// Rename, Give to another session (an area's, while the page knows another session) and Close (not for the home session), or the
+// form that one of them opened.
+function placeActions({ key, session, entry, name }) {
+  if (!state.canWrite) return [];
+  const action = (id, label, open) => { const b = el("button", null, label); b.type = "button"; b.id = id; b.addEventListener("click", open); return b; };
+  if (entry) {
+    if (!(window.board && window.board.changeAreas)) return [];
+    if (areaChange) return [areaChangeForm(entry)];
+    const opens = (what, value) => () => { areaChange = { id: entry.id, action: what, value, error: "" }; render(); focusFirst("areachange-" + entry.id, "areachange-cancel"); };
+    return [action("arearename-" + entry.id, "Rename", opens("rename", entry.name)), ...(sessionNames().length > 1 ? [action("areagive-" + entry.id, "Give to another session", opens("give", ""))] : []),
+      action("areaclose-" + entry.id, "Close", opens("close", ""))];
+  }
+  if (!session || !boardTabs().some(t => t.key === key)) return [];
+  if (session in relabeling) return [tabLabelBox(session), el("span", "hint", "Enter saves the name.")];
+  if (closingTab === session) return [closeTabAsk(session)];
+  const rename = () => { relabeling[session] = name; render(); const box = document.getElementById("sessionlabel-" + session); if (box) { box.focus(); box.select(); } };
+  const close = () => { closingTab = session; render(); focusFirst("tabclose-cancel"); };
+  return [action("tabrename-" + session, "Rename", rename), ...(listening.home && session !== listening.home ? [action("tabclose-" + session, "Close", close)] : [])];
+}
+// Under its tab, inside the window. The rectangles are in window pixels, the panel's place in the page's own.
+function placePlacePanel() {
+  if (panelKey === null) return;
+  const info = document.getElementById("info-" + panelKey) || document.getElementById("homeInfo"), under = (info.closest(".sessiontab") || info).getBoundingClientRect(), zoom = pageZoom(), style = sessionDialog.style;
+  if (!under.width) { style.margin = style.left = style.top = style.maxHeight = ""; return; }
+  const width = window.innerWidth / zoom, height = window.innerHeight / zoom, top = Math.max(12, Math.min(under.bottom / zoom + 6, height - 260));
+  style.margin = "0"; style.top = top + "px"; style.maxHeight = height - top - 12 + "px";
+  style.left = Math.max(12, Math.min(under.left / zoom, width - 12 - sessionDialog.offsetWidth)) + "px";
+}
+window.addEventListener("resize", placePlacePanel);
+sessionDialog.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); closePlacePanel(); } });
+sessionDialog.addEventListener("close", () => { if (!sessionDialog.open) closePlacePanel(); });  // closed by the browser: it tells a moment later
+sessionDialog.addEventListener("click", (ev) => {
+  const r = sessionDialog.getBoundingClientRect();
+  if (ev.target === sessionDialog && (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom)) closePlacePanel();
+});
 function googleLink(url) {
   const link = el("a", null, "Google's page on this setting");
   link.href = url; link.target = "_blank"; link.rel = "noopener";
@@ -5966,7 +6035,6 @@ function sessionDetail(name) {
   }
   return parts;
 }
-document.getElementById("sessionClose").addEventListener("click", () => sessionDialog.close());
 document.getElementById("homeInfo").addEventListener("click", () => openSessionInfo(listening.home));
 // Connection check: what `board.py doctor` says, from the board's server (GET /api/doctor), read-only. The checks for
 // the home session, then Sessions: one row per session name and conversation, the home session first, a name's
@@ -7169,12 +7237,12 @@ if (document.fonts && document.fonts.addEventListener) document.fonts.addEventLi
 function personActed() { scrollTurn++; if (cameBackTo !== null) cameBackTo = ""; }
 for (const name of ["pointerdown", "keydown", "wheel"]) document.addEventListener(name, personActed, { capture: true, passive: true });
 try { history.scrollRestoration = "manual"; } catch (e) {}
-// Each tab counts its cards on the board that need the person, and shows nothing at 0. A session's own
-// tab has the session's marks and i, a pencil that changes its label, and, but for the home session's, an x that closes
-// it (see closeSessionTab). An area's tab says which session runs it when there are several, and has a menu.
+// Each tab has its name and counts its cards on the board that need the person, and shows nothing at 0. A session's own tab has the
+// session's marks too, in red ("not listening"). All else about it is behind its i (drawPlacePanel).
 function drawTabs() {
   const row = document.getElementById("boardTabs"), tabs = boardTabs(), chosen = chosenTab(), atWork = sessionsAtWork();
   if (!tabs.some(t => !t.entry && t.session === closingTab)) closingTab = null;  // closed in another window
+  drawPlacePanel();
   row.hidden = !tabs.length;
   if (row.hidden) { row.replaceChildren(); return; }
   const tab = (key, label, tip) => {
@@ -7186,55 +7254,24 @@ function drawTabs() {
     t.addEventListener("click", () => goToTab(key));
     return { t, count: () => { if (need) t.append(el("span", "n", need)); return t; } };
   };
-  const wrapped = (...parts) => { const wrap = el("span", "sessiontab"); wrap.setAttribute("role", "presentation"); wrap.append(...parts); return wrap; };
-  const ownTab = ({ key, session, name }) => {
-    if (session in relabeling) return wrapped(tabLabelBox(session));
-    if (session === closingTab) return wrapped(closeTabAsk(session));
+  const wrapped = (button, place) => { const wrap = el("span", "sessiontab"); wrap.setAttribute("role", "presentation"); wrap.append(button, infoButton(place)); return wrap; };
+  const ownTab = (place) => {
+    const { key, session, name } = place;
     const { t, count } = tab(key, name, [sessionLabel(session) ? session : "", recordHover(session)].filter(Boolean).join(" · "));
     if (notListening(session) && !stopOf(session)) { const mark = el("span", "deafmark", "not listening"); mark.title = notListeningTip(session); t.append(mark); }
     // A kept tab of a session that is gone has no marks: nothing waits for it.
     if (atWork.includes(session)) t.append(...markSpans(session));
-    const wrap = wrapped(count());
-    if (sessionRecord(session) || driveAbout(session).length) wrap.append(infoButton(session));
-    if (session && state.canWrite) wrap.append(tabPencil(session));
-    if (session && listening.home && session !== listening.home && state.canWrite) wrap.append(tabCloser(session));
-    return wrap;
+    return wrapped(count(), place);
   };
-  const areaTab = ({ key, session, entry, name }) => {
-    if (areaChange && areaChange.id === entry.id) return wrapped(areaChangeForm(entry));
-    const who = sessionLabel(session) || session, how = stopOf(session) ? stopTime(stopOf(session)) : waits(session) ? "listening" : boardRuns(session) ? RUNS_IT : notListening(session) ? "not listening" : "away";
-    const { t, count } = tab(key, name, "Run by session " + who + ", " + how);
-    if (sessionNames().length > 1) t.append(el("span", "runby" + ((waits(session) || boardRuns(session)) && !stopOf(session) ? " listens" : ""), who));
-    const wrap = wrapped(count());
-    if (state.canWrite && window.board && window.board.changeAreas) wrap.append(...areaMenu(entry));
-    return wrap;
+  const areaTab = (place) => {
+    const { key, session, name } = place;
+    return wrapped(tab(key, name, "Run by session " + (sessionLabel(session) || session) + ", " + sessionWord(session)).count(), place);
   };
   row.replaceChildren(tab(null, "All").count(), ...tabs.map(t => t.entry ? areaTab(t) : ownTab(t)));
 }
-// An area's menu on its tab: Rename, Give to another session (not while the page knows one session only) and Close. At
-// most one is open (areaMenuOpen, the entry's id). Each entry opens a form in the tab's place: areaChange {id, action,
-// value, error}. The board's server moves the area's cards along (board_areas.keep_in_step).
-let areaMenuOpen = "", areaChange = null;
-function areaMenu(entry) {
-  const open = areaMenuOpen === entry.id;
-  const button = el("button", "areamenubtn", "\u25BE"); button.id = "areamenu-" + entry.id;
-  button.setAttribute("aria-label", "Menu of the area " + entry.name); button.title = "Rename, give away or close";
-  button.setAttribute("aria-haspopup", "menu"); button.setAttribute("aria-expanded", String(open));
-  const list = el("div", "popmenu"); list.id = "areamenulist-" + entry.id; list.setAttribute("role", "menu"); list.hidden = !open;
-  const item = (label, action, value) => {
-    const b = el("button", null, label); b.id = "area" + action + "-" + entry.id; b.setAttribute("role", "menuitem");
-    b.addEventListener("click", () => { areaMenuOpen = ""; areaChange = { id: entry.id, action, value, error: "" }; render(); focusFirst("areachange-" + entry.id, "areachange-cancel"); });
-    return b;
-  };
-  list.append(item("Rename...", "rename", entry.name));
-  if (sessionNames().length > 1) list.append(item("Give to another session...", "give", ""));
-  list.append(item("Close...", "close", ""));
-  list.addEventListener("keydown", menuKeys);
-  button.addEventListener("click", (ev) => { areaMenuOpen = open ? "" : entry.id; render(); if (areaMenuOpen && ev.detail === 0) focusFirst("arearename-" + entry.id); });
-  return [button, list];
-}
-document.addEventListener("click", (ev) => { if (areaMenuOpen && !(ev.target.closest && ev.target.closest(".areamenubtn, .sessiontab .popmenu"))) { areaMenuOpen = ""; render(); } });
-document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && areaMenuOpen) { const id = areaMenuOpen; areaMenuOpen = ""; render(); focusFirst("areamenu-" + id); } });
+// What an area's Rename, Give and Close open in its panel: areaChange {id, action, value, error}. The board's server moves the area's
+// cards along (board_areas.keep_in_step).
+let areaChange = null;
 function areaChangeForm(entry) {
   const c = areaChange, form = el("form", "tabask"), cards = state.streams.filter(s => !s.archived && tabOf(s) === "a:" + entry.id).length;
   form.setAttribute("aria-label", "Change the area " + entry.name);
@@ -7253,9 +7290,8 @@ function areaChangeForm(entry) {
   } else { button = "Close"; say = "Close " + entry.name + "?" + (goes ? goes + " back to " + who(entry.session) + "'s own area." : " It has no open cards."); }
   if (say) form.append(el("span", null, say));
   const go = el("button", "small", button), cancel = el("button", "small", "Cancel"); go.id = "areachange-go"; cancel.id = "areachange-cancel"; cancel.type = "button";
-  const close = () => { areaChange = null; render(); focusFirst("areamenu-" + entry.id); };
+  const close = () => { areaChange = null; render(); focusFirst("area" + c.action + "-" + entry.id); };
   cancel.addEventListener("click", close);
-  form.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); close(); } });
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const value = c.value.trim();
@@ -7315,26 +7351,16 @@ function sessionChip(name) {
   return [chip];
 }
 // Relabeling a tab works as renaming a card: `relabeling` holds the text typed so far per session name, so a
-// re-render keeps it, and the box takes the tab's place.
+// re-render keeps it. The box is in the tab's panel.
 const relabeling = {};
-function tabPencil(name) {
-  const b = el("button", "titlepen"); b.append(penIcon());
-  b.title = "Rename the tab"; b.setAttribute("aria-label", "Rename the tab of session " + name);
-  b.addEventListener("click", () => {
-    relabeling[name] = sessionLabel(name) || name; render();
-    const box = document.getElementById("sessionlabel-" + name); if (box) { box.focus(); box.select(); }
-  });
-  return b;
-}
 function tabLabelBox(name) {
   const box = el("input", "line tabbox"); box.id = "sessionlabel-" + name; box.type = "text"; box.maxLength = SESSION_LABEL_MAX;
   box.value = relabeling[name]; box.setAttribute("aria-label", "Label of the tab of session " + name);
   box.addEventListener("input", () => { relabeling[name] = box.value; });
   box.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter") { ev.preventDefault(); saveTabLabel(name); }
-    else if (ev.key === "Escape") { ev.preventDefault(); delete relabeling[name]; render(); }
+    if (ev.key === "Enter") { ev.preventDefault(); saveTabLabel(name); focusFirst("tabrename-" + name); }
   });
-  // Only a blur that leaves the focus outside the box saves, as with a card's title.
+  // Only a blur that leaves the focus outside the box saves, as with a card's title. Escape closes the panel and saves nothing.
   box.addEventListener("blur", () => setTimeout(() => {
     if (document.getElementById(box.id) !== document.activeElement) saveTabLabel(name);
   }, 0));
@@ -7359,18 +7385,12 @@ async function saveTabLabel(name) {
   try { await write().catch((e) => { if (/ is at version /.test(e && e.message)) return write(); throw e; }); clearSendFailure(); }
   catch (e) { relabeling[name] = typed; fail(e); }
 }
-// Closing a session's tab: the x beside it asks in the tab's place, Close or Cancel. Close archives the session's open
+// Closing a session's tab: Close in its panel asks first, Close or Cancel. Close archives the session's open
 // cards in one write, their owner kept, then asks the server to end that session's waiter: at once when it is
 // connected, else as its next waiter connects (a waiter reconnects after every wake). The tab then goes by the rule
 // that draws it: no waiter and no open card. A new card or a new waiter of that session brings it back. The home
 // session's tab never closes, nor the tab of a session that still runs other areas.
 let closingTab = null;
-function tabCloser(name) {
-  const b = el("button", "titlepen tabclose", "\u00d7");
-  b.title = "Close the tab"; b.setAttribute("aria-label", "Close the tab of session " + name);
-  b.addEventListener("click", () => { closingTab = name; render(); const cancel = document.getElementById("tabclose-cancel"); if (cancel) cancel.focus(); });
-  return b;
-}
 function openCardsOf(name) { return state.streams.filter(s => !s.archived && cardSession(s) === name); }
 // The open asks are counted when there are any. The button named is the one an archived card has.
 function closeTabQuestion(label, count, asks) {
@@ -7380,21 +7400,22 @@ function closeTabQuestion(label, count, asks) {
     " to the archive; \u201cBring back to the board\u201d brings " + (count === 1 ? "it" : "them") + " back.";
 }
 function closeTabAsk(name) {
+  const leave = () => { closingTab = null; render(); focusFirst("tabclose-" + name); };
   const ask = el("span", "tabask"), runs = areaEntries().filter(a => a.session === name).map(a => a.name);
   if (runs.length) {
-    const ok = el("button", "small", "OK"); ok.id = "tabclose-cancel"; ok.addEventListener("click", () => { closingTab = null; render(); });
+    const ok = el("button", "small", "OK"); ok.id = "tabclose-cancel"; ok.addEventListener("click", leave);
     ask.append(el("span", null, (sessionLabel(name) || name) + " still runs " + runs.join(", ") + ". Close " + (runs.length === 1 ? "it" : "them") + " or give " + (runs.length === 1 ? "it" : "them") + " to another session first."), ok);
     return ask;
   }
   const close = el("button", "small", "Close"), cancel = el("button", "small", "Cancel"); cancel.id = "tabclose-cancel";
   close.addEventListener("click", () => closeSessionTab(name));
-  cancel.addEventListener("click", () => { closingTab = null; render(); });
+  cancel.addEventListener("click", leave);
   const cards = openCardsOf(name), asks = cards.reduce((n, s) => n + facts(s).open.length, 0);
   ask.append(el("span", null, closeTabQuestion(sessionLabel(name) || name, cards.length, asks)), close, cancel);
   return ask;
 }
 async function closeSessionTab(name) {
-  closingTab = null; render();
+  closePlacePanel();
   if (!name || name === listening.home) return;
   const cards = openCardsOf(name);
   try {
