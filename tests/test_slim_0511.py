@@ -115,8 +115,9 @@ finish({ kept: %s.map(one => { usage = one; return usageStrip(false).filter(p =>
             ([self.limit("5h", 80, 90, read=40)], [], [begun]),                                  # but one in use before 0 percent
             ([self.limit("5h", 0, 3), self.limit("7d", 12, 90)], [], []),                        # within one agent too
             ([self.limit("5h", 3, 1), self.limit("7d", 95, 97)], [busy], [begun]),               # a little over the pace of a new window is not the fullest
-            ([self.limit("5h", 3, 1)], [busy], [begun]))
-        self.assertEqual(kept, [["Claude: 95%"], ["Codex: 20%"], ["Codex: 41%"], ["Claude: 80%"], ["Claude: 12%"], ["Claude: 95%"], ["Codex: 41%"]])
+            ([self.limit("5h", 3, 1)], [busy], [begun]),
+            ([self.limit("5h", 97, 20, "used_up", at=5), self.limit("7d", 14, 50)], [self.limit("7d", 41, 60)], [begun]))   # the week, whatever the 5 hours say
+        self.assertEqual(kept, [["Claude: 95%"], ["Codex: 20%"], ["Codex: 41%"], ["Claude: 80%"], ["Claude: 12%"], ["Claude: 95%"], ["Codex: 41%"], ["Codex: 41%"]])
 
 
 AGENTS = (("claude", "Claude", "Cl"), ("codex", "Codex", "Cx"), ("antigravity", "Antigravity", "An"), ("bob", "Bob", "Bo"))
@@ -149,7 +150,7 @@ class HeaderTest(unittest.TestCase):
 
     def four_agents(self):
         limits = {"claude": [self.limit("5h", 36, 81.7), dict(self.limit("7d", 95), resets=None)], "codex": [self.limit("7d", 41, 60)], "antigravity": [self.limit("5h", 2, 10)],
-                  "bob": [self.limit("today", None, amount={"used": 2.02, "of": None, "unit": "coins"})]}
+                  "bob": [self.limit("today", None, amount={"used": 0.4, "of": None, "unit": "coins"}), self.limit("month", None, amount={"used": 2.02, "of": None, "unit": "coins"})]}
         return dict(self.usage(), agents=[{"agent": key, "name": name, "letters": letters, "note": "", "limits": limits[key]} for key, name, letters in AGENTS])
 
     def probe(self, width, script, records=None, real_time=False):
@@ -200,7 +201,7 @@ finish(Object.assign(out, { others }));
 """)
         self.assertEqual((wide["need"]["text"], wide["need"]["seen"], wide["session"]["text"], wide["session"]["seen"]), ("1 needs you", True, "running", True))
         self.assertEqual(wide["boxes"], ["Cl", "Cx", "An", "Bo"] if wide["short"] else ["Claude", "Codex", "Antigravity", "Bob"])
-        for words in ("Claude: 95% of 7 days", "Codex: 41%", "Antigravity: 2%", "Bob: 2.02 coins today"):
+        for words in ("Claude: 95% of 7 days", "Codex: 41%", "Antigravity: 2%", "Bob: 2.02 coins this month"):
             self.assertIn(words, wide["label"])
         self.assertRegex(wide["clock"][0], r"^(Last change\s*)?12-01 18:01$")
         self.assertEqual(wide["clock"][1], "Last change 2026-12-01 18:01 UTC")

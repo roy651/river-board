@@ -195,7 +195,7 @@ state.meta.find(m => m.id === "tabs").sessions = ["bob", "zed"]; render(); finis
     def test_close_in_its_panel_closes_it(self):
         result = self.probe("""
 window.board.endWaiter = record("endWaiter", {}); byId("info-s:zed").click(); byId("tabclose-zed").click(); await wait(30);
-const ask = document.querySelector(".tabask").textContent; button(document.querySelector(".tabask"), "Close").click(); await wait(50); finish({ ask });
+const ask = document.querySelector(".tabask").textContent; button(document.querySelector(".tabask"), "Remove").click(); await wait(50); finish({ ask });
 """)
         self.assertIn("It has no open cards.", result["ask"])
         self.assertEqual([c[1] for c in result["calls"] if c[0] == "endWaiter"], ["zed"])

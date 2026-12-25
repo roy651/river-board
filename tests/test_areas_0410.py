@@ -416,11 +416,11 @@ await press("areachange-go"); result.refused = byId("areachange-go").closest("fo
 await press("areachange-cancel"); result.cancelled = document.activeElement.id;
 finish(result);
 """)
-        self.assertEqual(result["menu"], [["Rename", "Give to another session", "Close"], "sessionDialog"])
+        self.assertEqual(result["menu"], [["Rename", "Give to another session", "Remove area"], "sessionDialog"])
         self.assertEqual(result["escaped"], [True, "info-a:lab"])
         self.assertEqual((result["rename"], result["renamed"]), (["areachange-lab", "Lab"], [False, "arearename-lab"]))
         self.assertEqual((result["give"], result["says"]), (["", "home"], "home runs Lab then. Its 1 open card goes along, and home wakes once."))
-        self.assertEqual(result["close"], "Close Lab? Its 1 open card goes back to beta's own area.CloseCancel")
+        self.assertEqual(result["close"], "Remove the area Lab? Its 1 open card goes back to beta's own area.RemoveCancel")
         self.assertEqual((result["refused"], result["cancelled"]), ("Not changed: no such area.", "areaclose-lab"))
         self.assertEqual([c[1] for c in result["calls"] if c[0] == "changeAreas"], [{"action": "rename", "id": "lab", "name": "Labs"}, {"action": "give", "id": "lab", "session": "home"}])
 
@@ -431,7 +431,7 @@ const result = { ask: document.querySelector(".tabask").textContent, focus: docu
 await press("tabclose-cancel"); result.tab = !!byId("tab-s:beta");
 finish(result);
 """)
-        self.assertEqual(result["ask"], "beta still runs Lab. Close it or give it to another session first.OK")
+        self.assertEqual(result["ask"], "beta still runs Lab. Remove that area or give it to another session first.OK")
         self.assertEqual((result["focus"], result["tab"], [c for c in result["calls"] if c[0] == "batch"]), ("tabclose-cancel", True, []))
 
     def test_areas_a_browser_of_0_39_made_go_to_the_board_once(self):

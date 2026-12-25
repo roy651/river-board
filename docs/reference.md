@@ -632,12 +632,12 @@ each card shows its area, or the name of its session's own tab. Its session show
   message says so and offers Undo for ten seconds. Sub-cards stay where they are unless you tick "Take its open sub-cards
   along".
 - **An area's panel** (the i on its tab): rename it (its cards follow), give it to another session (its cards go
-  along, and that session wakes once), or close it (its cards go back to its session's own area). A rename to a name that
+  along, and that session wakes once), or remove it (its cards go back to its session's own area). A rename to a name that
   another session's cards carry is refused, with their number.
 - **A session's own tab**: Rename in its panel gives it a short label of your own (at most 20 characters), shown to every viewer; an
-  empty label brings the session's name back. Close in another session's panel closes its tab, after you confirm: its open
+  empty label brings the session's name back. "Remove session" in another session's panel takes its tab off the board, after you confirm: its open
   cards go to the archive (Bring back to the board restores each) and its waiter stops listening. A session that still
-  runs other areas does not close.
+  runs other areas cannot be removed.
 - **A new card** goes into the area of the tab you are on, on All into the home session's own.
 
 Areas made in the browser with 0.39.0 or 0.40.0 move to the board at the first load, run by the home session. A card's old
@@ -1000,8 +1000,8 @@ keeps the mark inside the central circle, so the 512 pixel icon also serves as t
 
 ## Usage panel
 
-The strip in the header shows each agent's quota that is furthest over an even pace. A click opens the panel. Escape or a click
-elsewhere closes it.
+The strip in the header shows how much of its week, or of its month, each agent has used, of several such quotas the fullest. The 5 hours are in the
+panel. A click opens it. Escape or a click elsewhere closes it.
 
 - **Quotas.** A bar for each, with a mark where an even pace would stand now, the reset, and whether the quota lasts until then. Green: under
   an even pace, or it lasts. Amber: over an even pace. Red: it will be used up before the reset, or more than 95 percent is used. The

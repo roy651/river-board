@@ -6,6 +6,11 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.52.1 (2026-12-25)
+
+- The header shows how much of its week, or of its month, each agent has used. The 5 hours are in the panel.
+- The panel of a tab has an x, and says "Remove area" and "Remove session" in place of Close.
+
 ## 0.52.0 (2026-12-25)
 
 - **Calmer cards**: the title comes first, on one line, with the number at the right, then one row of chips, then the parent. A dot says that there is

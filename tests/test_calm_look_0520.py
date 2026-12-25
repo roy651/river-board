@@ -262,9 +262,9 @@ for (const key of ["a:lab", "a:docs", "s:docs", "s:"]) { await bring(key); const
 finish(out);
 """ % json.dumps(RECORDS))
         lab, docs, session, home = (result[key] for key in ("a:lab", "a:docs", "s:docs", "s:"))
-        self.assertEqual((lab["title"], lab["facts"], lab["actions"], lab["body"]), ("Lab", ["Run by", "home, listening", "Cards", "3 open, 1 needs you"], ["Rename", "Give to another session", "Close"], ""))
+        self.assertEqual((lab["title"], lab["facts"], lab["actions"], lab["body"]), ("Lab", ["Run by", "home, listening", "Cards", "3 open, 1 needs you"], ["Rename", "Give to another session", "Remove area"], ""))
         self.assertEqual((docs["title"], docs["facts"]), ("Docs", ["Run by", "docs, listening", "Cards", "0 open"]))
-        self.assertEqual((session["title"], session["facts"], session["actions"]), ("docs", ["Session", "docs, listening", "Cards", "0 open"], ["Rename", "Close"]))
+        self.assertEqual((session["title"], session["facts"], session["actions"]), ("docs", ["Session", "docs, listening", "Cards", "0 open"], ["Rename", "Remove session"]))
         for words in ("5b1f3e62-aaaa", "Claude Code", "/work/docs", "claude --resume 5b1f3e62-aaaa"):
             self.assertIn(words, session["body"])
         self.assertEqual((home["facts"][3], home["actions"], home["body"]), ("8 open, 1 needs you", ["Rename"], "No conversation is recorded for this session yet."))    # the home session's tab never closes
@@ -280,13 +280,15 @@ await bring("s:docs"); await press("tabrename-docs"); type(byId("sessionlabel-do
 await bring("s:docs"); await press("tabclose-docs"); out.ask = [document.querySelector("#placeDo .tabask").textContent, at()]; await press("tabclose-cancel"); out.cancel = [open(), at(), actions()];
 const r = box(sessionDialog); const pressAt = (x) => { for (const type of ["pointerdown", "click"]) sessionDialog.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: r.top + 4 })); };
 pressAt(r.left + 4); out.inside = open(); pressAt(r.right + 40); await wait(50); out.beside = [open(), at()];
+await bring("a:lab"); await press("placeShut"); await wait(50); out.x = [open(), at()];
 finish(out);
 """)
         shut = [False, "info-a:lab"]
         self.assertEqual((result["plain"], result["beside"]), (shut, [False, "info-s:docs"]))
+        self.assertEqual(result["x"], shut)
         self.assertEqual((result["typing"], result["redrawn"], result["form"]), (["areachange-lab", True], ["areachange-lab", "Half"], shut + [None]))
         self.assertEqual(result["label"], [False, "info-s:docs", 0, 0])
-        self.assertEqual((result["ask"][1], result["cancel"], result["inside"]), ("tabclose-cancel", [True, "tabclose-docs", ["Rename", "Close"]], True))
+        self.assertEqual((result["ask"][1], result["cancel"], result["inside"]), ("tabclose-cancel", [True, "tabclose-docs", ["Rename", "Remove session"]], True))
         self.assertTrue(result["ask"][0].startswith("docs still runs Docs."), result["ask"])
 
     def test_a_close_by_the_browser_puts_all_back_too(self):
@@ -308,7 +310,7 @@ finish(Object.assign(out, { wrote: wrote(), labels: calls.filter(c => c[0] === "
         self.assertEqual((result["label"], result["labels"]), ([True, "tabrename-docs", False], [{"docs": "Writing"}]))
         self.assertEqual(result["wrote"], [{"action": "rename", "id": "lab", "name": "Works"}, {"action": "give", "id": "lab", "session": "docs"}, {"action": "close", "id": "lab"}])
         self.assertEqual((result["renamed"], result["given"], result["closed"]), ([True, "arearename-lab"], True, [False, "tab-*"]))
-        self.assertTrue(result["says"].startswith("docs runs Lab then.") and result["asks"].startswith("Close Lab?"), result)
+        self.assertTrue(result["says"].startswith("docs runs Lab then.") and result["asks"].startswith("Remove the area Lab?"), result)
 
     def test_it_stays_inside_a_narrow_or_enlarged_page(self):
         for width, size in ((430, 100), (430, 150), (900, 150)):

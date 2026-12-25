@@ -5130,20 +5130,20 @@ const askOf = (name) => all(document.getElementById("placeDo")).find(n => n.clas
         # Close for the other sessions only: All has no i, and the home session's tab never closes.
         self.assertEqual(result["closers"], {"all": False, "home": False, "zed": True, "yan": True})
         self.assertEqual(result["unnamedHome"], 0)
-        self.assertEqual(result["asked"], ["Close the tab of zed? Its 2 open cards (1 ask waiting for you) go to the archive; \u201cBring back to the board\u201d brings them back.",
-                                           ["Close", "Cancel"], "tabclose-cancel"])
+        self.assertEqual(result["asked"], ["Remove zed from the board? Its 2 open cards (1 ask waiting for you) go to the archive; \u201cBring back to the board\u201d brings them back.",
+                                           ["Remove", "Cancel"], "tabclose-cancel"])
         self.assertEqual(result["cancelled"], [0, True, False])
         self.assertEqual(result["closed"], [
             ["/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": "b", "data": {"archived": True}},
                                        {"op": "update", "collection": "streams", "doc_id": "e", "data": {"archived": True}}], "page": True}],
             ["/api/end-waiter", {"session": "zed"}]])
-        self.assertEqual(result["yanAsk"], "Close the tab of yan? Its 1 open card goes to the archive; \u201cBring back to the board\u201d brings it back.")
+        self.assertEqual(result["yanAsk"], "Remove yan from the board? Its 1 open card goes to the archive; \u201cBring back to the board\u201d brings it back.")
         # yan has no waiter connected: the server is asked all the same, and ends yan's next waiter.
         self.assertEqual(result["yan"], ["/api/write", "/api/end-waiter"])
         self.assertEqual(result["home"], 0)
-        self.assertEqual(result["questions"], ["Close the tab of Build? Its 1 open card goes to the archive; \u201cBring back to the board\u201d brings it back.",
-                                               "Close the tab of Build? Its 2 open cards (3 asks waiting for you) go to the archive; \u201cBring back to the board\u201d brings them back.",
-                                               "Close the tab of zed? It has no open cards."])
+        self.assertEqual(result["questions"], ["Remove Build from the board? Its 1 open card goes to the archive; \u201cBring back to the board\u201d brings it back.",
+                                               "Remove Build from the board? Its 2 open cards (3 asks waiting for you) go to the archive; \u201cBring back to the board\u201d brings them back.",
+                                               "Remove zed from the board? It has no open cards."])
         self.assertEqual(result["error"], "")
         # On the board: exactly those cards archived, each keeping its owner; the home card untouched.
         cards = {doc["id"]: doc["data"] for doc in self.call("GET", "/api/docs/streams")[1]["docs"]}
