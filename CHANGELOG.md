@@ -6,6 +6,12 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## Unreleased
+
+- **A note you take keeps its words on its card.** Take it used to close the note and leave an empty card, with the note only in the transcript.
+  The card now shows the note under Updates (who sent it and when, then its paragraphs), with a summary, the news "Taken from Roy's note." and a next
+  step. What the card already said stays as it was.
+
 ## 0.52.0 (2026-12-25)
 
 - **Calmer cards**: the title comes first, on one line, with the number at the right, then one row of chips, then the parent. A dot says that there is
