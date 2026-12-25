@@ -2243,7 +2243,7 @@ class TeamLink:
                 where = " under " + label_of(self.store.get("streams", under)["data"])
             place = {} if under else self.place_of_taken(team, body)
             note = self.store.get("items", card_id)
-            from_note = board_notes.taken_card(self.store.get("streams", card_id)["data"], note["data"] if note else None, at)
+            from_note = board_notes.taken_card(self.store.get("streams", card_id)["data"], note["data"] if note else None)
             self.store.write(close_note(card_id, "Taken", at) + [
                 {"op": "update", "collection": "streams", "doc_id": card_id, "data": dict({"state": "idle"}, **place, **from_note, **touched(at))},
                 talk(card_id, "you", "click", "Took it" + where, at)])

@@ -12,6 +12,7 @@ NOT_SENT = "Not sent: "
 
 
 RE = "Re: "
+PARAGRAPHS_MAX = 199  # with the heading, the 200 blocks a hub takes on a shared card
 
 
 def first_line(text, limit=80):
@@ -24,10 +25,11 @@ def item_title(text):
     return first_line(text, 90)
 
 
-def taken_card(card, note_item, at):
+def taken_card(card, note_item):
     """The fields a taken note's card gets from its note, so the card says what it is about once the note item is closed:
     Updates (blocks) with the sender, the time and the note's paragraphs, a summary, news and next. A field the card
-    already has is kept."""
+    already has is kept. The store stamps `blocksAt` when blocks are written. A hub takes at most 200 blocks on a shared
+    card, so paragraphs past PARAGRAPHS_MAX join the last one."""
     note = note_item or {}
     text = "\n\n".join(block["v"] for block in note.get("blocks") or [] if isinstance(block, dict) and isinstance(block.get("v"), str))
     if not text.strip():
@@ -36,17 +38,15 @@ def taken_card(card, note_item, at):
     sent = str(note.get("at") or "")
     heading = "Note from " + sender + (", " + sent[5:10] + " " + sent[11:16] + " UTC" if len(sent) >= 16 else "")
     paragraphs = [part.strip() for part in re.split(r"\n\s*\n", text) if part.strip()]
+    if len(paragraphs) > PARAGRAPHS_MAX:
+        paragraphs = paragraphs[:PARAGRAPHS_MAX - 1] + ["\n\n".join(paragraphs[PARAGRAPHS_MAX - 1:])]
     fields = {
         "blocks": [{"t": "h", "v": heading}] + [{"t": "p", "v": part} for part in paragraphs],
-        "blocksAt": at,
         "summary": sender + "'s note: " + first_line(text, 200),
         "news": "Taken from " + sender + "'s note.",
         "next": "Read " + sender + "'s note in Updates and decide what to do with it.",
     }
-    kept = {key: value for key, value in fields.items() if not card.get(key)}
-    if "blocks" not in kept:
-        kept.pop("blocksAt", None)
-    return kept
+    return {key: value for key, value in fields.items() if not card.get(key)}
 
 
 def answer_text(title, text):
