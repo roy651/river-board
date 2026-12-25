@@ -45,11 +45,11 @@ class PageTest(unittest.TestCase):
         # The waiter of a stopped session still runs, and its card still says running.
         fixture["listening"] = {"sessions": ["home"], "home": "home", "records": records({"stopped": stop})}
         script = """
-const look = () => ({ chip: [byId("listening").textContent, byId("listening").className, byId("listening").title], marks: byId("homeMarks").textContent,
+const texts = (root, name) => [...root.querySelectorAll(name)].map(e => e.textContent), look = () => ({ chip: [byId("listening").textContent, byId("listening").className, byId("listening").title], marks: byId("homeMarks").textContent,
   tabs: [...document.querySelectorAll("#boardTabs .tab")].map(t => t.textContent), lab: [...document.querySelectorAll("#boardTabs .tab")].find(t => t.textContent.startsWith("Lab")).title,
-  lines: [...byId("sessionLines").children].map(l => l.firstChild.textContent), wide: document.documentElement.scrollWidth - innerWidth, card: byId("head-w2").querySelector(".owner").textContent });
+  lines: [...byId("sessionLines").children].map(l => l.firstChild.textContent), wide: document.documentElement.scrollWidth - innerWidth, card: texts(byId("head-w2"), ".owner").join() });
 const result = { stopped: look() };
-openSessionInfo("home"); result.info = byId("sessionBody").textContent; byId("sessionClose").click();
+openSessionInfo("home"); result.info = byId("sessionBody").textContent; closePlacePanel();
 byId("sessionLines").firstChild.dataset.same = "1"; render(); result.same = byId("sessionLines").firstChild.dataset.same;
 byId("stopHide-beta").click(); const lines = () => [...byId("sessionLines").children].map(l => l.firstChild.textContent); result.hidden = [lines().length, look().tabs.filter(t => t.includes("stopped")).length];
 listeningChanged(Object.assign({}, listening, { records: """ + json.dumps(records({"stopped": dict(stop, at=LONG_AGO)})) + """ })); result.next = lines().length;

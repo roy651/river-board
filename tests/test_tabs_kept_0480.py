@@ -183,7 +183,7 @@ const kept = look(); state.streams.find(s => s.id === "w3").archived = false; re
 
     def test_a_question_to_close_a_tab_goes_when_another_window_closed_it(self):
         result = self.probe("""
-byId("tab-s:zed").parentElement.querySelector(".tabclose").click(); await wait(30); const asked = [closingTab, !!document.querySelector(".tabask")];
+byId("info-s:zed").click(); byId("tabclose-zed").click(); await wait(30); const asked = [closingTab, !!document.querySelector(".tabask")];
 state.meta.find(m => m.id === "tabs").sessions = ["bob"]; render(); const gone = closingTab;
 state.meta.find(m => m.id === "tabs").sessions = ["bob", "zed"]; render(); finish({ asked, gone, back: !!document.querySelector(".tabask") });
 """)
@@ -192,9 +192,9 @@ state.meta.find(m => m.id === "tabs").sessions = ["bob", "zed"]; render(); finis
     def test_without_the_list_a_session_without_a_card_has_no_tab(self):
         self.assertEqual(self.probe("finish({ tabs: names() });", kept=())["tabs"], [])
 
-    def test_the_x_closes_it(self):
+    def test_close_in_its_panel_closes_it(self):
         result = self.probe("""
-window.board.endWaiter = record("endWaiter", {}); byId("tab-s:zed").parentElement.querySelector(".tabclose").click(); await wait(30);
+window.board.endWaiter = record("endWaiter", {}); byId("info-s:zed").click(); byId("tabclose-zed").click(); await wait(30);
 const ask = document.querySelector(".tabask").textContent; button(document.querySelector(".tabask"), "Close").click(); await wait(50); finish({ ask });
 """)
         self.assertIn("It has no open cards.", result["ask"])

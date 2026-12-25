@@ -594,8 +594,7 @@ out.burn = panel.querySelector(".useburn").innerText; out.columns = panel.queryS
 document.body.click(); out.outside = panel.hidden; strip().click(); document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); out.escaped = [panel.hidden, document.activeElement.id];
 finish(out);
 """)
-        self.assertEqual(result["strip"][:2], [["usage-bad", "Cl 83%"], ["more", "Bo 1.2"]])
-        self.assertEqual((result["strip"][2][0], result["strip"][2][1]), ("usecurve", "1.9%/h"))
+        self.assertEqual(result["strip"], [["usage-bad", "Claude 83%"], ["more", "Bob 1.2"]])     # the pace of the last hours is in the panel
         self.assertIn("Claude: 83% of 7 days, used up", result["label"])
         self.assertEqual((result["shut"], result["zone"], result["open"], result["expanded"]), (True, "UTC", True, "true"))
         five, week, today, month = result["limits"]

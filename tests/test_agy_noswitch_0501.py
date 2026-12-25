@@ -164,9 +164,9 @@ finish({ words, link: link && link.href, parts: words.length, tip: byId("antigra
         self.assertEqual((result["heading"], result["form"], result["said"]), ("Write your first card: what should Antigravity do in this project?", True, False))
 
     def test_a_tab_before_the_first_card_is_one_like_any_other(self):
-        look = 'finish({ tabs: [...document.querySelectorAll("#boardTabs .tab")].map(t => t.firstChild.textContent), closes: [...document.querySelectorAll(".tabclose")].map(b => b.getAttribute("aria-label")) });'
+        look = 'finish({ tabs: [...document.querySelectorAll("#boardTabs .tab")].map(t => t.firstChild.textContent), closes: [...document.querySelectorAll("#boardTabs .infobtn")].filter(b => { openPlacePanel(b.id.slice(5)); return !!document.querySelector("#placeDo [id^=tabclose]"); }).map(b => b.id) });'
         result = self.probe(look, tabs=["antigravity"], streams=[card("w2", 2, "idle")])
-        self.assertEqual((result["tabs"], result["closes"]), (["All", "home", "antigravity"], ["Close the tab of session antigravity"]))
+        self.assertEqual((result["tabs"], result["closes"]), (["All", "home", "antigravity"], ["info-s:antigravity"]))
         self.assertEqual(self.probe(look, streams=[card("w2", 2, "idle")])["tabs"], [])
 
 

@@ -43,7 +43,7 @@ state.reads = [{ id: "w2", at: "2027-01-01T00:00:00Z" }]; render(); finish({ sta
         result = self.probe([dict(card("w1", 1, "running"), title=LONG)], """
 setView("split"); chooseCard("w1"); const seen = [];
 for (let px = 200; px <= 620; px += 10) {
-  setListWidth(px); placeBadges();
+  setListWidth(px); keepTitleHeights();
   const head = byId("head-w1"), title = head.querySelector(".stream-title"), read = title.offsetHeight;
   title.style.minHeight = ""; const thin = title.offsetHeight; head.classList.add("measuring"); const news = title.offsetHeight; head.classList.remove("measuring");
   title.style.minHeight = news + "px"; seen.push([read, thin, news]);

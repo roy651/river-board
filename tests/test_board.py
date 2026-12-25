@@ -64,10 +64,12 @@ def page_function(name, html=None):
 # The page's helpers that decide a card's session and draw its session chip.
 # The session record's helpers, which the chips, the tabs and the header read (see test_sessions.py).
 RECORD_FUNCTIONS = ["sessionRecords", "nameHeard", "hooksSeen", "sessionRecord", "recordHover", "stopOf", "stopTime", "stopWords", "sessionMarks", "markSpans", "infoButton"]
-SESSION_FUNCTIONS = ["cardSession", "sessionsAtWork", "sessionNames", "sessionLabels", "sessionLabel", "ownerChip", "waits", "isBusy", "notListening", "notListeningTip"] + RECORD_FUNCTIONS
+SESSION_FUNCTIONS = ["cardSession", "sessionsAtWork", "sessionNames", "sessionLabels", "sessionLabel", "sessionChip", "waits", "isBusy", "notListening", "notListeningTip"] + RECORD_FUNCTIONS
 # The state the page's notListening reads: the minute, the time the page opened, and when each session's waiter left.
 # The areas behind the tabs (0.41.0), and the readable id of an ask, which most drawings use.
 AREA_FUNCTIONS = ["areaEntries", "cardArea", "areaOf", "ownKey", "tabOf", "inTab", "places", "boardTabs", "keptHere", "keepHere", "chosenTab", "chooseTab", "sessionChoiceLabel", "canMoveArea"]
+# The rows of a card's head and of its row in the split view's list (0.52.0).
+HEAD_FUNCTIONS = ["cardPills", "numberedParts", "relationsRow", "areaChip", "areaName", "dragsHere"]
 ASK_FUNCTIONS = ["hasNumber", "cardLabel", "askId", "askChip", "isFinishAsk", "isReadAsk", "isSettled"]
 PAGE_CONSTS = ("const AREA_MAX", "const ALL_TABS", "let windowTab", "const ASK_LETTERS", "let shownTab")
 # What the drawings ask of the sessions the board runs, for page code that runs by function: none here. The whole page in
@@ -78,7 +80,7 @@ NO_DRIVE = """Object.assign(globalThis, { driveOf: () => null, driveAbout: () =>
 // bring the page's own.
 for (const [name, plain] of Object.entries({ explainCosts: () => "", drawExplainNote() {}, whoExplains: () => ({ key: "claude", name: "Claude", costs: false }), explainersChanged() {},
   drawNewFormNames() {}, newCardSession: () => "home", newFormKept: () => null, keepDrafts() {}, showPhonePossible() {}, commandBox: () => null, blockedNote: () => null,
-  movedUp: () => false, placeKey: (s) => stateKey(s), doingPill: () => [], holdPlaces() {}, cardsInView: () => [], letGo: () => false, leftFor: null, liveCardOf: () => "" }))
+  movedUp: () => false, placeKey: (s) => stateKey(s), doingPill: () => [], panelKey: null, drawPlacePanel() {}, holdPlaces() {}, cardsInView: () => [], letGo: () => false, leftFor: null, liveCardOf: () => "" }))
   if (!(name in globalThis)) globalThis[name] = plain;
 // Nor of finished and waiting cards, notes to teammates, and where the person was (test_page_0430.py shows them).
 Object.assign(globalThis, { finishedUnread: () => false, blockerOf: () => null, waitersLines: () => [], noteArea: () => [], heldNotes: () => null, noteBegun: (d) => d.note !== undefined, canReopen: () => false, panel: null, checkPanel() {},
@@ -1048,6 +1050,7 @@ class FakeNode {
   replaceWith(text) { this.parent.children.splice(this.parent.children.indexOf(this), 1, String(text)); }
   remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); }
   matches() { return false; }
+  get classList() { return { add: (name) => { this.className += " " + name; }, contains: (name) => this.className.split(" ").includes(name) }; }
   get dataset() { return this._dataset || (this._dataset = {}); }
   cloneNode() { const copy = Object.assign(new FakeNode(this.tag), this, { children: [] }); copy.append(...this.children.map(c => c instanceof FakeNode ? c.cloneNode() : c)); return copy; }
 }
@@ -1063,14 +1066,14 @@ function sharingShown() { return false; }
 function shareMarks() { return []; }
 function shareLine() { return null; }
 // Deadline and area (test_team_w2_page.py tests them): none on these cards, and no editor.
-function planMarks() { return []; }
+function deadlineMark() { return []; }
 function planShown() { return false; }
 function newStreamPrivacy() { return {}; }
 function drawPrivateChoice() {}
 """ + "const sendingNow = new Set(), SENT_ONCE = 'sent once', onTheWay = {};\nlet lastPressAt = 0;\nfunction showSending() {}\nfunction showAnswerGoing() {}\n" + "\n".join(page_function(name) for name in ("sendOnce", "sendAnswer", "pressId", "takeOut", "noLongerOnTheWay", "boxHolds", "inTheBox", "failedBack", "bringBack", "sendingLines", "notSentLines", "questionOf", "forgetOldAnswer", "sendNote")) + "\n"
 
     def page_helpers(self, html=None):
-        names = ["zoneName", "applyZone", "logTime", "showTime", "zoneLabel", "zoneTimes", "selectionText"] + SESSION_FUNCTIONS + AREA_FUNCTIONS + ASK_FUNCTIONS
+        names = ["zoneName", "applyZone", "logTime", "showTime", "zoneLabel", "zoneTimes", "selectionText"] + SESSION_FUNCTIONS + AREA_FUNCTIONS + ASK_FUNCTIONS + HEAD_FUNCTIONS
         html = PAGE.read_text() if html is None else html
         el_line = next(line for line in html.splitlines() if line.startswith("const el = "))
         el_line += "\n" + "\n".join(line for line in html.splitlines() if line.startswith(PAGE_CONSTS))
@@ -1173,7 +1176,7 @@ applyZone("Asia/Jerusalem");
 const card = (id, fields) => Object.assign({ id, title: id, state: "parked", waitingOn: "Ezra's reply", due: "2026-12-09T08:00:00Z", atDue: "ask" }, fields);
 const show = (s) => {
   const head = document.createElement("button"), title = document.createElement("span");
-  head.append(title); markParked(s, head, title);
+  title.title = "The title"; head.append(title); markParked(s, head, title);
   return { line: shape(head).slice(1), tooltip: title.title };
 };
 const sorted = (cards, order = streamOrder) => cards.sort(order).map(s => s.id);
@@ -1196,11 +1199,11 @@ console.log(JSON.stringify({
         coming = "Parked. Waiting on Ezra's reply. Due 2026-12-09 10:00 GMT+2."
         late = "Parked. Waiting on Ezra's reply. Due 2026-12-08 00:30 GMT+2. Overdue."
         markup = "Parked. Waiting on <b>x</b>. Due 2026-12-09 10:00 GMT+2."
-        self.assertEqual(result["coming"], {"line": [["span", "stream-line", coming, ""]], "tooltip": coming})
-        self.assertEqual(result["late"], {"line": [["span", "stream-line overdue", late, ""]], "tooltip": late})
-        self.assertEqual(result["markup"], {"line": [["span", "stream-line", markup, ""]], "tooltip": markup})
+        self.assertEqual(result["coming"], {"line": [["span", "stream-line", coming, ""]], "tooltip": "The title\n" + coming})
+        self.assertEqual(result["late"], {"line": [["span", "stream-line overdue", late, ""]], "tooltip": "The title\n" + late})
+        self.assertEqual(result["markup"], {"line": [["span", "stream-line", markup, ""]], "tooltip": "The title\n" + markup})
         for name in ["bare", "running", "badDue", "archived"]:
-            self.assertEqual(result[name], {"line": [], "tooltip": ""}, name)
+            self.assertEqual(result[name], {"line": [], "tooltip": "The title"}, name)
         self.assertEqual(result["order"], ["late", "coming"])
         # The archive keeps the session's order, whatever the due times.
         self.assertEqual(result["archivedOrder"], ["coming", "shelved"])
@@ -2255,7 +2258,7 @@ setTimeout(() => console.log(JSON.stringify({ two, zero, without, failed: docume
     def test_page_title_row_never_wraps(self):
         script = self.header_script() + """
 // A title row 1000 px wide. The other agents take 120 px, the last change time 80, the search box 150 for the
-// magnifier's 30, the curve, the words of the chips and the long bars nothing, the rest of the row `rest`. The title shows `room` px plus whatever the hidden parts free, at most
+// magnifier's 30, the agents' names, the words of the chips and the long bars nothing, the rest of the row `rest`. The title shows `room` px plus whatever the hidden parts free, at most
 // its full 400 px. The box is measured narrow (the class fitting) and the class goes once the row is fitted.
 const freed = () => (top.classList.contains("noml") ? 120 : 0) + (top.classList.contains("noclock") ? 80 : 0) + (top.classList.contains("nosearch") ? 120 : 0);
 let rest = 0, room = 0, fitting = [];
@@ -2270,12 +2273,12 @@ console.log(JSON.stringify({ fits, measuredNarrow: fitting.every(Boolean) }));
         result = self.run_page_code(script)
         self.assertTrue(result["measuredNarrow"])
         self.assertEqual(result["fits"], [
-            "nocurve noclock signs nosearch noml nousage wrapall",  # even with the magnifier for the box and an icon for the usage it does not fit: the last resort, it wraps
-            "nocurve noclock signs nosearch noml",  # after the magnifier took the search box's place all agents go but one
-            "nocurve noclock signs nosearch",
-            "nocurve noclock",
+            "noclock nonames signs nosearch noml nousage wrapall",  # even with the magnifier for the box and an icon for the usage it does not fit: the last resort, it wraps
+            "noclock nonames signs nosearch noml",  # after the magnifier took the search box's place all agents go but one
+            "noclock nonames signs nosearch",
+            "noclock",
             "",                      # a wider row takes every step back
-            "nocurve noclock signs nosearch",  # the title cut to less than 8 em (176 px at 22 px) counts as not fitting
+            "noclock nonames signs nosearch",  # the title cut to less than 8 em (176 px at 22 px) counts as not fitting
             "",                      # cut, but 8 em or more of it shows
         ])
         page = PAGE.read_text()
@@ -2283,7 +2286,7 @@ console.log(JSON.stringify({ fits, measuredNarrow: fitting.every(Boolean) }));
         self.assertIn(".headright { display: flex; flex-wrap: nowrap;", page)
         self.assertIn(".bar { display: flex; flex-wrap: nowrap;", page)
         self.assertIn("white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }", page[page.index("header.top h1 {"):])
-        self.assertIn("header.top.nocurve .usecurve, header.top.noclock .clock, header.top.noml .usagestrip .more { display: none; }", page)
+        self.assertIn("header.top.noclock .clock, header.top.noml .usagestrip .more { display: none; }", page)
         # The session chip never hides: no step names it.
         self.assertNotIn("nohint", page)
 
@@ -2320,7 +2323,7 @@ console.log(JSON.stringify({ fromCards, fromItem, fromReply, archivedIgnored, ot
         self.assertEqual(result["empty"], [[], ""])
 
     def test_page_sent_to_claude_pill(self):
-        names = ["renderStream", "statePill", "unknownState", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
+        names = ["renderStream", "statePill", "unknownState", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
         script = self.order_script() + "\n".join(page_function(name) for name in names) + """
 const expanded = {}, tabs = {}, renaming = {};
 document.createTextNode = (text) => String(text);
@@ -2328,8 +2331,8 @@ FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 Object.defineProperty(FakeNode.prototype, "dataset", { get() { return this._dataset || (this._dataset = {}); } });
 Date.now = () => Date.UTC(2026, 11, 8, 12, 0);
 applyZone("UTC");
-// The collapsed card's head: the pill, the title and the badges.
-const head = (s) => { expanded[s.id] = false; const card = renderStream(s); return shape(card.children[0]).map(c => c.slice(0, 3)); };
+// The collapsed card's head: the title's row, the pills and the date.
+const head = (s) => { expanded[s.id] = false; const [top, row] = renderStream(s).children[0].children; return [textOf(top), ...shape(row.children[0]).map(c => c.slice(0, 3)), textOf(row.children[1])]; };
 const card = { id: "a", title: "A", state: "running", updatedAt: "2026-12-08T11:00:00Z", readAt: "2026-12-08T11:00:00Z" };
 const reply = { id: "i1", stream: "a", status: "answered", askedBy: "claude", repliedAt: "2026-12-08T11:30:00Z" };
 const note = { id: "n1", stream: "a", status: "answered", askedBy: "you", repliedAt: "2026-12-08T11:40:00Z" };
@@ -2348,17 +2351,17 @@ console.log(JSON.stringify({ plain, replied, noted, seen, closed, yourMove, your
 """
         result = self.run_page_code(script)
         pill = lambda cls, text: ["span", "pill " + cls, text]
-        badges = ["span", "badges", "12-08 11:00"]
-        self.assertEqual(result["plain"], [pill("running", "running"), ["span", "stream-title", "A"], badges])
+        date = "12-08 11:00"
+        self.assertEqual(result["plain"], ["A", pill("running", "running"), date])
         # A reply to an ask and the operator's own note both turn the pill, and no "sent" badge is drawn.
-        self.assertEqual(result["replied"], [pill("sending", "sent to Claude"), ["span", "stream-title", "A"], badges])
+        self.assertEqual(result["replied"], ["A", pill("sending", "sent to Claude"), date])
         self.assertEqual(result["noted"], result["replied"])
         # Claude stamped it seen and has not closed it: "running" (see test_page_waiting_pill). Closed: the stored state.
-        self.assertEqual(result["seen"][0], pill("running", "running"))
+        self.assertEqual(result["seen"][1], pill("running", "running"))
         self.assertEqual(result["closed"], result["plain"])
-        self.assertEqual(result["yourMove"][0], pill("you", "your move"))
-        self.assertEqual(result["yourMoveSent"][0], pill("sending", "sent to Claude"))
-        self.assertEqual(result["yourMoveSent"][2], ["span", "badges", "1 needs you12-08 11:00"])
+        self.assertEqual(result["yourMove"], ["A", pill("you", "your move"), date])
+        # A note on its way beside an ask that is still open: the card still says that it is the person's move.
+        self.assertEqual(result["yourMoveSent"], ["A", pill("you", "your move"), pill("sending doing", "sent to Claude"), date])
         # A display only: the page writes no state.
         self.assertEqual(result["storedState"], ["running", "you"])
         page = PAGE.read_text()
@@ -2367,7 +2370,7 @@ console.log(JSON.stringify({ plain, replied, noted, seen, closed, yourMove, your
         self.assertIn('if (sent.length) { face.append(el("div", "sub", "Sent"));', page)
 
     def test_page_card_session_chip(self):
-        names = ["renderStream", "statePill", "unknownState", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
+        names = ["renderStream", "statePill", "unknownState", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
         script = self.order_script() + "\n".join(page_function(name) for name in names) + """
 const expanded = {}, tabs = {}, renaming = {};
 document.createTextNode = (text) => String(text);
@@ -2375,32 +2378,37 @@ FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 Object.defineProperty(FakeNode.prototype, "dataset", { get() { return this._dataset || (this._dataset = {}); } });
 Date.now = () => Date.UTC(2026, 11, 8, 12, 0);
 applyZone("UTC");
-// The session chips in a collapsed card's head, each as [text, title].
+// The session chips in a collapsed card's head, each as [text, title], and its area chip.
+let away = [];
 const chips = (s) => {
   expanded[s.id] = false;
-  const badges = renderStream(s).children[0].children.find(c => c.className === "badges");
-  return badges.children.filter(c => c.className === "chip owner").map(c => [textOf(c), c.title || ""]);
+  const small = renderStream(s).children[0].children[1].children[0].children, of = (name) => small.filter(c => c.className === name);
+  return of("chip owner").map(c => [textOf(c), c.title || ""]).concat(of("areatag").map(textOf));
 };
+notListening = (name) => away.includes(name);
 const home = { id: "h", title: "H", state: "idle" }, homeNamed = { id: "n", title: "N", state: "idle", owner: "home" };
 const zed = { id: "z", title: "Z", state: "idle", owner: "zed" };
 state.streams = [home, homeNamed]; listening = { sessions: ["home"], home: "home" };
 const single = [chips(home), chips(homeNamed)];
 state.streams = [home, homeNamed, zed];
 const two = [chips(home), chips(homeNamed), chips(zed)];
+away = ["zed"]; const deaf = [chips(home), chips(homeNamed), chips(zed)];
 state.meta = [{ id: "sessionLabels", labels: { home: "Main", zed: "Build" } }];
 const labelled = [chips(home), chips(homeNamed), chips(zed)];
-console.log(JSON.stringify({ single, two, labelled }));
+console.log(JSON.stringify({ single, two, deaf, labelled }));
 """
         result = self.run_page_code(script)
         # One session: no chip on any card, also not on one stored with the home session's name.
         self.assertEqual(result["single"], [[], []])
-        # Two sessions: every card has one, a home-named card the home chip.
-        self.assertEqual(result["two"], [[["home", ""]], [["home", ""]], [["zed", ""]]])
-        # A label shows on the chips, with the session's name as the tooltip.
-        self.assertEqual(result["labelled"], [[["Main", "home"]], [["Main", "home"]], [["Build", "zed"]]])
+        # Two sessions: no session chip while all is well, and each card's area, here its session's own.
+        self.assertEqual(result["two"], [["home"], ["home"], ["zed"]])
+        # The session that is not listening says so on its cards, and a label shows in both places.
+        tip = "No waiter of zed is connected: replies wait until it listens again."
+        self.assertEqual(result["deaf"], [["home"], ["home"], [["zed not listening", tip], "zed"]])
+        self.assertEqual(result["labelled"], [["Main"], ["Main"], [["Build not listening", tip], "Build"]])
 
     def test_page_every_card_starts_closed(self):
-        names = ["renderStream", "statePill", "unknownState", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
+        names = ["renderStream", "statePill", "unknownState", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
         script = self.order_script() + "\n".join(page_function(name) for name in names) + """
 const expanded = {}, tabs = {}, renaming = {};
 document.createTextNode = (text) => String(text);
@@ -2419,11 +2427,11 @@ console.log(JSON.stringify({ closed, chosenClosed: view() }));
         # A card that needs the person, never opened by them, is closed and keeps its pill, as one they closed.
         self.assertEqual(result["closed"]["open"], "false")
         self.assertEqual(result["closed"]["parts"], 1)
-        self.assertIn("needs you", result["closed"]["pill"])
+        self.assertIn("your move", result["closed"]["pill"])
         self.assertEqual(result["chosenClosed"], result["closed"])
 
     def test_page_waiting_pill(self):
-        names = ["renderStream", "statePill", "unknownState", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
+        names = ["renderStream", "statePill", "unknownState", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
         script = self.order_script() + "\n".join(page_function(name) for name in names) + """
 const expanded = {}, tabs = {}, renaming = {};
 document.createTextNode = (text) => String(text);
@@ -2432,7 +2440,7 @@ Object.defineProperty(FakeNode.prototype, "dataset", { get() { return this._data
 Date.now = () => Date.UTC(2026, 11, 8, 12, 0);
 applyZone("UTC");
 // The collapsed card's pill as [tag, class, text, title].
-const pillOf = (s) => { expanded[s.id] = false; return shape(renderStream(s).children[0])[0]; };
+const pillOf = (s) => { expanded[s.id] = false; return shape(renderStream(s).children[0].children[1].children[0])[0]; };
 const read = { updatedAt: "2026-12-08T11:00:00Z", readAt: "2026-12-08T11:00:00Z" };
 state.streams = [
   Object.assign({ id: "run", title: "Run", state: "running", order: 1 }, read),
@@ -2619,7 +2627,7 @@ console.log(JSON.stringify({ first, unknown, on, off }));
     def card_script(self, page):
         """renderStream on an open card, with every face but the note box stood in for, so a test sees the card's
         frame: its head, its tabs and its note box."""
-        names = ["renderStream", "statePill", "unknownState", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen", "timed", "cardTabs", "noteBox", "actionsMenu", "menuKeys", "remindOffered", "whyNoReminder", "enterSends", "pendingFiles", "acceptFiles", "dragHandle", "canMoveUnder", "pinnable", "sourceKey"]
+        names = ["renderStream", "statePill", "unknownState", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen", "timed", "cardTabs", "noteBox", "actionsMenu", "menuKeys", "remindOffered", "whyNoReminder", "enterSends", "pendingFiles", "acceptFiles", "dragHandle", "canMoveUnder", "pinnable", "sourceKey"]
         return self.order_script() + "\n".join(page_function(name, page) for name in names) + """
 let actionsOpen = "";
 document.createTextNode = (text) => String(text);
@@ -2922,7 +2930,7 @@ console.log(JSON.stringify({ canWrite: state.canWrite, error: state.error, notes
         page = PAGE.read_text()
         renaming_line = next(line for line in page.splitlines() if line.startswith("const renaming"))
         server_down = next(line for line in page.splitlines() if line.startswith("const SERVER_DOWN"))
-        names = ["renderStream", "statePill", "unknownState", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen", "titlePencil", "titleBox", "saveTitle", "fail", "clearSendFailure"]
+        names = ["renderStream", "statePill", "unknownState", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen", "titlePencil", "titleBox", "saveTitle", "fail", "clearSendFailure"]
         script = self.NODE_PRELUDE + self.order_script() + renaming_line + "\n" + server_down + "\n" + "\n".join(page_function(name, page) for name in names) + """
 const token = process.argv[4];
 const posted = [];
@@ -2953,7 +2961,7 @@ document.activeElement = null;
 const tick = () => new Promise(r => setTimeout(r, 20));
 const key = (box, name) => box.on.keydown({ key: name, preventDefault() {} });
 const head = () => cards.a.children[0];
-const titleNode = () => find("a", n => n.className === "stream-title");
+const titleNode = () => find("a", n => n.className.split(" ")[0] === "stream-title");
 const box = () => document.getElementById("rename-a");
 async function load() {
   const docs = (await (await realFetch(base + "/api/docs/streams", { headers: { "X-Board-Token": token } })).json()).docs;
@@ -2986,7 +2994,7 @@ const open = (typed) => { const pen = find("a", n => n.className === "titlepen")
   open("  New title  "); key(box(), "Enter"); await tick();
   await load();
   result.saved = state.streams.find(s => s.id === "a");
-  result.readAfterRename = [facts(result.saved).unread, !!find("a", n => n.className === "pill new")];
+  result.readAfterRename = [facts(result.saved).unread, !!find("a", n => n.className === "newdot")];
   // Claude writes news on the card: it is unread, and a rename keeps it unread.
   await new Promise(r => setTimeout(r, 5));
   await realFetch(base + "/api/write", { method: "POST", headers: { "Content-Type": "application/json", "X-Board-Token": token },
@@ -2998,7 +3006,7 @@ const open = (typed) => { const pen = find("a", n => n.className === "titlepen")
   await load();
   const hostileCard = state.streams.find(s => s.id === "a");
   result.unreadKept = [unreadBefore, facts(hostileCard).unread, hostileCard.readAt === result.saved.readAt];
-  result.hostile = [hostileCard.title, titleNode().children.map(c => typeof c === "string" ? c : c.tag)];
+  result.hostile = [hostileCard.title, titleNode().children[0].children.map(c => typeof c === "string" ? c : c.tag)];
   result.writes = posted.map(b => b.writes.map(w => [w.op, w.collection, w.doc_id, Object.keys(w.data).sort()]));
   console.log(JSON.stringify(result));
 })();
@@ -3007,12 +3015,12 @@ const open = (typed) => { const pen = find("a", n => n.className === "titlepen")
         # A pencil button after the live card's title, none on the archived card.
         self.assertEqual(result["pencil"], ["button", "Edit the title", "Edit the title", "button", False])
         # The box holds the title, focused and selected, the head is no longer a button, and the card stayed closed.
-        self.assertEqual(result["opened"], ["Old", True, True, "div", False, 2])
+        self.assertEqual(result["opened"], ["Old", True, True, "div", False, 1])
         self.assertEqual(result["keptOnRender"], ["Typed", True])
         # Escape, an empty title and an unchanged title write nothing and show the heading again.
-        self.assertEqual(result["escaped"], [None, "button", "W3Old", 0])
-        self.assertEqual(result["empty"], [None, "W3Old", 0])
-        self.assertEqual(result["unchanged"], [None, "W3Old", 0])
+        self.assertEqual(result["escaped"], [None, "button", "Old", 0])
+        self.assertEqual(result["empty"], [None, "Old", 0])
+        self.assertEqual(result["unchanged"], [None, "Old", 0])
         # The save writes title, updatedAt and updated, and readAt at the same time on a card that was read, so the
         # rename is not news. Every other field is kept.
         saved = result["saved"]
@@ -3028,7 +3036,7 @@ const open = (typed) => { const pen = find("a", n => n.className === "titlepen")
                          {k: v for k, v in before.items() if k not in ("title", "updatedAt", "updated", "readAt")})
         # A card with unread news keeps it: no readAt in that write.
         self.assertEqual(result["unreadKept"], [True, True, True])
-        self.assertEqual(result["hostile"], ["<img src=x onerror=1>", ["span", "<img src=x ", "span"]])
+        self.assertEqual(result["hostile"], ["<img src=x onerror=1>", ["<img src=x onerror=1>"]])
         self.assertEqual(result["writes"], [[["update", "streams", "a", ["readAt", "title", "titleBy", "updated", "updatedAt"]]],
                                             [["update", "streams", "a", ["title", "titleBy", "updated", "updatedAt"]]]])
         self.assertIn(".stream-head:hover .titlepen, .titlepen:focus-visible { opacity: 1; }", page)
@@ -3042,7 +3050,7 @@ const open = (typed) => { const pen = find("a", n => n.className === "titlepen")
         page = PAGE.read_text()
         renaming_line = next(line for line in page.splitlines() if line.startswith("const renaming"))
         server_down = next(line for line in page.splitlines() if line.startswith("const SERVER_DOWN"))
-        names = ["renderStream", "statePill", "unknownState", "newsPills", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen", "titlePencil", "titleArchive", "fail", "clearSendFailure"]
+        names = ["renderStream", "statePill", "unknownState", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen", "titlePencil", "titleArchive", "fail", "clearSendFailure"]
         script = self.NODE_PRELUDE + self.order_script() + renaming_line + "\n" + server_down + "\n" + "\n".join(page_function(name, page) for name in names) + """
 const token = process.argv[4];
 const posted = [];
@@ -3144,7 +3152,7 @@ console.log(JSON.stringify({
                       '    <button type="button" class="infobtn" id="homeInfo" hidden aria-label="The home session\'s conversation" title="The home session\'s conversation">i</button>\n    <a class="mirrorchip" id="mirrorChip" hidden><svg ', page)
         self.assertIn(".sessionchip.running { background: var(--accent-soft); color: var(--accent); }", page)
         self.assertIn(".pill.running { background: var(--accent-soft); color: var(--accent); }", page)
-        self.assertIn('const FIT_STEPS = ["nocurve", "noclock", "signs", "nosearch", "noml", "nousage", "wrapall"];', page)
+        self.assertIn('const FIT_STEPS = ["noclock", "nonames", "signs", "nosearch", "noml", "nousage", "wrapall"];', page)
         self.assertNotIn("Claude reads replies at its next turn", page)
 
     def test_page_mirror_chip(self):
@@ -3271,8 +3279,8 @@ console.log(JSON.stringify({ alone, oneSession, two, chosen, keptOnRedraw: keptO
 
     def session_tabs_script(self, page):
         """The session tabs row with the stand-in document: handlers kept per event, focus, and ids found in the row."""
-        consts = [line for line in page.splitlines() if line.startswith(("const SESSION_LABEL_MAX", "const relabeling", "const SERVER_DOWN", "let closingTab", "let areaMenuOpen") + LISTENING_CONSTS)]
-        names = ["facts", "unseen", "drawTabs", "areaMenu", "areaChangeForm", "menuKeys", "focusFirst", "plural", "tabPencil", "tabLabelBox", "saveTabLabel", "fail", "clearSendFailure", "tabCloser", "openCardsOf", "closeTabQuestion",
+        consts = [line for line in page.splitlines() if line.startswith(("const SESSION_LABEL_MAX", "const relabeling", "const SERVER_DOWN", "let closingTab", "let areaChange", "let panelKey") + LISTENING_CONSTS)]
+        names = ["facts", "unseen", "drawTabs", "areaChangeForm", "focusFirst", "plural", "tabLabelBox", "saveTabLabel", "fail", "clearSendFailure", "openPlacePanel", "closePlacePanel", "panelPlace", "sessionWord", "drawPlacePanel", "placeActions", "openCardsOf", "closeTabQuestion",
                  "closeTabAsk", "closeSessionTab"]
         return self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 document.createTextNode = (text) => String(text);
@@ -3285,52 +3293,58 @@ const stored = {};
 globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); }, removeItem: (k) => { delete stored[k]; } };
 const row = new FakeNode("div");
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
-document.getElementById = (id) => id === "boardTabs" ? row : all(row).find(n => n.id === id) || null;
+// The panel of a tab's i: its parts, as the page's markup has them, and the dialog around them.
+const panelParts = ["sessionTitle", "placeFacts", "sessionBody", "placeDo"].map(id => Object.assign(new FakeNode("div"), { id }));
+const sessionDialog = { open: false, showModal() { this.open = true; }, close() { this.open = false; }, focus() {} };
+function placePlacePanel() {}
+function sessionDetail() { return []; }
+FakeNode.prototype.isEqualNode = () => false;
+FakeNode.prototype.cloneNode = function () { return new FakeNode(this.tag); };
+Object.defineProperty(FakeNode.prototype, "childNodes", { get() { return this.children; } });
+document.getElementById = (id) => id === "boardTabs" ? row : [...panelParts, ...[row, ...panelParts].flatMap(all)].find(n => n.id === id) || null;
 document.activeElement = null;
-function penIcon() { return new FakeNode("svg"); }
 const state = { canWrite: true, streams: [{ id: "a" }, { id: "b", owner: "zed" }], items: [], reads: [], meta: [], error: "" };
 const editing = new Set();
 let heldRead = null;
 let listening = { sessions: ["home", "zed"], home: "home" };
 globalThis.window = globalThis;
 function render() { drawTabs(); }
-// Each entry of the row as [tag, class, id, text, title], a session's tab and its pencil side by side.
+// Each entry of the row as [tag, class, id, text, title], a tab and its i side by side.
 const drawn = () => row.children.map(c => (c.className === "sessiontab" ? c.children : [c]).map(n => [n.tag, n.className, n.id || "", textOf(n), n.title]));
-const wrapOf = (name) => row.children.find(w => w.children.some(n => n.id === "tab-" + ownKey(name) || n.id === "sessionlabel-" + name));
-const pen = (name) => wrapOf(name).children.find(n => n.className === "titlepen");
+const wrapOf = (name) => row.children.find(w => w.children.some(n => n.id === "tab-" + ownKey(name)));
+// What Rename and Close in the panel of a session's i are, null where it does not offer them; pressing them opens the panel first.
+const inPanel = (what, name) => { openPlacePanel(ownKey(name)); return document.getElementById(what + "-" + name); };
+const pen = (name) => inPanel("tabrename", name), closer = (name) => inPanel("tabclose", name);
 const box = (name) => document.getElementById("sessionlabel-" + name);
 """
 
-    def test_page_session_tab_shows_its_label_and_a_pencil(self):
+    def test_page_session_tab_shows_its_label_and_is_renamed_in_its_panel(self):
         page = PAGE.read_text()
         script = self.session_tabs_script(page) + """
 render(); const plain = drawn();
 state.meta = [{ id: "sessionLabels", labels: { zed: "Build" } }];
 chooseTab("s:zed");
 render(); const labelled = drawn(); const chosen = row.children.flatMap(c => c.children || []).filter(n => n["aria-selected"] === "true").map(n => n.id);
-state.canWrite = false; render(); const readOnly = drawn(); state.canWrite = true; render();
+state.canWrite = false; render(); const readOnly = [pen("zed"), closer("zed")]; state.canWrite = true; render();
 pen("zed").on.click();
-const zedBox = [drawn()[2], box("zed").value, box("zed").maxLength, document.activeElement === box("zed"), !!box("zed").selected];
+const zedBox = [textOf(wrapOf("zed").children[0]), box("zed").value, box("zed").maxLength, document.activeElement === box("zed"), !!box("zed").selected];
 pen("home").on.click();
 const homeBox = box("home").value;
 console.log(JSON.stringify({ plain, labelled, chosen, readOnly, zedBox, homeBox }));
 """
         result = self.run_page_code(script)
-        pencil = ["button", "titlepen", "", "", "Rename the tab"]
-        closer = ["button", "titlepen tabclose", "", "\u00d7", "Close the tab"]
+        info = lambda id, name: ["button", "infobtn", "info-" + id, "i", "About session " + name]
         self.assertEqual(result["plain"], [[["button", "tab", "tab-*", "All", ""]],
-                                           [["button", "tab", "tab-s:", "home", ""], pencil],
-                                           [["button", "tab", "tab-s:zed", "zed", ""], pencil, closer]])
+                                           [["button", "tab", "tab-s:", "home", ""], info("s:", "home")],
+                                           [["button", "tab", "tab-s:zed", "zed", ""], info("s:zed", "zed")]])
         # The label in the tab, the session's name as its tooltip, and the id and the chosen tab keep the name.
-        self.assertEqual(result["labelled"][2], [["button", "tab", "tab-s:zed", "Build", "zed"], pencil, closer])
+        self.assertEqual(result["labelled"][2], [["button", "tab", "tab-s:zed", "Build", "zed"], info("s:zed", "zed")])
         self.assertEqual(result["chosen"], ["tab-s:zed"])
-        # No pencil or x where the page cannot write, and none on the tab of all sessions.
-        self.assertEqual(result["readOnly"], [[["button", "tab", "tab-*", "All", ""]], [["button", "tab", "tab-s:", "home", ""]],
-                                              [["button", "tab", "tab-s:zed", "Build", "zed"]]])
-        # The pencil puts a box of at most 20 characters in the tab's place, holding the label shown, focused and selected.
-        self.assertEqual(result["zedBox"], [[["input", "line tabbox", "sessionlabel-zed", "", ""]], "Build", 20, True, True])
+        # No Rename and no Close where the page cannot write.
+        self.assertEqual(result["readOnly"], [None, None])
+        # Rename puts a box of at most 20 characters in the panel, holding the label shown, focused and selected. The tab stays.
+        self.assertEqual(result["zedBox"], ["Build", "Build", 20, True, True])
         self.assertEqual(result["homeBox"], "home")
-        self.assertIn(".sessiontab:hover .titlepen { opacity: 1; }", page)
 
     def test_page_not_listening_shows_after_a_minute(self):
         page = PAGE.read_text()
@@ -3387,14 +3401,14 @@ console.log(JSON.stringify(r));
 
     def test_page_a_busy_session_is_not_marked_for_ten_minutes(self):
         page = PAGE.read_text()
-        script = self.header_script() + page_function("listeningChanged", page) + page_function("ownerChip", page) + page_function("sessionLabel", page) + page_function("sessionLabels", page) + """
+        script = self.header_script() + page_function("listeningChanged", page) + page_function("sessionChip", page) + page_function("sessionLabel", page) + page_function("sessionLabels", page) + """
 applyZone("UTC");
 top.scrollWidth = top.clientWidth = 1000; title.scrollWidth = title.clientWidth = 200;
 const timers = []; globalThis.setTimeout = (callback, ms) => { timers.push(ms); };
 function render() { renderBar(); }
 let offset = 0; Date.now = () => pageOpenedAt + offset;
 const header = () => { renderBar(); return textOf(nodes.listening); };
-const view = () => [header(), ownerChip("home").className, notListening("zed")];
+const view = () => [header(), sessionChip("home").map(textOf).join(), notListening("zed")];
 state.streams = [{ id: "a", state: "idle" }, { id: "z", state: "idle", owner: "zed" }];
 listening = { sessions: ["home", "zed"], home: "home" }; renderBar();
 const reply = (stream, extra) => Object.assign({ id: "r-" + stream, stream, status: "answered", askedBy: "claude", repliedAt: "2026-12-16T12:00:00Z" }, extra);
@@ -3420,13 +3434,13 @@ console.log(JSON.stringify(r));
         self.assertEqual(result["timers"], [60000, 600000])
         # At 61 s after the wake, read or not: no mark on the busy home session or on zed. The header says away while
         # the reply is unread and running once it is read, as before.
-        self.assertEqual(result["unseenAt61"], ["away", "chip owner", False])
-        self.assertEqual(result["seenAt61"], ["running", "chip owner", False])
-        self.assertEqual(result["beforeCap"], ["running", "chip owner", False])
+        self.assertEqual(result["unseenAt61"], ["away", "", False])
+        self.assertEqual(result["seenAt61"], ["running", "", False])
+        self.assertEqual(result["beforeCap"], ["running", "", False])
         # Ten minutes after the waiter left, still unclosed and no waiter: marked, header, chip and tab alike.
-        self.assertEqual(result["atCap"], ["not listening", "chip owner notlistening", True])
-        self.assertEqual(result["runningCards"], ["running", "chip owner", False])
-        self.assertEqual(result["closed"], ["not listening", "chip owner notlistening", True])
+        self.assertEqual(result["atCap"], ["not listening", "home not listening", True])
+        self.assertEqual(result["runningCards"], ["running", "", False])
+        self.assertEqual(result["closed"], ["not listening", "home not listening", True])
 
     def test_page_not_listening_owner_chip(self):
         page = PAGE.read_text()
@@ -3434,7 +3448,7 @@ console.log(JSON.stringify(r));
 let offset = 60000; Date.now = () => pageOpenedAt + offset;
 state.streams = [{ id: "a" }, { id: "z", owner: "zed" }, { id: "y", owner: "yan" }];
 listening = { sessions: ["yan"], home: "home" };
-const chip = (name) => { const c = ownerChip(name); return [c.className, textOf(c), c.title || ""]; };
+const chip = (name) => sessionChip(name).map(c => [c.className, textOf(c), c.title || ""]);
 const after = [chip("home"), chip("zed"), chip("yan")];
 state.meta = [{ id: "sessionLabels", labels: { zed: "Build" } }];
 const labelled = chip("zed");
@@ -3443,13 +3457,11 @@ console.log(JSON.stringify({ after, labelled, before }));
 """
         result = self.run_page_code(script)
         tip = "No waiter of {} is connected: replies wait until it listens again."
-        self.assertEqual(result["after"], [["chip owner notlistening", "home", tip.format("home")],
-                                           ["chip owner notlistening", "zed", tip.format("zed")],
-                                           ["chip owner", "yan", ""]])
+        self.assertEqual(result["after"], [[["chip owner", "home not listening", tip.format("home")]], [["chip owner", "zed not listening", tip.format("zed")]], []])
         # A labelled session keeps its label on the chip; the tooltip names the session.
-        self.assertEqual(result["labelled"], ["chip owner notlistening", "Build", tip.format("zed")])
-        self.assertEqual(result["before"], [["chip owner", "home", ""], ["chip owner", "Build", "zed"]])
-        self.assertIn(".chip.owner.notlistening { background: var(--bad-soft); color: var(--bad); }", page)
+        self.assertEqual(result["labelled"], [["chip owner", "Build not listening", tip.format("zed")]])
+        self.assertEqual(result["before"], [[], []])
+        self.assertIn(".chip.owner { background: var(--bad-soft); color: var(--bad); }", page)
 
     def test_page_not_listening_session_tab(self):
         page = PAGE.read_text()
@@ -3517,7 +3529,7 @@ const zedTab = () => drawn()[2][0].slice(3);
   const result = {};
   open("zed", "  Build  "); key("zed", "Enter"); await until(() => labels().zed === "Build");
   result.saved = [zedTab(), state.meta.find(m => m.id === "sessionLabels").labels];
-  open("zed", "Other"); key("zed", "Escape"); await until(() => true);
+  open("zed", "Other"); closePlacePanel(); await until(() => true);  // as Escape does
   result.escaped = [box("zed"), zedTab(), posted.length];
   open("zed", "Build"); key("zed", "Enter"); await until(() => true);
   result.unchanged = [box("zed"), zedTab(), posted.length];
@@ -4455,11 +4467,12 @@ let chosenId = "";
 const newest = []; function showNewest(id) { newest.push(id); }
 Date.now = () => Date.UTC(2026, 11, 16, 12, 0);
 const read = { updatedAt: "2026-12-16T10:00:00Z", readAt: "2026-12-16T10:00:00Z" };
-// A row as { cls, current, lines }: the first and last lines as [class, text] per part, the summary as [class, text].
+// A row as { cls, id, current, title, right, chips, related }: the title, what stands at the right of its row, and the chips with the
+// date after them, each part as [class, text], then the text of the relations.
 const rowOf = (s) => {
-  const row = listRow(s);
-  const lines = row.children.map(line => line.className.startsWith("rowline") ? shape(line).map(c => typeof c === "string" ? c : [c[1], c[2]]) : [line.className, textOf(line)]);
-  return { cls: row.className, id: row.id, current: row["aria-current"] || "", lines };
+  const row = listRow(s), [top, second, related] = row.children, parts = (n) => shape(n).map(c => typeof c === "string" ? c : [c[1], c[2]]);
+  return { cls: row.className, id: row.id, current: row["aria-current"] || "", title: textOf(top.children[0]), right: parts(top.children[top.children.length - 1]),
+    chips: parts(second.children[0]).concat(parts(second).slice(1)), related: related ? textOf(related) : "" };
 };
 """
 
@@ -4491,9 +4504,9 @@ let stopped = false;
 })();
 """
         result = self.run_page_code(script)
-        # Only the done card that is not archived has the button, after the state and before the date.
+        # Only the done card that is not archived has the button, after the title and before the number.
         self.assertEqual(result["shown"], {"done": True, "running": False, "archived": False})
-        self.assertEqual(result["order"], ["wno", "pill done", "titlepen titlearchive", "stream-meta rowstamp"])
+        self.assertEqual(result["order"], ["rowtitle", "titlepen titlearchive", "numbered"])
         self.assertEqual(result["label"], ["button", "Move to archive", "Move to archive"])
         # The click archives the card and stops at the button: the row is not chosen.
         self.assertEqual((result["stopped"], result["chosenAfter"]), (True, ""))
@@ -4510,8 +4523,8 @@ let stopped = false;
         # the outer one, so here they are divs with the same classes.
         head = ('<div class="stream"><div class="stream-head"><span class="stream-title">Done'
                 '<button class="titlepen" id="pen">P</button><button class="titlepen titlearchive" id="headArchive">A</button></span></div></div>')
-        row = ('<div class="splitrow"><span class="rowline rowhead"><span class="pill done">done</span>'
-               '<button class="titlepen titlearchive">A</button></span><span class="rowtitle">Done</span></div>')
+        row = ('<div class="splitrow"><span class="toprow"><span class="rowtitle">Done</span><button class="titlepen titlearchive">A</button></span>'
+               '<span class="chiprow"><span class="chips"><span class="pill done">done</span></span></span></div>')
         lists = "".join('<div class="splitlist" data-w="%d" style="width: %dpx">%s</div>' % (w, w, row) for w in (200, 80))
         probe = """<script>
 const look = (n) => [getComputedStyle(n).opacity, getComputedStyle(n).display];
@@ -4545,31 +4558,29 @@ const rows = {}, samePill = {};
 for (const [name, s] of Object.entries(cards)) {
   rows[name] = rowOf(s);
   expanded[s.id] = false;
-  const headPill = shape(renderStream(s).children[0]).find(c => typeof c !== "string" && c[1].startsWith("pill"));
-  samePill[name] = JSON.stringify(headPill) === JSON.stringify(shape(listRow(s).children[0])[s.no ? 1 : 0]);
+  const pillIn = (root) => JSON.stringify(shape(root.children.find(r => r.className === "chiprow").children[0])[0]);
+  samePill[name] = pillIn(renderStream(s).children[0]) === pillIn(listRow(s));
 }
 const tips = Object.fromEntries(Object.entries(cards).map(([name, s]) => [name, listRow(s).title]));
-const titleTips = Object.values(cards).map(s => listRow(s).children[1].title);
+const titleTips = Object.values(cards).map(s => listRow(s).children[0].children[0].title);
 console.log(JSON.stringify({ rows, samePill, tips, titleTips }));
 """
         result = self.run_page_code(script)
         rows = result["rows"]
         stamp = ["stream-meta rowstamp", "12-16 10:00"]
-        self.assertEqual(rows["parked"], {"cls": "splitrow st-parked dim wasread", "id": "row-p", "current": "", "lines": [
-            [["wno", "W5"], ["pill parked", "parked"], ["rowuntil", "until 12-17"], stamp], ["rowtitle", "Wait for the review"]]})
-        self.assertEqual(rows["overdue"]["lines"][0][2], ["rowuntil overdue", "until 12-15"])
+        self.assertEqual(rows["parked"], {"cls": "splitrow st-parked dim wasread", "id": "row-p", "current": "", "title": "Wait for the review", "right": [["wno", "W5"]],
+                                          "chips": [["pill parked", "parked"], ["rowuntil", "until 12-17"], stamp], "related": ""})
+        self.assertEqual(rows["overdue"]["chips"][1], ["rowuntil overdue", "until 12-15"])
         # A recurring card: the "scheduled" pill, and no date of its own; its next run is in the tooltip, not its `next`.
-        self.assertEqual(rows["recurring"]["lines"][0], [["wno", "W57"], ["pill scheduled", "scheduled"], stamp])
+        self.assertEqual((rows["recurring"]["right"], rows["recurring"]["chips"]), ([["wno", "W57"]], [["pill scheduled", "scheduled"], stamp]))
         # A result card: its number under the recurring card's, its ask. The back line stays in the pane.
-        self.assertEqual(rows["result"], {"cls": "splitrow need st-you wasread", "id": "row-r1", "current": "", "lines": [
-            [["wno", "W57.1"], ["pill you", "your move"], stamp, ["rowdot", ""]], ["rowtitle", "Nightly suite (W57): run 09:00"]]})
-        # The chosen row is marked, its class the state's alone. No "needs you" and no "new" pill: "your move" and the
-        # row's frame say both. A card with nothing next keeps its stamp at the right.
-        self.assertEqual(rows["needsNew"], {"cls": "splitrow need st-you", "id": "row-y", "current": "true", "lines": [
-            [["wno", "W7"], ["pill you", "your move"], ["stream-meta rowstamp", "12-16 11:00"], ["rowdot", ""]],
-            ["rowtitle", "A very long title that the list cuts with an ellipsis"]]})
-        self.assertEqual(rows["sending"]["lines"][0][1], ["pill sending", "sent to Claude"])
-        self.assertEqual(rows["archived"]["lines"], [[["wno", "W2"], ["pill done", "done"], stamp], ["rowtitle", "Old"]])
+        self.assertEqual(rows["result"], {"cls": "splitrow need st-you wasread", "id": "row-r1", "current": "", "title": "Nightly suite (W57): run 09:00", "right": [["rowdot", ""], ["wno", "W57.1"]],
+                                          "chips": [["pill you", "your move"], stamp], "related": ""})
+        # The chosen row is marked, its class the state's alone. News is a dot before the number, and no pill says "new".
+        self.assertEqual(rows["needsNew"], {"cls": "splitrow need st-you", "id": "row-y", "current": "true", "title": "A very long title that the list cuts with an ellipsis",
+                                            "right": [["newdot", ""], ["rowdot", ""], ["wno", "W7"]], "chips": [["pill you", "your move"], ["stream-meta rowstamp", "12-16 11:00"]], "related": ""})
+        self.assertEqual(rows["sending"]["chips"][0], ["pill sending", "sent to Claude"])
+        self.assertEqual((rows["archived"]["title"], rows["archived"]["right"], rows["archived"]["chips"]), ("Old", [["wno", "W2"]], [["pill done", "done"], stamp]))
         # One pill for head and row: the row's pill is the head's, tooltip included, for every kind of card.
         self.assertEqual(result["samePill"], {name: True for name in rows})
         # The row's tooltip: the title, the summary and what comes next, whole, one to a line; the title's own is gone.
@@ -4675,7 +4686,7 @@ state.streams = [parent, ...many.reverse()]; state.items = [];
 expanded.p = false; const manyLine = lineOf(renderStream(parent).children[0], "childline");
 console.log(JSON.stringify({ closedLine: textOf(closedLine), closedLinks: linksOf(closedLine), leadParts, openHeadLine: lineOf(open.children[0], "childline") !== null,
   opened, rowsShown,
-  under: [textOf(under), linksOf(under), childHead.children.indexOf(under)], childLineOnChild: lineOf(childHead, "childline") !== null, parentUnder: lineOf(closed.children[0], "underline") !== null,
+  under: [textOf(under), linksOf(under), childHead.children.findIndex(row => row.children.includes(under))], childLineOnChild: lineOf(childHead, "childline") !== null, parentUnder: lineOf(closed.children[0], "underline") !== null,
   homeTab, many: textOf(manyLine), childCard: childCard.className, paneCard: paneCard.className, paneUnder: lineOf(paneCard.children[0], "underline") !== null,
   childRow }));
 """
@@ -4689,8 +4700,8 @@ console.log(JSON.stringify({ closedLine: textOf(closedLine), closedLinks: linksO
         self.assertFalse(result["openHeadLine"])
         # A link opens the card (as a log line does) and shows its row. The tab and group it opens: test_layout_0380.
         self.assertEqual((result["opened"], result["rowsShown"]), (["c2", "p"], ["c2", "p"]))
-        # The child's line above its title, the first part of its head: "Parent:", the parent's number and title.
-        self.assertEqual(result["under"], ["Parent: W20 Parent", [["famlink st-idle", "W20 Parent", "Parent"]], 0])
+        # The child's line, in the third row of its head: "Parent:", the parent's number and title.
+        self.assertEqual(result["under"], ["Parent: W20 Parent", [["famlink st-idle", "W20 Parent", "Parent"]], 2])
         self.assertFalse(result["childLineOnChild"])
         self.assertFalse(result["parentUnder"])
         self.assertEqual(result["homeTab"], [["famlink st-you", "W20.1 needs you", "Child 1"], ["famlink st-parked", "W20.5 parked", "Child 5"]])
@@ -4771,7 +4782,9 @@ console.log(JSON.stringify({ dragged, reloaded: split.props["--list-w"] }));
         page = PAGE.read_text()
         script = self.split_script(page) + """
 const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
-const html = (n) => typeof n === "string" ? esc(n) : "<" + n.tag + ' class="' + esc(n.className) + '" title="' + esc(n.title) + '">' + n.children.map(html).join("") + "</" + n.tag + ">";
+// The link to the parent is a button in the row's button, which written markup cannot have: it is a span here.
+const tag = (n) => n.className.startsWith("famlink") ? "span" : n.tag;
+const html = (n) => typeof n === "string" ? esc(n) : "<" + tag(n) + ' class="' + esc(n.className) + '" title="' + esc(n.title) + '">' + n.children.map(html).join("") + "</" + tag(n) + ">";
 const unread = { updatedAt: "2026-12-16T11:00:00Z", readAt: "2026-12-16T10:00:00Z" };
 const cards = [
   Object.assign({ id: "run", no: 3, title: "A running card with a long title", state: "running", summary: "Its summary.", next: "Its next step" }, read),
@@ -4884,7 +4897,7 @@ document.getElementById("out").textContent = JSON.stringify(out);
 let dragging = false, soonTimer = 0;
 state.loaded = COLLECTIONS.length; state.error = "";
 const noop = () => {};
-const readingAnchor = () => null, liveCards = () => [], drawView = noop, watchCardParts = noop, placeBadges = noop, renderBar = noop, renderLog = noop, carryOldAreas = noop, offerFirstCard = noop, drawFirstSteps = noop, drawDriveQuestion = noop;
+const readingAnchor = () => null, liveCards = () => [], drawView = noop, watchCardParts = noop, keepTitleHeights = noop, renderBar = noop, renderLog = noop, carryOldAreas = noop, offerFirstCard = noop, drawFirstSteps = noop, drawDriveQuestion = noop;
 drawTabs = noop; drawAreaChoice = noop; chosenTab = () => null;
 const keepBoxSizes = noop, readBoxSizes = noop, placeOpenMenu = noop, keepJumpMark = noop, chatInView = () => null;
 foldedStates.clear();
@@ -5040,10 +5053,11 @@ run();
         # card's sticky title row and tabs stick at the pane's top. The header's rows sit closer together.
         for rule in [':root[data-view="split"] body { box-sizing: border-box; margin-block: 8px; height: calc(100vh / var(--page-zoom, 1) - 16px); padding-bottom: 12px; }',
                      '.split.on { flex: 1 1 auto; min-height: 240px; display: grid;',
-                     ':root[data-view="split"] .wrap { height: 100%; gap: 8px; }',
-                     ':root[data-view="split"] .pagehead { gap: 6px; }',
-                     ':root[data-view="split"] .pagehead.sticky { padding-bottom: 0; }',
-                     ':root[data-view="split"] header.top { padding-bottom: 6px; }',
+                     ':root[data-view="split"] .wrap { height: 100%; }',
+                     ':root:is([data-view="split"], [data-behind="split"]) .wrap { gap: 8px; }',
+                     ':root:is([data-view="split"], [data-behind="split"]) .pagehead { gap: 6px; }',
+                     ':root:is([data-view="split"], [data-behind="split"]) .pagehead.sticky { padding-bottom: 0; }',
+                     ':root:is([data-view="split"], [data-behind="split"]) header.top { padding-bottom: 6px; }',
                      '.split.on .splitpane { overflow-y: auto; min-height: 0; --head-h: 0px; }',
                      '.splitlist { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; padding: 1px; container: splitlist / inline-size; }']:
             self.assertIn(rule, page)
@@ -5080,23 +5094,22 @@ async function load() {
   for (const c of ["streams", "items"]) state[c] = (await (await realFetch(base + "/api/docs/" + c, { headers: { "X-Board-Token": token } })).json()).docs.map(d => Object.assign({ id: d.id }, d.data));
   render();
 }
-const closer = (name) => (wrapOf(name) || { children: [] }).children.find(n => n.className === "titlepen tabclose");
-const askOf = (name) => row.children.map(w => w.children[0]).find(n => n && n.className === "tabask");
+const askOf = (name) => all(document.getElementById("placeDo")).find(n => n.className === "tabask");
 (async () => {
   state.db = await window.claude.use("db");
   listening = { sessions: ["home", "zed"], home: "" };
   await load();
   const result = {};
-  // Before the server names the home session, no tab has an x.
-  result.unnamedHome = all(row).filter(n => n.className === "titlepen tabclose").length;
+  // Before the server names the home session, no tab can be closed.
+  result.unnamedHome = ["home", "zed", "yan"].filter(closer).length;
   listening = { sessions: ["home", "zed"], home: "home" }; render();
-  result.closers = { all: [row.children[0], ...all(row.children[0])].some(n => n.className === "titlepen tabclose"), home: !!closer("home"), zed: !!closer("zed"), yan: !!closer("yan") };
-  // The x asks in the tab's place, with the Cancel button focused; Cancel writes nothing and puts the tab back.
+  result.closers = { all: all(row.children[0]).some(n => n.className === "infobtn"), home: !!closer("home"), zed: !!closer("zed"), yan: !!closer("yan") };
+  // Close asks in the panel, with the Cancel button focused; Cancel writes nothing and gives the actions back.
   closer("zed").on.click();
   const ask = askOf("zed");
   result.asked = [textOf(ask.children[0]), ask.children.slice(1).map(n => textOf(n)), document.activeElement && document.activeElement.id];
   ask.children[2].on.click(); await tick(); await load();
-  result.cancelled = [posted.length, !!closer("zed"), !!askOf("zed")];
+  result.cancelled = [posted.length, !!document.getElementById("tabclose-zed"), !!askOf("zed")];
   // Close: zed's two open cards in one write, then zed's waiter is ended.
   closer("zed").on.click(); askOf("zed").children[1].on.click(); await tick(); await load();
   result.closed = posted.slice();
@@ -5114,7 +5127,7 @@ const askOf = (name) => row.children.map(w => w.children[0]).find(n => n && n.cl
 })();
 """
         result = self.run_node(script, self.info["token"])
-        # An x on the other sessions' tabs only: not on All, not on the home session's.
+        # Close for the other sessions only: All has no i, and the home session's tab never closes.
         self.assertEqual(result["closers"], {"all": False, "home": False, "zed": True, "yan": True})
         self.assertEqual(result["unnamedHome"], 0)
         self.assertEqual(result["asked"], ["Close the tab of zed? Its 2 open cards (1 ask waiting for you) go to the archive; \u201cBring back to the board\u201d brings them back.",
@@ -5165,7 +5178,7 @@ for (const [name, s] of Object.entries(cards)) {
   const node = drawCard(s);
   const head = node.children[0];
   result[name] = { lines: all(head).filter(n => String(n.className).startsWith("stream-line")).map(n => [n.tag, textOf(n)]),
-                   tooltip: all(head).find(n => n.className === "stream-title").title,
+                   tooltip: all(head).find(n => n.className.split(" ")[0] === "stream-title").title,
                    buttons: all(all(node).find(n => n.className === "noterow")).filter(n => n.tag === "button").map(textOf),
                    remind: remindOffered(s) };
 }
@@ -5176,7 +5189,7 @@ console.log(JSON.stringify(result));
         result = self.run_page_code(script)
         london = " Repeats daily at 09:00 Europe/London."
         self.assertEqual(result["parked"]["lines"], [["span", "Next run 2026-12-17 11:00 GMT+2." + london]])
-        self.assertEqual(result["parked"]["tooltip"], "Next run 2026-12-17 11:00 GMT+2." + london)
+        self.assertEqual(result["parked"]["tooltip"], "parked\nNext run 2026-12-17 11:00 GMT+2." + london)
         self.assertEqual(result["late"]["lines"], [["span", "Next run 2026-12-16 11:00 GMT+2. Waiting for Claude to run it." + london]])
         self.assertEqual(result["paused"]["lines"], [["span", "Paused." + london]])
         self.assertEqual(result["running"]["lines"], [["span", "Running now. Repeats every 6 hours."]])

@@ -171,7 +171,7 @@ finish({ during, foldedDuring, after: groups().map(g => [g[0], g[1]]) });
 const result = { parent: byId("head-w2").querySelector(".childline").textContent, childShown: !!byId("head-w2-1") };
 byId("head-w2").querySelector(".childline .famlink").click(); await wait(300);
 result.child = { shown: !!byId("head-w2-1"), open: byId("head-w2-1").getAttribute("aria-expanded"), idleOpen: !byId("group-idle").classList.contains("folded"),
-                 under: byId("head-w2-1").querySelector(".underline").textContent, underFirst: byId("head-w2-1").firstElementChild.className };
+                 under: byId("head-w2-1").querySelector(".underline").textContent, rows: [...byId("head-w2-1").children].map(e => e.className) };
 byId("head-w2-1").querySelector(".underline .famlink").click(); await wait(300);
 result.parentOpen = byId("head-w2").getAttribute("aria-expanded");
 result.parentLead = byId("head-w2").closest(".stream").querySelector(".lead .childline").textContent;
@@ -179,7 +179,7 @@ finish(result);
 """)
         self.assertEqual(result["parent"], "W2.1")
         self.assertFalse(result["childShown"])
-        self.assertEqual(result["child"], {"shown": True, "open": "true", "idleOpen": True, "under": "Parent: W2 Card w2", "underFirst": "familyline underline"})
+        self.assertEqual(result["child"], {"shown": True, "open": "true", "idleOpen": True, "under": "Parent: W2 Card w2", "rows": ["toprow", "chiprow", "relations"]})
         self.assertEqual(result["parentOpen"], "true")
         self.assertEqual(result["parentLead"], "W2.1")
 

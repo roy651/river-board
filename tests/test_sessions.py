@@ -346,7 +346,7 @@ def page_session_script(records, now, sessions=(), home="home"):
     """The page's session helpers under node with the record and the clock given."""
     page = PAGE.read_text()
     consts = [line for line in page.splitlines() if line.startswith(("const NOT_LISTENING_AFTER_MS", "const BUSY_AWAY_MS", "const pageOpenedAt", "const leftAt"))]
-    names = ["cardSession", "sessionsAtWork", "sessionNames", "sessionLabels", "sessionLabel", "ownerChip", "waits", "isBusy", "notListening", "notListeningTip",
+    names = ["cardSession", "areaEntries", "sessionsAtWork", "sessionNames", "sessionLabels", "sessionLabel", "sessionChip", "waits", "isBusy", "notListening", "notListeningTip",
              "sessionRecords", "nameHeard", "hooksSeen", "sessionRecord", "recordHover", "stopOf", "stopTime", "stopWords", "sessionMarks", "markSpans"]
     helpers = ["zoneName", "applyZone", "logTime", "showTime"]
     el_line = next(line for line in page.splitlines() if line.startswith("const el = "))
@@ -382,7 +382,7 @@ class SessionPageTest(RecordTestBase):
         }
         script = page_session_script(records, now, sessions=["genai-ingest"]) + """
 const names = ["genai-ingest", "river-board-mgmt", "old-change", "apart", "codexer", "nobody"];
-const chip = ownerChip("river-board-mgmt");
+const chip = sessionChip("river-board-mgmt")[0];
 console.log(JSON.stringify({
   hover: names.map(recordHover),
   marks: names.map(n => sessionMarks(n).map(m => m.text)),
@@ -396,7 +396,7 @@ console.log(JSON.stringify({
                                            "bbbbbbbb · Claude Code · last heard 13:20",
                                            "019b2a6e · Codex · hooks seen 14:02 · started in proj", ""])
         self.assertEqual(result["marks"], [["two names"], ["two names", "changed"], [], [], [], []])
-        self.assertEqual(result["chip"], ["chip owner notlistening", "river-board-mgmttwo nameschanged",
+        self.assertEqual(result["chip"], ["chip owner", "river-board-mgmt two names changed",
                                           "d159aa24 · Claude Code · last heard 14:00 · started in island-platform"])
 
     def run_page_code(self, script):

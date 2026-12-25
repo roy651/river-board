@@ -181,7 +181,7 @@ const steps = []; draw({ clocks: false }); document.querySelector(".wrap").style
 for (let width = 1700; width > 220; width -= 6) { document.querySelector(".wrap").style.width = width + "px"; fitHeader(); const now = top_.className.split(" ").slice(1).join(" "); if (steps[steps.length - 1] !== now) steps.push(now); }
 finish({ steps });
 """)
-        steps = ["nocurve", "noclock", "signs", "nosearch", "noml", "nousage", "wrapall"]
+        steps = ["noclock", "nonames", "signs", "nosearch", "noml", "nousage", "wrapall"]
         self.assertEqual(result["steps"], [" ".join(steps[:n]) for n in range(len(steps) + 1)])
 
     def test_the_words_the_signs_stand_for(self):
@@ -190,7 +190,7 @@ const words = (id) => { const e = byId(id), dot = e.querySelector(".statedot"), 
 """
         wide = self.probe(1440, look + """
 draw({ clocks: true, tabs: true }); await wait(30);
-const boxes = [...document.querySelectorAll(".agentbox")].filter(seen).map(e => e.textContent), clock = byId("clock"), phone = byId("mirrorChip"), out = { need: words("needChip"), session: words("listening"), boxes, label: byId("usageOpen").getAttribute("aria-label") };
+const boxes = [...document.querySelectorAll(".agentname, .agentbox")].filter(seen).map(e => e.textContent), clock = byId("clock"), phone = byId("mirrorChip"), out = { short: top_.classList.contains("nonames"), need: words("needChip"), session: words("listening"), boxes, label: byId("usageOpen").getAttribute("aria-label") };
 Object.assign(out, { clock: [clock.innerText.trim(), clock.title], phone: [phone.innerText.trim(), seen(phone.querySelector("svg")), phone.title === phone.ariaLabel, phone.title, phone.getAttribute("href")] });
 const others = {};
 for (const [name, mirror] of Object.entries({ shared: Object.assign({}, MIRROR, { readRefused: true }), off: { id: "mirror", wanted: true, state: "off", handledWanted: true, error: "no tool" }, soon: { id: "mirror", wanted: true } })) {
@@ -199,7 +199,7 @@ for (const [name, mirror] of Object.entries({ shared: Object.assign({}, MIRROR, 
 finish(Object.assign(out, { others }));
 """)
         self.assertEqual((wide["need"]["text"], wide["need"]["seen"], wide["session"]["text"], wide["session"]["seen"]), ("1 needs you", True, "running", True))
-        self.assertEqual(wide["boxes"], ["Cl", "Cx", "An", "Bo"])
+        self.assertEqual(wide["boxes"], ["Cl", "Cx", "An", "Bo"] if wide["short"] else ["Claude", "Codex", "Antigravity", "Bob"])
         for words in ("Claude: 95% of 7 days", "Codex: 41%", "Antigravity: 2%", "Bob: 2.02 coins today"):
             self.assertIn(words, wide["label"])
         self.assertRegex(wide["clock"][0], r"^(Last change\s*)?12-01 18:01$")
@@ -256,7 +256,7 @@ finish({ before, open, after: look() });
 const look = () => [seen(byId("homeInfo")), [...document.querySelectorAll("#boardTabs .sessiontab")].filter(t => t.querySelector(".infobtn")).map(t => t.querySelector(".tab").textContent)];
 draw({ tabs: false }); const alone = look(); draw({ tabs: true }); finish({ alone, tabs: look() });
 """, records)
-        self.assertEqual((result["alone"], result["tabs"]), ([True, []], [False, ["home1"]]))
+        self.assertEqual((result["alone"], result["tabs"]), ([True, []], [False, ["home1", "docs"]]))
 
 
 class AgentLettersTest(unittest.TestCase):

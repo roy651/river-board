@@ -37,7 +37,7 @@ result.clicked = calls.filter(c => c[0] === "watch").map(c => c[1]); result.open
 setView("split"); chooseCard("w1"); await wait(100);
 result.rows = document.querySelectorAll("#splitList .titletalk").length;
 const pane = [...document.querySelectorAll("#splitPane .titletalk")];
-result.pane = pane.map(b => ({ label: b.getAttribute("aria-label"), inHeadline: !!b.closest(".headline"), inTail: !!b.closest(".titletail") }));
+result.pane = pane.map(b => ({ label: b.getAttribute("aria-label"), inTail: !!b.closest(".titletail") }));
 byId("splitPane").querySelector(".titletalk").click(); await wait(50);
 result.paneClicked = calls.filter(c => c[0] === "watch").map(c => c[1]).slice(-1)[0];
 finish(result);
@@ -55,10 +55,10 @@ class IconTest(unittest.TestCase):
         self.assertEqual(result["clicked"], [["bob", "w1"]])
         self.assertEqual(result["opened"], "false")
 
-    def test_in_the_split_view_it_is_in_the_panes_line_of_tags_and_not_in_the_rows(self):
+    def test_in_the_split_view_it_is_after_the_panes_title_and_not_in_the_rows(self):
         result = probe_in_frame(self, 1280, FIXTURE, "await wait(300);\n" + HEADS, ["--virtual-time-budget=30000"])
         self.assertEqual(result["rows"], 0)
-        self.assertEqual(result["pane"], [{"label": "Read Bob's conversation", "inHeadline": True, "inTail": False}])
+        self.assertEqual(result["pane"], [{"label": "Read Bob's conversation", "inTail": True}])
         self.assertEqual(result["paneClicked"], ["bob", "w1"])
 
 

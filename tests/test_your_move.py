@@ -70,11 +70,10 @@ finish({ place: Object.fromEntries(ids.map(id => [id, place(id)])), pills: Objec
   edge: [frame("run"), frame("plain-run")], link: byId("blocker-blk").className, parked: headLines("prk"), stored: state.streams.find(s => s.id === "run").state });""")
         self.assertEqual(result["place"], {"run": "you", "blk": "you", "idl": "you", "prk": "you", "mine": "you", "plain-run": "running", "plain-idl": "idle", "plain-prk": "parked",
                                            "fin": "done", "old": "archive", "note-n1": "incoming"})
-        need = "1 needs you"
         self.assertEqual({id: result["pills"][id] for id in ("run", "blk", "idl", "prk", "mine")},
-                         {"run": ["your move", "running", need], "blk": ["your move", "blocked by W9", need], "idl": ["your move", need], "prk": ["your move", "parked", need], "mine": ["your move", need]})
-        self.assertEqual({id: result["pills"][id][0] for id in ("plain-run", "plain-prk", "fin", "old", "note-n1")},
-                         {"plain-run": "running", "plain-prk": "parked", "fin": "done", "old": "running", "note-n1": "incoming"})
+                         {"run": ["your move", "running"], "blk": ["your move", "blocked by W9"], "idl": ["your move"], "prk": ["your move", "parked"], "mine": ["your move"]})
+        self.assertEqual({id: result["pills"][id] for id in ("plain-run", "plain-prk", "fin", "old", "note-n1")},
+                         {"plain-run": ["running"], "plain-prk": ["parked"], "fin": ["done", "your move"], "old": ["running", "your move"], "note-n1": ["incoming"]})
         self.assertEqual(result["band"], "Needs you, 5 cards")
         self.assertIn(" st-you", result["edge"][0])
         self.assertIn(" st-running", result["edge"][1])
@@ -203,7 +202,7 @@ change("streams", "w2", { state: "you" }); out.handed = [group("w2"), document.a
 // Left with the words in the box: under You it would be out of sight, so it still stays.
 document.activeElement.blur(); press(byId("head-w3")); await wait(30); out.left = [group("w2"), byId("ask-w2").value];
 type(byId("ask-w2"), ""); press(byId("head-w3")); await wait(30); out.cleared = group("w2"); finish(out);""", folds=["you"])
-        self.assertEqual(result["asked"], ["running", ["your move", "running", "1 needs you"], "2 need you", "ask-w2", "Half a thou"])
+        self.assertEqual(result["asked"], ["running", ["your move", "running"], "2 need you", "ask-w2", "Half a thou"])
         self.assertEqual((result["handed"], result["left"], result["cleared"]), (["running", "ask-w2"], ["running", "Half a thou"], None))
 
     def test_a_card_with_the_focus_moves_to_you_once_it_is_left(self):

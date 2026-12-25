@@ -246,12 +246,12 @@ const press = async (id) => { const b = byId(id); b.focus(); b.click(); await wa
         return {"docs": dict({"streams": streams, "items": items, "meta": [{"id": "areas", "areas": list(areas)}] if areas else []}, **docs), "listening": {"sessions": list(sessions), "home": "home"}}
 
     def test_no_tabs_with_one_session_and_no_area_and_no_setting_for_them(self):
-        result = self.probe({"docs": {"streams": [card("a", 1, "you", area="Old tag")]}}, self.TABS + "finish({ tabs: tabs(), setting: !!byId('tabsOpts'), tag: document.querySelector('.areatag').textContent });")
+        result = self.probe({"docs": {"streams": [card("a", 1, "you", area="Old tag"), card("b", 2, "idle")]}}, self.TABS + "finish({ tabs: tabs(), setting: !!byId('tabsOpts'), tag: document.querySelector('.areatag').textContent });")
         self.assertEqual((result["tabs"], result["setting"], result["tag"]), (None, False, "Old tag"))
 
     def test_all_then_each_sessions_own_tab_followed_by_its_areas(self):
         result = self.probe(self.fixture(), self.TABS + """
-const result = { tabs: tabs(), run: [...document.querySelectorAll(".runby")].map(n => [n.textContent, n.classList.contains("listens"), n.closest(".tab").title]) };
+const result = { tabs: tabs(), run: ["tab-a:ops", "tab-a:lab"].map(id => byId(id).title) };
 const shownOn = {};
 for (const [id] of result.tabs) { await press(id); shownOn[id] = shown(); }
 result.shownOn = shownOn; result.kept = localStorage.getItem("board-tab");
@@ -260,24 +260,26 @@ result.renamed = tabs().filter(t => t[2] === "true");
 finish(result);
 """)
         # The count is of cards, not of asks: the one card in Lab has two.
-        self.assertEqual(result["tabs"], [["tab-*", "All1", "true"], ["tab-s:", "home", "false"], ["tab-a:ops", "Opshome", "false"], ["tab-s:beta", "beta", "false"], ["tab-a:lab", "Labbeta1", "false"]])
-        self.assertEqual(result["run"], [["home", True, "Run by session home, listening"], ["beta", True, "Run by session beta, listening"]])
+        self.assertEqual(result["tabs"], [["tab-*", "All1", "true"], ["tab-s:", "home", "false"], ["tab-a:ops", "Ops", "false"], ["tab-s:beta", "beta", "false"], ["tab-a:lab", "Lab1", "false"]])
+        self.assertEqual(result["run"], ["Run by session home, listening", "Run by session beta, listening"])
         # A card in an area is on that tab only; a name no area has leaves it on its owner's own tab.
         self.assertEqual(result["shownOn"], {"tab-*": ["l", "a", "o", "b", "tag"], "tab-s:": ["a", "tag"], "tab-a:ops": ["o"], "tab-s:beta": ["b"], "tab-a:lab": ["l"]})
         # The chosen tab is kept by the area, not by its name.
-        self.assertEqual((result["kept"], result["renamed"]), ("a:lab", [["tab-a:lab", "Laboratorybeta1", "true"]]))
+        self.assertEqual((result["kept"], result["renamed"]), ("a:lab", [["tab-a:lab", "Laboratory1", "true"]]))
 
     def test_an_area_of_one_session_brings_the_tabs_without_naming_the_session(self):
         fixture = self.fixture(areas=[OPS], sessions=["home"], streams=[card("a", 1, "you"), card("o", 3, "running", area="Ops")], items=[])
         result = self.probe(fixture, self.TABS + "finish({ tabs: tabs() });")
         self.assertEqual([tab[1] for tab in result["tabs"]], ["All", "home", "Ops"])
 
-    def test_the_sessions_record_stays_on_its_own_tab(self):
+    def test_the_sessions_record_is_behind_the_i_of_its_own_tab(self):
         record = {"agent": "claude", "agentName": "Claude Code", "folder": "/work/proj", "names": {"beta": {"listening": True, "since": "2026-12-21T10:00:00Z"}}}
         fixture = self.fixture()
         fixture["listening"]["records"] = {"abcdef1234567890": record}
-        result = self.probe(fixture, self.TABS + "finish({ info: [...byId('boardTabs').querySelectorAll('.infobtn')].map(b => b.previousElementSibling.id), hover: byId('tab-s:beta').title });")
-        self.assertEqual(result["info"], ["tab-s:beta"])
+        result = self.probe(fixture, self.TABS + """
+const about = {}; for (const b of byId('boardTabs').querySelectorAll('.infobtn')) { b.click(); await wait(30); about[b.previousElementSibling.id] = byId('sessionBody').textContent; closePlacePanel(); }
+finish({ about, hover: byId('tab-s:beta').title });""")
+        self.assertEqual({key: "/work/proj" in text for key, text in result["about"].items()}, {"tab-s:": False, "tab-a:ops": False, "tab-s:beta": True, "tab-a:lab": False})
         self.assertTrue(result["hover"].startswith("abcdef12 · Claude Code · listening since"), result["hover"])
 
     def test_plus_adds_an_area_with_the_keyboard_and_a_new_card_in_the_tabs_area(self):
@@ -392,39 +394,39 @@ finish({ lit: await drop("note", "tab-a:lab") });
         self.assertFalse(result["lit"])
         self.assertEqual([c for c in result["calls"] if c[0] in ("moveToArea", "batch", "set meta/order")], [])
 
-    def test_an_areas_menu_renames_gives_and_closes_it_with_the_keyboard(self):
+    def test_an_areas_panel_renames_gives_and_closes_it_with_the_keyboard(self):
         result = self.probe(self.fixture(), self.TABS + """
 const result = {};
-await press("areamenu-lab");
-result.menu = [buttons(byId("areamenulist-lab")), document.activeElement.id];
-key(document, "Escape"); await wait(30); result.escaped = [byId("areamenulist-lab").hidden, document.activeElement.id];
-await press("areamenu-lab"); await press("arearename-lab");
+await press("info-a:lab");
+result.menu = [buttons(byId("placeDo")), document.activeElement.id];
+key(document.activeElement, "Escape"); await wait(30); result.escaped = [!sessionDialog.open, document.activeElement.id];
+await press("info-a:lab"); await press("arearename-lab");
 result.rename = [document.activeElement.id, byId("areachange-lab").value];
 type(byId("areachange-lab"), "Labs"); byId("areachange-lab").closest("form").requestSubmit(); await wait(50);
 result.renamed = [!!byId("areachange-lab"), document.activeElement.id];
-await press("areamenu-lab"); await press("areagive-lab");
+await press("areagive-lab");
 result.give = [...byId("areachange-lab").options].map(o => o.value);
 byId("areachange-lab").value = "home"; byId("areachange-lab").dispatchEvent(new Event("change")); await wait(30);
 result.says = byId("areachange-lab").closest("form").querySelector("span").textContent;
 await press("areachange-go");
-await press("areamenu-lab"); await press("areaclose-lab");
+await press("areaclose-lab");
 result.close = byId("areachange-go").closest("form").textContent;
 window.board.changeAreas = async () => { throw new Error("no such area"); };
 await press("areachange-go"); result.refused = byId("areachange-go").closest("form").querySelector(".err").textContent;
 await press("areachange-cancel"); result.cancelled = document.activeElement.id;
 finish(result);
 """)
-        self.assertEqual(result["menu"], [["Rename...", "Give to another session...", "Close..."], "arearename-lab"])
-        self.assertEqual(result["escaped"], [True, "areamenu-lab"])
-        self.assertEqual((result["rename"], result["renamed"]), (["areachange-lab", "Lab"], [False, "areamenu-lab"]))
+        self.assertEqual(result["menu"], [["Rename", "Give to another session", "Close"], "sessionDialog"])
+        self.assertEqual(result["escaped"], [True, "info-a:lab"])
+        self.assertEqual((result["rename"], result["renamed"]), (["areachange-lab", "Lab"], [False, "arearename-lab"]))
         self.assertEqual((result["give"], result["says"]), (["", "home"], "home runs Lab then. Its 1 open card goes along, and home wakes once."))
         self.assertEqual(result["close"], "Close Lab? Its 1 open card goes back to beta's own area.CloseCancel")
-        self.assertEqual((result["refused"], result["cancelled"]), ("Not changed: no such area.", "areamenu-lab"))
+        self.assertEqual((result["refused"], result["cancelled"]), ("Not changed: no such area.", "areaclose-lab"))
         self.assertEqual([c[1] for c in result["calls"] if c[0] == "changeAreas"], [{"action": "rename", "id": "lab", "name": "Labs"}, {"action": "give", "id": "lab", "session": "home"}])
 
     def test_a_session_that_runs_areas_does_not_close_its_tab(self):
         result = self.probe(self.fixture(), self.TABS + """
-byId("tab-s:beta").parentElement.querySelector(".tabclose").click(); await wait(50);
+await press("info-s:beta"); await press("tabclose-beta");
 const result = { ask: document.querySelector(".tabask").textContent, focus: document.activeElement.id };
 await press("tabclose-cancel"); result.tab = !!byId("tab-s:beta");
 finish(result);
@@ -450,13 +452,13 @@ finish({ left: keys.filter(k => localStorage.getItem(k) !== null), tab: localSto
         self.assertEqual([c[1] for c in result["calls"] if c[0] == "changeAreas"], [{"action": "add", "name": "Plans", "session": "home"}])
         self.assertEqual((result["left"], result["tab"]), ([], "a:new"))
 
-    def test_the_tabs_and_their_menus_fit_390_px(self):
+    def test_the_tabs_and_their_panels_fit_390_px(self):
         areas = [LAB, OPS] + [{"id": "x" + str(n), "name": "A rather long area name " + str(n), "session": "beta"} for n in range(4)]
         result = self.probe_at(390, self.fixture(areas=areas), self.TABS + """
 const wide = () => document.documentElement.scrollWidth, result = { tabs: tabs().length, wide: [wide()] };
-await press("areamenu-lab"); const r = byId("areamenulist-lab").getBoundingClientRect(); result.menu = [r.left >= 0, r.right <= innerWidth]; result.wide.push(wide());
+await press("info-a:lab"); const r = sessionDialog.getBoundingClientRect(); result.menu = [r.left >= 0, r.right <= innerWidth]; result.wide.push(wide());
 await press("areagive-lab"); result.wide.push(wide());
-await press("areachange-cancel"); await press("newStream"); await press("addArea"); const f = byId("addMenu").getBoundingClientRect(); result.add = [f.left >= 0, f.right <= innerWidth]; result.wide.push(wide());
+await press("areachange-cancel"); closePlacePanel(); await press("newStream"); await press("addArea"); const f = byId("addMenu").getBoundingClientRect(); result.add = [f.left >= 0, f.right <= innerWidth]; result.wide.push(wide());
 finish(result);
 """)
         self.assertEqual((result["tabs"], result["wide"], result["menu"], result["add"]), (9, [390] * 4, [True, True], [True, True]))

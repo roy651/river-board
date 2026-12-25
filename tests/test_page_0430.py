@@ -60,7 +60,7 @@ finish(result);
 """
         result = self.probe(fixture, script)
         self.assertEqual((result["order"], result["manual"]), (["w1", "w3", "w2"], ["w1", "w3", "w2"]))
-        self.assertEqual((result["finished"], result["asks"], result["need"]), (["finished, unread", "new"], ["your move", "1 needs you"], False))
+        self.assertEqual((result["finished"], result["asks"], result["need"]), (["finished, unread"], ["your move"], False))
         self.assertEqual(result["opens"], ["true", "ReadFinished: Released, all green", True, True])
         self.assertEqual(result["ask"], ["Finished: Released, all green", ["Read"], False])
         self.assertEqual([write["data"]["choice"] for name, writes in result["calls"] if name == "batch" for write in writes if write.get("doc_id") == "fin"], ["Read"])
@@ -193,8 +193,8 @@ finish(Object.assign(result, { sends }));
         note, first = team_note("note-n1", fyi=True, area="Board development")
         result = self.probe(self.board([note], [first]), """
 byId("head-note-n1").click(); await wait(50);
-const title = document.querySelector("#head-note-n1 .stream-title"), form = byId("src-note-n1-inote-n1");
-const result = { chip: title.firstElementChild.textContent, title: state.streams[0].title, buttons: buttons(form).filter(t => t.length > 1).slice(1) };
+const form = byId("src-note-n1-inote-n1");
+const result = { chip: document.querySelector("#head-note-n1 .areatag").textContent, title: state.streams[0].title, buttons: buttons(form).filter(t => t.length > 1).slice(1) };
 const now = () => byId("src-note-n1-inote-n1");
 type(byId("teamtext-note-n1"), "Thanks"); button(form, "Got it").click(); await wait(30); result.unsent = [byId("teamtext-note-n1").value, now().textContent.includes("Your reply is not sent")];
 button(now(), "Reply to Alice").click(); await wait(30); button(now(), "Got it").click(); await wait(30);

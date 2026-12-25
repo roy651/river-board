@@ -3059,13 +3059,14 @@ function noteArea(s) {
   return chip;
 }
 // The one area chip of a card: the area's name, or for a card in a session's own area that session's label. A teammate's note
-// that is in no area here has the area it was sent from. None on an area's own tab, nor on a board with one area only.
+// that is in no area here has the area it was sent from. None on an area's own tab, nor on a board with one area only, and the
+// session's label only on a board with tabs.
 function areaName(s) { return cardArea(s) || sessionLabel(cardSession(s)) || cardSession(s) || "home session"; }
 function areaChip(s) {
   if (s.team && typeof s.team.area === "string" && s.team.area && !cardArea(s)) return [noteArea(s)];
   if (chosenTab() !== null) return [];
-  const names = new Set(boardTabs().map(t => t.name).concat(state.streams.filter(c => !c.archived).map(areaName), areaName(s)));
-  return names.size > 1 ? [el("span", "areatag", areaName(s))] : [];
+  const tabs = boardTabs(), names = new Set(tabs.map(t => t.name).concat(state.streams.filter(c => !c.archived).map(areaName), areaName(s)));
+  return names.size > 1 && (tabs.length || cardArea(s)) ? [el("span", "areatag", areaName(s))] : [];
 }
 // A track's filter in words, as the tracking card names it: "state changes", "\"deploy\" in news or next".
 const TRACK_FILTERS = [["any", "Any change"], ["state", "State changes"], ["decision", "New decisions"], ["phrase", "A phrase in news or next"], ["done", "Done only"]];
@@ -5937,6 +5938,7 @@ function closePlacePanel() {
   const key = panelKey;
   panelKey = null; areaChange = null; closingTab = null;
   for (const name of Object.keys(relabeling)) delete relabeling[name];
+  document.getElementById("placeDo").replaceChildren();
   if (sessionDialog.open) sessionDialog.close();
   render(); focusFirst("info-" + key, boardTabs().length ? "tab-*" : "homeInfo");
 }
@@ -5966,7 +5968,8 @@ function drawPlacePanel() {
 }
 // Rename, Give to another session (an area's, while the page knows another session) and Close (not for the home session), or the
 // form that one of them opened.
-function placeActions({ key, session, entry, name }) {
+function placeActions(place) {
+  const { key, session, entry, name } = place;
   if (!state.canWrite) return [];
   const action = (id, label, open) => { const b = el("button", null, label); b.type = "button"; b.id = id; b.addEventListener("click", open); return b; };
   if (entry) {

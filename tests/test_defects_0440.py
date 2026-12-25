@@ -63,7 +63,7 @@ finish({ before, sent, after: look() });""")
 
     def test_no_button_of_a_title_wraps_alone(self):
         look = """
-const lines = {};
+const lines = {}; expanded.w1 = expanded.w2 = true; render();  // a closed card's title is one line and wraps nowhere
 for (let width = 380; width <= 460; width += 4) {
   byId("frameWidth") || document.body.append(Object.assign(document.createElement("style"), { id: "frameWidth" }));
   byId("frameWidth").textContent = "#streams { max-width: " + width + "px; }"; await wait(10);
