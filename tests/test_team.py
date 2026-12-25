@@ -28,6 +28,7 @@ SERVER = SKILL / "board_server.py"
 CLI = SKILL / "board.py"
 sys.path.insert(0, str(SKILL))
 import board  # noqa: E402
+import board_notes  # noqa: E402
 import board_team  # noqa: E402
 
 
@@ -835,6 +836,33 @@ class NoteLinkTest(unittest.TestCase):
             writes, _ = board_cards.move_under_writes(self.store.docs["streams"], card_id, "b3")
             self.store.write(writes)
         self.assertEqual((self.card("note-n7")["owner"], self.card("plain").get("owner")), ("review", None))
+
+    def test_a_taken_note_fills_its_card_from_the_note(self):
+        text = "The repository moves tonight.\n\nUse a fresh clone and tell me what is in progress."
+        self.event({"type": "note", "note": {"id": "n8", "from": {"id": "bob", "name": "Bob"}, "to": [{"id": "alice", "name": "Alice"}], "text": text, "fyi": False, "at": "2026-12-24T15:01:30Z"}})
+        self.link.take({"card": "note-n8"})
+        card = self.card("note-n8")
+        self.assertEqual(card["state"], "idle")
+        self.assertEqual(card["blocks"], [{"t": "h", "v": "Note from Bob, 12-24 15:01 UTC"},
+                                          {"t": "p", "v": "The repository moves tonight."},
+                                          {"t": "p", "v": "Use a fresh clone and tell me what is in progress."}])
+        self.assertGreaterEqual(card["blocksAt"], card["updatedAt"])  # the store stamps blocksAt as it writes them
+        self.assertEqual(card["summary"], "Bob's note: The repository moves tonight.")
+        self.assertEqual(card["news"], "Taken from Bob's note.")
+        self.assertEqual(card["next"], "Read Bob's note in Updates and decide what to do with it.")
+
+    def test_a_taken_note_keeps_what_its_card_already_says(self):
+        self.event({"type": "note", "note": {"id": "n9", "from": {"id": "bob", "name": "Bob"}, "to": [{"id": "alice", "name": "Alice"}], "text": "Look", "fyi": False, "at": "2026-12-24T15:01:30Z"}})
+        self.store.write([{"op": "update", "collection": "streams", "doc_id": "note-n9", "data": {"summary": "Mine", "blocks": [{"t": "p", "v": "Kept"}]}}])
+        written = self.card("note-n9")["blocksAt"]
+        time.sleep(0.01)
+        self.link.take({"card": "note-n9"})
+        card = self.card("note-n9")
+        self.assertEqual((card["summary"], card["blocks"], card["news"]), ("Mine", [{"t": "p", "v": "Kept"}], "Taken from Bob's note."))
+        self.assertEqual(card["blocksAt"], written)  # the kept blocks keep their time
+        self.assertEqual(board_notes.taken_card({}, {"blocks": []}), {})  # a note without words leaves the card as it is
+        many = board_notes.taken_card({}, {"by": {"name": "Bob"}, "blocks": [{"t": "p", "v": "\n\n".join(str(n) for n in range(250))}]})
+        self.assertEqual((len(many["blocks"]), many["blocks"][-1]["v"][:7]), (200, "198\n\n19"))  # what a hub takes on a shared card
 
     def test_the_waiter_wakes_once_for_each_new_team_note(self):
         card = {"id": "note-n1", "no": 5, "title": "From Bob: Look", "state": "incoming", "team": {"role": "recipient"}}

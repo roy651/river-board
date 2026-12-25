@@ -6,6 +6,12 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.52.2 (2026-12-25)
+
+- **A note you take keeps its words on its card.** Take it used to close the note and leave an empty card, with the note only in the transcript.
+  The card now shows the note under Updates (who sent it and when, then its paragraphs), with a summary, the news "Taken from Alice's note." and a next
+  step. What the card already said stays as it was.
+
 ## 0.52.1 (2026-12-25)
 
 - The header shows how much of its week, or of its month, each agent has used. The 5 hours are in the panel.
