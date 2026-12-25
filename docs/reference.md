@@ -84,6 +84,9 @@ check off there.
 
 - **One card per work stream**, with a status, a stable title and a one-line tagline that says what is new, what
   blocks, or whose move it is. Cards that need you come first, cards with news second.
+- **A card's rows**: its title with the number at the right, a dot before the number when there is news since you last read, then its
+  state, its area and the date, and, when it has one, its parent. A long title is cut; hover it, or open the card, for all of it. "your move · 2" says
+  that two questions wait for you. The row under the chips is the place of relations between cards.
 - **Rename a card**: the pencil after a card's title lets you change the title on the page. Its number stays.
 - **Card numbers**: every card has a number, W1, W2 and so on, given once and never reused. Say "merge W3 into W7"
   and Claude knows which cards you mean. A click on the number copies it. A result card of a recurring card is
@@ -108,7 +111,7 @@ check off there.
   cards. Press Connect, with the name it proposes or your own, and it works on the board: nothing is typed, and it spends nothing
   before that. "Not this one" is remembered for that conversation. See [Connecting a session](#connecting-a-session).
 - **"not listening"**: a session that owns a card on the board and has had no waiter connected for a minute is marked
-  "not listening" on its cards' session chips and its session tab, and, for the home session, on the header's chip.
+  "not listening" in red on its cards and its session tab, and, for the home session, on the header's chip.
   Its replies wait until it listens again. A shorter gap, such as a reconnect, shows nothing. A busy session, one
   with a running card or a reply it has not closed, gets ten minutes, since its waiter ends at every wake.
 - **"sent to Claude"**: while a reply or a note on a card waits for Claude to read it, the card's state pill says so.
@@ -146,7 +149,7 @@ check off there.
   session what to use; a card that has one from before 0.45.0 shows under Idle as "unknown state <its state>". Within a group, news first, but
   parked cards by due time only, soonest first. The split view's list uses the same groups. When the order changes
   while you read, the card you look at stays in place. A card's left edge carries its state's colour. A sub-card
-  (W57.1) sits in its own state's group, not beside its parent, with a line above its title, "Parent: W57 <title>". Its
+  (W57.1) sits in its own state's group, not beside its parent, with a line under its chips, "Parent: W57 <title>". Its
   parent shows a line of the children still in play (number and state, or "needs you"), at most six and "+N". Each
   name is a link that opens that card, also when another tab or a folded group hides it (the tab changes, and the
   opened group is not kept). A recurring card's result keeps its "From W57 <title>, run ..." line.
@@ -162,8 +165,8 @@ check off there.
   zone, Order cards manually, Alerts, Show pins, Show the log, Keep the header in view. The i beside a setting says what it means. At
   the foot: What's new, First steps, Connection check, Install as an app, and the version of the board server that is running, which
   stays the older one until that server restarts.
-- **A split view per viewer**, the toggle after Expand all: the cards as a list at the left (a first line of
-  number, pills, area and last change, then the title, two lines at most) and the chosen card, open, at the right, as in Gmail or Outlook. Drag the
+- **A split view per viewer**, the toggle after Expand all: the cards as a list at the left (with the rows of
+  the cards: title and number, then state, area and last change, then the parent) and the chosen card, open, at the right, as in Gmail or Outlook. Drag the
   line between them to resize the list (56 px to half the page; double-click for a third), and use Arrow Up and
   Arrow Down in the list. Narrower than 240 px a row shows the number and the title, with a dot when the card needs
   you, and the Log shows only its summary line; narrower than 160 px, the number alone without its W (20.1), in the
@@ -175,7 +178,7 @@ check off there.
 - **A header that keeps to one row**: the title (cut with an ellipsis on a short row, the full title on hover), a
   chip with the number of items that need you, the session chip, the phone page's sign, the board's last change time (a clock and `HH:MM`, with
   the date when it is not today, and the full time on hover), the usage strip and the cog. When the row is short, it gives way in this order: the
-  curve of the last hours, the last change time (it is on the strip's hover and in its panel), the words of the chips and the length of the bars,
+  last change time (it is on the strip's hover and in its panel), the agents' names (two letters stand for each), the words of the chips and the length of the bars,
   the search box, all agents but the fullest one, and the strip, which is then an icon. The chips are then signs with their words on
   hover: a number, and a dot that is filled while the session runs, a ring while it listens, crossed when it does not. "not listening" stays
   a word until the strip is an icon. Only when even that is too wide (a phone, a large Size) does it wrap. Countdowns, when set, take a second
@@ -184,8 +187,8 @@ check off there.
 - **Colour palettes**: Slate, Paper, Ocean or Contrast, each with a light and a dark set, chosen in the cog per viewer.
 - **A time zone per viewer** in the cog: UTC by default, this device's zone, or any name such as `Europe/Berlin`.
 - **Times in card text** written as `HH:MM UTC` show in your zone, with the written time on hover.
-- **The usage of all agents** in the header, each by two letters (Cl, Cx, An, Bo) with its name on hover: how much of each agent's quota is used, green, amber or red by its pace, and the last hours'
-  burn rate. A click opens the panel with every quota, the burn rate by the hour and each session's context. See
+- **The usage of all agents** in the header, each by its name, or by two letters (Cl, Cx, An, Bo) on a short row: how much of each agent's quota is used, green, amber or red by its pace.
+  A click opens the panel with every quota, the burn rate by the hour and each session's context. See
   [Usage panel](#usage-panel). Claude's figures need one setup command once (see [Session meters](#session-meters)). Until then
   the header says "Meters off".
 - **A header that stays in view**: the title row, and the countdown row when there is one, stays at the top while
@@ -256,9 +259,9 @@ entry per conversation id, for the last 50 conversations and any whose waiter is
 the folder they ran in, that folder's session name and the time of each start, prompt and end of turn; each waiter
 adds the name it listens under, its folder, since when and when it was last heard, and, when another conversation held
 that name before, which one and when it changed. `claude_ids.json` beside it is still written as before, for older
-versions. The page shows the record on the header's session chip, each card's session chip and each session tab: a
+versions. The page shows the record on the header's session chip and each session tab: a
 one-line hover, an i that opens the conversation with the command that resumes it, and three marks styled like
-"not listening": "two names" (one conversation listens under two names within ten minutes), "changed" (the
+"not listening", which its cards have too: "two names" (one conversation listens under two names within ten minutes), "changed" (the
 conversation behind a name changed in the last ten minutes, less than ten minutes after the one before it was heard)
 and "no hooks" (its waiter has listened for more than ten minutes and none of the conversation's hooks reached the
 board: type `/reload-plugins` in it). How a stopped session shows is in the next part. `board.py sessions` prints one line per name, the home session first, with the
@@ -610,15 +613,16 @@ phone. You still handle the note on the page.
 A tab is an area, and every area has one session behind it. With one session and no added area there are no tabs. Else
 All comes first, then each session's own tab, the home session's first, each followed by its areas. A session's own tab
 holds its cards that are in no other area. A session gets its tab when it listens, has a card on the board or runs an area. The
-tab then stays until you close it with its x, also with no card, after the session ended and over a restart (`meta/tabs`, written
+tab then stays until you close it, also with no card, after the session ended and over a restart (`meta/tabs`, written
 by the board's server). An empty tab has a button for a new card. A tab shows only its area's cards, on the board and in the archive, and how many
-of its cards need you; the log stays whole. An area's tab also shows the session that runs it, with a filled dot while that
-session listens. Each tab, All included, comes back to where you left it: in the split view the chosen card, the tab open in
+of its cards need you; the log stays whole. The i on a tab, which shows when you point at the tab or reach it with the keyboard, opens a
+panel: the session that runs the area and whether it listens, how many cards are open, the session's conversation, and what you can do with
+the tab. Escape or a click beside the panel closes it. Each tab, All included, comes back to where you left it: in the split view the chosen card, the tab open in
 it and both scrolls, in the stacked view the open cards and the scroll. When that card has left the area, the next one in the
 list shows. A link, a search or an ask's id opens its card all the same, and the area comes back to that from then on. This is
 kept in the window, so a reload keeps it and two open windows do not disturb each other; a new window starts from the last
-one's. What you typed and did not send stays through a reload of the window too. With or without tabs, while more than one session works on the board
-every card shows a chip with its session.
+one's. What you typed and did not send stays through a reload of the window too. On All
+each card shows its area, or the name of its session's own tab. Its session shows only when it does not listen, in red.
 
 - **Add an area**: +, New area, a name of at most 40 characters and the session that runs it. The name box offers the
   names your cards carry already without an area, and the team's suggestions. Cards that carry the name go into the new
@@ -627,11 +631,11 @@ every card shows a chip with its session.
   changes. An area of another session makes the card that session's, and it wakes. The form says so first; after a drop a
   message says so and offers Undo for ten seconds. Sub-cards stay where they are unless you tick "Take its open sub-cards
   along".
-- **An area's menu** (the small arrow on its tab): rename it (its cards follow), give it to another session (its cards go
+- **An area's panel** (the i on its tab): rename it (its cards follow), give it to another session (its cards go
   along, and that session wakes once), or close it (its cards go back to its session's own area). A rename to a name that
   another session's cards carry is refused, with their number.
-- **A session's own tab**: the pencil gives it a short label of your own (at most 20 characters), shown to every viewer; an
-  empty label brings the session's name back. The x beside another session's tab closes it, after you confirm: its open
+- **A session's own tab**: Rename in its panel gives it a short label of your own (at most 20 characters), shown to every viewer; an
+  empty label brings the session's name back. Close in another session's panel closes its tab, after you confirm: its open
   cards go to the archive (Bring back to the board restores each) and its waiter stops listening. A session that still
   runs other areas does not close.
 - **A new card** goes into the area of the tab you are on, on All into the home session's own.
@@ -1328,7 +1332,7 @@ machine starts with these switches off, and the page says so once. The first sta
 beside "Bob is working on this". There is one window per session: a second press brings it to the front. Antigravity has the same
 window, "Watch Antigravity", with the tokens of a turn in place of its cost.
 A card whose session the board runs also has a speech-bubble button in its head, always ("Read Bob's conversation"): in the title row's
-small buttons, and in the split view's pane in the line of tags, not in the list's rows. It opens the same window at that card's last
+small buttons, also in the split view's pane, not in the list's rows. It opens the same window at that card's last
 part (the window's address ends in `#card-<id>`). Where the board's server has just started and holds nothing of the conversation, the
 window says that the earlier part comes with the next turn.
 
@@ -1660,7 +1664,7 @@ Team view. The link may be `http` or `https`.
   one open tracking card under that card waits on them, the note lands there as their reply instead of as a card of
   its own. A note that asks for an answer always gets its own card.
 - A note to you lands as a card in state incoming, at the top beside the cards that need you, and counts in the
-  header's "needs you". A note sent from a card in an area shows that area in front of its title. Take it (optionally under one of your cards: it is numbered under that card and goes to
+  header's "needs you". A note sent from a card in an area shows that area among its chips. Take it (optionally under one of your cards: it is numbered under that card and goes to
   that card's session; else in the area of your card it is about, or the area you choose), Reply to the sender, Reply to all for a group note, or Done with an optional answer. The page
   then opens the card and says where it is. A reply empties the box at the press and goes once; a refused one brings the text back. A
   reply with an empty box says "Write the reply first". An FYI note has Got it and Reply; the reply is a note of its own, "Re: ...", an FYI too. No session owns an incoming card;

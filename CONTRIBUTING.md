@@ -12,6 +12,11 @@
 - Do not change the version in plugin.json. Write what is new under `## Unreleased` in CHANGELOG.md.
 - Before you start on a file that somebody else is changing, tell them.
 
+## The page
+- A card has up to three rows, in the list, in the split view's list and when it is open: the title, the chips, the relations.
+- The third row is for relations between cards, for good. Today it holds the parent. A new kind of relation is one more line there
+  (`relationsRow` in `skills/board/board.html`), never above the title and never a chip.
+
 ## Tests
 - GitHub runs all tests for each `work/` branch and each pull request, on Python 3.9 and 3.14.
 - Main takes only a change whose run is green.

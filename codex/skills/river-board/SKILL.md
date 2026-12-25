@@ -297,7 +297,7 @@ folder as a background command (the shell tool, in the background). `<name>` is 
   <title> (<folder>) as session <name>. ...`, with the command that starts your waiter. When no waiter is among your
   background tasks, run that command in the background before anything else; its exit codes are the ones this
   section describes.
-- A session chip or tab on the page marked "no hooks" is a conversation whose waiter has listened for more than ten
+- A session's tab or red chip on the page marked "no hooks" is a conversation whose waiter has listened for more than ten
   minutes while none of its hooks reached the board, so its turns do not show on its cards. `board.py sessions` says
   "no hooks" on its line too. The fix is to type `/reload-plugins` in that conversation: tell the person.
 - It ends with exit code 3 when another session's waiter already listens under the same name. Say so in the chat,
@@ -309,10 +309,9 @@ folder as a background command (the shell tool, in the background). `<name>` is 
   state `running`, or while a card of the home session has an answered item that you stamped `seenAt` and have not
   closed yet; "listening" while the home session's waiter is connected; and "away" otherwise, with the tooltip "No
   session is listening. Replies are read at Codex's next turn." A card owned by a session other than the home
-  session says on its Updates side whether that session is listening. While the page knows more than one session,
-  every card shows a chip with its session. A session that owns a card and has had no waiter for a minute (ten
-  minutes while it has a running card or a reply not closed) is marked "not listening" on its session chips and its
-  tab, and for the home session on the header chip. Never say you are listening unless your waiter runs.
+  session says on its Updates side whether that session is listening. A session that owns a card and has had no waiter for a minute (ten
+  minutes while it has a running card or a reply not closed) is marked "not listening" on its cards, in a red chip, and on its
+  tab, and for the home session on the header chip. A session that listens has no chip on its cards. Never say you are listening unless your waiter runs.
 - While a card has an answered item you have not stamped `seenAt` on (a reply or a note), its state pill reads "sent
   to Codex" in place of its state. Once you stamped `seenAt` at or after its `repliedAt` and until you close or
   reopen it, the pill reads "running" (the look of `running`, tooltip "Codex has read your reply and is working on
@@ -1073,7 +1072,7 @@ Several sessions may work behind one board, each on its own cards.
 - Title and countdown changes from the chat, restores, moves and the phone page (its refresh and its reads) are for
   the home session only.
 - The person can give a session's tab a label of their own on the page (`meta/sessionLabels`). It changes only what
-  the tab and the cards' session chips show: the session keeps its name for `--session`, `owner` and the waiter.
+  the tab and the cards' chips show: the session keeps its name for `--session`, `owner` and the waiter.
   Leave `meta/sessionLabels` to the person.
 
 ## Team
