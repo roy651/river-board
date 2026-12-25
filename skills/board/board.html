@@ -288,8 +288,8 @@ section { min-width: 0; }
 /* incoming: a team note that waits for the person (see board_team.py), in a pink of its own. */
 .st-incoming { --state-c: var(--pink); }
 .pill.incoming { background: color-mix(in srgb, var(--pink) 14%, var(--bg)); color: var(--pink); }
-/* "was W57" after the number of a card moved under another card. */
-.wasno { font-family: var(--mono); font-size: 12px; font-weight: 400; color: var(--muted); margin-right: 8px; white-space: nowrap; }
+/* "was W57" among the chips of a card moved under another card. */
+.wasno { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
 /* A teammate's line in the chat, and a team note's item. */
 .said.team { border-left-color: var(--pink); }
 .item.team { border-left-color: var(--pink); }
@@ -367,7 +367,7 @@ input.line.plandate { width: auto; padding: 2px 8px; }
    muted title; the frame stays. Its due line keeps its colour. */
 .dim { --dim-edge: color-mix(in srgb, var(--state-c) 50%, var(--bg)); }
 .stream.dim .stream-title, .splitrow.dim .rowtitle { color: var(--muted); }
-/* A card with nothing new has a thin title, as a mail that was read. Not while placeBadges measures it. */
+/* A card with nothing new has a thin title, as a mail that was read. Not while keepTitleHeights measures it. */
 .stream.wasread .stream-head:not(.measuring) .stream-title, .splitrow.wasread .rowtitle { font-weight: 400; }
 /* A card's left edge in the state's colour. The class is doubled to win over the need and unread frames, which keep
    the other three sides. A row of the split view's list has the same edge (see .splitrow below). */
@@ -386,7 +386,7 @@ input.line.plandate { width: auto; padding: 2px 8px; }
 .stategroup.folded > .groupband { flex-direction: row; gap: 6px; padding: 3px 12px 3px 9px; }
 .splitlist .stategroup { flex: none; grid-template-columns: 34px minmax(0, 1fr); gap: 0 6px; }
 .splitlist .groupcards { gap: 6px; }
-/* A child card's line above its title, naming its parent, and a parent's line of its children still in play, each
+/* A child card's line under its chips, naming its parent, and a parent's line of its children still in play, each
    name a link to that card. The parent's title is cut to fit. */
 .familyline { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 4px; align-items: baseline; min-width: 0; font-size: 12px; color: var(--muted); }
 .familyline.underline { flex-wrap: nowrap; white-space: nowrap; }
@@ -397,17 +397,35 @@ button.famlink.st-idle, .underline button.famlink { color: var(--muted); }
 button.famlink:hover { text-decoration: underline; }
 .blocks p button.famlink { color: var(--accent); }
 .famlink .famno { font-family: var(--mono); }
-/* A button, but a div while its title is renamed: only a button counts its padding into the width by itself. */
-.stream-head { box-sizing: border-box; width: 100%; text-align: left; border: 0; background: none; cursor: pointer; padding: 12px 16px; display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: baseline; color: inherit; font: inherit; border-radius: 4px; }
+/* A card's head: the title's row, the chips' row, the relations, then the lines (see renderStream). In a list with drag handles
+   every head keeps the handle's room (.gutter), so that all titles start at the same place.
+   A button, but a div while its title is renamed: only a button counts its padding into the width by itself. */
+.stream-head { box-sizing: border-box; width: 100%; text-align: left; border: 0; background: none; cursor: pointer; padding: 12px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px 6px; align-items: baseline; color: inherit; font: inherit; border-radius: 4px; }
 .stream-head:hover { background: var(--surface); border-color: transparent; }
-/* With "Order cards manually", a drag handle left of the state pill. */
-.stream-head.movable { grid-template-columns: auto auto 1fr auto; }
+.stream-head.gutter { grid-template-columns: 18px minmax(0, 1fr); }
+.stream-head.gutter > * { grid-column: 2; }
+.stream-head.gutter > .grip { grid-column: 1; grid-row: 1 / span 2; align-self: center; }
 .grip { display: inline-flex; align-self: center; border: 0; background: none; padding: 2px; color: var(--muted); cursor: grab; touch-action: none; }
 .grip svg { width: 14px; height: 14px; }
 .grip:hover { color: var(--fg); }
 .stream.dragging { opacity: 0.6; }
-.stream-title { font-weight: 600; font-size: 16px; min-width: 0; }
-.wno { font-family: var(--mono); font-size: 12px; font-weight: 500; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; margin-right: 8px; cursor: copy; white-space: nowrap; }
+/* The title's row: the title, and at the right the dot of a card with news and the number. The title is one line, cut with an
+   ellipsis, and the buttons after it stay whole; on an open card it wraps. */
+.toprow { display: flex; gap: 0 10px; align-items: flex-start; min-width: 0; }
+.stream-title { flex: 1 1 auto; font-weight: 600; font-size: 16px; line-height: 24px; min-width: 0; overflow-wrap: anywhere; }
+.stream-title.oneline { display: flex; align-items: center; }
+.oneline > .titletext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oneline > .titletail { flex: none; }
+.numbered { flex: none; display: inline-flex; gap: 8px; align-items: center; height: 24px; }
+.newdot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+/* The chips' row: the pills and the other small parts, which go under each other where they do not fit, and the date at the right. */
+.chiprow { display: flex; gap: 0 10px; align-items: baseline; min-width: 0; }
+.chips { flex: 1 1 auto; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; min-width: 0; }
+.chips > * { box-sizing: border-box; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.chiprow > .stream-meta { flex: none; }
+.relations { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.relations .famno { font-family: inherit; font-weight: 600; }
+.wno { font-family: var(--mono); font-size: 12px; font-weight: 500; line-height: 18px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; cursor: copy; white-space: nowrap; }
 .wno:hover { color: var(--fg); border-color: var(--fg); }
 /* The pencil after a card's title: hidden until the head is hovered or the pencil has the keyboard focus, always
    shown where there is no hover (touch screens). The box it opens takes the title's place. */
@@ -419,7 +437,7 @@ button.famlink:hover { text-decoration: underline; }
 @media (hover: none) { .titlepen { opacity: 1; } }
 /* A done card's archive button is always shown, in the card's head and in the split view's row. */
 .titlepen.titlearchive, .titlepen.titletalk { opacity: 1; }
-.rowline .titlearchive { flex: none; align-self: center; margin-left: 0; padding: 0 2px; }
+.splitrow .titlearchive { flex: none; align-self: center; margin-left: 0; padding: 0 2px; }
 input.line.titlebox { width: min(100%, 60ch); padding: 2px 8px; }
 .stream-line { grid-column: 1 / -1; color: var(--muted); max-width: 80ch; }
 .stream-news { grid-column: 1 / -1; color: var(--accent); font-weight: 500; max-width: 80ch; }
@@ -437,10 +455,9 @@ input.line.remindday { width: auto; padding: 4px 8px; }
 input.line.remindwait { flex: 1 1 24ch; width: auto; padding: 4px 8px; }
 .schedrow { align-items: center; }
 select.line.schedkind, input.line.schednum { width: auto; padding: 4px 8px; }
-.badges { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: baseline; }
 .pill { font-family: var(--mono); font-size: 12px; padding: 1px 9px; border-radius: 10px; white-space: nowrap; }
 .pill.running { background: var(--accent-soft); color: var(--accent); }
-.pill.you, .pill.needs { background: var(--warn-soft); color: var(--warn); }
+.pill.you { background: var(--warn-soft); color: var(--warn); }
 .pill.blocked { background: var(--bad-soft); color: var(--bad); }
 .pill.done { background: var(--ok-soft); color: var(--ok); }
 .pill.idle { background: var(--idle-soft); color: var(--idle); }
@@ -450,17 +467,9 @@ select.line.schedkind, input.line.schednum { width: auto; padding: 4px 8px; }
 /* Shown in place of the stored state while a reply or a note waits for Claude to read it. */
 .pill.sending { background: var(--surface); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
 /* "running" while Claude has read the reply and works on it has the look of the running pill: .pill.running above. */
-.pill.new { background: var(--accent); color: var(--bg); }
 .pill.finished { background: var(--ok-soft); color: var(--ok); }
 /* What a card under You does meanwhile, beside its "your move". */
 .pill.doing { font-size: 11px; padding: 0 7px; }
-/* One pill more on the head: the title keeps room, and the pills at the right go under each other. */
-@media (min-width: 521px) {
-  .stream-head:has(.pill.doing) { grid-template-columns: auto minmax(10em, 1fr) auto; }
-  .stream-head.movable:has(.pill.doing) { grid-template-columns: auto auto minmax(10em, 1fr) auto; }
-}
-/* The pills under the title, across the card, where the title would take more than two lines beside them (see placeBadges). */
-.stream-head.badgesunder .badges { grid-column: 1 / -1; justify-content: flex-start; }
 button.pill { border: 0; font-family: var(--mono); font-size: 12px; cursor: pointer; }
 button.pill:hover { text-decoration: underline; }
 /* A red flag while the team server does not answer: on the Team button, and in the box on top of the Team page. A mask, so it
@@ -501,7 +510,7 @@ button.pill:hover { text-decoration: underline; }
 .splithandle::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 2px; background: var(--line); }
 .splithandle:hover::before, .splithandle:focus-visible::before { background: var(--accent); }
 .splithandle:focus-visible { outline: none; }
-/* A row of the list: a first line of small parts (number, pills, area, date), then the title, two lines at most. */
+/* A row of the list has the rows of a card's head: the title, the chips, the relations. */
 .splitrow { display: flex; flex-direction: column; gap: 2px; width: 100%; flex: none; text-align: left; padding: 8px 10px; }
 .splitrow.need { border-color: var(--warn); }
 .splitrow.unread { border-color: var(--accent); }
@@ -510,32 +519,25 @@ button.pill:hover { text-decoration: underline; }
 .splitrow[aria-current="true"] { background: var(--accent-soft); border-width: 2px; padding: 7px 9px; }
 /* The row's left edge in its card's state colour, as on the card, after the frames above so it keeps its width. */
 .splitrow.splitrow { border-left: 3px solid var(--dim-edge, var(--state-c)); padding-left: 8px; }
-.rowline { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
-.rowline .wno { margin-right: 0; cursor: inherit; }
-.rowline .pill { flex: none; }
-.rowtitle { min-width: 0; font-weight: 600; font-size: 14px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
-/* The first line is one line: a part that does not fit wraps out of sight, whole, and the pills never shrink. The area
-   shrinks first (see the container queries below), the date at the right goes after it. */
-.rowhead { flex-wrap: wrap; align-items: center; height: 22px; overflow: hidden; }
-.rowhead .areatag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.rowhead .rowstamp { margin-left: auto; flex: none; }
+.splitrow .wno { cursor: inherit; }
+.splitrow .numbered { height: 21px; }
+.rowtitle { flex: 1 1 auto; min-width: 0; font-weight: 600; font-size: 14px; line-height: 21px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The chips are one line here: a part that does not fit wraps out of sight, whole, and the pills never shrink. */
+.splitrow .chips { height: 22px; overflow: hidden; }
+.splitrow .chips > .pill, .splitrow .chips > .hitcount { flex: none; }
 .rowuntil { flex: none; font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
 .rowuntil.overdue { color: var(--warn); }
 .rowdot { display: none; flex: none; align-self: center; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
-/* The list's rows by the list's own width. Below 440px the area goes, below 300px the date. 160 to 240px: the number
-   and the title on one line, the state as the row's left edge (shown at every width), a dot for an open ask. Below
+/* The list's rows by the list's own width. Below 340px the area goes, below 300px the date. 160 to 240px: the title and
+   the number on one line, the state as the row's left edge (shown at every width), a dot for an open ask. Below
    160px: the number alone in the state's colour, with the dot; the row's tooltip gives the title. A card without a
    number keeps its title, cut. */
-@container splitlist (width < 440px) { .rowhead .areatag { display: none; } }
-@container splitlist (width < 300px) { .rowhead .rowstamp { display: none; } }
+@container splitlist (width < 340px) { .splitrow .areatag { display: none; } }
+@container splitlist (width < 300px) { .splitrow .rowstamp { display: none; } }
 @container splitlist (width <= 240px) {
-  .splitrow { flex-direction: row; align-items: center; gap: 6px; min-height: 22px; }
-  .splitrow > .rowhead { display: contents; }
-  .rowhead > :not(.wno):not(.rowdot):not(.titlearchive) { display: none; }
-  .splitrow .rowdot { display: block; order: 3; }
-  .splitrow .titlearchive { order: 2; }
-  /* One height for every row, with or without a number chip: the title's line is as high as the chip (20px, 16.5px below 160px). */
-  .splitrow .rowtitle { order: 1; flex: 1 1 auto; line-height: 20px; overflow-wrap: normal; text-overflow: ellipsis; white-space: nowrap; }
+  .splitrow > .chiprow, .splitrow > .relations { display: none; }
+  .splitrow .rowdot { display: block; }
+  .splitrow .numbered { gap: 6px; }
   /* The Log's rows do not fit: only its summary line shows. */
   .splitlist #log { display: none; }
 }
@@ -544,9 +546,10 @@ button.pill:hover { text-decoration: underline; }
 @container splitlist (width < 160px) {
   .splitrow.splitrow { position: relative; padding-left: 3px; padding-right: 3px; }
   .splitrow .rowdot { position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; }
-  .splitrow:has(.wno) .rowtitle, .splitrow .wnoW { display: none; }
+  .splitrow:has(.wno) .rowtitle, .splitrow .wnoW, .splitrow .newdot { display: none; }
   .splitrow .titlearchive { display: none; }
-  .splitrow .wno { color: var(--state-c); border: 0; padding: 0; font-size: 11px; }
+  .splitrow .numbered { height: auto; }
+  .splitrow .wno { color: var(--state-c); border: 0; padding: 0; font-size: 11px; line-height: 16.5px; }
   .splitrow .rowtitle { line-height: 16.5px; }
   .splitrow.st-idle .wno { color: var(--muted); }
   /* A group's band is a strip with its count. */
@@ -558,13 +561,8 @@ button.pill:hover { text-decoration: underline; }
 /* The chosen card's head opens and closes nothing in split view. */
 .split.on .stream-head { cursor: auto; }
 .split.on .stream-head.stick:hover::before { background: none; }
-/* The pane's head: the number and the pills on a line of their own, wrapping if they must, the date at its right, then
-   the title alone, about 19px. */
-.paneline { grid-column: 1 / -1; }
-.headline { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; min-width: 0; }
-.headline .wno { margin-right: 0; }
-.headline .stream-meta { margin-left: auto; }
-.stream-title.panetitle { font-size: 19px; line-height: 1.25; }
+/* The pane's title is larger. */
+.stream-title.panetitle { font-size: 19px; }
 
 .tabs { display: flex; gap: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--surface); }
 .tab { border: 0; border-radius: 0; background: none; padding: 8px 16px; font-size: 13px; font-weight: 500; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
@@ -656,7 +654,7 @@ input.line:focus-visible, select.line:focus-visible { outline: 2px solid var(--a
 .item-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
 .item-title { font-weight: 600; font-size: 15px; text-wrap: balance; flex: 1 1 260px; min-width: 0; }
 .chip { font-family: var(--mono); font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--idle-soft); color: var(--idle); white-space: nowrap; }
-.chip.owner.notlistening { background: var(--bad-soft); color: var(--bad); }
+.chip.owner { background: var(--bad-soft); color: var(--bad); }
 .said { border-left: 2px solid var(--line); padding: 2px 0 2px 12px; display: flex; flex-direction: column; gap: 2px; }
 .said .who { font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
 .said.claude { border-left-color: var(--accent); }
@@ -696,6 +694,7 @@ details.fold > .stack { margin-top: 10px; }
 .keptone .said { border-left: 0; padding: 8px 0 4px 18px; }
 .kept > .linkbtn { margin-top: 8px; }
 .lead { padding: 0 16px 12px; display: flex; flex-direction: column; gap: 4px; }
+.stream-head.gutter + .lead { padding-left: 40px; }
 .talk { display: flex; flex-direction: column; gap: 10px; }
 .talk .said .who { text-transform: none; letter-spacing: 0; font-weight: 500; }
 .talk .said .who b { text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; color: var(--fg); }
@@ -839,7 +838,8 @@ dialog.explain[open] { display: flex; flex-direction: column; gap: 12px; }
 .doctorsessions .codebox pre { padding: 4px 8px; padding-right: 64px; }
 .doctorsessions .copy { top: 2px; }
 /* The marks of the session record (see sessionMarks), after a session's name, the header's session chip included. */
-.chip .deafmark, .sessionmarks .deafmark { font-family: var(--mono); font-size: 11px; margin-left: 6px; color: var(--bad); }
+.chip .deafmark, .sessionmarks .deafmark { font-family: var(--mono); font-size: 11px; color: var(--bad); }
+.sessionmarks .deafmark { margin-left: 6px; }
 .sessionmarks { flex: none; white-space: nowrap; }
 .sessionmarks:empty { display: none; }
 /* The i that opens a session's conversation (see openSessionInfo). */
@@ -873,7 +873,7 @@ dialog.explain .explainq { font-weight: 600; }
 .firststeps .stepbody { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .updatedone { border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 4px 4px 0; padding: 10px 14px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 8px; }
 .updatelog { margin: 0; max-height: 14em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; color: var(--muted); }
-@media (max-width: 520px) { .pagehead.sticky { position: static; } .menu { left: 0; width: auto; } .kv { grid-template-columns: 1fr; } .stream-head { grid-template-columns: auto 1fr; } .stream-head.movable { grid-template-columns: auto auto 1fr; } .badges { grid-column: 1 / -1; justify-content: flex-start; } }
+@media (max-width: 520px) { .pagehead.sticky { position: static; } .menu { left: 0; width: auto; } .kv { grid-template-columns: 1fr; } }
 </style>
 <script>
 // Size and width, this viewer's own choices kept in this browser, applied here before the page is first drawn. Size
@@ -2903,8 +2903,8 @@ function childLine(s) {
   if (children.length > CHILD_LINE_MOST) line.append(", +" + (children.length - CHILD_LINE_MOST));
   return line;
 }
-// A child card's line above its title: "Parent:", then its parent's number and title, a link to the parent. Null for a
-// card without a parent, or whose parent is gone.
+// A child card's line: "Parent:", then its parent's number and title, a link to the parent. Null for a card without a
+// parent, or whose parent is gone.
 function parentLine(s) {
   const parent = s.parent && !s.run ? state.streams.find(p => p.id === s.parent) : null;
   if (!parent) return null;
@@ -2913,6 +2913,15 @@ function parentLine(s) {
   link.append(parent.title || parent.id);
   line.append("Parent: ", link);
   return line;
+}
+// The third row of a card's head, of its row in the split view's list and of the open card, only when there is something in it.
+// This row is the place for relations between cards, for good: today the parent, and whatever relation comes later goes
+// in here as one more line, never on top of the title or among the chips.
+function relationsRow(s) {
+  const lines = [parentLine(s)].filter(Boolean);
+  if (!lines.length) return null;
+  const row = el("div", "relations"); row.append(...lines);
+  return row;
 }
 // A link from one card to another, its title the card's title, which opens that card (see openCard).
 function familyLink(c, look) {
@@ -2993,12 +3002,12 @@ function parkedNote(s) {
   const text = "Parked. Waiting on " + s.waitingOn + ". Due " + showTime(due, "day") + " " + showTime(due, "time") + " " + zoneLabel(due) + "." + (overdue ? " Overdue." : "");
   return { text, overdue };
 }
-// The line goes under the title, on the collapsed and the open card, and the same text is the title's tooltip. Where
-// the page can write, the line is a button that opens the reminder form, filled with the card's values.
+// The line goes under the chips and the relations, on the collapsed and the open card, and the title's tooltip has the same text
+// under the whole title. Where the page can write, the line is a button that opens the reminder form, filled with the card's values.
 function markParked(s, head, title) {
   const note = parkedNote(s);
   if (!note) return;
-  title.title = note.text;
+  title.title += "\n" + note.text;
   const line = el(state.canWrite ? "button" : "span", "stream-line" + (note.overdue ? " overdue" : ""), note.text);
   if (state.canWrite) { line.className += " parkline"; line.addEventListener("click", () => openReminder(s)); }
   head.append(line);
@@ -3019,7 +3028,7 @@ function blockedNote(s) {
 function markBlocked(s, head, title) {
   const note = blockedNote(s);
   if (!note) return;
-  title.title = note.text;
+  title.title += "\n" + note.text;
   for (const line of note.text.split("\n")) head.append(el("span", "stream-line" + (note.overdue ? " overdue" : ""), line));
 }
 // What a blocked card waits on, from its blockedBy (see board_waits.py and board_team.py): {name, title, open}, or null. A card or
@@ -3044,11 +3053,19 @@ function waitersLines(s) {
     return line;
   });
 }
-// The area a teammate's note comes from, as its sender names it, in front of the title.
+// The area a teammate's note comes from, as its sender names it.
 function noteArea(s) {
-  if (!s.team || typeof s.team.area !== "string" || !s.team.area) return [];
   const chip = el("span", "areatag", s.team.area); chip.title = "Sent from the area " + s.team.area + (s.team.from ? " of " + s.team.from.name : "");
-  return [chip, " "];
+  return chip;
+}
+// The one area chip of a card: the area's name, or for a card in a session's own area that session's label. A teammate's note
+// that is in no area here has the area it was sent from. None on an area's own tab, nor on a board with one area only.
+function areaName(s) { return cardArea(s) || sessionLabel(cardSession(s)) || cardSession(s) || "home session"; }
+function areaChip(s) {
+  if (s.team && typeof s.team.area === "string" && s.team.area && !cardArea(s)) return [noteArea(s)];
+  if (chosenTab() !== null) return [];
+  const names = new Set(boardTabs().map(t => t.name).concat(state.streams.filter(c => !c.archived).map(areaName), areaName(s)));
+  return names.size > 1 ? [el("span", "areatag", areaName(s))] : [];
 }
 // A track's filter in words, as the tracking card names it: "state changes", "\"deploy\" in news or next".
 const TRACK_FILTERS = [["any", "Any change"], ["state", "State changes"], ["decision", "New decisions"], ["phrase", "A phrase in news or next"], ["done", "Done only"]];
@@ -3279,11 +3296,11 @@ function recurringNote(s) {
   return when + (due <= Date.now() ? (server ? " The board's server runs it within a minute of its start." : (noWaiter(cardSession(s)) ? " " + cardAgent(s.id) + " runs it at its next prompt." : " Waiting for " + cardAgent(s.id) + " to run it.")) : "") + " " + words;
 }
 // Under a recurring card's title, its schedule line; under a result card's title, a line back to its recurring card
-// with the run's time. Any other child has its parent's line above the title instead (parentLine), unless its parent
+// with the run's time. Any other child has its parent among its relations instead (relationsRow), unless its parent
 // is gone.
 function markSchedule(s, head, title) {
   const note = recurringNote(s);
-  if (note) { title.title = note; head.append(el("span", "stream-line", note)); return; }
+  if (note) { title.title += "\n" + note; head.append(el("span", "stream-line", note)); return; }
   if (!s.parent) return;
   const parent = state.streams.find(x => x.id === s.parent);
   if (parent && !s.run) return;
@@ -4947,16 +4964,34 @@ function doingPill(s, f, links) {
   pill.classList.add("doing");
   return [pill];
 }
-// The "needs you" and "new" pills on the card's head. A row in the split view's list shows neither: its "your move"
-// pill and its frame say both.
-function newsPills(f) {
-  const pills = [];
-  if (f.open.length && !f.open.every(isFinishAsk)) pills.push(el("span", "pill needs", f.open.length + " need" + (f.open.length === 1 ? "s" : "") + " you"));
-  if (f.unread) pills.push(el("span", "pill new", "new"));
-  return pills;
+// The pills of a card, the same on its head and its row in the split view's list. One is yellow: "your move", from two open asks on
+// "your move · 2". A card that says something else meanwhile has that beside it: small on a card under You ("sent to Claude", "running"),
+// first on a card in another place ("done"). A teammate's note that came in says so alone, which already means that it waits.
+function cardPills(s, f, links) {
+  const pill = statePill(s, f, links), asks = f.open.every(isFinishAsk) ? 0 : f.open.length;
+  const yours = el("span", "pill you", "your move" + (asks > 1 ? " \u00b7 " + asks : ""));
+  if (pill.textContent === "your move") return [yours, ...doingPill(s, f, links)];
+  if (!asks || s.state === "incoming") return [pill];
+  if (s.state !== "you") return [pill, yours];
+  pill.classList.add("doing");
+  return [yours, pill];
 }
-// A card, closed or open. In the split view's pane (inPane) the chosen card is always open, its head opens and closes
-// nothing, and it has no drag handle.
+// The right end of a title's row: a dot on a card with news, then the number.
+function numberedParts(f, ...number) {
+  const box = el("span", "numbered");
+  if (f.unread) {
+    const dot = el("span", "newdot"); dot.title = "New since you last read";
+    dot.setAttribute("role", "img"); dot.setAttribute("aria-label", dot.title);
+    box.append(dot);
+  }
+  box.append(...number);
+  return box;
+}
+// Whether the stacked view's cards have drag handles. Each card's head then keeps their room, also one that has none.
+function dragsHere() { return !!state.canWrite && (manualOn || (boardTabs().length > 0 && !!(window.board && window.board.moveToArea))); }
+// A card, closed or open. Its head has up to three rows, as its row in the split view's list has: the title with the number at the
+// right, the chips with the date at the right, and the relations (relationsRow). The lines follow. In the split view's pane (inPane)
+// the chosen card is always open, its head opens and closes nothing, and it has no drag handle.
 function renderStream(s, inPane) {
   const f = facts(s);
   const card = el("div", "stream" + frameClasses(s, f)); card.dataset.stream = s.id;
@@ -4964,40 +4999,33 @@ function renderStream(s, inPane) {
   // While the title is being edited the head is a plain block, since a text box inside a button does not take
   // clicks in every browser, and a click in it must not open or close the card.
   const editingTitle = s.id in renaming;
-  const movable = (manualOn || (boardTabs().length && canMoveArea(s))) && state.canWrite && !s.archived && !editingTitle && !inPane;
-  const head = el(editingTitle || inPane ? "div" : "button", "stream-head" + (movable ? " movable" : "")); head.id = "head-" + s.id; head.setAttribute("aria-expanded", String(isOpen));
-  const title = el("span", "stream-title" + (inPane ? " paneline panetitle" : ""));
-  // In the split view's pane the number and what goes with it stand on a line above the title (see headline below).
-  const headline = inPane ? el("div", "headline paneline") : null, numbered = headline || title;
-  numbered.append(...noteArea(s));
-  if (hasNumber(s)) numbered.append(numberChip(s));
-  if (s.formerNo) { const was = el("span", "wasno", "was " + s.formerNo); was.title = "Moved under another card; it was " + s.formerNo; numbered.append(was); }
+  const gutter = !inPane && dragsHere(), movable = gutter && !s.archived && !editingTitle && (manualOn || canMoveArea(s));
+  const head = el(editingTitle || inPane ? "div" : "button", "stream-head" + (gutter ? " gutter" : "")); head.id = "head-" + s.id; head.setAttribute("aria-expanded", String(isOpen));
+  const oneLine = !isOpen && !editingTitle, title = el("span", "stream-title" + (inPane ? " panetitle" : "") + (oneLine ? " oneline" : ""));
+  title.title = String(s.title || s.id);
   if (editingTitle) title.append(titleBox(s));
   else {
-    // The title's last word and the buttons after it stay on one line, so that no button wraps alone.
-    const words = String(s.title || s.id), last = words.slice(words.lastIndexOf(" ") + 1), tail = el("span", "titletail");
-    const kept = last.length <= 20 ? last : "";
-    title.append(document.createTextNode(words.slice(0, words.length - kept.length)), tail);
+    // A closed card's title is cut before the buttons after it. An open one wraps, its last word and the buttons on one line, so that
+    // no button wraps alone.
+    const words = title.title, last = words.slice(words.lastIndexOf(" ") + 1), tail = el("span", "titletail");
+    const kept = !oneLine && last.length <= 20 ? last : "", rest = words.slice(0, words.length - kept.length);
+    title.append(oneLine ? el("span", "titletext", rest) : document.createTextNode(rest), tail);
     tail.append(kept);
     // The archive button goes first: it is always shown, and the pencil keeps its place, hidden until hover, after it.
-    const talk = inPane ? null : titleTalk(s);
+    const talk = titleTalk(s);
     if (talk) tail.append(talk);
     if (s.state === "done" && !s.archived && state.canWrite) tail.append(titleArchive(s));
     if (!s.archived && state.canWrite && sharingShown() && !neverShared(s)) tail.append(titleLock(s));
     if (!s.archived && state.canWrite) tail.append(titlePencil(s));
   }
-  const under = parentLine(s);
-  if (under) head.append(under);
+  const top = el("span", "toprow"), chips = el("span", "chips"), chipRow = el("span", "chiprow"), related = relationsRow(s);
+  top.append(title, numberedParts(f, ...(hasNumber(s) ? [numberChip(s)] : [])));
+  chips.append(...cardPills(s, f, true), ...sessionChip(cardSession(s)), ...deadlineMark(s), ...areaChip(s), ...shareMarks(s));
+  if (s.formerNo) { const was = el("span", "wasno", "was " + s.formerNo); was.title = "Moved under another card; it was " + s.formerNo; chips.append(was); }
+  chipRow.append(chips, el("span", "stream-meta", stamp(s)));
   if (movable) head.append(dragHandle(s));
-  // The pane's first line: number, state, session, area, "needs you", "new" and the date at the right, then the title alone.
-  const badges = inPane ? headline : el("span", "badges");
-  if (inPane) badges.append(statePill(s, f, true)); else head.append(statePill(s, f, true), title);
-  const paneTalk = inPane ? titleTalk(s) : null;
-  if (paneTalk) badges.append(paneTalk);
-  // The session that owns this card, on every card when several sessions share the board.
-  if (sessionNames().length >= 2) badges.append(ownerChip(cardSession(s)));
-  badges.append(...shareMarks(s), ...planMarks(s), ...doingPill(s, f, true), ...newsPills(f), el("span", "stream-meta", stamp(s)));
-  if (inPane) head.append(headline, title); else head.append(badges);
+  head.append(top, chipRow);
+  if (related) head.append(related);
   markParked(s, head, title);
   if (s.team && s.team.track) head.append(...(s.team.teamLeft && s.state === "done" ? [] : [trackingLine(s.team.track)]));  // of a team left, it follows nothing
   else if (s.state === "blocked" && s.blocked) markBlocked(s, head, title);
@@ -5010,8 +5038,8 @@ function renderStream(s, inPane) {
   markSchedule(s, head, title);
   if (state.query && state.hits[s.id]) head.append(searchLine(s, state.hits[s.id]));
   // A parent's line of its children: on a closed card at the end of the head, on an open one under the summary.
-  const chips = childLine(s);
-  if (chips && !isOpen) head.append(chips);
+  const children = childLine(s);
+  if (children && !isOpen) head.append(children);
   if (!editingTitle && !inPane) head.addEventListener("click", (ev) => { if (ev.target.closest("button.pill, .wno, .titlepen, .grip, .parkline, .backlink, .famlink, .workline, .searchjump, .searchmore")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
   card.append(head);
   if (!isOpen) return card;
@@ -5021,7 +5049,7 @@ function renderStream(s, inPane) {
   if (s.summary) lead.append(timed("div", "stream-line", s.summary));
   const sharing = shareLine(s);
   if (sharing) lead.append(sharing);
-  if (chips) lead.append(chips);
+  if (children) lead.append(children);
   const worked = workList(s);
   if (worked) lead.append(worked);
   if (lead.children.length) card.append(lead);
@@ -5200,28 +5228,22 @@ function watchCardParts() {
   cardParts.disconnect();
   for (const part of document.querySelectorAll(".stream-head.stick, .tabs.stick, .chatfind, .notebar:not(.intop)")) cardParts.observe(part);
 }
-// The pills at the right of a card's title go under it where the title would take more than two lines beside them, and
-// while it is edited, where its text does not fit the box. Measured at each drawing, and again for a card whose width
-// changed, by the window or the divider. A title is measured in its weight of a card with news, and keeps that height when the
-// card is read, so that nothing moves then. All are read before any is changed, to lay the page out as seldom as possible.
+// An open card's title is measured in its weight of a card with news, and keeps that height when the card is read, so that nothing
+// moves then: the thin title may need a line less. Measured at each drawing, and again for a card whose width changed, by the
+// window or the divider. All are read before any is changed, to lay the page out as seldom as possible.
 let headWidths = new WeakMap();
-function placeBadges() {
-  const heads = [...document.querySelectorAll(".stream-head")].map(head => [head, head.offsetWidth]).filter(([head, width]) => headWidths.get(head) !== width)
+function keepTitleHeights() {
+  const heads = [...document.querySelectorAll(".stream-head.stick")].map(head => [head, head.offsetWidth]).filter(([head, width]) => headWidths.get(head) !== width)
     .map(([head, width]) => ({ head, width, title: head.querySelector(".stream-title") }));
-  for (const { head, width, title } of heads) { headWidths.set(head, width); head.classList.remove("badgesunder"); head.classList.add("measuring"); title.style.minHeight = ""; }
+  for (const { head, width, title } of heads) { headWidths.set(head, width); head.classList.add("measuring"); title.style.minHeight = ""; }
   const line = (title) => parseFloat(getComputedStyle(title).lineHeight);
-  const crowded = heads.filter(({ title }) => {
-    const box = title.querySelector(".titlebox");
-    return box ? box.scrollWidth > box.clientWidth : title.offsetHeight > 2.5 * line(title);
-  });
-  for (const { head } of crowded) head.classList.add("badgesunder");
   const heights = heads.map(({ title }) => title.offsetHeight > 1.5 * line(title) ? title.offsetHeight + "px" : "");
   heads.forEach(({ head, title }, n) => { title.style.minHeight = heights[n]; head.classList.remove("measuring"); });
 }
 // After the observer's own call: a height changed inside it is an error to the browser.
-if (window.ResizeObserver) new ResizeObserver(() => setTimeout(placeBadges, 0)).observe(document.getElementById("splitPane"));
+if (window.ResizeObserver) new ResizeObserver(() => setTimeout(keepTitleHeights, 0)).observe(document.getElementById("splitPane"));
 // The page's own font comes after the first drawing and is not as wide as the one before it.
-if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => { headWidths = new WeakMap(); placeBadges(); });
+if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => { headWidths = new WeakMap(); keepTitleHeights(); });
 // The board's search. Every word of the query must be somewhere on the card, case and accents ignored (é finds e):
 // in its label, title, summary, news, next, blocked or waitingOn text, its blocks, its items' titles, replies and
 // answers, or its talk lines. A word matches inside a longer one, so "W12" finds W12.3 and "relea" finds release.
@@ -5420,7 +5442,7 @@ function render() {
     if (!live.length && !state.error && !sb.children.length) sb.append(!state.query && tab !== null ? noCardOnTab(tab) : el("div", "empty", state.query ? "No card matches the search." : anyLive ? "No work streams in this area." : noCardsYet()));
   }
   drawFirstSteps();
-  placeBadges();
+  keepTitleHeights();
   watchCardParts();
   keepBoxSizes();
   // What depends on the agents behind the board: the new card's form, the phone settings, what an explanation costs.
@@ -6871,30 +6893,32 @@ function selectCard(id) {
   if (changed) showChosen(id);
 }
 function showChosen(id) { const pane = cardPane(); if (pane) pane.scrollTop = 0; if (tabs[id] === "talk") showNewest(id); }
-// A row of the list. First line: the number, the state pill (and the doing pill), "2 need you" when more than one ask is open,
-// the area (where the All tab shows), a parked card's date, the search hits, the archive button of a done card, and the last
-// change at the right. Second line: the title, two lines at most. The tooltip gives the title, the summary and what comes next
-// whole, one to a line.
+// A row of the list, with the rows of a card's head (see renderStream): the title, the archive button of a done card, and at the right
+// the dots and the number; the pills, the search hits, a parked card's date, the area, and at the right the last change; the
+// relations. The tooltip gives the title, the summary and what comes next whole, one to a line.
 function listRow(s) {
   const f = facts(s);
   const row = el("button", "splitrow" + frameClasses(s, f)); row.id = "row-" + s.id; row.dataset.stream = s.id;
   if (s.id === chosenId) row.setAttribute("aria-current", "true");
-  const first = el("span", "rowline rowhead");
-  if (hasNumber(s)) { const no = el("span", "wno"); no.append(el("span", "wnoW", "W"), cardLabel(s).slice(1)); first.append(no); }
-  first.append(statePill(s, f), ...doingPill(s, f));
-  if (f.open.length > 1 && !f.open.every(isFinishAsk)) first.append(el("span", "pill needs", f.open.length + " need you"));
-  first.append(...noteArea(s));
-  if (!chosenTab() && cardArea(s)) first.append(el("span", "areatag", cardArea(s)));
+  const top = el("span", "toprow"), chips = el("span", "chips"), chipRow = el("span", "chiprow"), related = relationsRow(s);
+  top.append(el("span", "rowtitle", s.title || s.id));
+  if (s.state === "done" && !s.archived && state.canWrite) top.append(titleArchive(s));
+  const number = [];
+  // Shown only when the list is narrow, where the pill is hidden: the card has an open ask.
+  if (f.open.length) number.push(el("span", "rowdot"));
+  if (hasNumber(s)) { const no = el("span", "wno"); no.append(el("span", "wnoW", "W"), cardLabel(s).slice(1)); number.push(no); }
+  top.append(numberedParts(f, ...number));
+  chips.append(...cardPills(s, f));
+  const hits = state.query && state.hits[s.id];
+  if (hits) chips.append(el("span", "hitcount", hits.length + (hits.length === 1 ? " match" : " matches")));
   const parked = parkedNote(s) || blockedNote(s), repeats = recurringNote(s);
   const until = parkedNote(s) ? showTime(s.due, "day").slice(5) : "";
-  if (until) first.append(el("span", "rowuntil" + (parked.overdue ? " overdue" : ""), "until " + until));
-  const hits = state.query && state.hits[s.id];
-  if (hits) first.append(el("span", "hitcount", hits.length + (hits.length === 1 ? " match" : " matches")));
-  if (s.state === "done" && !s.archived && state.canWrite) first.append(titleArchive(s));
-  first.append(el("span", "stream-meta rowstamp", stamp(s)));
-  // Shown only when the list is narrow, where the pill is hidden: the card has an open ask.
-  if (f.open.length) first.append(el("span", "rowdot"));
-  row.append(first, el("span", "rowtitle", s.title || s.id));
+  if (until) chips.append(el("span", "rowuntil" + (parked.overdue ? " overdue" : ""), "until " + until));
+  // The area last: the first to go where the row is short.
+  chips.append(...sessionChip(cardSession(s)), ...areaChip(s));
+  chipRow.append(chips, el("span", "stream-meta rowstamp", stamp(s)));
+  row.append(top, chipRow);
+  if (related) row.append(related);
   const summary = s.summary ? timed("span", "rowtext", s.summary).textContent : "";
   const next = parked ? parked.text.split("\n").join(" ") : repeats ? repeats : s.next ? timed("span", "rowtext", s.next).textContent : "";
   row.title = [s.title || s.id, summary, next].filter(Boolean).join("\n");
@@ -7278,17 +7302,17 @@ function sessionLabels() {
 function sessionLabel(name) { const label = sessionLabels()[name]; return typeof label === "string" ? label : ""; }
 // "label (name)" for a labelled session, else its name.
 function sessionChoiceLabel(name) { const label = sessionLabel(name); return label ? label + " (" + name + ")" : name; }
-// A card's session chip: the session's label when it has one, with the name as the tooltip, else the name, or
-// "home session" while the server has not named the home session. A session that is not listening gets the chip's
-// "not listening" look, with the reason as the tooltip.
-// The session record adds its one-line hover and its marks (see sessionMarks), which take the same look.
-function ownerChip(name) {
+// The red chip of a card whose session needs a look, with its name (the label it was given): "docs not listening", or the marks of the
+// session record (see sessionMarks), "docs stopped at 07:09". None while all is well, nor on a board with one session, whose
+// state the header says.
+function sessionChip(name) {
+  const marks = markSpans(name), deaf = notListening(name) && !stopOf(name);
+  if ((!marks.length && !deaf) || sessionNames().length < 2) return [];
   const label = sessionLabel(name), chip = el("span", "chip owner", label || name || "home session");
-  const hover = recordHover(name), marks = markSpans(name);
-  if (label || hover) chip.title = [label ? name : "", hover].filter(Boolean).join(" · ");
-  if (marks.length) { chip.className += " notlistening"; chip.append(...marks); }
-  if (notListening(name) && !stopOf(name)) { if (!marks.length) chip.className += " notlistening"; chip.title = notListeningTip(name); }
-  return chip;
+  chip.title = deaf ? notListeningTip(name) : [label ? name : "", recordHover(name)].filter(Boolean).join(" \u00b7 ");
+  if (deaf) marks.push(el("span", "deafmark", "not listening"));
+  for (const mark of marks) chip.append(" ", mark);
+  return [chip];
 }
 // Relabeling a tab works as renaming a card: `relabeling` holds the text typed so far per session name, so a
 // re-render keeps it, and the box takes the tab's place.
@@ -8317,9 +8341,9 @@ function offlineMark(memberId) {
 // before today, in the chosen zone, is late on a card that is not done.
 function isDay(text) { return typeof text === "string" && /^\d{4}-\d\d-\d\d$/.test(text); }
 function deadlineLate(c) { return isDay(c.deadline) && c.state !== "done" && c.deadline < showTime(Date.now(), "day"); }
+function deadlineMark(c) { return isDay(c.deadline) ? [el("span", "duemark" + (deadlineLate(c) ? " late" : ""), "due " + c.deadline)] : []; }
 function planMarks(c) {
-  const marks = [];
-  if (isDay(c.deadline)) marks.push(el("span", "duemark" + (deadlineLate(c) ? " late" : ""), "due " + c.deadline));
+  const marks = deadlineMark(c);
   if (typeof c.area === "string" && c.area.trim()) marks.push(el("span", "areatag", c.area));
   return marks;
 }
