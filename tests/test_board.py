@@ -1298,7 +1298,7 @@ console.log(JSON.stringify({ parked: ids(parked), idle: ids(idle) }));
         script = self.card_script(page) + self.recurring_consts(page) + "\n".join(page_function(name, page) for name in names + ["parkedNote", "markParked"]) + """
 FakeNode.prototype.addEventListener = function (name, handler) { (this.on || (this.on = {}))[name] = handler; };
 Date.now = () => Date.UTC(2026, 11, 16, 12, 0);
-const pillOf = (s) => { expanded[s.id] = false; return shape(renderStream(s).children[0])[0].slice(0, 3); };
+const pillOf = (s) => { expanded[s.id] = false; return shape(renderStream(s).children[0].children.find(r => r.className === "chiprow").children[0])[0].slice(0, 3); };
 const repeat = { every: "daily", at: "09:00", tz: "UTC" };
 const recurring = { id: "r", title: "R", state: "parked", repeat, due: "2026-12-17T09:00:00Z", waitingOn: "the next run", atDue: "check" };
 const plain = { id: "p", title: "P", state: "parked", due: "2026-12-18T09:00:00Z", waitingOn: "Ezra's reply", atDue: "ask" };
