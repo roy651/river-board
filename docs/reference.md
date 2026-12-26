@@ -230,12 +230,17 @@ shows a line for it, three at most until you unfold the rest. The line goes when
 - **Connect for a session in another folder** joins that folder to this board, as `board.py join` does: it writes `.claude/board.json`
   there, with the name from the box. Every folder below without a board of its own joins with it, and the line names those with a git
   repository or a `.claude` folder. The name of the home session is not possible there. Then write any message in that session once: its
-  hook did not wait in a folder without a board, and runs again after the turn. Until it has joined, **Cancel** takes the file away again, unless
-  somebody changed it. There is no Connect where the folder has a `board.json` already, is the home folder or above it, is a folder for
+  hook did not wait in a folder without a board, and runs again after the turn. After `/clear` in its window the press counts for the new
+  conversation. Until it has joined, **Cancel** takes the file away again, unless somebody changed it or another session works on the board from there. There is no Connect where the folder has a `board.json` already, is the home folder or above it, is a folder for
   temporary files, or cannot be written in: the line says so. A session in the folder of another board shows with that board's title.
 - **Codex, Bob and Antigravity in a terminal** come from the list of programs (`ps`, and `lsof` or `/proc` for the folder), since none of
-  them lists its sessions. The line says what to type, and there is no Connect. Of a command line the board keeps only which agent it is. On
+  them lists its sessions. There is no Connect: the line gives a command for a terminal that joins the folder to this board (`board.py join`, and
+  `board.py init` where the agent does not have River Board yet), or, in a folder with a board, what to type in the session. Notes on the cards of
+  that session then reach it in its own folder, also in the turns the board runs. A Codex session shows after its next message with Connect,
+  which lets the board run it. Below stands the line for a board of its own there. Of a command line the board keeps only which agent it is. On
   Windows, and where these commands fail, they are not looked for, and the page says so.
+- **A session that a program runs** with the Agent SDK is in Claude Code's list like one in an editor, so it shows too. Its hook ends at once, so
+  it never joins: Cancel takes the folder back.
 - **Not offered**: sessions the board starts itself, `claude -p`, subagents, and a Claude Code older than 2.1.214.
 - **Codex, Bob and Antigravity** offer their sessions too. They read what you write at their next turn, as before, so Connect only
   gives the session its name on the board.

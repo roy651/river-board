@@ -64,11 +64,13 @@ def session_id():
 
 NO_SESSION = {"acp", "server", "mic-serve", "mcp", "remote-control"}   # agy's commands and options that no person types in
 NO_SESSION_OPTIONS = {"-p", "--print", "--prompt", "--hub"}
+WITH_A_VALUE = {"--add-dir", "--agent", "--conversation", "-r", "--resume", "--effort", "--log-file", "--mode", "--model", "--output-format", "--project", "--settings"}
 
 
 def is_session(words):
     """Whether this command line is Antigravity as the person types in it."""
-    return Path(words[0]).name == PROCESS_NAME and not NO_SESSION_OPTIONS & set(words) and agent_claude.subcommand(words[1:]) not in NO_SESSION
+    options, command = agent_claude.before_the_prompt(words[1:], WITH_A_VALUE)
+    return Path(words[0]).name == PROCESS_NAME and not NO_SESSION_OPTIONS & options and command not in NO_SESSION
 
 
 def project_dir():

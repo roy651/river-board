@@ -10,7 +10,7 @@ plugin.json has no heading here.
 
 - **"Find running sessions" looks on the whole machine**, not only in the board's folder. Connect for a Claude Code session elsewhere joins its folder to
   this board, and the line says first which folders below come with it. Write any message in that session once, then it joins. Until then you can cancel.
-- It also shows Codex, Bob and Antigravity in a terminal, with what to type there. Nothing is looked for before you press.
+- It also shows Codex, Bob and Antigravity in a terminal, with a line to copy that puts their folder on this board. Nothing is looked for before you press.
 
 ## 0.52.2 (2026-12-25)
 

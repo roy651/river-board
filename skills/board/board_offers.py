@@ -3,13 +3,13 @@ them the hooks need. The person decides on the page (board_connect.py, the serve
 background hook waits for it (board_waker.py).
 
 In .claude/board/connect/:
-- <session id>.json, an offer: {sid, agent, folder, title, source, at, pid, waker, told, woke}. The session's hook writes it, and
-  nobody else. `pid` is the agent's process: an offer whose process is gone is over. `waker` is the process of the background
+- <session id>.json, an offer: {sid, agent, folder, joined, title, source, at, pid, waker, told, woke}. The session's hook writes it, and
+  nobody else. `joined` is the session name a joined folder has: the server reads no folder of the person's while others wait for it. `pid` is the agent's process: an offer whose process is gone is over. `waker` is the process of the background
   hook, `told` the press that hook handed to the session last, and `woke` what it woke the session for, each with how
   often and when.
 - answers.json, what the person said of each: {"<session id>": {"answer": "connect" or "no", "name", "at"}}. The server writes it,
   and nobody else. `joins` is there when that Connect also joined the session's folder to this board, {folder, name, at, pid} of the
-  session as it was found, and `made`: whether the folder had no .claude before.
+  session as it was found, and `made`: whether the folder had no .claude before. It is null once the session listened by itself.
 - <session id>.told, the time of such a press once the session heard of it. The hook writes it. It stays when the session ends, so that
   the conversation is not told again when it is resumed.
 
@@ -67,23 +67,28 @@ def one_line(text, longest):
 
 # The board of a folder.
 
-def nearest_board(folder):
-    """(the folder of the board, the session name a joined folder has there or None) for a session that works in `folder`: the
-    nearest .claude/board.json from the folder up, as board.find_project and board.board_folder find it. (None, None) without."""
+def nearest_pointer(folder):
+    """The nearest folder from this one up that has a .claude/board.json, as board.find_project finds it, or None."""
     folder = Path(folder).resolve()
     ceiling = Path.home().resolve().parent
     for candidate in [folder, *folder.parents]:
         if candidate == ceiling:
-            return None, None
-        if not (candidate / ".claude" / "board.json").is_file():
-            continue
-        here = read_json(candidate / ".claude" / "board.json")
-        if here.get("mode") == "local":
-            return candidate, None
-        joined = here.get("board")
-        if here.get("mode") == "joined" and isinstance(joined, str) and read_json(Path(joined) / ".claude" / "board.json").get("mode") == "local":
-            return Path(joined).resolve(), here.get("session")
-        return None, None
+            return None
+        if pointer_of(candidate).is_file():
+            return candidate
+    return None
+
+
+def nearest_board(folder):
+    """(the folder of the board, the session name a joined folder has there or None) for a session that works in `folder`: the
+    pointer of nearest_pointer, as board.board_folder reads it. (None, None) without."""
+    place = nearest_pointer(folder)
+    here = read_json(pointer_of(place)) if place else {}
+    joined = here.get("board")
+    if here.get("mode") == "local":
+        return place, None
+    if here.get("mode") == "joined" and isinstance(joined, str) and read_json(pointer_of(joined)).get("mode") == "local":
+        return Path(joined).resolve(), here.get("session")
     return None, None
 
 
@@ -239,7 +244,7 @@ def write_offer(project, sid, agent_name, folder, hook, pid, **more):
     """Writes the session's offer, keeping what an earlier one of it holds."""
     earlier = offer_of(project, sid)
     begins = {} if earlier and hook.get("source") in (None, "compact") else {"source": hook.get("source"), "at": now_iso()}
-    offer = {"title": "", "source": None, **earlier, **begins, "sid": sid, "agent": agent_name, "folder": str(folder), "pid": pid, **more}
+    offer = {"title": "", "source": None, **earlier, **begins, "sid": sid, "agent": agent_name, "folder": str(Path(folder).resolve()), "joined": nearest_board(folder)[1] or "", "pid": pid, **more}
     offer["title"] = one_line(hook.get("session_title"), TITLE_MAX) or offer["title"]
     write_json(folder_of(project) / (sid + ".json"), offer)
     if pid is not None:

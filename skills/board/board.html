@@ -271,6 +271,8 @@ button.compactbtn.bad { color: var(--bad); border-color: var(--bad); }
 .offer label { color: var(--muted); font-size: 13px; }
 .offer input.line { width: 14em; max-width: 100%; padding: 4px 8px; }
 .offer .copy { position: static; }
+.offer details { flex: 1 1 100%; color: var(--muted); font-size: 13px; }
+.offer details pre { margin: 6px 0; }
 .offer pre { margin: 0; border: 0; white-space: pre-wrap; font-family: var(--mono); font-size: 12.5px; padding: 2px 6px; background: var(--surface); border-radius: 3px; overflow-wrap: anywhere; }
 h2 { font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
 section { min-width: 0; }
@@ -7529,19 +7531,19 @@ async function answerOffer(sid, body) {
   drawOffers();
 }
 // What Connect does to the folder of a session elsewhere.
-function joinWords(offer) {
+function joinWords(offer, how) {
   const named = (offer.below || []).concat(offer.more ? [plural(offer.more, "other")] : []);
   const list = named.length > 1 ? named.slice(0, -1).join(", ") + " and " + named[named.length - 1] : named.join("");
-  return "Its folder " + offer.folder + " joins this board, and with it every folder below that has no board of its own" + (list ? " (now: " + list + ")" : "") + ".";
+  return "Its folder " + offer.folder + " joins this board" + (how || "") + ", and with it every folder below that has no board of its own" + (list ? " (now: " + list + ")" : "") + ".";
 }
 // The second line of a session that was found where this board's hook does not wait.
 function offerPlaceWords(offer) {
   if (offer.state === "joining") return offer.type ? "Nothing happens after a message? Type this in it, then any message:" : "";
-  if (offer.state === "ended") return "Its folder is on this board now: a new session there shows here with Connect. Cancel takes the folder off again.";
+  if (offer.state === "ended") return "Its folder is on this board now: a new session there shows here with Connect. Cancel takes the folder off again, unless another session works on the board from there.";
   if (offer.why) return offer.why;
   if (offer.place === "other") return "Its folder belongs to the board " + offer.board + ". Connect it there.";
   if (offer.place === "elsewhere") return joinWords(offer);
-  return offer.terminal ? "Its folder has no board. This line in a terminal opens one there and connects " + offer.agent + "."
+  return offer.terminal ? joinWords(offer, " with this line in a terminal") + (offer.setup ? " It gives " + offer.agent + " River Board too: start " + offer.agent + " again there after it." : " Then write any message in " + offer.agent + ".")
     : offer.agent + " joins the board" + (offer.board ? " " + offer.board : "") + " when you type this in it.";
 }
 function offerWords(offer) {
@@ -7577,6 +7579,10 @@ function offerLine(offer) {
     act.append(connect, label, name);
   }
   if (offer.state !== "joining") act.append(no);
+  if (offer.alone) {
+    const own = el("details"); own.append(el("summary", null, "Or a board of its own there"), el("pre", null, offer.alone), copyButton(offer.alone));
+    act.append(own);
+  }
   line.append(offerWords(offer), act);
   return line;
 }

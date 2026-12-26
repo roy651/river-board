@@ -8,6 +8,8 @@ kept in memory until the next press or until the person puts it away. Connect fo
 the pointer that `board.py join` writes. The page names the session only: the folder is the one it was found in. Its hook could not
 wait there, so it hears of the press after its next turn. Until then the page shows it as waiting, and Cancel takes the pointer back."""
 
+import contextlib
+import os
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -32,6 +34,9 @@ class Connect:
         self.offered = set()    # session ids that had an offer: one whose offer is gone is over
         self.shown = None       # what the pages were told last
         self.finding = threading.Lock()
+        # One press at a time. A press that joins a folder, or takes that back, reads and writes in it without the store's lock, which
+        # every other request and the server's timer wait for. What such a look said is kept in `found` and in the answers.
+        self.pressing = threading.Lock()
 
     # What the page shows.
 
@@ -44,24 +49,19 @@ class Connect:
         with self.store.lock:
             if not board_offers.switched_on(self.project):
                 return []
-            offers, answers = board_offers.offers(self.project), board_offers.answers(self.project)
+            offers = {sid: offer for sid, offer in board_offers.offers(self.project).items() if self.still_open(sid, offer)}
+            answers = self.settled_answers(offers)
             self.offered |= set(offers)
             rows = []
-            joining = {sid for sid, answer in answers.items() if isinstance(answer, dict) and board_offers.waits_to_join(self.project, sid, answer)}
-            for sid in set(offers) | set(self.found) | joining:
+            joining = {sid: state for sid, answer in answers.items() if sid not in offers for state in [self.joining(sid, answer, offers)] if state}
+            for sid in set(offers) | set(self.found) | set(joining):
                 offer, found, answer = offers.get(sid) or {}, self.found.get(sid), answers.get(sid) or {}
-                if offer and not board_offers.is_alive(offer):
-                    board_offers.withdraw(self.project, sid)
-                    offer = {}
                 if found and isinstance(found.get("pid"), int) and not board_platform.process_alive(found["pid"]):
                     self.found.pop(sid)
                     found = None
-                if sid in joining and not offer and not self.on_the_board(sid):
-                    if self.still_joining(answer, offers.values()):
-                        rows.append(self.joining_row(sid, answer))
-                        continue
-                    board_offers.write_answer(self.project, sid, {})
-                    answer = {}
+                if sid in joining:
+                    rows.append(self.joining_row(sid, answer, joining[sid]))
+                    continue
                 if not offer and not found:
                     continue
                 if self.on_the_board(sid) or (answer.get("answer") == "no" and not found):
@@ -71,18 +71,26 @@ class Connect:
                 rows.append(self.row(sid, offer, found or {}, answer))
         return sorted(rows, key=lambda row: (row["at"], row["sid"]), reverse=True)
 
+    def still_open(self, sid, offer):
+        """Whether the session of the offer runs. One that does not takes its offer with it."""
+        if board_offers.is_alive(offer):
+            return True
+        board_offers.withdraw(self.project, sid)
+        return False
+
     def row(self, sid, offer, found, answer):
         adapter, place = self.adapter_of(offer or found), "here" if offer else found["place"]
         pressed = parse_time(answer.get("at") or "") if answer.get("answer") == "connect" and place == "here" else None
         if pressed and answer.get("joins") and (offer.get("told") == answer["at"] or board_offers.waits_to_join(self.project, sid, answer)):
             pressed = max(pressed, parse_time(offer.get("at") or "") or pressed)  # its hook began to wait only then
         state = "new" if pressed is None else "late" if datetime.now(timezone.utc) - pressed >= LATE_AFTER else "connecting"
-        if place in ("other", "program"):
+        joins = place == "elsewhere" or bool(found.get("terminal"))   # the folder joins, by Connect or by the line
+        if place != "here" and not joins:
             name = ""
         else:
-            name = answer.get("name") if pressed else self.suggested(sid, offer or found, adapter, joins=place == "elsewhere")
+            name = answer.get("name") if pressed else self.suggested(sid, offer or found, adapter, joins)
         if place != "here":
-            to_type = found.get("type") or ""
+            to_type = board_found.join_line(found["folder"], self.project, name) + found["setup"] if found.get("terminal") else found.get("type") or ""
         elif adapter.REPLIES_THROUGH_HOOKS:
             to_type = ""
         elif not offer and answer.get("answer") != "no":
@@ -92,24 +100,44 @@ class Connect:
         return {"sid": sid, "agent": adapter.SHORT_NAME, "title": found.get("name") or offer.get("title") or "",
                 "folder": self.folder_words(offer.get("folder") or found.get("folder")), "at": offer.get("at") or found.get("at") or "",
                 "doing": found.get("doing") or "", "state": state, "name": name, "reached": bool(offer), "type": to_type, "wakes": not adapter.REPLIES_THROUGH_HOOKS,
-                "place": place, **{key: found.get(key) or empty for key, empty in (("board", ""), ("why", ""), ("below", []), ("more", 0), ("terminal", False))}}
+                "place": place, **{key: found.get(key) or empty for key, empty in (("board", ""), ("why", ""), ("below", []), ("more", 0), ("terminal", False), ("setup", ""), ("alone", ""))}}
 
     # A session whose folder the page joined, until its hook ran again.
 
-    def still_joining(self, answer, offers):
-        """Whether the folder still has the pointer of this press, and the session's window no other conversation that a hook offered."""
-        joins = answer["joins"]
-        try:
-            pointer = board_platform.read_text(board_offers.pointer_of(joins["folder"]))
-        except OSError:
-            return False
-        return pointer == board_offers.pointer_text(self.project, answer["name"]) and not (joins["pid"] is not None and any(offer.get("pid") == joins["pid"] for offer in offers))
+    def joining(self, sid, answer, offers):
+        """"joining" while the session has not heard of the press that joined its folder, "ended" when it cannot any more, since it ended or
+        its window has another conversation, and else ""."""
+        if not isinstance(answer, dict) or not board_offers.waits_to_join(self.project, sid, answer) or self.on_the_board(sid):
+            return ""
+        pid = answer["joins"]["pid"]
+        gone = isinstance(pid, int) and (not board_platform.process_alive(pid) or any(offer.get("pid") == pid for other, offer in offers.items() if other != sid))
+        return "ended" if gone else "joining"
 
-    def joining_row(self, sid, answer):
-        joins, pressed = answer["joins"], parse_time(answer["at"])
-        ended = isinstance(joins["pid"], int) and not board_platform.process_alive(joins["pid"])
-        late = datetime.now(timezone.utc) - pressed >= LATE_AFTER
-        return dict(self.row(sid, {}, dict(joins, place="elsewhere"), {}), name=answer["name"], state="ended" if ended else "joining", type="/reload-plugins" if late and not ended else "")
+    def settled_answers(self, offers):
+        """The answers, after two things that can happen to a press that joined a folder before its session heard of it. The person began another
+        conversation in the same window (/clear): the press goes over to it. Or the session came to the board by itself (/board):
+        then it is a Connect like any other."""
+        answers = board_offers.answers(self.project)
+        for sid, answer in list(answers.items()):
+            if not isinstance(answer, dict) or not board_offers.waits_to_join(self.project, sid, answer):
+                continue
+            joins = answer["joins"]
+            next_one = next((other for other, offer in offers.items() if other != sid and offer.get("pid") == joins["pid"] and within(offer.get("folder"), joins["folder"])
+                             and not answers.get(other) and not self.on_the_board(other)), None)
+            if self.on_the_board(sid):
+                board_offers.write_answer(self.project, sid, dict(answer, joins=None))
+            elif next_one:
+                self.found.pop(sid, None)
+                board_offers.write_answer(self.project, sid, {})
+                board_offers.write_answer(self.project, next_one, answer)
+            else:
+                continue
+            answers = board_offers.answers(self.project)
+        return answers
+
+    def joining_row(self, sid, answer, state):
+        late = datetime.now(timezone.utc) - parse_time(answer["at"]) >= LATE_AFTER
+        return dict(self.row(sid, {}, dict(answer["joins"], place="elsewhere"), {}), name=answer["name"], state=state, type="/reload-plugins" if late and state == "joining" else "")
 
     def adapter_of(self, offer):
         """The agent of the offer, or of what was found. What Claude Code lists has none."""
@@ -126,23 +154,23 @@ class Connect:
     def folder_words(self, folder):
         """The folder as the page names it: from the board's folder down, "" for that one itself."""
         try:
-            below = Path(folder or self.project).resolve().relative_to(self.project).as_posix()
+            below = Path(folder or self.project).relative_to(self.project).as_posix()
             return "" if below == "." else below
-        except (ValueError, OSError):
-            return board_found.in_words(Path(folder).resolve())
+        except ValueError:
+            return board_found.in_words(folder)
 
     # Names.
 
-    def usual_name(self, folder, adapter):
-        """The name a session in this folder has by itself: a joined folder's, an agent's own, or the home session's."""
-        return board_offers.nearest_board(folder)[1] or getattr(adapter, "SESSION_NAME", None) or self.store.home_session()
+    def usual_name(self, offer, adapter):
+        """The name the session has by itself: a joined folder's, an agent's own, or the home session's."""
+        return offer.get("joined") or getattr(adapter, "SESSION_NAME", None) or self.store.home_session()
 
     def names_by_hooks(self):
         """{session id: the name it works under} of the open sessions of agents without a waiter (Codex, Bob), which the board knows by
         their hooks alone. One without an offer began before its hooks wrote any: it counts for as long as a busy session may be away."""
         by_hooks = lambda entry: getattr(agent.AGENTS.get(entry.get("agent")), "REPLIES_THROUGH_HOOKS", False)
         offers, records, now = board_offers.offers(self.project), self.store.records, datetime.now(timezone.utc)
-        names = {sid: (records.get(sid) or {}).get("folderSession") or self.usual_name(offer.get("folder") or self.project, self.adapter_of(offer))
+        names = {sid: (records.get(sid) or {}).get("folderSession") or self.usual_name(offer, self.adapter_of(offer))
                  for sid, offer in offers.items() if by_hooks(offer) and board_offers.is_alive(offer)}
         names.update({sid: entry.get("folderSession") for sid, entry in records.items()
                       if by_hooks(entry) and sid not in offers and sid not in self.offered and now - last_active(entry) < BUSY_AWAY})
@@ -156,7 +184,8 @@ class Connect:
             if any(other != sid and taken == name for other, taken in self.names_by_hooks().items()):
                 return False
         with_name = {other: answer for other, answer in board_offers.answers(self.project).items() if isinstance(answer, dict) and answer.get("name") == name}
-        if any(other != sid and board_offers.waits_to_join(self.project, other, answer) for other, answer in with_name.items()):
+        offers = board_offers.offers(self.project)
+        if any(other != sid and self.joining(other, answer, offers) == "joining" for other, answer in with_name.items()):
             return False
         if any(other != sid and board_offers.is_open(self.project, other) for other in set(with_name) | {str(self.store.claude_ids.get(name) or "")}):
             return False
@@ -172,12 +201,13 @@ class Connect:
         session's title, or its agent's or folder's name, with a number when the board has it already. Where Connect joins the folder
         the name is the folder's too, so its own name comes first."""
         folder, home = offer.get("folder") or str(self.project), self.store.home_session()
-        usual = None if joins else self.usual_name(folder, adapter)
+        usual = None if joins else self.usual_name(offer, adapter)
         if usual and self.is_free(usual, sid, adapter):
             return usual
-        base = board_offers.one_line(offer.get("title"), board_offers.NAME_MAX - 4) or (adapter.NAME if adapter.REPLIES_THROUGH_HOOKS else Path(folder).name) or "session"
+        base = board_offers.one_line(offer.get("title"), board_offers.NAME_MAX - 4) or (adapter.NAME if adapter.REPLIES_THROUGH_HOOKS and not joins else Path(folder).name) or "session"
         with self.store.lock:
-            taken = {home} | set(self.store.tabs()) | {entry["session"] for entry in self.store.areas()} | {doc["data"].get("owner") for doc in self.store.docs["streams"].values()}
+            taken = {getattr(one, "SESSION_NAME", home) for one in agent.AGENTS.values()} if joins else set()   # such an agent works under its own name elsewhere
+            taken |= {home} | set(self.store.tabs()) | {entry["session"] for entry in self.store.areas()} | {doc["data"].get("owner") for doc in self.store.docs["streams"].values()}
         names = [base] + [base + " " + str(number) for number in range(2, 100)]
         return next((name for name in names if name not in taken and self.is_free(name, sid, adapter)), "")
 
@@ -190,30 +220,39 @@ class Connect:
         sid, answer = body.get("sid"), body.get("answer")
         if answer not in ("connect", "cancel", "no"):
             raise Refused(400, "answer is connect, cancel or no")
-        said = ""
+        with self.pressing:
+            return self.answered(sid, answer, body.get("name"))
+
+    def answered(self, sid, answer, name):
         with self.store.lock:
             offer = board_offers.offer_of(self.project, sid) if isinstance(sid, str) and board_offers.SESSION_ID.fullmatch(sid) else {}
             offer = offer if offer and board_offers.is_alive(offer) else {}
+            found = self.found.get(sid) if isinstance(sid, str) else None
             earlier = board_offers.answer_of(self.project, sid) if isinstance(sid, str) else {}
-            joining = bool(earlier) and not offer and not self.on_the_board(sid) and board_offers.waits_to_join(self.project, sid, earlier)
-            if not (isinstance(sid, str) and sid in self.found) and not joining and not offer:
+            joining = not offer and self.joining(sid, earlier, board_offers.offers(self.project))
+            if not found and not joining and not offer:
                 raise Refused(404, "that session is not open any more")
-            if answer == "cancel":
-                if not joining:
-                    raise Refused(409, "it has joined already" if offer or self.on_the_board(sid) else "its folder's .claude/board.json was changed since, so it stays")
-                said = self.cancel(sid, earlier)
-            elif joining and answer == "connect":
+            if answer == "cancel" and not joining:
+                raise Refused(409, "it has joined already" if offer or self.on_the_board(sid) else "there is nothing to cancel any more")
+            if answer == "connect" and joining:
                 raise Refused(409, "it joins as " + earlier["name"] + " already")
-            elif joining:
-                board_offers.write_answer(self.project, sid, {})  # the folder stays joined, and the session can be offered again
-            elif answer == "no":
-                found = self.found.pop(sid, None)
-                if offer or not found or found["place"] == "here":
-                    board_offers.write_answer(self.project, sid, {"answer": "no", "at": board_offers.now_iso()})
-            elif not offer and self.found[sid]["place"] == "elsewhere":
-                self.join(sid, self.found[sid], body.get("name"))
+            others = self.others_at_work(sid) if answer == "cancel" else []
+            in_a_folder = answer == "cancel" or (answer == "connect" and not offer and found["place"] == "elsewhere")
+            if in_a_folder:
+                pass
+            elif answer == "connect":
+                self.connect(sid, offer, name)
             else:
-                self.connect(sid, offer, body.get("name"))
+                self.found.pop(sid, None)
+                if joining:
+                    board_offers.write_answer(self.project, sid, {})  # the folder stays joined, and the session can be offered again
+                elif offer or not found or found["place"] == "here":
+                    board_offers.write_answer(self.project, sid, {"answer": "no", "at": board_offers.now_iso()})
+        said = ""
+        if in_a_folder:
+            said = self.cancel(sid, earlier, others) if answer == "cancel" else self.join(sid, found, name)
+            self.place_again()
+        with self.store.lock:
             self.store.announce_listening()
         return {"answer": answer, "said": said}
 
@@ -226,52 +265,79 @@ class Connect:
             raise Refused(409, "another session works as " + name + ": choose another name")
         return name
 
+    # Connect in a folder without a board, and back. `pressing` is held, and the store's lock only for what is the store's.
+
     def join(self, sid, found, name):
         """Joins the folder in which the session was found to this board. The session hears of it after its next turn."""
-        folder = Path(found["folder"])
-        name = self.name_for(sid, name, self.lister())
-        if name == self.store.home_session():
-            raise Refused(409, name + " is the home session of this board: choose another name")
-        why = "its folder belongs to a board already: look again" if board_offers.nearest_board(folder)[0] else board_found.why_not_to_join(folder)
-        if why:
-            raise Refused(409, why)
-        made = not board_offers.pointer_of(folder).parent.exists()
+        with self.store.lock:
+            name = self.name_for(sid, name, self.lister())
+            if name == self.store.home_session():
+                raise Refused(409, name + " is the home session of this board: choose another name")
+        now = board_found.place(dict(found), self.project)
+        if now["place"] != "elsewhere" or now["why"]:
+            raise Refused(409, now["why"] or "its folder belongs to a board by now: look again")
+        pointer = board_offers.pointer_of(now["folder"])
+        joins = dict({key: now.get(key) for key in ("folder", "name", "at", "pid")}, made=not pointer.parent.exists())
         try:
-            board_offers.write_pointer(folder, self.project, name)
+            board_offers.write_pointer(now["folder"], self.project, name)
         except FileExistsError:
             raise Refused(409, "its folder has a .claude/board.json by now: look again")
         except OSError as error:
             raise Refused(409, "the board could not write in its folder (" + type(error).__name__ + ")")
-        joins = {key: found.get(key) for key in ("folder", "name", "at", "pid")}
-        board_offers.write_answer(self.project, sid, {"answer": "connect", "name": name, "at": board_offers.now_iso(), "joins": dict(joins, made=made)})
-        self.place_again()
+        with self.store.lock:
+            board_offers.write_answer(self.project, sid, {"answer": "connect", "name": name, "at": board_offers.now_iso(), "joins": joins})
+        return ""
 
-    def cancel(self, sid, answer):
-        """Takes the pointer back that Connect wrote, and says what the person must know of it."""
+    def others_at_work(self, sid):
+        """[(name, folder)] of the other conversations that work on the board now: open and connected, or listening. An agent without a
+        waiter works on it as soon as its hooks do."""
+        offers, answers = board_offers.offers(self.project), board_offers.answers(self.project)
+        found = [((answers.get(other) or {}).get("name") or offer.get("joined") or self.adapter_of(offer).SHORT_NAME, offer.get("folder")) for other, offer in offers.items()
+                 if other != sid and board_offers.is_alive(offer) and (self.adapter_of(offer).REPLIES_THROUGH_HOOKS or self.on_the_board(other) or (answers.get(other) or {}).get("answer") == "connect")]
+        for name in self.store.waiting_sessions():
+            record = self.store.records.get(self.store.claude_ids.get(name)) or {}
+            held = (record.get("names") or {}).get(name) or {}
+            if self.store.claude_ids.get(name) != sid:
+                found += [(name, folder) for folder in {record.get("folder"), held.get("folder")} if folder]
+        return found
+
+    def cancel(self, sid, answer, others):
+        """Takes the pointer back that Connect wrote, and gives what the person must know of it. Refused while another session of
+        `others` is on the board by that pointer."""
         joins, said = answer["joins"], ""
-        pointer = board_offers.pointer_of(joins["folder"])
+        folder = Path(joins["folder"])
+        pointer, words = board_offers.pointer_of(folder), board_found.in_words(folder)
         try:
-            if board_platform.read_text(pointer) == board_offers.pointer_text(self.project, answer["name"]):
+            for name, place in others:
+                at = board_offers.nearest_pointer(place)
+                if at and board_offers.same_folder(at, folder):
+                    raise Refused(409, name + " works on this board from " + board_found.in_words(place) + ", through the same .claude/board.json. End that session first")
+            written = pointer_as_written(folder, self.project, answer["name"])
+            if written:
                 pointer.unlink()
                 if joins["made"] and not any(pointer.parent.iterdir()):
                     pointer.parent.rmdir()
-            else:
-                said = "The .claude/board.json in " + board_found.in_words(joins["folder"]) + " was changed since, so it stays."
-        except FileNotFoundError:
-            pass  # somebody took it away already
+            elif written is False:
+                said = "The .claude/board.json in " + words + " was changed since, so it stays."
+            elif not folder.is_dir():
+                said = "The folder " + words + " is not there any more. If you moved it, its .claude/board.json went along: delete that file to take the folder off this board."
         except OSError as error:
-            raise Refused(409, "the board could not take its .claude/board.json away (" + type(error).__name__ + ")")
-        board_offers.write_answer(self.project, sid, {})
-        for other, offer in board_offers.offers(self.project).items():
-            if board_offers.nearest_board(offer.get("folder") or self.project)[0] is None:
-                board_offers.withdraw(self.project, other)  # another session there, which the pointer brought here
-        self.place_again()
+            raise Refused(409, "the board could not take the .claude/board.json in " + words + " away (" + type(error).__name__ + ")")
+        with self.store.lock:
+            board_offers.write_answer(self.project, sid, {})
+            offers = board_offers.offers(self.project)
+        for other, offer in offers.items():
+            if left_without_a_board(offer):
+                board_offers.withdraw(self.project, other)  # a session there that the pointer offered here
         return said
 
     def place_again(self):
         """After a folder joined or left the board: where each session that was found stands now."""
-        for found in self.found.values():
-            board_found.place(found, self.project)
+        with self.store.lock:
+            before = dict(self.found)
+        after = {sid: board_found.place(dict(found), self.project) for sid, found in before.items()}
+        with self.store.lock:
+            self.found.update({sid: found for sid, found in after.items() if self.found.get(sid) is before[sid]})
 
     def connect(self, sid, offer, name):
         if not offer:
@@ -311,14 +377,51 @@ class Connect:
             raise Refused(409, "it is looking already")
         try:
             listed, missed = board_found.look(self.lister(), self.project)
+            changed = self.changed_since()
         finally:
             self.finding.release()
         if listed is None:
             raise Refused(502, " ".join(missed))
         with self.store.lock:
+            for sid, answer in changed.items():
+                if board_offers.answer_of(self.project, sid) == answer:
+                    board_offers.write_answer(self.project, sid, {})
             helper = str((self.store.get("meta", "mirror") or {"data": {}})["data"].get("helperId") or "")
             driven = set(self.store.driver.driven_names()) if self.store.driver else set()
             self.found = {sid: entry for sid, entry in ((entry["sid"], entry) for entry in listed) if board_hooks.SESSION_ID.match(sid) and not self.on_the_board(sid)
                           and not (helper and sid.startswith(helper)) and not driven & set((self.store.records.get(sid) or {}).get("names") or {})}
             self.store.announce_listening()
             return {"found": len(self.found), "missed": missed}
+
+    def changed_since(self):
+        """{session id: answer} of each session that waits to join a folder whose pointer somebody took away or changed. Of a folder that is
+        gone the person hears with Cancel."""
+        with self.store.lock:
+            waiting = {sid: answer for sid, answer in board_offers.answers(self.project).items() if isinstance(answer, dict) and board_offers.waits_to_join(self.project, sid, answer)}
+        changed = {}
+        for sid, answer in waiting.items():
+            folder = Path(answer["joins"]["folder"])
+            with contextlib.suppress(OSError):  # one that cannot be read now is not known to have changed
+                if folder.is_dir() and not pointer_as_written(folder, self.project, answer["name"]):
+                    changed[sid] = answer
+        return changed
+
+
+def within(folder, above):
+    """Whether a folder is the other one or below it, by their paths alone."""
+    return isinstance(folder, str) and (folder == above or folder.startswith(above.rstrip(os.sep) + os.sep))
+
+
+def pointer_as_written(folder, project, name):
+    """Whether the folder's pointer is still exactly the one that joined it to this board under the name. None when it has none."""
+    try:
+        return board_platform.read_text(board_offers.pointer_of(folder)) == board_offers.pointer_text(project, name)
+    except FileNotFoundError:
+        return None
+
+
+def left_without_a_board(offer):
+    try:
+        return board_offers.nearest_board(offer.get("folder") or "")[0] is None
+    except OSError:
+        return False

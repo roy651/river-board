@@ -613,20 +613,37 @@ def running_sessions():
     return [session_entry(entry) for entry in listed if isinstance(entry, dict) and isinstance(entry.get("sessionId"), str) and isinstance(entry.get("cwd"), str)]
 
 
-def subcommand(words, with_a_value=()):
-    """The first of these words that is no option, nor the value of one of the options `with_a_value`, or ""."""
-    words = iter(words)
+def before_the_prompt(words, with_a_value=()):
+    """(the options, the first other word or "") of the words behind a command, up to its prompt or subcommand. The words of the prompt itself can
+    look like options. `with_a_value` are the options whose value is the next word. An option that is not named there and has one ends
+    the look early, so an option behind it is not seen."""
+    options, words = set(), iter(words)
     for word in words:
+        if not word.startswith("-"):
+            return options, word
+        options.add(word)
         if word in with_a_value:
-            next(words, None)
-        elif not word.startswith("-"):
-            return word
-    return ""
+            value = next(words, "-")
+            options |= {value} if value.startswith("-") else set()   # -r alone, and then another option
+    return options, ""
+
+
+WITH_A_VALUE = {"--model", "--fallback-model", "--agent", "--effort", "-n", "--name", "--permission-mode", "--session-id", "--setting-sources", "--input-format",
+                "--output-format", "--max-budget-usd", "--plugin-dir", "--debug-file", "-r", "--resume"}
 
 
 def prints_only(words):
-    """Whether this command line is `claude -p`, which answers and ends: `claude agents --json` lists it like a session in a terminal."""
-    return Path(words[0]).name.startswith("claude") and ("-p" in words or "--print" in words)
+    """Whether this command line is `claude -p`, which answers and ends: `claude agents --json` lists it like a session in a terminal. In
+    doubt it is a session."""
+    return Path(words[0]).name.startswith("claude") and bool({"-p", "--print"} & before_the_prompt(words[1:], WITH_A_VALUE)[0])
+
+
+def hook_folder(folder):
+    """The folder whose hooks a session runs that `claude agents` lists with this one. A session that went into a worktree of its
+    repository is listed there, and its hooks go on in the repository's folder. One that began in the worktree finds a board there too."""
+    parts = Path(folder).parts
+    places = [at for at in range(1, len(parts) - 2) if parts[at:at + 2] == (".claude", "worktrees")]
+    return str(Path(*parts[:places[0]])) if places else folder
 
 
 def session_entry(entry):
@@ -634,7 +651,7 @@ def session_entry(entry):
     doing = "works" if entry.get("status") == "busy" else "waits for you" if entry.get("status") == "waiting" or entry.get("state") == "blocked" else "idle"
     began = entry.get("startedAt")
     at = datetime.fromtimestamp(began / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if isinstance(began, (int, float)) else ""
-    return {"sid": entry["sessionId"], "folder": entry["cwd"], "name": str(entry.get("name") or ""), "at": at, "pid": entry.get("pid"),
+    return {"sid": entry["sessionId"], "folder": hook_folder(entry["cwd"]), "name": str(entry.get("name") or ""), "at": at, "pid": entry.get("pid"),
             "doing": ("in the background, " if entry.get("kind") == "background" else "") + doing}
 
 

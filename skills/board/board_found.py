@@ -7,14 +7,18 @@ Each comes as {sid, agent, folder, name, at, doing, pid, place, board, why, belo
 - "elsewhere": its folder belongs to no board. Connect joins the folder, unless `why` says why not. `below` names the folders with work in
   them that would join too, and `more` counts the others.
 - "other": its folder belongs to the board named `board`.
-- "program": an agent without a list of its own. `type` is what the person types, in the session or (`terminal`) in a terminal."""
+- "program": an agent without a list of its own. Where its folder has a board, `type` is what the person types in it. Else `terminal` is
+  true: the line for a terminal joins the folder to this board (join_line) and ends with `setup`, and `alone` opens a board there instead.
+`joined` is the session name that a joined folder has."""
 
 import os
+import shlex
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import agent
+import board_init
 import board_offers
 import board_platform
 import board_updates
@@ -22,6 +26,8 @@ import board_waker
 
 BELOW_NAMED = 3
 BOARD_SERVER, PRINTS_ONLY = "a board's server", "answers and ends"   # kinds of programs, beside the names of the agents
+PLUGIN = Path(__file__).resolve().parents[2]
+APP = (".river-board", "app")   # where the installer keeps River Board, in the home folder
 START_THERE = " Start the session in the folder of its work, then look again."
 
 
@@ -104,37 +110,75 @@ def why_not_to_join(folder):
 
 def folders_below(folder):
     """The names of the folders directly in this one that join with it and have work in them: a git repository or a .claude folder. One
-    with a board of its own does not join, nor does a link, whose folder is elsewhere."""
+    with a board of its own does not join, nor does a link, whose folder is elsewhere. One that cannot be read is left out."""
+    def joins(place):
+        try:
+            works_in = not place.is_symlink() and ((place / ".git").exists() or board_offers.pointer_of(place).parent.is_dir())
+            return works_in and not board_offers.pointer_of(place).exists()
+        except OSError:
+            return False
     try:
-        inside = [place for place in folder.iterdir() if place.is_dir() and not place.is_symlink()]
-        works_in = lambda place: (place / ".git").exists() or board_offers.pointer_of(place).parent.is_dir()
-        return sorted((place.name for place in inside if works_in(place) and not board_offers.pointer_of(place).exists()), key=str.lower)
+        return sorted((place.name for place in folder.iterdir() if joins(place)), key=str.lower)
     except OSError:
         return []
 
 
 def place(entry, project):
-    """Adds to a session that was found where it stands: `place`, `board`, `why`, `below` and `more`, and for a program what to type."""
-    folder = Path(entry["folder"]).resolve()
-    board = board_offers.nearest_board(folder)[0]
-    here = board is not None and board_offers.same_folder(board, project)
-    entry.update(folder=str(folder), place="here" if here else "other" if board else "elsewhere", board="", why="", below=[], more=0)
-    if board and not here:
-        entry["board"] = board_waker.board_words(board)[0]
-    if not board:
-        entry["why"] = why_not_to_join(folder)
-    if entry["agent"] != "claude":
-        entry.update(place="program", terminal=board is None, type=command_for(agent.AGENTS[entry["agent"]], folder, board) if not entry["why"] else "")
-    elif not board and not entry["why"]:
-        below = folders_below(folder)
-        entry.update(below=below[:BELOW_NAMED], more=len(below[BELOW_NAMED:]))
+    """Adds to a session that was found where it stands: `place` and what goes with it. A folder that cannot be read has no Connect."""
+    entry.update(place="elsewhere" if entry["agent"] == "claude" else "program", board="", why="", below=[], more=0, joined="", type="", terminal=False, setup="", alone="")
+    try:
+        find_place(entry, project)
+    except (OSError, RuntimeError):  # RuntimeError: links that lead to each other, before Python 3.13
+        entry["why"] = "The board may not read its folder." + START_THERE
     return entry
 
 
-def command_for(adapter, folder, board):
-    """What brings a session of an agent without Connect onto a board: its own command where its folder has one, else the installer's
-    line, which opens a board in the folder and connects the agent."""
-    return adapter.BOARD_COMMAND if board else board_updates.install_line(Path.home() / ".river-board" / "app", folder, adapter.NAME)
+def find_place(entry, project):
+    adapter, folder = agent.AGENTS[entry["agent"]], Path(entry["folder"]).resolve()
+    entry["folder"] = str(folder)
+    board, name = board_offers.nearest_board(folder)
+    here = board is not None and board_offers.same_folder(board, project)
+    if board and not here:
+        entry["board"] = board_waker.board_words(board)[0]
+    if entry["place"] == "elsewhere" and board:
+        entry.update(place="here" if here else "other", joined=name or "")
+    elif board:
+        entry["type"] = adapter.BOARD_COMMAND
+    else:
+        entry["why"] = why_not_to_join(folder)
+    if board or entry["why"]:
+        return
+    below = folders_below(folder)
+    entry.update(below=below[:BELOW_NAMED], more=len(below[BELOW_NAMED:]))
+    if entry["place"] == "program":
+        entry.update(terminal=True, setup=setup_for(adapter, folder), alone=install_line(folder, adapter))
+
+
+# The lines for a terminal, for an agent without Connect.
+
+def install_line(folder, adapter):
+    """The installer's line, in this folder."""
+    return board_updates.install_line(Path.home().joinpath(*APP), folder, adapter.NAME)
+
+
+def in_folder(copy, folder):
+    """The start of a line that runs that copy's board.py for the folder."""
+    return "python3 " + shlex.join([str(copy / "skills" / "board" / "board.py"), "--project", str(folder)])
+
+
+def join_line(folder, project, name):
+    """What joins the folder to this board, as the person types it."""
+    return in_folder(PLUGIN, folder) + " join " + shlex.join([str(project), "--session", name])
+
+
+def setup_for(adapter, folder):
+    """What stands behind join_line, so that the agent has River Board's hooks there: "" where it has them. An agent's hooks name
+    the copy they run from, so that has to be one that stays. Without one the installer gets it."""
+    in_use = None if hasattr(adapter, "hooks_missing") else board_init.copy_in_use(adapter.NAME)
+    if not adapter.hooks_missing(folder) if hasattr(adapter, "hooks_missing") else in_use and (in_use / "skills" / "board" / "board_hooks.py").is_file():
+        return ""
+    copies = [copy for copy in (PLUGIN, Path.home().joinpath(*APP)) if (copy / "skills" / "board" / "board.py").is_file() and not agent.AGENTS["claude"].keeps(copy)]
+    return " && " + (in_folder(copies[0], folder) + " init --agent " + adapter.NAME + " --yes" if copies else install_line(folder, adapter))
 
 
 # The look.

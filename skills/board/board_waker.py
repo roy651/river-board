@@ -192,7 +192,7 @@ def press_to_tell(project, sid, offer, answer):
     pressed = answer.get("at") if answer.get("answer") == "connect" else None
     if not pressed or pressed == offer.get("told"):
         return None
-    if answer.get("joins"):  # the press joined its folder, before this hook could begin to wait
+    if "joins" in answer:  # the press joined its folder, before this hook could begin to wait
         return pressed if board_offers.waits_to_join(project, sid, answer) and not listened_since(project, sid, pressed) else None
     # A press from before this session began was for the time before: a resumed conversation is not told again.
     return pressed if pressed >= str(offer.get("at")) else None

@@ -70,7 +70,8 @@ def is_session(words):
         while len(words) > 1 and words[1].startswith("-"):
             words = words[:1] + words[2:]
         words = words[1:]
-    return bool(words) and Path(words[0]).name in (NAME, "bob.js") and not {"-p", "--prompt"} & set(words) and agent_claude.subcommand(words[1:]) not in NO_SESSION
+    options, command = agent_claude.before_the_prompt(words[1:], {"--workspace"})
+    return bool(words) and Path(words[0]).name in (NAME, "bob.js") and not {"-p", "--prompt"} & options and command not in NO_SESSION
 
 
 def project_dir():

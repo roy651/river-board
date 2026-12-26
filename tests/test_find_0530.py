@@ -20,6 +20,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import test_page_0430
@@ -31,6 +32,8 @@ from test_sessions import ALPHA_ID, CODEX_ID, OTHER_ID, THIRD_ID
 
 sys.path.insert(0, str(SKILL))
 import agent  # noqa: E402
+import board_connect  # noqa: E402
+import board_driver  # noqa: E402
 import board_found  # noqa: E402
 import board_offers  # noqa: E402
 import board_platform  # noqa: E402
@@ -106,7 +109,7 @@ class FindEverywhereTest(FindBase):
         helper, printing = "abcd1234-0000-4000-8000-000000000000", "eeeeeeee-0000-4000-8000-000000000000"
         script = self.place / "asks"
         script.write_text("while :; do sleep 1; done\n")
-        prints = subprocess.Popen(["claude", str(script), "-p", "words"], executable="/bin/sh")
+        prints = subprocess.Popen(["claude", "-p", str(script), "words"], executable="/bin/sh")
         self.processes.append(prints)
         self.lists((ALPHA_ID, other, {}), (THIRD_ID, self.private, {}), (helper, other, {}), (printing, self.private, {"pid": prints.pid}))
         self.start_server()
@@ -346,10 +349,10 @@ class ConnectElsewhereTest(FindBase):
         server.wait()
         self.start_server()
         self.assertEqual(self.rows()[ALPHA_ID]["state"], "joining")
-        # Another conversation in the same window: the press was for the one before.
-        self.waker(OTHER_ID, session=self.claude, folder=self.private, source="clear")
-        self.offered(OTHER_ID)
-        self.assertEqual({sid: row["state"] for sid, row in self.rows().items()}, {OTHER_ID: "new"})
+        # /clear before the first message: the press goes over to the new conversation of the window.
+        code, text = self.said(self.waker(OTHER_ID, session=self.claude, folder=self.private, source="clear"))
+        self.assertEqual((code, "on that board now as docs" in text), (2, True))
+        self.assertEqual({sid: (row["state"], row["name"]) for sid, row in self.rows().items()}, {OTHER_ID: ("connecting", "docs")})
         self.assertTrue(self.pointer().exists())
 
     def test_the_folder_of_a_session_that_ended_can_be_kept(self):
@@ -360,6 +363,147 @@ class ConnectElsewhereTest(FindBase):
         self.assertEqual(self.rows()[ALPHA_ID]["state"], "ended")
         self.assertEqual(self.press(answer="no")[0], 200)
         self.assertEqual((self.rows(), self.pointer().exists()), ({}, True))
+
+
+    def test_cancel_is_refused_while_another_session_is_on_the_board_from_there(self):
+        self.found_in_private()
+        first = self.claude
+        self.press(name="docs")
+        below = self.private / "site"
+        below.mkdir()
+        hook = self.waker(OTHER_ID, folder=below)
+        self.offered(OTHER_ID)
+        second = self.claude
+        self.press(OTHER_ID, name="site")
+        self.assertEqual(self.said(hook)[0], 2)
+        for state in ("joining", "ended"):
+            self.assertEqual(self.rows()[ALPHA_ID]["state"], state)
+            status, answer = self.press(answer="cancel")
+            self.assertEqual((status, "site works on this board from ~/Development/private/site" in json.dumps(answer), self.pointer().exists()), (409, True, True))
+            first.kill()
+            first.wait()
+        second.kill()
+        second.wait()
+        # One that listens and has no offer counts too, and one below with a board of its own does not.
+        _, waiter = self.waiter_stream("notes", THIRD_ID, folder=str(self.private))
+        self.assertEqual(self.press(answer="cancel")[0], 409)
+        self.close(waiter, "notes")
+        own = self.private / "own"
+        (own / ".claude").mkdir(parents=True)
+        self.pointer(own).write_text(board_offers.pointer_text(self.project.resolve(), "own"))
+        _, waiter = self.waiter_stream("own", CODEX_ID, folder=str(own))
+        self.assertEqual((self.press(answer="cancel")[0], self.pointer().exists()), (200, False))
+        self.close(waiter, "own")
+
+    def test_a_name_is_free_again_when_its_session_ended_or_came_by_itself(self):
+        other = self.home / "tools"
+        other.mkdir()
+        for sid, how in ((ALPHA_ID, "ended"), (THIRD_ID, "came by itself")):
+            with self.subTest(how):
+                one, two = self.session(), self.session()
+                self.lists((sid, self.private, {"pid": one.pid}), (OTHER_ID, other, {"pid": two.pid}))
+                if how == "ended":
+                    self.start_server()
+                self.find()
+                self.assertEqual(self.press(sid, name="docs")[0], 200)
+                self.assertEqual(self.press(OTHER_ID, name="docs")[0], 409)
+                if how == "ended":
+                    one.kill()
+                    one.wait()
+                else:
+                    self.close(self.waiter_stream("mine", sid)[1], "mine")
+                self.assertEqual(self.press(OTHER_ID, name="docs")[0], 200)
+                self.assertEqual(self.press(OTHER_ID, answer="cancel")[0], 200)
+                if how == "ended":
+                    self.assertEqual(self.press(sid, answer="cancel")[0], 200)
+
+    def test_a_folder_that_moved_keeps_its_line_and_cancel_says_why(self):
+        self.found_in_private()
+        self.press(name="docs")
+        moved = self.private.with_name("moved")
+        self.private.rename(moved)
+        self.find()
+        self.assertEqual(self.rows()[ALPHA_ID]["state"], "joining")
+        status, answer = self.press(answer="cancel")
+        self.assertEqual(status, 200)
+        self.assertIn("~/Development/private is not there any more. If you moved it", answer["said"])
+        self.assertTrue(self.pointer(moved).exists())
+
+    def test_a_window_that_went_to_a_conversation_with_an_answer_keeps_the_line_with_cancel(self):
+        self.found_in_private()
+        self.press(name="docs")
+        board_offers.write_answer(self.project, OTHER_ID, {"answer": "connect", "name": "notes", "at": ago(hours=2)})
+        self.waker(OTHER_ID, session=self.claude, folder=self.private, source="resume")
+        self.offered(OTHER_ID)
+        self.assertEqual(self.rows()[ALPHA_ID]["state"], "ended")
+        self.assertEqual(self.press(answer="cancel")[0], 409)   # that conversation is on this board from there
+        self.assertEqual((self.press(answer="no")[0], ALPHA_ID in self.rows()), (200, False))
+
+    def test_a_search_sees_that_somebody_took_the_pointer_away(self):
+        self.found_in_private()
+        self.press(name="docs")
+        self.pointer().unlink()
+        self.assertEqual((self.find()[ALPHA_ID]["state"], self.rows()[ALPHA_ID]["place"]), ("new", "elsewhere"))
+
+    def test_one_folder_that_cannot_be_read_leaves_the_others_alone(self):
+        shut = self.home / "shut"
+        (shut / "in").mkdir(parents=True)
+        self.lists((ALPHA_ID, self.private, {}), (OTHER_ID, shut / "in", {}))
+        self.start_server()
+        shut.chmod(0)
+        try:
+            rows = self.find()
+            self.assertEqual((rows[ALPHA_ID]["why"], bool(rows[OTHER_ID]["why"]) or os.geteuid() == 0), ("", True))
+            self.assertEqual(self.press(name="docs")[0], 200)
+            self.assertEqual(self.rows()[ALPHA_ID]["state"], "joining")
+        finally:
+            shut.chmod(0o700)
+        for error in (PermissionError("no"), RuntimeError("links")):   # what Python 3.9 raises there
+            with mock.patch.object(board_offers, "nearest_pointer", side_effect=error):
+                found = board_found.place({"agent": "claude", "folder": str(shut)}, self.project)
+            self.assertEqual((found["place"], "may not read its folder" in found["why"]), ("elsewhere", True))
+
+    def test_a_session_in_a_worktree_of_its_repository_is_joined_where_its_hooks_look(self):
+        worktree = self.private / ".claude" / "worktrees" / "try"
+        worktree.mkdir(parents=True)
+        self.assertEqual(self.found_in_private(worktree)["folder"], "~/Development/private")
+        self.press(name="docs")
+        self.assertTrue(self.pointer().exists())
+        time.sleep(1.1)
+        self.assertEqual(self.said(self.waker(session=self.claude, folder=self.private, source=None))[0], 2)
+
+
+class LockTest(FindBase):
+    def test_no_folder_of_the_person_is_read_while_the_store_is_locked_nor_by_the_timer(self):
+        store = SimpleNamespace(lock=threading.RLock(), records={}, claude_ids={}, driver=None, docs={"streams": {}}, announce_listening=lambda: None, waiting_sessions=lambda: [], heard=lambda: {},
+                                busy_sessions=lambda: [], tabs=lambda: [], areas=lambda: [], home_session=lambda: "home", get=lambda *key: None)
+        connect = board_connect.Connect(store, self.project.resolve())
+        self.lists((ALPHA_ID, self.private, {}), (OTHER_ID, self.project, {}))
+        read = []
+
+        def watched(function):
+            def look(folder, *more):
+                read.append(function.__name__)
+                self.assertFalse(store.lock._is_owned(), function.__name__ + " while the store is locked")
+                return function(folder, *more)
+            return look
+        # The offer of an open session in the board's folder, as its hook writes it.
+        board_offers.write_offer(self.project, THIRD_ID, "claude", self.project, {"source": "startup"}, self.session().pid)
+        patches = [mock.patch.object(module, name, watched(getattr(module, name))) for module, name in
+                   ((board_offers, "nearest_pointer"), (board_offers, "write_pointer"), (board_offers, "pointer_of"), (board_found, "why_not_to_join"), (board_found, "folders_below"), (board_connect, "pointer_as_written"))]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        page = {"page": True, "sid": ALPHA_ID}
+        connect.find({"page": True})
+        connect.press(dict(page, answer="connect", name="docs"))
+        connect.press(dict(page, answer="cancel"))
+        connect.press(dict(page, answer="connect", name="docs"))
+        self.assertEqual({"nearest_pointer", "write_pointer", "pointer_as_written"} - set(read), set())
+        read.clear()
+        self.assertEqual({row["state"] for row in connect.view()}, {"joining", "new"})
+        connect.look()
+        self.assertEqual(read, [])
 
 
 @unittest.skipUnless(POSIX, "there is no list of terminals to read on Windows")
@@ -416,8 +560,10 @@ class ProgramsTest(FindBase):
         rows = self.mine(self.find())
         self.assertEqual(set(rows), {("Codex", "~/Development/private/my shop"), ("Bob", "~/Development/private/garden"), ("Antigravity", "src")})
         shop = rows["Codex", "~/Development/private/my shop"]
-        self.assertEqual((shop["place"], shop["reached"], shop["terminal"], shop["name"], shop["why"]), ("program", False, True, "", ""))
-        self.assertEqual(shop["type"], "cd '" + str(self.private / "my shop") + "' && curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh | sh -s -- --agent codex")
+        self.assertEqual((shop["place"], shop["reached"], shop["terminal"], shop["name"], shop["why"]), ("program", False, True, "my shop", ""))
+        script = "python3 " + str(SKILL / "board.py") + " --project '" + str(self.private / "my shop") + "' "
+        self.assertEqual(shop["type"], script + "join " + str(self.project.resolve()) + " --session 'my shop' && " + script + "init --agent codex --yes")
+        self.assertEqual(shop["alone"], "cd '" + str(self.private / "my shop") + "' && curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh | sh -s -- --agent codex")
         self.assertRegex(shop["at"], r"^20\d\d-\d\d-\d\dT")
         self.assertEqual((rows["Antigravity", "src"]["type"], rows["Antigravity", "src"]["terminal"]), (agent.AGENTS["antigravity"].BOARD_COMMAND, False))
         self.assertEqual(self.press(shop["sid"], name="docs")[0], 409)
@@ -431,7 +577,7 @@ class ProgramsTest(FindBase):
         self.program("codex", self.folder("b"), "exec", "words")
         self.program("codex", self.folder("c"), "fix", terminal=False)
         self.program("node", self.folder("d"), "bob", "acp")
-        self.program("agy", self.folder("e"), "chat", "--print")
+        self.program("node", self.folder("e"), "bin/bob", "--prompt", "words")
         self.starts_codex("python3", self.folder("f"), "board_server.py")
         self.program("codex", self.folder("seen"), "fix")
         self.start_server()
@@ -446,6 +592,39 @@ class ProgramsTest(FindBase):
         board_offers.write_offer(self.project, CODEX_ID, "codex", self.project, {"source": "startup"}, second.pid)
         self.assertEqual(set(self.mine(self.find())), {("Bob", "~/Development/private/garden"), ("Codex", "")})
 
+    def test_the_line_joins_the_folder_and_the_board_goes_on_there(self):
+        """The line as copied, in a shell. The agent's own command is a stand-in, for init and its doctor."""
+        self.start_server()
+        for name, sid in (("codex", CODEX_ID), ("bob", OTHER_ID), ("antigravity", THIRD_ID)):
+            with self.subTest(name):
+                adapter, folder = agent.AGENTS[name], self.folder("my " + name)
+                command = self.place / getattr(adapter, "PROCESS_NAME", name)
+                command.write_text("#!/bin/sh\n[ \"$1\" = --version ] && echo 9.9.9\nexit 0\n")
+                command.chmod(0o755)
+                found = board_found.place({"agent": name, "folder": str(folder)}, self.project)
+                self.assertIn(" init --agent " + name, found["setup"])
+                line = board_found.join_line(folder, self.project.resolve(), "my " + name) + found["setup"]
+                done = subprocess.run(["sh", "-c", line], capture_output=True, text=True, timeout=60)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertEqual(json.loads(self.pointer(folder).read_text())["session"], "my " + name)
+                self.assertEqual(board_found.setup_for(adapter, folder), "")   # a second folder of Codex or Bob needs only the join
+                # Its next prompt there, by the hooks: the board knows the conversation, with its own folder, which is where it runs its turns.
+                body = {"session_id": sid, "conversationId": sid, "cwd": str(folder), "workspacePaths": [str(folder)], "hook_event_name": "prompt", "prompt": "go on"}
+                subprocess.run([sys.executable, str(SKILL / "board_hooks.py"), "prompt", "--agent", name], input=json.dumps(body), capture_output=True, text=True, timeout=20, cwd=str(folder))
+                self.assertEqual((self.records().get(sid) or {}).get("folderSession"), "my " + name)
+                driver = SimpleNamespace(project=self.project, store=SimpleNamespace(lock=threading.RLock(), records=self.records()))
+                driver.newest_record = lambda session: board_driver.Driver.newest_record(driver, session)
+                self.assertEqual(board_driver.Driver.conversation(driver, "my " + name)[:2], (sid, str(folder)))
+
+    def test_a_copy_that_claude_code_keeps_is_not_named_in_hooks(self):
+        folder = self.folder("shop")
+        with mock.patch.object(agent.AGENTS["claude"], "keeps", lambda copy: copy == board_found.PLUGIN):
+            self.assertEqual(board_found.setup_for(agent.AGENTS["codex"], folder), " && " + board_found.install_line(folder, agent.AGENTS["codex"]))
+            app = self.home / ".river-board" / "app" / "skills" / "board"
+            app.mkdir(parents=True)
+            (app / "board.py").write_text("")
+            self.assertIn("/.river-board/app/skills/board/board.py --project " + str(folder) + " init --agent codex --yes", board_found.setup_for(agent.AGENTS["codex"], folder))
+
     def test_the_words_of_a_command_line_stay_in_the_look(self):
         self.program("codex", self.folder("shop"), "fix", "SECRET-WORDS")
         table = board_platform.programs_of_the_person(board_found.kind_of)
@@ -455,7 +634,8 @@ class ProgramsTest(FindBase):
     def test_which_command_lines_are_a_session(self):
         for line, kind in (("codex", "codex"), ("/opt/bin/codex -m gpt resume", "codex"), ("codex -c a=b exec words", ""), ("codex app-server", ""), ("codex-helper", ""), ("bob", "bob"), ("node /opt/bin/bob chat", "bob"),
                            ("node --no-warnings /x/dist/bob.js", "bob"), ("node server.js bob", ""), ("node", ""), ("node /opt/bin/bob acp --log-level error", ""), ("node /opt/bin/bob -p words", ""), ("agy", "antigravity"),
-                           ("agy acp", ""), ("agy -p words", ""), ("claude --model x -p words", board_found.PRINTS_ONLY), ("claude", ""), ("python3 /x/board_server.py --project /y", board_found.BOARD_SERVER), ("vim bob", "")):
+                           ("agy acp", ""), ("agy -p words", ""), ("claude --model x -p words", board_found.PRINTS_ONLY), ("claude", ""), ("claude explain the -p option", ""), ("claude --resume -p words", board_found.PRINTS_ONLY), ("claude --print", board_found.PRINTS_ONLY), ("claude --unknown value -p words", ""),
+                           ("bob what does -p do", "bob"), ("agy --model x why --print", "antigravity"), ("codex -m exec words", "codex"), ("python3 /x/board_server.py --project /y", board_found.BOARD_SERVER), ("vim bob", "")):
             self.assertEqual(board_found.kind_of(line.split()), kind, line)
 
     def test_a_folder_with_letters_beyond_ascii(self):
@@ -485,7 +665,8 @@ class PageTest(unittest.TestCase):
         lines = {"elsewhere": offer("s1", **dict(elsewhere, name="private", below=["alpha", "beta", "delta"], more=2)), "alone": offer("s2", **dict(elsewhere, below=["alpha"])), "why": offer("s3", **dict(elsewhere, why="Its folder is your home folder.")),
                  "joining": offer("s4", **dict(elsewhere, state="joining", name="docs")), "slow": offer("s5", **dict(elsewhere, state="joining", name="docs", type="/reload-plugins")), "ended": offer("s6", **dict(elsewhere, state="ended", name="docs")),
                  "other": offer("s7", **dict(elsewhere, place="other", board="Garden")),
-                 "program": offer("s8", place="program", reached=False, agent="Codex", folder="~/shop", type="cd x && curl", terminal=True, wakes=False),
+                 "program": offer("s8", place="program", reached=False, agent="Codex", folder="~/shop", type="python3 join", alone="cd x && curl", setup=" && init", terminal=True, wakes=False),
+                 "ready": offer("s10", place="program", reached=False, agent="Bob", folder="~/shop", type="python3 join", alone="cd x && curl", below=["a"], terminal=True, wakes=False),
                  "board": offer("s9", place="program", reached=False, agent="Bob", folder="~/garden", type="/open", board="Garden", wakes=False)}
         result = self.look(list(lines.values()), """
 byId("offersMore").click(); await wait(50);
@@ -505,12 +686,15 @@ finish(result);
         self.assertIn("Nothing happens after a message?", words["slow"])
         self.assertIn("ended before it joined as docs", words["ended"])
         self.assertIn("belongs to the board Garden", words["other"])
-        self.assertIn("Its folder has no board. This line in a terminal opens one there and connects Codex.", words["program"])
+        self.assertIn("Its folder ~/shop joins this board with this line in a terminal, and with it every folder below that has no board of its own. It gives Codex River Board too: start Codex again there after it.", words["program"])
+        self.assertIn("(now: a). Then write any message in Bob.", words["ready"])
+        self.assertIn("Or a board of its own there", does["program"])
+        self.assertIn("unless another session works on the board from there", words["ended"])
         self.assertIn("Bob joins the board Garden when you type this in it.", words["board"])
         self.assertIn("your home folder", words["why"])
         self.assertEqual((does["program"][:18], does["board"][:10]), ("Type in a terminal", "Type in it"))
         self.assertEqual(shown, {"elsewhere": ["Connect", "Not this one"], "alone": ["Connect", "Not this one"], "why": ["Not this one"], "joining": ["Cancel"], "slow": ["Copy", "Cancel"], "ended": ["Cancel", "Keep the folder"],
-                                 "other": ["Not this one"], "program": ["Copy", "Not this one"], "board": ["Copy", "Not this one"]})
+                                 "other": ["Not this one"], "program": ["Copy", "Not this one", "Copy"], "ready": ["Copy", "Not this one", "Copy"], "board": ["Copy", "Not this one"]})
         self.assertEqual([body for name, body in result["calls"] if name == "answer"], [{"sid": "s1", "answer": "connect", "name": "notes"}, {"sid": "s4", "answer": "cancel"}])
         self.assertEqual(result["focus"], "offerCancel-s1")
         self.assertEqual((result["said"], result["found"]), ("It stays.Close", "Found 1 running session that is not on a board. Codex could not be looked for.Close"))
@@ -518,10 +702,11 @@ finish(result);
     def test_long_folders_fit_a_wide_and_a_narrow_page(self):
         rows = [offer("s1", place="elsewhere", reached=False, type="", folder=LONG, title="A long title " * 6, below=["b" * 60, "c" * 60, "d" * 60], more=9),
                 offer("s2", place="elsewhere", reached=False, folder=LONG, state="joining", type="/reload-plugins", name="n" * 60),
-                offer("s3", place="program", reached=False, agent="Codex", folder=LONG, type="cd " + LONG + " && curl -fsSL https://example.org/install.sh | sh", terminal=True, wakes=False)]
+                offer("s3", place="program", reached=False, agent="Codex", folder=LONG, type="cd " + LONG + " && curl -fsSL https://example.org/install.sh | sh", alone="cd " + LONG + " && curl", terminal=True, wakes=False)]
         for width in (1280, 430):
             with self.subTest(width):
                 result = self.look(rows, """
+byId("offers").querySelector("details").open = true;
 const over = [...byId("offers").querySelectorAll(".offer *")].filter(n => n.getBoundingClientRect().right > n.closest(".offer").getBoundingClientRect().right + 1).map(n => n.tagName + n.className);
 finish({ wide: document.documentElement.scrollWidth - innerWidth, over, shown: byId("offers").querySelectorAll(".offer").length });""", width)
                 self.assertEqual((result["wide"] <= 0, result["over"], result["shown"]), (True, [], 3))
