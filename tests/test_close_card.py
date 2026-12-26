@@ -216,7 +216,7 @@ class CloseTest(test_board.BoardTest):
         self.put("ice", 3, archived=True, onIce=utc_in(-5))
         self.put("note-n1", 4, "incoming", team={"noteId": "n1", "role": "recipient", "from": {"id": "alice", "name": "Alice"}})
         self.put("note-n2", 5, team={"noteId": "n2", "role": "recipient", "from": {"id": "alice", "name": "Alice"}})
-        self.put("track-n3", 6, team={"noteId": "n3", "role": "sender", "to": []})
+        self.put("track-n3", 6, team={"noteId": "n3", "role": "sender", "to": [{"id": "alice", "name": "Alice"}], "status": {"alice": {"taken": True}}})
         self.put("track-card-a-b", 7, team={"track": {"member": "alice", "card": "b"}})
         self.put("fin", 8)
         self.assertEqual(self.cli("finish", "W8", "--text", "All of it").returncode, 0)
@@ -225,6 +225,9 @@ class CloseTest(test_board.BoardTest):
         for card_id, words in said.items():
             status, answer = self.press(card_id)
             self.assertEqual((status, answer.get("error", "").startswith(words)), (409, True), answer)
+        # Once nobody owes an answer, the card of a note is a card like any other.
+        self.put("track-n4", 10, "running", team={"noteId": "n4", "role": "sender", "to": [{"id": "alice", "name": "Alice"}], "status": {"alice": {"answered": True, "done": True}}})
+        self.assertEqual(self.press("track-n4")[0], 200)
         # A session does not press it.
         self.put("w9", 9)
         self.assertEqual(self.call("POST", "/api/close", {"card": "w9"})[0], 403)
