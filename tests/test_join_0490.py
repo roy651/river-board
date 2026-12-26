@@ -117,15 +117,19 @@ class PageTest(test_answers_stay.KeptAnswersTest):
     def test_the_button_is_on_a_card_that_waits_and_sends_its_id(self):
         sent = {"noteId": "n1", "role": "sender", "to": [BOB]}
         cards = [card("track-n1", 1, "blocked", blocked="Sent, not opened yet", team=sent), card("track-n2", 2, "you", team=sent), card("track-n3", 3, "done", team=sent), card("w4", 4, "blocked", blocked="Mia"),
-                 card("track-n5", 5, "parked", waitingOn="Bob", due="2099-01-01T09:00:00Z", atDue="ask", team=sent)]
+                 card("track-n5", 5, "parked", waitingOn="Bob", due="2099-01-01T09:00:00Z", atDue="ask", team=sent),
+                 card("track-n6", 6, "idle", team=dict(sent, status={"bob": {"taken": True, "answered": True, "done": True}})), card("track-n7", 7, "idle", team=dict(sent, status={"bob": {"taken": True}})),
+                 card("track-n8", 8, "idle", team=dict(sent, expects="answer", status={"bob": {"answered": True}}))]
         came = test_answers_stay.item("track-n2", "track-n2", askedBy="team", kind="team", by=BOB)
         result = self.chrome(self.board(cards, [came]), """
-window.board.team.stopWaiting = record("stopWaiting", {}); for (const s of state.streams) expanded[s.id] = true; render();
+window.board.team.stopWaiting = record("stopWaiting", {}); window.board.closeCard = record("close", {}); for (const s of state.streams) expanded[s.id] = true; render();
 const has = state.streams.filter(s => byId("actionsmenu-" + s.id) && buttons(byId("actionsmenu-" + s.id)).includes("Stop waiting")).map(s => s.id);
+const done = state.streams.filter(s => byId("actionsmenu-" + s.id) && buttons(byId("actionsmenu-" + s.id)).includes("Mark this card done")).map(s => s.id);
 byId("actions-track-n1").click(); await wait(20); button(byId("actionsmenu-track-n1"), "Stop waiting").click(); await wait(50);
-finish({ has, calls });
+finish({ has, done, calls });
 """)
-        self.assertEqual(sorted(result["has"]), ["track-n1", "track-n5"])
+        self.assertEqual(sorted(result["has"]), ["track-n1", "track-n5", "track-n7"])
+        self.assertEqual([one for one in result["done"] if one.startswith("track")], ["track-n6", "track-n8"])     # nobody owes anything: a card like any other
         self.assertIn(["stopWaiting", {"card": "track-n1"}], result["calls"])
 
     def test_what_was_opened_and_folded_comes_back_after_a_reload(self):

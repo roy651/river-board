@@ -4026,7 +4026,7 @@ function cardTeamButtons(s) {
     const b = el("button", null, "Stop tracking"); b.addEventListener("click", () => teamCall("untrack", { card: s.id }, b).catch(() => {}));
     buttons.push(b);
   }
-  if (routes.stopWaiting && s.team && s.team.role === "sender" && s.state !== "done" && !facts(s).open.length) {
+  if (routes.stopWaiting && noteWaits(s) && s.state !== "done" && !facts(s).open.length) {
     const b = el("button", null, "Stop waiting"); b.title = "Closes this card. An answer that still comes brings it back to you.";
     b.addEventListener("click", () => teamCall("stopWaiting", { card: s.id }, b).catch(() => {}));
     buttons.push(b);
@@ -4160,9 +4160,17 @@ function reopenForm(s) {
 // Mark this card done (board_close.py). The board's server says what closes with the card, and with any of that the panel asks
 // once. A finished card has Read instead, a teammate's note its own Done..., and a card that follows a teammate's Stop tracking
 // or Stop waiting.
+// Whether the card of a note the person sent waits for a recipient, by the server's rule (board_notes.still_waits). After that it is a
+// card like any other, and ends with Mark this card done.
+function noteWaits(s) {
+  if (!s.team || s.team.role !== "sender") return false;
+  const status = s.team.status || {}, to = (s.team.to || []).length ? s.team.to.map(m => m.id) : Object.keys(status), expects = s.team.expects;
+  const ended = (e) => !!(e.done || e.left || (expects === "answer" && e.answered) || (expects === "read" && (e.taken || e.answered)));
+  return s.state === "blocked" || to.some(id => !ended(status[id] || {}));
+}
 const closing = {};  // card id -> {asks: the lines, sure: what they are about, pause}, while the panel asks
 function canClose(s) {
-  return !!(window.board && window.board.closeCard) && state.canWrite && !s.archived && !s.team && !["done", "incoming"].includes(s.state) && !facts(s).open.some(isReadAsk);
+  return !!(window.board && window.board.closeCard) && state.canWrite && !s.archived && (!s.team || (s.team.role === "sender" && !noteWaits(s))) && !["done", "incoming"].includes(s.state) && !facts(s).open.some(isReadAsk);
 }
 function closeButton(s) {
   const b = el("button", null, "Mark this card done"); b.title = "Closes the card, with what is open on it. \u201cOpen again...\u201d brings it back.";

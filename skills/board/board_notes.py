@@ -257,6 +257,13 @@ def owing(to, status, data):
     return [member for member in to if not has_ended(status.get(member["id"]) or {}, (data.get("team") or {}).get("expects"))]
 
 
+def still_waits(data):
+    """Whether the card of a note the person sent waits for a recipient. Once nobody owes anything it is a card like any other, also when its
+    session goes on with it. The page has the same rule (noteWaits)."""
+    team = data.get("team") or {}
+    return data.get("state") == "blocked" or bool(owing(team.get("to") or [], team.get("status") or {}, data))
+
+
 def progress(to, status, data):
     """A tracking card's fields that follow its recipients: blocked with where each stands, then done with how it ended. After
     Stop waiting (team.stopped) it is done, whoever still owes."""

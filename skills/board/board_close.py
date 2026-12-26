@@ -12,6 +12,7 @@ that follows a teammate's Stop tracking or Got it, one that waits for the answer
 import board_doctor
 import board_hooks
 import board_items
+import board_notes
 import board_waits
 from board_cards import Refused, is_on_ice, recurring
 
@@ -62,9 +63,9 @@ def why_not(store, card):
         return "is on ice" if is_on_ice(data) else "is archived"
     if role == "recipient" or data.get("state") == "incoming":
         return "is a teammate's note: its own Done asks what to tell them"
-    if role == "sender":
+    if role == "sender" and board_notes.still_waits(data):
         return "follows a note you sent: it ends with Stop waiting or Got it"
-    if role:
+    if role and role != "sender":
         return "follows a teammate's card or note: it ends with Stop tracking or Got it"
     if any(board_items.is_read_ask(item["data"]) and item["data"].get("status") == "open" for item in unsettled(store, card)):
         return "waits for your Read, which closes it"
