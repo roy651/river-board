@@ -100,7 +100,7 @@ class Connect:
         """Whether the folder still has the pointer of this press, and the session's window no other conversation that a hook offered."""
         joins = answer["joins"]
         try:
-            pointer = board_platform.read_text(Path(joins["folder"]) / ".claude" / "board.json")
+            pointer = board_platform.read_text(board_offers.pointer_of(joins["folder"]))
         except OSError:
             return False
         return pointer == board_offers.pointer_text(self.project, answer["name"]) and not (joins["pid"] is not None and any(offer.get("pid") == joins["pid"] for offer in offers))
@@ -235,7 +235,7 @@ class Connect:
         why = "its folder belongs to a board already: look again" if board_offers.nearest_board(folder)[0] else board_found.why_not_to_join(folder)
         if why:
             raise Refused(409, why)
-        made = not (folder / ".claude").exists()
+        made = not board_offers.pointer_of(folder).parent.exists()
         try:
             board_offers.write_pointer(folder, self.project, name)
         except FileExistsError:
@@ -249,7 +249,7 @@ class Connect:
     def cancel(self, sid, answer):
         """Takes the pointer back that Connect wrote, and says what the person must know of it."""
         joins, said = answer["joins"], ""
-        pointer = Path(joins["folder"]) / ".claude" / "board.json"
+        pointer = board_offers.pointer_of(joins["folder"])
         try:
             if board_platform.read_text(pointer) == board_offers.pointer_text(self.project, answer["name"]):
                 pointer.unlink()

@@ -7535,7 +7535,7 @@ function joinWords(offer) {
   return "Its folder " + offer.folder + " joins this board, and with it every folder below that has no board of its own" + (list ? " (now: " + list + ")" : "") + ".";
 }
 // The second line of a session that was found where this board's hook does not wait.
-function placeWords(offer) {
+function offerPlaceWords(offer) {
   if (offer.state === "joining") return offer.type ? "Nothing happens after a message? Type this in it, then any message:" : "";
   if (offer.state === "ended") return "Its folder is on this board now: a new session there shows here with Connect. Cancel takes the folder off again.";
   if (offer.why) return offer.why;
@@ -7554,7 +7554,7 @@ function offerWords(offer) {
   else words.append("New session in this folder: ", who);
   const about = [offer.title ? offer.agent : "", offer.folder && "in " + offer.folder, offer.at && "since " + showTime(offer.at, Date.now() - logTime(offer.at) < 43200000 ? "time" : "stamp"), offer.doing].filter(Boolean).join(", ");
   words.append(" ", el("span", "offermeta", about));
-  if (offer.place && offer.place !== "here") { const text = placeWords(offer); if (text) words.append(el("div", "offermeta", text)); }
+  if (offer.place && offer.place !== "here") { const text = offerPlaceWords(offer); if (text) words.append(el("div", "offermeta", text)); }
   else if (offer.type && !offer.reached) words.append(el("div", "offermeta", offer.type === "/reload-plugins" ? "The board cannot reach it yet. After this and any message, it shows here with Connect." : "It was sent away here before."));
   if (!offer.wakes && offer.reached) words.append(el("div", "offermeta", offer.agent + " reads what you write at its next turn. Connect gives it its name on the board."));
   if (offerErrors[offer.sid]) words.append(el("div", "err", offerErrors[offer.sid]));
@@ -7593,7 +7593,8 @@ function drawOffers() {
     lines.push(said);
   }
   offersBox.replaceChildren(...lines); offersBox.hidden = !lines.length;
-  if (focused && document.getElementById(focused)) document.getElementById(focused).focus();
+  const next = focused && (document.getElementById(focused) || document.getElementById(focused.replace(/^offer[A-Za-z]+-/, "offerCancel-")));  // Connect becomes Cancel
+  if (next) next.focus();
 }
 // "Find running sessions" in the + menu.
 const findSessions = el("button", null, "Find running sessions"); findSessions.type = "button"; findSessions.id = "findSessions"; findSessions.setAttribute("role", "menuitem");

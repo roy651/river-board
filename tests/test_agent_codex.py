@@ -52,6 +52,8 @@ ASKED_WHERE_PRESENT = {"stop_failure", "error_words", "update_commands", "update
                        "HELPER_LIST", "helper_start", "helper_cannot_run", "helper_was_stopped", "helper_take_away",
                        # of Claude Code, for the list on the start page
                        "sessions_now",
+                       # of the others, which know their sessions by the command line only (board_found.py)
+                       "is_session",
                        # of an agent that says how much of its limits is used, and of one whose files count its tokens (board_usage.py)
                        "LIMITS", "usage_files", "usage_of"}
 

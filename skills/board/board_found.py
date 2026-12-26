@@ -21,7 +21,7 @@ import board_updates
 import board_waker
 
 BELOW_NAMED = 3
-BOARD_SERVER, PRINTS_ONLY = "a board's server", "claude -p"   # kinds of programs, beside the names of the agents
+BOARD_SERVER, PRINTS_ONLY = "a board's server", "answers and ends"   # kinds of programs, beside the names of the agents
 START_THERE = " Start the session in the folder of its work, then look again."
 
 
@@ -86,14 +86,14 @@ def in_words(folder):
 
 def why_not_to_join(folder):
     """Why the page does not join this folder to the board, with what the person can do, or ""."""
-    home, pointer = Path.home().resolve(), folder / ".claude" / "board.json"
+    home, pointer = Path.home().resolve(), board_offers.pointer_of(folder)
     if not folder.is_dir():
         return "Its folder is gone." + START_THERE
     if any(board_offers.same_folder(folder, place) for place in [home, *home.parents]):
         return ("Its folder is your home folder" if board_offers.same_folder(folder, home) else "Your home folder is in its folder") + ", and every folder below would join the board." + START_THERE
     if any(board_offers.same_folder(folder, place) for place in (tempfile.gettempdir(), "/tmp", "/var/tmp")):
         return "Its folder is where this machine keeps temporary files, and every folder there would join the board." + START_THERE
-    if (folder / ".claude").resolve() != folder / ".claude":
+    if pointer.parent.resolve() != pointer.parent:
         return "The .claude folder there is a link to another place." + START_THERE
     if os.path.lexists(pointer):
         return "Its folder has a .claude/board.json already, whose board is gone. Delete that file, then look again."
@@ -107,7 +107,8 @@ def folders_below(folder):
     with a board of its own does not join, nor does a link, whose folder is elsewhere."""
     try:
         inside = [place for place in folder.iterdir() if place.is_dir() and not place.is_symlink()]
-        return sorted((place.name for place in inside if ((place / ".git").exists() or (place / ".claude").is_dir()) and not (place / ".claude" / "board.json").exists()), key=str.lower)
+        works_in = lambda place: (place / ".git").exists() or board_offers.pointer_of(place).parent.is_dir()
+        return sorted((place.name for place in inside if works_in(place) and not board_offers.pointer_of(place).exists()), key=str.lower)
     except OSError:
         return []
 

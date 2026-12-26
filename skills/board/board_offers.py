@@ -95,6 +95,10 @@ def same_folder(one, other):
         return str(one) == str(other)
 
 
+def pointer_of(folder):
+    return Path(folder) / ".claude" / "board.json"
+
+
 def pointer_text(project, name):
     """What .claude/board.json of a folder says that joined the board of the folder `project` under this session name."""
     return json.dumps({"mode": "joined", "board": str(project), "session": name}, indent=2, ensure_ascii=False) + "\n"
@@ -102,7 +106,7 @@ def pointer_text(project, name):
 
 def write_pointer(folder, project, name):
     """Joins `folder` to that board. FileExistsError where a pointer is there, also one that somebody else writes at this moment."""
-    here = Path(folder) / ".claude" / "board.json"
+    here = pointer_of(folder)
     here.parent.mkdir(exist_ok=True)
     with open(here, "x", encoding="utf-8") as file:
         file.write(pointer_text(project, name))

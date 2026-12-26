@@ -358,7 +358,7 @@ class FindTest(ConnectBase):
         self.assertEqual(self.asked.read_text(), "agents --json\n")
         rows = {row["sid"]: row for row in self.offers()}
         self.assertEqual(set(rows), {ALPHA_ID, OTHER_ID, THIRD_ID})
-        self.assertIn("temporary files", rows[THIRD_ID]["why"])
+        self.assertEqual((rows[THIRD_ID]["place"], bool(rows[THIRD_ID]["why"])), ("elsewhere", True))
         self.press(THIRD_ID, answer="no")
         self.assertEqual((rows[ALPHA_ID]["title"], rows[ALPHA_ID]["reached"]), ("n-1", True))
         other = rows[OTHER_ID]

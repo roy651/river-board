@@ -491,6 +491,8 @@ class PageTest(unittest.TestCase):
 byId("offersMore").click(); await wait(50);
 const rows = [...byId("offers").querySelectorAll(".offer")], result = { words: rows.map(r => r.querySelector(".offerwords").textContent), does: rows.map(r => r.querySelector(".offerdo").textContent), buttons: rows.map(r => buttons(r)) };
 const box = byId("offerName-s1"); box.focus(); type(box, "notes"); key(box, "Enter"); await wait(50);
+byId("offerName-s1").focus(); offers = offers.map(o => o.sid === "s1" ? Object.assign({}, o, { state: "joining" }) : o); drawOffers();
+result.focus = document.activeElement.id;
 byId("offerCancel-s4").focus(); byId("offerCancel-s4").click(); await wait(50); result.said = byId("offers").lastChild.textContent;
 byId("newStream").click(); byId("findSessions").click(); await wait(50); result.found = byId("offers").lastChild.textContent;
 finish(result);
@@ -510,6 +512,7 @@ finish(result);
         self.assertEqual(shown, {"elsewhere": ["Connect", "Not this one"], "alone": ["Connect", "Not this one"], "why": ["Not this one"], "joining": ["Cancel"], "slow": ["Copy", "Cancel"], "ended": ["Cancel", "Keep the folder"],
                                  "other": ["Not this one"], "program": ["Copy", "Not this one"], "board": ["Copy", "Not this one"]})
         self.assertEqual([body for name, body in result["calls"] if name == "answer"], [{"sid": "s1", "answer": "connect", "name": "notes"}, {"sid": "s4", "answer": "cancel"}])
+        self.assertEqual(result["focus"], "offerCancel-s1")
         self.assertEqual((result["said"], result["found"]), ("It stays.Close", "Found 1 running session that is not on a board. Codex could not be looked for.Close"))
 
     def test_long_folders_fit_a_wide_and_a_narrow_page(self):
