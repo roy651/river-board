@@ -62,6 +62,15 @@ def session_id():
     return os.environ.get(SESSION_VARIABLE) or os.environ.get("ANTIGRAVITY_ROOT_CONVERSATION_ID") or os.environ.get("ANTIGRAVITY_CONVERSATION_ID", "")
 
 
+NO_SESSION = {"acp", "server", "mic-serve", "mcp", "remote-control"}   # agy's commands and options that no person types in
+NO_SESSION_OPTIONS = {"-p", "--print", "--prompt", "--hub"}
+
+
+def is_session(words):
+    """Whether this command line is Antigravity as the person types in it."""
+    return Path(words[0]).name == PROCESS_NAME and not NO_SESSION_OPTIONS & set(words) and agent_claude.subcommand(words[1:]) not in NO_SESSION
+
+
 def project_dir():
     """Antigravity names no project folder for hooks: the payload gives the session's folder as cwd."""
     return None

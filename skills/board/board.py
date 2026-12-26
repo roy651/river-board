@@ -580,7 +580,10 @@ def join(project, folder_text, session):
     if session == joined_pointer.get("session"):
         sys.exit(session + " is the home session of that board. Choose another name. Nothing was changed.")
     here.parent.mkdir(parents=True, exist_ok=True)
-    here.write_text(json.dumps({"mode": "joined", "board": str(joined), "session": session}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    try:
+        board_offers.write_pointer(project, joined, session)
+    except FileExistsError:
+        sys.exit("This folder has a .claude/board.json already. Nothing was changed.")
     print("Joined the board '" + str(joined_pointer.get("title") or "") + "' of " + str(joined) + " as the session " + session + ".")
 
 

@@ -56,6 +56,15 @@ def session_id():
     return os.environ.get("CODEX_SESSION_ID") or os.environ.get("CODEX_THREAD_ID") or ""
 
 
+WITH_A_VALUE = {"-c", "--config", "-m", "--model", "-p", "--profile", "-C", "--cd"}   # options of codex whose value is the next word
+NO_SESSION = {"exec", "e", "app-server", "exec-server", "mcp-server", "remote-control"}  # its commands that run on without a person at them
+
+
+def is_session(words):
+    """Whether this command line is Codex as the person types in it. "Find running sessions" asks this of every program."""
+    return Path(words[0]).name == NAME and agent_claude.subcommand(words[1:], WITH_A_VALUE) not in NO_SESSION
+
+
 def sandbox_blocks():
     """Why board.py cannot reach the board's server from here, with what the person can do, or "": Codex's sandbox lets a
     command neither connect to 127.0.0.1 nor listen there, and says so in this variable."""

@@ -613,6 +613,22 @@ def running_sessions():
     return [session_entry(entry) for entry in listed if isinstance(entry, dict) and isinstance(entry.get("sessionId"), str) and isinstance(entry.get("cwd"), str)]
 
 
+def subcommand(words, with_a_value=()):
+    """The first of these words that is no option, nor the value of one of the options `with_a_value`, or ""."""
+    words = iter(words)
+    for word in words:
+        if word in with_a_value:
+            next(words, None)
+        elif not word.startswith("-"):
+            return word
+    return ""
+
+
+def prints_only(words):
+    """Whether this command line is `claude -p`, which answers and ends: `claude agents --json` lists it like a session in a terminal."""
+    return Path(words[0]).name.startswith("claude") and ("-p" in words or "--print" in words)
+
+
 def session_entry(entry):
     """`doing` is what the session does now: working, waiting for the person, or idle."""
     doing = "works" if entry.get("status") == "busy" else "waits for you" if entry.get("status") == "waiting" or entry.get("state") == "blocked" else "idle"

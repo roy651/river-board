@@ -7,7 +7,8 @@ Until then nothing of it reaches the model and no token is spent.
 - In a folder without a board, here or above, it ends at once. So it does for a session the board starts itself, a subagent,
   print mode, a session the person said "Not this one" of, and with "Offer new sessions to connect" off.
 - It writes the session's offer (board_offers.py), and the board shows it with Connect and Not this one.
-- After Connect it tells the session what the board is and which command listens on it (connect_text).
+- After Connect it tells the session what the board is and which command listens on it (connect_text). A Connect that also joined
+  the session's folder came before this hook could wait: the one after the session's next turn tells it.
 - In a session that is on the board already it stands by: when something waits for the session while its waiter
   (board.py wait) is gone, it says so (standby). While a waiter listens it does nothing: Claude Code stops waking a session after
   eight quick wakes in a row, so a wake per note is the waiter's part.
@@ -186,6 +187,23 @@ def boards_known():
     return {Path(entry["project"]) for entry in entries if isinstance(entry.get("project"), str)}
 
 
+def press_to_tell(project, sid, offer, answer):
+    """The time of the Connect this session has not heard of yet, or None."""
+    pressed = answer.get("at") if answer.get("answer") == "connect" else None
+    if not pressed or pressed == offer.get("told"):
+        return None
+    if answer.get("joins"):  # the press joined its folder, before this hook could begin to wait
+        return pressed if board_offers.waits_to_join(project, sid, answer) and not listened_since(project, sid, pressed) else None
+    # A press from before this session began was for the time before: a resumed conversation is not told again.
+    return pressed if pressed >= str(offer.get("at")) else None
+
+
+def listened_since(project, sid, moment):
+    """Whether a waiter of this conversation was heard after that time, as after /board typed in it."""
+    record = board_offers.read_json(board_offers.board_dir(project) / "sessions.json").get(sid) or {}
+    return any(str(held.get("heard") or "") >= moment for held in (record.get("names") or {}).values() if isinstance(held, dict))
+
+
 def follow(project, sid, pid):
     """Waits until there is something to tell the session, and returns it, or "" when there is nothing to wait for any more."""
     standby = Standby(project, sid)
@@ -197,9 +215,10 @@ def follow(project, sid, pid):
         if not board_platform.process_alive(pid) or answer.get("answer") == "no" or not board_offers.switched_on(project):
             board_offers.withdraw(project, sid)
             return ""
-        # A press from before this session began was for the time before: a resumed conversation is not told again.
-        pressed = answer.get("at") if answer.get("answer") == "connect" else None
-        if pressed and pressed >= str(offer.get("at")) and pressed != offer.get("told") and still_armed(project, sid):
+        pressed = press_to_tell(project, sid, offer, answer)
+        if pressed and still_armed(project, sid):
+            if answer.get("joins"):
+                board_offers.told_path(project, sid).write_text(pressed, encoding="utf-8")
             board_offers.write_json(board_offers.path_of(project, sid), dict(offer, told=pressed))
             return connect_text(project, str(answer.get("name")))
         text = standby.look(offer)

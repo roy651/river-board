@@ -6,6 +6,12 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## Unreleased
+
+- **"Find running sessions" looks on the whole machine**, not only in the board's folder. Connect for a Claude Code session elsewhere joins its folder to
+  this board, and the line says first which folders below come with it. Write any message in that session once, then it joins. Until then you can cancel.
+- It also shows Codex, Bob and Antigravity in a terminal, with what to type there. Nothing is looked for before you press.
+
 ## 0.52.2 (2026-12-25)
 
 - **A note you take keeps its words on its card.** Take it used to close the note and leave an empty card, with the note only in the transcript.

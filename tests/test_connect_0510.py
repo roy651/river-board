@@ -338,6 +338,8 @@ class FindTest(ConnectBase):
         self.asked, self.listed = self.place / "asked", self.place / "listed.json"
         (self.place / "claude").write_text(STAND_IN_CLAUDE % (self.asked, self.listed))
         (self.place / "claude").chmod(0o755)
+        (self.place / "ps").write_text("#!/bin/sh\n")  # no other agent runs, whatever runs on this machine (test_find_0530.py has those)
+        (self.place / "ps").chmod(0o755)
         os.environ["PATH"] = str(self.place) + os.pathsep + os.environ["PATH"]  # put back by BoardTest's patch
 
     def test_running_sessions_are_looked_for_only_on_the_press(self):
@@ -352,10 +354,12 @@ class FindTest(ConnectBase):
         self.offered()
         self.assertEqual(len(self.offers()), 1)
         self.assertFalse(self.asked.exists())
-        self.assertEqual(self.call("POST", "/api/connect/find", {"page": True}), (200, {"found": 2}))
+        self.assertEqual(self.call("POST", "/api/connect/find", {"page": True}), (200, {"found": 3, "missed": []}))
         self.assertEqual(self.asked.read_text(), "agents --json\n")
         rows = {row["sid"]: row for row in self.offers()}
-        self.assertEqual(set(rows), {ALPHA_ID, OTHER_ID})
+        self.assertEqual(set(rows), {ALPHA_ID, OTHER_ID, THIRD_ID})
+        self.assertIn("temporary files", rows[THIRD_ID]["why"])
+        self.press(THIRD_ID, answer="no")
         self.assertEqual((rows[ALPHA_ID]["title"], rows[ALPHA_ID]["reached"]), ("n-1", True))
         other = rows[OTHER_ID]
         self.assertEqual((other["reached"], other["type"], other["folder"], other["doing"]), (False, "/reload-plugins", "src", "in the background, waits for you"))
@@ -366,6 +370,7 @@ class FindTest(ConnectBase):
         # One that was sent away is found again, and the board still does not reach it.
         self.press(answer="no")
         self.call("POST", "/api/connect/find", {"page": True})
+        self.press(THIRD_ID, answer="no")
         self.assertEqual({row["sid"]: row["type"] for row in self.offers()}[ALPHA_ID], agent_claude.BOARD_COMMAND)
         self.call("POST", "/api/connect/find", {"page": True, "forget": True})
         self.assertEqual(self.offers(), [])
@@ -537,7 +542,7 @@ state.meta = [{ id: "settings", offerSessions: false }]; showOfferSetting(); res
 finish(result);
 """)
         self.assertEqual((result["on"], result["off"]), ([True, False, False], [False, True, True]))
-        self.assertEqual(result["found"], "Found 2 running sessions in this folder that are not on this board.Close")
+        self.assertEqual(result["found"], "Found 2 running sessions that are not on a board.Close")
         self.assertEqual(result["closed"], ["Connect", "Not this one"])
         self.assertEqual([body for name, body in result["calls"] if name == "find"], [{}, {"forget": True}])
         self.assertIn({"offerSessions": False}, [body for name, body in result["calls"] if name.endswith("meta/settings")])

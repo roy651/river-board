@@ -8,7 +8,10 @@ In .claude/board/connect/:
   hook, `told` the press that hook handed to the session last, and `woke` what it woke the session for, each with how
   often and when.
 - answers.json, what the person said of each: {"<session id>": {"answer": "connect" or "no", "name", "at"}}. The server writes it,
-  and nobody else.
+  and nobody else. `joins` is there when that Connect also joined the session's folder to this board, {folder, name, at, pid} of the
+  session as it was found, and `made`: whether the folder had no .claude before.
+- <session id>.told, the time of such a press once the session heard of it. The hook writes it. It stays when the session ends, so that
+  the conversation is not told again when it is resumed.
 
 A waiting hook is one process per open session. So this file reads the few files it needs itself: board.py, which has the same
 search for a board, would more than double the memory of each."""
@@ -25,6 +28,7 @@ import board_platform
 FOLDER = "connect"
 ANSWERS_FILE = "answers.json"
 ANSWERS_KEPT = 300
+TOLD = ".told"
 SETTING = "offerSessions"         # in meta/settings, on when it is not there
 # The variables board_hooks.py names NO_TURNS_VARIABLE and DRIVEN_VARIABLE: a session the board starts itself has one of them.
 STARTED_BY_THE_BOARD = ("RIVER_BOARD_NO_TURNS", "RIVER_BOARD_DRIVEN")
@@ -83,6 +87,27 @@ def nearest_board(folder):
     return None, None
 
 
+def same_folder(one, other):
+    """Whether both are one folder, also under two spellings, such as two letter cases on a disk that takes them for one."""
+    try:
+        return os.path.samefile(one, other)
+    except OSError:
+        return str(one) == str(other)
+
+
+def pointer_text(project, name):
+    """What .claude/board.json of a folder says that joined the board of the folder `project` under this session name."""
+    return json.dumps({"mode": "joined", "board": str(project), "session": name}, indent=2, ensure_ascii=False) + "\n"
+
+
+def write_pointer(folder, project, name):
+    """Joins `folder` to that board. FileExistsError where a pointer is there, also one that somebody else writes at this moment."""
+    here = Path(folder) / ".claude" / "board.json"
+    here.parent.mkdir(exist_ok=True)
+    with open(here, "x", encoding="utf-8") as file:
+        file.write(pointer_text(project, name))
+
+
 def board_dir(project):
     return Path(project) / ".claude" / "board"
 
@@ -137,7 +162,26 @@ def write_answer(project, sid, answer):
     kept = answers(project)
     kept.pop(sid, None)  # put back as the newest
     kept[sid] = answer
-    write_json(folder_of(project) / ANSWERS_FILE, dict(list(kept.items())[-ANSWERS_KEPT:]))
+    kept = dict(list(kept.items())[-ANSWERS_KEPT:])
+    write_json(folder_of(project) / ANSWERS_FILE, kept)
+    for path in folder_of(project).glob("*" + TOLD):
+        if path.stem not in kept:
+            path.unlink(missing_ok=True)
+
+
+def told_path(project, sid):
+    return board_dir(project) / FOLDER / (sid + TOLD)
+
+
+def waits_to_join(project, sid, answer):
+    """Whether this Connect joined the session's folder and the session has not heard of it yet. A folder without a board had no hook
+    that waits, so the press waits for the one that runs after the session's next turn."""
+    if answer.get("answer") != "connect" or not isinstance(answer.get("joins"), dict):
+        return False
+    try:
+        return board_platform.read_text(told_path(project, sid)) != answer.get("at")
+    except OSError:
+        return True
 
 
 def connected_name(project, sid):

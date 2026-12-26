@@ -260,6 +260,64 @@ def open_in(folder, path):
         return False
 
 
+LOOK_SECONDS = 10
+RUN_FOR = re.compile(r"(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)")   # ps' etime: [[days-]hours:]minutes:seconds
+
+
+def programs_of_the_person(kind_of):
+    """POSIX only: {pid: (parent pid, seconds it has run, whether it has a terminal, its kind)} of every process of this user, from one
+    look at ps, or None when ps cannot be run and on Windows. `kind_of` gets the words of a command line and names its kind. Only
+    that name is kept: a command line can hold a password or what the person asked."""
+    if windows():
+        return None
+    try:
+        done = subprocess.run(["ps", "-A", "-ww", "-o", "pid=,ppid=,uid=,tty=,etime=,args="], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              encoding="utf-8", errors="replace", timeout=LOOK_SECONDS)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    found = {}
+    for line in done.stdout.splitlines():
+        words = line.split()
+        run_for = RUN_FOR.fullmatch(words[4]) if len(words) > 5 else None
+        if run_for and words[0].isdigit() and words[1].isdigit() and words[2] == str(os.getuid()):
+            days, hours, minutes, seconds = (int(part or 0) for part in run_for.groups())
+            found[int(words[0])] = (int(words[1]), ((days * 24 + hours) * 60 + minutes) * 60 + seconds, words[3].strip("?-") != "", kind_of(words[5:]))
+    return found
+
+
+def working_folders(pids):
+    """POSIX only: {pid: the folder it works in} of these processes, without those that ended meanwhile, or None where neither /proc
+    nor lsof says."""
+    if Path("/proc/self/cwd").exists():
+        links = {}
+        for pid in pids:
+            try:
+                links[pid] = os.readlink("/proc/" + str(pid) + "/cwd")
+            except OSError:
+                continue
+        return links
+    if not pids:
+        return {}
+    lsof = shutil.which("lsof") or shutil.which("lsof", path="/usr/sbin:/usr/bin")
+    if not lsof:
+        return None
+    try:
+        # Without a UTF-8 locale it writes each letter outside ASCII as an escape.
+        listed = subprocess.run([lsof, "-n", "-P", "-a", "-p", ",".join(map(str, pids)), "-d", "cwd", "-Fn"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                encoding="utf-8", errors="replace", timeout=LOOK_SECONDS, env=dict(os.environ, LC_ALL="en_US.UTF-8")).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    folders, pid = {}, None
+    for line in listed.splitlines():
+        if line.startswith("p") and line[1:].isdigit():
+            pid = int(line[1:])
+        elif line.startswith("n") and pid is not None:
+            folders[pid] = line[1:]
+    return folders
+
+
 def own_group():
     """Popen arguments that start a process in a group of its own, so end_group can end it with every process it
     starts: a session of its own on POSIX, a process group of its own (and no console) on Windows."""

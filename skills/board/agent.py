@@ -13,12 +13,13 @@ Bob's adapter has four names the others lack, asked for only where present: erro
 session id, which its shell does not have), more_checks (doctor's lines for Bob only) and SESSION_NAME (the session
 name board.py works as in a Bob shell, see board.agent_session). Claude Code's has stop_failure and stop_words (why a turn failed,
 board_stops.py), sign_in_ends (board_sign_in.py), update_commands and update_environment (board_update_now.py), background_hook_session and
-running_sessions (Connect, board_waker.py and board_connect.py), and the helper_ names (the small session that reads the
+running_sessions and prints_only (Connect, board_waker.py and board_found.py), and the helper_ names (the small session that reads the
 phone page, board_phone_helper.py). An adapter whose DRIVE_COMMAND is not None has the other
 DRIVE_ names too, and drive_problem: how the board runs that agent's turns (board_driver.py). Where it has conversation_file, the board looks before a turn
 whether another program has that file open. Codex's has drive_client (its own protocol), folder_place, trust_target, holds_the_home_folder and folder_question (a folder it does not know), and handed_text
 (what its hooks print, board_handover.py). One with closed_mode can answer in
 a turn without tools (board_closed.py), and has CLOSED_COMMAND, CLOSED_WITHOUT, closed_place and closed_text beside it.
+The others have is_session, which knows the agent by its command line (board_found.py).
 For the start page (board_start.py) every adapter has signed_in, SIGN_IN_COMMAND and SHELL_NAMES. Claude Code's also has sessions_now,
 session_folders, keeps and NEWEST_COPY.
 For the usage panel (board_usage.py) one with LIMITS says how much of its limits is used, with LIMITS_SECONDS and LIMITS_NOTE beside it, one

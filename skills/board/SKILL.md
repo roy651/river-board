@@ -275,6 +275,8 @@ name. The plugin's hook then wakes the session, with no command typed:
   Follow "Resume a board" as that session, also when it is not the home session (then "Several sessions on one board"
   holds too), and start the waiter with the command in the message. Then end the turn with one line. The page shows the
   session as connected once its waiter runs; after two minutes without one it tells the person what to type.
+  The message can come after an ordinary turn of yours: the person pressed Connect for a session in a folder without a board. The
+  page then wrote this folder's `.claude/board.json`, as `board.py join` does, so do not run `join` and ask for no name.
 - `river-board: something waits for this session on the board <title> ...` comes when your waiter has been gone for a
   minute and a reply or a due card waits. Run the command in the message in the background: it prints what waits. Stamp and
   handle it as "Reading replies" says, and start the waiter again.

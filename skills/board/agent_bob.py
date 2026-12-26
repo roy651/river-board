@@ -60,6 +60,19 @@ def in_session():
     return os.environ.get("BOB_SESSION") == "1"
 
 
+NO_SESSION = {"run", "acp", "mcp", "extension", "plugin"}   # bob's commands that no person types in
+
+
+def is_session(words):
+    """Whether this command line is Bob as the person types in it. `bob` is a script, so the program is node, with the script's path
+    as the first word that is no option."""
+    if Path(words[0]).name in ("node", "nodejs"):
+        while len(words) > 1 and words[1].startswith("-"):
+            words = words[:1] + words[2:]
+        words = words[1:]
+    return bool(words) and Path(words[0]).name in (NAME, "bob.js") and not {"-p", "--prompt"} & set(words) and agent_claude.subcommand(words[1:]) not in NO_SESSION
+
+
 def project_dir():
     """Bob names no project folder for hooks: they run in the session's folder, which the payload gives as cwd."""
     return None

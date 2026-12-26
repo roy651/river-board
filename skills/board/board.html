@@ -7511,7 +7511,9 @@ document.getElementById("nsCancel").addEventListener("click", () => { newForm.hi
 
 // The sessions that are not on the board (board_connect.py), above the cards: `offers`, which comes with onListening. Each is a line
 // with Connect, under the name in its box, and "Not this one". After Connect the line says how far it is, and it goes when the session
-// listens. More than OFFERS_SHOWN are folded. "Find running sessions" adds those that began before the board could know of them.
+// listens. More than OFFERS_SHOWN are folded. "Find running sessions" adds those that began before the board could know of them, on the
+// whole machine: `place` says where a session stands (board_found.py). Connect for one "elsewhere" joins its folder, so the line says
+// first what that means, and after it waits for the session's next turn, with Cancel.
 const OFFERS_SHOWN = 3, offersBox = document.getElementById("offers");
 const offerNames = {}, offerErrors = {};   // by session id: what the person typed as its name, and why the board refused
 let offers = [], allOffers = false, findSaid = "", offersDrawn = "";
@@ -7522,29 +7524,50 @@ function offerButton(id, label, press, look) {
 }
 async function answerOffer(sid, body) {
   delete offerErrors[sid];
-  try { await window.board.connect.answer(Object.assign({ sid }, body)); }
+  try { const done = await window.board.connect.answer(Object.assign({ sid }, body)); if (done && done.said) findSaid = done.said; }
   catch (e) { offerErrors[sid] = "Not done: " + (e && e.message || "the board's server did not answer") + "."; }
   drawOffers();
 }
+// What Connect does to the folder of a session elsewhere.
+function joinWords(offer) {
+  const named = (offer.below || []).concat(offer.more ? [plural(offer.more, "other")] : []);
+  const list = named.length > 1 ? named.slice(0, -1).join(", ") + " and " + named[named.length - 1] : named.join("");
+  return "Its folder " + offer.folder + " joins this board, and with it every folder below that has no board of its own" + (list ? " (now: " + list + ")" : "") + ".";
+}
+// The second line of a session that was found where this board's hook does not wait.
+function placeWords(offer) {
+  if (offer.state === "joining") return offer.type ? "Nothing happens after a message? Type this in it, then any message:" : "";
+  if (offer.state === "ended") return "Its folder is on this board now: a new session there shows here with Connect. Cancel takes the folder off again.";
+  if (offer.why) return offer.why;
+  if (offer.place === "other") return "Its folder belongs to the board " + offer.board + ". Connect it there.";
+  if (offer.place === "elsewhere") return joinWords(offer);
+  return offer.terminal ? "Its folder has no board. This line in a terminal opens one there and connects " + offer.agent + "."
+    : offer.agent + " joins the board" + (offer.board ? " " + offer.board : "") + " when you type this in it.";
+}
 function offerWords(offer) {
   const who = el("b", null, offer.title || offer.agent + " session"), words = el("span", "offerwords"), late = offer.state === "late";
-  if (offer.state === "connecting") words.append("Connecting ", who, " as " + offer.name + ". It shows here until it listens.");
+  if (offer.state === "joining") words.append("Waiting for ", who, " to join as " + offer.name + ". Write any message in that session once, then it joins.");
+  else if (offer.state === "ended") words.append(who, " ended before it joined as " + offer.name + ".");
+  else if (offer.state === "connecting") words.append("Connecting ", who, " as " + offer.name + ". It shows here until it listens.");
   else if (late) words.append(who, " does not listen as " + offer.name + " yet. It may be in the middle of a turn, or wait for you in its window.");
-  else if (!offer.reached) words.append("Running, not on this board: ", who);
+  else if (!offer.reached) words.append(offer.place && offer.place !== "here" ? "Running, on no board: " : "Running, not on this board: ", who);
   else words.append("New session in this folder: ", who);
   const about = [offer.title ? offer.agent : "", offer.folder && "in " + offer.folder, offer.at && "since " + showTime(offer.at, Date.now() - logTime(offer.at) < 43200000 ? "time" : "stamp"), offer.doing].filter(Boolean).join(", ");
   words.append(" ", el("span", "offermeta", about));
-  if (offer.type && !offer.reached) words.append(el("div", "offermeta", offer.type === "/reload-plugins" ? "The board cannot reach it yet. After this and any message, it shows here with Connect." : "It was sent away here before."));
-  if (!offer.wakes) words.append(el("div", "offermeta", offer.agent + " reads what you write at its next turn. Connect gives it its name on the board."));
+  if (offer.place && offer.place !== "here") { const text = placeWords(offer); if (text) words.append(el("div", "offermeta", text)); }
+  else if (offer.type && !offer.reached) words.append(el("div", "offermeta", offer.type === "/reload-plugins" ? "The board cannot reach it yet. After this and any message, it shows here with Connect." : "It was sent away here before."));
+  if (!offer.wakes && offer.reached) words.append(el("div", "offermeta", offer.agent + " reads what you write at its next turn. Connect gives it its name on the board."));
   if (offerErrors[offer.sid]) words.append(el("div", "err", offerErrors[offer.sid]));
   return words;
 }
 function offerLine(offer) {
   const line = el("div", "offer"), act = el("div", "offerdo"), sid = offer.sid;
-  const no = offerButton("offerNo-" + sid, "Not this one", () => answerOffer(sid, { answer: "no" }));
-  if (offer.type && (offer.state === "late" || !offer.reached)) act.append(el("label", null, "Type in it"), el("pre", null, offer.type), copyButton(offer.type));
+  const no = offerButton("offerNo-" + sid, offer.state === "ended" ? "Keep the folder" : "Not this one", () => answerOffer(sid, { answer: "no" }));
+  const waits = offer.state === "joining" || offer.state === "ended";   // its folder is joined, and it never heard of it
+  if (offer.type && (offer.state === "late" || !offer.reached)) act.append(el("label", null, offer.terminal ? "Type in a terminal" : "Type in it"), el("pre", null, offer.type), copyButton(offer.type));
   if (offer.state === "late") act.append(offerButton("offerAgain-" + sid, "Try again", () => answerOffer(sid, { answer: "connect", name: offer.name })));
-  if (offer.state === "new" && offer.reached) {
+  if (waits) act.append(offerButton("offerCancel-" + sid, "Cancel", () => answerOffer(sid, { answer: "cancel" })));
+  if (offer.state === "new" && (offer.reached || (offer.place === "elsewhere" && !offer.why))) {
     const name = el("input", "line"), label = el("label", null, "as");
     name.type = "text"; name.maxLength = 60; name.id = "offerName-" + sid; label.htmlFor = name.id; name.autocomplete = "off"; name.spellcheck = false;
     name.setAttribute("aria-label", "Its name on the board"); name.value = sid in offerNames ? offerNames[sid] : offer.name;
@@ -7553,7 +7576,7 @@ function offerLine(offer) {
     name.addEventListener("keydown", (ev) => { if (ev.key === "Enter") connect.click(); });
     act.append(connect, label, name);
   }
-  act.append(no);
+  if (offer.state !== "joining") act.append(no);
   line.append(offerWords(offer), act);
   return line;
 }
@@ -7576,7 +7599,7 @@ function drawOffers() {
 const findSessions = el("button", null, "Find running sessions"); findSessions.type = "button"; findSessions.id = "findSessions"; findSessions.setAttribute("role", "menuitem");
 findSessions.addEventListener("click", async () => {
   showAddMenu(false); findSaid = "Looking for running sessions…"; drawOffers();
-  try { const { found } = await window.board.connect.find({}); findSaid = found ? "Found " + plural(found, "running session") + " in this folder that " + (found === 1 ? "is" : "are") + " not on this board." : "No other running session was found in this folder."; }
+  try { const { found, missed } = await window.board.connect.find({}); findSaid = [found ? "Found " + plural(found, "running session") + " that " + (found === 1 ? "is" : "are") + " not on a board." : "No other running session was found on this machine."].concat(missed || []).join(" "); }
   catch (e) { findSaid = "Not found out: " + (e && e.message || "the board's server did not answer") + "."; }
   drawOffers();
 });
