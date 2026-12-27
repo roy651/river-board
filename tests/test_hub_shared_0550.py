@@ -108,6 +108,17 @@ class SharedTest(unittest.TestCase):
     def leave(self, who):
         self.assertEqual(self.hub.call("POST", "/api/leave", {}, token=self.tokens[who])[0], 200)
 
+    def board(self, who, features=NEW_BOARD, last=None):
+        """The events of a board that is connected with these features."""
+        before = len(self.server.hub.streams.get(who, []))
+        events, connection = self.hub.stream(self.tokens[who], last=last, features=features)
+        self.assertTrue(wait_until(lambda: len(self.server.hub.streams.get(who, [])) > before, 5))
+        return events, connection
+
+    def disk(self):
+        """All that lies in shared/, in one piece."""
+        return b"".join(self.files().values())
+
     def events(self, member_id, kind="shared"):
         path = self.hub.data / "events" / (member_id + ".jsonl")
         found = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
@@ -266,9 +277,160 @@ class OwnerTest(SharedTest):
             self.refused(403, "blake", "withdraw", card=card, suggestion=wanted)
             self.ok(who, "withdraw", card=card, suggestion=wanted)
             self.assertEqual(self.read(card)["suggestions"], [])
-        self.assertNotIn(b"SECRET-WORD", b"".join(self.files().values()))
+        self.assertNotIn(b"SECRET-WORD", self.disk())
         for version in (0, 2, "1", None):
             self.refused(400, "casey", "suggest", card=card, version=version, blocks=[])
+
+    def test_nobody_puts_another_text_under_the_id_of_a_suggestion(self):
+        card = self.discussion()
+        read = self.ok("blake", "suggest", press="suggest-x", card=card, version=1, blocks=blocks("Blake's"))["suggestion"]
+        for press in ("suggest-x", read):
+            self.assertNotEqual(self.ok("casey", "suggest", press=press, card=card, version=1, blocks=blocks("Casey's"))["suggestion"], read)
+        self.ok("blake", "suggest", card=card, version=1, blocks=blocks("Another"))
+        self.refused(404, "avery", "accept", card=card, version=1, suggestion=read)
+        for one in self.read(card)["suggestions"]:
+            self.ok(one["by"]["id"], "withdraw", card=card, suggestion=one["id"])
+
+
+class EraseTest(SharedTest):
+    """What must not stay anywhere: a card, an old version, the present one."""
+
+    def test_a_card_is_deleted_by_its_owner_or_an_admin(self):
+        for who in ("blake", "avery"):
+            card = self.ok("blake", "create", kind="discussion", title="SECRET-WORD", blocks=blocks("SECRET-WORD"))["card"]
+            self.ok("casey", "line", card=card, text="SECRET-WORD")
+            self.ok("casey", "suggest", card=card, version=1, blocks=blocks("SECRET-WORD"))
+            self.ok("blake", "summary", card=card, version=1, blocks=blocks("SECRET-WORD again"))
+            self.silent(card, 30)
+            self.refused(403, "casey", "delete", card=card)  # not even after a silence of the owner
+            events, _ = self.board("casey")
+            answer = self.ok(who, "delete", card=card)
+            self.assertNotIn(b"SECRET-WORD", self.disk())
+            mark = self.listed()[card]
+            self.assertEqual(({key: mark[key] for key in ("id", "kind", "rev", "stamp")}, mark["deleted"]["by"]["id"], sorted(mark)),
+                             ({"id": card, "kind": "discussion", "rev": 5, "stamp": answer["stamp"]}, who, ["deleted", "id", "kind", "rev", "stamp"]))
+            self.assertEqual(self.answer(card), {"card": mark, "lines": [], "next": None, "withdrawn": []})
+            self.assertTrue(wait_until(lambda: events and events[-1]["stamp"] == mark["stamp"], 5))
+            self.refused(404, "blake", "line", card=card, text="Still there?")
+            self.refused(404, "casey", "delete", card=card)
+            self.refused(409, "casey", "create", press=card, kind="discussion", title="T", blocks=[])
+            self.restart()
+            self.assertEqual(self.listed()[card], mark)
+
+    def test_a_card_whose_owner_left_is_deleted_by_an_admin(self):
+        card = self.discussion("blake")
+        self.leave("blake")
+        self.refused(403, "casey", "delete", card=card)
+        self.ok("avery", "delete", card=card)
+
+    def test_a_delete_that_was_cut_off_is_finished(self):
+        card = self.discussion()
+        self.ok("avery", "line", card=card, text="SECRET-WORD")
+        self.ok("avery", "summary", card=card, version=1, blocks=[])
+        with mock.patch.object(river_hub.TeamCards, "remove_texts", side_effect=OSError("stopped")), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(Exception):
+            self.act("avery", "delete", press="press-delete", card=card)
+        self.assertIn(b"SECRET-WORD", self.disk())
+        self.restart()
+        self.assertEqual(list(self.files()), [card + ".json"])
+        self.assertEqual(self.ok("avery", "delete", press="press-delete", card=card)["rev"], self.listed()[card]["rev"])
+
+    def test_an_old_version_is_erased(self):
+        card = self.entry("decision", "blake")
+        self.ok("blake", "summary", card=card, version=1, text="SECRET-WORD", title="SECRET-WORD too")
+        for n in (2, 3):
+            self.ok("blake", "summary", card=card, version=n, text="Version " + str(n + 1), title="T")
+        self.refused(403, "casey", "erase", card=card, version=2)
+        self.silent(card, 30)
+        self.refused(403, "casey", "erase", card=card, version=2)
+        for version in (0, 5, None, "2", True, [2]):
+            self.refused(404, "avery", "erase", card=card, version=version)
+        self.refused(409, "avery", "erase", card=card, version=4)  # the present one is replaced
+        self.ok("avery", "erase", card=card, version=2)
+        self.assertNotIn(b"SECRET-WORD", self.disk())
+        for again in range(2):
+            head = self.read(card)["versions"][1]
+            self.assertEqual((head["version"], head["title"], head["by"]["id"], head["erased"]["by"]["id"]), (2, None, "blake", "avery"))
+            self.assertEqual(self.answer(card, version=2)["version"], head)
+            self.assertEqual([self.answer(card, version=n)["version"]["text"] for n in (1, 3, 4)], [ENTRY, "Version 3", "Version 4"])
+            self.restart()
+
+    def test_the_present_version_is_replaced_and_erased_in_one_press(self):
+        card = self.discussion("blake")
+        self.ok("blake", "summary", card=card, version=1, blocks=blocks("SECRET-WORD"), title="SECRET-WORD")
+        self.refused(403, "casey", "summary", card=card, version=2, blocks=[], title="T", erase=True)
+        self.refused(400, "blake", "summary", card=card, version=2, blocks=[], erase="yes")
+        self.refused(403, "avery", "summary", card=card, version=2, blocks=[])  # an admin may do it only to erase
+        self.ok("avery", "summary", card=card, version=2, blocks=[], title="T", erase=True)
+        self.assertNotIn(b"SECRET-WORD", self.disk())
+        self.assertEqual(self.read(card)["versions"][1]["erased"]["by"]["id"], "avery")
+        self.assertEqual(self.read(card)["title"], "T")
+
+    def test_a_rule_whose_version_in_use_is_erased_has_none_in_use(self):
+        for how in ("old", "present"):
+            card = self.entry()
+            self.ok("blake", "state", card=card, state="in use", version=1)
+            self.ok("avery", "summary", card=card, version=1, text="Version 2", erase=how == "present")
+            if how == "old":
+                self.assertEqual(self.read(card)["inUse"], 1)
+                self.ok("avery", "erase", card=card, version=1)
+            self.assertEqual((self.read(card)["state"], self.read(card)["inUse"]), ("waiting", 0), how)
+
+    def test_an_erasing_that_was_cut_off_is_finished(self):
+        for cut in ("tidy", "write_whole"):
+            with self.subTest(cut):
+                card = self.entry()
+                self.ok("blake", "state", card=card, state="in use", version=1)
+                self.ok("avery", "summary", card=card, version=1, text="Version 2")
+                broken = mock.patch.object(river_hub.TeamCards, "tidy", side_effect=OSError("stopped")) if cut == "tidy" else mock.patch.object(river_hub, "write_whole", side_effect=OSError("stopped"))
+                with broken, contextlib.redirect_stderr(io.StringIO()), self.assertRaises(Exception):
+                    self.act("avery", "erase", press="press-" + cut, card=card, version=1)
+                path = self.hub.data / "shared" / (card + ".versions.jsonl")
+                self.assertIn(b"Because it is gone", path.read_bytes())
+                (path.parent / (path.name + ".left.tmp")).write_bytes(b"of a copy that was cut off")
+                self.restart()
+                self.assertNotIn(b"Because it is gone", self.disk())
+                self.assertNotIn(b"cut off", self.disk())
+                self.assertEqual(self.read(card)["inUse"], 0)
+                self.ok("avery", "erase", press="press-" + cut, card=card, version=1)
+
+    def test_what_is_written_while_the_versions_are_copied_is_kept(self):
+        card = self.entry("decision")
+        for n in range(1, 5):
+            self.ok("avery", "summary", card=card, version=n, text="Version " + str(n + 1))
+        real = river_hub.TeamCards.copy_versions
+
+        def append():
+            with mock.patch.object(river_hub.TeamCards, "tidy"):  # this request's own copy comes later than the first one's end
+                self.ok("avery", "summary", card=card, version=5, text="Version 6")
+        during = [lambda: self.ok("avery", "erase", card=card, version=3), append]
+
+        def copy(old, new, spans, placed):
+            real(old, new, spans, placed)
+            if during and len(spans) > 1:
+                during.pop(0)()  # another request, while this one holds no lock
+        with mock.patch.object(river_hub.TeamCards, "copy_versions", staticmethod(copy)):
+            self.ok("avery", "erase", card=card, version=2)
+        self.assertEqual(during, [])
+        for again in range(2):
+            self.assertEqual([self.answer(card, version=n)["version"].get("text") for n in range(1, 7)], [ENTRY, None, None, "Version 4", "Version 5", "Version 6"])
+            self.assertNotIn(b"Version 2", self.disk())
+            self.assertNotIn(b"Version 3", self.disk())
+            self.restart()
+
+    def test_the_copy_is_made_without_the_lock(self):
+        card, free = self.entry("decision"), []
+        self.ok("avery", "summary", card=card, version=1, text="Version 2")
+        real = river_hub.TeamCards.copy_versions
+
+        def copy(old, new, spans, placed):
+            if spans:
+                other = threading.Thread(target=lambda: free.append(self.server.hub.lock.acquire(timeout=1) and (self.server.hub.lock.release() or True)))
+                other.start()
+                other.join()
+            real(old, new, spans, placed)
+        with mock.patch.object(river_hub.TeamCards, "copy_versions", staticmethod(copy)):
+            self.ok("avery", "erase", card=card, version=1)
+        self.assertEqual(free, [True])
 
 
 class BacklogTest(SharedTest):
@@ -357,14 +519,25 @@ class BacklogTest(SharedTest):
             self.ok("blake", "link", card=card, link="link-000001", workCard="SECRET-WORD-id", label="SECRET-WORD", title="SECRET-WORD", state="running", private=private)
         [link] = self.read(card)["links"]
         self.assertEqual((link["card"], link["label"], link["title"], link["state"], link["private"]), (None, None, None, "running", True))
-        self.assertNotIn(b"SECRET-WORD", b"".join(self.files().values()))
+        self.assertNotIn(b"SECRET-WORD", self.disk())
+
+    def test_a_link_is_removed_by_its_member_the_owner_or_an_admin(self):
+        card = self.discussion("blake")
+        for who in ("casey", "blake", "avery"):  # who linked it, the owner, an admin
+            self.ok("casey", "link", card=card, link="link-000001", state="idle", private=True)
+            self.ok("avery", "link", card=card, link="link-avery1", state="idle", private=True)
+            self.refused(403, "casey", "unlink", card=card, link="link-avery1")
+            self.ok(who, "unlink", card=card, link="link-000001")
+            self.assertEqual([link["id"] for link in self.read(card)["links"]], ["link-avery1"])
+        for link in ("link-000001", None, 5, ["link-avery1"]):
+            self.refused(404, "avery", "unlink", card=card, link=link)
 
 
 class KnowledgeTest(SharedTest):
     def test_a_rule_waits_for_a_second_yes(self):
         card = self.entry()
         now = self.read(card)
-        self.assertEqual((now["sort"], now["state"], now["inUse"], now["summary"]["text"]), ("rule", "waiting", None, ENTRY))
+        self.assertEqual((now["sort"], now["state"], now["inUse"], now["summary"]["text"]), ("rule", "waiting", 0, ENTRY))
         self.refused(403, "avery", "state", card=card, state="in use", version=1)  # its author
         for version in (None, 2, "1"):  # a yes to another text than the present one
             self.assertEqual(self.refused(409, "blake", "state", card=card, state="in use", version=version)["present"]["text"], ENTRY)
@@ -402,9 +575,43 @@ class KnowledgeTest(SharedTest):
         self.ok("avery", "state", card=finding, state="in use")
         self.ok("avery", "state", card=rule, state="waiting")
         self.ok("blake", "state", card=rule, state="in use", version=1)
-        self.ok("avery", "state", card=rule, state="old")
-        self.ok("avery", "state", card=rule, state="in use")  # this version has its second yes
         self.refused(409, "avery", "state", card=finding, state="waiting")
+
+    def test_a_rule_that_was_old_needs_a_second_yes_again(self):
+        card = self.entry()
+        self.ok("blake", "state", card=card, state="in use", version=1)
+        self.ok("avery", "state", card=card, state="old")
+        self.assertEqual(self.read(card)["inUse"], 0)
+        self.refused(409, "avery", "state", card=card, state="in use")
+        self.ok("avery", "summary", card=card, version=1, text="Version 2")
+        self.assertEqual((self.read(card)["state"], self.read(card)["inUse"]), ("old", 0))  # a new version alone does not bring it back
+        self.ok("avery", "state", card=card, state="waiting")
+        self.assertEqual((self.read(card)["state"], self.read(card)["inUse"]), ("waiting", 0))
+        self.ok("blake", "state", card=card, state="in use", version=2)
+        self.ok("avery", "state", card=card, state="old")
+        self.ok("avery", "state", card=card, state="waiting")
+        self.assertNotIn("yes", self.read(card)["summary"])  # the yes of the time before
+        self.assertEqual(self.read(card)["inUse"], 0)
+
+    def test_a_third_version_does_not_put_the_second_in_use(self):
+        card = self.entry()
+        self.ok("blake", "state", card=card, state="in use", version=1)
+        for version in (1, 2, 3):
+            self.ok("avery", "summary", card=card, version=version, text="Version " + str(version + 1))
+            self.assertEqual((self.read(card)["state"], self.read(card)["inUse"]), ("waiting", 1))
+
+    def test_a_title_belongs_to_its_version(self):
+        card = self.entry()
+        self.ok("blake", "state", card=card, state="in use", version=1)
+        self.ok("avery", "summary", card=card, version=1, text=ENTRY, title="Closed names are NOT free")
+        for shown in (self.listed()[card], self.read(card)):
+            self.assertEqual((shown["title"], shown["inUse"]), ("Closed names are free", 1))
+        self.assertEqual(self.read(card)["summary"]["title"], "Closed names are NOT free")
+        self.assertEqual(self.answer(card, version=1)["version"]["title"], "Closed names are free")
+        self.restart()
+        self.assertEqual(self.listed()[card]["title"], "Closed names are free")
+        self.ok("blake", "state", card=card, state="in use", version=2)
+        self.assertEqual(self.listed()[card]["title"], "Closed names are NOT free")
 
     def test_every_version_of_an_entry_stays_and_twenty_of_a_summary(self):
         entry, card = self.entry("decision"), self.discussion()
@@ -437,11 +644,11 @@ class LimitTest(SharedTest):
         card = self.ok("avery", "create", kind="discussion", title="T", blocks=big)["card"]
         self.assertIn("at most 64 KB", self.refused(413, "avery", "summary", card=card, version=1, blocks=room)["error"])
         self.refused(413, "blake", "suggest", card=card, version=1, blocks=room)
-        for n in range(200):
-            status, answer = self.act("blake", "link", card=card, link="link-%06d" % n, workCard="w" + str(n), label="W1", title="x" * 500, state="idle")
-            if status != 200:
-                break
-        self.assertEqual((status, n > 3), (413, True), answer)
+        for n in range(50):  # they take nothing of the summary's room
+            self.ok("blake", "link", card=card, link="link-%06d" % n, workCard="w" + str(n), label="W1", title="x" * 500, state="idle")
+        self.assertIn("at most 50 work cards", self.refused(409, "casey", "link", card=card, link="link-casey1", state="idle", private=True)["error"])
+        self.ok("blake", "link", card=card, link="link-000001", state="done", private=True)  # the news of one that is there
+        self.ok("avery", "summary", card=card, version=1, blocks=big)
         self.ok("avery", "state", card=card, state="closed", outcome="x" * 500)  # a full card can still be closed
 
     def test_a_line(self):
@@ -474,6 +681,7 @@ class LimitTest(SharedTest):
         with mock.patch.object(river_hub, "SHARED_BYTES_MAX", 12000):
             self.ok("blake", "line", card=card, text="x" * 5000)
             self.assertIn("hold at most", self.refused(413, "blake", "line", card=card, text="x" * 5000)["error"])
+            self.assertEqual(river_hub.kb(sum(map(len, self.files().values()))), "11 KB")  # as they lie on the disk
             for act, body in (("create", {"kind": "discussion", "title": "T"}), ("summary", {"card": card, "version": 1}), ("suggest", {"card": card, "version": 1})):
                 self.refused(413, "avery", act, blocks=blocks("x" * 5000), **body)
             self.ok("avery", "state", card=card, state="closed", outcome="Full.")
@@ -481,6 +689,50 @@ class LimitTest(SharedTest):
             self.ok("blake", "line", card=card, text="x" * 4000)
         with mock.patch.object(river_hub, "SHARED_BYTES_MAX", 100):
             self.refused(413, "blake", "link", card=card, link="link-000001", state="idle", private=True)
+
+    def test_a_full_team_can_make_things_smaller(self):
+        card, entry = self.discussion(), self.entry("decision")
+        self.ok("avery", "line", card=card, text="x" * 3000)
+        self.ok("avery", "summary", card=card, version=1, blocks=blocks("x" * 3000))
+        self.ok("blake", "suggest", card=card, version=1, blocks=blocks("x" * 3000))
+        self.ok("avery", "link", card=card, link="link-000001", workCard="w1", label="W1", title="x" * 300, state="idle")
+        self.ok("avery", "summary", card=entry, version=1, text="x" * 3000)
+        self.ok("avery", "summary", card=entry, version=2, text="x")
+        with mock.patch.object(river_hub, "SHARED_BYTES_MAX", 10):
+            self.refused(413, "blake", "line", card=card, text="x")
+            self.ok("avery", "summary", card=card, version=2, blocks=blocks("x" * 2000))
+            self.refused(413, "avery", "summary", card=card, version=3, blocks=blocks("x" * 2001))
+            self.ok("avery", "summary", card=card, version=3, blocks=blocks("x" * 100), erase=True)
+            wanted = self.ok("blake", "suggest", card=card, version=1, blocks=blocks("x" * 2000))["suggestion"]
+            self.ok("avery", "accept", card=card, version=4, suggestion=wanted)
+            self.ok("avery", "link", card=card, link="link-000001", state="idle", private=True)
+            self.ok("avery", "unlink", card=card, link="link-000001")
+            self.ok("avery", "withdraw", card=card, line=1)
+            before = len(self.disk())
+            self.ok("avery", "erase", card=entry, version=2)
+            self.assertLess(len(self.disk()), before - 2500)
+            self.ok("avery", "delete", card=entry)
+        used = sum(record + chat for record, chat in self.server.hub.shared.sizes.values()) + sum(one.size for one in self.server.hub.shared.versions.values())
+        self.assertEqual(used, len(self.disk()))
+        self.restart()
+        self.assertEqual(used, sum(record + chat for record, chat in self.server.hub.shared.sizes.values()) + sum(one.size for one in self.server.hub.shared.versions.values()))
+        self.assertEqual(self.read(card)["summary"]["version"], 5)
+
+    def test_the_versions_beyond_twenty_leave_the_disk(self):
+        card = self.discussion()
+        for n in range(1, 25):
+            self.ok("avery", "summary", card=card, version=n, blocks=blocks("Version " + str(n + 1) + "."))
+        for n, there in ((4, False), (5, True)):
+            self.assertEqual(("Version " + str(n) + ".").encode() in self.disk(), there, n)
+
+    def test_a_deleted_card_makes_room_for_another(self):
+        with mock.patch.object(river_hub, "SHARED_CARDS_MAX", 1):
+            card = self.discussion()
+            self.refused(409, "blake", "create", kind="discussion", title="T", blocks=[])
+            self.ok("avery", "delete", card=card)
+            self.discussion("blake")
+
+    def test_the_bytes_limit_is_fifty_megabytes(self):
         self.assertEqual(river_hub.SHARED_BYTES_MAX, 50 * 1024 * 1024)
 
 
@@ -490,7 +742,8 @@ class DiskTest(SharedTest):
         card, task = self.discussion(), self.backlog()
         presses = [("create", {"kind": "discussion", "title": "T", "blocks": []}), ("line", {"card": card, "text": "Hi"}), ("withdraw", {"card": card, "line": 1}),
                    ("summary", {"card": card, "version": 1, "blocks": blocks("Second")}), ("suggest", {"card": card, "version": 2, "blocks": []}), ("state", {"card": card, "state": "closed", "outcome": "So."}),
-                   ("take", {"card": task}), ("link", {"card": task, "link": "link-000001", "state": "idle", "private": True}), ("done", {"card": task}), ("owner", {"card": card, "to": "blake"})]
+                   ("take", {"card": task}), ("link", {"card": task, "link": "link-000001", "state": "idle", "private": True}), ("unlink", {"card": task, "link": "link-000001"}), ("done", {"card": task}),
+                   ("erase", {"card": card, "version": 1}), ("owner", {"card": card, "to": "blake"}), ("delete", {"card": task})]
         for n, (act, body) in enumerate(presses):
             press = "again-%04d" % n
             first = self.ok("avery", act, press, **body)
@@ -520,13 +773,37 @@ class DiskTest(SharedTest):
     def test_a_write_that_fails_leaves_the_card_as_it_was(self):
         card = self.discussion()
         self.ok("blake", "line", card=card, text="First")
-        before = (self.answer(card), self.files())
-        for name, act, body in (("write_json", "summary", {"version": 1, "blocks": []}), ("write_lines", "withdraw", {"line": 1}), ("append_line", "line", {"text": "Second"})):
+        self.ok("avery", "summary", card=card, version=1, blocks=blocks("Second"))
+        before = self.answer(card)
+        for name, act, body in (("write_whole", "summary", {"version": 2, "blocks": []}), ("write_whole", "withdraw", {"line": 1}), ("append_line", "line", {"text": "Second"}),
+                                ("append_line", "summary", {"version": 2, "blocks": []}), ("write_whole", "delete", {})):
             who = "avery" if act != "line" else "blake"
             with mock.patch.object(river_hub, name, side_effect=OSError(28, "No space left on device")), contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(Exception):
                     self.act(who, act, card=card, **body)
-            self.assertEqual((self.answer(card), self.files()), before, act)
+            self.assertEqual(self.answer(card), before, act)
+        path = self.hub.data / "shared" / (card + ".versions.jsonl")
+        self.assertEqual(path.read_bytes().count(b"\n"), 2)  # the version whose record was not written
+        self.restart()
+        self.assertEqual(self.answer(card), before)
+        self.assertEqual(path.read_bytes().count(b"\n"), 1)
+        self.ok("avery", "summary", card=card, version=2, blocks=[])
+        self.assertEqual(self.answer(card, version=2)["version"]["blocks"], blocks("Second"))
+
+    def test_the_others_are_told_before_it_is_written(self):
+        """When telling fails, on a full disk for example, the press that comes again tells them."""
+        card, task = self.discussion(), self.backlog()
+        self.ok("avery", "line", card=card, text="First")
+        self.ok("avery", "summary", card=card, version=1, blocks=[])
+        self.board("blake")
+        for act, body in (("line", {"text": "Hi"}), ("withdraw", {"line": 1}), ("summary", {"version": 2, "blocks": []}), ("erase", {"version": 1}), ("state", {"state": "closed", "outcome": "So."}),
+                          ("create", {"kind": "discussion", "title": "T", "blocks": []}), ("delete", {})):
+            with self.subTest(act):
+                press, told = "press-tell-" + act, len(self.events("blake"))
+                with mock.patch.object(self.server.hub, "emit", side_effect=OSError(28, "No space left on device")), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(Exception):
+                    self.act("avery", act, press=press, card=card, **body)
+                answer = self.ok("avery", act, press=press, card=card, **body)
+                self.assertEqual([event["stamp"] for event in self.events("blake")[told:]], [answer["stamp"]])
 
     def test_a_torn_append_is_taken_back(self):
         card = self.discussion()
@@ -547,17 +824,33 @@ class DiskTest(SharedTest):
         card, other = self.discussion(), self.backlog()
         (self.hub.data / "shared" / (card + ".json")).write_text('{"id": "SECRET-WORD')
         (self.hub.data / "shared" / "strange-card.json").write_text(json.dumps(dict(self.server.hub.shared.cards[other], id="strange-card", kind="later")))
-        (self.hub.data / "shared" / "short-card.json").write_text(json.dumps({"id": "short-card", "kind": "backlog"}))
+        good = dict(self.server.hub.shared.cards[other], id="broken-card")
+        wrong = [{"kind": "backlog", "id": "broken-card"}, [], None, dict(good, owner="SECRET-WORD"), dict(good, summary=None), dict(good, rev="5"), dict(good, state="taken"), dict(good, state=["ready"]),
+                 dict(good, taker={"id": "blake"}), dict(good, links=[5]), dict(good, suggestions=None), dict(good, presses=[{}]), dict(good, stamp=None), dict(good, createdBy=None),
+                 dict(good, summary=dict(good["summary"], blocks=None)), dict(good, summary=dict(good["summary"], title=5)), dict(good, kind="knowledge", state="old"), {"id": "broken-card", "deleted": True}]
+        for record in wrong:
+            (self.hub.data / "shared" / "broken-card.json").write_text(json.dumps(record))
+            with contextlib.redirect_stderr(io.StringIO()) as said:
+                self.restart()
+            self.assertEqual((list(self.listed()), said.getvalue().count("broken-card.json"), "SECRET-WORD" in said.getvalue()), ([other], 1, False), record)
+        (self.hub.data / "shared" / "broken-card.json").unlink()
+        with mock.patch.object(river_hub, "is_record", side_effect=RecursionError("too deep")), contextlib.redirect_stderr(io.StringIO()):
+            self.restart()  # what the checks did not foresee
+        self.assertEqual(self.listed(), {})
+        for end, line in ((".jsonl", {"id": "x", "n": 1}), (".versions.jsonl", {"version": 1})):
+            (self.hub.data / "shared" / (other + end)).write_text("5\n" + json.dumps(line) + "\n")
         with contextlib.redirect_stderr(io.StringIO()) as said:
             self.restart()
         self.assertEqual(list(self.listed()), [other])
         self.assertIn("shared/" + card + ".json", said.getvalue())
+        self.assertEqual(said.getvalue().count("skipped 2 unreadable line(s) in shared/" + other), 2)
+        self.assertEqual(self.read(other)["title"], "Faster web-shop")
         self.assertNotIn("SECRET-WORD", said.getvalue())
         self.refused(409, "blake", "create", press=card, kind="discussion", title="T", blocks=[])  # never written over
 
     def test_no_text_is_in_a_log(self):
+        self.board("blake")
         with contextlib.redirect_stderr(io.StringIO()) as said:
-            self.server.hub.note_features("blake", ["cards", "shared"])
             card = self.ok("avery", "create", kind="discussion", title="SECRET-WORD", blocks=blocks("SECRET-WORD"))["card"]
             self.ok("avery", "line", card=card, text="SECRET-WORD")
             self.ok("avery", "suggest", card=card, version=1, blocks=blocks("SECRET-WORD"))
@@ -577,7 +870,7 @@ class DiskTest(SharedTest):
                 (shutil.copytree if path.is_dir() else shutil.copy2)(path, root / path.name)
         with contextlib.redirect_stderr(io.StringIO()):
             river_hub.move_to_teams(root)
-        self.assertEqual(river_hub.Teams(root).hubs["first"].shared.cards[card]["title"], "Names on the page")
+        self.assertEqual(river_hub.Teams(root).hubs["first"].shared.cards[card]["summary"]["title"], "Names on the page")
 
     @unittest.skipIf(os.name != "posix", "a file's size can be limited on POSIX only")
     def test_a_line_that_was_written_in_part_is_taken_back(self):
@@ -601,7 +894,7 @@ class ApartTest(SharedTest):
         self.ok("blake", "line", card=self.cards[0], text="Ours")
         self.suggestion = self.ok("blake", "suggest", card=self.cards[0], version=1, blocks=[])["suggestion"]
 
-    ACTS = {"line": {"text": "Hi"}, "withdraw": {"line": 1}, "summary": {"version": 1, "blocks": []}, "suggest": {"version": 1, "blocks": []}, "accept": {"version": 1}, "state": {"state": "old"},
+    ACTS = {"line": {"text": "Hi"}, "withdraw": {"line": 1}, "summary": {"version": 1, "blocks": []}, "suggest": {"version": 1, "blocks": []}, "accept": {"version": 1}, "state": {"state": "old"}, "erase": {"version": 1}, "unlink": {"link": "link-000001"}, "delete": {},
             "take": {}, "giveback": {}, "done": {}, "link": {"link": "link-000001", "state": "idle", "private": True}, "owner": {"to": "avery"}}
 
     def test_every_act_is_tried_here(self):
@@ -627,6 +920,9 @@ class ApartTest(SharedTest):
 
     def test_without_a_token_or_with_a_revoked_one(self):
         self.leave("casey")
+        limit = mock.patch.object(river_hub, "FAILED_MAX", 1000)
+        limit.start()
+        self.addCleanup(limit.stop)
         for token in (None, "made-up", self.tokens["casey"]):
             for act in list(self.ACTS) + ["create"]:
                 self.assertEqual(self.hub.call("POST", "/api/shared/" + act, {"clientId": "press-stranger", "card": self.cards[0]}, token=token)[0], 401, act)
@@ -652,36 +948,57 @@ class ApartTest(SharedTest):
 
 class EventTest(SharedTest):
     def test_only_boards_that_know_the_kind_are_told(self):
-        new, _ = self.hub.stream(self.tokens["blake"], features=NEW_BOARD)
-        old, _ = self.hub.stream(self.tokens["casey"], features="cards")
-        self.assertTrue(wait_until(lambda: river_hub.has_features(self.hub.data, "blake", "shared") and river_hub.has_features(self.hub.data, "casey"), 5))
+        new, _ = self.board("blake")
+        old, _ = self.board("casey", "cards")
         card = self.discussion()
-        self.ok("avery", "line", card=card, text="Hi")
+        first = self.listed()[card]["stamp"]
+        second = self.ok("avery", "line", card=card, text="Hi")["stamp"]
+        self.assertEqual((self.listed()[card]["stamp"], self.read(card)["stamp"]), (second, second))
         self.hub.call("POST", "/api/send", {"clientId": "a-note-0001", "to": "all", "text": "The end"}, token=self.tokens["avery"])
         self.assertTrue(wait_until(lambda: new and old and new[-1]["type"] == old[-1]["type"] == "note", 5))
         self.assertEqual([{key: event[key] for key in event if key not in ("at", "seq")} for event in new[:-1]],
-                         [{"type": "shared", "card": card, "rev": 1}, {"type": "shared", "card": card, "rev": 2}])
+                         [{"type": "shared", "card": card, "rev": 1, "stamp": first}, {"type": "shared", "card": card, "rev": 2, "stamp": second}])
         self.assertEqual([event["type"] for event in old], ["note"])
         self.assertEqual((self.events("casey"), self.events("avery")), ([], []))  # nor kept for later: a board lists the cards when it connects
 
-    def test_a_board_that_went_back_is_not_sent_what_waited(self):
-        self.server.hub.note_features("blake", ["cards", "shared"])
+    def test_what_a_board_knows_belongs_to_its_connection(self):
+        """Two boards of one person, a new one and an older one that connects after it."""
+        new, connection = self.board("blake")
+        old, _ = self.board("blake", "cards")
         self.discussion()
-        self.assertEqual(len(self.events("blake")), 1)
-        old, _ = self.hub.stream(self.tokens["blake"], last=0, features="cards")
-        self.assertTrue(wait_until(lambda: not river_hub.has_features(self.hub.data, "blake", "shared"), 5))
-        self.discussion()
-        self.assertEqual(len(self.events("blake")), 1)
-        time.sleep(0.2)
-        self.assertEqual(old, [])
+        self.ok("blake", "line", card=self.discussion(), text="Hi")  # Blake's own press reaches Blake's other board
+        self.assertTrue(wait_until(lambda: len(new) == 3, 5))
+        again, _ = self.board("blake", "cards", last=0)
+        self.assertEqual((old, again), ([], []))
+        # With the older one alone nothing is kept: a new board lists the cards when it connects.
+        self.hub.close(connection)
 
-    def test_a_board_that_was_updated_is_told_from_then_on(self):
-        for features, noted in (("cards", ["cards"]), (NEW_BOARD + ",later", ["cards", "shared", "thread", "ended"]), ("cards", ["cards"])):
-            self.hub.stream(self.tokens["blake"], features=features)
-            self.assertTrue(wait_until(lambda: river_hub.read_json(self.hub.data / "features" / "blake.json") == noted, 5), features)
+        def gone():
+            self.discussion()  # the hub finds a closed connection when it writes to it
+            return all("shared" not in stream.features for stream in self.server.hub.streams["blake"] if not stream.closed)
+        self.assertTrue(wait_until(gone, 10, 0.2))
+        kept = len(self.events("blake"))
+        self.discussion()
+        self.assertEqual(len(self.events("blake")), kept)
+
+    def test_after_a_restore_the_same_rev_has_another_stamp(self):
+        card = self.discussion()
+        folder, saved = self.hub.data / "shared", Path(tempfile.mkdtemp(prefix="hub-saved-")) / "shared"
+        shutil.copytree(folder, saved)
+        self.ok("blake", "line", card=card, text="Before")
+        seen = self.listed()[card]
+        shutil.rmtree(folder)
+        shutil.copytree(saved, folder)
+        self.restart()
+        self.ok("blake", "line", card=card, text="After")
+        now = self.listed()[card]
+        self.assertEqual((now["rev"], now["stamp"] == seen["stamp"]), (seen["rev"], False))
+        self.assertEqual(self.answer(card)["lines"][0]["stamp"], now["stamp"])
+        self.restart()
+        self.assertEqual(self.listed()[card], now)
 
     def test_a_member_who_leaves_changes_the_revs(self):
-        self.server.hub.note_features("casey", ["cards", "shared"])
+        self.board("casey")
         card = self.discussion("blake")
         self.leave("blake")
         self.listed()
@@ -712,6 +1029,35 @@ class NoteTest(SharedTest):
         new, _ = self.hub.stream(self.tokens["blake"], last=0, features=NEW_BOARD)
         self.assertTrue(wait_until(lambda: len(new) == 6, 5))
         self.assertEqual([event["note"].get("thread") for event in new[:2]], [None, "note-first"])
+
+    def test_the_thread_is_for_those_who_had_a_part_in_the_first_note(self):
+        self.send("avery", "note-first", to=["blake"])
+        self.send("blake", "note-second", to=["avery", "casey"], thread="note-first")
+        self.assertEqual([self.events(who, "note")[-1]["note"].get("thread") for who in ("avery", "casey")], ["note-first", None])
+        self.assertNotIn("note-first", json.dumps(self.events("casey", "note")))
+        # Casey answers the second note, the first of the exchange as Casey knows it.
+        self.send("casey", "note-third", to=["blake"], thread="note-second")
+        self.assertEqual(self.events("blake", "note")[-1]["note"]["thread"], "note-second")
+
+    def test_an_end_that_could_not_be_told_is_told_when_the_press_comes_again(self):
+        self.send("avery", "note-first", to=["blake"])
+        with mock.patch.object(self.server.hub, "emit", side_effect=OSError(28, "No space left on device")), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(Exception):
+            self.ended("avery", "note-first", press="press-ended")
+        self.restart()
+        self.assertEqual(self.ended("avery", "note-first", press="press-ended")[0], 200)
+        self.assertEqual(len(self.events("blake", "ended")), 1)
+
+    def test_a_note_with_a_strange_line_end_is_still_there_after_a_restart(self):
+        for n, end in enumerate("\u2028\u2029\x85\x0b\x0c\x1c\x1d\x1e"):
+            self.send("avery", "note-end-" + str(n) + "x", to=["blake"], text="One" + end + "two")
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            self.restart()
+            self.assertEqual([event["note"]["text"][3] for event in self.server.hub.log("blake")], list("\u2028\u2029\x85\x0b\x0c\x1c\x1d\x1e"))
+            (self.hub.data / "changes").mkdir(exist_ok=True)
+            (self.hub.data / "changes" / "blake.jsonl").write_text(json.dumps({"at": iso(datetime.now(timezone.utc)), "card": "w1", "area": "A\u2028B"}, ensure_ascii=False) + "\n", encoding="utf-8")
+            self.restart()
+            self.assertEqual(len(self.server.hub.change_log("blake")), 1)
+        self.assertEqual(said.getvalue(), "")
 
     def test_an_older_board_sees_todays_note(self):
         old, _ = self.hub.stream(self.tokens["blake"], features="cards")
@@ -767,7 +1113,7 @@ class OlderHubTest(unittest.TestCase):
             hub.stop()
         hub.start()
         call = lambda act, **body: hub.call("POST", "/api/shared/" + act, body, token=token)
-        self.assertEqual(call("create", clientId="card-000001", kind="backlog", title="T", blocks=[], state="ready"), (200, {"card": "card-000001", "rev": 1}))
+        self.assertEqual(call("create", clientId="card-000001", kind="backlog", title="T", blocks=[], state="ready")[0], 200)
         self.assertEqual(call("line", clientId="press-line-1", card="card-000001", text="Hi")[0], 200)
         self.assertEqual(hub.call("POST", "/api/shared/take", {"clientId": "press-take-1", "card": "card-000001"}, token=blake)[0], 200)
         before = hub.call("GET", "/api/shared/card?id=card-000001", token=token)

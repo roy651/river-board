@@ -58,14 +58,15 @@ POST /api/track (tracks/<tracker>.json): each put of that card is matched agains
 deletes the track. The owner is sent `trackers` whenever the set of members tracking one of its cards changes.
 
 Team cards (0.55.0): discussions, backlog and knowledge belong to the team, not to a member. They lie in shared/, a record
-<card id>.json and its chat <card id>.jsonl, and stay whole when a member leaves (class TeamCards). GET /api/shared lists
-them, GET /api/shared/card reads one, POST /api/shared/<act> changes one. Each change sends `shared` {card, rev} to the
-boards that say they know it.
+<card id>.json, its chat <card id>.jsonl and its older summaries <card id>.versions.jsonl, and stay when a member leaves
+(class TeamCards). GET /api/shared lists them, GET /api/shared/card reads one, POST /api/shared/<act> changes one. Each
+change sends `shared` {card, rev, stamp} to the connected boards that say they know it.
 
 Phase 1 speaks plain HTTP, inside the VPN. It must run behind TLS before anyone outside that network joins.
 """
 
 import argparse
+import contextlib
 import hashlib
 import hmac
 import json
@@ -139,12 +140,11 @@ TRACK_CALLS_PER_HOUR = int(os.environ.get("RIVER_HUB_TRACK_CALLS_PER_HOUR", 60))
 
 # Team cards (teams/<id>/shared/). The states of each kind, the one it is made in first; see TeamCards.
 SHARED_STATES = {"discussion": ("open", "closed"), "backlog": ("idea", "ready", "taken", "done"), "knowledge": ("waiting", "in use", "old")}
-SHARED_KEYS = {"id", "kind", "title", "state", "owner", "ownerAt", "createdBy", "createdAt", "updatedAt", "rev", "summary", "versions", "suggestions", "links", "taker",
-               "outcome", "presses"}  # of every record; knowledge has `sort` and `inUse` too
 SORTS = ("rule", "decision", "recipe", "finding")  # of knowledge
 SHARED_CARDS_MAX = 2000                 # cards of a team
-SHARED_BYTES_MAX = 50 * 1024 * 1024     # bytes of a team's cards, with their versions and chats
+SHARED_BYTES_MAX = 50 * 1024 * 1024     # bytes of the files in shared/
 SHARED_LINES_MAX = 2000                 # chat lines of a card
+SHARED_LINKS_MAX = 50                   # work cards linked on a card
 SHARED_ANSWER_MAX = 1024 * 1024         # bytes of chat lines in one answer; `next` says where to go on
 SUMMARIES_KEPT = 20                     # older summaries kept of a discussion or a backlog card; of an entry all are
 PRESSES_KEPT = 20                       # presses whose answers a card's record keeps (TeamCards.save)
@@ -213,7 +213,8 @@ def write_json(path, data):
 
 
 def append_line(path, data):
-    """Adds one line, as bytes, to a file of lines. A write that fails is taken back, so that nothing of it is read later."""
+    """Adds one line, as bytes, to a file of lines, and gives the file's size then. A write that fails is taken back, so that
+    nothing of it is read later."""
     with open(path, "a+b", buffering=0) as file:
         size = file.seek(0, os.SEEK_END)
         data += b"\n"
@@ -227,6 +228,22 @@ def append_line(path, data):
         except OSError:
             file.truncate(size)
             raise
+        return size + len(data)
+
+
+def write_whole(path, data):
+    """Writes a file of shared/ whole, through a temporary file, and gives its size."""
+    path.parent.mkdir(exist_ok=True)  # not the team's folder above it (write_json)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.unlink(missing_ok=True)
+    with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as file:
+        file.write(data)
+    os.replace(temporary, path)
+    return len(data)
+
+
+def new_stamp():
+    return secrets.token_hex(8)
 
 
 class Refused(Exception):
@@ -303,15 +320,10 @@ def member_by_token(data, token):
                  if hmac.compare_digest(member.get("tokenHash", ""), wanted) and not is_removed(data, member.get("id", ""))), None)
 
 
-def features_of(data, member_id):
-    """What the member's board said it knows when it last connected (features/<id>.json, kept apart from the member file so
-    that noting it never writes the member file)."""
-    return read_json(data / "features" / (member_id + ".json"), []) or []
-
-
-def has_features(data, member_id, feature="cards"):
-    """True when the member's board said it knows this. With "cards" it takes the `team` event."""
-    return feature in features_of(data, member_id)
+def has_features(data, member_id):
+    """True when the member's board said it takes the `team` event (features/<id>.json, kept apart from the member
+    file so that noting it never writes the member file)."""
+    return "cards" in (read_json(data / "features" / (member_id + ".json"), []) or [])
 
 
 def member_id_for(data, name):
@@ -660,7 +672,7 @@ class Hub:
         if member_id not in self.logs:
             events, bad = [], 0
             try:
-                lines = (self.data / "events" / (member_id + ".jsonl")).read_text(encoding="utf-8").splitlines()
+                lines = (self.data / "events" / (member_id + ".jsonl")).read_text(encoding="utf-8").split("\n")  # not splitlines: a text may hold U+2028
             except OSError:
                 lines = []
             for line in lines:
@@ -736,7 +748,7 @@ class Hub:
         if member_id not in self.changes:
             lines, bad = [], 0
             try:
-                texts = (self.data / "changes" / (member_id + ".jsonl")).read_text(encoding="utf-8").splitlines()
+                texts = (self.data / "changes" / (member_id + ".jsonl")).read_text(encoding="utf-8").split("\n")  # not splitlines: a text may hold U+2028
             except OSError:
                 texts = []
             for text in texts:
@@ -902,14 +914,23 @@ class Hub:
                 raise Refused(409, "this answers a note this team does not have, so it was not sent")
             if answered and member["id"] in answered["status"] and [m["id"] for m in to] == [answered["from"]["id"]]:
                 note["answers"] = answered["id"]  # the FYI note this one answers, when its writer received it from this recipient
-            earlier = self.notes.get(body.get("thread")) if isinstance(body.get("thread"), str) else None
-            if earlier and member["id"] in [earlier["from"]["id"]] + list(earlier["status"]):
-                note["thread"] = earlier.get("thread") or earlier["id"]  # the first note of the exchange. One the sender has no part in is left out
+            first = self.first_note(member["id"], body.get("thread"))
+            if first:
+                note["thread"] = first["id"]
             self.save_note(note)
             for m in to:
-                self.emit(m["id"], {"type": "note", "note": {key: note[key] for key in ("id", "from", "to", "text", "fyi", "at", "about", "area", "answers", "thread") if key in note}})
+                known = ("thread",) if first and has_part(m["id"], first) else ()  # its id is for nobody else
+                self.emit(m["id"], {"type": "note", "note": {key: note[key] for key in ("id", "from", "to", "text", "fyi", "at", "about", "area", "answers") + known if key in note}})
             return {"note": note_id, "to": note["to"]}
         return self.once(member["id"], body.get("clientId"), deliver)
+
+    def first_note(self, member_id, note_id):
+        """The first note of the exchange that this note belongs to, or None when the member has no part in it."""
+        note = self.notes.get(note_id) if isinstance(note_id, str) else None
+        if note is None or not has_part(member_id, note):
+            return None
+        first = self.notes.get(note.get("thread"))
+        return first if first and has_part(member_id, first) else note
 
     def note_for(self, member, body):
         """The note `body` names, when this member is one of its recipients."""
@@ -957,8 +978,9 @@ class Hub:
 
     def end_wait(self, member, body):
         """POST /api/ended {noteId, to}: the note's sender waits no more ("That is all", "Stop waiting"), for all of its
-        recipients or for those in `to`. Each is told once. The note keeps when, apart from its `status`, which older
-        boards are sent as it is."""
+        recipients or for those in `to`. Each is told first and noted then: after a stop in between the press comes again
+        and tells them a second time, which does no harm. The note keeps when, apart from its `status`, which older boards
+        are sent as it is."""
         def deliver():
             note = self.notes.get(body["noteId"]) if isinstance(body.get("noteId"), str) else None
             if note is None or note["from"]["id"] != member["id"]:
@@ -968,9 +990,9 @@ class Hub:
                 raise Refused(400, "to is a list of ids of the note's recipients")
             at = now_text()
             told = [m for m in dict.fromkeys(to) if m not in note.get("ended", {})]
-            self.save_note(dict(note, ended=dict(note.get("ended", {}), **{m: at for m in told})))
             for m in told:
                 self.emit(m, {"type": "ended", "noteId": note["id"], "from": person(member), "at": at})
+            self.save_note(dict(note, ended=dict(note.get("ended", {}), **{m: at for m in told})))
             return {"ok": True}
         return self.once(member["id"], body.get("clientId"), deliver)
 
@@ -1028,11 +1050,12 @@ class Hub:
                                 cards=cards, asks=open_asks, changedAt=changed_at.get(m["id"]), reconciled=m["id"] in self.reconciled))
         return entries
 
-    def note_features(self, member_id, features=("cards",)):
-        """Records what the member's board knows, when its stream says something else than the last one did."""
+    def note_features(self, member_id):
+        """Records that the member's board takes the `team` event, once, when its stream says so."""
         with self.lock:
-            if self.is_current(member_id) and features_of(self.data, member_id) != list(features):
-                write_json(self.data / "features" / (member_id + ".json"), list(features))
+            current = (self.data / "members" / (member_id + ".json")).is_file() and not is_removed(self.data, member_id)
+            if current and not has_features(self.data, member_id):
+                write_json(self.data / "features" / (member_id + ".json"), ["cards"])
 
     # Shared cards.
 
@@ -1518,88 +1541,265 @@ class Hub:
         return waits, hours
 
 
-class TeamCards:
-    """The cards that belong to the team: discussions, backlog and knowledge. All of it runs under the hub's lock.
+# The checks of what lies in shared/. A file damaged outside, or of a later version, is found at the start and not by a request.
 
-    A card is a record, shared/<card id>.json, and its chat, shared/<card id>.jsonl, a line per message. docs/reference.md
-    ("Team cards") has both forms in full. Each change is one write: of the record, or of the chat alone. A chat line carries
-    the `rev` it gave the card, so the record need not be written with it, and `load` puts the two together.
+def is_person(value):
+    return isinstance(value, dict) and isinstance(value.get("id"), str) and isinstance(value.get("name"), str)
+
+
+def is_count(value):
+    return type(value) is int and value >= 0
+
+
+def is_written(value):
+    """True for {by, at, ...}: who wrote something, and when."""
+    return isinstance(value, dict) and is_person(value.get("by")) and isinstance(value.get("at"), str)
+
+
+def has_content(kind, value):
+    return isinstance(value.get("text"), str) if kind == "knowledge" else isinstance(value.get("blocks"), list)
+
+
+def is_mark(card):
+    """True for what stays of a deleted card."""
+    return isinstance(card, dict) and is_written(card.get("deleted")) and is_count(card.get("rev")) and all(isinstance(card.get(key), str) for key in ("id", "kind", "stamp"))
+
+
+def is_record(card):
+    """True for a card's record as TeamCards writes it."""
+    kind = card.get("kind") if isinstance(card, dict) else None
+    if not isinstance(kind, str) or kind not in SHARED_STATES or card.get("state") not in SHARED_STATES[kind]:
+        return False
+    if not all(isinstance(card.get(key), str) for key in ("id", "stamp", "ownerAt", "createdAt", "updatedAt")) or not is_count(card.get("rev")):
+        return False
+    if not all(isinstance(card.get(key), list) and all(isinstance(one, dict) for one in card[key]) for key in ("suggestions", "links", "presses")):
+        return False
+    owner, taker, summary = card.get("owner"), card.get("taker"), card.get("summary")
+    checks = [is_person(card.get("createdBy")), owner is None or is_person(owner), taker is None or (is_person(taker) and isinstance(taker.get("at"), str)),
+              taker is not None or card["state"] not in ("taken", "done"), is_written(summary) and is_count(summary.get("version")) and isinstance(summary.get("title"), str) and has_content(kind, summary)]
+    checks += [is_written(one) and isinstance(one.get("id"), str) and is_count(one.get("version")) and is_text(one.get("title"), TITLE_MAX, null=True) and has_content(kind, one) for one in card["suggestions"]]
+    checks += [isinstance(one.get("id"), str) and is_person(one.get("member")) for one in card["links"]]
+    checks += [isinstance(one.get("by"), str) and isinstance(one.get("id"), str) and isinstance(one.get("answer"), dict) for one in card["presses"]]
+    if kind == "knowledge":
+        checks += [card.get("sort") in SORTS, is_count(card.get("inUse"))]
+    return all(checks)
+
+
+def is_chat_line(line):
+    return (is_written(line) and is_count(line.get("n")) and is_count(line.get("rev")) and isinstance(line.get("id"), str) and isinstance(line.get("stamp"), str)
+            and is_text(line.get("text"), TEXT_MAX, null=True) and is_texts(line.get("names")) and ("withdrawn" not in line or is_written(line["withdrawn"])))
+
+
+class Versions:
+    """The older summaries of a card, shared/<card id>.versions.jsonl, a line each. The file is only appended to: an erased
+    version gets a second line, which counts in place of the first, and TeamCards.tidy takes the first one away. In memory are
+    the heads, without what a summary holds, and where each line lies."""
+
+    def __init__(self, path, present):
+        """Reads the file. A line of the present version, or a later one, is of a press that was cut off: it does not count."""
+        self.path = path
+        self.heads = {}  # version -> the line without text and blocks
+        self.spans = {}  # version -> (where its line begins, its length without the newline)
+        self.bad = 0
+        data = path.read_bytes() if path.exists() else b""
+        self.size = len(data)
+        start = 0
+        for text in data.split(b"\n"):
+            if text.strip():
+                try:
+                    line = json.loads(text)
+                except ValueError:
+                    line = None
+                if not is_written(line) or not is_count(line.get("version")) or not is_text(line.get("title"), TITLE_MAX, null=True):
+                    self.bad += 1
+                elif line["version"] < present:
+                    self.put(line, start, len(text))
+            start += len(text) + 1
+
+    def put(self, line, start, length):
+        self.heads[line["version"]] = {key: value for key, value in line.items() if key not in ("text", "blocks")}
+        self.spans[line["version"]] = (start, length)
+
+    def append(self, line):
+        data = canonical(line)
+        self.size = append_line(self.path, data)
+        self.put(line, self.size - len(data) - 1, len(data))
+
+    def drop(self, number):
+        del self.heads[number], self.spans[number]
+
+    def whole(self, number):
+        """One version with what it holds, read from its place in the file."""
+        start, length = self.spans[number]
+        with open(self.path, "rb") as file:
+            file.seek(start)
+            return json.loads(file.read(length))
+
+    def waste(self):
+        """Bytes of the file that no version needs any more."""
+        return self.size - sum(length + 1 for _, length in self.spans.values())
+
+
+class TeamCards:
+    """The cards that belong to the team: discussions, backlog and knowledge. All of it runs under the hub's lock, but for
+    the long part of `tidy`.
+
+    A card is a record, shared/<card id>.json, its chat, <card id>.jsonl, and its older summaries, <card id>.versions.jsonl.
+    docs/reference.md ("Team cards") has the forms in full. A chat line carries the `rev` and the `stamp` it gave the card, so
+    the record need not be written with it, and `load` puts the two together. Of a deleted card a mark stays in its record's
+    place.
+
+    Each act tells the others first and writes then. A stop or a full disk in between costs a board one needless look; the
+    other way round nobody would be told, since the press that comes again finds everything done.
 
     Everybody may write in the chat and suggest a change. The summary, closing and the ownership are the owner's, and
-    everybody's once the owner left or gave no sign for OWNER_SILENT_SECONDS. A sign is anything the owner does on the card."""
+    everybody's once the owner left or gave no sign for OWNER_SILENT_SECONDS. A sign is anything the owner does on the card.
+    Deleting and erasing are for the owner and the admins alone."""
 
     def __init__(self, hub):
         self.hub, self.folder = hub, hub.data / "shared"
-        self.cards = {}   # card id -> its record
-        self.chats = {}   # card id -> its chat lines
-        self.sizes = {}   # card id -> [bytes of the record, bytes of the chat], as canonical() counts them
+        self.cards = {}     # card id -> its record
+        self.chats = {}     # card id -> its chat lines
+        self.versions = {}  # card id -> its Versions
+        self.marks = {}     # card id -> what stays of a deleted card
+        self.sizes = {}     # card id -> [bytes of the record or the mark, bytes of the chat], as they lie on the disk
         self.load()
 
     # Reading the disk, and writing it.
 
+    def file_of(self, card_id, end=".json"):
+        return self.folder / (card_id + end)
+
     def load(self):
-        """A record or a line that cannot be read is skipped and named on stderr, without its text."""
+        """A record that is not what it should be is left out and named on stderr, without its text. So is a line."""
+        for left in self.folder.glob("*.tmp"):
+            left.unlink(missing_ok=True)  # of a write that was cut off. It may hold what was erased since
         for path in sorted(self.folder.glob("*.json")):
-            card = read_json(path)
-            if not isinstance(card, dict) or not SHARED_KEYS <= set(card) or card["id"] != path.stem or card["kind"] not in tuple(SHARED_STATES):
-                print("river hub: skipped the unreadable card shared/" + path.name, file=sys.stderr, flush=True)
-                continue
-            lines = self.load_chat(card["id"])
-            for line in lines:
-                signs = [(line["by"]["id"], line["at"])] + ([(line["withdrawn"]["by"]["id"], line["withdrawn"]["at"])] if "withdrawn" in line else [])
-                card["rev"] = max(card["rev"], line["rev"])
-                card["updatedAt"] = max([card["updatedAt"]] + [at for _, at in signs])
-                card["ownerAt"] = max([card["ownerAt"]] + [at for member_id, at in signs if card["owner"] and member_id == card["owner"]["id"]])
-            self.keep(card, lines)
+            try:
+                known = self.load_card(path)
+            except Exception:  # whatever is wrong with one file, the other cards and teams go on
+                known = False
+            if not known:
+                print("river hub: left out the unreadable card shared/" + path.name, file=sys.stderr, flush=True)
+        for card_id in list(self.cards):
+            with contextlib.suppress(OSError):
+                self.tidy(card_id)  # of an erasing that was cut off
+
+    def load_card(self, path):
+        """Loads a card or a mark. False when the file is neither."""
+        card, size = read_json(path), path.stat().st_size
+        if is_mark(card) and card["id"] == path.stem:
+            self.marks[card["id"]], self.sizes[card["id"]] = card, [size, 0]
+            self.remove_texts(card["id"])  # of a delete that was cut off
+            return True
+        if not is_record(card) or card["id"] != path.stem:
+            return False
+        lines, chat_size = self.load_chat(card["id"])
+        for line in lines:
+            signs = [line] + ([line["withdrawn"]] if "withdrawn" in line else [])
+            if line["rev"] > card["rev"]:
+                card["rev"], card["stamp"] = line["rev"], line["stamp"]
+            card["updatedAt"] = max([card["updatedAt"]] + [sign["at"] for sign in signs])
+            card["ownerAt"] = max([card["ownerAt"]] + [sign["at"] for sign in signs if card["owner"] and sign["by"]["id"] == card["owner"]["id"]])
+        versions = Versions(self.file_of(card["id"], ".versions.jsonl"), card["summary"]["version"])
+        self.say_bad(versions.bad, versions.path)
+        if card.get("inUse") and card["inUse"] != card["summary"]["version"] and "erased" in versions.heads.get(card["inUse"], {"erased": None}):
+            card["inUse"] = 0  # its erasing was cut off before the record was written
+        self.cards[card["id"]], self.chats[card["id"]], self.versions[card["id"]], self.sizes[card["id"]] = card, lines, versions, [size, chat_size]
+        return True
 
     def load_chat(self, card_id):
-        try:
-            texts = (self.folder / (card_id + ".jsonl")).read_text(encoding="utf-8", errors="replace").split("\n")
-        except OSError:
-            return []
+        """(the chat's lines, its size on the disk)."""
+        path = self.file_of(card_id, ".jsonl")
+        data = path.read_bytes() if path.exists() else b""
         lines, bad = [], 0
-        for text in texts:
+        for text in data.split(b"\n"):
             if not text.strip():
                 continue
             try:
                 line = json.loads(text)
             except ValueError:
                 line = None
-            if isinstance(line, dict) and {"id", "n", "rev", "by", "at"} <= set(line):
+            if is_chat_line(line):
                 lines.append(line)
             else:
                 bad += 1
+        self.say_bad(bad, path)
+        return lines, len(data)
+
+    @staticmethod
+    def say_bad(bad, path):
         if bad:
-            print("river hub: skipped " + str(bad) + " unreadable line(s) in shared/" + card_id + ".jsonl", file=sys.stderr, flush=True)
-        return lines
+            print("river hub: skipped " + str(bad) + " unreadable line(s) in shared/" + path.name, file=sys.stderr, flush=True)
 
-    def keep(self, card, lines):
-        self.cards[card["id"]], self.chats[card["id"]] = card, lines
-        self.sizes[card["id"]] = [len(canonical(card)), sum(len(canonical(line)) for line in lines)]
-
-    def save(self, card, member, press=None, answer=None, **changes):
-        """Writes the card with these changes as its next rev, tells the others, and gives the press its answer. The record
-        keeps the last answers: when the hub stops before `once` has written one, the press that comes again finds it
-        here (press)."""
-        at = now_text()
-        answer = dict({"card": card["id"], "rev": card["rev"] + 1}, **(answer or {}))
+    def save(self, card, member, press=None, answer=None, older=None, **changes):
+        """Tells the others, writes the card with these changes as its next rev, and gives the press its answer. `older` is a
+        line for the versions, which goes first. The record keeps the last answers: when the hub stops before `once` has
+        written one, the press that comes again finds it here (press)."""
+        at, stamp, versions = now_text(), new_stamp(), self.versions[card["id"]]
+        answer = dict({"card": card["id"], "rev": card["rev"] + 1, "stamp": stamp}, **(answer or {}))
         new = dict(card, **changes)
-        new.update(rev=answer["rev"], updatedAt=at)
+        new.update(rev=answer["rev"], stamp=stamp, updatedAt=at)
         if member is not None:
             new["presses"] = (card["presses"] + [{"by": member["id"], "id": press, "answer": answer}])[-PRESSES_KEPT:]
             if new["owner"] and new["owner"]["id"] == member["id"]:
                 new["ownerAt"] = at
-        write_json(self.folder / (card["id"] + ".json"), new)
-        self.keep(new, self.chats.get(card["id"], []))
-        self.tell(new, member)
+        self.tell(new)
+        if older:
+            versions.append(older)
+        try:
+            self.sizes[card["id"]][0] = write_whole(self.file_of(card["id"]), canonical(new))
+        except OSError:
+            if older and older["version"] == card["summary"]["version"]:
+                versions.drop(older["version"])  # it is the present one still
+            raise
+        self.cards[card["id"]] = new
         return answer
 
-    def tell(self, card, member):
-        """Only to boards that know the kind. The others are not even kept an event for: a board lists the cards when it
-        connects, so an updated one misses nothing."""
-        for other in members(self.hub.data):
-            if (member is None or other["id"] != member["id"]) and has_features(self.hub.data, other["id"], "shared"):
-                self.hub.emit(other["id"], {"type": "shared", "card": card["id"], "rev": card["rev"]})
+    def tell(self, card):
+        """To every member with a board connected that knows the kind, the one who pressed included: it may be on two boards.
+        Nobody else is even kept an event for, since a board lists the cards when it connects."""
+        for member in members(self.hub.data):
+            if any("shared" in stream.features and not stream.closed for stream in self.hub.streams.get(member["id"], [])):
+                self.hub.emit(member["id"], {"type": "shared", "card": card["id"], "rev": card["rev"], "stamp": card["stamp"]})
+
+    def tidy(self, card_id):
+        """Writes a card's versions anew when the file holds what no version needs any more: an erased one's text, or those
+        beyond SUMMARIES_KEPT. The long copy is made without the lock. What was appended meanwhile follows under it, and when
+        a version was erased or dropped meanwhile, it begins again."""
+        while True:
+            with self.hub.lock:
+                versions = self.versions.get(card_id)
+                if versions is None or versions.waste() <= 0:
+                    return
+                spans = dict(versions.spans)
+                old = open(versions.path, "rb")
+            new = versions.path.with_name(versions.path.name + "." + new_stamp() + ".tmp")
+            try:
+                placed = {}
+                with old, open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as copy:
+                    self.copy_versions(old, copy, spans, placed)
+                with self.hub.lock:
+                    if self.versions.get(card_id) is versions and all(versions.spans.get(number) == span for number, span in spans.items()):
+                        with open(versions.path, "rb") as old, open(new, "ab") as copy:
+                            self.copy_versions(old, copy, {number: span for number, span in versions.spans.items() if number not in spans}, placed)
+                        os.replace(new, versions.path)
+                        versions.spans, versions.size = placed, versions.path.stat().st_size
+                        return
+            finally:
+                new.unlink(missing_ok=True)
+
+    @staticmethod
+    def copy_versions(old, copy, spans, placed):
+        """Copies these lines, and notes in `placed` where each lies now."""
+        for number, (start, length) in sorted(spans.items()):
+            old.seek(start)
+            placed[number] = (copy.tell(), length)
+            copy.write(old.read(length) + b"\n")
+
+    def remove_texts(self, card_id):
+        for end in (".jsonl", ".versions.jsonl"):
+            self.file_of(card_id, end).unlink(missing_ok=True)
 
     def settle(self):
         """After a member left: their cards have no owner, and what they had taken is ready again, with their name still
@@ -1616,14 +1816,19 @@ class TeamCards:
 
     # What members read.
 
+    def shown_title(self, card):
+        """The title of the version that is in use, or of the present one."""
+        in_use = card.get("inUse")
+        return self.versions[card["id"]].heads[in_use]["title"] if in_use and in_use != card["summary"]["version"] else card["summary"]["title"]
+
     def head(self, card):
         """A card in the list."""
-        return dict({key: card[key] for key in ("id", "kind", "sort", "title", "state", "rev", "owner", "taker", "inUse", "createdBy", "createdAt", "updatedAt") if key in card},
-                    version=card["summary"]["version"], lines=len(self.chats[card["id"]]))
+        return dict({key: card[key] for key in ("id", "kind", "sort", "state", "rev", "stamp", "owner", "taker", "inUse", "createdBy", "createdAt", "updatedAt") if key in card},
+                    title=self.shown_title(card), version=card["summary"]["version"], lines=len(self.chats[card["id"]]))
 
     def listed(self):
         with self.hub.lock:
-            return {"cards": [self.head(card) for _, card in sorted(self.cards.items())]}
+            return {"cards": [self.head(card) for _, card in sorted(self.cards.items())] + [mark for _, mark in sorted(self.marks.items())]}
 
     def read(self, card_id, start, version):
         """GET /api/shared/card?id=&from=&version=: the card, its lines from number `from` on, at most SHARED_ANSWER_MAX bytes
@@ -1634,10 +1839,11 @@ class TeamCards:
         if start is not None and int(start) < 1:
             raise Refused(400, "the first line is number 1")
         with self.hub.lock:
-            card = self.card(card_id)
-            shown = {key: value for key, value in card.items() if key != "presses"}
-            shown["versions"] = [{key: value for key, value in old.items() if key not in ("text", "blocks")} for old in card["versions"]]
-            shown["lines"] = len(self.chats[card_id])
+            if card_id in self.marks:
+                return {"card": self.marks[card_id], "lines": [], "next": None, "withdrawn": []}
+            card, versions = self.card(card_id), self.versions.get(card_id)
+            shown = dict({key: value for key, value in card.items() if key != "presses"}, title=self.shown_title(card),
+                         versions=[head for _, head in sorted(versions.heads.items())], lines=len(self.chats[card_id]))
             answer = {"card": shown, "lines": [], "next": None, "withdrawn": [line["n"] for line in self.chats[card_id] if "withdrawn" in line]}
             size = 0
             for line in self.chats[card_id]:
@@ -1649,13 +1855,14 @@ class TeamCards:
                     break
                 answer["lines"].append(line)
             if version is not None:
-                answer["version"] = next((one for one in card["versions"] + [card["summary"]] if one["version"] == int(version)), None)
-                if answer["version"] is None:
+                number = int(version)
+                if number != card["summary"]["version"] and number not in versions.heads:
                     raise Refused(404, "no such version")
+                answer["version"] = card["summary"] if number == card["summary"]["version"] else versions.whole(number)
             return answer
 
     def card(self, card_id):
-        """The card, or 404 in the same words for one that is not there, is another team's, or is no id at all."""
+        """The card, or 404 in the same words for one that is not there, was deleted, is another team's, or is no id at all."""
         card = self.cards.get(card_id) if isinstance(card_id, str) else None
         if card is None:
             raise Refused(404, "no such team card")
@@ -1664,8 +1871,8 @@ class TeamCards:
     # What members do: POST /api/shared/<act>, each a press with a client id (Hub.once).
 
     def press(self, member, act, body):
-        acts = {"line": self.line, "withdraw": self.withdraw, "summary": self.summary, "suggest": self.suggest, "accept": self.accept, "state": self.state,
-                "take": self.take, "giveback": self.give_back, "done": self.done, "link": self.link, "owner": self.hand_over}
+        acts = {"line": self.line, "withdraw": self.withdraw, "summary": self.summary, "suggest": self.suggest, "accept": self.accept, "erase": self.erase, "state": self.state,
+                "take": self.take, "giveback": self.give_back, "done": self.done, "link": self.link, "unlink": self.unlink, "owner": self.hand_over, "delete": self.delete}
 
         def deliver():
             # Checked again under the lock: a press racing a removal is refused once the removal is in.
@@ -1677,18 +1884,24 @@ class TeamCards:
                 raise Refused(400, "a text holds half a character")
             if act == "create":
                 return self.create(member, body)
+            mark = self.marks.get(body["card"]) if act == "delete" and isinstance(body.get("card"), str) else None
+            if mark and mark["deleted"]["by"]["id"] == member["id"]:
+                self.remove_texts(mark["id"])  # the same press again, after a stop in the middle
+                return {"card": mark["id"], "rev": mark["rev"], "stamp": mark["stamp"]}
             card = self.card(body.get("card"))
             done = next((one["answer"] for one in card["presses"] if (one["by"], one["id"]) == (member["id"], body["clientId"])), None)
             return done or acts[act](member, card, body)
-        return self.hub.once(member["id"], body.get("clientId"), deliver)
+        answer = self.hub.once(member["id"], body.get("clientId"), deliver)
+        self.tidy(answer.get("card"))  # after an erasing: the answer goes out once the text is off the disk
+        return answer
 
     def create(self, member, body):
         card_id, kind, sort = body["clientId"], body.get("kind"), body.get("sort")
         there = self.cards.get(card_id)
         if there and there["createdBy"]["id"] == member["id"]:
-            return {"card": card_id, "rev": 1}  # the same press again
-        # On a disk that ignores case two ids that differ only in it are one file. A record that could not be read is in no list.
-        if any(other.lower() == card_id.lower() for other in self.cards) or (self.folder / (card_id + ".json")).exists():
+            return {"card": card_id, "rev": there["rev"], "stamp": there["stamp"]}  # the same press again
+        # On a disk that ignores case two ids that differ only in it are one file. A record that was left out is in no list.
+        if any(other.lower() == card_id.lower() for other in list(self.cards) + list(self.marks)) or self.file_of(card_id).exists():
             raise Refused(409, "a card with this id exists")
         if kind not in tuple(SHARED_STATES):
             raise Refused(400, "kind is " + ", ".join(SHARED_STATES))
@@ -1698,20 +1911,31 @@ class TeamCards:
         if state != SHARED_STATES[kind][0] and (kind, state) != ("backlog", "ready"):
             raise Refused(400, "only a backlog card is made in another state, idea or ready")
         at = now_text()
-        card = {"id": card_id, "kind": kind, "title": self.title(body.get("title")), "state": state, "owner": person(member), "ownerAt": at, "createdBy": person(member),
-                "createdAt": at, "updatedAt": at, "rev": 1, "summary": dict(self.content(kind, body), version=1, by=person(member), at=at), "versions": [],
-                "suggestions": [], "links": [], "taker": None, "outcome": None, "presses": []}
+        summary = dict(self.content(kind, body), version=1, title=self.title(body.get("title")), by=person(member), at=at)
+        card = {"id": card_id, "kind": kind, "state": state, "owner": person(member), "ownerAt": at, "createdBy": person(member), "createdAt": at, "updatedAt": at,
+                "rev": 1, "stamp": new_stamp(), "summary": summary, "suggestions": [], "links": [], "taker": None, "outcome": None, "presses": []}
         if kind == "knowledge":
-            card.update(sort=sort, inUse=None if sort == "rule" else 1)
-            card["state"] = "waiting" if sort == "rule" else "in use"
+            card.update(sort=sort, state="waiting" if sort == "rule" else "in use", inUse=0 if sort == "rule" else 1)
         if len(self.cards) >= SHARED_CARDS_MAX:
-            raise Refused(409, "a team holds at most " + str(SHARED_CARDS_MAX) + " cards")
-        self.check_size(card)
+            raise Refused(409, "a team holds at most " + str(SHARED_CARDS_MAX) + " cards: its owner or an admin can delete one")
+        self.check_size(summary)
         self.check_room(card)
-        write_json(self.folder / (card_id + ".json"), card)
-        self.keep(card, [])
-        self.tell(card, member)
-        return {"card": card_id, "rev": 1}
+        self.tell(card)
+        self.sizes[card_id] = [write_whole(self.file_of(card_id), canonical(card)), 0]
+        self.cards[card_id], self.chats[card_id], self.versions[card_id] = card, [], Versions(self.file_of(card_id, ".versions.jsonl"), 1)
+        return {"card": card_id, "rev": 1, "stamp": card["stamp"]}
+
+    def delete(self, member, card, body):
+        """The mark that stays takes the record's place, in one write, and the chat and the versions go after it."""
+        self.check_owns(member, card)
+        card_id = card["id"]
+        mark = {"id": card_id, "kind": card["kind"], "rev": card["rev"] + 1, "stamp": new_stamp(), "deleted": {"by": person(member), "at": now_text()}}
+        self.tell(mark)
+        self.sizes[card_id] = [write_whole(self.file_of(card_id), canonical(mark)), 0]
+        self.marks[card_id] = mark
+        del self.cards[card_id], self.chats[card_id], self.versions[card_id]
+        self.remove_texts(card_id)
+        return {"card": card_id, "rev": mark["rev"], "stamp": mark["stamp"]}
 
     # The chat.
 
@@ -1719,26 +1943,23 @@ class TeamCards:
         lines, press = self.chats[card["id"]], body["clientId"]
         same = next((line for line in lines if line["id"] == press), None)
         if same and same["by"]["id"] == member["id"]:
-            return {"card": card["id"], "rev": same["rev"], "n": same["n"]}
+            return self.chat_answer(card, same)
         if same:
             raise Refused(409, "a line with this id exists")
         check_text(body.get("text"))
         names = body.get("names", [])
-        if not isinstance(names, list) or not all(isinstance(name, str) for name in names) or not set(names) <= {m["id"] for m in members(self.hub.data)}:
+        if not is_texts(names) or not set(names) <= {m["id"] for m in members(self.hub.data)}:
             raise Refused(400, "names is a list of ids of members")
         if len(lines) >= SHARED_LINES_MAX:
             raise Refused(409, "a card holds at most " + str(SHARED_LINES_MAX) + " lines: go on on a new one")
-        line = {"id": press, "n": lines[-1]["n"] + 1 if lines else 1, "rev": card["rev"] + 1, "by": person(member), "at": now_text(), "text": body["text"], "names": list(dict.fromkeys(names))}
+        line = {"id": press, "n": lines[-1]["n"] + 1 if lines else 1, "rev": card["rev"] + 1, "stamp": new_stamp(), "by": person(member), "at": now_text(),
+                "text": body["text"], "names": list(dict.fromkeys(names))}
         self.check_room(line)
-        append_line(self.folder / (card["id"] + ".jsonl"), json.dumps(line, ensure_ascii=False).encode("utf-8"))
-        self.chat_changed(card, member, lines + [line], line["rev"], line["at"])
-        return {"card": card["id"], "rev": line["rev"], "n": line["n"]}
-
-    def chat_changed(self, card, member, lines, rev, at):
-        """The card after a write of its chat alone, as `load` would read it."""
-        owns = card["owner"] and card["owner"]["id"] == member["id"]
-        self.keep(dict(card, rev=rev, updatedAt=at, ownerAt=at if owns else card["ownerAt"]), lines)
-        self.tell(self.cards[card["id"]], member)
+        new = self.after_chat(card, line, line)
+        self.tell(new)
+        size = append_line(self.file_of(card["id"], ".jsonl"), canonical(line))
+        self.keep_chat(new, lines + [line], size)
+        return self.chat_answer(card, line)
 
     def withdraw(self, member, card, body):
         """Takes the text of a chat line away, or a suggestion: one's own, an admin anybody's. That a line was there stays."""
@@ -1751,12 +1972,27 @@ class TeamCards:
         if line is None:
             raise Refused(404, "no such line")
         self.check_withdraw(member, line)
-        if "withdrawn" not in line:
-            line, was = dict(line, rev=card["rev"] + 1, text=None, names=[], withdrawn={"by": person(member), "at": now_text()}), line
-            lines = [line if one is was else one for one in lines]
-            write_lines(self.folder / (card["id"] + ".jsonl"), lines)
-            self.chat_changed(card, member, lines, line["rev"], line["withdrawn"]["at"])
-        return {"card": card["id"], "rev": line["rev"], "n": line["n"]}
+        if "withdrawn" in line:
+            return self.chat_answer(card, line)
+        gone = dict(line, rev=card["rev"] + 1, stamp=new_stamp(), text=None, names=[], withdrawn={"by": person(member), "at": now_text()})
+        lines = [gone if one is line else one for one in lines]
+        new = self.after_chat(card, gone, gone["withdrawn"])
+        self.tell(new)
+        self.keep_chat(new, lines, write_whole(self.file_of(card["id"], ".jsonl"), b"".join(canonical(one) + b"\n" for one in lines)))
+        return self.chat_answer(card, gone)
+
+    @staticmethod
+    def after_chat(card, line, sign):
+        """The card after a write of its chat alone, as `load` reads it. `sign` says who wrote, and when."""
+        owns = card["owner"] and card["owner"]["id"] == sign["by"]["id"]
+        return dict(card, rev=line["rev"], stamp=line["stamp"], updatedAt=sign["at"], ownerAt=sign["at"] if owns else card["ownerAt"])
+
+    def keep_chat(self, card, lines, size):
+        self.cards[card["id"]], self.chats[card["id"]], self.sizes[card["id"]][1] = card, lines, size
+
+    @staticmethod
+    def chat_answer(card, line):
+        return {"card": card["id"], "rev": line["rev"], "stamp": line["stamp"], "n": line["n"]}
 
     @staticmethod
     def check_withdraw(member, written):
@@ -1766,42 +2002,76 @@ class TeamCards:
     # The summary, its versions, and the suggestions for it.
 
     def summary(self, member, card, body):
-        self.check_leads(member, card)
+        """The next version. With `erase` the replaced one is not kept, for a text that must not stay anywhere."""
+        erase = body.get("erase", False)
+        if not isinstance(erase, bool):
+            raise Refused(400, "erase is true or false")
+        self.check_owns(member, card) if erase else self.check_leads(member, card)
         self.check_version(card, body)
-        return self.new_version(member, card, body, self.content(card["kind"], body), person(member), title=self.title(body["title"]) if "title" in body else card["title"])
+        content = dict(self.content(card["kind"], body), title=self.title(body["title"]) if "title" in body else card["summary"]["title"])
+        if len(canonical(content)) >= len(canonical({key: card["summary"][key] for key in content})):
+            self.check_room(content)
+        return self.new_version(member, card, body, content, person(member), erase=erase)
 
     def suggest(self, member, card, body):
-        """A member has one suggestion waiting on a card: a new one takes its place."""
-        version, content = body.get("version"), self.content(card["kind"], body)
+        """A member has one suggestion waiting on a card: a new one takes its place. Its id is made of the member and the press,
+        so that nobody can put another text under an id that the owner has read."""
+        version = body.get("version")
         if type(version) is not int or not 1 <= version <= card["summary"]["version"]:
             raise Refused(400, "version is the number of the summary the change began from")
-        wanted = dict(content, id=body["clientId"], by=person(member), at=now_text(), version=version, title=self.title(body["title"]) if "title" in body else None)
-        self.check_size(dict(card, title=wanted["title"] or card["title"], summary=content))
-        self.check_room(wanted)
-        others = [one for one in card["suggestions"] if one["by"]["id"] != member["id"]]
+        content = dict(self.content(card["kind"], body), title=self.title(body["title"]) if "title" in body else None)
+        self.check_size(dict(content, title=content["title"] or card["summary"]["title"]))
+        wanted = dict(content, id=token_hash(member["id"] + "/" + body["clientId"])[:32], by=person(member), at=now_text(), version=version)
+        before = next((one for one in card["suggestions"] if one["by"]["id"] == member["id"]), None)
+        if before is None or len(canonical(wanted)) >= len(canonical(before)):
+            self.check_room(wanted)
+        others = [one for one in card["suggestions"] if one is not before]
         return self.save(card, member, body["clientId"], {"suggestion": wanted["id"]}, suggestions=others + [wanted])
 
     def accept(self, member, card, body):
-        """The suggestion becomes the summary's next version. Its writer stays that version's author."""
+        """The suggestion becomes the summary's next version. Its writer stays that version's author. It takes no more room than
+        before: the suggestion leaves the record."""
         self.check_leads(member, card)
         wanted = self.suggestion(card, body)
         self.check_version(card, body)
-        content = {key: wanted[key] for key in ("text", "blocks") if key in wanted}
-        return self.new_version(member, card, body, dict(content, takenOverBy=person(member)), wanted["by"], title=wanted["title"] or card["title"],
-                                suggestions=[one for one in card["suggestions"] if one is not wanted])
+        content = dict({key: wanted[key] for key in ("text", "blocks") if key in wanted}, title=wanted["title"] or card["summary"]["title"], takenOverBy=person(member))
+        return self.new_version(member, card, body, content, wanted["by"], suggestions=[one for one in card["suggestions"] if one is not wanted])
 
-    def new_version(self, member, card, body, content, author, **changes):
-        number = card["summary"]["version"] + 1
+    def new_version(self, member, card, body, content, author, erase=False, **changes):
+        present = card["summary"]
+        number = present["version"] + 1
         changes["summary"] = dict(content, version=number, by=author, at=now_text())
-        versions = card["versions"] + [card["summary"]]
-        changes["versions"] = versions if card["kind"] == "knowledge" else versions[-SUMMARIES_KEPT:]
-        if card["kind"] == "knowledge" and card["sort"] != "rule":
-            changes["inUse"] = number
-        elif card["kind"] == "knowledge" and card["state"] == "in use":
-            changes["state"] = "waiting"  # for a second yes to this version. `inUse` still names the one before
-        self.check_size(dict(card, **changes))
-        self.check_room(changes["summary"])
-        return self.save(card, member, body["clientId"], {"version": number}, **changes)
+        self.check_size(changes["summary"])
+        if card["kind"] == "knowledge" and card["state"] == "in use":
+            if card["sort"] == "rule":
+                changes["state"] = "waiting"  # for a second yes to this version. `inUse` still names the one before
+            else:
+                changes["inUse"] = number
+        if erase and card.get("inUse") == present["version"] and "inUse" not in changes:
+            changes["inUse"] = 0
+        answer = self.save(card, member, body["clientId"], {"version": number}, older=self.erased(member, present) if erase else present, **changes)
+        if card["kind"] != "knowledge":
+            versions = self.versions[card["id"]]
+            for old in sorted(versions.heads)[:-SUMMARIES_KEPT]:
+                versions.drop(old)
+        return answer
+
+    @staticmethod
+    def erased(member, version):
+        """What stays of a version: its number, its author, and who erased it."""
+        return {"version": version["version"], "title": None, "by": version["by"], "at": version["at"], "erased": {"by": person(member), "at": now_text()}}
+
+    def erase(self, member, card, body):
+        """Takes the text and the title of an older version away. A rule of which it was in use has none in use then."""
+        self.check_owns(member, card)
+        number = body.get("version")
+        if type(number) is int and number == card["summary"]["version"]:
+            raise Refused(409, "that is the present version: replace it with another text and `erase`")
+        old = self.versions[card["id"]].heads.get(number) if type(number) is int else None
+        if old is None:
+            raise Refused(404, "no such version")
+        changes = {"inUse": 0} if card.get("inUse") == number else {}
+        return self.save(card, member, body["clientId"], {"version": number}, older=None if "erased" in old else self.erased(member, old), **changes)
 
     @staticmethod
     def suggestion(card, body):
@@ -1831,16 +2101,17 @@ class TeamCards:
                 raise Refused(409, card["taker"]["name"] + " has it since " + card["taker"]["at"], taker=card["taker"])
             changes["taker"] = None
         elif kind == "knowledge":
+            rule = card["sort"] == "rule"
             if wanted == "in use" and now == "waiting":
                 return self.second_yes(member, card, body)
-            approved = card["sort"] != "rule" or "yes" in card["summary"]
-            if wanted == "waiting" and (now != "old" or card["sort"] != "rule"):
+            if wanted == "waiting" and (now != "old" or not rule):
                 raise Refused(409, "only an old rule goes back to waiting")
-            if wanted == "in use" and not approved:
-                raise Refused(409, "this version of the rule has no second yes: its owner sets it to waiting first")
+            if wanted == "in use" and rule:
+                raise Refused(409, "an old rule needs a second yes again: its owner sets it to waiting first")
             self.check_leads(member, card)
-            if wanted == "in use":
-                changes["inUse"] = card["summary"]["version"]
+            changes["inUse"] = card["summary"]["version"] if wanted == "in use" else 0
+            if wanted == "waiting":
+                changes["summary"] = {key: value for key, value in card["summary"].items() if key != "yes"}  # it was for the time before
         return self.save(card, member, body["clientId"], **changes)
 
     def second_yes(self, member, card, body):
@@ -1887,6 +2158,8 @@ class TeamCards:
         if taker["id"] != member["id"] and self.hub.is_current(taker["id"]):
             raise Refused(403, taker["name"] + " has it since " + taker["at"])
 
+    # Work cards, and the ownership.
+
     def link(self, member, card, body):
         """A member's own work card on the team card, or its news. Of a private one the state alone is kept: not even its id,
         which may say what it is about. So a link has an id of its own, which the member's board makes up."""
@@ -1905,10 +2178,20 @@ class TeamCards:
             link.update(card=body.get("workCard"), label=body.get("label"), title=body.get("title"))
             if not (isinstance(link["card"], str) and CARD_ID.fullmatch(link["card"]) and is_text(link["label"], 20) and is_text(link["title"], TITLE_MAX)):
                 raise Refused(400, "a work card that is not private has workCard, label and title")
-        links = [link if one is there else one for one in card["links"]] + ([] if there else [link])
-        self.check_size(dict(card, links=links))
-        self.check_room(link)
-        return self.save(card, member, body["clientId"], links=links)
+        if there is None and len(card["links"]) >= SHARED_LINKS_MAX:
+            raise Refused(409, "a card holds at most " + str(SHARED_LINKS_MAX) + " work cards")
+        if there is None or len(canonical(link)) >= len(canonical(there)):
+            self.check_room(link)
+        return self.save(card, member, body["clientId"], links=[link if one is there else one for one in card["links"]] + ([] if there else [link]))
+
+    def unlink(self, member, card, body):
+        """Takes a work card off: the one who linked it, the owner of the team card, or an admin."""
+        there = next((one for one in card["links"] if one["id"] == body.get("link")), None)
+        if there is None:
+            raise Refused(404, "no such work card")
+        if there["member"]["id"] != member["id"]:
+            self.check_owns(member, card)
+        return self.save(card, member, body["clientId"], links=[one for one in card["links"] if one is not there])
 
     def hand_over(self, member, card, body):
         self.check_leads(member, card)
@@ -1919,7 +2202,14 @@ class TeamCards:
 
     # Checks.
 
-    def check_leads(self, member, card):
+    @staticmethod
+    def check_owns(member, card):
+        """For what cannot be undone: the owner or an admin, however long the owner was silent."""
+        if not member["admin"] and (card["owner"] is None or card["owner"]["id"] != member["id"]):
+            raise Refused(403, "this is for the card's owner or an admin")
+
+    @staticmethod
+    def check_leads(member, card):
         """Refuses unless the member owns the card, or its owner left or gave no sign for OWNER_SILENT_SECONDS."""
         owner = card["owner"]
         if owner is None or owner["id"] == member["id"]:  # none once the owner left (settle)
@@ -1958,16 +2248,19 @@ class TeamCards:
         return {"blocks": blocks}
 
     @staticmethod
-    def check_size(card):
-        """The card as it is now, without its chat, its older versions and what others suggest."""
-        size = len(canonical([card["title"], card["summary"], card["links"]]))
+    def check_size(summary):
+        """What a summary holds, with its title. The links have a limit of their own, so that nobody can fill the owner's room
+        with them."""
+        size = len(canonical({key: summary[key] for key in ("title", "text", "blocks") if key in summary}))
         if size > CARD_MAX:
-            raise Refused(413, "the card with its summary comes to " + kb(size) + ", at most " + kb(CARD_MAX))
+            raise Refused(413, "the title and the summary come to " + kb(size) + ", at most " + kb(CARD_MAX))
 
     def check_room(self, added):
-        """Refuses what would grow the team's cards beyond their limit. Closing, taking and the like are never refused for it."""
-        if sum(record + chat for record, chat in self.sizes.values()) + len(canonical(added)) > SHARED_BYTES_MAX:
-            raise Refused(413, "the cards of a team hold at most " + kb(SHARED_BYTES_MAX) + " with their chats and versions, and these are full")
+        """Refuses what would grow the files of the team's cards beyond their limit. Acts that make something smaller do not ask,
+        and neither do closing, taking and the like."""
+        used = sum(record + chat for record, chat in self.sizes.values()) + sum(versions.size for versions in self.versions.values())
+        if used + len(canonical(added)) > SHARED_BYTES_MAX:
+            raise Refused(413, "the cards of a team hold at most " + kb(SHARED_BYTES_MAX) + " with their chats and versions, and these are full: a card can be deleted, an old version erased")
 
 
 def count_history(person, stats):
@@ -2131,6 +2424,11 @@ def check_text(text):
         raise Refused(400, "text is 1 to " + str(TEXT_MAX) + " characters")
 
 
+def has_part(member_id, note):
+    """True for a note's sender and its recipients."""
+    return member_id == note["from"]["id"] or member_id in note["status"]
+
+
 def person(member):
     return {"id": member["id"], "name": member["name"]}
 
@@ -2201,12 +2499,15 @@ ROUTES = {
     ("POST", "/api/shared/summary"): "member",
     ("POST", "/api/shared/suggest"): "member",
     ("POST", "/api/shared/accept"): "member",
+    ("POST", "/api/shared/erase"): "member",
     ("POST", "/api/shared/state"): "member",
     ("POST", "/api/shared/take"): "member",
     ("POST", "/api/shared/giveback"): "member",
     ("POST", "/api/shared/done"): "member",
     ("POST", "/api/shared/link"): "member",
+    ("POST", "/api/shared/unlink"): "member",
     ("POST", "/api/shared/owner"): "member",
+    ("POST", "/api/shared/delete"): "member",
     ("POST", "/api/ended"): "member",
     ("POST", "/api/leave"): "member",
     ("GET", "/api/invites"): "admin",
@@ -2910,8 +3211,8 @@ class Handler(BaseHTTPRequestHandler):
         # A board says what it knows, and is never sent anything else.
         said = [part.strip() for part in (self.headers.get("X-River-Features") or "").split(",")]
         features = [feature for feature in FEATURES if feature in said]
-        if features:
-            hub.note_features(member["id"], features)
+        if "cards" in features:
+            hub.note_features(member["id"])
         stream = hub.open_stream(member["id"], after, features)
         try:
             self.send_response(200)
