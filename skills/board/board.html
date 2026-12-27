@@ -710,6 +710,10 @@ details.fold > .stack { margin-top: 10px; }
 .knowrow .wait { font-size: 13px; }
 .knowmark { font-family: var(--mono); font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); }
 .knowword { align-items: center; }
+/* One line of a fixed height, empty most of the time, so that news from elsewhere moves nothing in the dialog. */
+.knownews { flex: none; display: flex; align-items: center; gap: 8px; height: 28px; font-size: 13px; color: var(--warn); }
+.knownews > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.knownews > button { flex: none; }
 .knowtext { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
 .knowfield { display: flex; flex-direction: column; gap: 4px; }
 .knowfield > label, .knowfield > .sub { font-size: 13px; color: var(--muted); }
@@ -1208,6 +1212,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
   </dialog>
   <dialog class="explain" id="knowDialog" aria-labelledby="knowTitle">
     <h3 id="knowTitle"></h3>
+    <div class="knownews" id="knowNews" role="status"></div>
     <div class="dialogbody stack" id="knowBody"></div>
     <div class="stack" id="knowDo"></div>
   </dialog>
@@ -7915,7 +7920,7 @@ function listLines() {
   const { list, silent } = know, lines = [];
   if (list && list.count) {
     const { count, sentences, titles } = list, left = count - sentences - titles, line = el("div", "wait", "List for a session: " + count + (sentences === count ? ", each with its sentence." : titles === count ? ", by title only." :
-      ". There is room for " + [sentences ? sentences + " with their sentence" : "", titles ? titles + " by title only" : ""].filter(Boolean).join(" and ") + "." + (left ? " The other " + left + " it has to search for." : "")));
+      ". There is room for " + [sentences ? sentences + " with their sentence" : "", titles ? titles + " by title only" : ""].filter(Boolean).join(" and ") + "." + (left ? " The other " + left + " it has to search for." : "")) + (list.last ? " Given last: " + (list.last.in < list.last.of ? list.last.in + " of " : "") + list.last.of + " in the list, " + list.last.sentences + " with their sentence." : ""));
     line.id = "knowList"; lines.push(line);
   }
   if ((silent || []).length) { const line = el("div", "wait", andWords(silent) + " cannot say what it opened, or what helped, in turns the board runs. That is missing here."); line.id = "knowSilent"; lines.push(line); }
@@ -7976,13 +7981,14 @@ function keepLink(card, what) {
 
 // The dialog.
 const knowDialog = document.getElementById("knowDialog");
+let knowLook = 0;    // counts what the person opened, closed or began here: an entry that comes from the server after that is not shown any more
 let knowBack = "";   // the button that opened it, which gets the focus back. Not every browser gives a pressed button the focus.
 document.addEventListener("click", (ev) => { const b = ev.target.closest && ev.target.closest('[id^="keep-"], .knowrow, #knowNew'); if (b) knowBack = b.id; }, true);
 function openKnow(title) {
   if (!knowDialog.open) knowDialog.showModal();
-  document.getElementById("knowTitle").textContent = title;
+  document.getElementById("knowTitle").textContent = title; knowNews("");
 }
-function closeKnow() { knowOpen = null; if (knowDialog.open) knowDialog.close(); render(); if (knowBack) focusFirst(knowBack); knowBack = ""; }
+function closeKnow() { knowLook++; knowOpen = null; if (knowDialog.open) knowDialog.close(); render(); if (knowBack) focusFirst(knowBack); knowBack = ""; }
 // Escape: what was typed stays for the next time. While the server answers, the dialog stays until it has.
 knowDialog.addEventListener("cancel", (ev) => { ev.preventDefault(); if (!sendingNow.has("knowledge")) closeKnow(); });
 function knowParts(body, buttons, wrong = "") {
@@ -7995,7 +8001,9 @@ function knowButton(id, words, look, press) {
   const b = el("button", look, words); b.type = "button"; b.id = id;
   b.addEventListener("click", async () => {
     if (sendingNow.has("knowledge")) return;
-    await sendOnce("knowledge", async () => { try { await press(); } catch (e) { wrongKnow(e && e.message || "the board's server did not answer"); } });
+    let refused = false;
+    await sendOnce("knowledge", async () => { try { await press(); } catch (e) { refused = true; wrongKnow(e && e.message || "the board's server did not answer"); } });
+    if (refused) { await readKnowledge(); knowFollows(); }
   });
   return b;
 }
@@ -8012,11 +8020,12 @@ function fromLine(from) {
   return [line].concat(from.fromWords ? [el("div", "wait", by === from.fromWords ? "These are words of " + from.fromWords + ", a teammate." : "There are words of " + from.fromWords + " on that card. Look that nothing of theirs is in here that should not be.")] : []);
 }
 async function showEntry(name, said = "", focus = "knowClose") {
-  let found;
+  const look = ++knowLook; let found;
   keepWrong = null;
-  try { found = await window.board.knowledge(name); } catch (e) { keepWrong = { id: knowBack, words: wrongWords(e) }; await readKnowledge(); render(); return; }   // it was deleted on another board, for one
+  try { found = await window.board.knowledge(name); } catch (e) { if (look !== knowLook) return; if (knowDialog.open) { wrongKnow(wrongWords(e)); return; } keepWrong = { id: knowBack, words: wrongWords(e) }; await readKnowledge(); render(); return; }   // it was deleted on another board, for one
+  if (look !== knowLook) return;
   const { entry, versions } = found, again = () => showEntry(name);
-  knowOpen = { name, hash: entry.hash, uses: JSON.stringify(entry.uses) };
+  knowOpen = { name, hash: entry.hash, said: entry.uses && entry.uses.said };
   openKnow(called(entry));
   const facts = el("div", "row"); facts.append(el("span", "chip", kindName(entry.kind).toLowerCase()), el("span", "wait", (entry.scope === "me" ? "For you, everywhere" : entry.here ? "For this workspace" : "For the workspace " + entry.workspace) + (entry.tags.length ? ", tags: " + entry.tags.join(", ") : "")));
   const body = [facts, ...(entry.title ? [el("div", null, entry.description)] : []), ...(entry.text ? [el("div", "knowtext", entry.text)] : []), ...fromLine(entry)];
@@ -8040,7 +8049,7 @@ async function showEntry(name, said = "", focus = "knowClose") {
 // Deleting takes the older versions along, so that what was kept by mistake is gone. On ice is the usual way.
 function askDelete(entry, older) {
   const ask = el("div", "warnbox", "Delete \u201c" + called(entry) + "\u201d for good" + (older ? ", with its " + plural(older, "older version") : "") + "? Nothing can bring it back. An entry that is only old can lie on ice instead."); ask.id = "knowAskDelete";
-  knowOpen = null;   // what became of it meanwhile takes this question's place no more
+  knowLook++;
   knowParts([ask], [knowButton("knowDeleteYes", "Delete for good", "primary", async () => { await knowCall({ action: "delete", name: entry.name, base: entry.hash }); delete knowTyped["entry:" + entry.name]; keepAllTyped(); await readKnowledge(); knowBack = "knowNew"; closeKnow(); }), knowButton("knowDeleteNo", "Keep it", null, () => showEntry(entry.name))]);
   focusFirst("knowDeleteNo");
 }
@@ -8056,7 +8065,7 @@ function showDraft(draft) { showForm("draft:" + draft.id, Object.assign(fieldsOf
 function showForm(key, fields, title, more = {}) {
   const begun = more.fresh ? null : knowTyped[key], own = begun && more.draft, f = own ? Object.assign({}, begun) : begun ? Object.assign({}, fields, Object.fromEntries(Object.keys(begun.touched).map(k => [k, begun[k]])), { touched: begun.touched, base: begun.base || fields.base }) : Object.assign(fields, { touched: {} });
   if (more.fresh) for (const field of ["title", "description", "text", "tags", "kind", "scope"]) f.touched[field] = true;
-  knowOpen = Object.assign({ form: key, f, title }, more);
+  knowLook++; knowOpen = Object.assign({ form: key, f, title }, more, more.name && !more.draft ? { hash: more.source.hash, said: more.source.uses && more.source.uses.said } : {});
   if (more.draft) { if (own && f.version !== more.draft.version) knowOpen.other = otherWords(f, more.draft); f.version = more.draft.version; }
   openKnow(title); drawForm();
   focusFirst(f.description ? "knowText" : f.title ? "knowSentence" : "knowName");
@@ -8119,7 +8128,7 @@ async function saveKnow() {
   catch (e) {
     // Somebody else changed the entry: its words of now stand above the person's. In a change of their own they also stand in the fields the person did not write in, but
     // a draft keeps its words. The next press keeps what stands there.
-    if (name && e && /changed meanwhile/.test(e.message)) { try { open.now = (await window.board.knowledge(name)).entry; if (!draft) takeUntouched(f, Object.assign(fieldsOf(open.now), f.scope === "other" ? { scope: "other" } : {})); f.base = open.now.hash; keepTyped(); drawForm(); document.getElementById("knowBody").scrollTop = 0; } catch (x) {} }
+    if (name && e && /changed meanwhile/.test(e.message)) { try { open.now = (await window.board.knowledge(name)).entry; if (!draft) takeUntouched(f, Object.assign(fieldsOf(open.now), f.scope === "other" ? { scope: "other" } : {})); f.base = open.hash = open.now.hash; keepTyped(); drawForm(); document.getElementById("knowBody").scrollTop = 0; } catch (x) {} }
     if (draft && e && /changed a moment ago/.test(e.message)) await readKnowledge();   // knowFollows shows the other words
     throw e;
   }
@@ -8127,21 +8136,31 @@ async function saveKnow() {
   await showEntry(answer.entry.name, answer.entry.kind === "rule" ? "Kept. Sessions that work now are given it with their next wake, others at their start." : "Kept.");
 }
 function takeUntouched(f, fields) { for (const [field, value] of Object.entries(fields)) if (!f.touched[field]) f[field] = value; }
-// What came from the server while the dialog is open: other words of the agent stand above the form, which keeps the ones the person sees.
+// What comes from elsewhere while the dialog is open: an agent's word on the entry, its other words for a draft, a change on another board. It never redraws, moves or opens
+// anything. It stands in one line above, whose place is always free (#knowNews), and Show leads to it. All that the dialog can show goes through here.
+function knowNews(words, show = null) {
+  const line = el("span", null, words), shows = el("button", "small", "Show"); line.title = words; shows.type = "button"; shows.id = "knowShow";
+  if (show) shows.addEventListener("click", () => { if (sendingNow.has("knowledge")) return; knowNews(""); show(); });
+  document.getElementById("knowNews").replaceChildren(...(words ? show ? [line, shows] : [line] : []));
+}
 function knowFollows() {
-  if (knowOpen && knowOpen.uses && !sendingNow.has("knowledge")) {   // an entry stands open: an agent's word on it shows at once
-    const entry = know.entries.find(e => e.name === knowOpen.name), at = document.activeElement;
-    if (entry && JSON.stringify(entry.uses) !== knowOpen.uses) showEntry(entry.name, "", at && knowDialog.contains(at) && at.id || "knowClose");
+  const open = knowOpen, busy = sendingNow.has("knowledge");   // a press of the person's own shows what came of it by itself
+  if (!open) return;
+  if (open.draft) {
+    const fresh = know.drafts.find(d => d.id === open.draft.id);
+    if (!fresh) { if (!busy) knowNews("This draft was kept or thrown away on another page."); return; }
+    if (JSON.stringify(fresh) === JSON.stringify(open.draft)) return;
+    open.draft = fresh; open.f.version = fresh.version;
+    const other = otherWords(open.f, fresh);
+    if (other) knowNews((fresh.asked || "A session") + " wrote other words for this draft.", () => { open.other = other; drawForm(); document.getElementById("knowBody").scrollTop = 0; focusFirst("knowTake"); });
     return;
   }
-  if (!knowOpen || !knowOpen.draft) return;
-  const { f, draft } = knowOpen, fresh = know.drafts.find(d => d.id === draft.id);
-  if (!fresh) { if (!sendingNow.has("knowledge")) wrongKnow("this draft was kept or thrown away on another page"); return; }
-  if (JSON.stringify(fresh) === JSON.stringify(draft)) return;
-  const at = document.activeElement, marks = at && at.id && knowDialog.contains(at) ? [at.id, at.selectionStart, at.selectionEnd] : null;
-  knowOpen.other = otherWords(f, fresh); knowOpen.draft = fresh; f.version = fresh.version; drawForm();
-  if (knowOpen.other) document.getElementById("knowBody").scrollTop = 0;
-  if (marks) { const box = document.getElementById(marks[0]); if (box) { box.focus(); try { box.setSelectionRange(marks[1], marks[2]); } catch (e) {} } }
+  if (!open.name || busy) return;
+  const entry = know.entries.find(e => e.name === open.name), show = () => showEntry(open.name);
+  if (!entry) { knowNews("This entry was deleted on another board."); return; }
+  if (entry.hash !== open.hash) { knowNews("This entry changed on another board or in its file.", show); return; }
+  const before = (open.said || []).map(one => JSON.stringify(one)), fresh = (entry.uses && entry.uses.said || []).filter(one => !before.includes(JSON.stringify(one))), one = fresh.filter(o => o.said === "wrong").pop() || fresh.pop();
+  if (one) knowNews(one.by + " says that this " + (one.said === "helped" ? "helped" : "is wrong") + (one.why ? ": " + one.why : "."), show);
 }
 // Put on ice is offered on an idle or a parked card without an open ask, not on a recurring one, which has Pause. The board's
 // server decides, and says why not.

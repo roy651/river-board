@@ -56,6 +56,9 @@ finish({ rows: ["used", "new", "mine", "always", "doubted"].map(n => row(n).slic
         self.assertEqual(part["list"], "List for a session: 60. There is room for 20 with their sentence and 30 by title only. The other 10 it has to search for.")
         self.assertEqual(part["silent"], "Codex cannot say what it opened, or what helped, in turns the board runs. That is missing here.")
         self.assertEqual(says(list={"count": 60, "sentences": 0, "titles": 60})["list"], "List for a session: 60, by title only.")
+        last = {"count": 25, "sentences": 25, "titles": 0, "last": {"of": 25, "in": 25, "sentences": 5}}
+        self.assertEqual(says(list=last)["list"], "List for a session: 25, each with its sentence. Given last: 25 in the list, 5 with their sentence.")
+        self.assertIn("Given last: 20 of 25 in the list, 5 with their sentence.", says(list=dict(last, last={"of": 25, "in": 20, "sentences": 5}))["list"])
         self.assertIsNone(says(list={"count": 0, "sentences": 0, "titles": 0})["list"])
 
     def test_a_board_without_the_counts_shows_the_drawer_as_before(self):
@@ -91,14 +94,51 @@ became.doubted.asks = """ + json.dumps([WRONG]) + """; setUses(); await click("k
         self.assertEqual((result["change"], result["after"]), (["Change: Doubted", 0], [False, True]))
         self.assertEqual(result["sent"], [{"action": "right", "name": "doubted", "base": entry["hash"]}, {"action": "ice", "name": "doubted", "base": entry["hash"]}])
 
-    def test_a_question_that_comes_while_the_entry_is_open_shows_at_once_and_a_form_stays(self):
+    ASK = """
+const ask = async (more = {}) => { became.doubted = Object.assign(""" + json.dumps(uses(wrong=1, asks=[WRONG], said=[WRONG], last=AT)) + """, more); setUses(); await readKnowledge(); await wait(60); };
+const places = () => JSON.stringify([dialog, ...dialog.querySelectorAll("button, input, textarea, .warnbox, h3")].filter(e => !byId("knowNews").contains(e)).map(e => { const r = e.getBoundingClientRect(); return [e.id, e === dialog ? 0 : e.textContent.length, r.left, r.top, r.width, r.height]; }));
+const news = () => byId("knowNews").querySelector("span") && byId("knowNews").querySelector("span").textContent;
+"""
+
+    def test_an_agents_word_moves_nothing_in_any_open_dialog_and_stands_in_one_line(self):
         self.save(title="Doubted", kind="finding")
-        result = self.look("""
-const ask = async () => { became.doubted = """ + json.dumps(uses(wrong=1, asks=[WRONG], said=[WRONG], last=AT)) + """; setUses(); await readKnowledge(); await wait(60); };
-await click("know-doubted"); const result = { before: !!byId("knowAsk") }; byId("knowEdit").focus(); await ask(); result.after = [!!byId("knowAsk"), document.activeElement.id]; await click("knowEdit"); type(byId("knowSentence"), "Mine");
-became.doubted = """ + json.dumps(uses()) + """; setUses(); await readKnowledge(); await wait(60); result.form = val("knowSentence"); await click("knowLater"); await click("know-doubted"); await click("knowDelete"); await ask(); result.asks = !!byId("knowAskDelete"); finish(result);
+        draft = self.draft(asked="Claude")
+        written = dict(draft, written=True, version="another", fields=dict(draft["fields"], description="Other words. " * 20))
+        result = self.look(self.ASK + """
+const result = {}, still = async (name, act) => { const before = places(); await act(); result[name] = [places() === before, news()]; }, none = """ + json.dumps(uses()) + """;
+const reset = async () => { became.doubted = none; setUses(); await readKnowledge(); };
+await click("know-doubted"); await still("entry", ask); await click("knowShow"); result.shown = [!!byId("knowAsk"), news()]; await click("knowClose"); await reset();
+await click("know-doubted"); await click("knowEdit"); type(byId("knowSentence"), "Mine"); await still("form", ask); await click("knowShow"); result.fromForm = [byId("knowTitle").textContent, !!byId("knowAsk")]; await click("knowEdit"); result.typed = val("knowSentence"); await click("knowDrop"); await reset();
+await click("know-doubted"); await click("knowDelete"); await still("delete", ask); result.asks = !!byId("knowAskDelete"); await click("knowDeleteNo"); await click("knowClose"); await reset();
+await click("knowdraft-""" + draft["id"] + """"); await still("draft", async () => { drawer.drafts = [""" + json.dumps(written) + """]; await readKnowledge(); await wait(60); }); await click("knowShow"); result.other = byId("knowOther").textContent.includes("Other words."); await click("knowLater");
+await still("closed", ask); result.closed = dialog.open; finish(result);
 """, doubted=uses())
-        self.assertEqual((result["before"], result["after"], result["form"], result["asks"]), (False, [True, "knowEdit"], "Mine", True))
+        says = "Codex says that this is wrong: It is built by day now"
+        self.assertEqual([result[name] for name in ("entry", "form", "delete", "draft")], [[True, says], [True, says], [True, says], [True, "Claude wrote other words for this draft."]])
+        self.assertEqual((result["shown"], result["fromForm"], result["typed"], result["asks"], result["other"], result["closed"]), ([True, None], ["Doubted", True], "Mine", True, True, False))
+
+    def test_a_call_that_only_opened_the_entry_says_nothing(self):
+        self.save(title="Doubted", kind="finding")
+        result = self.look(self.ASK + 'await click("know-doubted"); await ask({ wrong: 0, asks: [], said: [], opened: 5 }); finish({ news: news() });', doubted=uses())
+        self.assertIsNone(result["news"])
+
+    def test_an_entry_that_comes_late_does_not_open_a_closed_dialog_or_take_a_form_away(self):
+        self.save(title="Doubted", kind="finding")
+        result = self.look(self.ASK + """
+const quick = window.board.knowledge, slow = async (name) => { if (name) await wait(150); return quick(name); }, result = {};
+await click("know-doubted"); await ask(); window.board.knowledge = slow; await click("knowShow"); await click("knowClose"); await wait(250); result.closed = dialog.open;
+window.board.knowledge = quick; await click("know-doubted"); await ask({ said: [""" + json.dumps(WRONG) + """, Object.assign(""" + json.dumps(WRONG) + """, { why: "Again" })] }); window.board.knowledge = slow; await click("knowShow"); await click("knowEdit"); type(byId("knowSentence"), "Mine"); await wait(250); result.form = byId("knowSentence") && val("knowSentence");
+await click("knowLater"); window.board.knowledge = quick; await click("know-doubted"); await ask({ said: [Object.assign(""" + json.dumps(WRONG) + """, { why: "Third" })] }); window.board.knowledge = slow; await click("knowShow"); await click("knowDelete"); await wait(250); result.asks = !!byId("knowAskDelete"); finish(result);
+""", doubted=uses())
+        self.assertEqual((result["closed"], result["form"], result["asks"]), (False, "Mine", True))
+
+    def test_a_refused_press_leads_to_the_words_of_now(self):
+        self.save(title="Doubted", kind="finding")
+        result = self.look(self.ASK + """
+await click("know-doubted"); refuseKnow = new Error("This entry changed meanwhile. Look at it again"); drawer.entries[0].hash = "new"; whole.doubted.entry.hash = "new"; await click("knowHelped"); await wait(60);
+const result = { wrong: wrong(), news: news() }; await click("knowShow"); await click("knowHelped"); result.base = sentKnow.pop().base; drawer.entries = []; await readKnowledge(); result.gone = news(); finish(result);
+""", doubted=uses())
+        self.assertEqual((result["wrong"], result["news"], result["base"], result["gone"]), ("This entry changed meanwhile. Look at it again.", "This entry changed on another board or in its file.", "new", "This entry was deleted on another board."))
 
     def test_words_without_a_yes_and_an_entry_on_ice_take_no_word(self):
         entry, iced = self.save(title="Changed", kind="finding"), self.save(title="Iced", kind="finding")

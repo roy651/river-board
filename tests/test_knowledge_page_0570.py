@@ -150,11 +150,12 @@ drawer = """ + json.dumps(board) + """; await click("knowSave"); result.after = 
             board_knowledge.write_draft(draft)
         result = self.look(self.ONE, """
 await openAll(); byId("knowFold").open = true; await wait(40); await click("knowdraft-""" + draft["id"] + """"); const pressed = (id) => byId(id).getAttribute("aria-pressed"), form = () => [val("knowName"), val("knowSentence"), pressed("knowscope-me"), val("knowTags")], result = { asked: byId("knowAsked").textContent, first: form() }; byId("knowText").focus();
-drawer.drafts = [""" + json.dumps(written) + """]; await readKnowledge(); await wait(30); result.form = form(); result.said = byId("knowOther").textContent; result.focus = document.activeElement.id; answerKnow = () => { throw new Error("stop"); }; await click("knowSave");
+drawer.drafts = [""" + json.dumps(written) + """]; await readKnowledge(); await wait(30); result.form = form(); result.focus = document.activeElement.id; result.news = [byId("knowNews").querySelector("span").textContent, !!byId("knowOther")]; await click("knowShow"); result.said = byId("knowOther").textContent; answerKnow = () => { throw new Error("stop"); }; await click("knowSave");
 await click("knowTake"); result.taken = form(); result.before = byId("knowOther").textContent; await click("knowTake"); result.back = form(); await click("knowLeave"); result.left = !!byId("knowOther"); await click("knowSave");
-drawer.drafts = []; await readKnowledge(); await wait(30); result.gone = wrong(); finish(Object.assign(result, { sent: sentKnow.map(b => [b.version, b.fields.description, b.fields.scope]) }));
+drawer.drafts = []; await readKnowledge(); await wait(30); result.gone = byId("knowNews").textContent; finish(Object.assign(result, { sent: sentKnow.map(b => [b.version, b.fields.description, b.fields.scope]) }));
 """)
         seen = ["", "Never deploy on a Friday.", "false", ""]
+        self.assertEqual(result["news"], ["Claude wrote other words for this draft.", False])
         self.assertIn("Claude was asked for a title, a sentence and tags, and writes them when it is through with what it does.", result["asked"])
         self.assertEqual((result["first"], result["form"], result["focus"]), (seen, seen, "knowText"))
         for part in ("Claude wrote other words for this draft.", "Where it holdsEverywhere, for me", "SentenceDeploy on a Friday when the tests are green.", "Tagsdeploy"):
