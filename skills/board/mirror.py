@@ -33,6 +33,7 @@ from datetime import datetime, timedelta, timezone
 import agent
 import board_doctor
 import board_items
+import board_notes
 import board_passed
 import board_phone
 import board_share
@@ -97,8 +98,14 @@ def group_of(card):
 
 def place_of(card, items):
     """The state whose tab the card is in: `you` for any card with an open ask, as on the board. A teammate's answer does not
-    count here: the copy leaves it out, so there would be nothing to press."""
-    return "you" if board_items.moves_up(card, open_asks(card, items)) else "parked" if board_items.parks_itself(card, items) else group_of(card)
+    count here: the copy leaves it out, so there would be nothing to press. What the board asks about a wait counts (boards_question)."""
+    asks = open_asks(card, items) + [item for item in items if boards_question(card, [item])]
+    return "you" if board_items.moves_up(card, asks) else "parked" if board_items.parks_itself(card, items) else group_of(card)
+
+
+def boards_question(card, items):
+    """What the board itself asks about a wait on this card, such as "No reply so far from Avery", or ""."""
+    return next((str(item.get("title")) for item in items if item.get("stream") == card["id"] and item.get("status") == "open" and board_notes.is_wait(item) and not item.get("by")), "")
 
 
 def open_asks(card, items):
@@ -225,10 +232,16 @@ def card_label(card):
     return "W" + str(number) + ("." + str(sub) if isinstance(sub, int) and not isinstance(sub, bool) else "")
 
 
-def card_doc(card, asks, server_cards=(), place=None, waits=False, agent_name=""):
+def wait_line(card, items):
+    """What the copy says of a card's wait for a teammate. The board's question is answered there, since the phone has no way to the team."""
+    question = boards_question(card, items)
+    return question + ". Answer it on the board on your computer." if question else "Waits on a teammate." if board_items.waits_on(card, items) else ""
+
+
+def card_doc(card, asks, server_cards=(), place=None, waits="", agent_name=""):
     """One open card as its database document. `server_cards`: the ids of the cards the board's server runs. `place`: the tab it
-    is in, when that is not its state's; what it does meanwhile then goes as `doing`, but for an idle card. `waits`: it waits for a teammate's
-    answer, whose name stays on the board. `agent_name`: who gets what the person sends from the card."""
+    is in, when that is not its state's; what it does meanwhile then goes as `doing`, but for an idle card. `waits`: the line on its wait for a teammate's
+    answer. `agent_name`: who gets what the person sends from the card."""
     state = group_of(card)
     doc = {"label": card_label(card), "title": text(card.get("title") or "Untitled card"), "state": place or state}
     if doc["state"] != state != "idle":
@@ -244,7 +257,7 @@ def card_doc(card, asks, server_cards=(), place=None, waits=False, agent_name=""
         due_text = utc_text(due) if due else text(card.get("due") or "not set")
         doc["waiting"] = "Waiting on " + text(card.get("waitingOn") or "nothing named") + ". Due " + due_text + "."
     elif waits:
-        doc["waiting"] = "Waits on a teammate."
+        doc["waiting"] = waits
     doc["blocks"] = copied_blocks(card, server_cards)
     doc["asks"] = [ask_doc(item, card) for item in asks]
     return doc
@@ -367,7 +380,7 @@ def wanted_docs(data_dir):
     shown = [(card, copied_asks(card, board["items"])) for card, _ in open_cards(board)]
     server_cards = {card["id"] for card in board["streams"] if isinstance(card.get("repeat"), dict) and card["repeat"].get("by") == "server"}
     tokens, name_of = own_tokens(data_dir), agent_names(data_dir)
-    docs = {"cards/" + doc_id(card): without_secret(card_doc(card, asks, server_cards, place_of(card, board["items"]), bool(board_items.waits_on(card, board["items"])), name_of(card)), tokens) for card, asks in shown}
+    docs = {"cards/" + doc_id(card): without_secret(card_doc(card, asks, server_cards, place_of(card, board["items"]), wait_line(card, board["items"]), name_of(card)), tokens) for card, asks in shown}
     asks = sum(len(asks) for _, asks in shown)
     team_notes = sum(1 for card in board["streams"] if card.get("state") == "incoming" and not card.get("archived"))
     head = {"title": board_title(board), "order": [path.split("/", 1)[1] for path in docs], "cards": len(shown), "asks": asks,

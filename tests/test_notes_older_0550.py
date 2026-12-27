@@ -63,7 +63,7 @@ class OlderBoardTest(NotesCase):
                 self.arrived(blake, note)
                 self.team(blake, "done", card="note-" + note, text="They fit.")
                 self.answered(note)
-                again = self.team(self.roy, "writeback", card="w12", item="reply-" + note, text="All of them?")["note"]
+                again = self.team(self.roy, "writeback", card="w12", item="reply-" + note, text="All of them?", seen=self.seen(note))["note"]
                 self.arrived(blake, again)
                 self.assertEqual(blake.docs("items")["note-" + again]["data"]["blocks"][0]["v"], "Re: And the shoes?\n\nAll of them?")
                 self.team(blake, "done", card="note-" + again)  # without a word

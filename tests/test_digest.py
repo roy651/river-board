@@ -346,7 +346,7 @@ class DigestServerTest(unittest.TestCase):
         result = self.card(first[0])
         self.assertEqual((result["no"], result["sub"], result["parent"], result["state"]), (2, 1, card_id, "you"))
         self.assertEqual(result["title"], "Morning digest, 2031-03-03")
-        self.assertEqual(result["run"], {"at": "2031-03-03T09:00:00Z", "missed": 0})
+        self.assertEqual(result["run"], {"at": "2031-03-03T09:00:00Z", "missed": 0, "team": False})
         self.assertIn({"t": "h", "v": "Waiting on you (1)"}, result["blocks"])
         self.assertIn({"t": "p", "v": "Meters: context 10%, as of 03-03 08:50"}, result["blocks"])
         card = self.card(card_id)

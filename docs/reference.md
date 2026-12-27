@@ -634,8 +634,9 @@ for it 20 seconds later, with one push for all that waits, and not while you are
 the agent as one on the board's page does. It costs a turn of the home session. With another agent as the home session nothing is pushed,
 and the settings menu says so.
 
-What a teammate writes is not pushed: a push takes a turn of the session, and no word of a teammate starts one (see [What your agent sees of a
-teammate's words](#what-your-agent-sees-of-a-teammates-words)). The phone page counts the notes that wait.
+A teammate's note or answer pushes too, once: the home session's waiter wakes for it, and the session pushes "Avery wrote to you (W21)" or "Avery answered (W13)", with numbers only "W21 needs you".
+Never a word of the note or a title: that stays on your board, for you and for your agent (see [What your agent sees of a teammate's words](#what-your-agent-sees-of-a-teammates-words)).
+You handle the note on the page.
 
 ## Tabs and areas
 
@@ -1668,8 +1669,10 @@ Team view. The link may be `http` or `https`.
   stand at that line on the open card.
   - Each answer comes to the card as an ask, under Needs you, with **That is all** and **Write back**. It shows every answer you have not read yet, oldest first, and That is
     all reads those the page showed: one that came just before your press stays. The wait goes on while somebody else owes an answer. Write back sends a further note to those who
-    answered, "Re: ...", and waits for them again, unless you choose "Just so you know".
+    answered, "Re: " and the first line of your first note, and waits for them again. With "Just so you know" it waits for them no more. For the others nothing changes.
+    An answer that comes while you write stays, unread.
   - Waiting does not stop the card. When it is idle and nothing else is open on it, it shows under Parked. Its stored state stays idle, so a session that takes it up just sets it running.
+  - The phone page shows such a card under Parked with "Waits on a teammate.", and what the board asks about the wait under Needs you. You answer that on the board.
   - After three days without a sign it asks: "No reply so far from Avery", with Write again, **Keep waiting** (the question comes again after three more days) and Stop waiting.
   - After Stop waiting a late answer still comes to the card. Somebody who marks the note done without a word, or leaves the team, is named in an ask when nobody else owes an answer.
   - A card that is done or archived when the answer comes stays so, and the answer gets a small incoming card. Marking such a card done says so first. A card that waits does not go on ice.
@@ -1711,7 +1714,7 @@ Team view. The link may be `http` or `https`.
     that you work on it. The card keeps Answer, which leaves the card where it is, Reply to all for a group note, and Done...
   - A note for information has **Read** alone, and its sender hears nothing.
 - An answer empties the box at the press and goes once; a refused one brings the text back. An empty box says "Write the answer first".
-- **A text that looks like it holds a secret is held**, wherever it is on its way to a teammate, by the rules of a shared card: the page says what it looks like, and
+- **A note that looks like it holds a secret is held**, wherever it is on its way to a teammate, by the rules of a shared card. All that goes out is read, also the first line of an earlier note and the area's name: the page says what it looks like, and
   "Send anyway" sends it. The board's own token, its token of the team and an invite link never go out.
 - Move under... lists every open numbered card but the one the card is under already; a move the board refuses says
   why in the form.
@@ -1730,15 +1733,15 @@ Team view. The link may be `http` or `https`.
 
 ### What your agent sees of a teammate's words
 
-**Only you hand a teammate's words to your agent.** A note, an answer and a line in the chat land on the card for you. They start no turn and stand in no wake line, for Claude Code, Codex, Bob
-and Antigravity alike. Until you pass them on, the board's commands and the prompts it makes say in their place: "Avery answered. Not passed on to you."
+**Only you hand a teammate's words to your agent.** A note, an answer and a line in the chat land on the card for you. They start no turn, for Claude Code, Codex, Bob
+and Antigravity alike. For the push to your phone alone the home session's waiter wakes, and hears who wrote and the card's number. Until you pass them on, the board's commands and the prompts it makes say in their place: "Avery answered. Not passed on to you."
 
 - **Send to Claude** (your agent's name) stands under an answer, with a box for what the agent should do with it, on a card made from a note ("Send the note to Claude"), and beside each line of a teammate
-  in the chat. The agent gets the words with yours, in one note on the card, and sees them on the card from then on. The answer counts as read.
+  in the chat. The agent gets the words with yours, in one note on the card, and sees them on the card from then on. The answer counts as read. The same words go on once.
 - This covers `get`, `list`, `query`, `status`, `check`, `digest`, `overview-input`, `snapshot` (`open.md` and `archived.md`), `mirror`, `push-text` and `wait`, the hooks, the replies handed to Bob, Antigravity and
   Codex, and the rest of the card around what you press Explain on. It covers copies of the words too: the title and the Summary of a card made from a note, the title of a teammate's card you follow or wait on,
-  a pin, the Team section of a digest and the written overview.
-- A session that writes such a card whole gives back what it was shown, and the board puts the words back in their place. A write that would show them, or that sets `passedOn`, is refused.
+  a pin, each line of a digest about the team and the written overview. A title counts as theirs until somebody here writes another. A card that is blocked by another shows that card's present title.
+- A session that writes such a card whole gives back what it was shown, and the board puts the words back in their place. A write that would show them, or that sets `passedOn`, is refused, and so is one that closes, changes or deletes a wait or an answer you have not read.
 - **What you ask for reads teammates' texts**: "Write overview" (and your tick "Overview in the morning digest") gives the cards the team shares to the agent that writes it, and Explain gives the very text you pressed it on
   to a call that has no tools.
 - Texts from before 0.55.0 count as not passed on. On a card you took over before, press "Send the note to Claude" once.

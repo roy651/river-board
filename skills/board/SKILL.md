@@ -193,9 +193,8 @@ folder as a background command (the Bash tool with `run_in_background`). `<name>
 - The home session's waiter also ends when an overview is asked for, with `An overview is requested.` and
   `{"overview": true, "request", "window"}`. Run `board.py overview-input` first (see "Written overview"): from then on
   the request does not end the waiter again.
-- The home session's waiter also ends when the board itself asks something about the team that nobody pushed yet, such as a card
-  that waited on a teammate's card which is done: one JSON line each with `"teamNote": true`, `card`, `stream` and `item`. Push it as
-  "Phone push" says, and nothing more. What a teammate writes never ends a waiter.
+- The home session's waiter also ends for each teammate's note or answer that was not pushed yet: one JSON line each with `"teamNote": true`,
+  `says` ("Avery wrote to you (W21)", "Avery answered (W13)"), `item` and `todo`, the one command to run. Push the line it prints, and do nothing else with it.
 - A reply with `passed` hands you a teammate's words (`by`, `at`, `text`): see "Team".
 - A line with `"result": true` is a recurring card's result whose person ticked "Tell my phone when a run has something for
   me" (`repeat.push`). Do what its `todo` says, one command and one push, and nothing more with the card.
@@ -737,8 +736,8 @@ that created the asks sends the push, the home session or a joined one.
 - Asks of agents the board runs, which the waiter woke for (`"agentAsk": true`): refresh the phone page first, as for your own asks, then run
   the command in the line's `todo` and push what it prints. It names cards they finished too, when the person ticked `done`. The
   waiter waits 20 seconds, so that the asks of one turn make one push, and does not wake while the person is at the board's page.
-- Asks of the board about the team, which the waiter woke for (`"teamNote": true`): run `board.py push-text --session <your name> <their item ids>` and push its line.
-  It carries no link and starts no reads.
+- Teammates' notes and answers, which the waiter woke for (`"teamNote": true`): run `board.py push-text --session <your name> <their item ids>`, push its line and do nothing else.
+  It says who wrote and the card's number, never a word of the note. It carries no link and starts no reads.
 - Other pushes, only for the kinds the person ticked in the cog (`meta/settings.pushKinds`: `done`, `results`, `due`,
   `unblocked`; off by default): at the end of a turn in which you finished a card, a recurring card's result card
   was written, a parked card fell due, or an event woke a blocked card (a tracking card or one blocked by a card: its
@@ -751,7 +750,7 @@ that created the asks sends the push, the home session or a joined one.
   Nothing else is to do: no card, no ask. It comes once for each quota and reset.
 - No push for items the person created (`askedBy` `you`), for an ask that only changed, for progress, or in a turn
   that added no new ask.
-- Where the person switched Claude's phone push off, the waiter does not wake for a push alone: no ask about the team, result, agent's ask or quota.
+- Where the person switched Claude's phone push off, the waiter does not wake for a push alone: no team note, result, agent's ask or quota.
 - Claude Code skips the push while the person is at the terminal, and sends it only when "Push when Claude decides"
   is on in /config (`board.py doctor` shows the setting). From the push the person opens the phone page and replies
   there, or types to the session through Remote Control.
@@ -1361,7 +1360,8 @@ the card with the command in it, and wait for the answer. This holds also when y
   what you write back: the board puts the words there again.
 - A note of the person's that waits for an answer waits on the card it was sent from: an item `reply-<note id>`, `askedBy` "team", status `waiting`, with `note` (`to`, where each person stands).
   The server writes it; leave it as it is. Go on with the card meanwhile: the wait stops nothing. Set the card `idle` when nothing else is to do: it then shows as parked, `board.py status` says
-  "parked, waits on Avery", and `check` asks for no block and no park. An answer opens the item for the person, and so do three days without one. It is not yours: the card can still be finished or blocked.
+  "parked, waits on Avery", and `check` asks for no block and no park. An answer opens the item for the person, and so do three days without one. The server refuses to let you close, change or delete it while it waits or holds an answer they have not read: leave it to
+  them. The card can still be finished or blocked.
 - A tracking card (`team.role` "sender") follows a note sent from no card, or one from before 0.55.0: state `blocked`, then `done`. The server writes its state, `blocked`, `blocks`, `summary` and item; leave them
   as they are.
 - A draft for other people goes to the person first, as an ask of any kind (action, decision, question): an open item with the

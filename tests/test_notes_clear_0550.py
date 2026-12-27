@@ -9,16 +9,19 @@ import json
 import os
 import re
 import subprocess
+import sys
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from test_hub import HubFixture, wait_until
+from test_hub import HUB, HubFixture, wait_until
 from test_team import Board, board_environment
 import board_items
 import board_notes
 import board_share
+import mirror
 
 PLUGIN = Path(__file__).resolve().parent.parent
 PAGE = PLUGIN / "skills" / "board" / "board.html"
@@ -79,6 +82,10 @@ class NotesCase(unittest.TestCase):
     def answered(self, note, count=1):
         self.until(lambda: len(self.wait(note).get("replies") or []) == count and self.wait(note)["status"] == "open")
         return self.wait(note)
+
+    def seen(self, note):
+        """The answers the page shows now."""
+        return [reply["id"] for reply in self.wait(note).get("replies") or []]
 
     def lines(self, card="w12"):
         return [line["text"] for line in sorted(self.docs(self.roy, "talk").values(), key=lambda line: line["at"]) if line["stream"] == card]
@@ -186,7 +193,7 @@ class WaitTest(NotesCase):
         self.team(blake, "done", card="note-" + press, text="That works.")
         self.assertEqual(self.answered(note)["blocks"], [{"t": "p", "v": "That works."}])
         # A last word that waits for nothing ends it.
-        self.team(self.roy, "writeback", card="w12", item="reply-" + note, text="Thanks.", waits=False)
+        self.team(self.roy, "writeback", card="w12", item="reply-" + note, text="Thanks.", waits=False, seen=self.seen(note))
         self.assertEqual((self.wait(note)["status"], self.shown()), ("closed", "idle"))
         self.until(lambda: any(data["blocks"][0]["v"].endswith("Thanks.") and data["fyi"] for data in self.docs(blake, "items").values()))
 
@@ -315,6 +322,184 @@ class WaitTest(NotesCase):
         self.arrived(blake, other)
         items, talk = self.docs(self.roy, "items"), self.docs(self.roy, "talk")
         self.assertEqual(({key: value for key, value in items.items() if key != "reply-" + other}, {key: value for key, value in talk.items() if key != "sent-" + other}), before)
+
+
+class CrossingTest(NotesCase):
+    """What comes while the person does something else, and what a session may not do to a wait."""
+
+    def draft(self, title, text, **press):
+        self.write(self.roy, "items", "draft", stream="w12", kind="action", askedBy="claude", title=title, status="open", order=1, to=["avery"], blocks=[{"t": "note", "v": text}])
+        key = self.roy.call("GET", "/api/team")[1]["link"]["key"]
+        return self.team(self.roy, "send-item", item="draft", draft={"n": 0, "v": text, "to": ["avery"]}, to=["avery"], how="board", waits=True, inTeam=key, **press)["sent"]["noteId"]
+
+    def test_write_again_names_the_first_note_and_never_the_ask(self):
+        avery = self.joined("Avery")
+        note = self.draft("Avery is late again: send her this " + SECRET + "?", "Is the build ready?\nIt is due.")
+        self.assertEqual(self.wait(note)["note"]["title"], "Is the build ready?")
+        again = self.team(self.roy, "writeback", card="w12", item="reply-" + note, text="Please answer.")["note"]
+        self.arrived(avery, again)
+        self.assertEqual(avery.docs("items")["note-" + again]["data"]["blocks"][0]["v"], "Re: Is the build ready?\n\nPlease answer.")
+
+    def test_the_secret_check_reads_all_that_goes_out(self):
+        self.joined("Avery")
+        held = self.team(self.roy, "send", to=["avery"], text=SECRET + " is it", card="w12", status=409)["held"]
+        note = self.team(self.roy, "send", to=["avery"], text=SECRET + " is it", card="w12", expects="answer", sendAnyway=held)["note"]
+        self.assertEqual(self.team(self.roy, "writeback", card="w12", item="reply-" + note, text="Hello?", status=409)["held"], held)  # the first line goes along
+        self.write(self.roy, "meta", "areas", areas=[{"id": "lab", "name": SECRET, "session": "home"}])  # 40 characters, as long as an area's name can be
+        self.write(self.roy, "streams", "w13", no=13, title="Keys", state="idle", area=SECRET)
+        self.assertEqual(self.team(self.roy, "send", to=["avery"], text="Hello?", card="w13", status=409)["held"], held)
+
+    def test_an_answer_that_came_while_the_person_wrote_again_stays(self):
+        avery = self.joined("Avery")
+        note = self.ask("avery")
+        self.arrived(avery, note)
+        self.team(avery, "done", card="note-" + note, text="Yes, all fine.")
+        self.answered(note)
+        for seen in ({}, {"seen": []}):  # what a page sends that still showed the line
+            again = self.team(self.roy, "writeback", card="w12", item="reply-" + note, text="Did you see this?", to=["avery"], **seen)
+            wait = self.wait(note)
+            self.assertEqual((again["left"], wait["status"], [reply["text"] for reply in wait["replies"]], self.shown()), (1, "open", ["Yes, all fine."], "you"))
+            self.assertIn(again["note"], wait["note"]["ids"])
+        self.team(self.roy, "done", card="w12", item="reply-" + note)
+        self.assertEqual(self.wait(note)["status"], "waiting")  # the new note counts, and Avery owes an answer to it
+        self.arrived(avery, again["note"])
+        self.team(avery, "done", card="note-" + again["note"], text="Now I did.")
+        self.assertEqual(self.answered(note)["blocks"], [{"t": "p", "v": "Now I did."}])
+
+    def test_write_back_keeps_an_answer_the_person_was_not_shown(self):
+        blake, inna = self.joined("Blake"), self.joined("Inna")
+        note = self.ask("blake", "inna")
+        self.arrived(blake, note), self.arrived(inna, note)
+        self.team(blake, "done", card="note-" + note, text="Which one?")
+        shown = self.answered(note)
+        self.team(inna, "done", card="note-" + note, text="Fits here.")
+        self.answered(note, 2)
+        self.team(self.roy, "writeback", card="w12", item="reply-" + note, text="The new one.", seen=[shown["replies"][0]["id"]])
+        wait = self.wait(note)
+        self.assertEqual((wait["status"], [reply["text"] for reply in wait["replies"]]), ("open", ["Fits here."]))
+        self.assertEqual([member["name"] for member in board_notes.still_owe(wait["note"])], ["Blake"])
+
+    def test_a_refused_write_back_leaves_the_wait_as_it_was(self):
+        blake, inna = self.joined("Blake"), self.joined("Inna")
+        note = self.ask("blake", "inna")
+        self.arrived(blake, note), self.arrived(inna, note)
+        self.team(blake, "done", card="note-" + note, text="A")
+        shown = self.answered(note)
+        self.team(inna, "done", card="note-" + note, text="I")
+        self.answered(note, 2)
+        self.team(blake, "leave")
+        self.team(self.roy, "writeback", card="w12", item="reply-" + note, text="More?", seen=[shown["replies"][0]["id"]])
+        self.until(lambda: any(line.startswith("Not delivered: ") for line in self.lines()))
+        self.assertFalse(self.wait(note)["note"].get("onItsWay"))
+        self.team(self.roy, "done", card="w12", item="reply-" + note)
+        self.assertEqual((self.wait(note)["status"], self.shown()), ("closed", "idle"))
+
+    def test_a_refused_note_brings_its_done_card_back(self):
+        blake = self.joined("Blake")
+        self.team(blake, "leave")
+        port = self.hub.port
+        self.hub.stop()
+        self.until(lambda: self.roy.team_state() == "retrying", 15)
+        note = self.team(self.roy, "send", to=["blake"], text="Hello?", card="w12", expects="answer")["note"]
+        self.write(self.roy, "streams", "w12", "update", state="done", archived=True)
+        self.hub.process = subprocess.Popen([sys.executable, str(HUB), "serve", "--data", str(self.hub.root), "--port", str(port), "--host", "127.0.0.1"], stdout=subprocess.DEVNULL)
+        self.until(lambda: self.wait(note)["status"] == "open", 70)
+        card = self.roy.card("w12")
+        self.assertEqual((card["state"], card["archived"], self.wait(note)["title"]), ("you", False, "Your note was not sent"))
+
+    def test_a_done_card_opened_again_does_not_wait_for_what_came(self):
+        avery = self.joined("Avery")
+        note = self.ask("avery")
+        self.arrived(avery, note)
+        self.team(avery, "done", card="note-" + note, text="Which?")
+        self.answered(note)
+        second = self.team(self.roy, "writeback", card="w12", item="reply-" + note, text="This one.", seen=self.seen(note))["note"]
+        self.arrived(avery, second)
+        self.write(self.roy, "streams", "w12", "update", state="done")
+        self.team(avery, "done", card="note-" + second, text="Good.")
+        self.until(lambda: "reply-" + second in self.roy.docs("streams"))
+        self.assertEqual(self.roy.call("POST", "/api/reopen", {"card": "w12"})[0], 200)
+        self.assertEqual((self.shown(), self.wait(note)["note"]["status"]["avery"]["answered"]), ("idle", True))
+
+    def test_write_back_changes_the_wait_only_for_those_it_goes_to(self):
+        avery, inna = self.joined("Avery"), self.joined("Inna")
+        note = self.team(self.roy, "send", to=["avery", "inna"], text="Please do it", card="w12", expects="done")["note"]
+        self.arrived(avery, note), self.arrived(inna, note)
+        owing = lambda: [member["name"] for member in board_notes.still_owe(self.wait(note)["note"])]
+        self.team(avery, "take", card="note-" + note)
+        self.team(avery, "reply", card="note-" + note, text="Soon.")
+        self.answered(note)
+        self.team(self.roy, "done", card="w12", item="reply-" + note)
+        self.team(inna, "reply", card="note-" + note, text="Which one?")
+        self.answered(note)
+        self.assertEqual(owing(), ["Avery", "Inna"])
+        self.team(self.roy, "writeback", card="w12", item="reply-" + note, text="The big one.", waits=True, seen=self.seen(note))
+        self.assertEqual((owing(), self.wait(note)["note"]["expects"], self.wait(note)["note"]["status"]["inna"]["expects"]), (["Avery", "Inna"], "done", "answer"))
+        self.team(inna, "reply", card="note-" + note, text="Fine.")
+        self.answered(note)
+        self.assertEqual(owing(), ["Avery"])
+        self.team(self.roy, "writeback", card="w12", item="reply-" + note, text="Thanks.", waits=False, seen=self.seen(note))  # just so she knows: nobody waits for her
+        self.assertEqual((owing(), self.wait(note)["status"]), (["Avery"], "waiting"))
+        self.team(avery, "done", card="note-" + note)
+        self.until(lambda: self.wait(note)["status"] == "open")
+        self.assertEqual(self.wait(note)["title"], "Avery is done, without an answer")
+
+    def test_a_note_about_the_card_is_the_answer_it_waits_for(self):
+        avery = self.joined("Avery")
+        note = self.ask("avery")
+        self.team(self.roy, "share", answer="all")
+        self.until(lambda: avery.call("GET", "/api/team/card?member=roy&id=w12")[0] == 200, 20)
+        self.team(avery, "send", to=["roy"], text="It works.", fyi=True, about={"member": "roy", "card": "w12"})
+        self.assertEqual(self.answered(note)["blocks"], [{"t": "p", "v": "It works."}])
+        self.assertEqual(set(self.docs(self.roy, "streams")), {"w12"})
+
+    def test_works_on_it_since_the_first_time(self):
+        avery = self.joined("Avery")
+        note = self.ask("avery")
+        self.arrived(avery, note)
+        self.team(avery, "take", card="note-" + note)
+        self.until(lambda: self.wait(note)["note"]["status"]["avery"]["taken"])
+        first = self.wait(note)["note"]["status"]["avery"]["takenAt"]
+        time.sleep(1.1)  # the hub's times are whole seconds
+        token = json.loads((avery.board_dir / "team.json").read_text())["token"]
+        self.assertEqual(self.hub.call("POST", "/api/take", {"clientId": "takesitagain", "noteId": note}, token)[0], 200)
+        self.until(lambda: self.lines().count("Took it") == 2)
+        self.assertEqual(self.wait(note)["note"]["status"]["avery"]["takenAt"], first)
+
+    def test_a_session_leaves_the_persons_wait_and_answer_alone(self):
+        avery = self.joined("Avery")
+        note = self.ask("avery")
+        self.arrived(avery, note)
+        path = self.roy.project / "batch.json"
+
+        def refused(*args):
+            done = self.roy.cli(*args)
+            self.assertNotEqual(done.returncode, 0, args)
+            self.assertIn("is between the person and their team", done.stderr)
+        for status in ("waiting", "open"):
+            with self.subTest(status):
+                if status == "open":
+                    self.team(avery, "done", card="note-" + note, text="Yes.")
+                    self.answered(note)
+                before = self.wait(note)
+                refused("update", "items", "reply-" + note, "--data", '{"status": "closed", "answer": "Done"}')
+                refused("update", "items", "reply-" + note, "--data", '{"title": "Other"}')
+                path.write_text(json.dumps([{"op": "delete", "collection": "items", "doc_id": "reply-" + note}]))
+                refused("batch", str(path))
+                self.assertEqual(self.wait(note), before)
+        self.assertEqual(self.roy.cli("finish", "w12", "--text", "Ready").returncode, 0)
+        path.write_text(json.dumps([{"op": "delete", "collection": "streams", "doc_id": "w12"}, {"op": "delete", "collection": "items", "doc_id": "reply-" + note}]))
+        self.assertEqual(self.roy.cli("batch", str(path)).returncode, 0)
+
+    def test_the_phone_page_has_the_question_after_three_days_under_needs_you(self):
+        self.joined("Avery")
+        note = self.ask("avery")
+        copy = lambda: next(doc for path, doc in mirror.wanted_docs(self.roy.board_dir / "data")[0].items())
+        self.assertEqual((copy()["state"], copy()["waiting"]), ("parked", "Waits on a teammate."))
+        self.write(self.roy, "items", "reply-" + note, "update", note=dict(self.wait(note)["note"], lastSign=ago(days=4)))
+        self.restarted(self.roy)
+        self.until(lambda: self.wait(note)["status"] == "open")
+        self.assertEqual((copy()["state"], copy()["waiting"], copy()["asks"]), ("you", "No reply so far from Avery. Answer it on the board on your computer.", []))
 
 
 class SecretTest(NotesCase):

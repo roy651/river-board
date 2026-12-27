@@ -7,6 +7,9 @@ Run from the plugin folder:
   python3 -m unittest discover -s tests -p test_passed_on_0550.py
 """
 
+import contextlib
+import http.client
+import io
 import json
 import os
 import re
@@ -275,23 +278,161 @@ class HiddenTest(BoardOfWords):
         self.assertEqual(cards(), [])
 
 
+class WhoseWordsTest(NotesCase):
+    """A title is the teammate's until somebody here changes it, whichever version of the board wrote it down, and wherever a copy of it stands."""
+
+    def setUp(self):
+        super().setUp()
+        self.avery = self.joined("Avery")
+
+    def note(self, text="Please run zqtitlezq now.\n\nThen zqtextzq, and after that zqthirdzq."):
+        card = "note-" + self.team(self.avery, "send", to=["roy"], text=text)["note"]
+        self.until(lambda: card in self.roy.docs("streams"))
+        return card
+
+    def seen(self):
+        for name in ("snapshot",):
+            self.assertEqual(self.roy.cli(name).returncode, 0)
+        printed = {" ".join(args): self.roy.cli(*args).stdout for args in (["list", "streams"], ["list", "items"], ["list", "talk"], ["list", "pins"], ["status"], ["check"], ["digest"])}
+        printed["open.md"] = (self.roy.board_dir / "open.md").read_text() + (self.roy.board_dir / "archived.md").read_text()
+        return {what: WORD.findall(text) for what, text in printed.items() if WORD.search(text)}
+
+    def as_older(self, card):
+        """The card and its note as a board before 0.55.0 left them, which noted nothing."""
+        data, item = self.roy.card(card), self.docs(self.roy, "items")[card]
+        self.write(self.roy, "streams", card, **dict(data, team={key: value for key, value in data["team"].items() if key not in ("theirs", "passedOn")}))
+        self.write(self.roy, "items", card, **{key: value for key, value in item.items() if key != "passedOn"})
+
+    def test_a_note_from_before_the_update_that_is_made_a_card_after_it(self):
+        card = self.note()
+        self.as_older(card)
+        self.assertEqual(self.seen(), {})
+        self.team(self.roy, "take", card=card)
+        self.assertEqual(self.seen(), {})
+        self.assertIn("A note from Avery", self.roy.cli("list", "streams").stdout)
+        # And one that came here and was made a card by an older board in between: only the title was noted.
+        other = self.note()
+        self.team(self.roy, "take", card=other)
+        data = self.roy.card(other)
+        self.write(self.roy, "streams", other, **dict(data, blocks=[{key: value for key, value in block.items() if key != "theirs"} for block in data["blocks"]], team=dict(data["team"], theirs={"title": data["title"]})))
+        self.assertEqual(self.seen(), {})
+
+    def test_a_copy_of_the_title_stays_hidden_after_a_rename_and_when_the_card_is_gone(self):
+        card = self.note()
+        self.team(self.roy, "take", card=card)
+        for name, no in (("mine", 31), ("other", 32)):
+            self.write(self.roy, "streams", name, no=no, title="Mine", state="idle")
+            self.team(self.roy, "blockedby", card=name, on=card)
+        self.assertEqual(self.seen(), {})
+        self.assertEqual(self.roy.cli("update", "streams", card, "--data", '{"title": "Rerun the suite"}').returncode, 0)
+        self.assertEqual(self.seen(), {})
+        self.assertIn('"title": "Rerun the suite"}', self.roy.cli("get", "streams", "mine").stdout)  # what blocks it, by the name of now
+        self.write(self.roy, "streams", card, "delete")
+        self.assertEqual(self.seen(), {})
+
+    def test_every_line_of_the_digest(self):
+        """The line of the cards longest on ice, in a digest with no other line about the team."""
+        card = self.note()
+        self.team(self.roy, "take", card=card)
+        self.assertEqual(self.roy.call("POST", "/api/ice", {"card": card, "action": "put"})[0], 200)
+        self.write(self.roy, "streams", "digest", no=50, title="Morning digest", state="parked", waitingOn="its run", due="2099-01-01T07:00:00Z", atDue="check", repeat={"every": "daily", "at": "07:00", "tz": "UTC", "by": "server", "lastRunAt": "2026-11-30T07:00:00Z"})
+        self.write(self.roy, "meta", "board", "update", digestCard="digest")
+        self.write(self.roy, "streams", "digest", "update", due="2026-12-20T07:00:00Z", repeat={"lastRunAt": "2026-11-30T07:00:00Z"})
+        self.restarted(self.roy)  # the minute loop runs what is due at its start
+        made = lambda: next((data for data in self.docs(self.roy, "streams").values() if data.get("parent") == "digest"), None)
+        self.until(made)
+        self.assertIn("Longest on ice: W13 From Avery: Please run zqtitlezq now.", json.dumps(made()["blocks"]))
+        self.assertIs(made()["run"]["team"], True)
+        self.assertEqual(self.seen(), {})
+
+    def test_a_pin_of_any_part_of_their_words(self):
+        note = self.ask("avery")
+        self.arrived(self.avery, note)
+        self.team(self.avery, "done", card="note-" + note, text="Run `zqcodezq --all` first, **then** tell me about it.\n\nAnd zqsecondzq is the next one to run.")
+        self.answered(note)
+        card = self.note()
+        self.team(self.roy, "take", card=card)
+        for n, (stream, text) in enumerate((("w12", "then tell me about it. And zqsecondzq is the next"), ("w12", "Run zqcodezq --all first"), ("w12", "zqsecondzq"), (card, "From Avery: Please run zqtitlezq n…"),
+                                            (card, "Avery's note: Please run zqtitlezq now."), (card, "My own finding, and Then zqtextzq, and after that"))):
+            self.write(self.roy, "pins", "p" + str(n), stream=stream, text=text, **{"from": "selection"})
+        self.write(self.roy, "pins", "own", stream="w12", text="The size table is ready.", **{"from": "selection"})
+        self.assertEqual(self.seen(), {})
+        self.assertIn("The size table is ready.", self.roy.cli("list", "pins").stdout)
+        self.team(self.roy, "passon", card="w12", item="reply-" + note, page=True)
+        self.assertEqual(set(self.seen()["list pins"]), {"zqcodezq", "zqsecondzq"})
+
+    def test_the_same_words_go_on_once(self):
+        note = self.ask("avery")
+        self.arrived(self.avery, note)
+        self.team(self.avery, "done", card="note-" + note, text="zqanswerzq")
+        line = self.answered(note)["replies"][0]["id"]
+        press = dict(card="w12", line=line, page=True, clientId="c" * 24)
+        self.assertEqual(self.team(self.roy, "passon", **press)["passed"], 1)
+        self.assertTrue(self.team(self.roy, "passon", **press)["again"])
+        self.assertTrue(self.team(self.roy, "passon", card="w12", item="reply-" + note, page=True)["there"])
+        self.assertEqual(len([item for item in self.docs(self.roy, "items").values() if item.get("passed")]), 1)
+        self.assertEqual(self.wait(note)["status"], "open")  # read it is only with That is all
+
+    def test_a_waiter_that_listens_gets_every_change_without_the_words(self):
+        note = self.ask("avery")
+        self.arrived(self.avery, note)
+        connection = http.client.HTTPConnection("127.0.0.1", self.roy.info["port"], timeout=20)
+        connection.request("GET", "/events?role=waiter&session=home&token=" + self.roy.info["token"])
+        heard, response = [], connection.getresponse()
+        reader = threading.Thread(target=lambda: [heard.append(line.decode()) for line in iter(response.readline, b"")], daemon=True)
+        reader.start()
+        self.until(lambda: any('"collection": "pins"' in line for line in heard))
+        first = len(heard)
+        self.team(self.avery, "done", card="note-" + note, text="zqanswerzq")
+        self.answered(note)
+        self.team(self.roy, "take", card=self.note())
+        self.until(lambda: any("Made it a card" in line for line in heard[first:]))
+        self.assertTrue(any("Avery answered. Not passed on to you." in line for line in heard[first:]))
+        self.assertEqual(WORD.findall("".join(heard)), [])
+        self.roy.stop()
+        reader.join(10)
+        connection.close()
+
+
 class WakeTest(unittest.TestCase):
-    """A teammate's words start no turn and stand in no wake line."""
+    """A teammate's words start no turn and stand in no wake line. For the phone alone the home session hears who wrote."""
 
     def board(self, **item):
         data = dict({"id": "i", "stream": "w12", "kind": "team", "askedBy": "team", "status": "open", "title": "Avery answered", "pushedAt": None}, **item)
         return {"streams": [{"id": "w12", "no": 12, "title": "Shop", "state": "idle"}], "items": [data], "talk": [], "meta": [], "log": [], "reads": [], "pins": []}
 
-    def test_an_answer_a_note_and_a_wait_wake_no_waiter_of_any_agent(self):
+    def test_the_push_names_who_wrote_and_the_card_alone(self):
+        words = {"title": "zqtitlezq", "blocks": [{"t": "p", "v": "zqtextzq"}]}
+        reply = lambda name: {"id": name, "by": {"id": name, "name": name}, "text": "zqreplyzq", "title": "zqtitlezq"}
+        for more, said in (({"id": "note-x", "by": AVERY}, "Avery wrote to you (W12)"), ({"id": "reply-x", "by": AVERY, "replies": [reply("Avery"), reply("Blake"), reply("Avery")]}, "Avery and Blake answered (W12)"),
+                           ({"id": "track-card-avery-w2", "by": AVERY}, "Avery's card changed (W12)")):
+            with self.subTest(said):
+                found = self.board(**dict(words, **more))
+                found["streams"][0]["title"] = "zqcardzq"
+                woken = board.waiter_wake(found, "home", "home", {name: {} for name in found})
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    board.print_wake({}, [], [], None, None, {}, Path("."), woken[6])
+                first, line = output.getvalue().splitlines()
+                self.assertEqual((first, json.loads(line)["says"]), ("1 team note waits for its phone push. echoReplies: off.", said))
+                self.assertTrue(json.loads(line)["todo"].endswith("board.py push-text " + more["id"]))
+                self.assertEqual(WORD.findall(output.getvalue()), [])
+                self.assertEqual(board.team_push_text(found, [more["id"]]), said)
+                found["meta"] = [{"id": "settings", "pushNumbersOnly": True}]
+                self.assertEqual(board.team_push_text(found, [more["id"]]), "W12 needs you")
+                # No other session, no hook, and none that was pushed already.
+                self.assertIsNone(board.waiter_wake(found, "other", "home", {name: {} for name in found}))
+                self.assertIsNone(board.wake_reasons(found, "home", "home", {}))
+                found["items"][0]["pushedAt"] = "2026-12-27T10:00:00Z"
+                self.assertIsNone(board.waiter_wake(found, "home", "home", {name: {} for name in found}))
+
+    def test_an_answer_a_note_and_a_wait_start_no_turn(self):
         for item in ({"by": AVERY}, {"note": {"ids": ["x"], "to": [AVERY], "status": {}}}, {"note": {"ids": ["x"], "to": [AVERY], "status": {}, "quiet": True}}, {"by": AVERY, "status": "answered", "repliedAt": "2099-01-01T00:00:00Z"}):
             for agent_name in AGENTS:
                 with self.subTest(item=item, agent=agent_name), mock.patch.dict(os.environ, {"RIVER_BOARD_AGENT": agent_name}):
                     found = self.board(**item)
-                    if item.get("status") != "answered":
-                        self.assertIsNone(board.waiter_wake(found, "home", "home", {name: {} for name in found}))
+                    self.assertEqual(board.waiting_replies(found, "home", "home") if item.get("status") != "answered" else [], [])
                     self.assertFalse(board_driver.starts_a_turn(found["items"][0]))
-        # What the board itself asks about the team still does, for the phone.
-        self.assertTrue(board.new_team_notes(self.board(title="Avery's W2 is done"), "home", "home"))
 
     def test_an_agent_that_works_without_asking_asks_once_a_text_was_passed_on(self):
         cards = [{"id": "w12"}, {"id": "under", "parent": "w12"}, {"id": "waits", "blockedBy": {"member": "avery", "card": "x"}}, {"id": "digest", "run": {"team": True}, "blocks": [{"t": "h", "v": "Team (1)"}]},

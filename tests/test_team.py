@@ -865,7 +865,7 @@ class NoteLinkTest(unittest.TestCase):
         self.assertEqual((len(many["blocks"]), many["blocks"][-1]["v"][:7]), (200, "198\n\n19"))  # what a hub takes on a shared card
 
     def test_the_waiter_wakes_once_for_each_new_ask_of_the_board_about_the_team(self):
-        """Not for what a teammate wrote: test_passed_on_0550."""
+        """What it says of a teammate's own words: test_passed_on_0550."""
         card = {"id": "w5", "no": 5, "title": "Release", "state": "you", "blockedBy": {"member": "bob", "card": "b1", "label": "W1"}}
         item = {"id": "unblock-w5", "stream": "w5", "askedBy": "team", "status": "open", "title": "Bob's W1 is done", "pushedAt": None, "kind": "team", "n": 1}
         data = lambda *items: {"meta": [], "streams": [card], "items": list(items)}
@@ -881,8 +881,8 @@ class NoteLinkTest(unittest.TestCase):
         with contextlib.redirect_stdout(output):
             board.print_wake({}, [], [], None, None, {}, Path("."), woken[6])
         first, second = output.getvalue().splitlines()
-        self.assertEqual(first, "1 ask of the board about the team waits for its phone push. echoReplies: off.")
-        self.assertEqual(json.loads(second), {"teamNote": True, "ask": "W5-1", "card": "W5 Release", "stream": "w5", "item": "unblock-w5"})
+        self.assertEqual(first, "1 team note waits for its phone push. echoReplies: off.")
+        self.assertEqual(json.loads(second), {"teamNote": True, "ask": "W5-1", "card": "W5 Release", "item": "unblock-w5", "todo": board.NOTE_TODO + "unblock-w5"})
 
 
 class TeamPageTest(unittest.TestCase):

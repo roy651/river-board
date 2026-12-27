@@ -234,7 +234,7 @@ class ChoiceTest(Base):
         self.call(bob, "reply", card=self.arrives(bob, note), text="A word in private")
         item_id = "reply-" + note
         self.opened(alice, item_id)
-        self.assertEqual(alice.cli("push-text", item_id).stdout.strip(), "W1 needs you: Bob answered")
+        self.assertEqual(alice.cli("push-text", item_id).stdout.strip(), "Bob answered (W1)")
         # The phone page never holds it, and the card's session can still finish or block the card.
         docs = mirror.wanted_docs(alice.board_dir / "data")[0]
         self.assertEqual([doc["asks"] for doc in docs.values()], [[]])

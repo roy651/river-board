@@ -5,7 +5,7 @@ and `expects`, what ends the wait: "answer" (a reply is enough), "done" (they ma
 
 Since 0.55.0 a note that waits makes no tracking card. The card it was sent from has an item `reply-<note id>`, askedBy "team",
 with `note`: {ids: the notes this wait is about, to, all, status {member id: {name, taken, answered, done, left, takenAt}}, expects
-"answer" or "done", title: the note's first line, sentAt, lastSign, onItsWay, stopped, quiet, refused, teamLeft}. Its status is
+"answer" or "done", title: the note's first line, sentAt, lastSign, onItsWay, stopped, quiet, refused, teamLeft, before}. Its status is
 "waiting" while nobody answered, and "open" once there is something for the person: an answer, three days without one, or a note that
 was not sent. The page has the words of the line (board.html waitLine)."""
 
@@ -248,7 +248,13 @@ def and_words(names):
 
 def still_owe(note):
     """Those who have not answered the wait. Before the server said who "everyone" is, nobody is known."""
-    return [member for member in note.get("to") or [] if not has_ended(note["status"].get(member["id"]) or {}, note.get("expects"))]
+    return [member for member in note.get("to") or [] if not is_over(note, note["status"].get(member["id"]) or {})]
+
+
+def is_over(note, entry):
+    """Whether this person owes no answer any more. After a Write back their entry says itself what it waits for: "answer", or "nothing" when the person only told them."""
+    expects = entry.get("expects") or note.get("expects")
+    return expects == "nothing" or has_ended(entry, expects)
 
 
 def goes_on(note):

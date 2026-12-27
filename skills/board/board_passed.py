@@ -8,13 +8,18 @@ builds a prompt from itself (Explain, the written overview). board.py uses it fo
 
 It is a rule of the board's commands, not a wall: the files on the disk hold the words, and an agent can read files."""
 
+import re
+
+import board_items
+import board_notes
 import board_share
 from board_cards import Refused
 
 NOT_PASSED = "Not passed on to you."
 # What the board itself writes on a teammate's line of this kind.
 BOARDS_WORDS = {"taken": "Took it", "done": "Done", "left": "Left the team"}
-A_SENTENCE = 12  # characters from which a teammate's text inside a longer pin makes that pin theirs: "Yes" is in many texts
+PIN_RUN = 16    # letters and digits in a row that a pin shares with a teammate's text, from which it counts as theirs
+PIN_WORDS = 6   # a shorter text of theirs inside a longer pin counts from this many: "Yes" is in many texts
 WRITTEN = "The written overview is on the board. " + NOT_PASSED
 TEAM_PART = "The team part is on the board. " + NOT_PASSED
 
@@ -89,11 +94,12 @@ class View:
 
     def team_card(self, data, team):
         """What differs on a card that has to do with the team: one made from a note, one that follows a note or a teammate's card."""
+        title = self.title(data)
         seen, kept = {}, {key: value for key, value in team.items() if key not in ("theirs", "area")}
         if team.get("role") == "recipient":
             note = "A note from " + name_of(team.get("from"))
-            theirs = theirs_of(data, team)
-            seen.update({key: note if key == "title" else note + ". " + NOT_PASSED for key in ("title", "summary") if data.get(key) and data[key] == theirs.get(key)})
+            if is_theirs("summary", data.get("summary"), team):
+                seen["summary"] = note + ". " + NOT_PASSED
             blocks = without_theirs(data.get("blocks"), placeholder(note + ". " + NOT_PASSED), name_of(team.get("from")))
             if blocks != data.get("blocks"):
                 seen["blocks"] = blocks
@@ -101,26 +107,42 @@ class View:
             kept["about"] = {key: value for key, value in team["about"].items() if key != "title"}
         if isinstance(team.get("track"), dict):
             kept["track"] = {key: value for key, value in team["track"].items() if key != "title"}
-            seen["title"] = str(data.get("title") or "").partition(": ")[0]
         answered = [name_of(entry) for entry in fields_of(team.get("status")).values() if fields_of(entry).get("answer")]
         if answered:
             kept["status"] = {key: {field: value for field, value in fields_of(entry).items() if field != "answer"} for key, entry in team["status"].items()}
             if data.get("summary"):
                 seen["summary"] = " and ".join(answered) + " answered. " + NOT_PASSED
+        if title != data.get("title"):
+            seen["title"] = title
         if kept != team:
             seen["team"] = kept
         return seen
 
+    @staticmethod
+    def title(card):
+        """The one rule for a card's title, wherever it is shown: what the board made of a teammate's words is hidden until they were passed on, and what somebody here wrote
+        in its place is not. A copy of a title that something else keeps is never shown: the title of now is (blocker)."""
+        title, team = card.get("title"), fields_of(card.get("team"))
+        if not title or not team or team.get("passedOn"):
+            return title
+        if team.get("role") == "recipient":
+            return "A note from " + name_of(team.get("from")) if is_theirs("title", title, team) else title
+        label = fields_of(team.get("track")).get("label")
+        followed = re.match(r".{1,200}?'s " + (re.escape(str(label)) if label else "[^:]{1,40}") + "(?=: )", str(title)) if team.get("track") else None  # "Avery's W12: <their title>"
+        return followed.group(0) if followed else title
+
     def blocker(self, blocked_by):
-        """What a card waits on, `blockedBy`, whose title can be a teammate's: that of their card, or of a card made from their note."""
+        """What a card waits on, `blockedBy`, with the title that this card or ask has now for an agent, and none when it is gone or a teammate's own."""
+        if not blocked_by.get("title"):
+            return blocked_by
         if blocked_by.get("member"):
             title = ""
+        elif blocked_by.get("item"):
+            ask = self.data("items", blocked_by["item"]) or {}
+            title = "" if board_items.is_teammates(ask) else str(ask.get("title") or "")
         else:
-            collection, doc_id = ("items", blocked_by["item"]) if blocked_by.get("item") else ("streams", blocked_by.get("card"))
-            data = self.data(collection, doc_id)
-            seen = self.see(collection, doc_id, data) if data else data
-            title = blocked_by.get("title") if seen is data or seen.get("title") == data.get("title") else seen["title"]
-        return blocked_by if blocked_by.get("title") == title or not blocked_by.get("title") else dict(blocked_by, title=title)
+            title = str(self.title(self.data("streams", blocked_by.get("card")) or {}) or "")
+        return blocked_by if blocked_by["title"] == title else dict(blocked_by, title=title)
 
     def meta(self, doc_id, data):
         """The written overviews tell what is on teammates' cards. The person asked one agent for them, and reads them on the page."""
@@ -130,43 +152,56 @@ class View:
         return dict(data, **({"saved": dict(data["saved"], **saved)} if saved else {}), **({"text": WRITTEN} if data.get("text") else {}))
 
     def pin(self, _, data):
-        """A pin keeps a copy of the text it was made from."""
-        text, card_id = str(data.get("text") or "").strip(), data.get("stream")
+        """A pin keeps a copy of what was marked on the page: a paragraph, a title, or a part that begins in one text and ends in another. It is a teammate's as soon as it
+        shares PIN_RUN letters in a row with a text of theirs, or is a part of one."""
+        text, card_id = letters(data.get("text")), data.get("stream")
         if card_id not in self.hidden:
             self.hidden[card_id] = self.hidden_texts(card_id)
-        if not text or not any(text in words or (words in text and len(words) >= A_SENTENCE) for words in self.hidden[card_id]):
+        runs = [text[at:at + PIN_RUN] for at in range(len(text) - PIN_RUN + 1)]
+        if not text or not any(text in words or (words in text and len(words) >= PIN_WORDS) or any(run in words for run in runs) for words in self.hidden[card_id]):
             return data
         return dict(data, text="A pin on a teammate's words. " + NOT_PASSED)
 
     def hidden_texts(self, card_id):
-        """The teammates' texts on this card that were not passed on."""
-        found = []
-        for collection in ("talk", "items"):
-            for doc_id, doc in self.docs.get(collection, {}).items():
-                data = doc["data"]
-                if data.get("stream") != card_id or self.see(collection, doc_id, data) is data:
-                    continue
-                found += [data.get("text")] + [reply.get("text") for reply in data.get("replies") or []] + [block.get("v") for block in data.get("blocks") or [] if isinstance(block, dict)]
-        card = self.data("streams", card_id) or {}
-        found += [block.get("v") for block in card.get("blocks") or [] if isinstance(block, dict) and block.get("theirs") and not fields_of(card.get("team")).get("passedOn")]
-        return [text.strip() for text in found if isinstance(text, str) and text.strip()]
+        """Every text on this card that an agent does not see, by its letters."""
+        found = set()
+        docs = [("streams", card_id, self.data("streams", card_id) or {})]
+        docs += [(collection, doc_id, doc["data"]) for collection in ("talk", "items") for doc_id, doc in self.docs.get(collection, {}).items() if doc["data"].get("stream") == card_id]
+        for collection, doc_id, data in docs:
+            seen = self.see(collection, doc_id, data)
+            found |= set() if seen is data else set(texts_in(data)) - set(texts_in(seen))
+        return [text for text in map(letters, found) if text]
+
+
+def letters(text):
+    """The text without spaces, signs and case: the page shows it without the marks of its formatting."""
+    return "".join(sign for sign in str(text or "").casefold() if sign.isalnum())
+
+
+def texts_in(value):
+    if isinstance(value, str):
+        return [value]
+    parts = value.values() if isinstance(value, dict) else value if isinstance(value, list) else []
+    return [text for part in parts for text in texts_in(part)]
 
 
 def holds_team_part(card):
-    """Whether this is a digest that names teammates' cards or a note of theirs (`run.team`; one from before 0.55.0 has its heading), or holds the written overview."""
+    """Whether an agent must not see all of this digest (`run.team`, board_digest.run_card), or it holds the written overview. One from before 0.55.0 does not say: there it is its heading, or a
+    line that its own part has not."""
     if not board_share.is_run_result(card):
         return False
     headings = [str(block.get("v")) for block in card.get("blocks") or [] if isinstance(block, dict) and block.get("t") == "h"]
     written = any(isinstance(block, dict) and block.get("overview") for block in card.get("blocks") or [])
-    return written or fields_of(card.get("run")).get("team") is True or any(text.startswith("Team (") for text in headings)
+    said = card["run"].get("team")
+    return written or said is True or any(text.startswith("Team (") for text in headings) or (said is None and "copyBlocks" in card and card["copyBlocks"] != card.get("blocks"))
 
 
-def theirs_of(card, team):
-    """{field: the sender's words the board put there} of a card made from a note. One from before 0.55.0 does not say, and is told by how the board wrote it."""
-    if isinstance(team.get("theirs"), dict):
-        return team["theirs"]
-    name, title, summary = name_of(team.get("from")), str(card.get("title") or ""), str(card.get("summary") or "")
-    return {"title": title if title.startswith(("From " + name + ": ", "About ")) else None, "summary": summary if summary.startswith(name + "'s note: ") else None}
+def is_theirs(field, text, team):
+    """Whether a card made from a note has this title or summary from the note, and nobody here changed it since: it is what the board noted down then (`team.theirs`), or has the form in
+    which any version of the board writes it, since a version before 0.55.0 noted nothing."""
+    name = name_of(team.get("from"))
+    forms = {"title": ("From " + name + ": ", "About "), "summary": (name + "'s note: ",)}[field]
+    return bool(text) and (text == fields_of(team.get("theirs")).get(field) or str(text).startswith(forms))
 
 
 def without_theirs(blocks, in_place, name):
@@ -208,6 +243,13 @@ def put_back(value, seen, held):
     return value
 
 
+STAMPED = ("pushedAt", "n")  # what a command of the board writes on such an ask: that its push went out
+
+
+def waits_for_the_person(item):
+    return board_items.is_teammates(item) and item.get("status") in ("open", board_notes.WAITING)
+
+
 def marks(value):
     """Every `passedOn` in these fields that says that something was passed on."""
     if isinstance(value, dict):
@@ -219,8 +261,16 @@ def check_writes(store, writes, merge):
     """A session's batch, before anything is written: only the person passes a teammate's words on, so a session neither writes the mark nor takes from a
     document what makes it a teammate's. Its stand-ins for hidden words become the words again (put_back). The caller holds the store's lock."""
     view = View(store.docs)
+    deleted = {str(write.get("doc_id", "")) for write in writes if write.get("collection") == "streams" and write.get("op") == "delete"}
     for write in writes:
         data, collection, doc_id = write.get("data"), write.get("collection"), str(write.get("doc_id", ""))
+        ask = view.data("items", doc_id) if collection == "items" and write.get("op") != "add" else None
+        if ask is not None and waits_for_the_person(ask) and ask.get("stream") not in deleted:
+            after = {} if write["op"] == "delete" or not isinstance(data, dict) else merge(ask, data) if write["op"] == "update" else data
+            seen = view.see("items", doc_id, ask)
+            if any(after.get(key) not in (ask.get(key), seen.get(key)) for key in set(ask) | set(after) if key not in STAMPED):
+                raise Refused(403, "items/" + doc_id + " is between the person and their team: it waits for a teammate's answer, or holds one the person has not read. Leave it as it is. "
+                              "They answer it on the page, and your work on the card goes on without it")
         if collection not in ("talk", "items", "streams", "pins") or write.get("op") not in ("set", "update", "add") or not isinstance(data, dict):
             continue
         held = view.data(collection, doc_id) if write["op"] != "add" else None

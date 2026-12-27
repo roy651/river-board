@@ -253,9 +253,8 @@ what the hooks hand you.
 - The home session's waiter also ends when an overview is asked for, with `An overview is requested.` and
   `{"overview": true, "request", "window"}`. Run `board.py overview-input` first (see "Written overview"): from then on
   the request does not end the waiter again.
-- The home session's waiter also ends when the board itself asks something about the team that nobody pushed yet, such as a card
-  that waited on a teammate's card which is done: one JSON line each with `"teamNote": true`, `card`, `stream` and `item`. Push it as
-  "Phone push" says, and nothing more. What a teammate writes never ends a waiter.
+- The home session's waiter also ends for each teammate's note or answer that was not pushed yet: one JSON line each with `"teamNote": true`,
+  `says` ("Avery wrote to you (W21)", "Avery answered (W13)"), `item` and `todo`, the one command to run. Push the line it prints, and do nothing else with it.
 - A reply with `passed` hands you a teammate's words (`by`, `at`, `text`): see "Team".
 - A line with `"result": true` is a recurring card's result whose person ticked "Tell my phone when a run has something for
   me" (`repeat.push`). Do what its `todo` says, one command and one push, and nothing more with the card.
@@ -1076,7 +1075,8 @@ the card with the command in it, and wait for the answer. This holds also when y
   what you write back: the board puts the words there again.
 - A note of the person's that waits for an answer waits on the card it was sent from: an item `reply-<note id>`, `askedBy` "team", status `waiting`, with `note` (`to`, where each person stands).
   The server writes it; leave it as it is. Go on with the card meanwhile: the wait stops nothing. Set the card `idle` when nothing else is to do: it then shows as parked, `board.py status` says
-  "parked, waits on Avery", and `check` asks for no block and no park. An answer opens the item for the person, and so do three days without one. It is not yours: the card can still be finished or blocked.
+  "parked, waits on Avery", and `check` asks for no block and no park. An answer opens the item for the person, and so do three days without one. The server refuses to let you close, change or delete it while it waits or holds an answer they have not read: leave it to
+  them. The card can still be finished or blocked.
 - A tracking card (`team.role` "sender") follows a note sent from no card, or one from before 0.55.0: state `blocked`, then `done`. The server writes its state, `blocked`, `blocks`, `summary` and item; leave them
   as they are.
 - A draft for other people goes to the person first, as an ask of any kind (action, decision, question): an open item with the

@@ -97,7 +97,7 @@ class SendTest(NotesTest):
         item = alice.docs("items")["ask"]["data"]
         note, wait = item["sent"]["noteId"], lambda: alice.docs("items")["reply-" + item["sent"]["noteId"]]["data"]
         self.assertEqual((item["status"], item["sent"]["to"], item["sent"]["by"], alice.card("w12")["state"], alice.card("w13")["state"]), ("closed", "Bob", "board", "idle", "running"))
-        self.assertEqual((wait()["status"], wait()["title"], wait()["stream"], wait()["note"]["title"], wait()["note"]["onItsWay"]), ("waiting", "Waits on Bob", "w12", "Tell Bob of the release", True))
+        self.assertEqual((wait()["status"], wait()["title"], wait()["stream"], wait()["note"]["title"], wait()["note"]["onItsWay"]), ("waiting", "Waits on Bob", "w12", "The release is out, Bob.", True))
         self.assertEqual(alice.call("GET", "/api/ping")[1]["team"]["outbox"], 1)
 
         self.hub.process = subprocess.Popen([sys.executable, str(HUB), "serve", "--data", str(self.hub.root), "--port", str(port), "--host", "127.0.0.1"], stdout=subprocess.DEVNULL)

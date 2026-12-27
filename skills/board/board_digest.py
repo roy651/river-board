@@ -160,11 +160,6 @@ def entry(card, reason):
     return line
 
 
-def names_the_team(digest):
-    """Whether a line of the digest may hold a teammate's words: an agent then sees the own part alone (board_passed.View)."""
-    return any(section["key"] == "team" or any(item.get("team") for item in section["entries"]) for section in digest["sections"])
-
-
 def own_part(digest):
     """The digest without the Team section and every entry that may hold a teammate's words: what the phone page may show, without
     the lines quoted from a chat, which that page never holds either,
@@ -506,8 +501,8 @@ def runs_of(card):
 # The server's side. The board's server calls make_digest_card once at its start and run_due at its start and once a
 # minute, each with the server's Store. They write through the Store, so the usual checks apply.
 
-def board_docs_of(store):
-    return {name: [dict(doc["data"], id=doc["id"]) for doc in store.listing(name)] for name in ("meta", "streams", "items", "reads", "talk")}
+def board_docs_of(store, agents=False):
+    return {name: [dict(doc["data"], id=doc["id"]) for doc in (store.for_agents(name) if agents else store.listing(name))] for name in ("meta", "streams", "items", "reads", "talk")}
 
 
 def schedule_of(repeat):
@@ -612,6 +607,9 @@ def run_card(store, doc, due, now, meters, team_cache=None):
     board_docs = board_docs_of(store)
     last = board.parse_time(repeat.get("lastRunAt")) if repeat.get("lastRunAt") else None
     digest = build(board_docs, now, last or now - DAY, meters, team_cache)
+    # The same digest of the board as an agent sees it. Where one line differs, an agent sees the own part alone (board_passed.holds_team_part), which is made
+    # from this one, so that no line of any kind can bring it a teammate's words.
+    for_agents = build(board_docs_of(store, agents=True), now, last or now - DAY, meters, without_titles(team_cache))
     on_team = team_cache is not None
     zone = zone_of(digest["zone"]) or timezone.utc
     streams = board_docs["streams"]
@@ -622,8 +620,8 @@ def run_card(store, doc, due, now, meters, team_cache=None):
     ask_overview, overview = board_overview.in_digest(board_docs["meta"]), board_overview.overview_doc(board_docs["meta"])
     written = board_overview.digest_blocks(board_overview.texts_of(overview), now) if ask_overview else []
     result = {"no": card["no"], "sub": sub, "parent": doc["id"], "title": TITLE + ", " + now.astimezone(zone).strftime("%Y-%m-%d"),
-              "state": "you", "blocks": written + covers + render_blocks(digest), "copyBlocks": covers + render_blocks(own_part(digest)), "summary": summary(digest), "news": summary(digest),
-              "run": dict({"at": board.iso(now), "missed": missed}, **({} if digest["sections"] else {"quiet": True}), **({"team": True} if names_the_team(digest) else {})), "order": max((other.get("order") or 0 for other in streams), default=0) + 1,
+              "state": "you", "blocks": written + covers + render_blocks(digest), "copyBlocks": covers + render_blocks(own_part(for_agents)), "summary": summary(digest), "news": summary(digest),
+              "run": dict({"at": board.iso(now), "missed": missed}, **({} if digest["sections"] else {"quiet": True}), team=render_blocks(digest) != render_blocks(for_agents)), "order": max((other.get("order") or 0 for other in streams), default=0) + 1,
               "updatedAt": board.iso(now), "updated": board.iso(now)[5:16].replace("T", " ")}
     for field in ("owner", "area"):
         if card.get(field):

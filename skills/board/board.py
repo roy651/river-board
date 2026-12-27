@@ -20,8 +20,8 @@ Usage: python3 board.py [--project <folder>] <command> ...
   wait --session <name>         ends when a reply waits, a parked card falls due, a blocked card's nudge date comes, or
                                 a recurring card's run is past its timeout, on a card that session owns, and prints
                                 them; the home session's waiter
-                                also ends for a requested overview, for each ask of the board about the team not pushed yet (an open
-                                item askedBy team with pushedAt null; what a teammate wrote wakes nobody), for asks of agents the board runs that nobody
+                                also ends for a requested overview, for each new team note or answer not pushed yet (an open
+                                item askedBy team with pushedAt null; the line says who wrote, and no word of it), for asks of agents the board runs that nobody
                                 pushed (board_agent_asks.py), and when a read of the phone page is due (see board_phone.py), for
                                 which it writes meta/mirror.pollHandled, and once for each limit about to be used up, where the
                                 person ticked that for the phone (board_usage.py)
@@ -1014,14 +1014,14 @@ def compact_request(board, session, home):
 
 
 def new_team_notes(board, session, home):
-    """The (card, item) of each ask of the board's own about the team that the home session has not pushed to the phone yet, such as a blocked
-    card whose teammate's card is done: an open item askedBy team with pushedAt null (board_team.py writes it so). What a teammate wrote wakes nobody
-    (board_items.is_teammates)."""
+    """The (card, item) of each note, answer or change of the team's that the home session has not pushed to the phone yet: an open item askedBy
+    team with pushedAt null (board_team.py writes it so). An item without pushedAt came before 0.34.3 and counts as pushed. Only the home session is asked, for the push alone:
+    its line names who wrote and the card's number, and no word of theirs (who_wrote)."""
     if session != home:
         return []
     cards = {card["id"]: card for card in board["streams"] if not card.get("archived")}
     return [(cards[item["stream"]], item) for item in board["items"]
-            if item.get("stream") in cards and item.get("askedBy") == "team" and not board_items.is_teammates(item) and item.get("status") == "open"
+            if item.get("stream") in cards and item.get("askedBy") == "team" and item.get("status") == "open"
             and "pushedAt" in item and item["pushedAt"] is None]
 
 
@@ -1320,6 +1320,16 @@ RESULT_TODO = "The person asked to hear of this on their phone. Send the line th
 QUOTA_TODO = "The person asked to hear of this on their phone, and nothing else is to do. Send the line this prints with PushNotification, as it is, and nothing when it prints none: board.py push-text --quota "
 
 
+NOTE_TODO = "Send the line this prints with PushNotification, as it is, and nothing when it prints none. Do nothing else with it, it is the person's: board.py push-text "
+
+
+def who_wrote(item, card):
+    """"Avery wrote to you (W21)", "Avery answered (W13)": all that a wake line and a push say of a teammate's note, answer or changed card."""
+    writers = [str(fields.get("name") or "A teammate") for fields in (reply.get("by") or {} for reply in item.get("replies") or [item])]
+    did = " wrote to you" if item["id"].startswith("note-") else "'s card changed" if item["id"].startswith("track-card-") else " answered"
+    return board_notes.and_words(list(dict.fromkeys(writers))) + did + " (" + (card_label(card) or "a card") + ")"
+
+
 def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(), read=(None, None, None), overview=None, shared=False, home="", quota=()):
     echo = "on" if meta.get("echoReplies") is True else "off"
     counts = []
@@ -1348,7 +1358,7 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
     asks = [pair for pair in notes if board_agent_asks.is_marked(pair[1])]
     notes = [pair for pair in notes if pair not in results and pair not in asks]
     if notes:
-        counts.append(str(len(notes)) + (" ask of the board about the team waits for its phone push." if len(notes) == 1 else " asks of the board about the team wait for their phone push."))
+        counts.append(str(len(notes)) + (" team note waits for its phone push." if len(notes) == 1 else " team notes wait for their phone push."))
     if results:
         counts.append(str(len(results)) + (" result of a recurring card waits for its phone push." if len(results) == 1 else " results of recurring cards wait for their phone push."))
     if asks:
@@ -1394,7 +1404,8 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
             fields["todo"] = board_agent_asks.TODO + home + " " + " ".join(ask["id"] for _, ask in asks)
         print(json.dumps(fields, ensure_ascii=False))
     for card, item in notes:
-        print(json.dumps({"teamNote": True, "ask": board_items.ask_id(item, card), "card": card_name(card), "stream": card["id"], "item": item["id"]}, ensure_ascii=False))
+        said = {"says": who_wrote(item, card)} if isinstance(item.get("by"), dict) else {"ask": board_items.ask_id(item, card), "card": card_name(card)}
+        print(json.dumps(dict({"teamNote": True}, **said, item=item["id"], todo=NOTE_TODO + item["id"]), ensure_ascii=False))
     for card in due:
         fields = {"card": card_name(card), "stream": card["id"], "waitingOn": card.get("waitingOn"), "due": card.get("due"),
                   "atDue": card.get("atDue"), "version": versions["streams"].get(card["id"])}
@@ -2358,27 +2369,21 @@ def old_page_answer(copy, slug):
 
 def team_push_text(board, item_ids):
     """The push line for the team notes among these items, when none of them is another ask: board_push leaves team
-    cards out, since the read-only copy never holds teammates' words. "W5 needs you: Note from Bob" for an incoming
-    note, "W12.1 needs you: Bob replied" for a reply on a tracking card or on the card an FYI note was sent from (its item's own title) or on a card of answers;
-    the note's text stays off the phone."""
+    cards out. "Bob wrote to you (W5)" for a note, "Bob answered (W12)" for an answer, wherever it came to, as many as fit; with numbers only "W5, W12 need you".
+    Never a word of a teammate or a title."""
     wanted = set(item_ids)
-    asks = {item["stream"]: item for item in board["items"]
-            if item["id"] in wanted and item.get("askedBy") == "team" and item.get("status") == "open"}
-    on_own = lambda card: "team" not in card and board_items.is_teammates(asks[card["id"]])  # an answer to an FYI note
-    cards = [card for card in board["streams"] if card["id"] in asks and not card.get("archived")
-             and (on_own(card) or (isinstance(card.get("team"), dict) and card.get("state") in ("incoming", "you")))]
-    if not cards:
+    cards = {card["id"]: card for card in board["streams"] if not card.get("archived")}
+    found = [(cards[item["stream"]], item) for item in board["items"] if item["id"] in wanted and item.get("askedBy") == "team" and isinstance(item.get("by"), dict)
+             and item.get("status") == "open" and item.get("stream") in cards]
+    if not found:
         return ""
-    head = board_push.names([card_label(card) or "a card" for card in cards])
-    team = cards[0].get("team") or {"role": "sender"}
-    first, role = asks[cards[0]["id"]], team.get("role")
-    name = str((first.get("by") or {}).get("name") or "a teammate")
-    tracking = isinstance(team.get("track"), dict)  # a tracking card's item names the change
-    title = first.get("title") if role == "sender" or tracking else name + " replied" if role == "answers" else "Note from " + name
     settings = next((m for m in board["meta"] if m["id"] == "settings"), {})
-    if settings.get("pushNumbersOnly") is True or len(head) + len(": ") + len(str(title)) > board_push.LIMIT:
-        return head
-    return head + ": " + str(title)
+    said = [who_wrote(item, card) for card, item in found]
+    while len(said) > 1 and len(", ".join(said)) > board_push.LIMIT:
+        said.pop()
+    if settings.get("pushNumbersOnly") is True or len(", ".join(said)) > board_push.LIMIT:
+        return board_push.names(list(dict.fromkeys(card_label(card) or "a card" for card, _ in found)))
+    return ", ".join(said)
 
 
 def print_push_text(project, item_ids, card_ids, session):

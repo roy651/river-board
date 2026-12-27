@@ -14,11 +14,13 @@ plugin.json has no heading here.
 - A note to you has **Answer** and **Make it a card**. A note for information has only Read, and its sender hears nothing.
 - **Your agent sees what a teammate wrote only when you send it on.** "Send to Claude" stands under the answer, on a card made from a note and beside a teammate's line in the chat. Before that Claude Code, Codex,
   Bob and Antigravity read "Alice answered. Not passed on to you." On a card you took over before this version, press "Send the note to Claude" once.
-- A teammate's note no longer wakes your session, so it is not pushed to your phone any more either. The phone page still counts the notes that wait.
+- The push to your phone for a teammate's note says who wrote and the card's number, "Alice wrote to you (W21)" or "Alice answered (W13)", and no word of the note or its title.
+- A session cannot close or change a wait, or an answer you have not read. After three days without a word the phone page has the card under Needs you too.
 - An agent that works without asking asks on a card with a teammate's text once you sent that text on, no longer before.
 - A note that looks like it holds a secret is held, with "Send anyway". The board's own tokens never go out.
 - The phone page says who gets your answer: "Send to Claude".
-- Teammates with an older board notice nothing, and the team's server needs no update. Cards that follow a note sent before go on as they were.
+- The team's server is ready for cards that belong to the whole team. Nothing of it shows on the board yet.
+- Teammates with an older board notice nothing, and notes work with a team's server that was not updated. Cards that follow a note sent before go on as they were.
 
 ## 0.54.0 (2026-12-27)
 

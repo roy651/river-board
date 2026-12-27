@@ -79,7 +79,7 @@ finish(Object.assign(result, { sent: calls2.map(([name, body]) => { const { clie
         self.assertEqual((result["buttons"][-3:], result["form"], result["focus"]), (["That is all", "Write back", "Send to Claude"], ["Send to Alice", "Cancel"], "writetext-reply-n-w1"))
         self.assertEqual(result["held"], ["Not sent: the text looks like it holds a GitHub token. Take it out, or send it as it is.Send anyway", "Which version?", ""])
         seen, item_id = ["hub-l-w1"], "reply-n-w1"
-        back = {"card": "w1", "item": item_id, "text": "Which version?", "waits": True, "seen": seen}
+        back = {"card": "w1", "item": item_id, "text": "Which version?", "waits": True, "to": ["alice"], "seen": seen}
         self.assertEqual(result["sent"], [["done", {"card": "w1", "item": item_id, "seen": seen}], ["passOn", {"card": "w1", "item": item_id, "text": "Try it on the test shop", "seen": seen}],
                                           ["writeBack", back], ["writeBack", dict(back, sendAnyway=["f1"])], ["passOn", {"card": "w1", "line": "hub-l-w1"}]])
         self.assertEqual((len(set(result["presses"])), result["gone"], result["links"]), (1, True, ["passline-hub-l-w1"]))
@@ -91,11 +91,25 @@ for (const id of ["w1", "w2", "w3"]) byId("head-" + id).click(); await wait(50);
 button(ask, "Keep waiting").click(); await wait(20); button(byId("src-w1-ireply-n-w1"), "Stop waiting").click(); await wait(20);
 button(byId("head-w2"), "Stop waiting").click(); await wait(20); button(byId("head-w2"), "Write again").click(); await wait(30); result.open = expanded.w2;
 type(byId("writetext-reply-n-w2"), "Did you see this?"); byId("writesend-reply-n-w2").click(); await wait(30);
-finish(Object.assign(result, { sent: calls2.map(([name, body]) => [name, body.item, body.waits]) }));
+finish(Object.assign(result, { sent: calls2.map(([name, body]) => [name, body.item, body.waits, body.to, body.seen].filter(x => x !== undefined)) }));
 """)
         self.assertEqual((result["ask"], result["refused"], result["line"]), (["Write again", "Keep waiting", "Stop waiting"], ["Write again", "Stop waiting"], ["Write again", "Stop waiting"]))
         self.assertEqual((result["closed"], result["open"]), (True, True))  # a press on the line does not fold the card
-        self.assertEqual(result["sent"], [["keepWaiting", "reply-n-w1", None], ["stopWaiting", "reply-n-w1", None], ["stopWaiting", "reply-n-w2", None], ["writeBack", "reply-n-w2", True]])
+        self.assertEqual(result["sent"], [["keepWaiting", "reply-n-w1"], ["stopWaiting", "reply-n-w1"], ["stopWaiting", "reply-n-w2"], ["writeBack", "reply-n-w2", True, ["alice"], []]])  # no answer was shown
+
+    def test_a_done_card_offers_no_write_again_and_what_went_on_no_second_send(self):
+        line = {"id": "hub-l-w2", "stream": "w2", "item": "", "who": "team", "kind": "reply", "by": ALICE, "text": "Yes, on both.", "at": AT, "passedOn": AT}
+        passed = answer("w2", ALICE, ALICE)
+        passed["replies"][0]["passedOn"] = AT
+        result = self.probe(self.board([card("w1", 1, "done"), card("w2", 2, "idle"), card("w3", 3, "idle")], [wait("w1", ALICE), passed, answer("w3", ALICE, ALICE)], talk=[line]), self.HELPERS + """
+openedStates.add("done"); for (const s of state.streams) expanded[s.id] = true; foldedStates.clear(); render(); await wait(50);
+const result = { done: buttons(byId("head-w1")).filter(t => t.includes("wait") || t.includes("Write")), passed: buttons(byId("src-w2-ireply-n-w2")).slice(-2), links: document.querySelectorAll('[id^="passline-"]').length };
+// It went on from the chat of another page a moment before: the words typed here stay.
+window.board.team.passOn = async () => ({ there: true }); type(byId("passtext-reply-n-w3"), "Try it"); byId("pass-reply-n-w3").click(); await wait(30);
+finish(Object.assign(result, { kept: byId("passtext-reply-n-w3").value, said: byId("movedText").textContent }));
+""")
+        self.assertEqual((result["done"], result["passed"], result["links"]), (["Stop waiting"], ["That is all", "Write back"], 0))
+        self.assertEqual((result["kept"], result["said"]), ("Try it", "Claude has it already. Your words did not go out: write them in the box at the bottom of the card."))
 
     def test_a_secret_holds_a_note_from_every_form_until_send_anyway(self):
         note, first = team_note("note-n1")
