@@ -470,7 +470,12 @@ class Connect:
         for other, answer in board_offers.answers(self.project).items():
             if other != sid and board_offers.connected_name(self.project, other) == name:
                 board_offers.write_answer(self.project, other, dict(answer, over=True) if board_offers.waits_to_join(self.project, other, answer) else {})
-        board_offers.write_answer(self.project, sid, dict({"answer": "connect", "name": name, "at": board_offers.now_iso()}, **more))
+        # The hook knows a press by its time, in whole seconds (`told`). A press within the second of the one it told last would count as that one,
+        # and the session would never hear of it.
+        at, told = board_offers.now_iso(), board_offers.offer_of(self.project, sid).get("told")
+        if told and at <= told:
+            at = stamp(parse_time(told) + timedelta(seconds=1))
+        board_offers.write_answer(self.project, sid, dict({"answer": "connect", "name": name, "at": at}, **more))
         self.store.end_marks.pop(name, None)
         if self.held(name, sid).get("closed"):
             self.store.records[sid]["names"].pop(name)  # it begins anew: that it was heard before says nothing of this Connect

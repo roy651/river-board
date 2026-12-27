@@ -16,6 +16,7 @@ import subprocess
 import sys
 import time
 import unittest
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
 from test_board import SKILL, wait_until
@@ -169,6 +170,19 @@ class GoneTest(NameBase):
                 self.assertEqual(self.rows()[OTHER_ID]["name"], "web-shop")
                 self.press(OTHER_ID, answer="no")
                 board_offers.write_answer(self.project, OTHER_ID, {})
+
+
+class PressTest(NameBase):
+    def test_a_connect_within_the_second_of_the_one_the_session_heard_last_is_heard_too(self):
+        """The hook knows a press by its time in whole seconds. On a fast machine two came within one, and the session never heard of the second."""
+        self.start_server()
+        hook = self.waker()
+        self.waits(ALPHA_ID, hook)
+        for told in (board_offers.now_iso(), (datetime.now(timezone.utc) + timedelta(seconds=2)).strftime("%Y-%m-%dT%H:%M:%SZ")):  # the second is of a press that was moved on itself
+            board_offers.write_json(board_offers.path_of(self.project, ALPHA_ID), dict(board_offers.offer_of(self.project, ALPHA_ID), told=told))
+            self.assertEqual(self.press(name="web-shop")[0], 200)
+            self.assertGreater(board_offers.answer_of(self.project, ALPHA_ID)["at"], told)
+        self.assertEqual(self.said(hook)[0], 2)
 
 
 class GraceTest(NameBase):
