@@ -736,6 +736,11 @@ The person keeps rules, decisions, recipes and findings in a drawer of their boa
   --sentence "..." --tags "a, b" --card <id>`. `--text` holds why, an example or the steps. `--entry <name>` proposes other words for one that is there. Do not ask about it on the card, and never write in the files of the drawer.
 - `board.py knowledge list [--kind rule|decision|recipe|finding]`, `knowledge find "<words>"` and `knowledge get <name>` show what the person said yes to. Look there when a card
   touches something they may have settled before. What it says was true on its date: check it before you build on it.
+- **The list** of their decisions, recipes and findings reaches you once, right after the rules, a line each ("river-board: what the person you work for kept from earlier work"), again
+  after a compaction, and what they kept since with your next wake. When a line touches your card, read the entry with `knowledge get <name>` before you start, not after.
+- **Say what became of it**: `board.py knowledge used <name> --helped`, or `--wrong --why "<what is wrong>"`, once per entry and card, when you know it. "Wrong" asks the person in
+  their drawer: do not ask them on a card too. `get` and `used` count for the card you work on. When several of yours run, add `--card <card>`. `knowledge compare` is for the person: it
+  shows what a search by words would have offered beside what you opened.
 
 ## Reading replies
 
