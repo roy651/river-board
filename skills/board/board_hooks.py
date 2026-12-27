@@ -271,48 +271,91 @@ def write_handed(board_dir, handed, sid, keys):
         board_doctor.ignore_in_git(board_dir, HANDED_LOCK)
 
 
-# The person's rules (board_knowledge.py). What a session was given last stands among the things it was handed, as one key.
-
-def rules_given(handed, sid):
-    import board_knowledge
-    keys = [key for key in handed.get(sid) or [] if str(key).startswith(board_knowledge.RULES_KEY)]
-    return keys[-1][len(board_knowledge.RULES_KEY):] if keys else None
+# The person's rules (board_knowledge.py). The rules a conversation was given whole stand in a file of its own, so that no number of other conversations
+# makes the board forget them. The file of one that was not heard of for GIVEN_DAYS goes.
+GIVEN_FOLDER = "rules_given"
+GIVEN_DAYS = 30
 
 
-def note_rules(board_dir, sid, key):
-    """`key` None: the session does not have them any more, since its agent shortened the conversation."""
-    import board_knowledge
+def rules_given(folder, sid):
+    """The rules this conversation was given, as board_knowledge.told names them, or []."""
+    import board
+    path = board.board_dir(folder) / GIVEN_FOLDER / (sid + ".json")
     try:
-        with handed_lock(board_dir):
-            handed = read_handed(board_dir)
-            handed[sid] = [held for held in handed.get(sid) or [] if not str(held).startswith(board_knowledge.RULES_KEY)]
-            write_handed(board_dir, handed, sid, [board_knowledge.RULES_KEY + key] if key else [])
+        found = json.loads(path.read_text(encoding="utf-8"))
+        os.utime(path)   # it was heard of now
+    except (OSError, ValueError):
+        return []
+    return [rule for rule in found if isinstance(rule, str)] if isinstance(found, list) else []
+
+
+def note_rules(folder, sid, rules):
+    """[]: it holds none, or does not know them any more since its agent shortened the conversation."""
+    import board
+    import board_doctor
+    import board_platform
+    given = board.board_dir(folder) / GIVEN_FOLDER
+    try:
+        if not given.is_dir():
+            given.mkdir()
+            board_doctor.ignore_in_git(given.parent, GIVEN_FOLDER + "/")
+        for old in given.iterdir():
+            if old.stat().st_mtime < time.time() - GIVEN_DAYS * 86400:
+                old.unlink()
+        temporary = given / (sid + "." + str(os.getpid()) + ".tmp")
+        temporary.write_text(json.dumps(rules), encoding="utf-8")
+        board_platform.replace(temporary, given / (sid + ".json"))
     except OSError:
         pass  # a board that never ran has no folder yet: the rules are given all the same, and once more later
 
 
-def rules_for_the_start(folder, sid):
-    """The person's rules for a session of this board that starts, or goes on after its conversation was shortened, or ""."""
-    import board
+def rules_for_the_start(folder, sid, beside=""):
+    """The person's rules for a session of this board that starts, or goes on after its conversation was shortened, or "". `beside`: what the hook
+    prints with them, which takes of the same room."""
     import board_knowledge
     if not folder:
         return ""
-    text, key = board_knowledge.rules_at_start(folder)
-    if sid and (text or rules_given(read_handed(board.board_dir(folder)), sid)):
-        note_rules(board.board_dir(folder), sid, key)
+    before = rules_given(folder, sid) if sid else []
+    room = min(board_knowledge.ROOM - board_knowledge.BESIDE, board_knowledge.ROOM - board_knowledge.size_of(beside + "\n\n"))
+    text, rules = board_knowledge.rules_at_start(folder, before, room)
+    if sid and (rules or before):
+        note_rules(folder, sid, rules)
     return text
 
 
-def changed_rules(folder, sid):
-    """The rules for a session in the middle of its work, when they are others than it was given last, or ""."""
+def changed_rules(folder, sid, beside="", room=None):
+    """The rules for a session in the middle of its work, when they are others than it was given, or "". Where `beside` leaves no room for them in what a
+    hook prints, a line in their place says so, and they come with the next prompt."""
     import board
     import board_knowledge
-    if not (folder and sid and board.board_dir(folder).is_dir()):
+    if not (folder and sid and SESSION_ID.match(sid) and board.board_dir(folder).is_dir()):
         return ""
-    text, key = board_knowledge.rules_since(folder, rules_given(read_handed(board.board_dir(folder)), sid))
-    if text:
-        note_rules(board.board_dir(folder), sid, key)
+    text, rules = board_knowledge.rules_since(folder, rules_given(folder, sid))
+    if rules is None:
+        return ""
+    if room and board_knowledge.size_of(joined(beside, text)) > room:
+        return RULES_WAIT
+    note_rules(folder, sid, rules)
     return text
+
+
+RULES_WAIT = "river-board: the person's rules changed. They come with your next prompt. Read them now with: board.py knowledge list --kind rule"
+WAITING_LATER = "Replies wait on the board for you. They come with the person's next prompt."
+
+
+def in_room(rules, status, waiting):
+    """What the start hook prints with rules in it: the rules whole, then as much of the status and of what waits as there is room for."""
+    from board_knowledge import ROOM, size_of
+    if not rules:
+        return joined(status, waiting)
+    if waiting and size_of(joined(rules, status, waiting)) > ROOM - 200:
+        waiting = WAITING_LATER
+    lines, cut = status.split("\n"), "(More: board.py status)"
+    if size_of(joined(rules, status, waiting)) > ROOM - 200:
+        while lines and size_of(joined(rules, "\n".join(lines + [cut]), waiting)) > ROOM - 200:
+            lines.pop()
+        status = "\n".join(lines + [cut])
+    return joined(rules, status, waiting)
 
 
 def joined(*parts):
@@ -467,7 +510,7 @@ def start(hook):
     adapter, sid, server, folder, session, hook_folder = server_of(hook)
     note_session(adapter, folder, hook)
     line = board_line(adapter, hook, sid, folder, server)
-    rules = rules_for_the_start(folder, sid)
+    rules = rules_for_the_start(folder, sid, line)
     if not adapter.REPLIES_THROUGH_HOOKS:
         line = joined(line, adapter.context("start", rules))
     if not server:
@@ -488,33 +531,42 @@ def start(hook):
     text = "river-board: this folder works on a board as session " + str(session) + "." + scripts + " Its status:\n" + status
     waiting = "" if os.environ.get(DRIVEN_VARIABLE) else replies_text(server, folder, session, sid)
     named = session_line(adapter, session)
-    return adapter.hook_output("start", joined((named + "\n" if named else "") + text, rules, waiting))
+    return adapter.hook_output("start", in_room(rules, (named + "\n" if named else "") + text, waiting))
 
 
 def prompt(hook):
+    import board_knowledge
     adapter, sid, server, folder, session, hook_folder = server_of(hook)
     note_session(adapter, folder, hook)
-    if not server:
-        return ""
-    seen(server, sid, "prompt", hook_folder, session)
     if not adapter.REPLIES_THROUGH_HOOKS:
-        return adapter.context("prompt", changed_rules(folder, sid))
+        rules = adapter.context("prompt", changed_rules(folder, sid))
+        if server:
+            with contextlib.suppress(OSError):
+                seen(server, sid, "prompt", hook_folder, session)
+        return rules
+    if not server:
+        return "" if os.environ.get(DRIVEN_VARIABLE) else adapter.hook_output("prompt", changed_rules(folder, sid))
+    try:
+        seen(server, sid, "prompt", hook_folder, session)
+    except OSError:
+        return adapter.hook_output("prompt", changed_rules(folder, sid))
     if os.environ.get(DRIVEN_VARIABLE) and str(hook.get("prompt") or "").startswith(SAID_NO):
         return ""  # what came since the turn began waits for the next one
     waiting = replies_text(server, folder, session, sid)
     named = session_line(adapter, session)
-    # A turn the board runs for nothing is not begun (board_handover.blocks), so changed rules go with a reply there.
-    rules = changed_rules(folder, sid) if waiting or not os.environ.get(DRIVEN_VARIABLE) else ""
-    return adapter.hook_output("prompt", joined((named + "\n" if named and waiting else "") + waiting, rules))
+    said, driven = (named + "\n" if named and waiting else "") + waiting, bool(os.environ.get(DRIVEN_VARIABLE))
+    # A turn the board runs for nothing is not begun (board_handover.blocks), so changed rules go with a reply there. What that hands over is no hook's output.
+    room = None if driven and getattr(adapter, "DRIVE_HANDS_OVER", False) else board_knowledge.ROOM
+    rules = changed_rules(folder, sid, said, room) if waiting or not driven else ""
+    return adapter.hook_output("prompt", joined(said, rules))
 
 
 def compacted(hook):
     """An agent whose start hook does not run again after it shortened a conversation, and that says so with an event of its own (IBM Bob): the
     rules go with the next prompt."""
-    import board
     _, sid, _, folder, _, _ = server_of(hook)
-    if folder and sid and rules_given(read_handed(board.board_dir(folder)), sid):
-        note_rules(board.board_dir(folder), sid, None)
+    if folder and sid and rules_given(folder, sid):
+        note_rules(folder, sid, [])
 
 
 def stop(hook):
@@ -676,6 +728,8 @@ def run(event, hook, said):
 
 
 def main():
+    import board_platform
+    board_platform.utf8_console()   # a rule can be in any language
     output = sys.stdout
     sys.stdout = sys.stderr = open(os.devnull, "w")
     try:

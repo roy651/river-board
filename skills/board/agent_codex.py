@@ -206,9 +206,9 @@ def hook_output(event, text):
     if not text:
         return ""
     if event == "stop":
-        return json.dumps({"decision": "block", "reason": text})
+        return json.dumps({"decision": "block", "reason": text}, ensure_ascii=False)
     names = {"start": "SessionStart", "prompt": "UserPromptSubmit"}
-    return json.dumps({"hookSpecificOutput": {"hookEventName": names[event], "additionalContext": text}})
+    return json.dumps({"hookSpecificOutput": {"hookEventName": names[event], "additionalContext": text}}, ensure_ascii=False)
 
 
 # A Claude Code conversation is told at a turn end that its waiter ended, and given its board line at a resume (see
