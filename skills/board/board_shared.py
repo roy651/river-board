@@ -7,18 +7,22 @@ board's commands, not a wall: the files on the disk hold the words.
 
 Files, all readable by the owner only:
   data/team_cards/<card id>.json   the copy of one discussion, {card, lines}, beside the team's cache
-  data/team_cards.json             {can, fetchedAt}: whether the hub keeps discussions, and when it last answered
-  team_marks.json                  the person's own: {cards: {<card id>: {read, follow, mute}}, refused: [...]}. `read` is the number of the
-                                   last chat line they saw, `refused` holds their lines that the hub did not take, with why
+  data/team_cards.json             {can, fetchedAt, gone}: whether the hub keeps discussions, and when it last answered, and
+                                   who deleted which discussion ({<card id>: name})
+  team_marks.json                  the person's own: {cards: {<card id>: {read, line, names, follow, mute}}, refused: [...], left: [...]}. `read` is
+                                   the number of the last chat line they saw and `line` its id, `names` the ids of the lines naming them
+                                   that they saw, `refused` holds their lines that the hub did not take, with why, and `left`
+                                   those from a team the board has left since
 
 The copy follows the hub by each card's `stamp`: the list is compared at each connect and on `resync`, and one card is read at an event
 `shared`. A chat line goes out through the outbox of the link, with the page's press as its id, so it also waits for a hub that is away.
 All else needs the hub's answer at once.
 
 The person follows a card they started, wrote on or were named in, and one they pressed Follow on. Its lines by others are new until the
-page showed them. Mute stops that, but never for a line that names the person. Such a line goes to their phone: meta/named has who and
+page showed them. Mute stops that, but never for a line that names the person, which is read once that very line was on the screen. Such a line goes to their phone: meta/named has who and
 when, and no word of it, for the home session's waiter."""
 
+import hashlib
 import http.client
 import json
 import re
@@ -84,7 +88,7 @@ class SharedCards:
         self.changed = {}                   # card id -> its stamp, as an event or an answer named it since
         self.landed = {}                    # press -> the line the hub took, until the copy has it
         self.cards = {}                     # card id -> {card, lines}
-        self.can, self.fetched_at = False, None
+        self.can, self.fetched_at, self.gone = False, None, {}
         self.load()
 
     # The copy.
@@ -97,7 +101,7 @@ class SharedCards:
 
     def load(self):
         kept = self.read(self.data() / STATE_FILE)
-        self.can, self.fetched_at = kept.get("can") is True, kept.get("fetchedAt")
+        self.can, self.fetched_at, self.gone = kept.get("can") is True, kept.get("fetchedAt"), kept.get("gone") if isinstance(kept.get("gone"), dict) else {}
         for path in sorted((self.data() / FOLDER).glob("*.json")):
             held = self.read(path)
             if isinstance(held.get("card"), dict) and isinstance(held.get("lines"), list) and held["card"].get("id") == path.stem:
@@ -175,6 +179,7 @@ class SharedCards:
         with self.lock:
             self.on_the_same_team(membership)
             self.can = can
+            self.gone = {card["id"]: card["deleted"]["by"]["name"] for card in listed if card.get("kind") == KIND and "deleted" in card}
             gone = [card_id for card_id in self.cards if card_id not in there] if can else []  # a hub that went back a version keeps them, and so does the copy
             due = [card_id for card_id, card in there.items() if (self.cards.get(card_id) or {"card": {}})["card"].get("stamp") != card.get("stamp")]
         for card_id in gone:
@@ -187,7 +192,11 @@ class SharedCards:
         with self.lock:
             self.on_the_same_team(membership)
             self.fetched_at = now_text()
-            self.write(self.data() / STATE_FILE, {"can": self.can, "fetchedAt": self.fetched_at})
+            self.keep_state()
+
+    def keep_state(self):
+        """Called with the lock."""
+        self.write(self.data() / STATE_FILE, {"can": self.can, "fetchedAt": self.fetched_at, "gone": self.gone})
 
     def on_the_same_team(self, membership):
         """Called with the lock before the copy changes: what was read of a team the board left meanwhile is not kept."""
@@ -213,10 +222,24 @@ class SharedCards:
             return
         with self.lock:
             self.on_the_same_team(membership)
+            self.mark_the_same(card_id, found["lines"])
             self.cards[card_id] = {"card": found["card"], "lines": found["lines"]}
             self.write(self.file_of(card_id), self.cards[card_id])
             for line in found["lines"]:
                 self.landed.pop(line["id"], None)
+
+    def mark_the_same(self, card_id, lines):
+        """The read mark goes back to the last line that is the same as before, when other lines stand under its number now, or none: the
+        hub's data was restored from a backup. A line is told by its id, which stays when it is taken back. Called with the lock,
+        before the copy is replaced."""
+        marks = self.marks()
+        mark, now = marks["cards"].get(card_id) or {}, {line["n"]: line["id"] for line in lines}
+        if not mark.get("read") or now.get(mark["read"]) == mark.get("line"):
+            return
+        held = (self.cards.get(card_id) or {"lines": []})["lines"]
+        same = max((line["n"] for line in held if line["n"] <= mark["read"] and now.get(line["n"]) == line["id"]), default=0)
+        marks["cards"][card_id] = dict(mark, read=same, line=now.get(same))
+        self.keep_marks(marks)
 
     def from_hub(self, card_id, start):
         """{card, lines, withdrawn} with the lines from number `start` on, or None for a card that is gone, or of another kind. The card's
@@ -230,6 +253,10 @@ class SharedCards:
                     return None
                 raise
             if "deleted" in answer["card"] or answer["card"].get("kind") != KIND:
+                if "deleted" in answer["card"]:
+                    with self.lock:
+                        self.gone[card_id] = answer["card"]["deleted"]["by"]["name"]
+                        self.keep_state()
                 return None
             first = first or answer
             lines += answer["lines"]
@@ -246,11 +273,16 @@ class SharedCards:
                 self.keep_marks(marks)
 
     def forget(self):
-        """The board left the team: its copy goes, and the marks, whose cards are gone with it."""
+        """The board left the team: its copy goes, and the marks, whose cards are gone with it. The person's lines that were never posted stay,
+        to be copied."""
         with self.lock:
-            self.cards, self.changed, self.landed, self.can, self.fetched_at, self.all_due = {}, {}, {}, False, None, True
-            for path in (self.data() / STATE_FILE, self.link.board_dir / MARKS_FILE):
-                path.unlink(missing_ok=True)
+            self.cards, self.changed, self.landed, self.can, self.fetched_at, self.all_due, self.gone = {}, {}, {}, False, None, True, {}
+            (self.data() / STATE_FILE).unlink(missing_ok=True)
+            marks = self.marks()
+            if marks["refused"] or marks["left"]:
+                self.keep_marks({"cards": {}, "refused": [], "left": marks["left"] + marks["refused"]})
+            else:
+                (self.link.board_dir / MARKS_FILE).unlink(missing_ok=True)
             shutil.rmtree(self.data() / FOLDER, ignore_errors=True)
         self.said_changed()
 
@@ -264,8 +296,7 @@ class SharedCards:
 
     def marks(self):
         kept = self.read(self.link.board_dir / MARKS_FILE)
-        cards, refused = kept.get("cards"), kept.get("refused")
-        return {"cards": cards if isinstance(cards, dict) else {}, "refused": refused if isinstance(refused, list) else []}
+        return {"cards": kept["cards"] if isinstance(kept.get("cards"), dict) else {}, **{name: kept[name] if isinstance(kept.get(name), list) else [] for name in ("refused", "left")}}
 
     def keep_marks(self, marks):
         self.write(self.link.board_dir / MARKS_FILE, marks)
@@ -274,42 +305,43 @@ class SharedCards:
         return (self.link.team() or {}).get("memberId")
 
     def news(self, held, mark, me):
-        """(follows, the lines new to the person, those of others that name them and they have not seen)."""
+        """(follows, the lines new to the person, those of others that name them and that were not on their screen)."""
         card, lines, read = held["card"], held["lines"], mark.get("read") or 0
         mine = [line["n"] for line in lines if person_id(line["by"]) == me or me in line["names"]]
         since = 0 if me in (person_id(card["createdBy"]), person_id(card["owner"])) or mark.get("follow") else min(mine, default=None)
-        unread = [line for line in lines if line["n"] > read and person_id(line["by"]) != me and "withdrawn" not in line]
-        new = [] if since is None or mark.get("mute") else [line for line in unread if line["n"] >= since]
-        return since is not None, new, [line for line in unread if me in line["names"]]
+        others, seen = [line for line in lines if person_id(line["by"]) != me and "withdrawn" not in line], set(mark.get("names") or [])
+        new = [] if since is None or mark.get("mute") else [line for line in others if line["n"] > read and line["n"] >= since]
+        return since is not None, new, [line for line in others if me in line["names"] and line["id"] not in seen]
 
     def note_named(self):
         """Writes the lines that name the person, which they have not seen, into meta/named, for the phone: who and when. What the home session's
-        waiter was woken for keeps its mark (`told`)."""
+        waiter was woken for keeps its mark (`told`), and what the phone line said (`pushed`)."""
         store, me = self.link.store, self.me()
         with self.lock:
             marks = self.marks()["cards"]
-            found = [{"id": card_id + "-" + str(line["n"]), "by": str(line["by"]["name"]), "at": line["at"], "told": False}
+            found = [{"id": line["id"], "by": str(line["by"]["name"]), "at": line["at"], "told": False, "pushed": False}
                      for card_id, held in self.cards.items() for line in self.news(held, marks.get(card_id) or {}, me)[2]] if me else []
         found = sorted(found, key=lambda line: line["at"])[-NAMED_MOST:]
         with store.lock:
             doc = store.get("meta", NAMED)
             before = doc["data"].get("lines") or [] if doc else []
-            told = {line["id"] for line in before if line.get("told")}
-            lines = [dict(line, told=line["id"] in told) for line in found]
+            known = {line["id"]: line for line in before}
+            lines = [known.get(line["id"], line) for line in found]
             if lines != before:
                 store.write([{"op": "set", "collection": "meta", "doc_id": NAMED, "data": {"lines": lines}}])
 
     # What the page reads.
 
     def list(self, body):
-        """Every discussion as the page lists it, whether the hub can and answers, and the person's lines it did not take."""
+        """Every discussion as the page lists it, whether the hub can and answers, the person's lines it did not take, those
+        of a team the board has left (`left`), and who deleted which (`gone`)."""
         on = self.on_team()
         pending = self.pending() if on else {}
         with self.lock:
             marks, me, admin = self.marks(), self.me(), on and self.link.permissions()["admin"]
             cards = [self.row(held, marks["cards"].get(card_id) or {}, pending.get(card_id, []), me, admin) for card_id, held in self.cards.items()] if on and self.can else []
             return {"can": on and self.can, "cards": sorted(cards, key=lambda card: card["updatedAt"], reverse=True), "hubOk": self.link.state == "connected",
-                    "fetchedAt": self.fetched_at, "refused": marks["refused"] if on else []}
+                    "fetchedAt": self.fetched_at, "refused": marks["refused"] if on else [], "left": marks["left"] + ([] if on else marks["refused"]), "gone": self.gone if on else {}}
 
     def on_team(self):
         return self.link.team() is not None and not self.link.removed() and not self.link.leaving()
@@ -321,7 +353,7 @@ class SharedCards:
         return dict({key: card.get(key) for key in ("id", "title", "state", "owner", "createdBy", "createdAt", "updatedAt", "outcome")},
                     key=" ".join([str(card.get("stamp"))] + [line["id"] for line in pending]), summary=bool(card["summary"]["blocks"]),
                     lines=len(lines), writers=sorted({line["by"]["name"] for line in lines}, key=str.casefold), pending=len(pending), follows=follows, muted=mark.get("mute") is True,
-                    new=len(new), named=len(named), read=mark.get("read") or 0, leads=self.leads(card, me), mayDelete=bool(admin) or person_id(card["owner"]) == me)
+                    new=len(new), named=[line["n"] for line in named], read=mark.get("read") or 0, leads=self.leads(card, me), mayDelete=bool(admin) or person_id(card["owner"]) == me)
 
     @staticmethod
     def leads(card, me):
@@ -366,9 +398,9 @@ class SharedCards:
         return acts[act](body)
 
     def mark(self, body):
-        """{card, read: the number of the last line seen, or follow, or mute}."""
+        """{card, read: the number of the last line seen, names: the numbers of lines naming the person that were on the screen, or follow, or mute}."""
         held = self.held(body)
-        card_id, last = held["card"]["id"], held["lines"][-1]["n"] if held["lines"] else 0
+        card_id, last, ids = held["card"]["id"], held["lines"][-1]["n"] if held["lines"] else 0, {line["n"]: line["id"] for line in held["lines"]}
         with self.lock:
             marks = self.marks()
             mark = dict(marks["cards"].get(card_id) or {})
@@ -378,6 +410,10 @@ class SharedCards:
                 mark.update(follow=True, mute=False, read=last)  # what was there before is no news
             if isinstance(body.get("mute"), bool):
                 mark["mute"] = body["mute"]
+            if mark.get("read"):
+                mark["line"] = ids.get(mark["read"])
+            if isinstance(body.get("names"), list):
+                mark["names"] = list(dict.fromkeys((mark.get("names") or []) + [ids[n] for n in body["names"] if type(n) is int and n in ids]))
             if mark != marks["cards"].get(card_id):
                 marks["cards"][card_id] = mark
                 self.keep_marks(marks)
@@ -429,7 +465,11 @@ class SharedCards:
         text = self.text_of(body)
         self.refuse_secret([title, text], body)
         card_id = self.to_hub("create", press, kind=KIND, title=title, blocks=[])
-        self.post(card_id, press + "-1", text, body.get("names"), title)
+        # The hub knows the press from before, when its answer was lost and the person corrected the words since: no second card.
+        summary = (self.cards.get(card_id) or {"card": {"summary": None}})["card"]["summary"]
+        if summary and summary["title"] != title and summary["version"] == 1:
+            self.to_hub("summary", press + "-t", card=card_id, version=1, title=title, blocks=summary["blocks"])
+        self.post(card_id, press + "-" + hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:8], text, body.get("names"), title)
         return {"card": card_id}
 
     def withdraw(self, body):
@@ -529,7 +569,7 @@ class SharedCards:
     def drop_refused(self, body):
         with self.lock:
             marks = self.marks()
-            self.keep_marks(dict(marks, refused=[one for one in marks["refused"] if one["press"] != body.get("press")]))
+            self.keep_marks(dict(marks, **{name: [one for one in marks[name] if one["press"] != body.get("press")] for name in ("refused", "left")}))
         self.said_changed()
         return {}
 
@@ -539,21 +579,30 @@ class SharedCards:
 def to_tell(meta):
     """The lines that name the person and that the home session was not woken for yet."""
     lines = (next((doc for doc in meta if doc["id"] == NAMED), {})).get("lines") or []
-    recent = lambda line: datetime.now(timezone.utc) - (board_team.parse_utc(line.get("at")) or datetime.min.replace(tzinfo=timezone.utc)) <= PUSH_WITHIN
-    return [line for line in lines if line.get("told") is not True and recent(line)]
+    return [line for line in lines if line.get("told") is not True and is_recent(line)]
 
 
-def told_write(meta, lines):
-    """The write that marks these as told."""
-    ids = {line["id"] for line in lines}
-    kept = (next((doc for doc in meta if doc["id"] == NAMED), {})).get("lines") or []
-    return {"op": "update", "collection": "meta", "doc_id": NAMED, "data": {"lines": [dict(line, told=True) if line["id"] in ids else line for line in kept]}}
+def is_recent(line):
+    at = board_team.parse_utc(line.get("at"))
+    return at is not None and datetime.now(timezone.utc) - at <= PUSH_WITHIN
+
+
+def stamped(lines, these, field):
+    """The lines of meta/named with this field set on these: `told` once the waiter woke for them, `pushed` once the phone line said them."""
+    ids = {line["id"] for line in these}
+    return [dict(line, **{field: True}) if line["id"] in ids else line for line in lines]
+
+
+def to_push(meta):
+    """The lines that the phone has not said yet, as far as they are recent."""
+    lines = (next((doc for doc in meta if doc["id"] == NAMED), {})).get("lines") or []
+    return [line for line in lines if line.get("pushed") is not True and is_recent(line)]
 
 
 def push_line(meta):
-    """"Avery named you in a discussion", or "" when the person has seen it meanwhile."""
+    """"Avery named you in a discussion", or "" when the person has seen it meanwhile. It names nobody the phone was told of before."""
     docs = {doc["id"]: doc for doc in meta}
-    names = list(dict.fromkeys(str(line.get("by")) for line in (docs.get(NAMED) or {}).get("lines") or []))
+    names = list(dict.fromkeys(str(line.get("by")) for line in to_push(meta)))
     if not names:
         return ""
     if (docs.get("settings") or {}).get("pushNumbersOnly") is True or len(names) > 3:

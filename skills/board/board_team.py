@@ -806,6 +806,8 @@ class TeamLink:
         outbox = self.change_outbox(lambda outbox: [])
         why = "the hub did not take it before you left " + str(self.team_name())
         for entry in outbox:
+            if entry["path"] == board_shared.LINE:
+                self.shared.refused(entry, "it may have arrived: the team's server did not answer before you left" if entry.get("tried") else why)
             if self.store is None or not carries_words(entry):
                 continue
             if entry.get("tried"):

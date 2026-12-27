@@ -137,6 +137,155 @@ class PressTest(PeopleCase):
         b.click("#line-disc-" + last + "-1")
         self.until(lambda: self.rows(self.blake)[last]["read"] == 1)
 
+    def test_words_on_a_discussion_somebody_deletes_stay_in_its_place(self):
+        b = self.page(self.blake, "blake")
+        for view in ("stacked", "split"):
+            with self.subTest(view):
+                card, other = self.opened(self.alice), self.opened(self.alice, "Prices", "Net or gross?")
+                self.reaches(self.blake, card), self.reaches(self.blake, other)
+                b.run("setView('%s')" % view)
+                self.discussion(self.blake, card, b)
+                b.click(self.box(card))
+                b.type("The calm one, because")
+                self.ask_board(self.alice, "delete", card=card, press=press())
+                b.until('document.querySelector("#gonenew-disc-%s")' % card)
+                here = 'document.querySelector("#streams [data-stream=disc-%s]")' % card
+                self.assertEqual(b.run("return [%s.querySelector('.notechanged').textContent, %s.querySelector('pre').textContent, wordsNotSent(), %s.querySelectorAll('.copy').length]" % (here, here, here)),
+                                 ["Alice deleted this discussion. Your words are kept.", "The calm one, because", True, 1])
+                b.run("await new Promise(done => setTimeout(done, 400))")
+                b.go()  # a reload keeps them too
+                b.until('document.querySelector("#gonenew-disc-%s")' % card)
+                b.click("#gonenew-disc-" + card)
+                self.assertEqual(b.run("return [discForm.hidden, discTitle.value, discText1.value, !!%s]" % here), [False, TITLE, "The calm one, because", False])
+                b.press("Cancel")
+                self.ask_board(self.alice, "delete", card=other, press=press())
+
+    def test_a_changed_summary_and_a_closing_sentence_are_kept_too(self):
+        card = self.opened(self.alice)
+        self.ask_board(self.alice, "summary", card=card, version=1, text="Two drafts.", press=press())
+        a = self.page(self.alice, "alice")
+        self.discussion(self.alice, card, a)
+        a.click("#tab-updates-disc-" + card)
+        a.press("Edit the summary")
+        self.assertEqual(a.run('return discWords("disc-%s")' % card), [])  # nothing of the person's yet
+        a.type(" Calm wins.")
+        a.press("Actions")
+        a.press("Close...")
+        a.type("We take the calm one")
+        self.ask_board(self.alice, "delete", card=card, press=press())
+        a.until('document.querySelector("#goneoff-disc-%s")' % card)
+        self.assertEqual(a.run('return document.querySelector("[data-stream=disc-%s] pre").textContent' % card), "We take the calm one\n\nTwo drafts. Calm wins.")
+        a.press("Put them away")
+        a.until("!discCards().length && !document.querySelector('.stream.disc')")
+
+    def test_a_line_that_names_one_is_read_when_it_was_on_the_screen(self):
+        b = self.page(self.blake, "blake")
+        for view in ("stacked", "split"):
+            with self.subTest(view):
+                card = self.opened(self.alice, "In the " + view + " view")
+                for n in range(2):
+                    self.says(self.alice, card, "@Blake, question " + str(n), names=["blake"])
+                for n in range(8):
+                    self.says(self.alice, card, "More of it, line " + str(n))
+                self.reaches(self.blake, card, 11)
+                b.run("setView('%s')" % view)
+                self.discussion(self.blake, card, b)
+                b.click("#line-disc-%s-11" % card)
+                self.until(lambda: self.rows(self.blake)[card]["read"] == 11)
+                b.until('!discCard("disc-%s").disc.new' % card)
+                self.assertEqual(self.rows(self.blake)[card]["named"], [2, 3])
+                self.assertEqual(b.run('return [document.querySelector("#named-disc-%s").textContent, %s.querySelector(".n").textContent]' % (card, TEAM_TAB)), ["2 name you", "1"])
+                b.click("#named-disc-" + card)
+                b.until('document.querySelector("#line-disc-%s-2.jumpmark")' % card)
+                self.until(lambda: 2 not in self.rows(self.blake)[card]["named"])
+                b.click("#line-disc-%s-3" % card)
+                b.until("!" + TEAM_TAB + '.querySelector(".n")')
+
+    def test_a_folded_group_says_that_one_names_the_person_and_the_number_opens_it(self):
+        card, other = self.opened(self.alice, text="@Blake?", names=["blake"]), self.opened(self.alice, "Prices", "Net or gross?")
+        self.ask_board(self.alice, "close", card=card, outcome="The calm one.", press=press())
+        self.until(lambda: self.rows(self.blake).get(card, {}).get("state") == "closed" and other in self.rows(self.blake))
+        for view in ("stacked", "split"):
+            with self.subTest(view):
+                b = self.page(self.blake, "blake")
+                b.run("setView('%s')" % view)
+                b.click('[id^="tab-t:"] .teamname')
+                b.until('document.querySelector("#band-closed .pill.you")')
+                self.assertEqual(b.run('return [document.querySelector("#band-closed .pill.you").textContent, document.querySelector("#band-closed").getAttribute("aria-expanded")]'), ["one names you", "false"])
+                b.click('[id="tab-*"]')
+                b.click('[id^="tab-t:"] .n')
+                b.until('document.querySelector("#band-closed").getAttribute("aria-expanded") === "true"')
+                self.assertEqual(b.run("return " + GROUP % "closed"), [card])
+                b.browser.send("Page.navigate", b.page, url="about:blank")
+
+    def test_new_discussion_shows_its_form_on_the_teams_page_too(self):
+        self.reaches(self.alice, self.opened(self.alice))
+        a = self.page(self.alice, "alice")
+        a.until("discs.can")
+        a.click('[id^="info-t:"]')
+        a.until("teamOn")
+        a.click("#newStream")
+        a.click("#addDisc")
+        self.assertEqual(a.run("const r = discTitle.getBoundingClientRect(); return [document.activeElement.id, r.height > 0 && r.top >= 0 && r.bottom <= innerHeight]"), ["discTitle", True])
+        a.type("Prices")
+        a.key("Enter")
+        a.type("Net or gross?")
+        a.key("Enter")
+        a.until("!teamOn && [...document.querySelectorAll('#streams .talk .txt')].some(e => e.textContent === 'Net or gross?')")
+
+    def test_collapse_all_and_expand_all_take_them_along(self):
+        card = self.opened(self.alice)
+        a = self.page(self.alice, "alice")
+        a.click('[id^="tab-t:"]')
+        a.until("discCards().length")
+        for button, state in (("#expandAll", "true"), ("#collapseAll", "false")):
+            a.click(button)
+            self.assertEqual(a.run('return document.querySelector("#head-disc-%s").getAttribute("aria-expanded")' % card), state)
+
+    def test_leaving_says_what_is_not_posted_and_it_can_be_copied_then(self):
+        card = self.opened(self.alice)
+        self.reaches(self.blake, card)
+        self.blake.stop()
+        (self.blake.board_dir / "team_marks.json").write_text(json.dumps({"cards": {}, "refused": [
+            {"press": press(), "card": card, "title": TITLE, "text": "One line too many", "why": "a card holds at most 2000 lines", "at": "2026-12-01T10:00:00Z"}]}))
+        self.blake.start()
+        self.until(lambda: self.blake.team_state() == "connected")
+        b = self.page(self.blake, "blake")
+        self.discussion(self.blake, card, b)
+        b.click(self.box(card))
+        b.type("Half a thought")
+        self.assertIn("2 texts of yours for discussions are not posted yet.", b.run("return leaveQuestion(team.link)"))
+        b.run("window.confirm = () => true")
+        b.click('[id^="info-t:"]')
+        b.click("#teamTab-settings")
+        b.press("Leave")
+        b.until('document.querySelectorAll(".leftnote").length === 2')
+        self.assertEqual(sorted(b.run('return [...document.querySelectorAll(".leftnote pre")].map(e => e.textContent)')), ["Half a thought", "One line too many"])
+        b.click('([...document.querySelectorAll("[id^=leftline-] button")].find(e => e.textContent === "Discard"))')
+        b.until('document.querySelectorAll(".leftnote").length === 1')
+
+    def test_a_panel_in_a_low_window_lies_under_the_header_and_is_whole(self):
+        """The menu's panel is the shared one: that of an ordinary card is measured too."""
+        card = self.opened(self.alice)
+        for view, width, height in (("stacked", 1280, 480), ("stacked", 900, 420), ("split", 1280, 480), ("stacked", 400, 480)):
+            with self.subTest(view=view, width=width, height=height):
+                a = self.page(self.alice, "alice", width=width, height=height)
+                a.run("setView('%s')" % view)
+                self.discussion(self.alice, card, a)
+                self.whole_panel(a, "disc-" + card, "Close...")
+                a.press("Leave it open")
+                a.click('[id="tab-*"]')
+                a.run('chooseCard("w12"); expanded.w12 = true; openedStates.add("idle"); render();')
+                self.whole_panel(a, "w12", "Move under...")
+                a.browser.send("Page.navigate", a.page, url="about:blank")
+
+    def whole_panel(self, person, id, entry):
+        person.click("#actions-" + id)
+        person.press(entry)
+        look = person.run("""await new Promise(done => setTimeout(done, 100)); const p = document.getElementById("panel-%s"), r = p.getBoundingClientRect(), head = p.querySelector(".sub") || p.firstElementChild; p.scrollTop = 0; const h = head.getBoundingClientRect(), on = document.elementFromPoint(h.left + 5, h.top + h.height / 2);
+const pane = cardPane(); return [r.top >= (pane ? pane.getBoundingClientRect().top : headerBottom()) - 1, r.bottom <= innerHeight + 1, p.contains(on)];""" % id)
+        self.assertEqual(look, [True, True, True], (id, person.run("return innerHeight")))
+
     def test_two_edits_of_the_summary_stand_side_by_side(self):
         card = self.opened(self.alice)
         a = self.page(self.alice, "alice")

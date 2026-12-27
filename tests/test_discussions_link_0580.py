@@ -8,14 +8,18 @@ Run from the plugin folder:
 import http.client
 import json
 import secrets
+import tempfile
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
 
 from test_hub import wait_until
 from test_notes_clear_0550 import SECRET, NotesCase
 import board
 import board_shared
+import board_team
 
 WORD = "marmalade"  # stands in every text of a colleague here: it must reach no agent
 
@@ -130,6 +134,100 @@ class CopyTest(DiscussionCase):
         self.until(lambda: self.texts(blake, card)[0] == ("Alice", None))
         self.assertEqual((self.texts(self.alice, card)[0], self.texts(blake, card)[1]), (("Alice", None), ("Alice", "And a third.")))
 
+    def hub_as_before(self, card, lines):
+        """The hub's data goes back to a copy in which this chat had so many lines."""
+        self.hub.stop()
+        chat = self.hub.data / "shared" / (card + ".jsonl")
+        chat.write_text("".join(line + "\n" for line in chat.read_text().splitlines()[:lines]))
+        self.hub.restart()
+
+    def test_after_a_restored_backup_the_read_mark_is_on_the_last_line_that_is_the_same(self):
+        blake = self.joined("Blake")
+        card = self.opened(self.alice)
+        self.reaches(blake, card)
+        self.ask_board(blake, "mark", card=card, follow=True)
+        for n in range(2, 6):
+            self.says(self.alice, card, "@Blake, line " + str(n), names=["blake"])
+            self.reaches(blake, card, n)
+        self.ask_board(blake, "mark", card=card, read=5, names=[2, 3, 4, 5])
+        self.assertEqual((self.rows(blake)[card]["read"], self.rows(blake)[card]["named"]), (5, []))
+        self.hub_as_before(card, 1)
+        self.reaches(blake, card, 1), self.reaches(self.alice, card, 1)
+        self.assertEqual(self.rows(blake)[card]["read"], 1)
+        self.says(self.alice, card, "@Blake, after it", names=["blake"])
+        self.reaches(blake, card, 2)
+        row = self.rows(blake)[card]
+        self.assertEqual((row["read"], row["new"], row["named"]), (1, 1, [2]))
+        self.until(lambda: len((self.docs(blake, "meta").get(board_shared.NAMED) or {}).get("lines") or []) == 1)
+
+    def test_other_lines_under_the_numbers_one_had_read_are_new(self):
+        """As when the board heard nothing between the hub's return to a copy and the lines after it."""
+        blake = self.joined("Blake")
+        card = self.opened(self.alice)
+        self.reaches(blake, card)
+        self.ask_board(blake, "mark", card=card, follow=True)
+        for n in (2, 3):
+            self.says(self.alice, card, "Line " + str(n))
+            self.reaches(blake, card, n)
+        self.ask_board(blake, "mark", card=card, read=3)
+        blake.stop()
+        self.hub_as_before(card, 1)
+        self.reaches(self.alice, card, 1)
+        for n in (2, 3):
+            self.says(self.alice, card, "Another line " + str(n))
+            self.reaches(self.alice, card, n)
+        blake.start()
+        self.until(lambda: self.texts(blake, card)[2:] == [("Alice", "Another line 3")])
+        self.assertEqual((self.rows(blake)[card]["read"], self.rows(blake)[card]["new"]), (1, 2))
+
+    def test_a_line_taken_back_leaves_the_mark_where_it_is(self):
+        blake = self.joined("Blake")
+        card = self.opened(self.alice)
+        self.says(self.alice, card, "Two.")
+        self.reaches(blake, card, 2)
+        self.ask_board(blake, "mark", card=card, read=2)
+        self.ask_board(self.alice, "withdraw", card=card, line=2, press=press())
+        self.until(lambda: self.texts(blake, card)[1] == ("Alice", None))
+        self.assertEqual(self.rows(blake)[card]["read"], 2)
+
+    def test_what_a_deleted_one_leaves_is_who_deleted_it(self):
+        blake = self.joined("Blake")
+        card = self.opened(self.alice)
+        self.reaches(blake, card)
+        self.ask_board(self.alice, "delete", card=card, press=press())
+        self.until(lambda: card not in self.rows(blake))
+        self.assertEqual(self.ask_board(blake, "list")["gone"], {card: "Alice"})
+        self.restarted(blake)
+        self.assertEqual(self.ask_board(blake, "list")["gone"], {card: "Alice"})
+
+    def test_a_resync_compares_all_of_them_again(self):
+        blake = self.joined("Blake")
+        card = self.opened(self.alice)
+        self.reaches(blake, card)
+        link, asked = board_shared.SharedCards.__new__(board_shared.SharedCards), []
+        link.compare_all = lambda: asked.append("all")
+        team = mock.Mock(shared=link)
+        board_team.TeamLink.apply(team, {"type": "resync"})
+        self.assertEqual(asked, ["all"])
+
+    def test_what_was_read_of_a_team_the_board_left_meanwhile_is_not_kept(self):
+        card = self.opened(self.alice)
+        self.reaches(self.alice, card)
+        folder = self.alice.board_dir / "data"
+        kept = json.loads((folder / "team_cards" / (card + ".json")).read_text())
+        link = mock.Mock(board_dir=Path(tempfile.mkdtemp(prefix="left-")), store=None, cache_generation=1)
+        shared = board_shared.SharedCards(link)
+
+        def answer(method, path):
+            link.cache_generation = 2  # the leave, while the hub answers
+            return {"card": kept["card"], "lines": kept["lines"], "next": None, "withdrawn": []} if "card?" in path else {"can": ["shared"], "cards": []}
+        link.ask_hub = answer
+        for read in (lambda: shared.fetch(card, 1), lambda: shared.read_all(1)):
+            link.cache_generation = 1
+            with self.assertRaises(board_team.Refused):
+                read()
+        self.assertEqual((shared.cards, shared.can, list(link.board_dir.rglob("*.json"))), ({}, False, []))
+
     def test_a_hub_that_cannot_and_a_board_without_a_team_show_nothing(self):
         lone = self.ask_board(self.alice, "list")
         self.assertTrue(lone["can"])
@@ -147,6 +245,29 @@ class CopyTest(DiscussionCase):
 
 
 class PostTest(DiscussionCase):
+    def test_a_title_corrected_after_an_answer_that_was_lost_makes_no_second_card(self):
+        once = press()
+        first = self.ask_board(self.alice, "create", title="Prises", text="Net or gros?", press=once)["card"]
+        again = self.ask_board(self.alice, "create", title="Prices", text="Net or gross?", press=once)["card"]
+        self.assertEqual(first, again)
+        row = self.reaches(self.alice, first, 2)  # the first line was out already, so the corrected one stands after it
+        self.assertEqual((set(self.rows(self.alice)), row["title"]), ({first}, "Prices"))
+
+    def test_a_line_the_hub_took_shows_until_the_copy_has_it(self):
+        link = mock.Mock(board_dir=Path(tempfile.mkdtemp(prefix="landed-")), store=None)
+        link.read_outbox.return_value, link.removed.return_value, link.leaving.return_value = [], False, False
+        shared = board_shared.SharedCards(link)
+        card = {"id": "card-0123", "owner": None, "stamp": "one"}
+        shared.cards = {"card-0123": {"card": card, "lines": []}}
+        line = {"clientId": press(), "card": "card-0123", "text": "On its way", "names": []}
+        shared.took({"clientId": line["clientId"], "path": board_shared.LINE, "body": line}, {"stamp": "two"})
+        self.assertEqual([one["text"] for one in shared.one({"card": "card-0123"})["pending"]], ["On its way"])
+        landed = {"id": line["clientId"], "n": 1, "stamp": "two", "by": {"id": "alice", "name": "Alice"}, "at": "2026-12-01T10:00:00Z", "text": "On its way", "names": []}
+        link.ask_hub.return_value = {"card": dict(card, kind="discussion", stamp="two"), "lines": [landed], "next": None, "withdrawn": []}
+        shared.fetch("card-0123", link.cache_generation)
+        found = shared.one({"card": "card-0123"})
+        self.assertEqual((found["pending"], len(found["lines"]), shared.landed), ([], 1, {}))
+
     def test_the_same_press_makes_one_line_and_one_card(self):
         once = press()
         body = {"title": "Prices", "text": "Net or gross?", "press": once}
@@ -217,7 +338,7 @@ class PostTest(DiscussionCase):
     def test_a_text_with_a_secret_is_held_until_the_person_says_post_anyway(self):
         card = self.opened(self.alice)
         held = [("line", {"card": card, "text": "The key is " + SECRET}), ("create", {"title": "Keys", "text": SECRET}), ("create", {"title": SECRET, "text": "x"}),
-                ("summary", {"card": card, "version": 1, "text": "Use " + SECRET}), ("close", {"card": card, "outcome": "We use " + SECRET})]
+                ("summary", {"card": card, "version": 1, "text": "Use " + SECRET}), ("summary", {"card": card, "version": 1, "text": "x", "title": "Use " + SECRET}), ("close", {"card": card, "outcome": "We use " + SECRET})]
         for act, body in held:
             answer = self.ask_board(self.alice, act, 409, press=press(), **body)
             self.assertTrue(answer["error"].startswith("Not posted: the text looks like it holds "), answer)
@@ -303,10 +424,10 @@ class MarkTest(DiscussionCase):
         self.says(blake, card, "The calm one. @Cara?", names=["cara"])
         for member in (self.alice, cara):
             self.reaches(member, card, 2)
-        self.assertEqual([(row["follows"], row["new"], row["named"]) for row in (self.rows(one)[card] for one in (self.alice, blake, cara))], [(True, 1, 0), (True, 0, 0), (True, 1, 1)])
+        self.assertEqual([(row["follows"], row["new"], row["named"]) for row in (self.rows(one)[card] for one in (self.alice, blake, cara))], [(True, 1, []), (True, 0, []), (True, 1, [2])])
         # Read up to the second line. What comes after it is new again, and one's own line never is.
-        self.ask_board(cara, "mark", card=card, read=2)
-        self.assertEqual((self.rows(cara)[card]["new"], self.rows(cara)[card]["named"]), (0, 0))
+        self.ask_board(cara, "mark", card=card, read=2, names=[2])
+        self.assertEqual((self.rows(cara)[card]["new"], self.rows(cara)[card]["named"]), (0, []))
         self.says(cara, card, "Calm.")
         self.says(blake, card, "Done then.")
         self.reaches(cara, card, 4)
@@ -324,6 +445,29 @@ class MarkTest(DiscussionCase):
         self.reaches(blake, card, 2)
         self.assertEqual(self.rows(blake)[card]["new"], 1)
 
+    def test_a_line_that_names_one_is_read_alone(self):
+        blake = self.joined("Blake")
+        card = self.opened(self.alice, text="@Blake?", names=["blake"])
+        for n in (2, 3):
+            self.says(self.alice, card, "More.")
+        self.reaches(blake, card, 3)
+        self.ask_board(blake, "mark", card=card, read=3)
+        row = self.rows(blake)[card]
+        self.assertEqual((row["new"], row["named"]), (0, [1]))
+        self.restarted(blake)
+        self.ask_board(blake, "mark", card=card, names=[1, 2, 77, "x"])
+        self.assertEqual(self.rows(blake)[card]["named"], [])
+
+    def test_a_line_taken_back_is_not_new(self):
+        blake = self.joined("Blake")
+        card = self.opened(self.alice)
+        self.says(blake, card, "@Alice, one.", names=["alice"])
+        self.reaches(self.alice, card, 2)
+        self.assertEqual((self.rows(self.alice)[card]["new"], self.rows(self.alice)[card]["named"]), (1, [2]))
+        self.ask_board(blake, "withdraw", card=card, line=2, press=press())
+        self.until(lambda: self.rows(self.alice)[card]["new"] == 0)
+        self.assertEqual(self.rows(self.alice)[card]["named"], [])
+
     def test_mute_stops_the_marks_but_not_a_line_that_names_one(self):
         blake = self.joined("Blake")
         card = self.opened(self.alice)
@@ -333,7 +477,7 @@ class MarkTest(DiscussionCase):
         self.assertEqual((self.rows(self.alice)[card]["new"], self.rows(self.alice)[card]["muted"]), (0, True))
         self.says(blake, card, "@Alice, which one?", names=["alice"])
         self.reaches(self.alice, card, 3)
-        self.assertEqual((self.rows(self.alice)[card]["new"], self.rows(self.alice)[card]["named"]), (0, 1))
+        self.assertEqual((self.rows(self.alice)[card]["new"], self.rows(self.alice)[card]["named"]), (0, [3]))
         self.ask_board(self.alice, "mark", card=card, mute=False)
         self.assertEqual(self.rows(self.alice)[card]["new"], 2)
 
@@ -366,13 +510,30 @@ class PhoneTest(DiscussionCase):
         self.says(blake, card, "@Alice " + WORD, names=["alice"])
         self.until(lambda: self.named(self.alice))
         [line] = self.named(self.alice)
-        self.assertEqual((line["by"], line["told"], set(line)), ("Blake", False, {"id", "by", "at", "told"}))
+        self.assertEqual((line["by"], line["told"], set(line)), ("Blake", False, {"id", "by", "at", "told", "pushed"}))
         self.assertEqual(self.alice.cli("push-text", "--named").stdout, "Blake named you in a discussion\n")
+        # Once: a later line of somebody else names that one alone.
+        self.assertEqual(self.alice.cli("push-text", "--named").stdout, "")
         self.write(self.alice, "meta", "settings", pushNumbersOnly=True)
+        self.says(blake, card, "@Alice again " + WORD, names=["alice"])
+        self.until(lambda: len(self.named(self.alice)) == 2)
         self.assertEqual(self.alice.cli("push-text", "--named").stdout, "You were named in a discussion\n")
         # Read on the page meanwhile, there is nothing to say.
-        self.ask_board(self.alice, "mark", card=card, read=3)
+        self.ask_board(self.alice, "mark", card=card, read=4, names=[3, 4])
         self.assertEqual((self.named(self.alice), self.alice.cli("push-text", "--named").stdout), ([], ""))
+
+    def test_the_line_for_the_phone_names_nobody_it_told_of_before(self):
+        cara, blake = self.joined("Cara"), self.joined("Blake")
+        card = self.opened(self.alice)
+        self.reaches(blake, card), self.reaches(cara, card)
+        self.says(blake, card, "@Alice", names=["alice"])
+        self.until(lambda: self.named(self.alice))
+        self.assertEqual(self.alice.cli("push-text", "--named").stdout, "Blake named you in a discussion\n")
+        self.says(cara, card, "@Alice", names=["alice"])
+        self.until(lambda: len(self.named(self.alice)) == 2)
+        self.assertEqual(self.alice.cli("push-text", "--named").stdout, "Cara named you in a discussion\n")
+        old = {"id": board_shared.NAMED, "lines": [{"id": "a", "by": "Blake", "at": "2026-01-01T00:00:00Z", "told": False, "pushed": False}]}
+        self.assertEqual(board_shared.push_line([old]), "")
 
     def test_a_muted_card_still_tells_the_one_named(self):
         blake = self.joined("Blake")
@@ -389,8 +550,8 @@ class PhoneTest(DiscussionCase):
         self.assertIsNone(board.waiter_wake(data, "review", "home", {}))
         self.assertIsNone(board.waiter_wake(data, "home", "home", {}, active=True))
         self.assertIsNone(board.waiter_wake(data, "home", "home", {}, pushes=lambda: False))
-        told = board_shared.told_write(meta, woken[-1])["data"]
-        self.assertIsNone(board.waiter_wake(dict(data, meta=[dict(meta[0], **told)]), "home", "home", {}))
+        told = board_shared.stamped(meta[0]["lines"], woken[-1], "told")
+        self.assertIsNone(board.waiter_wake(dict(data, meta=[dict(meta[0], lines=told)]), "home", "home", {}))
         old = [dict(meta[0], lines=[dict(meta[0]["lines"][0], at="2026-01-01T00:00:00Z")])]
         self.assertIsNone(board.waiter_wake(dict(data, meta=old), "home", "home", {}))
 
@@ -465,6 +626,25 @@ class TeamTest(DiscussionCase):
         self.assertFalse((blake.board_dir / "data" / "team_cards").exists())
         self.assertFalse((blake.board_dir / board_shared.MARKS_FILE).exists())
         self.ask_board(blake, "line", 409, card=card, text="x", press=press())
+
+    def test_lines_that_were_never_posted_can_be_copied_after_leaving(self):
+        card = self.opened(self.alice)
+        self.alice.stop()
+        (self.alice.board_dir / board_shared.MARKS_FILE).write_text(json.dumps({"cards": {}, "refused": [
+            {"press": "press-refused", "card": card, "title": "Prices", "text": "One too many", "why": "a card holds at most 2000 lines", "at": "2026-12-01T10:00:00Z"}]}))
+        self.alice.start()
+        self.until(lambda: self.alice.team_state() == "connected")
+        self.hub.stop()
+        self.says(self.alice, card, "Still here.")
+        self.team(self.alice, "leave")
+        left = lambda: self.ask_board(self.alice, "list")["left"]
+        self.assertEqual([(one["title"], one["text"]) for one in left()], [("Prices", "One too many"), ("Which look for the web shop?", "Still here.")])
+        self.hub.restart()
+        self.until(lambda: self.alice.team_state() == "not joined", 40)
+        self.restarted(self.alice)
+        self.assertEqual(len(left()), 2)
+        self.ask_board(self.alice, "drop", press="press-refused")
+        self.assertEqual([one["text"] for one in left()], ["Still here."])
 
     def test_a_line_on_its_way_is_counted_before_one_leaves(self):
         card = self.opened(self.alice)

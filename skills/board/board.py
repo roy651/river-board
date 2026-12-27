@@ -1277,7 +1277,7 @@ def wait(given, session):
         if quota:
             write(server, [board_usage.told_write(board["meta"], quota)])
         if named:
-            write(server, [board_shared.told_write(board["meta"], named)])
+            stamp_named(server, named, "told")
         if read is not None:
             mark_read_handled(server, read)
         print_wake(meta_board(board), replies, due, compact, copy, versions, board_dir(project) / "attachments", notes,
@@ -2472,6 +2472,19 @@ def stamp_pushed(server, versions):
             checked(status, answer)
 
 
+def stamp_named(server, lines, field):
+    """Sets `told` or `pushed` on these lines of meta/named. The server adds lines to it meanwhile, so the write is pinned on the version read."""
+    for _ in range(5):
+        doc = get_doc(server, "meta", board_shared.NAMED)
+        if doc is None:
+            return
+        write = {"op": "update", "collection": "meta", "doc_id": board_shared.NAMED, "data": {"lines": board_shared.stamped(doc["data"].get("lines") or [], lines, field)}, "if_version": doc["version"]}
+        status, answer = request(server, "POST", "/api/write", {"writes": [write]})
+        if status != 409:
+            checked(status, answer)
+            return
+
+
 def restore(server, snapshot_path):
     collections = snapshot.check_snapshot(snapshot_path, json.loads(snapshot_path.read_text(encoding="utf-8")))
     board = read_board(server)
@@ -3258,9 +3271,11 @@ def main():
         write_mirror(project, args.off, args.record, args.slug)
         return
     if args.command == "push-text" and args.named:
-        line = board_shared.push_line(mirror.read_data(board_dir(project) / "data")["meta"])
+        meta = mirror.read_data(board_dir(project) / "data")["meta"]
+        line = board_shared.push_line(meta)
         if line:
             print(line)
+            stamp_named(connect(project), board_shared.to_push(meta), "pushed")
         return
     if args.command == "push-text" and args.quota:
         import board_digest

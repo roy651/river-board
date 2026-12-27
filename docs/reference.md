@@ -1998,13 +1998,16 @@ older one the page shows no group and no entry for a new one.
 - **Artifacts**: each web link of the chat, the summary and the outcome. Files do not go into a discussion yet: put a link.
 - **Close...**, in the Actions menu, is the owner's too, and asks for one sentence, what came out. The sentence stands on the card and on top of its Summary. Closed ones are folded under the open ones. Anybody
   opens one again. After a week without a sign of the owner on it, or once the owner left the team, everybody may edit the summary and close.
-- **Delete...** is for the owner and an admin. It says first how many people wrote there, and who. It goes for everybody.
+- **Delete...** is for the owner and an admin. It says first how many people wrote there, and who. It goes for everybody. Words you had begun there stay in its place, with who deleted it: copy them, start a new
+  discussion with them, or put them away.
 - **Naming somebody**: type "@" and choose the name, or type it whole. Beside the name it says when that person's board is older than 0.58.0 and shows no discussions: they hear nothing of it.
 - **What is new**: you follow a discussion you started, wrote in or were named in, and one where you pressed Follow. New lines of others there make a dot on the team's tab and "2 new" on the card, until its Chat
-  was on your screen. All others are there without a mark. **Mute** stops the marks. A line that names you counts on the tab all the same.
-- **Your phone** hears only of a line that names you, unless you are at the board or have read it: "Avery named you in a discussion", without a word of it. The home session sends that line, as those for team notes.
+  was on your screen. All others are there without a mark. **Mute** stops the marks. A line that names you counts on the tab all the same, until that very line
+  was on your screen. "2 name you" on the card leads to the first one. A folded group says when something in it names you, and a press on the tab's number opens it.
+- **Your phone** hears only of a line that names you, unless you are at the board or have read it: "Avery named you in a discussion", without a word of it, and once per line. The home session sends that line, as those for team notes.
 - **While the team's server is away** the page shows the board's copy. A chat line waits and goes out by itself, once. A new discussion, the summary, closing, taking back and deleting need the server, and say so: your
   text stays. A line the server refuses for good stands above the box with the reason, to be put in the box again or away.
+- **Leaving the team** says how many texts of yours are not posted yet. What did not go out can be copied afterwards on the team's page.
 - **A text that looks like it holds a secret** is held, as in a note, with "Post anyway": a line, a title, the summary and the closing sentence. The board's own tokens never go out.
 - The board's search does not look into discussions.
 
@@ -2017,11 +2020,12 @@ On the disk, in `.claude/board/`, kept out of git, and deleted when the board le
 | | |
 |---|---|
 | `data/team_cards/<id>.json` | The copy of one discussion: `{card, lines}`, as `GET /api/shared/card` gives them |
-| `data/team_cards.json` | `{can, fetchedAt}`: whether the hub keeps discussions, and when it was last read |
-| `team_marks.json` | `cards`: per discussion `read` (the number of the last line you saw), `follow` and `mute`. `refused`: your lines the hub did not take, with why |
+| `data/team_cards.json` | `{can, fetchedAt, gone}`: whether the hub keeps discussions, when it was last read, and who deleted which |
+| `team_marks.json` | `cards`: per discussion `read` (the number of the last line you saw) with `line` (its id), `names` (the ids of lines naming you that you saw), `follow` and `mute`. `refused`: your lines the hub did not take, with why. `left`: those of a team you have left. The file stays while there are some |
 
-The copy is compared with the hub's list at each connect and on `resync`, by each card's `stamp`, and a card is read at its event `shared`, from the last line held on. A chat line goes through `outbox.json` with the
-id of the page's press, which is its id in the chat too. `meta/named` holds who named you and when, for the phone: `{lines: [{id, by, at, told}]}`, written by the server and marked `told` by the home session's waiter. `board.py
+The copy is compared with the hub's list at each connect and on `resync`, by each card's `stamp`, and a card is read at its event `shared`, from the last line held on. When other lines stand under the numbers you had read, as after the hub was
+restored from a backup, the read mark goes back to the last line that is the same. A chat line goes through `outbox.json` with the
+id of the page's press, which is its id in the chat too. `meta/named` holds who named you and when, for the phone: `{lines: [{id, by, at, told, pushed}]}`, written by the server, marked `told` by the home session's waiter and `pushed` by the command. `board.py
 push-text --named` prints the line for the phone.
 
 On the board's server the page asks with `POST /api/shared/<act>`: `list`, `read`, `mark`, `create`, `line`, `withdraw`, `summary`, `close`, `open`, `delete`, `drop`. Each needs `page: true` and the page's address in
