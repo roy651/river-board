@@ -253,9 +253,10 @@ const over = (id) => {
   for (const e of controls(bar(id))) if (e.getBoundingClientRect().right > edge + 1) found.push("beyond the edge: " + (e.id || e.textContent));
   return found;
 };
-// The browser of a test draws seldom, and only then tells the page how high its sticking parts are and that it was scrolled. This says it now.
+// The browser of a test draws seldom, and only then tells the page how high its sticking parts are and that it was scrolled. This says it now, once
+// nothing moves any more.
 const drawn = async () => {
-  await wait(30);
+  for (let same = 0, before = ""; same < 3;) { await wait(40); const now = JSON.stringify([...whereAll()]); same = now === before ? same + 1 : 0; before = now; }
   for (const part of document.querySelectorAll(".stream-head.stick, .tabs.stick, .chatfind, .notebar:not(.intop)")) part.parentElement.style.setProperty(PART_HEIGHTS[part.classList[0]], part.getBoundingClientRect().height / pageZoom() + "px");
   document.dispatchEvent(new Event("scroll"));
 };
@@ -269,6 +270,8 @@ const whereAll = () => {
   });
   walk(document.body, ""); return found;
 };
+// Scrolls what holds the cards, as a wheel does, which also ends the page's own way back to the place of the last visit, until the element stands in the middle of the window.
+const bring = (e) => { personActed(); const r = e.getBoundingClientRect(); scrollCards(cardPane(), (r.top + r.bottom - innerHeight) / 2); };
 const moved = (before) => { const now = whereAll(); return [...before].filter(([e, at]) => now.get(e) !== at).slice(0, 3).map(([e, at]) => "moved: " + e.split(" ").slice(-2).join(" ") + " from " + at + " to " + now.get(e)); };
 // What of the open list is cut: by the window, or by something that lies over it. The point of each choice's middle and of its corners is its own.
 const cut = (key) => {
@@ -299,7 +302,7 @@ for (const s of state.streams.slice()) {
   if (splitShown()) selectCard(s.id); else { for (const other of state.streams) expanded[other.id] = other.id === s.id; render(); }
   await wait(60); result[s.id] = over(s.id);
   if (!pick(s.id)) continue;
-  pick(s.id).scrollIntoView({ block: "center" }); await drawn(); const places = whereAll(); list(s.id); await drawn();
+  bring(pick(s.id)); await drawn(); const places = whereAll(); list(s.id); await drawn();
   result[s.id + " with the list open"] = over(s.id).concat(moved(places), cut(s.id)); pick(s.id).click(); await drawn(); result[s.id + " with the list closed"] = moved(places);
   for (const option of names(s.id)) { choose(s.id, option); type(box(s.id), "Words that are not sent yet"); render(); await wait(40); result[s.id + " to " + option] = over(s.id); }
 }
@@ -316,7 +319,8 @@ result.wide = document.documentElement.scrollWidth - innerWidth > 1 ? ["the page
         for width, height, view, size, theme in ((1280, 900, "stacked", 100, "light"), (1280, 600, "split", 100, "dark"), (1280, 900, "split", 150, "light"), (900, 900, "split", 150, "light"), (900, 900, "split", 100, "light"), (900, 600, "split", 100, "dark"),
                                                  (900, 900, "stacked", 150, "dark"), (400, 900, "stacked", 100, "light"), (400, 600, "stacked", 150, "dark"), (400, 900, "stacked", 150, "light")):
             with self.subTest(width=width, height=height, view=view, size=size):
-                self.assertEqual(self.measure(width, height, view, size, theme), {})
+                lies = self.measure(width, height, view, size, theme)
+                self.assertEqual(lies, {}, json.dumps(lies))
 
     def test_nothing_of_a_tab_stands_outside_its_tab(self):
         """The chosen tab has a ground of its own: its name, its number, its marks and its i all stand on that, one beside the other."""

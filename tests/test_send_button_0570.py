@@ -118,7 +118,7 @@ const result = { above: all.bottom <= button.top, below: all.top >= button.botto
     def test_a_long_list_stays_in_a_low_window_and_scrolls(self):
         many = [{"id": "p" + str(n), "name": "Person number " + str(n)} for n in range(40)]
         script = self.HELPERS + OverlapTest.MEASURE + """
-parent.document.getElementById("frame").height = 420; await wait(50); setView("%s"); if (splitShown()) selectCard("w1"); else await open("w1"); await wait(50); pick("w1").scrollIntoView({ block: "center" }); await drawn();
+parent.document.getElementById("frame").height = 420; await wait(50); setView("%s"); if (splitShown()) selectCard("w1"); else await open("w1"); await wait(50); bring(pick("w1")); await drawn();
 const before = whereAll(); list("w1"); await drawn(); const l = byId("tolist-w1"), result = { wrong: cut("w1").concat(moved(before)), scrolls: l.scrollHeight > l.clientHeight }; l.scrollTop = 200; await wait(30); result.kept = [isOpen(), l.scrollTop]; finish(result);
 """
         for view, width in (("stacked", 390), ("split", 1280)):
