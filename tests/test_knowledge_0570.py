@@ -78,7 +78,7 @@ class FilesTest(FilesCase):
             self.assertIn("no entry", self.refused(board_knowledge.read, name))
 
     def test_what_is_wrong_is_said_and_nothing_is_written(self):
-        cases = {"the title is missing": {"title": " "}, "the sentence is missing": {"description": ""}, "the sentence has 500 characters": {"description": "x" * 500}, "the text has 9000 characters": {"text": "x" * 9000},
+        cases = {"the title has 91 characters": {"title": "x" * 91}, "the sentence is missing": {"description": ""}, "the sentence has 500 characters": {"description": "x" * 500}, "the text has 9000 characters": {"text": "x" * 9000},
                  "the kind is": {"kind": "idea"}, "this workspace (workspace)": {"scope": "team"}, "at most 12 tags": {"tags": ",".join("t" + str(n) for n in range(13))}}
         for said, wrong in cases.items():
             with self.subTest(said):
@@ -89,6 +89,8 @@ class FilesTest(FilesCase):
         for field, place in (("title", "the title"), ("description", "the sentence"), ("text", "the text")):
             with self.subTest(place):
                 self.assertEqual(self.refused(self.kept, **{field: "Use " + TOKEN}), "Not kept: " + place + " looks like it holds a GitHub token. Take it out first")
+        for tags in ("shop, " + TOKEN, ["shop", TOKEN]):
+            self.assertEqual(self.refused(self.kept, tags=tags), "Not kept: the tags look like they hold a GitHub token. Take it out first")
         draft = {"id": board_knowledge.new_id(), "fields": {"title": "x", "text": TOKEN}}
         with board_knowledge.locked():
             self.assertIn("the text looks like it holds", self.refused(board_knowledge.write_draft, draft))
@@ -109,7 +111,7 @@ class YesTest(FilesCase):
         self.assertIn("Never delete a file", board_knowledge.rules_at_start(self.shop)[0])
         file.write_text(file.read_text().replace("Never delete", "Always delete"))
         changed = board_knowledge.read(entry["name"])
-        self.assertEqual((changed["confirmed"], board_knowledge.rules_at_start(self.shop)), (False, ("", "none")))
+        self.assertEqual((changed["confirmed"], board_knowledge.rules_at_start(self.shop)), (False, ("", [])))
         self.assertNotIn(entry["name"], [e["name"] for e in board_keep.asked_for(self.shop, {"find": "delete"})["entries"]])
         # Put on ice and back, the words nobody said yes to are still no rule.
         iced = board_knowledge.lay_on_ice(entry["name"], changed["hash"], True, self.shop)
@@ -141,6 +143,72 @@ class YesTest(FilesCase):
         back = board_knowledge.lay_on_ice(entry["name"], edited["hash"], False, self.shop)
         self.assertIn("Another reason", board_knowledge.rules_at_start(self.shop)[0])
         self.assertEqual((back["version"], [v["text"] for v in board_keep.one(entry["name"], self.shop)["versions"]]), ("2", [RULE["text"]]))  # laying it aside makes no version
+
+
+class HarmTest(FilesCase):
+    """A disk that is full, files that somebody damaged, and what shall be gone for good."""
+
+    def test_a_write_that_fails_changes_nothing(self):
+        entry, real = self.kept(), os.open
+
+        def full(path, *args, **more):
+            if ".approved.json.tmp" in str(path):
+                raise OSError(28, "No space left on device")
+            return real(path, *args, **more)
+        with mock.patch.object(board_knowledge.os, "open", full):
+            for call in (lambda: self.kept(entry["name"], entry["hash"], text="New words"), lambda: self.kept(title="Another one")):
+                with self.assertRaises(OSError):
+                    call()
+        self.assertEqual([(e["name"], e["text"], e["confirmed"]) for e in board_knowledge.listing()], [(entry["name"], RULE["text"], True)])
+        self.assertEqual((sorted(p.name for p in (self.home / "knowledge").iterdir() if not p.name.startswith(".")), len(board_knowledge.versions(entry["name"]))), ([entry["name"]], 1))
+        self.assertEqual([p.name for p in (self.home / "knowledge").rglob("*.tmp")], [])
+
+    def test_a_damaged_file_of_yeses_is_set_aside_and_each_entry_asks_again(self):
+        first, second = self.kept(title="One"), self.kept(title="Two")
+        file = self.home / "knowledge" / ".approved.json"
+        torn = file.read_text()[:30]
+        file.write_text(torn)
+        shown = board_keep.listing(self.shop)
+        self.assertEqual([(e["confirmed"], e["why"]) for e in shown["entries"]], [(False, "lost")] * 2)
+        [name] = shown["damaged"]
+        self.assertEqual(((self.home / "knowledge" / name).read_text(), board_knowledge.rules_at_start(self.shop)[0]), (torn, ""))
+        self.assertRegex(name, r"^\.approved\.damaged-\d{20}\.json$")
+        self.kept(first["name"], board_knowledge.read(first["name"])["hash"], title="One")
+        self.assertEqual({e["name"]: e["confirmed"] for e in board_knowledge.listing()}, {"one": True, "two": False})
+        self.kept(second["name"], board_knowledge.read(second["name"])["hash"], title="Two")
+        self.assertEqual(board_keep.listing(self.shop)["damaged"], [])   # said until the last yes is there again
+
+    def test_a_file_that_is_no_text_stays_in_the_drawer_and_is_kept(self):
+        entry = self.kept()
+        file = self.file(entry["name"])
+        file.write_bytes(file.read_bytes() + b"\xff\xfe")
+        shown = board_keep.listing(self.shop)["entries"][0]
+        self.assertEqual((shown["name"], shown["confirmed"], shown["why"], board_knowledge.rules_at_start(self.shop)[0]), (entry["name"], False, "unreadable", ""))
+        json.dumps(board_keep.one(entry["name"], self.shop), ensure_ascii=False).encode("utf-8")
+        self.kept(entry["name"], shown["hash"])
+        self.assertTrue(any(path.read_bytes().endswith(b"\xff\xfe") for path in board_knowledge.version_files(entry["name"]).values()))
+
+    def test_an_entry_goes_for_good_with_its_versions_and_the_drafts_for_it(self):
+        entry, stays = self.kept(text="Something private"), self.kept(title="Stays")
+        entry = self.kept(entry["name"], entry["hash"], text="Clean")
+        with board_knowledge.locked():
+            board_knowledge.write_draft({"id": board_knowledge.new_id(), "workspace": "x", "entry": entry["name"], "fields": words()})
+            other = board_knowledge.write_draft({"id": board_knowledge.new_id(), "workspace": "x", "entry": "", "fields": words()})
+        self.assertIn("changed meanwhile", self.refused(board_knowledge.delete, entry["name"], "old"))
+        board_knowledge.delete(entry["name"], entry["hash"])
+        self.assertEqual(([e["name"] for e in board_knowledge.listing()], [d["id"] for d in board_knowledge.drafts()], list(board_knowledge.approved())), ([stays["name"]], [other["id"]], [stays["name"]]))
+        self.assertEqual([p for p in self.home.rglob("*") if p.is_file() and b"Something private" in p.read_bytes()], [])
+
+    def test_a_long_hebrew_draft_has_room(self):
+        with board_knowledge.locked():
+            board_knowledge.write_draft({"id": board_knowledge.new_id(), "workspace": "x", "fields": words(text="\u05e9" * 8000)})
+
+    def test_the_drafts_of_a_folder_that_moved_are_shown(self):
+        gone, there = str(self.other / "old"), board_knowledge.workspace_of(self.other)
+        with board_knowledge.locked():
+            for workspace in (gone, there):
+                board_knowledge.write_draft({"id": board_knowledge.new_id(), "workspace": workspace, "fields": words()})
+        self.assertEqual([d.get("gone") for d in board_keep.listing(self.shop)["drafts"]], [gone])
 
 
 class TwoServersTest(FilesCase):
@@ -182,30 +250,44 @@ class RulesTest(FilesCase):
         for part in ("rules of the person you work for", "CLAUDE.md, AGENTS.md", "the file wins", "say on your card", "sub-agent", "  Why: the pictures have no copy."):
             self.assertIn(part, found["shop"])
 
-    def test_at_most_60_rules_and_12_kb(self):
-        for size, most in ((10, 60), (600, None)):
-            with self.subTest(size=size):
-                for old in board_knowledge.listing():
-                    board_knowledge.lay_on_ice(old["name"], old["hash"], True, self.shop)
-                kept = 0
-                with self.assertRaises(Refused) as full:
-                    for n in range(70):
-                        self.kept(title="Rule " + str(size) + " " + str(n), description="Short.", text="x" * size)
-                        kept += 1
-                self.assertIn("There is no room for one more rule: a session is given at most 60 rules and 12 KB", str(full.exception))
-                self.assertEqual(kept, most or kept)
-                self.assertLessEqual(len(board_knowledge.rules_text(self.shop)[0].encode()), board_knowledge.RULES_BYTES)
+    def fill(self, project=None, title="Rule", scope="workspace", size=300, leave=0):
+        """Rules until one does not fit any more, and their number."""
+        for n in range(99):
+            try:
+                self.kept(title=title + " " + str(n), description="Short " + str(n) + ".", text='"' * 20 + "\n" + "x" * size, scope=scope, project=project)
+            except Refused:
+                return n
+        self.fail("there was room for 99 rules")
+
+    def test_all_rules_together_have_the_room_of_one_output(self):
+        kept = self.fill()
+        text, given = board_knowledge.rules_at_start(self.shop, ["gone"])
+        self.assertEqual((len(given), kept > 10), (kept, True))
+        self.assertLessEqual(board_knowledge.size_of(text), board_knowledge.ROOM - board_knowledge.BESIDE)
+        self.assertGreater(board_keep.listing(self.shop)["rules"]["percent"], 90)
         self.kept(title="A finding has room", kind="finding")
 
-    def test_what_does_not_fit_in_another_workspace_is_said_there(self):
-        for n in range(19):
-            self.kept(title="Shop " + str(n), scope="workspace", text="x" * 500)
-        self.kept(title="Other", scope="workspace", project=self.other, text="x" * 6000)
-        self.kept(title="For all", project=self.other, text="x" * 3000)
-        text = board_knowledge.rules_at_start(self.shop)[0]
-        self.assertIn("1 more rule does not fit here", text)
-        listed = board_keep.listing(self.shop)["rules"]
-        self.assertEqual((listed["count"], listed["left"]), (19, ["for-all"]))
+    def test_a_rule_can_always_be_made_shorter_and_not_longer_when_it_is_full(self):
+        self.fill()
+        entry = next(e for e in board_knowledge.listing() if e["title"] == "Rule 3")
+        shorter = self.kept(entry["name"], entry["hash"], title="Rule 3", description="Short.", text="", scope="workspace")
+        self.assertIn("no room for this rule", self.refused(self.kept, entry["name"], shorter["hash"], title="Rule 3", description="Short.", text="x" * 7000, scope="workspace"))
+
+    def test_a_rule_for_everywhere_names_the_workspace_where_it_does_not_fit(self):
+        self.fill()
+        said = self.refused(self.kept, title="Everywhere", text="x" * 900, project=self.other)
+        self.assertIn("in the workspace " + self.shop.name, said)
+        self.assertNotIn("everywhere", [e["name"] for e in board_knowledge.listing()])
+
+    def test_a_rule_does_not_come_back_from_the_ice_when_it_is_full(self):
+        old = self.kept(title="Old", scope="workspace", text="x" * 900)
+        iced = board_knowledge.lay_on_ice(old["name"], old["hash"], True, self.shop)
+        self.fill()
+        self.assertIn("no room for this rule in this workspace", self.refused(board_knowledge.lay_on_ice, old["name"], iced["hash"], False, self.shop))
+
+    def test_the_same_words_as_title_and_sentence_are_said_once(self):
+        entry = self.kept(title="Ask first.", description="Ask first.", text="")
+        self.assertEqual((entry["title"], entry["name"], entry["broken"], board_knowledge.rule_line(entry)), ("", "ask-first", False, "- Ask first."))
 
 
 class FindTest(FilesCase):
@@ -213,6 +295,7 @@ class FindTest(FilesCase):
         self.kept(title="Search of the shop", description="It reads the index.", kind="finding", tags="search")
         self.kept(title="The index", description="Built at night.", kind="finding", tags="", text="The search café reads it.")
         find = lambda text: [e["title"] for e in board_keep.asked_for(self.shop, {"find": text})["entries"]]
+        self.kept(title="Search, the index of the other", kind="finding", scope="workspace", project=self.other)
         self.assertEqual((find("SEARCH index"), find("cafe"), find("night"), find("nothing index"), find("")), (["Search of the shop", "The index"], ["The index"], ["The index"], [], []))
 
 
@@ -241,6 +324,78 @@ class HooksTest(test_board.BoardTest):
                     self.assertEqual(self.hook("prompt", name), "")   # given already
                     if name in ("codex", "antigravity"):
                         json.loads(said)
+
+    def test_the_longest_text_goes_out_whole_to_each_agent(self):
+        """Claude Code hands a session at most 10,000 characters of what a hook prints. All that the board prints with rules has at most 9,000, for every agent."""
+        self.start_server()
+        for n in range(60):   # a status that is long, too
+            self.write({"op": "set", "collection": "streams", "doc_id": "w" + str(n), "data": {"no": n + 1, "title": "A card with a title that says a lot about its work " * 2, "state": "running"}})
+        rules = []
+        with self.assertRaises(Refused):
+            for n in range(99):
+                rules.append(self.rule(title="\u05db\u05dc\u05dc " + str(n), text='Say "no".\n' * 12))
+        for name in ("claude", "codex", "bob", "antigravity"):
+            for event, more in (("start", {"source": "compact"}), ("prompt", {})):
+                with self.subTest(name, event=event):
+                    if event == "prompt":
+                        self.hook("start", name, source="startup")
+                        entry = board_knowledge.read(rules[0]["name"])
+                        rules[0] = board_knowledge.save(dict(entry, description="Other words " + name), self.project, name=entry["name"], base=entry["hash"])
+                    said = self.hook(event, name, **more)
+                    text = self.text_of(name, said)
+                    self.assertLessEqual(len(said), 9000)
+                    self.assertEqual([rule["title"] for rule in rules if board_knowledge.rule_line(rule) not in text], [])
+
+    @staticmethod
+    def text_of(name, said):
+        if name in ("claude", "bob"):
+            return said
+        found = json.loads(said)
+        return found["additional_context"] if name == "antigravity" else found["hookSpecificOutput"]["additionalContext"]
+
+    def test_a_rule_that_did_not_go_out_whole_does_not_count_as_given(self):
+        import board_hooks
+        (self.project / ".claude" / "board").mkdir()
+        rules, sid = [self.rule(title="Rule " + str(n), text="x" * 900) for n in range(6)], "0123abcd-0000-4000-8000-000000000003"
+        first = board_hooks.rules_for_the_start(self.project, sid, "y" * 5000)
+        whole = [rule["title"] for rule in rules if board_knowledge.rule_line(rule) in first]
+        self.assertTrue(0 < len(whole) < 6, whole)
+        self.assertEqual(len(board_hooks.rules_given(self.project, sid)), len(whole))
+        self.assertIn("did not fit here", first)
+        then = board_hooks.changed_rules(self.project, sid)
+        self.assertEqual([rule["title"] for rule in rules if board_knowledge.rule_line(rule) not in then], [])
+        self.assertEqual(board_hooks.changed_rules(self.project, sid), "")
+
+    def test_rules_beside_long_replies_wait_for_the_next_prompt(self):
+        import board_hooks
+        (self.project / ".claude" / "board").mkdir()
+        sid = "0123abcd-0000-4000-8000-000000000004"
+        self.rule()
+        self.assertIn("They come with your next prompt", board_hooks.changed_rules(self.project, sid, "y" * 8900, board_knowledge.ROOM))
+        self.assertIn("Never delete a file", board_hooks.changed_rules(self.project, sid, "short", board_knowledge.ROOM))
+
+    def test_a_session_is_told_that_a_rule_was_taken_back_however_many_started_since(self):
+        entry = self.rule()
+        self.start_server()
+        for name in ("claude", "bob"):
+            self.hook("start", name, sid="0123abcd-0000-4000-8000-00000000000" + str(len(name)), source="startup")
+        import board_hooks
+        for n in range(60):
+            board_hooks.rules_for_the_start(self.project, "0123abcd-0000-4000-9000-%012d" % n)
+        self.processes[-1].kill()   # and with the board's server gone, too
+        self.processes[-1].wait()
+        board_knowledge.lay_on_ice(entry["name"], entry["hash"], True, self.project)
+        for name in ("claude", "bob"):
+            self.assertIn("took back the rules", self.hook("prompt", name, sid="0123abcd-0000-4000-8000-00000000000" + str(len(name))), name)
+        self.assertIn("took back the rules", self.hook("start", "claude", sid="0123abcd-0000-4000-9000-%012d" % 7, source="resume"))
+        # One not heard of for 30 days is forgotten.
+        given = self.project / ".claude" / "board" / "rules_given"
+        old = given / ("0123abcd-0000-4000-9000-%012d.json" % 9)
+        os.utime(old, (1, 1))
+        self.rule(title="New")
+        self.hook("start", "claude", source="startup")
+        self.assertEqual((old.exists(), len(list(given.iterdir())) > 50), (False, True))
+        self.assertIn("rules_given/", (self.project / ".claude" / "board" / ".gitignore").read_text().splitlines())
 
     def test_after_a_compaction_they_are_given_again(self):
         self.start_server()
@@ -289,6 +444,30 @@ class HooksTest(test_board.BoardTest):
         self.assertNotIn("Never delete a file", second)
 
 
+DECIDED = {"kind": "decision", "askedBy": "claude", "status": "answered", "title": "Which page first?", "choice": "Card"}
+LINE = {"who": "you", "kind": "note", "text": "Never on a Friday."}
+# Where Keep this stands, [what stands there, whether it does], for the server (board_keep) and the page (board.html) alike, as sessions really write it. The skill knows the status
+# "closed", but real boards hold "done" and others on asks that were answered.
+PLACES = {
+    "decision": [[DECIDED, True], [dict(DECIDED, status="closed"), True], [dict(DECIDED, status="done"), True], [dict(DECIDED, status="resolved"), True], [dict(DECIDED, status=None), True], [dict(DECIDED, status="open"), False],
+                 [dict(DECIDED, status="done", choice="", reply="In my words"), True], [dict(DECIDED, choice="", reply=""), False], [dict(DECIDED, choice=None), False], [dict(DECIDED, askedBy="home"), True], [dict(DECIDED, askedBy=None), True],
+                 [dict(DECIDED, askedBy="you"), False], [dict(DECIDED, askedBy="team"), False], [dict(DECIDED, kind="question"), False], [dict(DECIDED, kind="action", choice="done"), False], [dict(DECIDED, kind=None), True]],
+    "card": [[{"state": "done"}, True], [{"state": "idle"}, False], [{"state": "you"}, False], [{}, False], [{"state": "idle", "archived": True}, True], [{"archived": True}, True], [{"state": "active", "archived": True}, True],
+             [{"state": "idle", "archived": True, "onIce": "2026-12-01T10:00:00Z"}, False], [{"state": "done", "archived": True, "onIce": None}, True], [{"state": "done", "archived": False}, True]],
+    "line": [[LINE, True], [dict(LINE, kind="reply"), True], [dict(LINE, kind=None), True], [dict(LINE, who="claude", kind="answer"), True], [dict(LINE, who="claude", kind="done"), True], [dict(LINE, who="someone"), True], [dict(LINE, kind="click"), False], [dict(LINE, who="board"), False],
+             [dict(LINE, text=""), False], [dict(LINE, text=None), False], [dict(LINE, who="team", passedOn=None), False], [dict(LINE, who="team", passedOn="2026-12-01T10:00:00Z"), True]],
+}
+
+
+class PlacesTest(unittest.TestCase):
+    def test_the_server_takes_what_the_page_offers(self):
+        """test_knowledge_page_0570 holds the page to the same cases."""
+        for name, rule in (("decision", board_keep.is_decided), ("card", board_keep.is_finished), ("line", board_keep.is_keepable)):
+            for what, stands in PLACES[name]:
+                with self.subTest(name, what=what):
+                    self.assertIs(rule(what), stands)
+
+
 class ServerTest(test_board.BoardTest):
     """Keep this and the drawer, through the board's server."""
 
@@ -323,9 +502,32 @@ class ServerTest(test_board.BoardTest):
         self.assertEqual({key: draft["source"][key] for key in ("fromCard", "fromItem", "fromBy", "fromDate", "fromWords")}, {"fromCard": "W1", "fromItem": "d1", "fromBy": "you", "fromDate": "2026-12-20", "fromWords": ""})
         self.assertEqual(self.ok("keep", card="w1", item="d1")["draft"]["id"], draft["id"])  # a second press makes no second one
         self.assertEqual((self.drawer()["entries"], draft["asked"]), ([], ""))  # nothing is kept yet, and nobody was there to ask
-        entry = self.ok("save", draft=draft["id"], fields=dict(draft["fields"], description="Card first, since most pay so."))["entry"]
+        self.assertIn("changed a moment ago", self.act("save", draft=draft["id"], version="another", fields=dict(draft["fields"], description="x"))[1]["error"])  # a yes names the words it is for
+        entry = self.ok("save", draft=draft["id"], version=draft["version"], fields=dict(draft["fields"], description="Card first, since most pay so."))["entry"]
         shown = self.drawer()
         self.assertEqual((shown["drafts"], [e["name"] for e in shown["entries"]], entry["fromCard"], entry["workspace"]), ([], ["which-page-first"], "W1", os.path.realpath(self.project)))
+
+    def test_every_place_the_rules_allow_gives_a_draft(self):
+        """Through the server, with the documents as they stand there. A document without a field is one from before it was written."""
+        made = 0
+        for n, (what, stands) in enumerate(PLACES["decision"]):
+            self.write({"op": "set", "collection": "items", "doc_id": "d%d" % n, "data": dict({key: value for key, value in what.items() if value is not None}, stream="w1", order=n)})
+            status, answer = self.act("keep", card="w1", item="d%d" % n)
+            self.assertEqual(status == 200, stands, (what, answer))
+            made += status == 200
+        for n, (what, stands) in enumerate(PLACES["line"]):
+            self.write({"op": "set", "collection": "talk", "doc_id": "t%d" % n, "data": dict({key: value for key, value in what.items() if value is not None}, stream="w1", at="2026-12-20T10:00:00Z", by={"id": "avery", "name": "Avery"})})
+            status, answer = self.act("keep", card="w1", line="t%d" % n)
+            self.assertEqual(status == 200, stands, (what, answer))
+        self.assertEqual(made, sum(stands for _, stands in PLACES["decision"]))
+
+    def test_a_card_is_kept_as_it_reads(self):
+        blocks = [{"t": "h", "v": "Result"}, {"t": "list", "v": ["one", "two"]}, {"t": "p", "v": "After the list."}, {"t": "table", "head": ["Page", "ms"], "rows": [["search", 900]]}, {"t": "table", "v": [["Old", "form"], ["a", "b"]]}, {"t": "code", "v": "make index", "label": "Run"},
+                  {"t": "note", "v": "Hello"}, {"t": "list", "v": "no list"}, "odd", None]
+        self.card("w2", no=2, title="Search " + "is slow " * 20, state="done", summary="It was the index.", news="It was the index.", blocks=blocks)
+        fields = self.ok("keep", card="w2")["draft"]["fields"]
+        self.assertEqual(fields["text"], "It was the index.\nResult\n- one\n- two\nAfter the list.\nPage | ms\nsearch | 900\nOld | form\na | b\nmake index\nHello\nno list")
+        self.assertLessEqual(len(fields["title"]), 90)
 
     def test_only_the_page_keeps_and_a_session_writes_a_draft(self):
         for action in ("keep", "save", "drop", "ice", "unice"):
@@ -358,6 +560,61 @@ class ServerTest(test_board.BoardTest):
         late = self.cli("knowledge", "draft", "--draft", draft["id"], "--title", "Too late", "--sentence", "Too late.")
         self.assertIn("Nothing is left to do for it", late.stderr)
 
+    def test_a_session_that_works_now_is_asked_too_and_not_any_more_once_the_person_wrote_it(self):
+        """No waiter is connected from a wake to the end of the turn. The request waits like any reply, and the person's own words end it."""
+        self.item("d1", choice="Card", status="closed")
+        self.item("d2", choice="Bank", status="closed", n=2)
+        waiter = subprocess.Popen([sys.executable, str(test_board.CLI), "--project", str(self.project), "wait", "--session", "home"], stdout=subprocess.PIPE, text=True,
+                                  env=dict(os.environ, CLAUDECODE="1", CLAUDE_CODE_SESSION_ID="0123abcd-0000-4000-8000-000000000009"))
+        self.processes.append(waiter)
+        self.assertTrue(wait_until(lambda: self.call("GET", "/api/ping")[1]["sessions"] == ["home"], 10))
+        self.ok("keep", card="w1", item="d1")
+        waiter.communicate(timeout=30)
+        self.assertTrue(wait_until(lambda: self.call("GET", "/api/ping")[1]["sessions"] == [], 10))
+        draft = self.ok("keep", card="w1", item="d2")["draft"]
+        asked = lambda: self.call("GET", "/api/docs/items/keep-" + draft["id"])[1]["data"]
+        self.assertEqual((draft["asked"], asked()["status"], asked()["keep"]["draft"]), ("Claude", "answered", draft["id"]))
+        self.ok("save", draft=draft["id"], version=draft["version"], fields=dict(draft["fields"], description="Bank."))
+        self.assertEqual(asked()["status"], "closed")
+
+    def test_an_agent_whose_commands_do_not_reach_the_board_is_not_asked(self):
+        store = mock.Mock()
+        store.get.return_value = {"data": {"owner": "codex"}}
+        store.waiting_sessions.return_value, store.heard.return_value, store.heard_times.return_value = [], {}, [test_board.utc_in(-5)]
+        store.driver.newest_record.return_value, store.driver.driven_names.return_value = ("sid", {"agent": "codex"}), ["codex"]
+        store.driver.adapter_of.return_value = agent.AGENTS["codex"]
+        self.assertEqual(board_keep.agent_there(store, "w1"), "")
+        store.driver.newest_record.return_value, store.driver.adapter_of.return_value = ("sid", {"agent": "bob"}), agent.AGENTS["bob"]
+        self.assertEqual(board_keep.agent_there(store, "w1"), "Bob")
+        store.driver.driven_names.return_value, store.heard_times.return_value = [], [test_board.utc_in(-90000)]
+        self.assertEqual(board_keep.agent_there(store, "w1"), "")   # not heard of for a day: nobody is there
+
+    def test_a_sessions_own_draft_leaves_the_card_its_keep_this(self):
+        self.card("w2", no=2, title="Search is slow", state="done", summary="It was the index.")
+        self.cli("knowledge", "draft", "--title", "Ask first", "--sentence", "Ask before a release.", "--card", "w2")
+        own = self.ok("keep", card="w2")["draft"]
+        self.assertEqual((own["fields"]["title"], len(self.drawer()["drafts"])), ("Search is slow", 2))
+
+    def test_a_disk_that_takes_nothing_is_said(self):
+        self.ok("save", fields=RULE)
+        folder = self.board_home / "knowledge"
+        os.chmod(folder, 0o500)
+        self.addCleanup(os.chmod, folder, 0o700)
+        if os.name == "nt" or os.access(folder, os.W_OK):
+            self.skipTest("this account writes everywhere")
+        status, answer = self.act("save", fields=words(title="Another"))
+        self.assertEqual((status, "your knowledge could not be written: Permission denied" in answer["error"]), (500, True))
+
+    def test_the_page_deletes_and_no_session_does(self):
+        entry = self.ok("save", fields=RULE)["entry"]
+        self.assertEqual(self.act("delete", page=False, name=entry["name"], base=entry["hash"])[0], 403)
+        self.ok("delete", name=entry["name"], base=entry["hash"])
+        self.assertEqual(self.drawer()["entries"], [])
+
+    def test_a_card_that_follows_a_teammates_names_them(self):
+        self.card("track-card-avery-a1", no=4, title="Avery's W12: Ship it", state="done", team={"track": {"member": "avery", "card": "a1", "label": "W12", "title": "Ship it"}})
+        self.assertEqual(self.ok("keep", card="track-card-avery-a1")["draft"]["source"]["fromWords"], "Avery")
+
     def test_a_finished_card_and_a_line_of_the_chat(self):
         self.assertIn("not finished yet", self.act("keep", card="w1")[1]["error"])
         self.card("w2", no=2, title="Search is slow", state="done", summary="It was the index.", blocks=[{"t": "p", "v": "The night job builds it."}, {"t": "list", "v": ["one", "two"]}])
@@ -365,6 +622,8 @@ class ServerTest(test_board.BoardTest):
         self.write({"op": "set", "collection": "talk", "doc_id": "t1", "data": {"stream": "w1", "who": "you", "kind": "note", "text": "Never on a Friday.\nPeople are away.", "at": "2026-12-20T10:00:00Z"}})
         line = self.ok("keep", card="w1", line="t1")["draft"]
         self.assertEqual((line["fields"]["kind"], line["fields"]["title"], line["fields"]["text"], line["source"]["fromItem"]), ("rule", "Never on a Friday.", "Never on a Friday.\nPeople are away.", "t1"))
+        self.write({"op": "set", "collection": "talk", "doc_id": "t2", "data": {"stream": "w1", "who": "you", "kind": "note", "text": "Ask first.", "at": "2026-12-20T10:00:00Z"}})
+        self.assertEqual([self.ok("keep", card="w1", line="t2")["draft"]["fields"][field] for field in ("title", "description", "text")], ["", "Ask first.", ""])
 
     def test_a_teammates_words_go_in_only_when_they_were_passed_on(self):
         team = {"noteId": "n1", "role": "recipient", "from": {"id": "avery", "name": "Avery"}}
@@ -377,7 +636,7 @@ class ServerTest(test_board.BoardTest):
         self.write({"op": "update", "collection": "talk", "doc_id": "hub-1", "data": {"passedOn": "2026-12-20T11:00:00Z"}})
         line = self.ok("keep", card="note-n1", line="hub-1")["draft"]
         self.assertEqual((line["fields"]["description"], line["fields"]["text"], line["source"]["fromBy"], line["source"]["fromWords"]), ("The door code is on the wall", "", "Avery", "Avery"))
-        entry = self.ok("save", draft=line["id"], fields=dict(line["fields"], description="Where the code is."))["entry"]
+        entry = self.ok("save", draft=line["id"], version=line["version"], fields=dict(line["fields"], description="Where the code is."))["entry"]
         self.assertEqual(entry["fromWords"], "Avery")
 
     def test_the_commands_of_a_session(self):
@@ -400,7 +659,7 @@ class ServerTest(test_board.BoardTest):
         self.assertEqual(self.cli("knowledge", "draft", "--entry", entry["name"], "--sentence", "Ask twice.").returncode, 0)
         [draft] = self.drawer()["drafts"]
         self.assertEqual((draft["entry"], draft["base"], draft["fields"]["title"], board_knowledge.read(entry["name"])["description"]), (entry["name"], entry["hash"], RULE["title"], RULE["description"]))
-        changed = self.ok("save", draft=draft["id"], base=draft["base"], fields=draft["fields"])["entry"]
+        changed = self.ok("save", draft=draft["id"], version=draft["version"], base=draft["base"], fields=draft["fields"])["entry"]
         self.assertEqual((changed["name"], changed["description"], changed["version"], self.drawer()["drafts"]), (entry["name"], "Ask twice.", "2", []))
         status, answer = self.act("save", name=entry["name"], base=entry["hash"], fields=RULE)
         self.assertEqual((status, "changed meanwhile" in answer["error"]), (409, True))

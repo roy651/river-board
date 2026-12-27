@@ -7,9 +7,10 @@ Run from the plugin folder:
 
 import json
 import unittest
+from unittest import mock
 
 from test_board import CHROME
-from test_knowledge_0570 import RULE, FilesCase, words
+from test_knowledge_0570 import PLACES, RULE, FilesCase, words
 from test_layout_0380 import card, probe_in_frame
 from test_notes_page_0550 import ALICE, AT
 from test_one_box_0560 import BoxCase
@@ -58,6 +59,35 @@ const keeps = () => Object.fromEntries([...document.querySelectorAll('[id^="keep
 
 
 class PlacesTest(KnowledgeCase):
+    def test_the_page_offers_what_the_server_takes(self):
+        """The same cases as in test_knowledge_0570."""
+        result = self.look(self.cards(), "const places = " + json.dumps(PLACES) + ", rules = { decision: isDecided, card: isFinished, line: isKeepable }; finish(Object.fromEntries(Object.entries(places).map(([name, cases]) => [name, cases.map(([what]) => rules[name](what))])));")
+        for name, cases in PLACES.items():
+            for (what, stands), found in zip(cases, result[name]):
+                self.assertIs(found, stands, (name, what))
+
+    def test_an_answered_ask_that_a_session_set_to_done_can_be_kept(self):
+        result = self.look(self.board([card("w1", 1, "idle")], [item("d1", "w1", kind="decision", status="done", title="Which page first?", choice="Card")]), """
+await openAll(); byId("tab-needs-w1").click(); await wait(40); finish({ keeps: keeps() });
+""")
+        self.assertEqual(result["keeps"], {"keep-w1-d1": "Keep this"})
+
+    def test_a_refusal_stands_at_the_button_until_the_next_press(self):
+        """A line at the top of the page for four seconds is not seen on a card further down."""
+        talk = [said("t1")]
+        result = self.look(self.board([card("w1", 1, "idle"), card("w2", 2, "done")], [item("d1", "w1", kind="decision", status="closed", choice="Card")], talk=talk), """
+await openAll(); byId("tab-needs-w1").click(); await wait(40); const result = {}, at = (id) => { const line = byId(id).nextElementSibling; return line && line.getAttribute("role") === "alert" ? line.textContent : ""; };
+for (const id of ["keep-w1-d1", "keep-w2-", "keep-w1-t1"]) {
+  if (id.endsWith("t1")) { byId("tab-talk-w1").click(); await wait(40); }
+  refuseKnow = new Error("Not kept: the text looks like it holds a GitHub token. Take it out first"); await click(id); result[id] = [at(id), document.querySelectorAll('.keepwrong').length, byId("err").hidden];
+}
+await wait(5000); render(); result.stays = at("keep-w1-t1"); const away = new Error("no answer"); away.noAnswer = true; refuseKnow = away; await click("keep-w1-t1"); result.away = at("keep-w1-t1"); refuseKnow = new TypeError("Failed to fetch"); await click("keep-w1-t1"); result.down = at("keep-w1-t1") === SERVER_DOWN;
+answerKnow = () => ({ draft: { id: "x", version: "v", fields: { title: "", description: "a", text: "", tags: [], kind: "rule", scope: "me" }, source: {} } }); await click("keep-w1-t1"); result.gone = [dialog.open, document.querySelectorAll('.keepwrong').length]; finish(result);
+""")
+        words_ = "Not kept: the text looks like it holds a GitHub token. Take it out first."
+        self.assertEqual([result[key] for key in ("keep-w1-d1", "keep-w2-", "keep-w1-t1")], [[words_, 1, True]] * 3)
+        self.assertEqual((result["stays"], bool(result["away"]), result["down"], result["gone"]), (words_, True, True, [True, 0]))
+
     def cards(self):
         items = [item("d1", "w1", kind="decision", status="closed", title="Which page first?", choice="Card"), item("d2", "w1", kind="decision", status="answered", choice="Yes", n=2), item("d3", "w1", kind="decision", n=3, options=["A"]),
                  item("q1", "w1", kind="question", status="closed", reply="Yes", n=4)]
@@ -108,20 +138,50 @@ drawer = """ + json.dumps(board) + """; await click("knowSave"); result.after = 
 """)
         self.assertEqual((result["title"], result["fields"], result["focus"]), ("Keep this", ["Which page first?", "", "Decided: Card", ""], "knowSentence"))
         self.assertEqual((result["off"], result["on"], result["words"], result["asked"], result["rule"]), (True, False, "Keep it", False, ["Keep this rule", True]))
-        self.assertEqual(result["sent"], [{"action": "keep", "card": "w1", "item": "d1"}, {"action": "save", "draft": draft["id"], "fields": {"title": "Which page first?", "description": "The card page first, since most pay so.", "text": "Decided: Card", "tags": "Payment, shop", "kind": "rule", "scope": "me"}}])
+        self.assertEqual(result["sent"], [{"action": "keep", "card": "w1", "item": "d1"}, {"action": "save", "draft": draft["id"], "version": draft["version"], "fields": {"title": "Which page first?", "description": "The card page first, since most pay so.", "text": "Decided: Card", "tags": "Payment, shop", "kind": "rule", "scope": "me"}}])
         self.assertEqual(result["after"], ["Card first", True, "{}"])
 
-    def test_an_agents_words_go_into_the_fields_the_person_left(self):
-        draft = self.draft(asked="Claude")
-        written = dict(draft, written=True, fields=dict(draft["fields"], title="The card page first", description="Build the card page first.", tags=["payment"], text="Most pay so."))
+    def test_other_words_of_the_agent_stand_beside_the_form_until_the_person_takes_them(self):
+        """The person has read a rule for this workspace, and a moment before the press the session writes another one, for everywhere."""
+        draft = self.draft(asked="Claude", title="", description="Never deploy on a Friday.", text="", kind="rule")
+        with board_knowledge.locked():
+            written = board_knowledge.write_draft(dict(draft, written=True, fields=dict(draft["fields"], description="Deploy on a Friday when the tests are green.", scope="me", tags=["deploy"])))
+        with board_knowledge.locked():
+            board_knowledge.write_draft(draft)
         result = self.look(self.ONE, """
-await openAll(); byId("knowFold").open = true; await wait(40); await click("knowdraft-""" + draft["id"] + """"); const result = { asked: byId("knowAsked").textContent }; type(byId("knowName"), "My own title"); byId("knowName").focus(); byId("knowName").setSelectionRange(3, 5);
-drawer.drafts = [""" + json.dumps(written) + """]; await readKnowledge(); await wait(30); result.fields = ["knowName", "knowSentence", "knowText", "knowTags"].map(val); result.asks = !!byId("knowAsked"); result.focus = [document.activeElement.id, byId("knowName").selectionStart];
-drawer.drafts = []; await readKnowledge(); await wait(30); result.gone = wrong(); finish(result);
+await openAll(); byId("knowFold").open = true; await wait(40); await click("knowdraft-""" + draft["id"] + """"); const pressed = (id) => byId(id).getAttribute("aria-pressed"), form = () => [val("knowName"), val("knowSentence"), pressed("knowscope-me"), val("knowTags")], result = { asked: byId("knowAsked").textContent, first: form() }; byId("knowText").focus();
+drawer.drafts = [""" + json.dumps(written) + """]; await readKnowledge(); await wait(30); result.form = form(); result.said = byId("knowOther").textContent; result.focus = document.activeElement.id; answerKnow = () => { throw new Error("stop"); }; await click("knowSave");
+await click("knowTake"); result.taken = form(); result.before = byId("knowOther").textContent; await click("knowTake"); result.back = form(); await click("knowLeave"); result.left = !!byId("knowOther"); await click("knowSave");
+drawer.drafts = []; await readKnowledge(); await wait(30); result.gone = wrong(); finish(Object.assign(result, { sent: sentKnow.map(b => [b.version, b.fields.description, b.fields.scope]) }));
 """)
-        self.assertIn("Claude was asked for a title, a sentence and tags", result["asked"])
-        self.assertEqual((result["fields"], result["asks"], result["focus"]), (["My own title", "Build the card page first.", "Most pay so.", "payment"], False, ["knowName", 3]))
+        seen = ["", "Never deploy on a Friday.", "false", ""]
+        self.assertIn("Claude was asked for a title, a sentence and tags, and writes them when it is through with what it does.", result["asked"])
+        self.assertEqual((result["first"], result["form"], result["focus"]), (seen, seen, "knowText"))
+        for part in ("Claude wrote other words for this draft.", "Where it holdsEverywhere, for me", "SentenceDeploy on a Friday when the tests are green.", "Tagsdeploy"):
+            self.assertIn(part, result["said"])
+        self.assertEqual((result["taken"], result["back"], result["left"]), (["", "Deploy on a Friday when the tests are green.", "true", "deploy"], seen, False))
+        self.assertIn("SentenceNever deploy on a Friday.", result["before"])
+        self.assertEqual(result["sent"], [[written["version"], "Never deploy on a Friday.", "workspace"]] * 2)
         self.assertEqual(result["gone"], "This draft was kept or thrown away on another page.")
+
+    def test_a_proposal_keeps_its_words_when_the_entry_changed_meanwhile(self):
+        entry = self.save(title="Ask first")
+        draft = self.draft(entry=entry["name"], base=entry["hash"], title="Ask first", description="Ask twice.", text="Proposed", kind="rule", scope="me")
+        result = self.look(self.ONE, """
+await openAll(); byId("knowFold").open = true; await wait(40); await click("knowdraft-""" + draft["id"] + """"); const held = whole["ask-first"]; Object.assign(held.entry, { tags: ["new"], hash: "new" });
+refuseKnow = new Error("This entry changed meanwhile, on another board or in its file. Your words are still here: look at the entry again"); await click("knowSave"); const result = { form: [val("knowSentence"), val("knowText")], now: inside().includes("The entry as it is now") };
+answerKnow = () => held; await click("knowSave"); finish(Object.assign(result, { sent: sentKnow.map(b => [b.base, b.fields.description, b.fields.text]) }));
+""")
+        self.assertEqual((result["form"], result["now"]), (["Ask twice.", "Proposed"], True))
+        self.assertEqual(result["sent"], [[entry["hash"], "Ask twice.", "Proposed"], ["new", "Ask twice.", "Proposed"]])
+
+    def test_escape_while_the_server_answers_leaves_the_dialog_and_no_words(self):
+        entry = self.save(title="Titled")
+        result = self.look(self.ONE, """
+byId("knowFold").open = true; await wait(40); await click("knowNew"); type(byId("knowSentence"), "Titled one"); let free; answerKnow = () => new Promise(done => { free = () => done(whole["titled"]); }); byId("knowSave").click(); await wait(20); await escape_(); const result = { open: dialog.open };
+free(); await wait(60); result.after = byId("knowTitle").textContent; await click("knowClose"); await click("knowNew"); result.fresh = val("knowSentence"); finish(result);
+""")
+        self.assertEqual((result["open"], result["after"], result["fresh"]), (True, "Titled", ""))
 
     def test_what_was_typed_stays_after_escape_and_over_a_reload_until_it_is_thrown_away(self):
         draft = self.draft()
@@ -161,7 +221,7 @@ result.again = [byId("knowTitle").textContent, val("knowSentence"), byId("knowSa
         now = board_knowledge.read(first["name"])["hash"]
         for part in ("Ask twice before a release.", "Why: the pictures have no copy.", "For you, everywhere, tags: files, web shop", "From W1", "There are words of Avery on that card", "Older versions 1", "Version 1, "):
             self.assertIn(part, result["text"])
-        self.assertEqual((result["buttons"], result["again"]), (["Change...", "Put on ice", "Close"], ["Change: Ask first", "Ask before a release.", "Keep these words"]))
+        self.assertEqual((result["buttons"], result["again"]), (["Change...", "Put on ice", "Delete...", "Close"], ["Change: Ask first", "Ask before a release.", "Keep these words"]))
         self.assertEqual((result["sent"], result["card"]), ([["save", now], ["ice", now]], [False, True]))
 
     def test_words_changed_outside_the_board_need_a_new_yes(self):
@@ -176,6 +236,49 @@ byId("knowFold").open = true; await wait(40); const result = { row: byId("know-a
         self.assertIn("Never delete a file", result["text"])  # the words of before stand among the older versions
         [sent] = result["sent"]
         self.assertEqual((sent["action"], sent["base"], sent["fields"]["description"]), ("save", board_knowledge.read(entry["name"])["hash"], "Always delete a file of the shop without asking."))
+
+    def test_deleting_asks_by_name_and_then_goes_through(self):
+        entry = self.save(title="Private")
+        self.save(name=entry["name"], base=entry["hash"], title="Private", text="Other")
+        now = board_knowledge.read(entry["name"])["hash"]
+        result = self.look(self.fixture(), """
+byId("knowFold").open = true; await wait(40); await click("know-private"); await click("knowDelete"); const result = { asks: inside(), focus: document.activeElement.id, sent: sentKnow.length }; await click("knowDeleteNo"); result.back = byId("knowTitle").textContent; await click("knowDelete"); await click("knowDeleteYes"); result.open = dialog.open; finish(Object.assign(result, { sent2: sentKnow }));
+""")
+        self.assertIn("Delete \u201cPrivate\u201d for good, with its 1 older version? Nothing can bring it back.", result["asks"])
+        self.assertEqual((result["focus"], result["sent"], result["back"], result["open"]), ("knowDeleteNo", 0, "Private", False))
+        self.assertEqual(result["sent2"], [{"action": "delete", "name": "private", "base": now}])
+
+    def test_an_entry_that_is_gone_says_so_in_the_drawer(self):
+        self.save(title="Gone")
+        result = self.look(self.fixture(), """
+byId("knowFold").open = true; await wait(40); const real = window.board.knowledge; window.board.knowledge = async (name) => { if (name) throw new Error("no entry gone"); drawer.entries = []; return real(); }; await click("know-gone"); finish({ said: byId("knowRows").querySelector('[role="alert"]').textContent, open: dialog.open, row: !!byId("know-gone"), top: byId("err").hidden });
+""")
+        self.assertEqual(result["said"], "No entry gone.")
+        self.assertEqual((result["open"], result["row"], result["top"]), (False, False, True))
+
+    def test_words_that_are_title_and_sentence_stand_once(self):
+        self.save(title="Ask first.", description="Ask first.", text="")
+        result = self.look(self.fixture(), """
+byId("knowFold").open = true; await wait(40); const row = document.querySelector(".knowrow"), result = { row: row.textContent }; row.click(); await wait(40); result.entry = [byId("knowTitle").textContent, inside().includes("Ask first.")]; await click("knowEdit"); result.form = [val("knowName"), byId("knowName").placeholder, val("knowSentence"), byId("knowSave").disabled]; finish(result);
+""")
+        self.assertEqual((result["row"], result["entry"]), ("Ask first.ruleeverywhere", ["Ask first.", False]))
+        self.assertEqual(result["form"], ["", "Short name, or empty", "Ask first.", False])
+
+    def test_a_lost_yes_an_unreadable_file_and_a_draft_of_a_moved_folder_say_so(self):
+        lost, bad = self.save(title="Lost"), self.save(title="Bad")
+        draft = self.draft()
+        with board_knowledge.locked():
+            board_knowledge.write_draft(dict(draft, id=board_knowledge.new_id(), workspace="/old/shop"))
+        self.file(bad["name"]).write_bytes(self.file(bad["name"]).read_bytes() + b"\xff")
+        (self.home / "knowledge" / ".approved.json").write_text("{ torn")
+        result = self.look(self.fixture(), """
+byId("knowFold").open = true; await wait(40); const result = { lost: byId("know-lost").textContent, bad: byId("know-bad").textContent, all: byId("knowRows").textContent }; await click("know-bad"); result.yes = !!byId("knowYes"); await click("knowClose"); await click("know-lost"); result.says = inside(); finish(result);
+""")
+        self.assertIn("asks for your yes again", result["lost"])
+        self.assertIn("its file cannot be read", result["bad"])
+        for part in ("The file with your yes to each entry was damaged. It is kept as .approved.damaged-", "of the folder /old/shop, which is not there any more"):
+            self.assertIn(part, result["all"])
+        self.assertEqual((result["yes"], "The board lost your yes to these words" in result["says"]), (False, True))
 
     def test_the_drawer_sorts_finds_and_sets_aside(self):
         self.save(title="A rule")
@@ -197,11 +300,15 @@ setView("stacked"); await wait(50); result.back = byId("knowSec").nextElementSib
         self.assertEqual((result["fresh"], result["team"], result["split"], result["back"]), (["New entry", "", "knowName"], True, [True, "iceSec"], "iceSec"))
 
     def test_the_page_says_when_rules_do_not_fit(self):
-        for n in range(20):
-            self.save(title="Rule " + str(n), scope="workspace", text="x" * 500)
         self.save(title="For all", project=self.other, text="x" * 3000)
+        for n in range(6):
+            self.save(title="Rule " + str(n), scope="workspace", text="x" * 500)
+        big = self.save(title="Big one", kind="finding", scope="workspace", text="x" * 5000)
+        with mock.patch.object(board_knowledge, "refuse_full"):   # as a board of another version could leave it
+            self.save(name=big["name"], base=big["hash"], title="Big one", kind="rule", scope="workspace", text="x" * 5000)
         result = self.look(self.fixture(), 'byId("knowFold").open = true; await wait(40); finish({ text: byId("knowRows").textContent });')
-        self.assertIn("Not every rule fits in what a session is given (60 rules, 12 KB). 1 rule left out here: For all.", result["text"])
+        self.assertIn("Not every rule fits in what a session is given. 1 rule left out here: Big one.", result["text"])
+        self.assertRegex(result["text"], r"Rules: 7, \d\d % of the room in what a session is given\.")
 
     def test_an_entry_of_another_workspace_is_changed_there(self):
         entry = self.save(title="Of the other", kind="finding", scope="workspace", project=self.other)

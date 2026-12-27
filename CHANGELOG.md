@@ -12,7 +12,7 @@ plugin.json has no heading here.
   was shortened. A file of the project wins where both speak. A rule holds only in exactly the words you said yes to.
 - **Keep this** stands beside an answered decision, on a finished card and at a line of the chat. Your agent proposes a title, a sentence and tags, you change what you like, and nothing is kept without your yes.
 - **A drawer "Knowledge"** at the bottom of the board holds your rules, decisions, recipes and findings, with older versions and the card each came from. They lie outside the project, in `~/.river-board/knowledge`, one file each, and
-  serve all your workspaces. A text that looks like it holds a secret is refused.
+  serve all your workspaces. A text that looks like it holds a secret is refused. An old entry goes on ice, and one kept by mistake can be deleted for good.
 - Sessions look things up with `board.py knowledge list`, `find` and `get`, and propose with `knowledge draft`.
 - Bob has one more hook, PostCompact. The one line that installs River Board, or `board.py init --agent bob --yes`, adds it.
 - **One button at the foot of a card: "Send to", with who gets the words in it.** The outer part sends. The framed, tinted part with the name opens the list, which lies over the page and moves nothing. It takes the

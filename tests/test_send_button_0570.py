@@ -131,13 +131,13 @@ class NewNoteTest(ButtonCase):
     def test_a_person_of_no_exchange_gets_a_new_note_from_the_card(self):
         result = self.look(self.board([card("w1", 1, "idle")]), """
 await open("w1"); type(box("w1"), "Is it ready?"); choose("w1", "Alice"); const picks = () => [...bar("w1").querySelectorAll('.waitchoice [type="radio"]')], result = { look: look("w1"), choice: [picks().map(p => p.checked), bar("w1").querySelector(".waitchoice").compareDocumentPosition(box("w1")) & 4] };
-go("w1").click(); await wait(30); result.after = [look("w1")[0], byId("movedText").textContent.replace(/ at .*?,/, ",")]; choose("w1", "Everyone"); type(box("w1"), "It is out"); picks()[1].click(); go("w1").click(); await wait(30); result.told = byId("movedText").textContent.replace(/ at .*/, "");
+go("w1").click(); await wait(30); result.after = [look("w1")[0], byId("movedText").textContent.replace(/ at .*?,/, ",")]; choose("w1", "Everyone"); type(box("w1"), "It is out"); result.everyone = picks().map(p => p.checked); go("w1").click(); await wait(30); result.told = byId("movedText").textContent.replace(/ at .*/, "");
 finish(Object.assign(result, { sent: sent(), agent: calls.filter(c => c[0] === "batch").length }));
 """)
         self.assertEqual(result["look"], ["Alice", "Send to Alice", "Your note to Alice", "Is it ready?", True])
         self.assertEqual((result["choice"], result["after"][0], result["agent"]), ([[True, False], 4], "Claude", 0))
         self.assertIn("Sent to Alice", result["after"][1])
-        self.assertEqual(result["told"], "Sent to everyone")
+        self.assertEqual((result["told"], result["everyone"]), ("Sent to everyone", [False, True]))  # a wait for all of a team is seldom meant
         self.assertEqual(result["sent"], [["send", {"card": "w1", "to": ["alice"], "text": "Is it ready?", "fyi": False, "track": True, "expects": "answer"}], ["send", {"card": "w1", "to": "all", "text": "It is out", "fyi": True, "track": False}]])
 
     def test_several_people_are_ticked_in_the_list(self):
@@ -189,6 +189,18 @@ const result = { wait: [look("w1").slice(0, 1), go("w1").disabled, said()], empt
         self.assertEqual(result["wait"], [["Alice"], True, ["Reading the team. Your words wait for Alice."]])
         self.assertEqual((result["empty"], result["framed"], result["back"]), ("Cara", 2, [["Alice", "Send to Alice"], False, "Cara"]))
 
+    def test_of_several_people_only_those_who_left_are_named(self):
+        result = self.look(self.board([card("w1", 1, "idle")]), """
+await open("w1"); sendTo("w1", "Alice", "Cara"); type(box("w1"), "for both"); keepDrafts(); for (const key of Object.keys(drafts)) delete drafts[key]; readDrafts(); team = { ...team, members: team.members.filter(m => m.id !== "cara") }; render(); finish({ said: said(), off: go("w1").disabled });
+""")
+        self.assertEqual((result["said"], result["off"]), (["Not on the team any more: Cara. Your words are kept. Choose who gets them."], True))
+
+    def test_a_note_from_a_finished_card_says_where_the_answer_comes(self):
+        result = self.look(self.board([card("w1", 1, "done"), card("w2", 2, "idle")]), """
+openedStates.add("done"); const hint = (id) => bar(id).querySelector(".waitchoice").nextSibling.textContent; const result = {}; for (const id of ["w1", "w2"]) { expanded[id] = true; render(); choose(id, "Alice"); result[id] = hint(id); } finish(result);
+""")
+        self.assertEqual((result["w1"], result["w2"][:36]), ("A small private card on the team's tab waits for the answer.", "This card shows whom it waits on, an"))
+
     def test_a_new_note_stays_with_its_person_over_a_reload_and_when_an_exchange_begins(self):
         result = self.look(self.board([card("w1", 1, "idle")]), """
 await open("w1"); choose("w1", "Alice"); type(box("w1"), "for Alice only"); bar("w1").querySelectorAll('.waitchoice [type="radio"]')[1].click(); keepDrafts(); for (const key of Object.keys(drafts)) delete drafts[key]; readDrafts(); render(); const result = { reload: look("w1").slice(0, 4) };
@@ -230,6 +242,16 @@ list("draft-open").find(b => b.textContent === "Everyone").click(); result.all =
         self.assertEqual(result["rows"], ["Alice", "Cara", "--", "Everyone", "Several people..."])
         self.assertEqual((result["cara"], result["all"]), ([["Send to", "Send to Cara", "Cara", False], "to-draft-open"], ["Send to", "Send to everyone", "Everyone", False]))
         self.assertEqual(result["sent"], [["sendItem", ["alice"], "board"]])
+
+    def test_on_a_note_about_a_teammates_card_the_name_can_always_be_pressed(self):
+        result = self.look(self.board([card("w1", 1, "idle")]), """
+showTeamPage(true, "cards"); await wait(50); const key = "about:alice:a12", f = sendingTo[key] = { to: ["alice"], text: "", waits: true, inTeam: teamKey, name: "Alice", about: { member: "alice", card: "a12" } }, host = document.createElement("div"); byId("teamBody").append(host);
+const drawForm_ = () => host.replaceChildren(...(sendingTo[key] ? [sendForm(key)] : [])), real = render; render = () => { real(); byId("teamBody").append(host); drawForm_(); drawPickList(); }; drawForm_(); const inner = () => byId("to-" + key), result = { empty: [inner().disabled, byId("send-" + key).disabled] };
+type(byId("sendtext-" + key), "Late?"); result.typed = [inner().disabled, byId("send-" + key).disabled]; f.to = ["gone"]; drawForm_(); result.left = [inner().textContent, inner().disabled]; sendTo(key, "Everyone"); result.all = [inner().textContent, [...host.querySelectorAll('.waitchoice [type="radio"]')].map(r => r.checked)];
+byId("send-" + key).click(); await wait(30); finish(Object.assign(result, { sent: sent().map(([name, body]) => [name, body.to, body.fyi, body.track]) }));
+""")
+        self.assertEqual((result["empty"], result["typed"], result["left"]), ([False, True], [False, False], ["Choose who", False]))
+        self.assertEqual((result["all"], result["sent"]), (["Everyone", [False, True]], [["send", "all", True, False]]))
 
 
 if __name__ == "__main__":

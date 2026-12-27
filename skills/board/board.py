@@ -3017,7 +3017,7 @@ def knowledge_command(server, args):
         fields = {"title": args.title, "description": args.sentence, "tags": args.tags, "text": args.text, "kind": args.kind, "scope": args.scope}
         body = {"action": "draft", "draft": args.draft, "entry": args.entry, "card": args.card, "agent": agent.current().SHORT_NAME, "fields": fields}
         held = checked(*request(server, "POST", "/api/knowledge", body))["draft"]
-        print("Draft " + held["id"] + ": " + held["fields"]["title"] + ". It is kept once the person says yes to it on the page.")
+        print("Draft " + held["id"] + ": " + (held["fields"]["title"] or held["fields"]["description"]).rstrip(".") + ". It is kept once the person says yes to it on the page.")
         return
     if args.knowledge_command == "get":
         entry = checked(*request(server, "GET", "/api/knowledge?name=" + quote(args.name, safe="")))["entry"]
@@ -3034,7 +3034,7 @@ def knowledge_command(server, args):
 
 
 def entry_line(entry):
-    return entry["name"] + " | " + entry["kind"] + ", " + entry["updated"][:10] + " | " + entry["title"] + ": " + entry["description"] + (" [" + ", ".join(entry["tags"]) + "]" if entry["tags"] else "")
+    return entry["name"] + " | " + entry["kind"] + ", " + entry["updated"][:10] + " | " + (entry["title"] + ": " if entry["title"] else "") + entry["description"] + (" [" + ", ".join(entry["tags"]) + "]" if entry["tags"] else "")
 
 
 def doctor(given, session, adapter, by_agent=False):

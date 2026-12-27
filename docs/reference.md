@@ -839,28 +839,28 @@ What should not get lost when a card is done: your **rules**, **decisions**, **r
 same for all your workspaces, and outside every project.
 
 - **Keep this** stands beside an answered decision, on the Summary of a finished card, and as a small mark at a line of the chat. A press makes a draft from what stands there. When a
-  session works on the card, it is asked for a title, one sentence and tags, which come into the form by themselves, and never over what you wrote. Else you write them. "Not now"
-  leaves the draft in the drawer. "New entry..." in the drawer starts an empty one.
+  session works on the card, it is asked for a title, one sentence and tags, and writes them when it is through with what it does. Its words stand above the form until you take them or leave yours, and a yes counts for the words you see. Else you write them. "Not now"
+  leaves the draft in the drawer. "New entry..." in the drawer starts an empty one. When something cannot be kept, the reason stands at the button.
 - **Nothing is kept without your yes**, the button "Keep it" or "Keep this rule". A session can write a draft too, for example after you corrected it.
 - An entry has a title, a sentence that says what it is and when it matters, more text if it helps, tags, and where it holds: this workspace or everywhere. Its dialog shows
-  the card it came from and its older versions, each with "Take these words again". "Put on ice" lays an old one aside.
+  the card it came from and its older versions, each with "Take these words again". "Put on ice" lays an old one aside, and "Delete..." takes one away for good, with its versions, after a question.
 - **Your rules are given to every session** of the workspace, whatever agent it is: at its start, again after its conversation was shortened, and with the next wake or prompt when one changed. The
-  text says that they are yours, that a file of the project wins where both speak, and that the session says so on its card. At most 60 rules or 12 KB are given; the page says when that is full. Decisions,
+  text says that they are yours, that a file of the project wins where both speak, and that the session says so on its card. All rules of a workspace together have the room of one message to a session, about 7,400 characters; the drawer says how much of it is taken. A rule that does not fit is refused at the yes, with the workspace where it does not. Decisions,
   recipes and findings are looked up: `board.py knowledge list`, `find "<words>"` and `get <name>`.
   - Claude Code, Codex and Antigravity get them from their SessionStart hook, and Claude Code and Codex again after a compaction. Bob gets them again with your first prompt after its PostCompact hook.
     For Antigravity no such event is known. A session in a folder without a board gets none.
   - A sub-agent gets them only when its session passes them on, as the board's skill says.
 - **A rule holds only in the words you said yes to.** The board keeps a hash of the file beside the entries. When something else changes the file, the entry says "changed outside the board", no session is
-  given it, and it needs a new yes. This stops a mistake, not a hostile program: what runs with your rights can write the hash too, and a command can pretend to be the page.
+  given it, and it needs a new yes. When the file with the hashes itself is damaged, it is set aside as `.approved.damaged-<date>.json`, and each entry asks for your yes again. This stops a mistake, not a hostile program: what runs with your rights can write the hash too, and a command can pretend to be the page.
 - A text that looks like it holds a secret is refused, with the place. Only shapes are known: a customer's name passes.
 - A teammate's words go in only once you sent them to your agent (see [below](#what-your-agent-sees-of-a-teammates-words)). An entry from a card with words of a teammate says whose.
 - When the same entry is changed on two boards, the second one is refused, and shows how the entry reads now above your words.
 
 An entry is a folder with a file in the form of an [Agent Skill](https://agentskills.io/specification): `~/.river-board/knowledge/<name>/SKILL.md`, with `name`, `description` and, as `metadata`, `title`, `kind`, `scope`,
 `workspace` (the project's path), `tags`, `from-card`, `from-by`, `from-date` and `from-words`. `versions/` beside it holds every text you said yes to. `.approved.json` holds the hashes and
-`.drafts/` the drafts. To delete an entry for good, delete its folder. Moving a project: open its entries under "Of other workspaces", press Change... and "This workspace".
+`.drafts/` the drafts. Moving a project: open its entries under "Of other workspaces", press Change... and "This workspace". Drafts of a folder that is not there any more are shown in every drawer.
 
-API: `GET /api/knowledge` (the drawer; `?name=` one entry with its older versions; `?find=` those a session finds), `POST /api/knowledge {action: keep, draft, save, drop, ice or unice}`. All but `draft` are taken from the page only.
+API: `GET /api/knowledge` (the drawer; `?name=` one entry with its older versions; `?find=` those a session finds), `POST /api/knowledge {action: keep, draft, save, drop, ice, unice or delete}`. All but `draft` are taken from the page only.
 
 ## Recurring cards
 
@@ -1191,7 +1191,7 @@ What works on Codex:
 - Cards, items, replies, the transcript, the page, several sessions on one board, team notes, snapshot and restore.
 - Replies reach the session through the hooks, not the waiter. When a turn ends with a reply waiting, the Stop hook
   continues the session with the replies as its next prompt (once per turn, and only for something not handed to
-  that session before: `.claude/board/hooks_handed.json` remembers what each session was handed). When the person types, the
+  that session before: `.claude/board/hooks_handed.json` remembers what each session was handed, and `rules_given/` which of your rules). When the person types, the
   UserPromptSubmit hook adds the waiting replies to the prompt. At session start the SessionStart hook gives the
   board's status, the scripts folder and the replies waiting.
 - The full text of a turn, from the Stop hook's input and Codex's rollout file (or the hook's last message alone when

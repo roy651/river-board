@@ -11,6 +11,7 @@ Below it stands free text. Every text the person said yes to is kept beside it, 
 - The servers of several boards write here. Each write holds the one lock (`locked`), reads the file again, and is refused when the file is not
   the one the person had before them (`base`).
 - No text goes in that looks like it holds a secret (board_share.secrets_in).
+- A file with the hashes that cannot be read is set aside with its date (DAMAGED), and each entry needs a new yes. It is never written over.
 
 A draft is not kept yet: a file of its own in DRAFTS, which a session may write too. board_keep.py makes one from what stands on a board.
 """
@@ -21,6 +22,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import string
 import time
 import unicodedata
@@ -32,7 +34,7 @@ import board_share
 from board_cards import Refused
 
 FOLDER, FILE, VERSIONS = "knowledge", "SKILL.md", "versions"
-APPROVED, DRAFTS, LOCK = ".approved.json", ".drafts", ".lock"   # no entry's name starts with a dot
+APPROVED, DAMAGED, DRAFTS, LOCK = ".approved.json", ".approved.damaged-", ".drafts", ".lock"   # no entry's name starts with a dot
 LOCK_SECONDS = 10
 KINDS = ("rule", "decision", "recipe", "finding")
 SCOPES = ("me", "workspace")
@@ -40,15 +42,15 @@ NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 NAME_MAX, TITLE_MAX, SENTENCE_MAX, TEXT_MAX = 64, 90, 400, 8000
 TAGS_MAX, TAG_MAX = 12, 30
 DRAFTS_MAX = 100
-# What a session is given at its start. The page says when it is full, and what does not fit any more.
-RULES_MAX, RULES_BYTES = 60, 12 * 1024
-RULES_KEY = "rules "     # in hooks_handed.json, before the key of the rules a session was given last
-NO_RULES = "none"
+# Claude Code gives a session at most 10,000 characters of what a hook prints, and a preview of 2,000 when it is more. So all that a hook prints with rules
+# in it has at most ROOM characters, for every agent. BESIDE of them are for the board's own line, which stands in the same output.
+ROOM, BESIDE = 9000, 1000
 RULES_HEAD = ("river-board: the rules of the person you work for. They said yes to these words themselves, and the rules hold for all you do in this "
               "workspace. Where a rule and a file of this project (CLAUDE.md, AGENTS.md or one it names) say different things, the file wins: go by "
               "the file, and say on your card that the two differ. Give the rules to every sub-agent you start.")
 RULES_CHANGED = "The rules changed since you were given them. These hold now, and no others:"
 RULES_GONE = "river-board: the person took back the rules you were given. None of them holds any more."
+RULES_LEFT = "({count} more of the person's rules did not fit here. Read them with: board.py knowledge list --kind rule)"
 
 # The fields of the head's metadata, in this order, and the entry's own name for each.
 METADATA = (("title", "title"), ("kind", "kind"), ("scope", "scope"), ("workspace", "workspace"), ("tags", "tags"), ("from-card", "fromCard"), ("from-stream", "fromStream"),
@@ -72,7 +74,26 @@ def workspace_of(project):
 
 
 def hash_of(text):
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()
+
+
+def read_words(path):
+    """The file's text. Bytes that are no UTF-8 stay in it as they are (surrogateescape), so that such a file is shown, compared and kept, and never lost."""
+    tries = board_platform.REPLACE_TRIES if board_platform.windows() else 1   # as board_platform.read_text
+    for left in range(tries - 1, -1, -1):
+        try:
+            return path.read_bytes().decode("utf-8", "surrogateescape").replace("\r\n", "\n")
+        except FileNotFoundError:
+            raise
+        except OSError:
+            if not left:
+                raise
+            time.sleep(board_platform.REPLACE_PAUSE)
+
+
+def readable(text):
+    """The text with a mark in place of each byte that is no UTF-8."""
+    return text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
 
 
 @contextlib.contextmanager
@@ -88,14 +109,28 @@ def locked():
         yield
 
 
-def write_file(path, text):
-    """The whole file or nothing, readable by the person only. The caller holds the lock."""
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    temporary = path.with_name(path.name + ".tmp")
-    temporary.unlink(missing_ok=True)
-    with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8", newline="\n") as file:
-        file.write(text)
-    board_platform.replace(temporary, path)
+def write_files(files):
+    """All of these files, [(path, text)], or none: they take their places only once every one of them is on the disk. Readable by the person only. The caller
+    holds the lock."""
+    made, folders = [], []
+    try:
+        for path, text in files:
+            folders += [folder for folder in (path.parent.parent, path.parent) if not folder.exists() and folder not in folders]
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            temporary = path.with_name(path.name + ".tmp")
+            temporary.unlink(missing_ok=True)
+            made.append(temporary)
+            with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8", errors="surrogateescape", newline="\n") as file:
+                file.write(text)
+    except OSError:
+        with contextlib.suppress(OSError):
+            for temporary in made:
+                temporary.unlink(missing_ok=True)
+            for folder in reversed(folders):
+                folder.rmdir()
+        raise
+    for temporary, (path, _) in zip(made, files):
+        board_platform.replace(temporary, path)
 
 
 # The file.
@@ -123,8 +158,9 @@ def plain(value):
 
 
 def parsed(name, text):
-    """The entry in a file. One that somebody changed by hand can lack what an entry has: `broken` says so."""
-    found, metadata, body = {}, {}, text
+    """The entry in a file. One that somebody changed by hand can lack what an entry has: `broken` says so. An entry without a title goes by its sentence."""
+    found, metadata, text = {}, {}, readable(text)
+    body = text
     lines = text.split("\n")
     if lines[0].strip() == "---" and "---" in [line.strip() for line in lines[1:]]:
         end = [line.strip() for line in lines].index("---", 1)
@@ -140,8 +176,8 @@ def parsed(name, text):
                 metadata[key.strip()] = plain(value)
     entry = {field: metadata.get(key, "") for key, field in METADATA}
     entry.update(name=name, description=found.get("description", ""), text=body.strip("\n"), tags=[tag.strip() for tag in entry["tags"].split(",") if tag.strip()])
-    entry["broken"] = not (entry["title"] and entry["description"] and entry["kind"] in KINDS and entry["scope"] in SCOPES)
-    entry["title"] = entry["title"] or name
+    entry["broken"] = not (entry["description"] and entry["kind"] in KINDS and entry["scope"] in SCOPES)
+    entry["title"] = "" if entry["title"] == entry["description"] else entry["title"]
     return entry
 
 
@@ -153,6 +189,28 @@ def approved():
     return found if isinstance(found, dict) else {}
 
 
+def set_aside_damaged():
+    """Before a write of the hashes: a file of them that holds none is kept under another name. One that cannot be read at all now raises OSError. The caller
+    holds the lock."""
+    path = place() / APPROVED
+    try:
+        if isinstance(json.loads(path.read_bytes()), dict):
+            return
+    except FileNotFoundError:
+        return
+    except ValueError:
+        pass
+    board_platform.replace(path, place() / (DAMAGED + re.sub(r"\D", "", now_text()) + ".json"))
+
+
+def damaged():
+    """The names of the files that were set aside, the newest first."""
+    try:
+        return sorted((path.name for path in place().iterdir() if path.name.startswith(DAMAGED)), reverse=True)
+    except OSError:
+        return []
+
+
 def file_of(name):
     if not isinstance(name, str) or len(name) > NAME_MAX or not NAME.fullmatch(name):
         raise Refused(404, "no entry " + str(name))
@@ -162,15 +220,23 @@ def file_of(name):
 def text_of(name):
     """The words of the entry's file as they stand on the disk now."""
     try:
-        return board_platform.read_text(file_of(name))
-    except (OSError, UnicodeDecodeError):
+        return read_words(file_of(name))
+    except OSError:
         raise Refused(404, "no entry " + name)
 
 
 def entry_of(name, text, yes):
-    """The entry with what the board knows of it: `hash` of the file, and `confirmed`, whether these are the words the person said yes to."""
-    now = hash_of(text)
-    return dict(parsed(name, text), hash=now, confirmed=yes.get(name) == now)
+    """The entry with what the board knows of it: `hash` of the file, and `confirmed`, whether these are the words the person said yes to. When they are not, `why`: the
+    file is no text (unreadable), the board lost the yes to these words (lost), or somebody else wrote in the file (changed)."""
+    now, entry = hash_of(text), parsed(name, text)
+    confirmed = yes.get(name) == now
+    newest = None if confirmed else next(iter(versions(name)), None)
+    why = "" if confirmed else "unreadable" if readable(text) != text else "lost" if newest and name not in yes and damaged() and same_words(newest, entry) else "changed"
+    return dict(entry, hash=now, confirmed=confirmed, why=why)
+
+
+def same_words(one, other):
+    return all(one[field] == other[field] for field in WRITTEN)
 
 
 def read(name):
@@ -213,18 +279,15 @@ def versions(name):
     found = []
     for number, path in sorted(version_files(name).items(), reverse=True):
         try:
-            text = board_platform.read_text(path)
-        except (OSError, UnicodeDecodeError):
+            text = read_words(path)
+        except OSError:
             continue
         found.append(dict(parsed(name, text), n=number, hash=hash_of(text)))
     return found
 
 
-def keep_version(name, text):
-    """The number under which these words are kept. The caller holds the lock."""
-    number = max(version_files(name), default=0) + 1
-    write_file(file_of(name).parent / VERSIONS / ("%04d.md" % number), text)
-    return number
+def version_file(name, number):
+    return file_of(name).parent / VERSIONS / ("%04d.md" % number)
 
 
 # What the person or their agent wrote.
@@ -249,7 +312,8 @@ def tags_of(value):
 
 
 def checked(fields, own_tokens=()):
-    """What was written, put in order, or Refused with what is wrong with it."""
+    """What was written, put in order, or Refused with what is wrong with it. A secret is looked for in the words as they were written."""
+    refuse_secret(fields, own_tokens)
     text = str(fields.get("text") or "").replace("\r\n", "\n").replace("\r", "\n").strip()
     if len(text) > TEXT_MAX:
         raise Refused(400, "the text has " + str(len(text)) + " characters, and at most " + str(TEXT_MAX) + " fit: keep what helps the next time")
@@ -257,17 +321,17 @@ def checked(fields, own_tokens=()):
         raise Refused(400, "the kind is rule, decision, recipe or finding")
     if fields.get("scope") not in SCOPES:
         raise Refused(400, "it is for you everywhere (me) or for this workspace (workspace)")
-    found = {"title": one_line(fields.get("title"), "the title", TITLE_MAX), "description": one_line(fields.get("description"), "the sentence", SENTENCE_MAX),
+    title, sentence = one_line(fields.get("title") or "-", "the title", TITLE_MAX), one_line(fields.get("description"), "the sentence", SENTENCE_MAX)
+    found = {"title": "" if title in ("-", sentence) else title, "description": sentence,
              "tags": tags_of(fields.get("tags")), "text": text, "kind": fields["kind"], "scope": fields["scope"]}
-    refuse_secret(found, own_tokens)
     return found
 
 
 def refuse_secret(fields, own_tokens=()):
-    for where, text in (("the title", fields.get("title")), ("the sentence", fields.get("description")), ("the tags", ", ".join(fields.get("tags") or [])), ("the text", fields.get("text"))):
+    for where, text in (("the title", fields.get("title")), ("the sentence", fields.get("description")), ("the tags", ", ".join(map(str, fields["tags"])) if isinstance(fields.get("tags"), list) else fields.get("tags")), ("the text", fields.get("text"))):
         kind = board_share.secret_in(str(text or ""), own_tokens)
         if kind:
-            raise Refused(409, "Not kept: " + where + " looks like it holds " + kind + ". Take it out first")
+            raise Refused(409, "Not kept: " + where + (" look like they hold " if where == "the tags" else " looks like it holds ") + kind + ". Take it out first")
 
 
 def new_name(title):
@@ -295,17 +359,37 @@ def unchanged(name, base):
 
 def put(name, entry, before=None, yes=True, new_words=True):
     """Writes the entry, and with `new_words` as a version too. `yes`: the person said yes to these words. The caller holds the lock."""
-    hashes = approved()
+    set_aside_damaged()
+    hashes, number, files = approved(), max(version_files(name), default=0), []
     if before is not None and hash_of(before) != hashes.get(name) and hash_of(before) not in [version["hash"] for version in versions(name)]:
-        keep_version(name, before)   # somebody wrote these in the file, and nothing of theirs is lost
-    entry = dict(entry, name=name, updated=now_text(), version=max(version_files(name), default=0) + (1 if new_words else 0))
-    text = composed(entry)
+        number += 1
+        files.append((version_file(name, number), before))   # somebody wrote these in the file, and nothing of theirs is lost
+    number += 1 if new_words else 0
+    text = composed(dict(entry, name=name, updated=now_text(), version=number))
     if new_words:
-        keep_version(name, text)
-    write_file(file_of(name), text)
+        files.append((version_file(name, number), text))
     hashes.pop(name, None)
-    write_file(place() / APPROVED, json.dumps(dict(hashes, **({name: hash_of(text)} if yes else {})), indent=1, sort_keys=True) + "\n")
+    write_files(files + [(file_of(name), text), hashes_file(dict(hashes, **({name: hash_of(text)} if yes else {})))])
     return read(name)
+
+
+def hashes_file(hashes):
+    return place() / APPROVED, json.dumps(hashes, indent=1, sort_keys=True) + "\n"
+
+
+def delete(name, base):
+    """The entry goes for good, with every version and every draft of other words for it."""
+    with locked():
+        unchanged(name, base)
+        folder = file_of(name).parent
+        if folder.is_symlink():
+            raise Refused(409, "the folder of this entry is a link to another place: take it out by hand")
+        set_aside_damaged()
+        write_files([hashes_file({other: kept for other, kept in approved().items() if other != name})])
+        shutil.rmtree(folder)
+        for draft in drafts():
+            if draft.get("entry") == name:
+                draft_file(draft["id"]).unlink(missing_ok=True)
 
 
 def save(fields, project, name=None, base=None, source=None, own_tokens=(), elsewhere=False):
@@ -320,8 +404,8 @@ def save(fields, project, name=None, base=None, source=None, own_tokens=(), else
         entry["workspace"] = workspace_of(project) if entry["scope"] == "workspace" else ""
         entry.update(onIce=kept.get("onIce", ""), kept=kept.get("kept") or now_text())
         if entry["kind"] == "rule" and not entry["onIce"]:
-            refuse_full(entry, project, name)
-        return put(name or new_name(fields["title"]), entry, before)
+            refuse_full(entry, project, name, before)
+        return put(name or new_name(fields["title"] or fields["description"]), entry, before)
 
 
 def lay_on_ice(name, base, on, project):
@@ -339,7 +423,12 @@ def lay_on_ice(name, base, on, project):
 
 def rule_line(entry):
     more = "".join("\n  " + line for line in entry["text"].split("\n")) if entry["text"] else ""
-    return "- " + entry["title"] + ": " + entry["description"] + more
+    return "- " + (entry["title"] + ": " if entry["title"] else "") + entry["description"] + more
+
+
+def size_of(text):
+    """Its characters as a hook prints them: in JSON a line's end and a quote are two."""
+    return len(json.dumps(text, ensure_ascii=False)) - 2
 
 
 def rules_of(entries, project):
@@ -348,47 +437,68 @@ def rules_of(entries, project):
     return sorted(held, key=lambda entry: (entry["kept"], entry["name"]))
 
 
-def fitting(rules):
-    """The rules that fit in what a session is given, and the others."""
-    given, left, size = [], [], 0
+def size_beside(rules_left=99):
+    """What stands around the rules at most: the head, the line that they changed, and the one that some did not fit."""
+    return size_of("\n".join([RULES_HEAD, RULES_CHANGED, "", RULES_LEFT.format(count=rules_left)]))
+
+
+def size_of_rules(rules):
+    return sum(size_of(rule_line(rule) + "\n") for rule in rules)
+
+
+def fitting(rules, room=ROOM - BESIDE):
+    """The rules that fit whole in this room, and the others."""
+    given, left, free = [], [], room - size_beside()
     for rule in rules:
-        more = len(rule_line(rule).encode("utf-8")) + 1
-        if len(given) < RULES_MAX and size + more <= RULES_BYTES:
+        size = size_of_rules([rule])
+        if size <= free:
             given.append(rule)
-            size += more
+            free -= size
         else:
             left.append(rule)
-    return given, left, size
+    return given, left
 
 
-def refuse_full(entry, project, name=None):
-    others = [rule for rule in rules_of(listing(), project) if rule["name"] != name]
-    given, left, size = fitting(others)
-    if left or len(given) >= RULES_MAX or size + len(rule_line(entry).encode("utf-8")) + 1 > RULES_BYTES:
-        raise Refused(409, "There is no room for one more rule: a session is given at most " + str(RULES_MAX) + " rules and " + str(RULES_BYTES // 1024) + " KB. Make one shorter, or put one on ice")
+def percent_of(rules):
+    """How much of the room for rules these take."""
+    return -(-100 * size_of_rules(rules) // (ROOM - BESIDE - size_beside()))
 
 
-def rules_text(project):
-    """What a session of this workspace is given, "" without a rule, and the key of these rules, which changes with them."""
-    given, left, _ = fitting(rules_of(listing(), project))
-    if not given:
-        return "", NO_RULES
-    more = ["(" + str(len(left)) + " more " + ("rule does" if len(left) == 1 else "rules do") + " not fit here. Read them with: board.py knowledge list --kind rule)"] if left else []
-    return "\n".join([rule_line(rule) for rule in given] + more), hash_of("\n".join(rule["hash"] for rule in given + left))[:16]
+def refuse_full(entry, project, name=None, before=None):
+    """A rule that does not fit in each workspace where it shall hold is refused, with the one where it does not. One that takes no more room than the words
+    before it, and holds nowhere else, always goes in."""
+    entries = listing()
+    old = next((rule for rule in rules_of([kept for kept in entries if kept["name"] == name], (parsed(name, before)["workspace"] if before else "") or project)), None)
+    if old and size_of_rules([entry]) <= size_of_rules([old]) and (old["scope"] == "me" or (entry["scope"], entry["workspace"]) == (old["scope"], old["workspace"])):
+        return
+    places = [workspace_of(project)] + ([kept["workspace"] for kept in entries if kept["kind"] == "rule" and kept["workspace"]] if entry["scope"] == "me" else [])
+    for workspace in dict.fromkeys(places):
+        if fitting([rule for rule in rules_of(entries, workspace) if rule["name"] != name] + [entry])[1]:
+            where = "in this workspace" if workspace == workspace_of(project) else "in the workspace " + os.path.basename(workspace)
+            raise Refused(409, "There is no room for this rule " + where + ": all rules of a workspace together have the room of one message to a session. Make one shorter there, or put one on ice")
 
 
-def rules_at_start(project):
-    """(the text for a session that starts, or is told again after its conversation was shortened, their key)."""
-    text, key = rules_text(project)
-    return (RULES_HEAD + "\n" + text if text else ""), key
+def told(rule):
+    """What names a rule among those a session was given: its words, so that a change of its tags alone tells nobody anything."""
+    return hash_of(rule_line(rule))[:16]
 
 
-def rules_since(project, given):
-    """(the text, their key) for a session in the middle of its work that was `given` this key, None when it was given none. "" when nothing changed."""
-    text, key = rules_text(project)
-    if key == (given or NO_RULES):
-        return "", key
-    return (RULES_HEAD + ("\n" + RULES_CHANGED if given not in (None, NO_RULES) else "") + "\n" + text if text else RULES_GONE), key
+def rules_at_start(project, before=(), room=ROOM - BESIDE):
+    """(the text for a session that starts or is told again after its conversation was shortened, the rules in it, by `told`). `before`: those it was given
+    earlier. Only rules that stand whole in this room are in the text."""
+    rules = rules_of(listing(), project)
+    given, left = fitting(rules, room)
+    if not rules:
+        return RULES_GONE if before else "", []
+    here = [told(rule) for rule in given]
+    head = [RULES_HEAD] + ([RULES_CHANGED] if set(before) - {told(rule) for rule in rules} else [])
+    return "\n".join(head + [rule_line(rule) for rule in given] + ([RULES_LEFT.format(count=len(left))] if left else [])), here
+
+
+def rules_since(project, before):
+    """The same for a session in the middle of its work, or ("", None) when it was given just these."""
+    rules = [told(rule) for rule in fitting(rules_of(listing(), project))[0]]
+    return ("", None) if set(rules) == set(before) else rules_at_start(project, before)
 
 
 # What a session looks up.
@@ -443,9 +553,10 @@ def drafts(project=None):
 def write_draft(draft, own_tokens=()):
     """The caller holds the lock."""
     refuse_secret(draft["fields"], own_tokens)
-    if len(json.dumps(draft)) > 4 * TEXT_MAX:
+    draft = dict(draft, version=hash_of(json.dumps([draft["fields"].get(field) for field in WRITTEN]))[:16])   # a yes names the words it is for
+    if len(json.dumps(draft, ensure_ascii=False)) > 4 * TEXT_MAX:
         raise Refused(400, "this is too much for one draft")
-    write_file(draft_file(draft["id"]), json.dumps(draft, ensure_ascii=False, indent=1) + "\n")
+    write_files([(draft_file(draft["id"]), json.dumps(draft, ensure_ascii=False, indent=1) + "\n")])
     return draft
 
 

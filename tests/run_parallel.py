@@ -32,11 +32,13 @@ PLUGIN = TESTS.parent
 SPLIT = {"test_board", "test_driver_0420", "test_team_share"}
 
 # Files whose time lies in one long class: each runs in this many pieces, "test_watch.1of2" and "test_watch.2of2".
-PIECES = {"test_install_0460": 4, "test_team_change_0480": 3, "test_aside_0480": 2, "test_update_now": 2, "test_watch": 2}
+PIECES = {"test_discussions_page_0580": 4, "test_install_0460": 4, "test_team_change_0480": 3, "test_aside_0480": 2, "test_update_now": 2, "test_watch": 2}
 
 # About how many seconds the long files and classes take. Only the order and the shards depend on it: a wrong or missing
 # number makes a run slower, never wrong.
 SECONDS = {
+    "test_discussions_page_0580": 300,
+    "test_discussions_link_0580": 90,
     "test_install_0460": 210,
     "test_team_change_0480": 205,
     "test_aside_0480": 144,
