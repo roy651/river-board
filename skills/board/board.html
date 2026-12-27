@@ -456,6 +456,11 @@ input.line.titlebox { width: min(100%, 60ch); padding: 2px 8px; }
 .stream-line { grid-column: 1 / -1; color: var(--muted); max-width: 80ch; }
 .stream-news { grid-column: 1 / -1; color: var(--accent); font-weight: 500; max-width: 80ch; }
 .stream-line.overdue { color: var(--warn); }
+.waitline .linkbtn { margin-left: 10px; }
+.passrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; border-top: 1px solid var(--line); padding-top: 8px; }
+.passrow textarea { flex: 1 1 220px; min-height: 0; }
+.passrow .wait { flex-basis: 100%; }
+.notebar .passrow { border-top: 0; padding-top: 0; }
 /* A parked card's line where the page can write: a button with the line's look, which opens the reminder form. */
 button.stream-line.parkline { justify-self: start; border: 0; background: none; padding: 0; font: inherit; text-align: left; cursor: pointer; }
 button.stream-line.parkline:hover { text-decoration: underline; }
@@ -2651,7 +2656,7 @@ function noteForm(item, note) {
     try { await navigator.clipboard.writeText(words); return true; }
     catch (e) { text.focus(); text.select(); return false; }
   };
-  const press = (how) => sendOnce(sending, async () => {
+  const press = (how, anyway) => sendOnce(sending, async () => {
     if (!text.value.trim() || (how === "board" && !reaches(to()))) return;
     const words = text.value, waiting = waits(), chosen = to(), own = noteDraft(item, 0);
     if (how === "self" && !await copied(words) && !d.copyFailed) { d.copyFailed = true; sayBriefly("The browser did not let the page copy it: copy the selected text, then press again."); return; }
@@ -2659,7 +2664,7 @@ function noteForm(item, note) {
     render();
     try {
       const keepOpen = !!(own.reply.trim() || own.files.length || own.uploading);
-      const { sent, open } = await window.board.team.sendItem({ item: item.id, draft: { n: note.n, v: note.v, to: note.to }, to: chosen, text: words, how, waits: waiting, keepOpen, ...(inTeam ? { inTeam } : {}) });
+      const { sent, open } = await window.board.team.sendItem({ item: item.id, draft: { n: note.n, v: note.v, to: note.to }, to: chosen, text: words, how, waits: waiting, keepOpen, ...(inTeam ? { inTeam } : {}), ...(anyway ? { sendAnyway: anyway } : {}) });
       forgetNote(item, note.n);
       if (!open) {
         // Words for the agent typed while the note went out go to the card's own box.
@@ -2667,7 +2672,7 @@ function noteForm(item, note) {
         delete drafts[item.id]; openFolds.add("closed-" + item.stream); expanded[item.stream] = true; openedStates.add("idle");
       }
       clearSendFailure(); sayBelow(sentWords(sent) + ".");
-    } catch (e) { delete onTheWay[sending]; did({ note: words, waits: waiting, to: chosen }); fail(e); }
+    } catch (e) { delete onTheWay[sending]; did({ note: words, waits: waiting, to: chosen }); if (!heldBack(d, e)) fail(e); }
     finally { delete onTheWay[sending]; }
   });
   const button = (label, how, look) => { const b = el("button", look, label); b.id = "note" + how + "-" + key; b.addEventListener("click", () => press(how)); return b; };
@@ -2688,7 +2693,7 @@ function noteForm(item, note) {
     copy.addEventListener("click", async () => { copy.textContent = await copied(text.value) ? "Copied" : "Selected"; setTimeout(() => { copy.textContent = "Copy"; }, 1500); });
     line.append(el("span", "wait", name + " is not on the team: copy the note and send it another way."), copy); box.append(line);
   }
-  box.append(text, waitChoice(key, { waits: waits(), changed: (on) => did({ waits: on }), expects: item.expects, card: true }), row);
+  box.append(text, waitChoice(key, { waits: waits(), changed: (on) => did({ waits: on }), expects: item.expects, card: true }), ...heldLine(d, (held) => press("board", held)), row);
   return box;
 }
 // The blocks of an ask that holds notes, in their order: each note as its form, or as the line that says it went out.
@@ -2715,7 +2720,7 @@ function sentLine(item) {
 }
 
 // Settled: closed, or "done", which sessions wrote before 0.20.
-function isSettled(item) { return !["open", "answered"].includes(item.status); }
+function isSettled(item) { return !["open", "answered", "waiting"].includes(item.status); }
 // The one button of such an ask, at the lower edge of the window while its card is longer than that.
 function readRow(item) {
   const read = el("button", "primary", "Read"), row = el("div", "row actions"), own = state.streams.find(s => s.id === item.stream); read.id = "read-" + item.id; read.disabled = !state.canWrite || sendingNow.has(item.id);
@@ -2844,13 +2849,16 @@ function stateKey(s) { const st = String(s.state || "idle"); return STATE_ORDER.
 // move". Its stored state stays as it is, and shows in a second pill (doingPill). board_items.moves_up is the same rule for the
 // phone page, the status and the snapshot.
 function movedUp(s, f) { return !s.archived && !["incoming", "you", "done"].includes(stateKey(s)) && (f || facts(s)).asked.some(i => i.status === "open"); }
-function ownPlace(s) { return movedUp(s) ? "you" : stateKey(s); }
+// An idle card on which all there is to do waits for a teammate's answer shows as parked. Its stored state stays idle. board_items.parks_itself
+// is the same rule for the phone page and the status.
+function parksItself(s) { const mine = s.archived || stateKey(s) !== "idle" ? [] : state.items.filter(i => i.stream === s.id); return mine.some(i => i.status === "waiting") && !mine.some(i => i.status === "answered" || (i.status === "open" && i.askedBy !== "you")); }
+function ownPlace(s) { return movedUp(s) ? "you" : parksItself(s) ? "parked" : stateKey(s); }
 // The group a card stands in: its own, but for one that is held.
 function placeKey(s) { return held.get(s.id) || ownPlace(s); }
 // Words, a choice or a file on the card that were not sent yet.
 function unsent(s) {
   const begun = (d) => !!d && !!(String(d.reply || "").trim() || d.choice || noteBegun(d) || (d.files || []).length || (d.notSent || []).length);
-  const own = ["ask:", "team:", "tell:", "reopen:"].map(kind => kind + s.id), items = state.items.filter(i => i.stream === s.id).flatMap(i => [i.id, "team:" + i.id]);
+  const own = ["ask:", "team:", "tell:", "reopen:"].map(kind => kind + s.id), items = state.items.filter(i => i.stream === s.id).flatMap(i => [i.id, "team:" + i.id, "write:" + i.id, "pass:" + i.id]);
   return own.concat(items).some(key => begun(drafts[key])) || s.id in renaming || !!(sendingTo[s.id] && sendingTo[s.id].text.trim());
 }
 // Out of sight: the card's own group is folded, and there are words on it.
@@ -2901,6 +2909,7 @@ function unknownState(s) { return !!s.state && !STATE_ORDER.includes(String(s.st
 function dimmed(s, f) {
   if (f.unread || f.open.length) return false;
   if (s.state === "done") return true;
+  if (parksItself(s)) return true;
   if (s.state !== "parked" && s.state !== "blocked") return false;
   const due = logTime(s.due);
   return !(isFinite(due) && due <= Date.now());
@@ -3060,6 +3069,34 @@ function blockedNote(s) {
   const by = s.blockedBy && s.blockedBy.item && s.blockedBy.title ? s.blockedBy : null;
   const what = by ? s.blocked.trim().replace(by.label, () => by.label + ", " + by.title) : s.blocked.trim(), text = "Blocked. " + what + (/[.!?]$/.test(what) ? "" : ".") + (isFinite(due) ? " Nudge " + dueText(s.due) + "." : "") + (nudged ? " Nudge due." : "");
   return { text, overdue: nudged };
+}
+// What a card waits on teammates for: an item for each note sent from it that waits (board_notes.new_wait), "waiting" while nobody answered and
+// open once there is something for the person. Its line stands under the chips whatever the card's state is.
+function waitsOf(s) { return state.items.filter(i => i.stream === s.id && i.askedBy === "team" && i.note && ["waiting", "open"].includes(i.status)); }
+function andWords(names) { return names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0] || ""; }
+const WAIT_NAMES_MAX = 4;  // of more people the line says how many replied
+function waitWords(note) {
+  const people = (note.to || []).map(m => Object.assign({ name: m.name }, (note.status || {})[m.id])), replied = people.filter(p => p.answered || p.done);
+  const works = (p) => { const at = logTime(p.takenAt); return "works on it" + (isFinite(at) ? " since " + showTime(at, showTime(at, "day") === showTime(Date.now(), "day") ? "time" : "stamp") : ""); };
+  const one = (p) => p.left ? "left the team" : p.answered ? "answered, not done yet" : p.taken ? works(p) : "";
+  const on = "Waits on " + (!people.length ? "the team" : people.length > WAIT_NAMES_MAX ? people.length + " people" : andWords(people.map(p => p.name))) + ": ";
+  if (note.onItsWay) return on + "on its way, the team's server has not taken it yet";
+  if (people.length < 2) return on + (people.length && one(people[0]) || (people.length ? "no answer yet" : "no replies so far"));
+  if (people.length > WAIT_NAMES_MAX) return on + (replied.length ? replied.length + " of " + people.length + " replied" : "no replies so far");
+  const others = people.filter(p => !replied.includes(p)), said = others.filter(one).map(p => p.name + " " + one(p));
+  if (!replied.length) return on + ["no replies so far", ...said].join(", ");
+  return others.length ? [andWords(replied.map(p => p.name)) + " replied", ...others.map(p => p.name + " " + (one(p) || "not yet"))].join(", ") : "All replied";
+}
+// With one person the ask that came says all there is to say. Write again and Stop waiting stand at the line on the open card.
+function waitLines(s, isOpen) {
+  return waitsOf(s).filter(item => item.status === "waiting" || (item.by && (item.note.to || []).length > 1)).map(item => {
+    const line = el("span", "stream-line waitline", waitWords(item.note) + "."); line.title = "You asked: " + item.note.title;
+    if (!isOpen || !state.canWrite || item.status !== "waiting" || !(window.board && window.board.team && window.board.team.writeBack)) return line;
+    const button = (id, label, press) => { const b = el("button", "linkbtn", label); b.type = "button"; b.id = id + "-" + item.id; b.addEventListener("click", (ev) => { ev.stopPropagation(); press(b); }); line.append(b); };
+    if (!drafts["write:" + item.id]) button("writeagain", "Write again", () => openWrite(item));
+    button("stopwaiting", "Stop waiting", (b) => { teamCall("stopWaiting", { card: s.id, item: item.id }, b).catch(() => {}); });
+    return line;
+  });
 }
 function markBlocked(s, head, title) {
   const note = blockedNote(s);
@@ -3831,17 +3868,105 @@ function teamItem(item) {
   head.append(el("span", "chip", item.fyi ? "FYI" : "note"), ...askChip(item), rich("span", "item-title", item.title || ""));
   if (item.at) head.append(el("span", "stream-meta", showTime(item.at, "stamp")));
   card.append(head);
+  if (item.note && item.note.title) card.append(el("div", "wait", "You asked: " + item.note.title));
   const from = item.by && item.by.name || "A teammate";
   const to = Array.isArray(t.to) && t.to.length ? t.to.map(m => m.id === (team && team.link && team.link.memberId) ? "you" : m.name).join(", ") : "you";
   const answer = isNoteAnswer(s, item) || t.role === "answers" || t.role === "sender", replies = item.replies || [];
   const writers = [...new Set(replies.map(r => r.by && r.by.name).filter(Boolean))];
-  if (!item.id.startsWith("reply-left-")) card.append(el("div", "wait", answer ? "From " + (writers.length ? writers.join(", ") : from) + ", on your note." : "From " + from + " to " + to + "."));
+  if (item.by && !(item.note && writers.length < 2)) card.append(el("div", "wait", answer ? "From " + (writers.length ? writers.join(", ") : from) + ", on your note." : "From " + from + " to " + to + "." + (s.state === "incoming" && !item.fyi && !t.teamLeft ? " " + from + " waits for your answer." : "")));
   if (t.about && !isNoteAnswer(s, item)) card.append(aboutLink(t.about));
   if (item.blocks) card.append(renderBlocks(item.blocks, { stream: item.stream, item: item.id }));
   if (closed) { if (item.reply) card.append(said("You", item.reply)); return card; }
-  if (state.canWrite) card.append(teamControls(s, item));
+  if (state.canWrite) card.append(answersHere(s, item) ? answerControls(s, item) : teamControls(s, item));
   return card;
 }
+// An answer to a note of the person's, or what the board asks about a wait, on the card the note was sent from.
+function answersHere(s, item) { return !s.team || s.team.role === "recipient" ? !!item.note || (isNoteAnswer(s, item) && !item.id.startsWith("reply-left-")) : false; }
+function answerControls(s, item) {
+  const note = item.note || {}, key = "write:" + item.id, box = el("div", "teamform"), off = sendingNow.has("wait:" + item.id);
+  if (drafts[key]) { box.append(writeForm(s, item)); return box; }
+  const row = el("div", "row actions");
+  const button = (id, label, look, press) => { const b = el("button", look, label); b.id = id + "-" + item.id; b.disabled = off; b.addEventListener("click", press); row.append(b); };
+  const call = (action, body, then) => sendOnce("wait:" + item.id, async () => {
+    render();
+    try { const answer = await window.board.team[action](Object.assign({ card: s.id, item: item.id }, body)); clearSendFailure(); if (then) then(answer); } catch (e) { fail(e); }
+  });
+  const more = (answer) => { if (answer && answer.left) sayBelow(answer.left === 1 ? "One more reply came meanwhile. It is still here." : answer.left + " more replies came meanwhile. They are still here."); };
+  if (note.quiet || note.refused) {
+    if (!note.teamLeft) button("writeagain", "Write again", "primary", () => openWrite(item));
+    if (note.quiet) button("keepwaiting", "Keep waiting", null, () => call("keepWaiting"));
+    button("stopwaiting", "Stop waiting", null, () => call("stopWaiting"));
+  } else {
+    button("thatisall", "That is all", "primary", () => call("done", { seen: replyKeys(item) }, more));
+    if (!note.teamLeft && teamJoined()) button("writeback", item.by ? "Write back" : "Write again", null, () => openWrite(item));
+  }
+  box.append(row);
+  if (item.by) box.append(passRow(s, item));
+  return box;
+}
+// A teammate's words stay with the person until they hand them on: no agent sees them before (board_passed.py).
+function notPassed(s, t) { return t.who === "team" && !t.passedOn && ["note", "reply", "done"].includes(t.kind) && t.text !== "Done" && state.canWrite && s.state !== "incoming" && (!s.team || s.team.role !== "answers") && !!(window.board && window.board.team && window.board.team.passOn); }
+function passOn(s, key, body) {
+  return sendOnce(key, async () => {
+    render();
+    try { await window.board.team.passOn(Object.assign({ card: s.id }, body)); delete drafts[key]; clearSendFailure(); sayBelow("Sent to " + cardAgent(s.id) + "."); } catch (e) { fail(e); }
+  });
+}
+function passLink(s, t) {
+  const key = "pass:line-" + t.id, b = el("button", "linkbtn", "Send to " + cardAgent(s.id)); b.type = "button"; b.id = "passline-" + t.id; b.disabled = sendingNow.has(key);
+  b.title = cardAgent(s.id) + " has not seen this"; b.addEventListener("click", () => passOn(s, key, { line: t.id }));
+  return b;
+}
+function passRow(s, item) {
+  const key = "pass:" + item.id, d = drafts[key] || (drafts[key] = { reply: "" }), name = cardAgent(s.id), row = el("div", "passrow"), off = sendingNow.has(key);
+  const box = el("textarea"); box.id = "passtext-" + item.id; box.rows = 1; box.value = d.reply; box.disabled = off; box.placeholder = "For " + name + " (optional)";
+  box.setAttribute("aria-label", "What " + name + " should do with it (optional)"); box.addEventListener("input", () => { d.reply = box.value; });
+  const send = el("button", null, "Send to " + name); send.id = "pass-" + item.id; send.disabled = off;
+  send.addEventListener("click", () => passOn(s, key, { item: item.id, text: d.reply.trim(), seen: replyKeys(item) }));
+  enterSends(box, () => send.click());
+  row.append(el("div", "wait", name + " does not see this answer before you send it on."), box, send);
+  return row;
+}
+// Write back and Write again: a further note of the same exchange, to those whose answers are shown, else to those who have not answered.
+function openWrite(item) { drafts["write:" + item.id] = { reply: "", asks: true }; expanded[item.stream] = true; render(); focusFirst("writetext-" + item.id); }
+function writeForm(s, item) {
+  const key = "write:" + item.id, d = drafts[key], note = item.note || {}, owes = (m) => { const e = (note.status || {})[m.id] || {}; return !(e.done || e.left || (e.answered && note.expects !== "done")); };
+  const writers = item.status === "open" ? (item.replies || []).map(r => r.by).filter(Boolean) : [], owing = (note.to || []).filter(owes);
+  const to = [...new Map((writers.length ? writers : owing.length ? owing : note.to || []).map(m => [m.id, m.name])).values()], who = andWords(to) || "the team";
+  const form = el("div", "teamform"); form.setAttribute("role", "group"); form.setAttribute("aria-label", "Write to " + who);
+  if (d.sending) { form.append(said("You, sending to " + who, d.reply.trim())); return form; }
+  const box = el("textarea"); box.id = "writetext-" + item.id; box.value = d.reply; box.placeholder = "Your note to " + who; box.setAttribute("aria-label", box.placeholder);
+  const send = el("button", "primary", to.length > WAIT_NAMES_MAX ? "Send to " + to.length + " people" : "Send to " + who), cancel = el("button", null, "Cancel"), row = el("div", "row actions");
+  send.id = "writesend-" + item.id; send.disabled = !d.reply.trim();
+  box.addEventListener("input", () => { d.reply = box.value; send.disabled = !d.reply.trim(); });
+  const go = async (anyway) => {
+    const text = d.reply.trim();
+    if (d.sending || !text) return;
+    d.sending = true; d.held = null; render();
+    try {
+      const press = pressId(d, JSON.stringify([text, d.asks]));
+      const answer = await window.board.team.writeBack(Object.assign({ card: s.id, item: item.id, text, waits: d.asks, seen: item.by ? replyKeys(item) : undefined, clientId: press }, anyway ? { sendAnyway: anyway } : {}));
+      delete drafts[key]; clearSendFailure(); sayBelow(answer.again ? SENT_ONCE : sentWords({ to: who, at: Date.now(), waits: d.asks }) + ".");
+    } catch (e) { d.sending = false; if (!heldBack(d, e)) fail(e); }
+    render();
+  };
+  send.addEventListener("click", () => go()); cancel.addEventListener("click", () => { delete drafts[key]; render(); });
+  row.append(send, cancel);
+  form.append(box);
+  if (item.by) form.append(waitChoice(item.id, { waits: d.asks, changed: (on) => { d.asks = on; }, card: true }));
+  form.append(...heldLine(d, go), row);
+  return form;
+}
+// A note that looks like it holds a secret was not sent: what it is, and Send anyway, as a shared card has it.
+function heldLine(d, send) {
+  if (!d.held) return [];
+  const line = el("div", "row heldline"), anyway = el("button", "small", "Send anyway"); line.setAttribute("role", "alert");
+  anyway.addEventListener("click", () => { const held = d.held; d.held = null; send(held); });
+  line.append(el("span", "notechanged", d.heldWords + ". Take it out, or send it as it is."), anyway);
+  return [line];
+}
+// Keeps what the board held back on a draft, and says whether it did.
+function heldBack(d, e) { if (!e || !e.held) return false; d.held = e.held; d.heldWords = e.message; state.error = ""; render(); return true; }
 // The box and the buttons that answer a team note: on its open item, and in the note box once the person took it.
 // A reply with an empty box sends nothing and says so next to the buttons.
 // The replies an item shows, as the board's server names them (board_notes.reply_key): Got it reads these, and one that came
@@ -3852,20 +3977,26 @@ function isNoteAnswer(s, item) { return item.id !== s.id && String(item.id || ""
 function isUnblockAsk(item) { return item.status === "open" && String(item.id || "").startsWith("unblock-"); }
 function teamControls(s, item) {
   const t = s.team || {}, incoming = s.state === "incoming", gotItOnly = !!item.fyi || t.role === "answers" || t.role === "sender", unblockAsk = isUnblockAsk(item), noteAnswer = isNoteAnswer(s, item);
-  const mayReply = t.role === "recipient" && !unblockAsk && !noteAnswer;
+  const mayReply = t.role === "recipient" && !unblockAsk && !noteAnswer, readOnly = mayReply && incoming && !!item.fyi;  // for information: only Read, and the sender hears nothing
   const box = el("div", "teamform");
   const dk = "team:" + (noteAnswer ? item.id : s.id), d = drafts[dk] || (drafts[dk] = { reply: "", under: t.about && t.about.mine && state.streams.some(c => c.id === t.about.card) ? t.about.card : "" });
   const sender = t.from && t.from.name || "the sender";
-  const sendReply = (one) => {
-    d.sending = true; render();
-    window.board.team.reply(Object.assign({ card: s.id, text: one.shown.reply, clientId: one.press }, one.shown.all ? { all: true } : {})).then(
-      (answer) => { d.sending = false; noLongerOnTheWay(dk, one); clearSendFailure(); render(); if (answer && answer.again) sayBelow(SENT_ONCE); }, (e) => { d.sending = false; bringBack(dk, one); fail(e); });
+  const sendReply = (one, anyway) => {
+    d.sending = true; d.held = null; render();
+    window.board.team.reply(Object.assign({ card: s.id, text: one.shown.reply, clientId: one.press }, one.shown.all ? { all: true } : {}, anyway ? { sendAnyway: anyway } : {})).then(
+      (answer) => { d.sending = false; noLongerOnTheWay(dk, one); clearSendFailure(); render(); if (answer && answer.again) sayBelow(SENT_ONCE); }, (e) => { d.sending = false; bringBack(dk, one); d.heldAll = one.shown.all; if (!heldBack(d, e)) fail(e); });
   };
-  if (mayReply) box.append(...notSentLines(dk, "teamtext-" + s.id, sendReply));
+  if (mayReply && !incoming && !t.passedOn && !s.archived) {
+    const key = "pass:" + s.id, line = el("div", "passrow"), b = el("button", null, "Send the note to " + cardAgent(s.id)); b.id = "pass-" + s.id; b.disabled = sendingNow.has(key);
+    b.addEventListener("click", () => passOn(s, key, { item: s.id }));
+    line.append(el("div", "wait", cardAgent(s.id) + " does not see " + sender + "'s note before you send it on."), b);
+    if (state.items.some(i => i.id === s.id)) box.append(line);
+  }
+  if (mayReply && !readOnly) box.append(...notSentLines(dk, "teamtext-" + s.id, sendReply));
   if (d.sending && d.telling) box.append(said("You, sending to " + sender, d.telling));
-  else if (mayReply) {
+  else if (mayReply && !readOnly) {
     const ta = el("textarea"); ta.id = "teamtext-" + s.id; ta.value = d.reply; ta.setAttribute("aria-label", "Answer to " + sender);
-    ta.placeholder = gotItOnly ? "A reply to " + sender : "A reply to " + sender + ", or the answer that comes with Done";
+    ta.placeholder = "Your answer to " + sender;
     ta.addEventListener("input", () => { d.reply = ta.value; d.empty = d.unsent = false; });
     box.append(ta);
     const going = sendingLines(dk);
@@ -3883,39 +4014,50 @@ function teamControls(s, item) {
       d.sending = false; delete drafts[dk];
       if (action === "take" && (d.reply.trim() || waiting())) drafts[dk] = Object.assign({}, d, { under: "", sending: false });  // a reply begun goes on with the card
       clearSendFailure(); render(); if (then) then(answer);
-    }, (e) => { d.sending = false; d.telling = undefined; fail(e); });
+    }, (e) => { d.sending = false; d.telling = undefined; if (!heldBack(d, e)) fail(e); });
   };
   // A reply empties the box at the press. A refused one comes back (bringBack).
-  const reply = (all) => {
+  const reply = (all, anyway) => {
     const said = text();
     if (d.sending) return;
     if (!said) { d.empty = true; render(); return; }
-    sendReply(takeOut(dk, d, (all ? "all:" : "") + said, { reply: said, all }));
+    sendReply(takeOut(dk, d, (all ? "all:" : "") + said, { reply: said, all }), anyway);
+  };
+  // Answer in the inbox ends the wait of the one who asked, and the note leaves the inbox. On a card made from the note, the card stays.
+  const answer = (anyway) => {
+    if (!incoming) return reply(false, anyway);
+    if (waiting()) { d.unsent = true; render(); } else if (!text()) { d.empty = true; render(); }
+    else { d.held = null; call("done", Object.assign({ text: text() }, anyway ? { sendAnyway: anyway } : {})); }
   };
   if (unblockAsk) {
     // A blocked card woken because the card it waited on is done: Unblock, or Keep waiting (the done route, which
     // puts the card back to blocked).
     row.append(button("Unblock", () => call("unblock", {}), "primary"), button("Keep waiting", () => call("done", {})));
+  } else if (readOnly) {
+    row.append(button("Read", () => call("done", {}), "primary"));
   } else if (gotItOnly) {
     // A reply typed and not sent would be gone with the card.
     row.append(button("Got it", () => { if (mayReply && (text() || waiting())) { d.unsent = true; render(); } else call("done", noteAnswer ? { item: item.id, seen: replyKeys(item) } : mayReply ? {} : { seen: replyKeys(item) }, (answer) => { if (answer && answer.left) sayBelow(answer.left === 1 ? "One more reply came meanwhile. It is still here." : answer.left + " more replies came meanwhile. They are still here."); }); }, "primary"));
-    if (mayReply) row.append(button("Reply to " + sender, () => reply(false)));
+    if (mayReply) row.append(button("Answer", () => answer()));
   } else {
+    row.append(button("Answer", () => answer(), incoming ? "primary" : null));
     if (incoming) {
-      row.append(button("Take it", () => {
+      row.append(button("Make it a card", () => {
         const place = boardTabs().find(p => p.key === d.place);
         call("take", d.under ? { under: d.under } : place ? target(place) : {}, (answer) => showTaken(s, answer));
-      }, "primary"), underSelect(s, d.under, (v) => { d.under = v; render(); }));
+      }), underSelect(s, d.under, (v) => { d.under = v; render(); }));
       if (!d.under && !(t.about && t.about.mine) && boardTabs().length) row.append(takeArea(s, d));
     }
-    row.append(button("Reply to " + sender, () => reply(false)));
-    if (Array.isArray(t.to) && t.to.length > 1) row.append(button("Reply to all", () => reply(true)));
-    const done = button(incoming ? "Done" : "Done...", () => { if (waiting()) { d.unsent = true; render(); } else if (incoming) call("done", { text: text() || undefined }); else openTell(s, ""); });
-    done.title = incoming ? "Moves the card to done and tells " + sender + ", with the box's text as the answer" : "Asks what to tell " + sender + ", then moves the card to done";
-    row.append(done);
+    if (!incoming) {
+      if (Array.isArray(t.to) && t.to.length > 1) row.append(button("Reply to all", () => reply(true)));
+      const done = button("Done...", () => { if (waiting()) { d.unsent = true; render(); } else openTell(s, ""); });
+      done.title = "Asks what to tell " + sender + ", then moves the card to done";
+      row.append(done);
+    }
   }
-  if (d.empty) row.append(el("span", "wait", "Write the reply first"));
+  if (d.empty) row.append(el("span", "wait", "Write the answer first"));
   if (d.unsent) row.append(el("span", "wait", waiting() ? "A reply above is not sent yet: send it again, or press Change and clear the box" : "Your reply is not sent: send it, or clear the box, then press Got it"));
+  if (mayReply) box.append(...heldLine(d, (held) => d.heldAll ? reply(true, held) : answer(held)));
   box.append(row);
   return box;
 }
@@ -3954,10 +4096,10 @@ function tellForm(s) {
   const form = el("div", "teamform"); form.id = "tell-" + s.id; form.setAttribute("role", "group"); form.setAttribute("aria-label", "Tell " + sender + " it is done?");
   if (d.sending && d.telling) { form.append(said("You, sending to " + sender, d.telling)); return form; }
   const ta = el("textarea"); ta.id = "telltext-" + s.id; ta.value = d.reply; ta.setAttribute("aria-label", "What to tell " + sender); ta.placeholder = "Your answer to " + sender;
-  const finish = (text) => {
+  const finish = (text, anyway) => {
     if (d.sending) return;
-    d.sending = true; d.telling = text; render();
-    window.board.team.done({ card: s.id, text, tell: true }).then(() => { delete drafts[key]; delete drafts["team:" + s.id]; clearSendFailure(); render(); }, (e) => { d.sending = false; fail(e); });
+    d.sending = true; d.telling = text; d.held = null; render();
+    window.board.team.done(Object.assign({ card: s.id, text, tell: true }, anyway ? { sendAnyway: anyway } : {})).then(() => { delete drafts[key]; delete drafts["team:" + s.id]; clearSendFailure(); render(); }, (e) => { d.sending = false; if (!heldBack(d, e)) fail(e); });
   };
   const send = el("button", "primary", "Send and done"), quiet = el("button", null, "Done without a word"), cancel = el("button", null, "Cancel");
   const ready = () => { send.disabled = !linked || !!d.sending || !d.reply.trim(); };
@@ -3966,7 +4108,7 @@ function tellForm(s) {
   // Words of the person's own go back to the reply box.
   cancel.addEventListener("click", () => { delete drafts[key]; if (d.reply.trim() && d.reply !== d.proposal) Object.assign(drafts["team:" + s.id] || (drafts["team:" + s.id] = { under: "" }), { reply: d.reply }); render(); });
   const row = el("div", "row"); row.append(send, quiet, cancel);
-  form.append(el("div", "sub", "Tell " + sender + " it is done?"), ta, row);
+  form.append(el("div", "sub", "Tell " + sender + " it is done?"), ta, ...heldLine(d, (held) => finish(d.reply.trim(), held)), row);
   if (!linked) form.append(el("div", "hint", "The board is not on the team any more: no words can go out."));
   return form;
 }
@@ -3978,14 +4120,14 @@ function takenNote(s) {
   return state.items.find(i => i.id === s.id && i.askedBy === "team") || { stream: s.id, fyi: t.fyi };
 }
 
-// What a note to teammates is, one choice wherever one goes out: the person waits for an answer (a blocked card follows the
-// note until then), or they only tell (FYI: nothing waits). `waits` is the choice shown, `changed` hears of another one.
+// What a note to teammates is, one choice wherever one goes out: the person waits for an answer (the card it goes out from says so; from
+// none, a blocked card follows the note), or they only tell (FYI: nothing waits). `waits` is the choice shown, `changed` hears of another one.
 // `expects` "done": the note's draft waits until they mark it done, not only answer. `card`: it goes out from a card.
 function waitChoice(key, options) {
   const { waits, changed, expects, card } = options;
   const box = el("div", "waitchoice"), hint = el("div", "hint");
   box.setAttribute("role", "radiogroup"); box.setAttribute("aria-label", "What the note is");
-  const say = (on) => { hint.textContent = on ? "A blocked card on your board follows the note until they " + (expects === "done" ? "mark it done." : "answer or mark it done.")
+  const say = (on) => { hint.textContent = on && card ? "This card shows whom it waits on, and the answer comes to it. You can go on with it meanwhile." : on ? "A blocked card on your board follows the note until they " + (expects === "done" ? "mark it done." : "answer or mark it done.")
     : "Nothing waits on your board. An answer still comes to " + (card ? "this card." : "your board, as a card of its own."); };
   for (const [on, words] of [[true, "I wait for an answer"], [false, "Just so you know (FYI)"]]) {
     const label = el("label", "check"), pick = el("input"); pick.type = "radio"; pick.name = "waits-" + key; pick.id = (on ? "waits-" : "fyi-") + key; pick.checked = waits === on;
@@ -4129,18 +4271,20 @@ function sendForm(s) {
   ta.addEventListener("input", () => { f.text = ta.value; send.disabled = !ready(); });
   // A note about a teammate's card (from the Team page) is sent from no card of this board.
   const from = f.about ? { about: f.about } : { card: s.id }, done = () => { delete sendingTo[s.id]; if (panel && panel.id === s.id) closePanel(true); else render(); };
-  send.addEventListener("click", () => {
+  const go = (anyway) => {
+    if (f.sending) return;
     // These four name the press, as they did before 0.45.0: a note begun then and sent with no answer is still the same one.
     const said = { to: f.to, text: f.text.trim(), fyi: !f.waits, track: f.waits }, waits = f.waits;
     const names = namesOf(f.to);
-    f.sending = true; render();
-    teamCall("send", Object.assign(from, said, waits ? { expects: "answer" } : {}, { clientId: pressId(f, JSON.stringify(said)) }, team.link.key ? { inTeam: team.link.key } : {}), send).then((answer) => {
-      done(); sayBelow(answer && answer.again ? SENT_ONCE : sentWords({ to: names, at: Date.now(), waits }) + ".");
-    }, () => { f.sending = false; render(); });
-  });
+    f.sending = true; f.held = null; render();
+    window.board.team.send(Object.assign({}, from, said, anyway ? { sendAnyway: anyway } : {}, waits ? { expects: "answer" } : {}, { clientId: pressId(f, JSON.stringify(said)) }, team.link.key ? { inTeam: team.link.key } : {})).then((answer) => {
+      clearSendFailure(); done(); sayBelow(answer && answer.again ? SENT_ONCE : sentWords({ to: names, at: Date.now(), waits }) + ".");
+    }, (e) => { f.sending = false; if (!heldBack(f, e)) fail(e); });
+  };
+  send.addEventListener("click", () => go());
   const cancel = el("button", null, "Cancel"); cancel.addEventListener("click", done);
   const actions = el("div", "row"); actions.append(send, cancel);
-  form.append(receiverTicks(s.id, f.to, (chosen) => { f.to = chosen; render(); }), ta, choice, actions);
+  form.append(receiverTicks(s.id, f.to, (chosen) => { f.to = chosen; render(); }), ta, choice, ...heldLine(f, go), actions);
   return form;
 }
 // The id of one press: the same as long as what is sent is the same, so that the board and the hub know a repeat after a lost
@@ -4553,6 +4697,7 @@ function talkFace(s) {
     who.append(document.createTextNode(" · " + showTime(t.at, "stamp") + " " + zoneLabel(logTime(t.at)) + " · " + (kinds[t.kind] || t.kind || "") + (typeof t.cost === "number" ? " · " + costWords(t.cost) : "") + (typeof t.tokens === "number" ? " · " + tokenWords(t.tokens) : "") + (t.times > 1 ? " · came " + t.times + " times, shown once" : "")), ...askChip(t.who === "you" ? lineItem(t) : item).flatMap(chip => [" ", chip]));
     if (item && t.who !== "claude") who.append(" on: ");
     if (item && t.who !== "claude") who.append(zoneTimes(item.title || ""));
+    if (notPassed(s, t)) who.append(" ", passLink(s, t));
     const parts = t.who !== "claude" ? splitChoice(t.text || "", item) : { choice: "", reply: t.text || "" };
     const txt = replyText(parts.choice, parts.reply);
     d.append(who, txt);
@@ -5119,8 +5264,8 @@ function statePill(s, f, links, own) {
   const waiting = !asks && !sending && f.mine.some(i => i.status === "answered" && !unseen(i));
   const scheduled = !sending && !waiting && st === "parked" && isRecurring(s) && !s.archived;
   const finished = finishedUnread(s, f), by = !sending && !waiting && st === "blocked" ? blockerOf(s) : null;
-  const pillClass = sending ? "sending" : waiting ? "running" : scheduled ? "scheduled" : finished ? "finished" : stateKey(s);
-  const pillText = unknownState(s) && !sending && !waiting ? "unknown state " + st : sending ? "sent to " + cardAgent(s.id) : waiting ? "running" : scheduled ? "scheduled" : finished ? "finished, unread" : st === "you" ? "your move" : by ? "blocked by " + by.name : onIce(s) ? "on ice" : st;
+  const pillClass = sending ? "sending" : waiting ? "running" : scheduled ? "scheduled" : finished ? "finished" : parksItself(s) ? "parked" : stateKey(s);
+  const pillText = unknownState(s) && !sending && !waiting ? "unknown state " + st : sending ? "sent to " + cardAgent(s.id) : waiting ? "running" : scheduled ? "scheduled" : finished ? "finished, unread" : st === "you" ? "your move" : by ? "blocked by " + by.name : onIce(s) ? "on ice" : parksItself(s) ? "parked" : st;
   const pill = el(by && links ? "button" : "span", "pill " + pillClass, pillText);
   if (by && links) { pill.id = "blocker-" + s.id; pill.title = "Open " + by.name + (by.title ? " " + by.title : ""); pill.addEventListener("click", (ev) => { ev.stopPropagation(); by.open(); }); }
   if (waiting) pill.title = cardAgent(s.id) + " has read your reply and is working on it.";
@@ -5199,7 +5344,7 @@ function renderStream(s, inPane) {
   if (s.team && s.team.track) head.append(...(s.team.teamLeft && s.state === "done" ? [] : [trackingLine(s.team.track)]));  // of a team left, it follows nothing
   else if (s.state === "blocked" && s.blocked) markBlocked(s, head, title);
   if (Array.isArray(s.trackedBy) && s.trackedBy.length) head.append(trackedByLine(s.trackedBy));
-  head.append(...waitersLines(s));
+  head.append(...waitLines(s, isOpen), ...waitersLines(s));
   const running = driveView(cardSession(s));
   if (running.state === "busy" && running.cards.includes(s.id)) head.append(el("span", "stream-line", running.line));
   const work = workLine(s);
@@ -5209,7 +5354,7 @@ function renderStream(s, inPane) {
   // A parent's line of its children: on a closed card at the end of the head, on an open one under the summary.
   const children = childLine(s);
   if (children && !isOpen) head.append(children);
-  if (!editingTitle && !inPane) head.addEventListener("click", (ev) => { if (ev.target.closest("button.pill, .wno, .titlepen, .grip, .parkline, .famlink, .workline, .searchjump, .searchmore")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
+  if (!editingTitle && !inPane) head.addEventListener("click", (ev) => { if (ev.target.closest("button.pill, .wno, .titlepen, .grip, .parkline, .waitline button, .famlink, .workline, .searchjump, .searchmore")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
   card.append(head);
   if (!isOpen) return card;
   head.className += " stick";
@@ -5221,6 +5366,7 @@ function renderStream(s, inPane) {
   if (children) lead.append(children);
   const worked = workList(s);
   if (worked) lead.append(worked);
+  for (const item of waitsOf(s)) if (item.status === "waiting" && drafts["write:" + item.id]) lead.append(writeForm(s, item));
   if (lead.children.length) card.append(lead);
 
   const things = cardThings(s, f), shownTabs = cardTabs(s, f, things);
@@ -7260,7 +7406,7 @@ document.getElementById("iceForm").addEventListener("submit", (ev) => {
 // Put on ice is offered on an idle or a parked card without an open ask, not on a recurring one, which has Pause. The board's
 // server decides, and says why not.
 function canGoOnIce(s) {
-  return iceRoute() && !s.archived && ["idle", "parked"].includes(stateKey(s)) && !isRecurring(s) && (!s.team || s.team.role === "recipient") && !facts(s).open.length;
+  return iceRoute() && !s.archived && ["idle", "parked"].includes(stateKey(s)) && !isRecurring(s) && (!s.team || s.team.role === "recipient") && !facts(s).open.length && !waitsOf(s).length;
 }
 function iceCall(s, said, call) {
   return () => sendOnce("ice:" + s.id, async () => {
@@ -8968,7 +9114,8 @@ function ageText(at) {
   return minutes < 60 ? minutes + " min" : quietFor(minutes * 60);
 }
 function messagesParts() {
-  const rows = state.streams.filter(s => !s.archived).map(s => [s, messageOf(s)]).filter(([, m]) => m)
+  const waits = state.streams.filter(s => !s.archived).flatMap(s => waitsOf(s).map(item => [s, { kind: "To", who: andWords((item.note.to || []).map(m => m.name)) || "the team", about: item.note.title, status: item.by ? "answered" : "waiting" }]));
+  const rows = state.streams.filter(s => !s.archived).map(s => [s, messageOf(s)]).filter(([, m]) => m).concat(waits)
     .sort(([a], [b]) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
   if (!rows.length) return [el("div", "hint", "No notes yet. Send one from a card's Send to..., or from a teammate's card on Cards.")];
   const table = el("table", "teamtable"); table.id = "messagesTable";

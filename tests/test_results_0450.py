@@ -322,7 +322,7 @@ class DefectTest(BoardTest):
             put("streams", "shed", no=1, title="Shed", state="idle", owner="bob"), put("streams", "home", no=2, title="Home", state="idle"),
             put("items", "q", stream="shed", kind="question", title="Which?", status="closed", recommend="The red", answer="Painted."),
             line("by bob", who="claude", sid=bob), line("by a guest", who="claude", sid=SID), line("by nobody known", who="claude"),
-            line("by iris", who="team", by={"id": "iris", "name": "Iris"}), line("by me", who="you"), line("at home", stream="home", who="claude"))
+            line("by iris", who="team", by={"id": "iris", "name": "Iris"}, passedOn=ago()), line("by me", who="you"), line("at home", stream="home", who="claude"))
         self.assertEqual(status, 200, answer)
         self.assertEqual(self.cli("snapshot").returncode, 0)
         text = (self.project / ".claude/board/open.md").read_text()

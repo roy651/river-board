@@ -22,25 +22,24 @@ def name_of(member):
     return str(fields_of(member).get("name") or "a teammate")
 
 
-def quotes_the_team(card):
-    """A digest with a Team section, which lists teammates' cards."""
-    blocks = card.get("blocks") if board_share.is_run_result(card) and isinstance(card.get("blocks"), list) else []
-    return any(fields_of(block).get("t") == "h" and str(fields_of(block).get("v")).startswith("Team (") for block in blocks)
+def reached(thing):
+    """Whether an agent can have read this text of a teammate's: the person passed it on (`passedOn`, board_passed.py), or it is from before
+    0.55.0, when each agent saw it."""
+    return "passedOn" not in thing or bool(thing["passedOn"])
 
 
 def teammates_texts(streams, items, talk):
-    """{card id: why the agent asks on it, after "since"} of the cards with a teammate's note, reply or line in the chat, those that
-    follow a teammate's card or a note to one, or wait on a teammate's card, digests with a Team section, and the cards under
-    such a card. The arguments are documents with their id beside their fields."""
+    """{card id: why the agent asks on it, after "since"} of the cards with a teammate's note, reply or line in the chat that reached an agent, and the cards under
+    such a card. What the person has not passed on is not there for an agent, and holds up nothing. The arguments are documents with their id beside their fields."""
     cards, writers = {card["id"]: card for card in streams}, {}
     for card in streams:
-        if card.get("team") is not None or fields_of(card.get("blockedBy")).get("member") or quotes_the_team(card):
+        if card.get("team") is not None and reached(fields_of(card["team"])):
             writers[card["id"]] = name_of(fields_of(card.get("team")).get("from"))
     for item in items:
-        if item.get("askedBy") == "team" and item.get("by"):
+        if item.get("askedBy") == "team" and item.get("by") and any(reached(reply) for reply in item.get("replies") or [item]):
             writers[item.get("stream")] = name_of(item["by"])
     for line in talk:
-        if line.get("who") == "team":
+        if line.get("who") == "team" and reached(line):
             writers[line.get("stream")] = name_of(line.get("by"))
 
     found = {}

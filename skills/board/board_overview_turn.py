@@ -103,11 +103,14 @@ class Writer:
     def board(self):
         return {name: [dict(doc["data"], id=doc["id"]) for doc in self.store.listing(name)] for name in snapshot.COLLECTIONS}
 
+    def board_for_agents(self):
+        return {name: [dict(doc["data"], id=doc["id"]) for doc in self.store.for_agents(name)] for name in snapshot.COLLECTIONS}
+
     def write(self, adapter, request):
         import board  # board.py imports the server, which imports the driver
         now, home = datetime.now(timezone.utc), self.store.home_session()
         with self.store.lock:
-            doc, docs = self.document(), self.board()
+            doc, docs = self.document(), self.board_for_agents()
             answer = board.overview_input(docs, self.driver.project, board_overview.request_window(doc), now, home, board_work.for_page(self.store))
             taken = board_overview.input_write(doc, answer, now)
             taken["data"]["turn"] = {"request": request, "at": board_overview.iso(now), "error": None}

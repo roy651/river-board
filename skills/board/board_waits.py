@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import board_items
+import board_passed
 from board_cards import Refused, is_on_ice, label_of, recurring
 
 SESSION = "session"  # blockedBy.by of a card a session blocked
@@ -169,7 +170,8 @@ def block(store, body):
         if waits_in_a_loop(store.docs["streams"], store.docs["items"], card["id"], other["id"]):
             raise Refused(409, name_of(other) + " waits on " + name + " already: neither would ever go on")
 
-        title, at = str((ask or other)["data"].get("title") or ""), now_text()
+        shown = board_passed.View(store.docs).see("items" if ask else "streams", (ask or other)["id"], (ask or other)["data"])  # the session reads the title again
+        title, at = str(shown.get("title") or ""), now_text()
         blocked_by = {"by": SESSION, "card": other["id"], "label": label, "title": title}
         if ask:
             blocked_by["item"] = ask["id"]

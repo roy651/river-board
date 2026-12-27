@@ -1,9 +1,16 @@
 """The words of a tracking card: what the person's note to teammates waits for, and how it ended. Pure functions over the
 card's `team`: `to` [{id, name}], `status` {member id: {name, taken, answered, done, left, answer, endedAt}}, `fyi`, `all`,
 and `expects`, what ends the wait: "answer" (a reply is enough), "done" (they mark it done, also when absent) or "read"
-(they saw it: the note is an FYI). And what an ask's draft of a note says of its receivers, with what `check` finds on it."""
+(they saw it: the note is an FYI). And what an ask's draft of a note says of its receivers, with what `check` finds on it.
+
+Since 0.55.0 a note that waits makes no tracking card. The card it was sent from has an item `reply-<note id>`, askedBy "team",
+with `note`: {ids: the notes this wait is about, to, all, status {member id: {name, taken, answered, done, left, takenAt}}, expects
+"answer" or "done", title: the note's first line, sentAt, lastSign, onItsWay, stopped, quiet, refused, teamLeft}. Its status is
+"waiting" while nobody answered, and "open" once there is something for the person: an answer, three days without one, or a note that
+was not sent. The page has the words of the line (board.html waitLine)."""
 
 import re
+from datetime import timedelta
 
 EXPECTS = ("answer", "done", "read")
 ON_ITS_WAY = "On its way: the hub has not taken it yet"
@@ -40,8 +47,8 @@ def taken_card(card, note_item):
     paragraphs = [part.strip() for part in re.split(r"\n\s*\n", text) if part.strip()]
     if len(paragraphs) > PARAGRAPHS_MAX:
         paragraphs = paragraphs[:PARAGRAPHS_MAX - 1] + ["\n\n".join(paragraphs[PARAGRAPHS_MAX - 1:])]
-    fields = {
-        "blocks": [{"t": "h", "v": heading}] + [{"t": "p", "v": part} for part in paragraphs],
+    fields = {  # `theirs`: a block of the sender's words, which no agent sees before the person passed them on (board_passed.py)
+        "blocks": [{"t": "h", "v": heading}] + [{"t": "p", "v": part, "theirs": True} for part in paragraphs],
         "summary": sender + "'s note: " + first_line(text, 200),
         "news": "Taken from " + sender + "'s note.",
         "next": "Read " + sender + "'s note in Summary and decide what to do with it.",
@@ -64,8 +71,8 @@ def answered_words(title, text):
 def replies_of(item):
     """The teammates' replies an open item holds, oldest first, each {id, by: {id, name}, at, text, title}, its id
     the line's in the chat. One from before 0.45.0 holds
-    one reply, as its own fields."""
-    if not item or item.get("status") != "open":
+    one reply, as its own fields. A wait whose ask is the board's own holds none."""
+    if not item or item.get("status") != "open" or not item.get("by"):
         return []
     text = next((str(block.get("v") or "") for block in item.get("blocks") or [] if isinstance(block, dict)), "")
     return item.get("replies") or [{"by": item.get("by"), "at": item.get("at"), "text": text, "title": item.get("title")}]
@@ -202,6 +209,51 @@ def draft_problem(item, on_team):
     if SEND_WORDS.search(str(item.get("title") or "")) and any(block.get("t") == "code" and reads_as_a_letter(block.get("v")) for block in blocks):
         return "asks to send a text that stands in a code block: write it as a `note` block, with its receivers in `to`, so that it can go out from the page"
     return ""
+
+
+# A wait on the card the note was sent from.
+
+WAITING = "waiting"
+QUIET_AFTER = timedelta(days=3)  # without a sign of those asked, the person is asked whether to go on waiting
+
+
+def is_wait(item):
+    return item.get("askedBy") == "team" and isinstance(item.get("note"), dict)
+
+
+def new_wait(card_id, note_id, to, everyone, text, expects, at):
+    """The item on the card a note was sent from, while nobody answered it."""
+    note = {"ids": [note_id], "to": to, "all": everyone, "expects": "done" if expects == "done" else "answer", "title": item_title(text),
+            "sentAt": at, "lastSign": at, "onItsWay": True, "status": {member["id"]: no_sign(member["name"]) for member in to}}
+    return waiting_item(card_id, note, at)
+
+
+def no_sign(name):
+    return {"name": name, "taken": False, "answered": False, "done": False}
+
+
+def waiting_item(card_id, note, at):
+    return {"stream": card_id, "kind": "team", "askedBy": "team", "status": WAITING, "title": "Waits on " + wait_names(note), "order": 1, "at": at, "note": note}
+
+
+def wait_names(note):
+    """Whom the wait is on, in words: "Avery", "Avery and Blake", "the team"."""
+    names = [member["name"] for member in note.get("to") or []]
+    return "the team" if not names else and_words(names)
+
+
+def and_words(names):
+    return " and ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names)
+
+
+def still_owe(note):
+    """Those who have not answered the wait. Before the server said who "everyone" is, nobody is known."""
+    return [member for member in note.get("to") or [] if not has_ended(note["status"].get(member["id"]) or {}, note.get("expects"))]
+
+
+def goes_on(note):
+    """Whether the wait goes on after what is there was read."""
+    return not note.get("stopped") and not note.get("teamLeft") and (bool(still_owe(note)) or not note.get("to"))
 
 
 def has_ended(entry, expects):

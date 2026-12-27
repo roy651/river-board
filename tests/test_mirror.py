@@ -372,8 +372,7 @@ class MirrorCommandTest(BoardTest):
         self.assertEqual((none.returncode, none.stdout), (0, ""))
 
     def test_push_text_for_a_team_note_stamps_pushed_at(self):
-        """The home waiter woke for a new team note: push-text prints its line, keeps the note's words off it, and
-        stamps pushedAt, so the waiter does not wake for it again."""
+        """A push for a team note: push-text prints its line, keeps the note's words off it, and stamps pushedAt."""
         self.start_server()
         self.write({"op": "set", "collection": "streams", "doc_id": "note-n1", "data": {"no": 5, "title": "From Bob: Secret plan", "state": "incoming", "team": {"role": "recipient"}}},
                    {"op": "set", "collection": "items", "doc_id": "note-n1", "data": {"stream": "note-n1", "status": "open", "askedBy": "team", "by": {"id": "bob", "name": "Bob"},
@@ -382,7 +381,7 @@ class MirrorCommandTest(BoardTest):
                    {"op": "set", "collection": "items", "doc_id": "track-n2", "data": {"stream": "track-n2", "status": "open", "askedBy": "team", "by": {"id": "bob", "name": "Bob"},
                                                                                        "title": "Bob replied", "pushedAt": None}})
         self.assertEqual(self.cli("push-text", "note-n1").stdout, "W5 needs you: Note from Bob\n")
-        self.assertEqual(self.cli("push-text", "track-n2").stdout, "W6 needs you: Bob replied\n")
+        self.assertEqual(self.cli("push-text", "track-n2").stdout, "W6 needs you: Bob answered\n")
         self.write({"op": "set", "collection": "streams", "doc_id": "reply-n3", "data": {"no": 7, "title": "Answer from Bob", "state": "incoming", "team": {"role": "answers"}}},
                    {"op": "set", "collection": "items", "doc_id": "reply-n3", "data": {"stream": "reply-n3", "status": "open", "askedBy": "team", "by": {"id": "bob", "name": "Bob"},
                                                                                        "title": "Seen, thanks", "pushedAt": None}})

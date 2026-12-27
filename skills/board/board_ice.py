@@ -8,6 +8,7 @@ comes back in another way loses the field with the write that does it (board_ser
 
 Only the person puts a card there, on the page; board.py ice is for a session that they told to."""
 
+import board_items
 import board_notes
 import board_waits
 from board_cards import STATES, Refused, is_on_ice, next_number, recurring
@@ -63,6 +64,9 @@ def why_not(store, card):
     if state in STATES and state not in ("idle", "parked"):
         return "is " + ("your move" if state == "you" else state) + ": only an idle or a parked card goes on ice"
     waiting = [doc for doc in store.docs["items"].values() if doc["data"].get("stream") == card["id"]]
+    waits = board_items.waits_on(dict(data, id=card["id"]), [doc["data"] for doc in waiting])
+    if waits:
+        return "waits on " + waits + " for an answer: stop waiting first"
     asks = [doc for doc in waiting if doc["data"].get("status") == "open" and doc["data"].get("askedBy") != "you"]
     if asks:
         return "has an open ask (" + board_waits.named(asks, card) + "): answer it or have it closed first"

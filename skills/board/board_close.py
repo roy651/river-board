@@ -13,6 +13,7 @@ import board_doctor
 import board_hooks
 import board_items
 import board_notes
+import board_passed
 import board_waits
 from board_cards import Refused, is_on_ice, recurring
 
@@ -93,6 +94,10 @@ def what_ends(store, card):
         name = agent_name(store, card)
         lines.append("Your answer to a question on it has not reached " + name + " yet, and never does when the card closes.")
 
+    waits = board_items.waits_on(dict(card["data"], id=card["id"]), [item["data"] for item in store.docs["items"].values()])
+    if waits:
+        lines.append("It waits on " + waits + " for an answer. That answer then comes as a card of its own.")
+
     turn, name = turn_on(store, card["id"])
     replies = [] if turn else [item for item in items if is_unread(item["data"])]
     if replies:
@@ -172,7 +177,8 @@ def check_writes(store, writes):
         data, card = write.get("data"), store.docs["streams"].get(str(write.get("doc_id", "")))
         if write.get("collection") != "streams" or write.get("op") not in ("set", "update") or not isinstance(data, dict) or card is None or not is_marked(card["data"]):
             continue
-        whole, name = write["op"] == "set", " ".join(part for part in (board_waits.label_of(card["data"]), str(card["data"].get("title") or "")) if part)
+        shown = board_passed.View(store.docs).see("streams", card["id"], card["data"])  # the session reads this
+        whole, name = write["op"] == "set", " ".join(part for part in (board_waits.label_of(shown), str(shown.get("title") or "")) if part)
         opens = data.get("state") != "done" if whole or "state" in data else False
         if opens and wrote_since(store, card):
             continue

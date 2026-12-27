@@ -83,16 +83,15 @@ class SendTest(test_notes_0430.NotesTest):
         self.assertEqual(status, 200, answer)
         return answer["sent"]
 
-    def test_several_receivers_and_one_card_that_follows_them(self):
+    def test_several_receivers_and_one_wait_for_them_all(self):
         alice, bob, cara = self.three()
         self.note_ask(alice, kind="question", to=["bob"])
         sent = self.press(alice, to=["bob", "cara", "bob"])
         self.assertEqual((sent["to"], sent["by"], sent["waits"]), ("Bob, Cara", "board", True))
-        note, track = sent["noteId"], "track-" + sent["noteId"]
-        self.assertEqual([card_id for card_id in alice.docs("streams") if card_id.startswith("track-")], [track])
+        note, wait = sent["noteId"], lambda: alice.docs("items")["reply-" + sent["noteId"]]["data"]
+        self.assertEqual((set(alice.docs("streams")), wait()["title"]), ({"w12"}, "Waits on Bob and Cara"))
         self.assertTrue(all(wait_until(lambda member=member: "note-" + note in self.incoming(member), 20) for member in (bob, cara)))
-        self.assertTrue(wait_until(lambda: "Cara: sent, not opened yet" in alice.card(track)["blocked"], 10))
-        self.assertIn("Bob: sent, not opened yet", alice.card(track)["blocked"])
+        self.assertTrue(wait_until(lambda: not wait()["note"]["onItsWay"], 10))
         self.assertEqual((alice.docs("items")["ask"]["data"]["status"], alice.card("w12")["state"]), ("closed", "idle"))
         self.assertIs(alice.call("POST", "/api/team/send-item", {"inTeam": self.in_team(alice), "item": "ask", "how": "board", "to": ["cara"], "text": "Again"})[1]["again"], True)
 
@@ -191,13 +190,13 @@ class SendTest(test_notes_0430.NotesTest):
         self.assertTrue(wait_until(lambda: alice.call("GET", "/api/ping")[1]["team"]["outbox"] == 0, 70))
         self.assertTrue(wait_until(lambda: {"note-" + waits["noteId"], "note-" + fyi["noteId"]} <= set(self.incoming(bob)), 20))
         self.assertEqual([(ask(key)["status"], ask(key)["sent"]["to"], ask(key)["sent"]["missed"]) for key in ("wait", "fyi")], [("closed", "Bob", ["Cara"])] * 2)
-        track = alice.card("track-" + waits["noteId"])
-        self.assertEqual((track["state"], sorted(track["blocked"].split("\n"))), ("blocked", ["Bob: sent, not opened yet", "Cara: left the team"]))
+        wait = alice.docs("items")["reply-" + waits["noteId"]]["data"]
+        self.assertEqual((wait["status"], [member["name"] for member in board_notes.still_owe(wait["note"])], wait["note"]["status"]["cara"]["left"]), ("waiting", ["Bob"], True))
         self.assertIn("Cara did not get the note: no longer on the team.", [line["text"] for line in self.talk(alice, "w12", kind="note")])
         # Nobody is left for the third: its ask is open again, with nothing said to be sent.
         self.assertEqual((ask("gone")["status"], ask("gone")["sent"], ask("gone")["sentNotes"], ask("gone")["choice"]), ("open", None, [], None))
-        lost = alice.card("track-" + gone["noteId"])
-        self.assertEqual((lost["state"], lost["archived"], lost["summary"].startswith("Not sent: ") and "not on the team: cara" in lost["summary"]), ("done", True, True))
+        self.assertNotIn("reply-" + gone["noteId"], alice.docs("items"))
+        self.assertTrue(any(line["text"].startswith("Not delivered: ") and "not on the team: cara" in line["text"] for line in self.talk(alice, "w12", who="board")))
         self.assertNotEqual(self.press(alice, "gone", to=["bob"], text="For Cara")["noteId"], gone["noteId"])
 
     def test_everyone_needs_somebody(self):

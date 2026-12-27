@@ -111,13 +111,13 @@ finish(result);
         self.assertEqual(result["last"], [["five", False], ["Four, changed", False]])
 
     def test_a_reply_to_a_teammate_without_an_answer_is_not_joined_to_the_next(self):
-        note, first = team_note("note-n1")
+        note, first = team_note("note-n1", "idle")
         result = self.probe(self.board([note], [first]), self.SLOW + """
-const box = () => byId("teamtext-note-n1"), root = () => byId("src-note-n1-inote-n1"), press = (label) => button(root(), label).click(), lines = () => [...root().querySelectorAll('[id^="notsent-"]')], result = {};
-refuse = Object.assign(new Error("no answer"), { noAnswer: true }); type(box(), "It is out"); press("Reply to Alice"); type(box(), "And the lab"); await wait(600); result.apart = [box().value, lines().map(l => l.querySelector(".txt").textContent)];
+const box = () => byId("teamtext-note-n1"), root = () => byId("notebar-note-n1"), press = (label) => button(root(), label).click(), lines = () => [...root().querySelectorAll('[id^="notsent-"]')], result = {};
+refuse = Object.assign(new Error("no answer"), { noAnswer: true }); type(box(), "It is out"); press("Answer"); type(box(), "And the lab"); await wait(600); result.apart = [box().value, lines().map(l => l.querySelector(".txt").textContent)];
 // Done would end the note with that reply not sent.
-press("Done"); await wait(20); result.done = root().textContent.includes("A reply above is not sent yet"); refuse = null;
-press("Reply to Alice"); await wait(600); button(lines()[0], "Send again").click(); await wait(600); result.left = [box().value, lines().length];
+press("Done..."); await wait(20); result.done = root().textContent.includes("A reply above is not sent yet"); refuse = null;
+press("Answer"); await wait(600); button(lines()[0], "Send again").click(); await wait(600); result.left = [box().value, lines().length];
 finish(Object.assign(result, { sent: taken().map(([what, body]) => [what, body.text, body.clientId]) }));
 """)
         self.assertEqual((result["apart"], result["done"], result["left"]), (["And the lab", ["It is out"]], True, ["", 0]))
@@ -126,11 +126,11 @@ finish(Object.assign(result, { sent: taken().map(([what, body]) => [what, body.t
         self.assertNotEqual(result["sent"][0][2], result["sent"][1][2])
 
     def test_the_words_of_a_done_that_failed_are_not_shown_for_the_next_reply(self):
-        note, first = team_note("note-n1")
+        note, first = team_note("note-n1", "idle")
         result = self.probe(self.board([note], [first]), self.SLOW + """
-const box = () => byId("teamtext-note-n1"), root = () => byId("src-note-n1-inote-n1"), onTheirWay = () => [...root().querySelectorAll(".said")].map(l => l.textContent).filter(t => t.startsWith("You, sending"));
-refuse = new Error("busy"); type(box(), "All done"); button(root(), "Done").click(); await wait(600); const back = box().value; refuse = null;
-type(box(), "Not yet"); button(root(), "Reply to Alice").click(); await wait(20); finish({ back, going: onTheirWay() });
+const box = () => byId("telltext-note-n1") || byId("teamtext-note-n1"), root = () => byId("notebar-note-n1"), onTheirWay = () => [...root().querySelectorAll(".said")].map(l => l.textContent).filter(t => t.startsWith("You, sending"));
+refuse = new Error("busy"); button(root(), "Done...").click(); await wait(20); type(box(), "All done"); button(root(), "Send and done").click(); await wait(600); const back = box().value; refuse = null;
+button(root(), "Cancel").click(); await wait(20); type(box(), "Not yet"); button(root(), "Answer").click(); await wait(20); finish({ back, going: onTheirWay() });
 """)
         self.assertEqual((result["back"], result["going"]), ("All done", ["You, sendingNot yet"]))
 
@@ -262,8 +262,8 @@ finish(result);
 const result = {}, said = (root) => [...root.querySelectorAll(".said")].map(l => l.textContent).filter(t => t.startsWith("You, sending"));
 // Each: where it stands, the words are typed, the press, and the box of the words, there again after a refusal.
 const forms = {
-  reply: [() => byId("src-note-n1-inote-n1"), "teamtext-note-n1", (root) => button(root, "Reply to Alice")],
-  done: [() => byId("src-note-n1-inote-n1"), "teamtext-note-n1", (root) => button(root, "Done")],
+  reply: [() => byId("notebar-note-n2"), "teamtext-note-n2", (root) => button(root, "Answer")],
+  done: [() => byId("src-note-n1-inote-n1"), "teamtext-note-n1", (root) => button(root, "Answer")],
   held: [() => byId("src-w1-iheld"), "note-held", (root) => button(root, "Send through the board")],
   send: [() => byId("panel-w2"), "sendtext-w2", (root) => button(root, "Send to Alice")],
   tell: [() => byId("tell-note-n2"), "telltext-note-n2", (root) => button(root, "Send and done")],

@@ -43,15 +43,18 @@ class Base(test_notes_0430.NotesTest):
 
 
 class ChoiceTest(Base):
-    def test_a_tracking_card_is_in_the_area_of_its_card(self):
+    def test_a_note_that_waits_leaves_its_card_where_it_is(self):
         alice, _ = self.pair()
         self.write(alice, {"op": "set", "collection": "meta", "doc_id": "areas", "data": {"areas": [LAB]}})
         self.put(alice, "w1", no=1, title="Release", state="idle", area="Lab", owner="beta")
         self.put(alice, "w2", no=2, title="Session's own", state="idle", owner="gamma")
         self.put(alice, "w3", no=3, title="Home", state="idle")
-        place = lambda card: (card["parent"], card.get("owner"), card.get("area"))
-        self.assertEqual([place(alice.card("track-" + self.send(alice, card=card, **WAITS))) for card in ("w1", "w2", "w3")],
-                         [("w1", "beta", "Lab"), ("w2", "gamma", None), ("w3", None, None)])
+        self.assertEqual([self.item(alice, "reply-" + self.send(alice, card=card, **WAITS))["stream"] for card in ("w1", "w2", "w3")], ["w1", "w2", "w3"])
+        self.assertEqual(set(alice.docs("streams")), {"w1", "w2", "w3"})
+        # From a card that takes no answer, the tracking card is in its area.
+        self.put(alice, "w1", no=1, title="Release", state="done", area="Lab", owner="beta")
+        track = alice.card("track-" + self.send(alice, card="w1", **WAITS))
+        self.assertEqual((track["parent"], track["owner"], track["area"]), ("w1", "beta", "Lab"))
         self.assertEqual(alice.card("track-" + self.send(alice, **WAITS)).get("owner"), None)  # from no card
         # It follows the hub, so its area's session has nothing to do about it.
         self.assertNotIn("To Bob", alice.cli("check", "--session", "beta").stdout)
@@ -60,6 +63,11 @@ class ChoiceTest(Base):
         alice, bob = self.pair()
         self.put(alice, "w1", no=1, title="Release", state="idle")
         note = self.send(alice, card="w1", **WAITS)
+        self.call(bob, "reply", card=self.arrives(bob, note), text="Have it.")
+        self.opened(alice, "reply-" + note)
+        self.call(alice, "done", card="w1", item="reply-" + note)
+        self.assertEqual((self.item(alice, "reply-" + note)["status"], alice.card("w1")["state"]), ("closed", "idle"))
+        note = self.send(alice, **WAITS)  # from no card
         self.call(bob, "reply", card=self.arrives(bob, note), text="Have it.")
         self.opened(alice, "track-" + note)
         self.got_it(alice, "track-" + note)
@@ -149,8 +157,8 @@ class ChoiceTest(Base):
     def test_got_it_reads_only_the_replies_the_page_showed(self):
         alice, bob = self.pair()
         self.put(alice, "w1", no=1, title="Card", state="idle")
-        waits, told, loose = self.send(alice, card="w1", text="Waits", **WAITS), self.send(alice, card="w1", text="Told", **FYI), self.send(alice, text="Loose", fyi=False, track=False)
-        for item_id, note, body in (("track-" + waits, waits, {"card": "track-" + waits}), ("reply-" + told, told, {"card": "w1", "item": "reply-" + told}), ("reply-" + loose, loose, {"card": "reply-" + loose})):
+        awaited, waits, told, loose = self.send(alice, card="w1", text="Awaited", **WAITS), self.send(alice, text="Waits", **WAITS), self.send(alice, card="w1", text="Told", **FYI), self.send(alice, text="Loose", fyi=False, track=False)
+        for item_id, note, body in (("reply-" + awaited, awaited, {"card": "w1", "item": "reply-" + awaited}), ("track-" + waits, waits, {"card": "track-" + waits}), ("reply-" + told, told, {"card": "w1", "item": "reply-" + told}), ("reply-" + loose, loose, {"card": "reply-" + loose})):
             with self.subTest(item_id):
                 received = self.arrives(bob, note)
                 self.call(bob, "reply", card=received, text="first")
@@ -161,7 +169,7 @@ class ChoiceTest(Base):
                 item = self.item(alice, item_id)
                 self.assertEqual((item["status"], item["blocks"], item["replies"][0]["text"]), ("open", [{"t": "p", "v": "STOP the deploy"}], "STOP the deploy"))
                 self.assertNotIn("2 replies", item["title"])
-                self.assertNotIn(alice.card(body["card"])["state"], ("done", "blocked", "idle"))
+                self.assertTrue(alice.card(body["card"])["state"] not in ("done", "blocked", "idle") or item_id == "reply-" + awaited)  # a card that waits stands under You for its open ask alone
                 self.call(alice, "done", seen=[item["replies"][0]["id"]], **body)
                 self.assertEqual(self.item(alice, item_id)["status"], "closed")
         self.assertEqual(alice.card("w1")["state"], "idle")
@@ -226,7 +234,7 @@ class ChoiceTest(Base):
         self.call(bob, "reply", card=self.arrives(bob, note), text="A word in private")
         item_id = "reply-" + note
         self.opened(alice, item_id)
-        self.assertEqual(alice.cli("push-text", item_id).stdout.strip(), "W1 needs you: Bob replied")
+        self.assertEqual(alice.cli("push-text", item_id).stdout.strip(), "W1 needs you: Bob answered")
         # The phone page never holds it, and the card's session can still finish or block the card.
         docs = mirror.wanted_docs(alice.board_dir / "data")[0]
         self.assertEqual([doc["asks"] for doc in docs.values()], [[]])
@@ -245,10 +253,11 @@ class DraftTest(Base):
         self.put(alice, name, no=int(name[1:]), title="Card", state="you")
         self.note_ask(alice, "ask-" + name, stream=name, title="Tell Bob " + name, **item)
         sent = self.call(alice, "send-item", inTeam=self.in_team(alice), item="ask-" + name, to="bob", how="board", **press)["sent"]
-        track = alice.card("track-" + sent["noteId"])
+        wait = self.item(alice, "reply-" + sent["noteId"])
+        self.assertIsNone(alice.card("track-" + sent["noteId"]))
         event = lambda: next((e["note"] for e in self.sent_events("bob") if e["type"] == "note" and e["note"]["id"] == sent["noteId"]), None)
         self.assertTrue(wait_until(event, 20))
-        return sent.get("waits"), event()["fyi"], track and track["team"]["expects"]
+        return sent.get("waits"), event()["fyi"], wait and wait["note"]["expects"]
 
     def test_the_choice_at_the_press_decides(self):
         alice, _ = self.pair()
@@ -260,13 +269,13 @@ class DraftTest(Base):
 
     def test_without_a_choice_the_draft_says_it(self):
         alice, _ = self.pair()
-        self.assertEqual(self.sent(alice, "w1", {}), (True, False, None))              # as 0.44.0: until they mark it done
+        self.assertEqual(self.sent(alice, "w1", {}), (True, False, "answer"))
         self.assertEqual(self.sent(alice, "w2", {"expects": "answer"}), (True, False, "answer"))
-        self.assertEqual(self.sent(alice, "w3", {"expects": "read"}), (False, True, "read"))  # with its tracking card, as then
+        self.assertEqual(self.sent(alice, "w3", {"expects": "read"}), (False, True, None))  # for information: nobody waits
         self.assertEqual(self.sent(alice, "w4", {"fyi": True}), (False, True, None))
         # Its Send to form, with the two boxes.
         note = self.send(alice, card="w1", fyi=False, track=False)
-        self.assertIsNone(alice.card("track-" + note))
+        self.assertEqual((alice.card("track-" + note), self.item(alice, "reply-" + note)), (None, None))
 
     def test_nothing_goes_out_without_the_press(self):
         alice, _ = self.pair()
@@ -291,7 +300,7 @@ class RepliesTest(Base):
         self.assertEqual((item["title"], item["n"]), ("2 replies from Bob", 1))
         self.assertEqual([block["v"] for block in item["blocks"] if block["t"] == "p"], ["test", "dfdffd"])
         self.assertRegex(item["blocks"][0]["v"], r"^Bob, \d\d-\d\d \d\d:\d\d UTC$")
-        self.assertIsNone(item["pushedAt"])
+        self.assertIsNone(item["passedOn"])
         # Read ones do not come back.
         self.got_it(alice, "track-" + note)
         self.call(bob, "done", card=received, text="And done")

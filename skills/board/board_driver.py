@@ -58,6 +58,7 @@ import board_forms
 import board_handover
 import board_home
 import board_hooks
+import board_items
 import board_parts
 import board_platform
 import board_trust
@@ -1022,7 +1023,7 @@ def starts_a_turn(item):
     """The person's own replies, notes and moves of a card to the session: not what a teammate wrote (`by`). The team link
     also asks the person things itself, such as whether a blocked card goes on, and their answer to that is their own. An
     item a session answered, moved or made (`bySession`) starts none: each turn costs, so only the person starts one."""
-    return not (item.get("askedBy") == "team" and item.get("by")) and item.get("bySession") is not True
+    return not board_items.is_teammates(item) and item.get("bySession") is not True
 
 
 def stopped_after(name, tool):

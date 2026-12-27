@@ -30,7 +30,10 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
+import agent
+import board_doctor
 import board_items
+import board_passed
 import board_phone
 import board_share
 from snapshot import COLLECTIONS
@@ -50,20 +53,20 @@ OFF = {"off": True}
 MAX_OPS = 50
 # The version of mirror_page.html. Raise it with every change of the page: `board.py mirror` then says to republish
 # the page over its slug. A page published before 0.35.0 has none in meta/mirror.
-SHELL_VERSION = 12
+SHELL_VERSION = 13
 # A reply stays on the page this long after its ask left the copy.
 REPLY_KEPT = timedelta(days=1)
 
 
 def read_data(data_dir):
-    """Every collection of the board's data folder as a list of documents, each its fields with the id added. A
-    missing folder gives an empty list."""
-    board = {}
+    """Every collection of the board's data folder as a list of documents, each its fields with the id added, without the teammates'
+    words that the person has not passed on: a session prints what is made of this. A missing folder gives an empty list."""
+    docs = {}
     for name in COLLECTIONS:
         folder = data_dir / name
-        files = sorted(folder.glob("*.json")) if folder.is_dir() else []
-        board[name] = [dict(doc["data"], id=doc["id"]) for doc in (json.loads(f.read_text(encoding="utf-8")) for f in files)]
-    return board
+        docs[name] = {doc["id"]: doc for doc in (json.loads(f.read_text(encoding="utf-8")) for f in (sorted(folder.glob("*.json")) if folder.is_dir() else []))}
+    view = board_passed.View(docs)
+    return {name: [dict(view.see(name, doc["id"], doc["data"]), id=doc["id"]) for doc in held.values()] for name, held in docs.items()}
 
 
 def text(value):
@@ -95,7 +98,7 @@ def group_of(card):
 def place_of(card, items):
     """The state whose tab the card is in: `you` for any card with an open ask, as on the board. A teammate's answer does not
     count here: the copy leaves it out, so there would be nothing to press."""
-    return "you" if board_items.moves_up(card, open_asks(card, items)) else group_of(card)
+    return "you" if board_items.moves_up(card, open_asks(card, items)) else "parked" if board_items.parks_itself(card, items) else group_of(card)
 
 
 def open_asks(card, items):
@@ -222,13 +225,16 @@ def card_label(card):
     return "W" + str(number) + ("." + str(sub) if isinstance(sub, int) and not isinstance(sub, bool) else "")
 
 
-def card_doc(card, asks, server_cards=(), place=None):
+def card_doc(card, asks, server_cards=(), place=None, waits=False, agent_name=""):
     """One open card as its database document. `server_cards`: the ids of the cards the board's server runs. `place`: the tab it
-    is in, when that is not its state's; what it does meanwhile then goes as `doing`, but for an idle card."""
+    is in, when that is not its state's; what it does meanwhile then goes as `doing`, but for an idle card. `waits`: it waits for a teammate's
+    answer, whose name stays on the board. `agent_name`: who gets what the person sends from the card."""
     state = group_of(card)
     doc = {"label": card_label(card), "title": text(card.get("title") or "Untitled card"), "state": place or state}
     if doc["state"] != state != "idle":
         doc["doing"] = state
+    if agent_name:
+        doc["agent"] = agent_name
     if card.get("news"):
         doc["news"] = text(card["news"])
     if card.get("next"):
@@ -237,6 +243,8 @@ def card_doc(card, asks, server_cards=(), place=None):
         due = parse_time(card.get("due"))
         due_text = utc_text(due) if due else text(card.get("due") or "not set")
         doc["waiting"] = "Waiting on " + text(card.get("waitingOn") or "nothing named") + ". Due " + due_text + "."
+    elif waits:
+        doc["waiting"] = "Waits on a teammate."
     doc["blocks"] = copied_blocks(card, server_cards)
     doc["asks"] = [ask_doc(item, card) for item in asks]
     return doc
@@ -249,7 +257,7 @@ def doc_id(card):
 
 LEFT_OUT = "(left out, it looks like a secret)"
 # Fields of a card's document that are not its text, and the options, which stay whole: the person answers with them.
-NOT_TEXT = {"label", "state", "doing", "status", "ref", "rev", "ans", "id", "t", "options"}
+NOT_TEXT = {"label", "agent", "state", "doing", "status", "ref", "rev", "ans", "id", "t", "options"}
 
 
 def text_places(value, top=True):
@@ -328,6 +336,22 @@ def digest(data):
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+def agent_names(data_dir):
+    """What gives a card the short name of the agent that works on it, as the board's page has it (board.html cardAgent): that of the
+    conversation heard last under its session, from the files beside the data, else of the agent this runs in."""
+    def read(path):
+        try:
+            found = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return found if isinstance(found, dict) else {}
+    folder = data_dir.parent
+    home, heard = read(folder.parent / "board.json").get("session"), read(folder / "claude_ids.json")
+    rows = board_doctor.session_report(agent.current(), {}, [], {sid: name for name, sid in heard.items() if isinstance(sid, str)}, board_doctor.read_records(folder), home, heard)
+    names = {row["name"]: agent.AGENTS[row["agent"]].SHORT_NAME for row in rows if row["latest"] and row["agent"] in agent.AGENTS}
+    return lambda card: names.get(card.get("owner") or home) or agent.current().SHORT_NAME
+
+
 def paste_to(board, data_dir):
     """The session to paste a Send now block into, as the page names it: meta/mirror.pasteTo when the person set
     one, else the project folder's name, never its path."""
@@ -342,8 +366,8 @@ def wanted_docs(data_dir):
     board = read_data(data_dir)
     shown = [(card, copied_asks(card, board["items"])) for card, _ in open_cards(board)]
     server_cards = {card["id"] for card in board["streams"] if isinstance(card.get("repeat"), dict) and card["repeat"].get("by") == "server"}
-    tokens = own_tokens(data_dir)
-    docs = {"cards/" + doc_id(card): without_secret(card_doc(card, asks, server_cards, place_of(card, board["items"])), tokens) for card, asks in shown}
+    tokens, name_of = own_tokens(data_dir), agent_names(data_dir)
+    docs = {"cards/" + doc_id(card): without_secret(card_doc(card, asks, server_cards, place_of(card, board["items"]), bool(board_items.waits_on(card, board["items"])), name_of(card)), tokens) for card, asks in shown}
     asks = sum(len(asks) for _, asks in shown)
     team_notes = sum(1 for card in board["streams"] if card.get("state") == "incoming" and not card.get("archived"))
     head = {"title": board_title(board), "order": [path.split("/", 1)[1] for path in docs], "cards": len(shown), "asks": asks,

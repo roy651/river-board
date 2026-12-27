@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 
 import agent
 import board_closed
+import board_passed
 import board_platform
 import snapshot
 from board_closed import Failed
@@ -335,8 +336,9 @@ def explain(store, body, running, by_page=True):
     if not running.acquire(blocking=False):
         raise Failed(409, BUSY)
     try:
-        talk = [dict(doc["data"], id=doc["id"]) for doc in store.listing("talk")]
-        prompt = prompt_text(text, card_text(dict(card["data"], id=stream), talk, adapter.SHORT_NAME), question, block)
+        # The person pressed Explain on this very text. Of the rest of the card it gets what an agent may see.
+        talk, shown = [dict(doc["data"], id=doc["id"]) for doc in store.for_agents("talk")], board_passed.View(store.docs).see("streams", stream, card["data"])
+        prompt = prompt_text(text, card_text(dict(shown, id=stream), talk, adapter.SHORT_NAME), question, block)
         answer = ask_agent(adapter, store.driver, prompt) if hasattr(adapter, "closed_mode") else ask_claude(prompt)
     finally:
         running.release()

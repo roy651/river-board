@@ -76,7 +76,7 @@ class TeammatesTextTest(unittest.TestCase):
         talk = [{"stream": "line", "who": "team", "by": ALICE}, {"stream": "mine", "who": "you"}, {"stream": "gone", "who": "team"}]
         alices, someones, above = "this card has a text from Alice", "this card has a text from a teammate", "the card above it has a text from Alice"
         self.assertEqual(board_alone.teammates_texts([dict(data, id=card_id) for card_id, data in cards.items()], items, talk),
-                         {"note": alices, "reply": alices, "line": alices, "track": someones, "waits": someones, "digest": someones, "under": above, "deeper": above})
+                         {"note": alices, "reply": alices, "line": alices, "track": someones, "under": above, "deeper": above})
 
 
 class AloneTest(test_driver_0420.DriverTest):

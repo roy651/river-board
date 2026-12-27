@@ -185,6 +185,7 @@ class RemovedTest(BoardTest):
         moved = dict(TEAM, cards={"alice": {"a12": cached("a12", "W12", utc_in(-60))}})
         (folder / "data" / "team_cache.json").write_text(json.dumps(moved))
         self.start_server()
+        self.write({"op": "set", "collection": "meta", "doc_id": "overview", "data": {"request": 1, "requestedAt": utc_in(0), "requestedBy": "page"}})
         read = lambda: json.loads(self.cli("overview-input", "--since", "today").stdout)
         self.assertEqual([entry["card"] for entry in read()["cards"]], ["Alice's W12"])
         (folder / "team_state.json").write_text(json.dumps({"removed": True}))

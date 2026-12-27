@@ -376,8 +376,9 @@ def get_doc(server, collection, doc_id):
     return None if status == 404 else checked(status, answer)
 
 
-def list_docs(server, collection):
-    return checked(*request(server, "GET", "/api/docs/" + collection))["docs"]
+def list_docs(server, collection, whole=False):
+    """`whole`: also the teammates' words that the person has not passed on (board_passed.py), for a command that keeps or changes them and shows none."""
+    return checked(*request(server, "GET", "/api/docs/" + collection + ("?whole=1" if whole else "")))["docs"]
 
 
 def write(server, writes, person_said_so=False):
@@ -453,9 +454,9 @@ def stamp_session(writes):
     return writes
 
 
-def read_board(server):
-    """Every collection as a list of documents, each its fields with the id added."""
-    return {name: [dict(doc["data"], id=doc["id"]) for doc in list_docs(server, name)] for name in snapshot.COLLECTIONS}
+def read_board(server, whole=False):
+    """Every collection as a list of documents, each its fields with the id added. `whole`: see list_docs."""
+    return {name: [dict(doc["data"], id=doc["id"]) for doc in list_docs(server, name, whole)] for name in snapshot.COLLECTIONS}
 
 
 def pointer(project):
@@ -1012,14 +1013,14 @@ def compact_request(board, session, home):
 
 
 def new_team_notes(board, session, home):
-    """The (card, item) of each team note the home session has not pushed to the phone yet: an open item askedBy
-    team with pushedAt null (board_team.py writes it so). An item without pushedAt came before 0.34.3 and counts as
-    pushed. Only the home session is asked, since an incoming note belongs to no session."""
+    """The (card, item) of each ask of the board's own about the team that the home session has not pushed to the phone yet, such as a blocked
+    card whose teammate's card is done: an open item askedBy team with pushedAt null (board_team.py writes it so). What a teammate wrote wakes nobody
+    (board_items.is_teammates)."""
     if session != home:
         return []
     cards = {card["id"]: card for card in board["streams"] if not card.get("archived")}
     return [(cards[item["stream"]], item) for item in board["items"]
-            if item.get("stream") in cards and item.get("askedBy") == "team" and item.get("status") == "open"
+            if item.get("stream") in cards and item.get("askedBy") == "team" and not board_items.is_teammates(item) and item.get("status") == "open"
             and "pushedAt" in item and item["pushedAt"] is None]
 
 
@@ -1346,7 +1347,7 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
     asks = [pair for pair in notes if board_agent_asks.is_marked(pair[1])]
     notes = [pair for pair in notes if pair not in results and pair not in asks]
     if notes:
-        counts.append(str(len(notes)) + (" team note waits for its phone push." if len(notes) == 1 else " team notes wait for their phone push."))
+        counts.append(str(len(notes)) + (" ask of the board about the team waits for its phone push." if len(notes) == 1 else " asks of the board about the team wait for their phone push."))
     if results:
         counts.append(str(len(results)) + (" result of a recurring card waits for its phone push." if len(results) == 1 else " results of recurring cards wait for their phone push."))
     if asks:
@@ -1378,6 +1379,8 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
         files = reply_files(item, attachments)
         if files:
             fields["files"] = files
+        if item.get("passed"):  # a teammate's words, which the person hands over with this reply (board_team.pass_on)
+            fields["passed"] = item["passed"]
         if isinstance(item.get("waited"), dict):  # a card that goes on, by itself or because the person said so
             by = (item.get("waited") or {}).get("blockedBy") or {}
             fields.update(unblocked=True, by=(str(by.get("label") or "") + " " + str(by.get("title") or "")).strip())
@@ -1390,8 +1393,7 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
             fields["todo"] = board_agent_asks.TODO + home + " " + " ".join(ask["id"] for _, ask in asks)
         print(json.dumps(fields, ensure_ascii=False))
     for card, item in notes:
-        print(json.dumps({"teamNote": True, "ask": board_items.ask_id(item, card), "card": card_name(card), "stream": card["id"], "item": item["id"],
-                          "from": (item.get("by") or {}).get("name")}, ensure_ascii=False))
+        print(json.dumps({"teamNote": True, "ask": board_items.ask_id(item, card), "card": card_name(card), "stream": card["id"], "item": item["id"]}, ensure_ascii=False))
     for card in due:
         fields = {"card": card_name(card), "stream": card["id"], "waitingOn": card.get("waitingOn"), "due": card.get("due"),
                   "atDue": card.get("atDue"), "version": versions["streams"].get(card["id"])}
@@ -1418,6 +1420,11 @@ def is_stale(card, now):
     return updated is None or now - updated > STALE_AFTER
 
 
+def is_passed(item):
+    """Whether the person passed all of a teammate's words in this ask on (board_passed.py)."""
+    return all(reply.get("passedOn") for reply in item.get("replies") or [item])
+
+
 def status(board, session, home):
     now = utc_now()
     owned = sorted((c for c in board["streams"] if owns(c, session, home)), key=number_key)
@@ -1425,16 +1432,22 @@ def status(board, session, home):
     lines = []
     for card in live:
         mine = [i for i in board["items"] if i.get("stream") == card["id"]]
-        open_items = [i for i in mine if i.get("status") == "open" and i.get("askedBy") != "you"]
+        open_items = [i for i in mine if i.get("status") == "open" and i.get("askedBy") != "you" and not board_items.is_teammates(i)]
+        theirs = [i for i in mine if i.get("status") == "open" and board_items.is_teammates(i)]
+        waits = board_items.waits_on(card, mine)
         answered = [i for i in mine if i.get("status") == "answered"]
-        stale = is_stale(card, now)
+        stale = is_stale(card, now) and not waits
         parked = card.get("state") == "parked"
-        if not (open_items or answered or stale or parked or is_recurring(card)):
+        if not (open_items or theirs or waits or answered or stale or parked or is_recurring(card)):
             continue
         line = card_name(card) + ": " + board_items.state_words(card, mine, "no state") + ", " + str(len(open_items)) + " open" + named_asks(open_items, card) + ", " + str(len(answered)) + " answered" + named_asks(answered, card)
         waiting = sum(1 for i in answered if unseen(i))
         if waiting:
             line += " (" + str(waiting) + " not read yet)"
+        for item in theirs:  # the title is as an agent may see it
+            line += ", " + str(item.get("title")) + (" (the person has not passed it on to you)" if item.get("by") and not is_passed(item) else "")
+        if waits and not board_items.parks_itself(card, mine):
+            line += ", waits on " + waits
         if parked and parkable(card):
             line += ", waiting on " + card["waitingOn"] + ", due " + card["due"] + (", OVERDUE" if is_overdue(card, now) else "")
         if is_recurring(card):
@@ -1618,7 +1631,8 @@ def card_findings(card, board, now):
         findings += block_target_findings(card, board)
     if state_problem(card.get("state")):
         findings.append(card_name(card) + ": " + state_problem(card["state"]) + ". The page shows it under Idle.")
-    if card.get("state") in ("idle", "running") and not card.get("archived") and not is_recurring(card) and board_waits.is_ordinary({"data": card}):
+    waits = board_items.waits_on(card, mine)  # it says itself what it waits on
+    if card.get("state") in ("idle", "running") and not card.get("archived") and not is_recurring(card) and board_waits.is_ordinary({"data": card}) and not waits:
         findings += waiting_words(card, board)
     if not card.get("archived") and card.get("state") not in ("done", "parked"):
         behind = lines_behind(card, board["talk"])
@@ -1979,8 +1993,10 @@ def work_command(server, args):
 
 
 def overview_input(docs, project, window, now, home, work):
-    """What the overview is written from, with the team's cards from the cache beside the board's data."""
-    team = None if removed_from_team(project) else team_cache_file(project)
+    """What the overview is written from, with the team's cards from the cache beside the board's data: only while the person's request for it is open, since
+    that press, or their tick for the morning digest, is what hands those cards to the agent (see board_passed.py)."""
+    asked = board_overview.unanswered(board_overview.overview_doc(docs["meta"]), now)
+    team = team_cache_file(project) if asked and not removed_from_team(project) else None
     return board_overview.build_input(docs, window, now, home, team, work)
 
 
@@ -1998,7 +2014,7 @@ def save_overview(server, path, session):
     problem = board_overview.text_problem(text)
     if problem:
         sys.exit(problem)
-    writes = board_overview.save_writes(read_board(server), text, session, utc_now())
+    writes = board_overview.save_writes(read_board(server, whole=True), text, session, utc_now())  # it changes the digest's card, and must lose nothing on it
     if writes is None:
         sys.exit("Run board.py overview-input first: the overview is written from it.")
     write(server, writes)
@@ -2028,7 +2044,7 @@ def write_snapshot(server, project):
     snapshot.write_md(folder / "open.md", title + ": open cards, " + taken_at, open_cards, board["items"], board["talk"], names)
     snapshot.write_md(folder / "archived.md", title + ": archived cards, " + taken_at, archived_cards, board["items"], board["talk"], names)
     # The same shape the claude.ai board's snapshot had, so `restore` reads either.
-    collections = {name: [{"id": doc["id"], "data": doc["data"]} for doc in list_docs(server, name)] for name in snapshot.COLLECTIONS}
+    collections = {name: [{"id": doc["id"], "data": doc["data"]} for doc in list_docs(server, name, whole=True)] for name in snapshot.COLLECTIONS}
     saved = {"title": title, "takenAt": taken_at, "collections": collections}
     (folder / "snapshot.json").write_text(json.dumps(saved, indent=2, ensure_ascii=False), encoding="utf-8")
     counts = ", ".join(name + " " + str(len(docs)) for name, docs in collections.items())
@@ -3270,7 +3286,7 @@ def main():
         since = parse_time(args.since) if args.since else board_digest.default_since(board_docs, now)
         if since is None:
             sys.exit("--since is an ISO time, such as 2026-12-17T07:00:00Z.")
-        digest = board_digest.build(board_docs, now, since, checked(*request(server, "GET", "/api/meters")), team_cache_file(project))
+        digest = board_digest.build(board_docs, now, since, checked(*request(server, "GET", "/api/meters")), board_digest.without_titles(team_cache_file(project)))
         print(json.dumps(digest, ensure_ascii=False) if args.format == "json" else board_digest.render_md(digest))
     elif args.command == "work":
         work_command(server, args)

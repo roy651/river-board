@@ -413,7 +413,7 @@ class TrackTest(LinkCase):
         self.assertEqual(self.hub.posted("/api/track"), [{"member": "bob", "card": "w12", "target": "track-card-bob-w12", "filter": {"kind": "state"}}])
         card = self.card("track-card-bob-w12")
         self.assertEqual((card["state"], card["blocked"], card["title"]), ("blocked", "Tracking Bob's W12 (state changes)", "Bob's W12: Release"))
-        self.assertEqual(card["team"], {"track": {"member": "bob", "card": "w12", "filter": {"kind": "state"}, "label": "W12", "title": "Release"}})
+        self.assertEqual(card["team"], {"track": {"member": "bob", "card": "w12", "filter": {"kind": "state"}, "label": "W12", "title": "Release"}, "passedOn": None})
         self.assertIsInstance(card["no"], int)
         self.track("phrase", phrase=" ship it ")
         self.assertEqual(self.card("track-card-bob-w12")["blocked"], "Tracking Bob's W12 (\"ship it\" in news or next)")
@@ -672,7 +672,7 @@ class WakePushTest(unittest.TestCase):
             self.assertEqual((result.returncode, result.stdout), (0, ""), item_id)
         alice.call("POST", "/api/write", {"writes": [{"op": "set", "collection": "meta", "doc_id": "settings", "data": {"pushKinds": {"unblocked": True}}}]})
         self.assertEqual(alice.cli("push-text", "--session", "home", "unblock-w5").stdout, "W5 unblocked: Five\n")
-        self.assertEqual(alice.cli("push-text", "--session", "home", "track-card-bob-w1").stdout, "W7 unblocked: Bob's W1: Lab\n")
+        self.assertEqual(alice.cli("push-text", "--session", "home", "track-card-bob-w1").stdout, "W7 unblocked: Bob's W1\n")  # the title is Bob's words
 
 
 def board_of(streams, items=(), settings=None):

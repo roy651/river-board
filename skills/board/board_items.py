@@ -9,7 +9,8 @@ so an item follows its card's label, and a change of kind changes the letter onl
 
 import re
 
-from board_cards import is_on_ice, label_of, whole
+import board_notes
+from board_cards import STATES, is_on_ice, label_of, whole
 
 LETTERS = {"decision": "D", "action": "A", "question": "Q"}  # any other kind shows without a letter: W12-5
 COUNTERS = "itemNumbers"  # the document in `meta`
@@ -50,9 +51,24 @@ def is_read_ask(item):
 
 
 def is_teammates(item):
-    """A teammate's words, for the person alone: a note, or an answer to one, also on a card of the person's own. No session
-    handles it, and it never leaves this machine for the phone page."""
-    return item.get("askedBy") == "team" and isinstance(item.get("by"), dict)
+    """What the person has with their team, for them alone: a teammate's note, an answer to one of theirs, also on a card of their own,
+    or the wait for one (`note`, board_notes.is_wait). No session handles it, and it never leaves this machine for the phone page."""
+    return item.get("askedBy") == "team" and (isinstance(item.get("by"), dict) or isinstance(item.get("note"), dict))
+
+
+def parks_itself(card, items):
+    """Whether an idle card shows as parked, since all there is to do on it waits for a teammate's answer: it has a wait, no open
+    ask, and no reply its session has not dealt with. The page's rule (board.html parksItself). The stored state stays idle."""
+    mine = [item for item in items if item.get("stream") == card["id"]]
+    return (not card.get("archived") and (card.get("state") == "idle" or card.get("state") not in STATES)
+            and any(item.get("status") == board_notes.WAITING for item in mine)
+            and not any(item.get("status") == "answered" or (item.get("status") == "open" and item.get("askedBy") != "you") for item in mine))
+
+
+def waits_on(card, items):
+    """The teammates whose answer the card waits for, in words, or ""."""
+    notes = [item["note"] for item in items if item.get("stream") == card["id"] and item.get("status") == board_notes.WAITING and board_notes.is_wait(item)]
+    return board_notes.and_words(list(dict.fromkeys(board_notes.wait_names(note) for note in notes))) if notes else ""
 
 
 def moves_up(card, items):
@@ -67,6 +83,8 @@ def state_words(card, items, unknown):
     A card on ice says that instead."""
     if is_on_ice(card):
         return "on ice since " + card["onIce"][:10]
+    if parks_itself(card, items):
+        return "parked, waits on " + waits_on(card, items)
     return str(card.get("state") or unknown) + (" (the person's move)" if moves_up(card, items) else "")
 
 

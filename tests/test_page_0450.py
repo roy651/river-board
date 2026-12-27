@@ -117,7 +117,7 @@ type(byId("sendtext-about:alice:a12"), "Nice"); button(byId("teamPanel"), "Send 
 finish(Object.assign(result, { sends: sends.map(({ clientId, ...body }) => body) }));
 """
         result = self.probe(fixture, script)
-        self.assertEqual(result["start"], {"words": self.WORDS, "picked": [True, False], "types": "radio,radio", "ticks": 0, "hint": "A blocked card on your board follows the note until they answer or mark it done."})
+        self.assertEqual(result["start"], {"words": self.WORDS, "picked": [True, False], "types": "radio,radio", "ticks": 0, "hint": "This card shows whom it waits on, and the answer comes to it. You can go on with it meanwhile."})
         self.assertEqual((result["fyi"]["picked"], result["fyi"]["hint"]), ([False, True], "Nothing waits on your board. An answer still comes to this card."))
         self.assertEqual((result["about"]["words"], result["about"]["picked"]), (self.WORDS, [True, False]))
         self.assertEqual(result["aboutHint"], "Nothing waits on your board. An answer still comes to your board, as a card of its own.")
@@ -145,8 +145,8 @@ refuse = false; byId("noteboard-done").click(); await wait(50); result.said = by
 result.lines = ["old", "told", "asked"].map(key => ask(key).querySelector(".wait").textContent);
 finish(Object.assign(result, { sends: sends.map(({ draft, keepOpen, ...body }) => body) }));
 """)
-        until = "A blocked card on your board follows the note until they "
-        self.assertEqual(result["preset"], {"plain": [True, until + "answer or mark it done."], "answer": [True, until + "answer or mark it done."], "done": [True, until + "mark it done."],
+        waits = "This card shows whom it waits on, and the answer comes to it. You can go on with it meanwhile."
+        self.assertEqual(result["preset"], {"plain": [True, waits], "answer": [True, waits], "done": [True, waits],
                                             "read": [False, "Nothing waits on your board. An answer still comes to this card."], "fyi": [False, "Nothing waits on your board. An answer still comes to this card."]})
         self.assertEqual((result["kept"], result["refused"]), ([False, True], [[False, True], "Only so you know"]))
         self.assertEqual(result["sends"], [{"item": "done", "to": ["alice"], "text": "Only so you know", "how": "board", "waits": False}] * 2)
@@ -332,15 +332,15 @@ const text = (id) => byId(id).textContent, result = { two: text("src-track-n1-it
 window.board.team.done = async (body) => { calls.push(["done", body]); result.seen = result.seen || body.seen; return { left: 1 }; };
 button(byId("src-track-n1-itrack-n1"), "Got it").click(); await wait(50); result.said = byId("movedText").textContent; calls.pop();
 byId("head-note-n5").click(); await wait(50); type(byId("teamtext-note-n5"), "Begun to Alice");
-const answer = byId("src-note-n5-ireply-n2"); result.answer = [text("src-note-n5-ireply-n2"), !!answer.querySelector("textarea")];
-button(answer, "Got it").click(); await wait(50); result.box = byId("teamtext-note-n5").value;
+const answer = byId("src-note-n5-ireply-n2"); result.answer = [text("src-note-n5-ireply-n2"), buttons(answer).slice(1)];
+button(answer, "That is all").click(); await wait(50); result.box = byId("teamtext-note-n5").value;
 finish(result);
 """)
         for words in ("From Alice, Cara, on your note.", "Alice, 12-23 09:10 UTC", "test", "dfdffd"):
             self.assertIn(words, result["two"])
         self.assertLess(result["two"].index("test"), result["two"].index("dfdffd"))
         self.assertIn("From Cara, on your note.", result["answer"][0])
-        self.assertFalse(result["answer"][1])
+        self.assertEqual(result["answer"][1][-3:], ["That is all", "Write back", "Send to Claude"])
         self.assertEqual(result["said"], "One more reply came meanwhile. It is still here.")
         self.assertEqual([body for name, body in result["calls"] if name == "done"], [{"card": "note-n5", "seen": ["2026-12-23T09:12:00Z cara"], "item": "reply-n2"}])
         self.assertEqual(result["seen"], ["hub-Alice", "hub-Cara"])

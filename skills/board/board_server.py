@@ -57,6 +57,7 @@ import board_overview
 import board_phone_helper
 import board_platform
 import board_agent_asks
+import board_passed
 import board_results
 import board_sign_in
 import board_steps
@@ -124,7 +125,7 @@ STAND_IN = """
 
   // What a person's press waits for ends after WAIT_MS without an answer, so that their button comes back. A press has an id,
   // so the same one again writes nothing twice. Explain, and what asks the hub first, may take longer.
-  const WAIT_MS = 20000, SENDS = ["write", "answer", "reopen", "close", "ice", "acquire", "team/send", "team/send-item", "team/reply", "team/take", "team/done"].map(name => "/api/" + name);
+  const WAIT_MS = 20000, SENDS = ["write", "answer", "reopen", "close", "ice", "acquire", "team/send", "team/send-item", "team/reply", "team/take", "team/done", "team/writeback", "team/passon"].map(name => "/api/" + name);
   async function ask(path, options) {
     if (!SENDS.includes(path) && !path.startsWith("/api/docs/")) return fetch(path, options);
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), WAIT_MS);
@@ -135,7 +136,8 @@ STAND_IN = """
   async function call(method, path, body) {
     const response = await ask(path, { method, headers: HEADERS, body: body ? JSON.stringify(body) : undefined });
     const answer = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(answer.error || "the board's server answered " + response.status);
+    // `held`: what looks like a secret in a note, which Send anyway names (board_team.refuse_secret).
+    if (!response.ok) throw Object.assign(new Error(answer.error || "the board's server answered " + response.status), answer.held ? { held: answer.held } : {});
     return answer;
   }
   // `page`: the person wrote it (board_waits.note_writer).
@@ -213,7 +215,7 @@ STAND_IN = """
       const [collection, id] = path.split("/");
       return {
         async get() {
-          const response = await ask("/api/docs/" + collection + "/" + encodeURIComponent(id), { headers: HEADERS });
+          const response = await ask("/api/docs/" + collection + "/" + encodeURIComponent(id) + "?whole=1", { headers: HEADERS });
           if (response.status === 404) return { exists: false, data: () => undefined };
           const answer = await response.json();
           if (!response.ok) throw new Error(answer.error || "the board's server answered " + response.status);
@@ -288,7 +290,12 @@ STAND_IN = """
       // one of my cards by a card ({card, member?, on}) and unblocking it ({card}).
       track: (body) => call("POST", "/api/team/track", body),
       untrack: (body) => call("POST", "/api/team/untrack", body),
-      stopWaiting: (body) => call("POST", "/api/team/stopwaiting", body),  // the card of a note I sent ({card}) is done
+      stopWaiting: (body) => call("POST", "/api/team/stopwaiting", body),  // the wait on a card ({card, item}) ends, or the card of a note I sent ({card}) is done
+      keepWaiting: (body) => call("POST", "/api/team/keepwaiting", body),
+      // A further note of the same exchange, {card, item, text, waits, seen, clientId}: Write back and Write again.
+      writeBack: (body) => call("POST", "/api/team/writeback", body),
+      // The person hands a teammate's words to the card's agent, {card, item or line, text, seen}.
+      passOn: (body) => call("POST", "/api/team/passon", Object.assign({ page: true }, body)),
       blockedby: (body) => call("POST", "/api/team/blockedby", body),
       unblock: (body) => call("POST", "/api/team/unblock", body),
       // Team phase 3, wave 2: the hub's insights as the cache last read them ({insights or null, insightsAt}), and
@@ -661,6 +668,17 @@ class Store:
 
     # Writes. A batch is checked whole before anything is written, so it is applied all or nothing.
 
+    def for_agents(self, collection):
+        """This collection as an agent sees it: without the teammates' words the person has not passed on (board_passed.py)."""
+        with self.lock:
+            view = board_passed.View(self.docs)
+            return [self.seen_by_agents(view, collection, doc) for doc in self.listing(collection)]
+
+    @staticmethod
+    def seen_by_agents(view, collection, doc):
+        data = view.see(collection, doc["id"], doc["data"])
+        return doc if data is doc["data"] else dict(doc, data=data)
+
     def write(self, writes, restore=False, by_session=False):
         """`by_session`: a session's write, so an item made for a card it gives to another session says so."""
         with self.lock:
@@ -849,7 +867,7 @@ class Store:
                 self.put_back(done)
                 raise Refused(500, "the batch was not applied: " + str(error)) from error
             for collection in dict.fromkeys(collection for collection, _, _ in planned if collection in SNAPSHOT_COLLECTIONS):
-                self.broadcast(event_text("docs", {"collection": collection, "docs": self.listing(collection)}))
+                self.broadcast_docs(collection)
             if any(collection == board_work.COLLECTION for collection, _, _ in planned):
                 text = self.work_event()
                 for role, _, stream in self.streams:
@@ -1185,7 +1203,7 @@ class Store:
             if role in ("waiter", "phone"):
                 stream.put(event_text("presence", {"active": self.in_use}))
             for name in SNAPSHOT_COLLECTIONS:
-                stream.put(event_text("docs", {"collection": name, "docs": self.listing(name)}))
+                stream.put(self.docs_event(name, role))
             if role == "page":
                 stream.put(self.work_event())
             self.streams.append((role, session, stream))
@@ -1333,6 +1351,18 @@ class Store:
         except (OSError, ValueError, AttributeError):
             return ""
 
+    def docs_event(self, collection, role):
+        """A page gets the documents as they are, a waiter as an agent sees them."""
+        return event_text("docs", {"collection": collection, "docs": self.listing(collection) if role == "page" else self.for_agents(collection)})
+
+    def broadcast_docs(self, collection):
+        texts = {}
+        for role, _, stream in self.streams:
+            kind = "page" if role == "page" else "agent"
+            if kind not in texts:
+                texts[kind] = self.docs_event(collection, kind)
+            stream.put(texts[kind])
+
     def broadcast(self, text):
         for _, _, stream in self.streams:
             stream.put(text)
@@ -1403,6 +1433,8 @@ class Handler(BaseHTTPRequestHandler):
             route(urlparse(self.path))
         except board_connect.NameGiven as refusal:
             self.send_json(refusal.status, {"error": str(refusal), "given": True})
+        except board_team.Held as refusal:
+            self.send_json(refusal.status, {"error": str(refusal), "held": refusal.held})
         except Refused as refusal:
             self.send_json(refusal.status, {"error": str(refusal)})
         except board_team.LocalFile as error:
@@ -1510,13 +1542,13 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/turns":
             self.send_json(200, {"turns": card_turns(store, parse_qs(url.query).get("stream", [""])[0])})
         elif len(parts) == 3 and parts[:2] == ["api", "docs"] and parts[2] in SNAPSHOT_COLLECTIONS:
-            self.send_json(200, {"docs": store.listing(parts[2])})
+            self.send_json(200, {"docs": store.listing(parts[2]) if wants_all(url) else store.for_agents(parts[2])})
         elif len(parts) == 4 and parts[:2] == ["api", "docs"] and parts[2] in SNAPSHOT_COLLECTIONS:
             doc_id = unquote(parts[3])
             doc = store.get(parts[2], doc_id)
             if doc is None:
                 raise Refused(404, "no document " + parts[2] + "/" + doc_id)
-            self.send_json(200, doc)
+            self.send_json(200, doc if wants_all(url) else store.seen_by_agents(board_passed.View(store.docs), parts[2], doc))
         else:
             raise Refused(404, "no such address")
 
@@ -1545,6 +1577,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not restore:
                     board_waits.check_done(store, writes, body.get("personSaidSo") is True)
                     board_waits.note_writer(store, writes, person)
+                if not person and not restore:
+                    board_passed.check_writes(store, writes, merge)
                 notes = [] if person or restore else board_close.check_writes(store, writes)
                 results = store.write(writes, restore=restore, by_session=not person and not restore)
                 if store.driver:
@@ -1706,9 +1740,13 @@ class Handler(BaseHTTPRequestHandler):
             return board_team.files_tried(lambda: team.send_item(body))
         if action == "send" and self.headers.get("Origin") is not None and not isinstance(body.get("inTeam"), str):
             raise Refused(409, board_team.OLDER_PAGE)  # a page from before 0.48.0, whose ticks may be from a team the board has left
-        if action in ("send", "reply", "done"):  # each writes the outbox first, so nothing is done yet when a file fails
+        if action == "passon":
+            if body.get("page") is not True and self.headers.get("Origin") is None:
+                raise Refused(403, "only the person passes a teammate's words on to an agent, on the board's page")
+            return team.pass_on(body)
+        if action in ("send", "reply", "done", "writeback"):  # each writes the outbox first, so nothing is done yet when a file fails
             return board_team.files_tried(lambda: getattr(team, action)(body))
-        if action in ("take", "share", "track", "untrack", "stopwaiting", "blockedby", "unblock"):
+        if action in ("take", "share", "track", "untrack", "stopwaiting", "keepwaiting", "blockedby", "unblock"):
             return getattr(team, action)(body)
         if action == "visibility":
             return team.set_visibility(body)
@@ -1875,6 +1913,12 @@ class Handler(BaseHTTPRequestHandler):
             store.close_stream(stream)
 
 
+def wants_all(url):
+    """Whether a read of documents asks for them as they are, `?whole=1`: the page does, and the commands of board.py that keep a copy of the board. Anything else gets
+    what an agent may see (board_passed.py)."""
+    return parse_qs(url.query).get("whole") == ["1"]
+
+
 def resume_fields(sid, agent_name, folder):
     """`agentName`, `shortName` (how a card names it), `resume`, the command that opens the conversation again ("" when the conversation's agent has none
     to give), `repliesThroughHooks`, true for an agent without a waiter, and `drive`, {agent, name} for an agent whose
@@ -1999,6 +2043,10 @@ def run_server_cards(store, link):
             board_digest.run_due(store, meters=meters, team=lambda: team_cache(link))
         except Exception as error:
             print("The morning digest did not run: " + repr(error), file=sys.stderr, flush=True)
+        try:
+            link.ask_quiet_waits()
+        except Exception as error:
+            print("The waits for an answer were not looked at: " + repr(error), file=sys.stderr, flush=True)
         time.sleep(60)
 
 

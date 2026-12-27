@@ -95,14 +95,14 @@ class SendTest(NotesTest):
         self.assertEqual([status for status, _ in answers], [200] * 5)
         self.assertEqual(len({answer["sent"]["noteId"] for _, answer in answers}), 1)
         item = alice.docs("items")["ask"]["data"]
-        note, track = item["sent"]["noteId"], "track-" + item["sent"]["noteId"]
+        note, wait = item["sent"]["noteId"], lambda: alice.docs("items")["reply-" + item["sent"]["noteId"]]["data"]
         self.assertEqual((item["status"], item["sent"]["to"], item["sent"]["by"], alice.card("w12")["state"], alice.card("w13")["state"]), ("closed", "Bob", "board", "idle", "running"))
-        self.assertEqual((alice.card(track)["title"], alice.card(track)["blocked"], alice.card(track)["parent"]), ("Tell Bob of the release", board_notes.ON_ITS_WAY, "w12"))
+        self.assertEqual((wait()["status"], wait()["title"], wait()["stream"], wait()["note"]["title"], wait()["note"]["onItsWay"]), ("waiting", "Waits on Bob", "w12", "Tell Bob of the release", True))
         self.assertEqual(alice.call("GET", "/api/ping")[1]["team"]["outbox"], 1)
 
         self.hub.process = subprocess.Popen([sys.executable, str(HUB), "serve", "--data", str(self.hub.root), "--port", str(port), "--host", "127.0.0.1"], stdout=subprocess.DEVNULL)
         self.assertTrue(wait_until(lambda: "note-" + note in self.incoming(bob), 70))
-        self.assertTrue(wait_until(lambda: alice.card(track)["blocked"] == "Sent, not opened yet", 10))
+        self.assertTrue(wait_until(lambda: not wait()["note"]["onItsWay"], 10))
         self.assertEqual([(e["note"]["text"], e["note"]["area"]) for e in self.sent_events("bob") if e["type"] == "note"], [("The release is out, Bob.", "Lab")])
         self.assertEqual(bob.card("note-" + note)["team"]["area"], "Lab")
         self.assertEqual(bob.docs("items")["note-" + note]["data"]["blocks"][0]["v"], "The release is out, Bob.")  # no prefix in the text
@@ -155,19 +155,19 @@ class SendTest(NotesTest):
         said = self.refused(alice, "/api/team/send-item", {"inTeam": self.in_team(alice), "item": "ask", "to": "bob", "text": "First", "how": "board"}, 500)
         self.assertIn("a file of the board could not be written or read: ", said)
         box.rmdir()
-        self.assertEqual((alice.docs("items")["ask"]["data"]["status"], [c for c in alice.docs("streams") if c.startswith("track-")]), ("open", []))
+        self.assertEqual((alice.docs("items")["ask"]["data"]["status"], set(alice.docs("streams")), set(alice.docs("items"))), ("open", {"w12"}, {"ask"}))
 
     def test_a_note_the_hub_has_already_counts_as_sent(self):
         alice, bob = self.pair()
         self.put(alice, "w12", no=12, title="Release", state="you")
-        press = {"to": ["bob"], "text": "Out", "clientId": "press-0123456789", "card": "w12"}
+        press = {"to": ["bob"], "text": "Out", "clientId": "press-0123456789"}
         self.assertEqual(alice.call("POST", "/api/team/send", press)[0], 200)
         self.assertTrue(wait_until(lambda: alice.card("track-press-0123456789")["blocked"] == "Sent, not opened yet", 10))
         # The hub forgot the press (it keeps them for days), and the board sends it once more.
         self.hub.stop()
         for path in (self.hub.data / "clients").glob("*.json"):
             path.unlink()
-        self.write(alice, {"op": "delete", "collection": "streams", "doc_id": "track-press-0123456789"}, {"op": "delete", "collection": "talk", "doc_id": "sent-press-0123456789"})
+        self.write(alice, {"op": "delete", "collection": "streams", "doc_id": "track-press-0123456789"})
         self.assertEqual(alice.call("POST", "/api/team/send", press)[0], 200)
         self.hub.process = subprocess.Popen([sys.executable, str(HUB), "serve", "--data", str(self.hub.root), "--port", str(self.hub.port), "--host", "127.0.0.1"], stdout=subprocess.DEVNULL)
         self.assertTrue(wait_until(lambda: alice.call("GET", "/api/ping")[1]["team"]["outbox"] == 0, 70))

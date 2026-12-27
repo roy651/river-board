@@ -86,7 +86,7 @@ send.click(); answer({}); await wait(30);
 result.gone = !byId("tell-note-n1");
 finish(result);
 """)
-        self.assertEqual(result["before"], ["Reply to Alice", "Done..."])
+        self.assertEqual(result["before"], ["Send the note to Claude", "Answer", "Done..."])
         self.assertEqual(result["form"], ["Tell Alice it is done?", "Released, all green", ["Send and done", "Done without a word", "Cancel"], "telltext-note-n1"])
         self.assertEqual((result["back"], result["again"]), ("It is out", "It is out"))
         self.assertEqual((result["empty"], result["waiting"], result["gone"]), (True, [[], "You, sending to AliceIt is out"], True))
@@ -164,18 +164,18 @@ finish(Object.assign(result, { sends: sends.map(({ draft, keepOpen, ...body }) =
         self.assertEqual(self.small(fixture, script)["said"], "Sent to Alice at 14:42.")
 
     def test_a_reply_empties_the_box_and_goes_once_however_often_it_is_pressed(self):
-        note, first = team_note("note-n1")
+        note, first = team_note("note-n1", "idle")  # a card made from the note, which stays when it is answered
         line = {"id": "r", "stream": "note-n1", "item": "", "who": "you", "kind": "reply", "text": "It is", "at": "2026-12-22T16:44:59Z"}
         result = self.probe(self.board([note], [first]), """
 const sends = []; let answer, refuse;
 window.board.team.reply = (body) => { sends.push(body); return new Promise((done, no) => { answer = done; refuse = no; }); };
 byId("head-note-n1").click(); await wait(50);
-const box = () => byId("teamtext-note-n1"), press = () => button(byId("src-note-n1-inote-n1"), "Reply to Alice").click();
+const box = () => byId("teamtext-note-n1"), press = () => button(byId("notebar-note-n1"), "Answer").click();
 type(box(), "It is"); press();
 // The board's event draws the card again before the answer is here: on 12-22 the text and an enabled button came back so.
 state.talk = [""" + str(line).replace("'", '"') + """]; render();
-const result = { pressed: [box().value, button(byId("src-note-n1-inote-n1"), "Reply to Alice").disabled] };
-press(); press(); answer({}); await wait(30); result.after = [box().value, document.querySelector(".replied").textContent]; press(); result.asked = byId("src-note-n1-inote-n1").textContent.includes("Write the reply first");
+const result = { pressed: [box().value, button(byId("notebar-note-n1"), "Answer").disabled] };
+press(); press(); answer({}); await wait(30); result.after = [box().value, document.querySelector(".replied").textContent]; press(); result.asked = byId("notebar-note-n1").textContent.includes("Write the answer first");
 // A lost answer: the text comes back, and the same text goes again under the same id. With words typed since it stands above them.
 type(box(), "And the lab"); press(); refuse(new Error("lost")); await wait(30); result.back = box().value; press(); answer({}); await wait(30);
 type(box(), "One"); press(); type(box(), "two"); refuse(new Error("lost")); await wait(30); result.both = [box().value, document.querySelector('[id^="notsent-"] .txt').textContent];
@@ -189,21 +189,19 @@ finish(Object.assign(result, { sends }));
         ids = [send["clientId"] for send in result["sends"]]
         self.assertEqual((ids[1] == ids[2], len(set(ids)), result["again"]), (True, 5, "This had gone out already, so it was not sent again."))
 
-    def test_an_fyi_note_can_be_answered_and_shows_the_area_it_came_from(self):
+    def test_an_fyi_note_is_read_and_shows_the_area_it_came_from(self):
         note, first = team_note("note-n1", fyi=True, area="Board development")
         result = self.probe(self.board([note], [first]), """
 byId("head-note-n1").click(); await wait(50);
 const form = byId("src-note-n1-inote-n1");
-const result = { chip: document.querySelector("#head-note-n1 .areatag").textContent, title: state.streams[0].title, buttons: buttons(form).filter(t => t.length > 1).slice(1) };
-const now = () => byId("src-note-n1-inote-n1");
-type(byId("teamtext-note-n1"), "Thanks"); button(form, "Got it").click(); await wait(30); result.unsent = [byId("teamtext-note-n1").value, now().textContent.includes("Your reply is not sent")];
-button(now(), "Reply to Alice").click(); await wait(30); button(now(), "Got it").click(); await wait(30);
+const result = { chip: document.querySelector("#head-note-n1 .areatag").textContent, title: state.streams[0].title, buttons: buttons(form).filter(t => t.length > 1).slice(1), box: !!byId("teamtext-note-n1") };
+button(form, "Read").click(); await wait(30);
 setView("split"); await wait(30); result.row = byId("row-note-n1").querySelector(".areatag").textContent;
 finish(result);
 """)
-        self.assertEqual((result["chip"], result["row"], result["title"], result["buttons"]), ("Board development", "Board development", "From Alice: Look at this", ["Got it", "Reply to Alice"]))
-        self.assertEqual(result["unsent"], ["Thanks", True])
-        self.assertEqual([(name, body.get("text")) for name, body in result["calls"] if name in ("reply", "done")], [("reply", "Thanks"), ("done", None)])
+        self.assertEqual((result["chip"], result["row"], result["title"], result["buttons"]), ("Board development", "Board development", "From Alice: Look at this", ["Read"]))
+        self.assertFalse(result["box"])
+        self.assertEqual([(name, body.get("text")) for name, body in result["calls"] if name in ("reply", "done")], [("done", None)])
 
     def test_take_it_goes_to_the_chosen_tabs_area_and_opens_the_card(self):
         note, first = team_note("note-n1")
@@ -216,7 +214,7 @@ goToTab("a:lab"); goToTab(null); goToTab("s:"); byId("head-note-n1").click(); aw
 const result = { choice: byId("takearea-note-n1").value };
 delete drafts["team:note-n1"]; goToTab(null); byId("head-note-n1").click(); await wait(50); result.inAll = byId("takearea-note-n1").value;
 byId("takearea-note-n1").value = "a:lab"; byId("takearea-note-n1").dispatchEvent(new Event("change"));
-button(byId("src-note-n1-inote-n1"), "Take it").click(); await wait(80);
+button(byId("src-note-n1-inote-n1"), "Make it a card").click(); await wait(80);
 result.said = byId("movedText").textContent; result.open = !!byId("head-note-n1") && expanded["note-n1"];
 byId("head-note-n2").click(); await wait(50); result.about = [!!byId("takearea-note-n2"), byId("under-note-n2").value];
 finish(result);

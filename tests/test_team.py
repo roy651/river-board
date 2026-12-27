@@ -83,7 +83,8 @@ class Board:
         return result
 
     def docs(self, collection):
-        return {doc["id"]: doc for doc in self.call("GET", "/api/docs/" + collection)[1]["docs"]}
+        """The documents as the page has them, with the teammates' words that board.py does not show before the person passed them on."""
+        return {doc["id"]: doc for doc in self.call("GET", "/api/docs/" + collection + "?whole=1")[1]["docs"]}
 
     def card(self, card_id):
         doc = self.docs("streams").get(card_id)
@@ -316,8 +317,7 @@ class TeamTest(unittest.TestCase):
 
     def test_a_note_from_a_to_b(self):
         alice, bob = self.joined("Alice"), self.joined("Bob")
-        self.assertEqual(alice.call("POST", "/api/write", {"writes": [{"op": "set", "collection": "streams", "doc_id": "w12", "data": {"no": 12, "title": "Release"}}]})[0], 200)
-        result = alice.cli("team", "send", "--to", "bob", "--text", "Can you check the release notes?\nThey are in docs/.", "--card", "w12")
+        result = alice.cli("team", "send", "--to", "bob", "--text", "Can you check the release notes?\nThey are in docs/.")
         self.assertEqual(result.returncode, 0, result.stderr)
         sent = json.loads(result.stdout)
         note = sent["note"]
@@ -329,9 +329,9 @@ class TeamTest(unittest.TestCase):
         self.assertEqual((item["askedBy"], item["status"], item["blocks"][0]["v"]), ("team", "open", "Can you check the release notes?\nThey are in docs/."))
         lines = [d["data"] for d in bob.docs("talk").values() if d["data"]["stream"] == "note-" + note]
         self.assertEqual([(t["who"], t["by"]["name"]) for t in lines], [("team", "Alice")])
-        # The tracking card sits under W12, waiting on Bob by name once the hub answered.
+        # A note from no card has a tracking card, waiting on Bob by name once the hub answered.
         track = alice.card(sent["tracking"])
-        self.assertEqual((board.card_label(track), track["parent"], track["state"]), ("W12.1", "w12", "blocked"))
+        self.assertEqual((board.card_label(track), track.get("parent"), track["state"]), ("W1", None, "blocked"))
         self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["blocked"] == "Sent, not opened yet", 5))
         # board.py check and status say nothing about the incoming card, and no waiter would wake for it.
         check = bob.cli("check")
@@ -450,7 +450,7 @@ class TeamTest(unittest.TestCase):
         bob.call("POST", "/api/team/reply", {"card": note, "text": "I can, after lunch"})
         self.assertTrue(wait_until(lambda: alice.card(track)["state"] == "you", 10))
         item = alice.docs("items")[track]["data"]
-        self.assertEqual((item["askedBy"], item["status"], item["title"], item["blocks"], item["by"]["name"], item["pushedAt"]),
+        self.assertEqual((item["askedBy"], item["status"], item["title"], item["blocks"], item["by"]["name"], item["passedOn"]),
                          ("team", "open", "Bob replied", [{"t": "p", "v": "I can, after lunch"}], "Bob", None))
         self.got_it(alice, track)
         self.assertEqual((alice.card(track)["state"], alice.card(track)["blocked"]), ("blocked", "Bob: answered, not done yet\nCara: sent, not opened yet"))
@@ -844,8 +844,8 @@ class NoteLinkTest(unittest.TestCase):
         card = self.card("note-n8")
         self.assertEqual(card["state"], "idle")
         self.assertEqual(card["blocks"], [{"t": "h", "v": "Note from Bob, 12-24 15:01 UTC"},
-                                          {"t": "p", "v": "The repository moves tonight."},
-                                          {"t": "p", "v": "Use a fresh clone and tell me what is in progress."}])
+                                          {"t": "p", "v": "The repository moves tonight.", "theirs": True},
+                                          {"t": "p", "v": "Use a fresh clone and tell me what is in progress.", "theirs": True}])
         self.assertGreaterEqual(card["blocksAt"], card["updatedAt"])  # the store stamps blocksAt as it writes them
         self.assertEqual(card["summary"], "Bob's note: The repository moves tonight.")
         self.assertEqual(card["news"], "Taken from Bob's note.")
@@ -864,12 +864,13 @@ class NoteLinkTest(unittest.TestCase):
         many = board_notes.taken_card({}, {"by": {"name": "Bob"}, "blocks": [{"t": "p", "v": "\n\n".join(str(n) for n in range(250))}]})
         self.assertEqual((len(many["blocks"]), many["blocks"][-1]["v"][:7]), (200, "198\n\n19"))  # what a hub takes on a shared card
 
-    def test_the_waiter_wakes_once_for_each_new_team_note(self):
-        card = {"id": "note-n1", "no": 5, "title": "From Bob: Look", "state": "incoming", "team": {"role": "recipient"}}
-        item = {"id": "note-n1", "stream": "note-n1", "askedBy": "team", "status": "open", "by": {"name": "Bob"}, "pushedAt": None, "kind": "team", "n": 1}
+    def test_the_waiter_wakes_once_for_each_new_ask_of_the_board_about_the_team(self):
+        """Not for what a teammate wrote: test_passed_on_0550."""
+        card = {"id": "w5", "no": 5, "title": "Release", "state": "you", "blockedBy": {"member": "bob", "card": "b1", "label": "W1"}}
+        item = {"id": "unblock-w5", "stream": "w5", "askedBy": "team", "status": "open", "title": "Bob's W1 is done", "pushedAt": None, "kind": "team", "n": 1}
         data = lambda *items: {"meta": [], "streams": [card], "items": list(items)}
         woken = board.waiter_wake(data(item), "home", "home", {})
-        self.assertEqual([(c["id"], i["id"]) for c, i in woken[6]], [("note-n1", "note-n1")])
+        self.assertEqual([(c["id"], i["id"]) for c, i in woken[6]], [("w5", "unblock-w5")])
         self.assertIsNone(board.waiter_wake(data(item), "review", "home", {}))  # only the home session's waiter
         self.assertIsNone(board.wake_reasons(data(item), "home", "home", {}))  # the Codex hooks, with no push, are not woken
         # Pushed, from before 0.34.1 (no pushedAt), or closed: no wake.
@@ -880,8 +881,8 @@ class NoteLinkTest(unittest.TestCase):
         with contextlib.redirect_stdout(output):
             board.print_wake({}, [], [], None, None, {}, Path("."), woken[6])
         first, second = output.getvalue().splitlines()
-        self.assertEqual(first, "1 team note waits for its phone push. echoReplies: off.")
-        self.assertEqual(json.loads(second), {"teamNote": True, "ask": "W5-1", "card": "W5 From Bob: Look", "stream": "note-n1", "item": "note-n1", "from": "Bob"})
+        self.assertEqual(first, "1 ask of the board about the team waits for its phone push. echoReplies: off.")
+        self.assertEqual(json.loads(second), {"teamNote": True, "ask": "W5-1", "card": "W5 Release", "stream": "w5", "item": "unblock-w5"})
 
 
 class TeamPageTest(unittest.TestCase):
@@ -894,7 +895,7 @@ class TeamPageTest(unittest.TestCase):
 
     def team_script(self):
         page = test_board.PAGE.read_text()
-        names = ["whoName", "teamJoined", "teamCall", "underChoices", "underSelect", "teamItem", "isUnblockAsk", "teamControls", "takenNote",
+        names = ["whoName", "teamJoined", "teamCall", "underChoices", "underSelect", "teamItem", "answersHere", "heldLine", "heldBack", "isUnblockAsk", "teamControls", "takenNote",
                  "cardTeamButtons", "sendForm", "sendLabel", "receiverTicks", "namesOf", "reaches", "waitChoice", "sentWords", "memberName", "isNoteAnswer", "replyKeys", "moveForm", "hasNumber", "cardLabel", "telling", "pressId", "openPanel", "closePanel", "focusFirst"]
         return self.page_helpers(page) + "\n".join(test_board.page_function(name, page) for name in names) + """
 FakeNode.prototype.addEventListener = function (type, handler) { (this.on = this.on || {})[type] = handler; };
@@ -903,7 +904,7 @@ Object.defineProperty(FakeNode.prototype, "firstChild", { get() { return this.ch
 const rich = (tag, cls, text) => el(tag, cls, text);
 const renderBlocks = (blocks) => el("div", "blocks", blocks.map(b => b.v).join("|"));
 const said = (who, text) => el("div", "said", who + ": " + text);
-const drafts = {}, calls = [];
+const drafts = {}, calls = [], passOn = (s, key, body) => { calls.push(["passOn", s.id, body]); };
 const state = { canWrite: true, streams: [], items: [] };
 let listening = { sessions: ["home"], home: "home" };
 let team = { link: { state: "connected", memberId: "bob", name: "Bob" }, members: [{ id: "alice", name: "Alice" }, { id: "bob", name: "Bob" }, { id: "cara", name: "Cara" }] };
@@ -942,34 +943,40 @@ const item = (s, extra) => Object.assign({ id: s.id, stream: s.id, askedBy: "tea
   result.fyi = buttons(teamItem(item(fyi, { fyi: true })));
   result.answers = buttons(teamItem(item(answers, { fyi: true })));
   result.closed = buttons(teamItem(item(group, { status: "closed", reply: "Taken" })));
-  // Take it under W3, then a reply to all with the box's text, then Done with it as the answer.
+  // Make it a card, under W3, then the box's text as the answer.
   drafts["team:note-n1"] = { reply: "", under: "w3" };
-  await button(teamItem(item(group)), "Take it").on.click(); await tick();
-  drafts["team:note-n1"] = { reply: "Not this week", under: "" };
-  await button(teamItem(item(group)), "Reply to all").on.click(); await tick();
+  await button(teamItem(item(group)), "Make it a card").on.click(); await tick();
   drafts["team:note-n1"] = { reply: "Reviewed", under: "" };
-  await button(teamItem(item(group)), "Done").on.click(); await tick();
-  await button(teamItem(item(fyi, { fyi: true })), "Got it").on.click(); await tick();
-  // A reply with an empty box sends nothing.
+  await button(teamItem(item(group)), "Answer").on.click(); await tick();
+  await button(teamItem(item(fyi, { fyi: true })), "Read").on.click(); await tick();
+  // An answer with an empty box sends nothing.
   drafts["team:note-n1"] = { reply: "  ", under: "" };
-  await button(teamItem(item(group)), "Reply to Alice").on.click(); await tick();
-  // A taken note keeps Reply and Done in the note box, without Take it.
+  await button(teamItem(item(group)), "Answer").on.click(); await tick();
+  // The card made from it keeps Answer in the note box, with Reply to all and Done, and hands the note to the agent.
   const taken = Object.assign({}, group, { state: "idle" });
+  state.items = [item(group, { status: "closed" })];
   result.taken = buttons(teamControls(taken, takenNote(taken)));
+  drafts["team:note-n1"] = { reply: "Not this week", under: "" };
+  await button(teamControls(taken, takenNote(taken)), "Reply to all").on.click(); await tick();
+  drafts["team:note-n1"] = { reply: "On it", under: "" };
+  await button(teamControls(taken, takenNote(taken)), "Answer").on.click(); await tick();
+  await button(teamControls(taken, takenNote(taken)), "Send the note to Claude").on.click();
+  result.passed = buttons(teamControls(Object.assign({}, taken, { team: Object.assign({}, taken.team, { passedOn: "2026-12-27T10:00:00Z" }) }), takenNote(taken)));
   result.whoNames = [whoName({ who: "team", by: { name: "Alice" } }), whoName({ who: "claude" }), whoName({ who: "you" }), whoName({ who: "team" })];
   result.calls = calls;
   console.log(JSON.stringify(result));
 })();
 """
         result = self.run_page_code(script)
-        self.assertEqual(result["group"], ["Take it", "Reply to Alice", "Reply to all", "Done"])
-        self.assertEqual(result["line"], "From Alice to you, Cara.")
+        self.assertEqual(result["group"], ["Answer", "Make it a card"])
+        self.assertEqual(result["line"], "From Alice to you, Cara. Alice waits for your answer.")
         # Under: not under a card, or one of the person's open numbered cards; never the note itself, a done card or another note.
         self.assertEqual(result["under"], ["", "w3"])
-        self.assertEqual((result["fyi"], result["answers"], result["closed"]), (["Got it", "Reply to Alice"], ["Got it"], []))
-        self.assertEqual(result["calls"], [["take", {"card": "note-n1", "under": "w3"}], ["reply", {"card": "note-n1", "text": "Not this week", "all": True}],
-                                           ["done", {"card": "note-n1", "text": "Reviewed"}], ["done", {"card": "note-n2"}]])
-        self.assertEqual(result["taken"], ["Reply to Alice", "Reply to all", "Done..."])  # asks what to tell Alice
+        self.assertEqual((result["fyi"], result["answers"], result["closed"]), (["Read"], ["Got it"], []))
+        self.assertEqual(result["calls"], [["take", {"card": "note-n1", "under": "w3"}], ["done", {"card": "note-n1", "text": "Reviewed"}], ["done", {"card": "note-n2"}],
+                                           ["reply", {"card": "note-n1", "text": "Not this week", "all": True}], ["reply", {"card": "note-n1", "text": "On it"}], ["passOn", "note-n1", {"item": "note-n1"}]])
+        self.assertEqual(result["taken"], ["Send the note to Claude", "Answer", "Reply to all", "Done..."])  # Done asks what to tell Alice
+        self.assertEqual(result["passed"], ["Answer", "Reply to all", "Done..."])
         self.assertEqual(result["whoNames"], ["Alice", "Claude", "You", "Teammate"])
 
     def test_send_and_move_forms(self):
@@ -1022,18 +1029,19 @@ const track = { id: "track-n4", no: 12, sub: 1, title: "To Bob: check", state: "
 const group = { id: "note-n1", no: 7, title: "From Alice: Review", state: "incoming", team: { noteId: "n1", role: "recipient", from: { id: "alice", name: "Alice" }, to: [{ id: "bob", name: "Bob" }, { id: "cara", name: "Cara" }], fyi: false } };
 state.streams = [track, group];
 const item = (s, extra) => Object.assign({ id: s.id, stream: s.id, askedBy: "team", by: { id: "bob", name: "Bob" }, title: "Bob replied", blocks: [{ t: "p", v: "Done by Friday" }], status: "open" }, extra);
-const hint = (node) => find(node, n => n.tag === "span" && textOf(n) === "Write the reply first").length;
+const hint = (node) => find(node, n => n.tag === "span" && textOf(n) === "Write the answer first").length;
 (async () => {
   const shown = teamItem(item(track));
   const result = { track: buttons(shown), line: textOf(shown.children[1]) };
   await button(shown, "Got it").on.click(); await tick();
   result.before = hint(teamItem(item(group)));
   drafts["team:note-n1"] = { reply: "  ", under: "" };
-  await button(teamItem(item(group)), "Reply to Alice").on.click(); await tick();
+  await button(teamItem(item(group)), "Answer").on.click(); await tick();
   result.afterReply = hint(teamItem(item(group)));
   drafts["team:note-n1"] = { reply: "", under: "" };
-  await button(teamItem(item(group)), "Reply to all").on.click(); await tick();
-  result.afterAll = hint(teamItem(item(group)));
+  const taken = Object.assign({}, group, { state: "idle" });
+  await button(teamControls(taken, takenNote(taken)), "Reply to all").on.click(); await tick();
+  result.afterAll = hint(teamControls(taken, takenNote(taken)));
   result.calls = calls;
   console.log(JSON.stringify(result));
 })();
