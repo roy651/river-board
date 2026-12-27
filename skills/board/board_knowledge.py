@@ -63,7 +63,8 @@ def place():
 
 
 def now_text():
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    """To the microsecond: the drawer and the rules go by the order in which entries were kept, and two can come within a millisecond."""
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
 def workspace_of(project):
