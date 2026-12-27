@@ -1007,6 +1007,20 @@ page keeps these cards in a drawer above the archive.
   `board.py reopen <card>` takes it off the ice: it is idle, with all its text. A note the person writes on it is answered as any note.
 - Once a month the morning digest names the three cards longest on ice and asks "Keep or drop?". That is for the person alone.
 
+## What the person keeps
+
+The person keeps rules, decisions, recipes and findings in a drawer of their board. They lie outside the project, and only the person's yes on the page keeps one.
+
+- **Their rules** reach you at the start of a session, after a compaction, and with the next wake when one changed ("river-board: the rules of the person you work for"). Go by them.
+  Where a rule and a file of the project say different things, the file wins: go by the file, and say on your card that the two differ. Give the rules to each sub-agent in its
+  brief: no hook reaches a sub-agent.
+- **Keep this**: a reply with `keep` asks you for a title, one sentence (what it says, and when it matters) and tags. Run the command in its `todo`, with the tags in use first
+  (`tagsInUse`), then close the item. The person sees your words as a draft. Keep the text to what helps the next time, and leave out what the code says by itself.
+- When the person corrects you, or says always or never, and it will matter again, write a draft on your own: `board.py knowledge draft --kind rule --scope <me or workspace> --title "..."
+  --sentence "..." --tags "a, b" --card <id>`. `--text` holds why, an example or the steps. `--entry <name>` proposes other words for one that is there. Do not ask about it on the card, and never write in the files of the drawer.
+- `board.py knowledge list [--kind rule|decision|recipe|finding]`, `knowledge find "<words>"` and `knowledge get <name>` show what the person said yes to. Look there when a card
+  touches something they may have settled before. What it says was true on its date: check it before you build on it.
+
 ## Reading replies
 
 A session reads and acts only on the replies on cards it owns (see "Several sessions on one board").
@@ -1029,6 +1043,7 @@ and Claude's own check. So:
   chat before acting on it, one block per reply: **Stream**, **Context** (what it answers: an ask from Claude, the
   person's own question, a decision, a finding), **Reply** (their choice and their text, verbatim). When it is
   `false` or absent, write one line per reply that names the card as `W<n> <title>` and the ask by its id.
+- A reply with `keep` is a press on "Keep this": see "What the person keeps".
 - An item of kind `unblocked` says that a card you had blocked goes on (see "Blocked cards"). When it reads `closed` by the
   time you stamp it, the other card was opened again and this one waits as before: nothing is yours to do.
 - An item of kind `moved` says that the card, or an area with its cards, is now this session's. When it reads `closed` by

@@ -833,6 +833,35 @@ morning until you have read a digest with it.
 In the data it is an archived card with one more field, `onIce`, the time. A board or a hub from before this field shows and treats it
 as any archived card.
 
+## Knowledge
+
+What should not get lost when a card is done: your **rules**, **decisions**, **recipes** and **findings**. They lie in the drawer "Knowledge" at the bottom of the board, the
+same for all your workspaces, and outside every project.
+
+- **Keep this** stands beside an answered decision, on the Summary of a finished card, and as a small mark at a line of the chat. A press makes a draft from what stands there. When a
+  session works on the card, it is asked for a title, one sentence and tags, which come into the form by themselves, and never over what you wrote. Else you write them. "Not now"
+  leaves the draft in the drawer. "New entry..." in the drawer starts an empty one.
+- **Nothing is kept without your yes**, the button "Keep it" or "Keep this rule". A session can write a draft too, for example after you corrected it.
+- An entry has a title, a sentence that says what it is and when it matters, more text if it helps, tags, and where it holds: this workspace or everywhere. Its dialog shows
+  the card it came from and its older versions, each with "Take these words again". "Put on ice" lays an old one aside.
+- **Your rules are given to every session** of the workspace, whatever agent it is: at its start, again after its conversation was shortened, and with the next wake or prompt when one changed. The
+  text says that they are yours, that a file of the project wins where both speak, and that the session says so on its card. At most 60 rules or 12 KB are given; the page says when that is full. Decisions,
+  recipes and findings are looked up: `board.py knowledge list`, `find "<words>"` and `get <name>`.
+  - Claude Code, Codex and Antigravity get them from their SessionStart hook, and Claude Code and Codex again after a compaction. Bob gets them again with your first prompt after its PostCompact hook.
+    For Antigravity no such event is known. A session in a folder without a board gets none.
+  - A sub-agent gets them only when its session passes them on, as the board's skill says.
+- **A rule holds only in the words you said yes to.** The board keeps a hash of the file beside the entries. When something else changes the file, the entry says "changed outside the board", no session is
+  given it, and it needs a new yes. This stops a mistake, not a hostile program: what runs with your rights can write the hash too, and a command can pretend to be the page.
+- A text that looks like it holds a secret is refused, with the place. Only shapes are known: a customer's name passes.
+- A teammate's words go in only once you sent them to your agent (see [below](#what-your-agent-sees-of-a-teammates-words)). An entry from a card with words of a teammate says whose.
+- When the same entry is changed on two boards, the second one is refused, and shows how the entry reads now above your words.
+
+An entry is a folder with a file in the form of an [Agent Skill](https://agentskills.io/specification): `~/.river-board/knowledge/<name>/SKILL.md`, with `name`, `description` and, as `metadata`, `title`, `kind`, `scope`,
+`workspace` (the project's path), `tags`, `from-card`, `from-by`, `from-date` and `from-words`. `versions/` beside it holds every text you said yes to. `.approved.json` holds the hashes and
+`.drafts/` the drafts. To delete an entry for good, delete its folder. Moving a project: open its entries under "Of other workspaces", press Change... and "This workspace".
+
+API: `GET /api/knowledge` (the drawer; `?name=` one entry with its older versions; `?find=` those a session finds), `POST /api/knowledge {action: keep, draft, save, drop, ice or unice}`. All but `draft` are taken from the page only.
+
 ## Recurring cards
 
 A recurring card holds standing instructions, a line on what counts as worth your attention, and a schedule: every
@@ -2251,7 +2280,7 @@ seen.
 ## Files
 
 The shared folder has what a machine has once: the list of boards (`boards/`) and the update check's `published.json`. It is
-`~/.claude/river-board`, or `~/.river-board` on a machine where Codex or Bob opened the first board and Claude Code had none.
+`~/.claude/river-board`, or `~/.river-board` on a machine where Codex or Bob opened the first board and Claude Code had none. What you keep is always in `~/.river-board/knowledge`.
 
 | File | What it is |
 |---|---|
@@ -2270,6 +2299,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_waits.py` | Cards blocked by a card or an ask of this board, cards a session finished, opening them again, and who may set a card to done |
 | `skills/board/board_notes.py` | The wait for an answer on the card a note was sent from, and the words of a tracking card: where each recipient stands, and how it ended |
 | `skills/board/board_passed.py` | What an agent sees of a teammate's words before and after you passed them on |
+| `skills/board/board_knowledge.py`, `skills/board/board_keep.py` | What the person keeps: the files, the yes for the exact words, the rules a session is given, and Keep this with the drawer (see Knowledge) |
 | `skills/board/board_items.py` | The readable id of an ask: its number, its letter, and finding an ask by it |
 | `skills/board/board.py` | The session's command line: reads, writes, the waiter, status, new cards, checks, snapshot, restore, the list of boards, join, and the board's sessions |
 | `skills/board/board_meters.py` | The meters' feed: the status line passes its input to it, and it writes the numbers for the board's server |

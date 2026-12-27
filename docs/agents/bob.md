@@ -13,8 +13,8 @@ turns of Bob Shell 2.2.0's `bob acp`. G = its guide.
 ## What river-board does on Bob
 
 Install: the one line of the README, which runs `python3 <plugin>/skills/board/board.py init --agent bob --yes`. That writes river-board's plugin folder,
-`~/.bob/plugins/river-board/`: `plugin.json`, `hooks/hooks.json` (SessionStart, UserPromptSubmit, Stop, each
-`python3 "<board_hooks.py>" <start|prompt|stop> --agent bob`, timeout 10) and the skill `skills/board/SKILL.md` (a
+`~/.bob/plugins/river-board/`: `plugin.json`, `hooks/hooks.json` (SessionStart, UserPromptSubmit, Stop, PostCompact, each
+`python3 "<board_hooks.py>" <start|prompt|stop|compacted> --agent bob`, timeout 10) and the skill `skills/board/SKILL.md` (a
 copy of `bob/skills/board/SKILL.md`, made by `bob/make_skill.py`). Bob loads the folder by itself, with no enable
 step. A Bob session already open picks it up after a restart. `init --undo --agent bob --yes` removes it. Run init
 again after a plugin update: doctor says when the copy is stale. Bob runs the hooks only in trusted folders

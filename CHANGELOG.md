@@ -6,13 +6,21 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
-## Unreleased
+## 0.57.0 (2026-12-27)
 
+- **Your own rules, for every agent.** A rule you keep is given to each session at its start, for Claude Code, Codex, Bob and Antigravity alike, for this workspace or everywhere, and again after its conversation
+  was shortened. A file of the project wins where both speak. A rule holds only in exactly the words you said yes to.
+- **Keep this** stands beside an answered decision, on a finished card and at a line of the chat. Your agent proposes a title, a sentence and tags, you change what you like, and nothing is kept without your yes.
+- **A drawer "Knowledge"** at the bottom of the board holds your rules, decisions, recipes and findings, with older versions and the card each came from. They lie outside the project, in `~/.river-board/knowledge`, one file each, and
+  serve all your workspaces. A text that looks like it holds a secret is refused.
+- Sessions look things up with `board.py knowledge list`, `find` and `get`, and propose with `knowledge draft`.
+- Bob has one more hook, PostCompact. The one line that installs River Board, or `board.py init --agent bob --yes`, adds it.
 - **One button at the foot of a card: "Send to", with who gets the words in it.** The outer part sends. The framed, tinted part with the name opens the list, which lies over the page and moves nothing. It takes the
   place of "To" and the button beside it.
 - **A note to anybody on the team starts there.** The list holds your agent, the people of this card, alone and together, the others of the team, Everyone, and Several people. "Send to..." in the Actions menu is
   gone, since the box does the same. A note you had begun there stands in the box.
 - A draft your agent wrote and a note about a teammate's card have the same button in place of the row of names.
+- The line that says what was sent stands above the card's box, no longer over its button.
 
 ## 0.56.0 (2026-12-27)
 
