@@ -323,7 +323,12 @@ def member_by_token(data, token):
 def has_features(data, member_id):
     """True when the member's board said it takes the `team` event (features/<id>.json, kept apart from the member
     file so that noting it never writes the member file)."""
-    return "cards" in (read_json(data / "features" / (member_id + ".json"), []) or [])
+    return "cards" in noted_features(data, member_id)
+
+
+def noted_features(data, member_id):
+    kept = read_json(data / "features" / (member_id + ".json"), [])
+    return kept if isinstance(kept, list) else []
 
 
 def member_id_for(data, name):
@@ -654,6 +659,7 @@ class Hub:
         self.seen = {}       # member id -> {"lastSeen", "pageAt"}
         self.cards = {}      # member id -> {card id: {"card", "hash", "receivedAt", "effectiveAt"}}
         self.reconciled = set()  # members whose boards reconciled their cards since the hub started
+        self.knows = {}          # member id -> what the boards that connected since the start know (note_features)
         self.changed_at = {}     # member id -> when its shared cards last changed, as every member may know
         self.counts_changed_at = {}  # member id -> the same, a change of work counts alone included: managers are told this
         self.tracks = {}         # tracker id -> [{"member", "card", "target", "filter", "since", "seen"}]
@@ -1047,15 +1053,24 @@ class Hub:
             state, last_seen = self.presence(m["id"])
             cards, open_asks = counts.get(m["id"], (0, 0))
             entries.append(dict({key: m.get(key) for key in ("id", "name", "timeZone", "role", "admin", "manager", "joinedAt")}, presence=state, lastSeen=last_seen,
-                                cards=cards, asks=open_asks, changedAt=changed_at.get(m["id"]), reconciled=m["id"] in self.reconciled))
+                                cards=cards, asks=open_asks, changedAt=changed_at.get(m["id"]), reconciled=m["id"] in self.reconciled, shared=self.shows_shared(m["id"])))
         return entries
 
-    def note_features(self, member_id):
-        """Records that the member's board takes the `team` event, once, when its stream says so."""
+    def note_features(self, member_id, features):
+        """Records what the member's board knows, when its stream says so: with several boards, what one of those connected knows."""
         with self.lock:
-            current = (self.data / "members" / (member_id + ".json")).is_file() and not is_removed(self.data, member_id)
-            if current and not has_features(self.data, member_id):
-                write_json(self.data / "features" / (member_id + ".json"), ["cards"])
+            if not (self.data / "members" / (member_id + ".json")).is_file() or is_removed(self.data, member_id):
+                return
+            others = {feature for stream in self.streams.get(member_id, []) if not stream.closed for feature in stream.features}
+            known = self.knows[member_id] = [feature for feature in FEATURES if feature in features or feature in others]
+            if known and known != noted_features(self.data, member_id):
+                write_json(self.data / "features" / (member_id + ".json"), known)
+
+    def shows_shared(self, member_id):
+        """Whether the member's board shows team cards: None when no board of theirs has connected since the hub started, unless it said so
+        before. A hub before 0.58.0 wrote down the first of the features alone."""
+        known = self.knows.get(member_id)
+        return "shared" in known if known is not None else "shared" in noted_features(self.data, member_id) or None
 
     # Shared cards.
 
@@ -3211,8 +3226,7 @@ class Handler(BaseHTTPRequestHandler):
         # A board says what it knows, and is never sent anything else.
         said = [part.strip() for part in (self.headers.get("X-River-Features") or "").split(",")]
         features = [feature for feature in FEATURES if feature in said]
-        if "cards" in features:
-            hub.note_features(member["id"])
+        hub.note_features(member["id"], features)
         stream = hub.open_stream(member["id"], after, features)
         try:
             self.send_response(200)

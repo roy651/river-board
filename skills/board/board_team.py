@@ -11,6 +11,8 @@ Files in .claude/board/, all readable by the owner only, and kept out of git by 
   team_sent.json         the FYI notes the person sent, newest last, each {id, to, card, title, at}: where an answer to one
                          belongs. `card` is null for one from the Team page
   team_removals.json     the ids of cards to take off the hub, sent first in every cycle until the hub confirms
+  data/team_cards/, data/team_cards.json, team_marks.json
+                         the discussions, and what the person read, follows and muted of them (board_shared.py)
   team_restored          empty, there only while a restore's sharing question could not be written into team_state.json
   data/team_cache.json   the team cache: the roster, the overview, teammates' shared cards and the insights (see below)
 
@@ -81,6 +83,7 @@ import board_items
 import board_notes
 import board_platform
 import board_share
+import board_shared
 import board_waits
 import board_work
 from board_cards import Refused, label_of, last_sub_write, move_under_writes, next_number, next_sub, recurring, whole
@@ -92,8 +95,8 @@ SHARED_FILE, REMOVALS_FILE, SENT_FILE = "team_shared.json", "team_removals.json"
 SENT_KEPT = 500            # FYI notes remembered, the newest
 RESTORED_FILE = "team_restored"  # there while a restore's sharing question is not in team_state.json yet
 CACHE_FILE = "team_cache.json"  # in data/; its name in .gitignore matches it there
-TEAM_FILES = (TEAM_FILE, STATE_FILE, OUTBOX_FILE, QUARANTINE_FILE, SHARED_FILE, REMOVALS_FILE, SENT_FILE, RESTORED_FILE, CACHE_FILE)
-FEATURES = "cards"         # announced on the event stream, so the hub sends this board the team event
+TEAM_FILES = (TEAM_FILE, STATE_FILE, OUTBOX_FILE, QUARANTINE_FILE, SHARED_FILE, REMOVALS_FILE, SENT_FILE, RESTORED_FILE, CACHE_FILE, "team_cards/", "team_cards.json", "team_marks.json")  # the last three: board_shared.py
+FEATURES = "cards,shared"  # announced on the event stream, so the hub sends this board the team event, and those of discussions
 QUIET_SECONDS = float(os.environ.get("RIVER_BOARD_TEAM_QUIET_SECONDS", 5))  # cards go out after this long without a change ...
 MOST_SECONDS = 30          # ... or this long after the first change, whichever comes first
 POST_CARDS_MAX = 512 * 1024
@@ -444,6 +447,7 @@ class TeamLink:
         self.hub_ok, self.hub_error = False, ""
         self.cache_generation = 0            # bumped by forget: a cache pass begun before a leave keeps nothing
         self.pass_generation = 0
+        self.shared = board_shared.SharedCards(self)
         if store is not None:
             store.team_key = self.team_key
             store.on_card_done = self.card_done
@@ -471,6 +475,7 @@ class TeamLink:
         threading.Thread(target=self.receive, daemon=True).start()
         threading.Thread(target=self.send_loop, daemon=True).start()
         threading.Thread(target=self.cache_loop, daemon=True).start()
+        threading.Thread(target=self.shared.loop, daemon=True).start()
 
     def team(self):
         team = read_file(self.board_dir / TEAM_FILE, None)
@@ -630,7 +635,7 @@ class TeamLink:
         lost = team is not None and not self.removed() and self.unreached_at is not None and time.time() - self.unreached_at >= UNREACHED_TOLD_SECONDS
         since = datetime.fromtimestamp(self.unreached_at, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z") if lost else ""
         return dict(public(team) if team else {}, state=state, connected=not lost, since=since, outbox=waiting, error=self.error, quarantine=self.quarantine_line(),
-                    joinedAt=(team or {}).get("joinedAt"), unsent=sum(1 for entry in outbox if carries_words(entry)), key=self.team_key(),
+                    joinedAt=(team or {}).get("joinedAt"), unsent=sum(1 for entry in outbox if carries_words(entry)), posts=sum(1 for entry in outbox if entry["path"] == board_shared.LINE), key=self.team_key(),
                     **(dict(self.sharing_info(), **self.permissions()) if team else {}))
 
     def permissions(self):
@@ -781,6 +786,7 @@ class TeamLink:
             self.cache_path().unlink(missing_ok=True)
             self.cache, self.cache_tasks, self.full_due = self.read_cache(), [], True
             self.cache_generation += 1
+        self.shared.forget()
         self.names = {}  # the next team may have others with these ids
         self.insights_read_at = float("-inf")
         if self.store is not None:  # who tracked the person's cards was this team's
@@ -978,6 +984,7 @@ class TeamLink:
             self.reconcile_due = True  # every (re)connect compares every card with what the hub holds
             self.wake.set()  # the outbox goes out now
             self.resync_cache()  # and the team cache syncs in full
+            self.shared.compare_all()
             data, seq = [], None
             while self.still_on(team):
                 line = response.fp.readline()
@@ -1059,6 +1066,9 @@ class TeamLink:
             self.queue_cache(("cards", event["member"]))
         elif kind == "resync":
             self.resync_cache()
+            self.shared.compare_all()
+        elif kind == board_shared.FEATURE:
+            self.shared.heard(event)
         elif kind == "tracked":
             self.on_tracked(event)
         elif kind == "trackers":
@@ -1150,11 +1160,15 @@ class TeamLink:
                     status, answer = 200, {}  # it went out before, and the hub no longer remembers the press: only its answer was lost
                 if entry["path"] == "/api/send" and self.goes_to_the_rest(entry, status, answer):
                     continue
+                if entry["path"] == board_shared.LINE and self.shared.goes_without(entry, status, answer):
+                    continue
                 if status != 200:
                     self.error = "the hub refused a change for good (" + str(status) + "): " + str(answer.get("error"))
                     self.refused(entry, self.error)
                 elif entry["path"] == "/api/send":
                     self.on_sent(entry["body"]["clientId"], answer.get("to") or [])
+                elif entry["path"] == board_shared.LINE:
+                    self.shared.took(entry, answer)
                 self.change_outbox(lambda outbox: [e for e in outbox if e["clientId"] != entry["clientId"]])
 
     def note_tried(self, entry):
@@ -1229,8 +1243,11 @@ class TeamLink:
         """A change the hub refused for good shows on its card. A note from an ask: the ask is open again, and its tracking card
         ends. Any other note: its tracking card says so, in place of what it waited on. A reply, a take, a done, or a note without
         a tracking card: the card it went from gets the board's own line "Not delivered: ...". The words are the hub's, so they are
-        cut, and never stand as the person's."""
+        cut, and never stand as the person's. A line of a discussion is on no card: board_shared keeps it."""
         path, at, why = entry["path"], now_text(), first_line(why, REFUSAL_MAX)
+        if path == board_shared.LINE:
+            self.shared.refused(entry, why)
+            return
         with self.store.lock:
             asked = self.opened_again(entry["clientId"]) if path == "/api/send" else []
             wait = self.wait_of(entry["clientId"]) if path == "/api/send" else None
@@ -1267,8 +1284,8 @@ class TeamLink:
         self.store.write([{"op": "set", "collection": "items", "doc_id": wait["id"], "data": item}]
                          + ([{"op": "update", "collection": "streams", "doc_id": card["id"], "data": {"state": "you", "archived": False}}] if back else []))
 
-    def queue(self, path, body, card=None):
-        """Adds a change to the outbox. `card` is the card a refusal is told on, for a note without a tracking card. The link is asked
+    def queue(self, path, body, card=None, title=None):
+        """Adds a change to the outbox. `card` is the card a refusal is told on, for a note without a tracking card, and `title` that of the discussion a line is for. The link is asked
         about with the outbox held: a leave marks the board as leaving before it empties the outbox (not_sent), so a change is in
         there by then or is refused."""
         client_id = body.get("clientId") or new_id()
@@ -1276,7 +1293,7 @@ class TeamLink:
 
         def added(outbox):
             self.require_link()
-            return outbox + [dict({"clientId": client_id, "path": path, "body": body}, **({"card": card} if card else {}))]
+            return outbox + [dict({"clientId": client_id, "path": path, "body": body}, **({"card": card} if card else {}), **({"title": title} if title else {}))]
         self.change_outbox(added)
         self.wake.set()
         return client_id
@@ -2188,16 +2205,16 @@ class TeamLink:
         """This board's own tokens, which nothing that goes to the team may hold."""
         return [token for token in self.own_tokens + [str(team.get("token") or "").rpartition(".")[0], team.get("token")] if token]
 
-    def refuse_secret(self, texts, body):
+    def refuse_secret(self, texts, body, done="sent"):
         """Holds texts for teammates, all that leave the board with this press, of which one seems to hold a secret, as a shared card with one (board_share.verdict). `sendAnyway` names the
         findings the person was shown and sends all the same. One that would let others into this board or the team's server never goes."""
         found = [(kind, board_share.finding_id(kind, matched)) for text in texts for kind, matched in board_share.secrets_in(text, self.secret_tokens(self.team() or {}))]
         never = [kind for kind, _ in found if kind in board_share.NEVER_APPROVED]
         if never:
-            raise Refused(409, "Not sent: the text holds " + never[0] + ", which would let others in. Take it out first")
+            raise Refused(409, "Not " + done + ": the text holds " + never[0] + ", which would let others in. Take it out first")
         shown = body.get("sendAnyway") if isinstance(body.get("sendAnyway"), list) else []
         if [key for _, key in found if key not in shown]:
-            raise Held("Not sent: the text looks like it holds " + board_close.and_words(list(dict.fromkeys(kind for kind, _ in found))), [key for _, key in found])
+            raise Held("Not " + done + ": the text looks like it holds " + board_close.and_words(list(dict.fromkeys(kind for kind, _ in found))), [key for _, key in found])
 
     def fyis_sent(self):
         sent = read_file(self.board_dir / SENT_FILE, [])

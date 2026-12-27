@@ -82,6 +82,8 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 is published (and polledAt, run by the home session)
   push-text --quota <agent>:<window>
                                 the one line for a limit about to be used up, or nothing where the person did not tick it
+  push-text --named             the one line that somebody named the person in a discussion of the team, or nothing when they
+                                have seen it. It says who, and no word of theirs
   restore <snapshot.json>       loads a snapshot into a board that has no cards and no items
   meters-setup [--undo] [--yes] [--hook]
                                 makes the status line feed the board's meters (see "Session meters" in the skill);
@@ -187,6 +189,7 @@ import board_push
 import board_agent_asks
 import board_results
 import board_share
+import board_shared
 import board_updates
 import board_usage
 import board_waits
@@ -1074,7 +1077,7 @@ def wake_reasons(board, session, home, versions):
 
 def waiter_wake(board, session, home, versions, read=None, active=False, pushes=lambda: True):
     """What ends the waiter: wake_reasons with the new team notes, runs' results and asks of agents the board runs, the phone read, the overview request, whether the
-    phone page is shared and the limits about to be used up added, (board, replies, due cards, compact request, mirror request, versions, notes, read, overview, shared, quota), else None. `read` is the
+    phone page is shared, the limits about to be used up and the lines of discussions that name the person added, (board, replies, due cards, compact request, mirror request, versions, notes, read, overview, shared, quota, named), else None. `read` is the
     slot of a phone read due now, or None, and `active` whether the person is at the board's page, where they see such an ask. Only the waiter wakes for these: team notes and results for their phone push, phone
     reads, and an overview, which the page asks for only while the home session's waiter is connected. The Codex hooks
     (board_hooks.py) use wake_reasons alone. `pushes` says whether a push can go out at all: without one, nothing that only wants to be
@@ -1086,14 +1089,15 @@ def waiter_wake(board, session, home, versions, read=None, active=False, pushes=
     overview = board_overview.open_request(board["meta"], utc_now()) if session == home else None
     shared = shared_page(board, session, home)
     asks = [] if active else new_agent_asks(board, session, home)
+    named = board_shared.to_tell(board["meta"]) if session == home and not active else []  # at the board, the team's tab says it
     # The first that is due takes the others along, and so does any other reason to wake: one push for all.
-    if (notes or asks or quota) and not pushes():
-        notes, asks, quota = [], [], []
-    if woken or notes or read or overview or shared or quota or any(board_agent_asks.is_due(item, utc_now()) for _, item in asks):
+    if (notes or asks or quota or named) and not pushes():
+        notes, asks, quota, named = [], [], [], []
+    if woken or notes or read or overview or shared or quota or named or any(board_agent_asks.is_due(item, utc_now()) for _, item in asks):
         notes = notes + asks
     if woken:
-        return woken + (notes, read, overview, shared, quota)
-    return (board, [], [], None, None, versions, notes, read, overview, shared, quota) if notes or read or overview or shared or quota else None
+        return woken + (notes, read, overview, shared, quota, named)
+    return (board, [], [], None, None, versions, notes, read, overview, shared, quota, named) if notes or read or overview or shared or quota or named else None
 
 
 def due_read(board, session, home, active, flipped_at):
@@ -1267,15 +1271,17 @@ def wait(given, session):
         if result is None:
             print("The session that started this waiter is gone. Nothing to read.")
             sys.exit(2)
-        board, replies, due, compact, copy, versions, notes, read, overview, shared, quota = result
+        board, replies, due, compact, copy, versions, notes, read, overview, shared, quota, named = result
         if shared:
             update_mirror_meta(server, {"refusedTold": True})
         if quota:
             write(server, [board_usage.told_write(board["meta"], quota)])
+        if named:
+            write(server, [board_shared.told_write(board["meta"], named)])
         if read is not None:
             mark_read_handled(server, read)
         print_wake(meta_board(board), replies, due, compact, copy, versions, board_dir(project) / "attachments", notes,
-                   phone_read(project, board, read), overview, shared, home, quota)
+                   phone_read(project, board, read), overview, shared, home, quota, named)
         rules = board_hooks.changed_rules(project, agent.current().session_id())
         if rules:
             print(rules)
@@ -1325,6 +1331,9 @@ RESULT_TODO = "The person asked to hear of this on their phone. Send the line th
 QUOTA_TODO = "The person asked to hear of this on their phone, and nothing else is to do. Send the line this prints with PushNotification, as it is, and nothing when it prints none: board.py push-text --quota "
 
 
+NAMED_TODO = "Send the line this prints with PushNotification, as it is, and nothing when it prints none. Do nothing else: a discussion is the team's, and you do not read it or write in it: board.py push-text --named"
+
+
 NOTE_TODO = "Send the line this prints with PushNotification, as it is, and nothing when it prints none. Do nothing else with it, it is the person's: board.py push-text "
 
 
@@ -1335,7 +1344,7 @@ def who_wrote(item, card):
     return board_notes.and_words(list(dict.fromkeys(writers))) + did + " (" + (card_label(card) or "a card") + ")"
 
 
-def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(), read=(None, None, None), overview=None, shared=False, home="", quota=()):
+def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(), read=(None, None, None), overview=None, shared=False, home="", quota=(), named=()):
     echo = "on" if meta.get("echoReplies") is True else "off"
     counts = []
     going_on = sum(1 for _, item in replies if item.get("kind") == board_waits.UNBLOCKED)
@@ -1375,6 +1384,8 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
         counts.append("The phone page is shared.")
     if quota:
         counts.append("A limit is about to be used up.")
+    if named:
+        counts.append("The person was named in a discussion of the team.")
     print(" ".join(counts) + " echoReplies: " + echo + ".")
     if slot is not None:
         print(json.dumps(dict({"poll": True, "slug": slug, "slot": board_phone.iso_exact(slot)}, **({"helper": helper, "todo": HELPER_TODO} if helper else {}))))
@@ -1383,6 +1394,8 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
     for warned in quota:
         print(json.dumps({"quota": True, "agent": warned["name"], "window": warned["label"], "usedUp": warned["usedUp"], "resets": warned["resets"],
                           "todo": QUOTA_TODO + warned["agent"] + ":" + warned["id"]}))
+    if named:
+        print(json.dumps({"named": True, "by": list(dict.fromkeys(line["by"] for line in named)), "todo": NAMED_TODO}, ensure_ascii=False))
     if compact:
         print(json.dumps({"compact": True, "request": compact.get("request"), "requestedAt": compact.get("requestedAt")}))
     if overview:
@@ -2932,6 +2945,7 @@ def parse_arguments():
     push.add_argument("--card", action="append", default=[])
     push.add_argument("--session")
     push.add_argument("--quota", metavar="AGENT:WINDOW")
+    push.add_argument("--named", action="store_true")
     commands.add_parser("restore").add_argument("file")
     setup = commands.add_parser("meters-setup")
     setup.add_argument("--undo", action="store_true")
@@ -3242,6 +3256,11 @@ def main():
         return
     if args.command == "mirror":
         write_mirror(project, args.off, args.record, args.slug)
+        return
+    if args.command == "push-text" and args.named:
+        line = board_shared.push_line(mirror.read_data(board_dir(project) / "data")["meta"])
+        if line:
+            print(line)
         return
     if args.command == "push-text" and args.quota:
         import board_digest

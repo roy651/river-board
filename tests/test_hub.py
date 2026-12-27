@@ -759,7 +759,7 @@ class CardsTest(unittest.TestCase):
         member_file = self.hub.data / "members" / "alice.json"
         saved = member_file.read_text()
         river_hub.remove_member(self.hub.data, "alice")  # as the remove command does, from another process
-        server.hub.note_features("alice")
+        server.hub.note_features("alice", ["cards"])
         self.assertFalse(member_file.exists())
         member_file.write_text(saved)  # a member file brought back by any race still does not authenticate
         self.assertEqual(self.hub.call("GET", "/api/members", token=alice)[0], 401)

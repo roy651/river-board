@@ -64,6 +64,7 @@ import board_sign_in
 import board_steps
 import board_stops
 import board_tabs
+import board_shared
 import board_team
 import board_trust
 import board_teams
@@ -126,7 +127,7 @@ STAND_IN = """
 
   // What a person's press waits for ends after WAIT_MS without an answer, so that their button comes back. A press has an id,
   // so the same one again writes nothing twice. Explain, and what asks the hub first, may take longer.
-  const WAIT_MS = 20000, SENDS = ["write", "answer", "reopen", "close", "ice", "acquire", "team/send", "team/send-item", "team/reply", "team/take", "team/done", "team/writeback", "team/passon"].map(name => "/api/" + name);
+  const WAIT_MS = 20000, SENDS = ["write", "answer", "reopen", "close", "ice", "acquire", "team/send", "team/send-item", "team/reply", "team/take", "team/done", "team/writeback", "team/passon", "shared/list", "shared/read", "shared/mark", "shared/line"].map(name => "/api/" + name);
   async function ask(path, options) {
     if (!SENDS.includes(path) && !path.startsWith("/api/docs/")) return fetch(path, options);
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), WAIT_MS);
@@ -138,7 +139,7 @@ STAND_IN = """
     const response = await ask(path, { method, headers: HEADERS, body: body ? JSON.stringify(body) : undefined });
     const answer = await response.json().catch(() => ({}));
     // `held`: what looks like a secret in a note, which Send anyway names (board_team.refuse_secret).
-    if (!response.ok) throw Object.assign(new Error(answer.error || "the board's server answered " + response.status), answer.held ? { held: answer.held } : {});
+    if (!response.ok) throw Object.assign(new Error(answer.error || "the board's server answered " + response.status), answer.held ? { held: answer.held } : {}, answer.present ? { present: answer.present } : {});
     return answer;
   }
   // `page`: the person wrote it (board_waits.note_writer).
@@ -146,7 +147,7 @@ STAND_IN = """
 
   // One event stream carries every collection. The latest documents are kept for a late onSnapshot.
   // `listening` names the sessions whose waiter is connected, and the home session.
-  const latest = {}, listeners = {}, errorListeners = [], listeningListeners = [], turnListeners = [], workListeners = [], knowledgeListeners = [];
+  const latest = {}, listeners = {}, errorListeners = [], listeningListeners = [], turnListeners = [], workListeners = [], knowledgeListeners = [], sharedListeners = [];
   let latestWork = {};
   let listening = { sessions: [], home: "" };
   const snapshotOf = (docs) => ({ docs: docs.map(d => ({ id: d.id, data: () => d.data })) });
@@ -168,6 +169,8 @@ STAND_IN = """
   });
   // `knowledge`: something the person keeps, or a draft of it, changed through this board's server.
   events.addEventListener("knowledge", () => { for (const callback of knowledgeListeners) callback(); });
+  // `shared`: a discussion of the team changed, or what the person marked on one. The page reads them again.
+  events.addEventListener("shared", () => { for (const callback of sharedListeners) callback(); });
   events.addEventListener("listening", (event) => {
     listening = JSON.parse(event.data);
     for (const callback of listeningListeners) callback(listening);
@@ -331,6 +334,9 @@ STAND_IN = """
     // The ice box (board_ice.py): {action: "put", card}, or {action: "add", text, owner, area, press} for an idea. Take off
     // ice is `reopen` without a text.
     ice: (body) => call("POST", "/api/ice", body),
+    // The team's discussions (board_shared.py), one address per act: list, read, mark, create, line, withdraw, summary, close, open, delete, drop.
+    shared: (act, body) => call("POST", "/api/shared/" + act, Object.assign({ page: true }, body)),
+    onShared(callback) { sharedListeners.push(callback); },
     // What the person keeps (board_keep.py): the drawer, or one entry whole by its name, and {action: keep, draft, save, drop, ice, unice}.
     knowledge: (name) => call("GET", "/api/knowledge" + (name ? "?name=" + encodeURIComponent(name) : "")),
     keepKnowledge: (body) => call("POST", "/api/knowledge", Object.assign({ page: true }, body)),
@@ -1447,6 +1453,8 @@ class Handler(BaseHTTPRequestHandler):
             route(urlparse(self.path))
         except board_connect.NameGiven as refusal:
             self.send_json(refusal.status, {"error": str(refusal), "given": True})
+        except board_shared.Changed as refusal:
+            self.send_json(refusal.status, {"error": str(refusal), "present": refusal.present})
         except board_team.Held as refusal:
             self.send_json(refusal.status, {"error": str(refusal), "held": refusal.held})
         except Refused as refusal:
@@ -1685,6 +1693,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {"moved": moved})
         elif url.path.startswith("/api/work/"):
             self.send_json(200, self.work_action(url.path[len("/api/work/"):], body))
+        elif url.path.startswith("/api/shared/"):
+            # The team's discussions, for the page alone, reading too: a browser names its page in Origin, which `check_caller` compared.
+            if body.get("page") is not True or self.headers.get("Origin") is None:
+                raise Refused(403, "a discussion is the team's: the person reads and writes there, on the board's page")
+            self.send_json(200, self.server.team.shared.act(url.path[len("/api/shared/"):], body))
         elif url.path.startswith("/api/team/"):
             self.send_json(200, self.team_action(url.path[len("/api/team/"):], body))
         elif url.path == "/api/update":
