@@ -307,7 +307,8 @@ what the hooks hand you.
 - A session's tab or red chip on the page marked "no hooks" is a conversation whose waiter has listened for more than ten
   minutes while none of its hooks reached the board, so its turns do not show on its cards. `board.py sessions` says
   "no hooks" on its line too. The fix is to type `/reload-plugins` in that conversation: tell the person.
-- It ends with exit code 3 when another session's waiter already listens under the same name. Say so in the chat,
+- It ends with exit code 3 when another session's waiter already listens under the same name, or when the person gave
+  the name to another session with Connect on the page. Its line says which. Say so in the chat,
   and ask the person for this session's name.
 - It ends with exit code 4 and the line "The person closed this session's tab on the board: stop listening." when
   the person closed this session's tab on the page. Stop working on the board, and

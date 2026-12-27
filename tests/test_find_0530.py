@@ -475,7 +475,7 @@ class ConnectElsewhereTest(FindBase):
 
 class LockTest(FindBase):
     def test_no_folder_of_the_person_is_read_while_the_store_is_locked_nor_by_the_timer(self):
-        store = SimpleNamespace(lock=threading.RLock(), records={}, claude_ids={}, closed_tabs={}, driver=None, docs={"streams": {}}, announce_listening=lambda: None, waiting_sessions=lambda: [], heard=lambda: {},
+        store = SimpleNamespace(lock=threading.RLock(), records={}, claude_ids={}, end_marks={}, driver=None, docs={"streams": {}}, announce_listening=lambda: None, waiting_sessions=lambda: [], heard=lambda: {},
                                 busy_sessions=lambda: [], tabs=lambda: [], areas=lambda: [], home_session=lambda: "home", get=lambda *key: None)
         connect = board_connect.Connect(store, self.project.resolve())
         self.lists((ALPHA_ID, self.private, {}), (OTHER_ID, self.project, {}))

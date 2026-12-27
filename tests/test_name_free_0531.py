@@ -10,18 +10,22 @@ No agent runs here. A sleeping process stands for Claude Code, as in test_connec
 import http.client
 import json
 import re
+import subprocess
 import sys
 import time
 import unittest
+from datetime import timedelta
 from urllib.parse import urlencode
 
 from test_board import SKILL, wait_until
+from test_connect_0510 import FIXTURE, HOOKS, ago
 from test_find_0530 import FindBase
-from test_sessions import ALPHA_ID, CODEX_ID, OTHER_ID
+from test_sessions import ALPHA_ID, CODEX_ID, OTHER_ID, THIRD_ID
 
 sys.path.insert(0, str(SKILL))
 import board_connect  # noqa: E402
 import board_offers  # noqa: E402
+import board_server  # noqa: E402
 
 
 class NameBase(FindBase):
@@ -214,11 +218,11 @@ class MarkTest(NameBase):
         self.new_session()
         self.press(OTHER_ID, name="web-shop")
         for _ in range(2):   # before the new session listened, also when it asks again
-            self.assertEqual(self.waiter_gets("web-shop", ALPHA_ID), "event: tabclosed")
+            self.assertEqual(self.waiter_gets("web-shop", ALPHA_ID), 409)
         waiter = self.waiter_stream("web-shop", OTHER_ID)[1]
         self.assertEqual(self.waiter_gets("web-shop", ALPHA_ID), 409)
         self.close(waiter, "web-shop")
-        self.assertEqual(self.waiter_gets("web-shop", ALPHA_ID), "event: tabclosed")   # between two waiters of the new one
+        self.assertEqual(self.waiter_gets("web-shop", ALPHA_ID), 409)   # between two waiters of the new one
         self.assertEqual(self.has_the_name("web-shop"), OTHER_ID)
         self.assertEqual(self.waiter_gets("web-shop", OTHER_ID), "event: presence")
         # The page offers the old session as one that is not on the board, under another name.
@@ -247,6 +251,200 @@ class MarkTest(NameBase):
         new.wait()
         self.assertEqual(self.press(ALPHA_ID, name="web-shop")[0], 200)
         self.assertEqual(self.waiter_gets("web-shop", ALPHA_ID), "event: presence")
+
+
+class GivenTest(NameBase):
+    """Connect gives the name to one conversation, and no other one's waiter takes it while that one is there."""
+
+    def resumed(self, sid=ALPHA_ID):
+        """The conversation is opened again in a process of its own. Returns what its hook tells it."""
+        self.waits(sid, self.waker(sid, source="resume"))
+        hook = dict(FIXTURE, session_id=sid, cwd=str(self.project), source="resume")
+        return subprocess.run([sys.executable, str(HOOKS), "start", "--agent", "claude"], input=json.dumps(hook), capture_output=True, text=True, cwd=str(self.project), timeout=20).stdout
+
+    def listened(self, name, sid):
+        self.close(self.waiter_stream(name, sid)[1], name)
+
+    def test_an_ended_session_that_is_resumed_does_not_take_the_name_back(self):
+        self.start_server()
+        self.card_of("web-shop")
+        self.ends(*self.works_as("web-shop"), True)
+        self.assertIn("wait --session web-shop", self.resumed())   # while nobody else has the name
+        self.claude.kill()
+        self.claude.wait()
+        self.new_session()
+        self.assertEqual(self.press(OTHER_ID, name="web-shop")[0], 200)
+        self.assertNotIn("--session web-shop", self.resumed())
+        self.assertEqual(self.waiter_gets("web-shop", ALPHA_ID), 409)
+        self.listened("web-shop", OTHER_ID)
+        self.assertNotIn("--session web-shop", self.resumed())
+        self.assertEqual(self.waiter_gets("web-shop", ALPHA_ID), 409)
+        self.assertEqual(self.has_the_name("web-shop"), OTHER_ID)
+        self.assertNotEqual(self.rows()[ALPHA_ID]["name"], "web-shop")
+        self.assertEqual(self.rows()[ALPHA_ID]["state"], "new")
+
+    def test_the_refused_waiter_says_why_and_ends_at_once(self):
+        self.start_server()
+        self.works_as("web-shop")
+        self.close_tab("web-shop")
+        self.new_session()
+        self.press(OTHER_ID, name="web-shop")
+        began = time.monotonic()
+        waiter = self.run_cli(["wait", "--session", "web-shop"], self.project)
+        self.assertEqual(waiter.returncode, 3)
+        self.assertLess(time.monotonic() - began, 10)
+        self.assertIn("The person gave the name web-shop to another session with Connect", waiter.stdout)
+
+    def test_a_restart_of_the_server_does_not_give_the_name_back(self):
+        server = self.start_server()
+        self.works_as("web-shop")
+        self.close_tab("web-shop")
+        self.new_session()
+        self.press(OTHER_ID, name="web-shop")
+        self.waiter_stream("web-shop", OTHER_ID)
+        server.kill()   # while the new session's waiter listens
+        server.wait()
+        records = self.records()
+        records[OTHER_ID]["names"]["web-shop"]["heard"] = ago(hours=1)   # it had listened that long
+        self.set_file("sessions.json", records)
+        answers = board_offers.answers(self.project)
+        answers[OTHER_ID]["at"] = ago(hours=1)
+        self.set_file("connect/answers.json", answers)
+        self.start_server()
+        self.assertEqual(self.waiter_gets("web-shop", ALPHA_ID), 409)
+        self.assertEqual(self.waiter_gets("web-shop", OTHER_ID), "event: presence")
+
+    def test_a_closed_tab_stays_closed_over_a_restart(self):
+        server = self.start_server()
+        self.card_of("web-shop", "running")
+        self.works_as("web-shop")
+        self.close_tab("web-shop")
+        server.kill()
+        server.wait()
+        self.start_server()
+        self.new_session()
+        self.assertEqual(self.press(OTHER_ID, name="web-shop")[0], 200)
+
+    def test_after_clear_the_first_waiter_of_that_window_ends_and_the_tab_stays_closed(self):
+        self.start_server()
+        claude, _ = self.works_as("web-shop")
+        self.rows()
+        self.close_tab("web-shop")
+        self.waits(OTHER_ID, self.waker(OTHER_ID, session=claude, source="clear"))
+        self.assertEqual(self.waiter_gets("web-shop", OTHER_ID), "event: tabclosed")
+        tabs = json.loads((self.project / ".claude" / "board" / "data" / "meta" / "tabs.json").read_text())["data"]["sessions"]
+        self.assertNotIn("web-shop", tabs)
+
+    def test_after_clear_the_new_conversation_has_the_name_that_was_given(self):
+        self.start_server()
+        claude, _ = self.works_as("web-shop")
+        self.rows()
+        self.card_of("home", "idle")
+        self.waits(OTHER_ID, self.waker(OTHER_ID, session=claude, source="clear", title="web-shop"))
+        self.works_as("home", CODEX_ID)   # so that the home session's name is not the one proposed
+        self.assertEqual(self.rows()[OTHER_ID]["name"], "web-shop")
+        self.assertEqual(self.waiter_gets("web-shop", THIRD_ID), 409)
+        for _ in range(2):
+            self.listened("web-shop", OTHER_ID)
+            self.assertEqual(self.waiter_gets("web-shop", THIRD_ID), 409)
+        self.assertEqual(self.waiter_gets("web-shop", ALPHA_ID), 409)   # the conversation before, opened in another window
+        self.assertEqual(self.has_the_name("web-shop"), OTHER_ID)
+
+    def test_a_mark_ends_no_later_session_of_the_name(self):
+        self.mark_left_behind(lambda: self.press(OTHER_ID, name="web-shop"))
+
+    def test_nor_one_that_joined_by_itself(self):
+        self.mark_left_behind(lambda: None)
+        self.assertEqual(self.waiter_gets("web-shop", ALPHA_ID), "event: presence")   # the later close took the first mark away
+
+    def mark_left_behind(self, joins):
+        self.start_server()
+        self.works_as("web-shop")
+        self.close_tab("web-shop")   # between two waiters, so a mark waits for the next one
+        self.new_session()
+        joins()
+        events, waiter = self.waiter_stream("web-shop", OTHER_ID)
+        self.assertEqual(self.close_tab("web-shop"), (200, {"ended": True}))
+        self.close(waiter, "web-shop")
+        self.assertEqual(self.waiter_gets("web-shop", OTHER_ID), "event: presence")
+
+    def test_the_first_of_two_closed_sessions_does_not_take_the_name_from_the_third(self):
+        self.start_server()
+        self.works_as("web-shop")
+        self.close_tab("web-shop")
+        self.new_session()
+        self.press(OTHER_ID, name="web-shop")
+        self.listened("web-shop", OTHER_ID)
+        self.close_tab("web-shop")
+        self.new_session(CODEX_ID)
+        self.assertEqual(self.press(CODEX_ID, name="web-shop")[0], 200)
+        for sid in (ALPHA_ID, OTHER_ID):
+            self.assertEqual(self.waiter_gets("web-shop", sid), 409)
+        self.assertEqual(self.waiter_gets("web-shop", CODEX_ID), "event: presence")
+
+    def test_the_name_of_a_closed_tab_goes_to_the_next_waiter(self):
+        self.start_server()
+        self.works_as("web-shop")
+        self.assertEqual(self.waiter_gets("web-shop", OTHER_ID), 409)
+        self.close_tab("web-shop")
+        self.assertEqual(self.waiter_gets("web-shop", OTHER_ID), "event: presence")
+
+    def test_the_name_of_an_ended_session_goes_to_the_next_waiter(self):
+        self.start_server()
+        claude, hook = self.works_as("web-shop")
+        self.rows()
+        self.ends(claude, hook, True)
+        self.assertEqual(self.waiter_gets("web-shop", OTHER_ID), "event: presence")
+
+    def test_a_connect_without_a_waiter_is_taken_back_with_its_tab(self):
+        self.start_server()
+        self.card_of("web-shop")
+        self.new_session()
+        self.press(OTHER_ID, name="web-shop")
+        self.close_tab("web-shop")
+        self.assertEqual(board_offers.answer_of(self.project, OTHER_ID), {})
+        self.assertEqual(self.waiter_gets("web-shop", OTHER_ID), "event: tabclosed")   # its hook had told it already
+        self.assertEqual(self.waiter_gets("web-shop", ALPHA_ID), "event: presence")
+
+    def test_how_long_the_name_stays_with_its_session(self):
+        self.set_file_before_start("web-shop", heard=ago(seconds=50))
+        self.assertEqual(self.holder("web-shop"), ALPHA_ID)
+        self.set_file_before_start("web-shop", heard=ago(seconds=70))
+        self.assertIsNone(self.holder("web-shop"))
+        self.assertEqual(self.holder("web-shop", busy=True), ALPHA_ID)
+        self.set_file_before_start("web-shop", heard=ago(minutes=11))
+        self.assertIsNone(self.holder("web-shop", busy=True))
+        self.assertEqual(self.holder("web-shop", began=0), ALPHA_ID)   # the server began just now: the one before may have had its waiter
+        self.set_file_before_start("web-shop", heard=ago(minutes=11), last=OTHER_ID)
+        self.assertIsNone(self.holder("web-shop", began=0))
+
+    def set_file_before_start(self, name, heard, last=ALPHA_ID):
+        """ALPHA_ID was given the name long ago, and `last` listened under it last."""
+        (self.project / ".claude" / "board" / "connect").mkdir(parents=True, exist_ok=True)
+        self.set_file("connect/answers.json", {ALPHA_ID: {"answer": "connect", "name": name, "at": ago(hours=2)}})
+        self.set_file("sessions.json", {last: {"agent": "claude", "names": {name: {"since": ago(hours=2), "heard": heard}}}})
+        self.set_file("claude_ids.json", {name: last})
+
+    def holder(self, name, busy=False, began=60):
+        """What the server says, `began` minutes after its start."""
+        store = board_server.Store(self.project / ".claude" / "board" / "data", self.project / ".claude" / "board.json")
+        store.busy_sessions = lambda: [name] if busy else []
+        connect = board_connect.Connect(store, self.project)
+        connect.began -= timedelta(minutes=began)
+        return connect.holder(name)
+
+    def test_the_new_session_gets_the_cards_of_the_old_one(self):
+        self.start_server()
+        self.card_of("web-shop")
+        claude, hook = self.works_as("web-shop")
+        self.rows()
+        self.ends(claude, hook, True)
+        self.new_session()
+        self.press(OTHER_ID, name="web-shop")
+        self.write({"op": "set", "collection": "items", "doc_id": "i1", "data": {"stream": "w1", "kind": "note", "askedBy": "me", "title": "Look here", "status": "answered", "reply": "Hello", "repliedAt": ago(seconds=1)}})
+        waiter = self.run_cli(["wait", "--session", "web-shop"], self.project, OTHER_ID)
+        self.assertEqual(waiter.returncode, 0, waiter.stdout + waiter.stderr)
+        self.assertIn("i1", waiter.stdout)
 
 
 class JoinedFolderTest(NameBase):

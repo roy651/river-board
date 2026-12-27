@@ -189,7 +189,7 @@ def boards_known():
 
 def press_to_tell(project, sid, offer, answer):
     """The time of the Connect this session has not heard of yet, or None."""
-    pressed = answer.get("at") if answer.get("answer") == "connect" else None
+    pressed = answer.get("at") if answer.get("answer") == "connect" and not answer.get("over") else None
     if not pressed or pressed == offer.get("told"):
         return None
     if "joins" in answer:  # the press joined its folder, before this hook could begin to wait

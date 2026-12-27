@@ -1121,6 +1121,10 @@ class NameTaken(Exception):
     """The server refused the stream: a waiter under the same session name already listens."""
 
 
+class NameGiven(Exception):
+    """The server refused the stream: the person gave the name to another session. The text says so."""
+
+
 class TabClosed(Exception):
     """The person closed this session's tab on the board: the server sent `tabclosed`."""
 
@@ -1150,8 +1154,12 @@ def wait_once(server, session, home, processes, connected=None, typed=lambda: No
     sock = connection.sock  # the response reads through this socket, so its timeout bounds each read
     response = connection.getresponse()
     if response.status == 409:
+        try:
+            refusal = json.loads(response.read())
+        except ValueError:
+            refusal = {}
         connection.close()
-        raise NameTaken()
+        raise NameGiven(refusal.get("error")) if refusal.get("given") else NameTaken()
     if response.status != 200:
         raise ConnectionError("the board server refused the stream: " + str(response.status))
     if connected:
@@ -1231,6 +1239,9 @@ def wait(given, session):
             else:
                 time.sleep(1)
                 continue
+        except NameGiven as refusal:
+            print(refusal)
+            sys.exit(3)
         except TabClosed:
             print("The person closed this session's tab on the board: stop listening.")
             sys.exit(4)

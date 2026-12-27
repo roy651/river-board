@@ -109,10 +109,11 @@ def note_hook(board_dir, seen, sid, event, agent_name, now):
 
 
 # The session record: {"<conversation id>": {"agent", "folder", "folderSession", "start", "prompt", "stop",
-# "names": {"<name>": {"since", "heard", "folder", "previous", "changedAt"}}, "stopped", "ended"}}. The hooks give the agent, the hook's
+# "names": {"<name>": {"since", "heard", "folder", "previous", "changedAt", "closed"}}, "stopped", "ended", "pid"}}. The hooks give the agent, the hook's
 # folder and that folder's session name (folderSession); each waiter gives its session name and its folder. A
 # `stopped` is there while its last turn ended with an error (board_stops), and `ended`, a time, once its process was seen to
-# be gone (board_connect.open_offers), until the conversation is heard again. A
+# be gone (board_connect.open_offers), until the conversation is heard again. `pid` is that process, as its offer gave it last, and
+# `closed` the time the person closed the tab of the name, until a waiter of the conversation listens under it again. A
 # conversation id is stored only when it is letters, digits and dashes, since it is shown in a command to copy.
 
 def read_records(board_dir):
@@ -158,6 +159,7 @@ def note_waiter(records, sid, name, folder, previous, agent_name, now):
     entry.setdefault("agent", agent_name)
     entry.pop("ended", None)
     held = entry.setdefault("names", {}).setdefault(name, {})
+    held.pop("closed", None)
     held.setdefault("since", stamp(now))
     held["heard"] = stamp(now)
     folder = plain_text(folder, FOLDER_MAX)

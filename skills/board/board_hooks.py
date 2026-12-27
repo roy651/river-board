@@ -323,7 +323,7 @@ def note_session(adapter, folder, hook):
 
 def held_names(folder, sid):
     """The session names under which this conversation's waiter listened on the board (board.recorded_names) and
-    that no other conversation's waiter took after it, the one heard last first. The server's claude_ids.json keeps,
+    that no other conversation's waiter took after it, nor the person gave to another one since, the one heard last first. The server's claude_ids.json keeps,
     per name, the conversation whose waiter connected under it last."""
     import board
     import board_doctor
@@ -339,7 +339,11 @@ def held_names(folder, sid):
         held = names.get(name)
         return str(held.get("heard") or "") if isinstance(held, dict) else ""
 
-    held = [name for name in board.recorded_names(data, sid) or [] if last_ids.get(name, sid) == sid]
+    def given_away(name):
+        given, at = board_offers.given_to(folder, name)
+        return bool(given) and given != sid and at >= heard(name)
+
+    held = [name for name in board.recorded_names(data, sid) or [] if last_ids.get(name, sid) == sid and not given_away(name)]
     return sorted(held, key=heard, reverse=True)
 
 

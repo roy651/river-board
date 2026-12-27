@@ -10,7 +10,8 @@ In .claude/board/connect/:
 - answers.json, what the person said of each: {"<session id>": {"answer": "connect" or "no", "name", "at"}}. The server writes it,
   and nobody else. `joins` is there when that Connect also joined the session's folder to this board, {folder, name, at, pid} of the
   session as it was found, `made`: whether the folder had no .claude before, and `joined`: whether its pointer was there
-  already. It is null once the session listened by itself.
+  already. It is null once the session listened by itself. `over` is there on one that joined a folder and whose name the person gave to
+  another session since: it only keeps the line with Cancel. The newest answer with a name says which conversation the name was given to.
 - <session id>.told, the time of such a press once the session heard of it. The hook writes it. It stays when the session ends, so that
   the conversation is not told again when it is resumed.
 
@@ -197,7 +198,15 @@ def waits_to_join(project, sid, answer):
 def connected_name(project, sid):
     """The name under which the person connected this session, or None."""
     answer = answer_of(project, sid)
-    return answer.get("name") if answer.get("answer") == "connect" else None
+    return answer.get("name") if answer.get("answer") == "connect" and not answer.get("over") else None
+
+
+def given_to(project, name):
+    """(the conversation the person gave the name to with Connect, when), or ("", "")."""
+    for sid, answer in reversed(list(answers(project).items())):
+        if isinstance(answer, dict) and answer.get("answer") == "connect" and answer.get("name") == name and not answer.get("over"):
+            return sid, str(answer.get("at") or "")
+    return "", ""
 
 
 # An offer.

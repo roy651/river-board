@@ -598,8 +598,7 @@ class Store:
         self.docs = {name: {} for name in COLLECTIONS}
         self.streams = []           # (role, session, queue) for every open event stream
         self.leases = {}            # "collection/id" -> (holder, expires)
-        self.end_marks = {}         # session name -> time.monotonic() until which its next waiter ends at once
-        self.closed_tabs = {}       # session name -> the conversation that had it when the person closed its tab, "" when not known
+        self.end_marks = {}         # session name -> (time.monotonic() until which the next waiter of a conversation ends at once, which one)
         # Presence: page id -> time.monotonic() until which that board page counts as in use (touched lately while
         # visible). In memory only: a restarted server reads every page as not in use until one says so again.
         self.presence = {}
@@ -1150,6 +1149,8 @@ class Store:
         session name, and the session record notes the waiter's name and folder under that id."""
         stream = queue.Queue()
         with self.lock:
+            if role == "waiter" and self.connect:
+                self.connect.refuse_another(session, claude_id)
             if role == "waiter" and session in self.waiting_sessions():
                 raise Refused(409, "a session named " + json.dumps(session) + " already listens on this board")
             if role == "phone" and self.count("phone"):
@@ -1163,6 +1164,8 @@ class Store:
                 board_doctor.write_records(self.data_dir.parent, self.records, set(self.waiter_ids.values()))
                 self.waiter_ids[session] = claude_id
                 self.works_again(claude_id, started)
+                if self.connect:
+                    self.connect.goes_over(session, claude_id)
             if role == "waiter" and claude_id and self.claude_ids.get(session) != claude_id:
                 self.claude_ids[session] = claude_id
                 temporary = self.claude_ids_file.with_name(self.claude_ids_file.name + ".tmp")
@@ -1213,24 +1216,22 @@ class Store:
             found = [stream for role, name, stream in self.streams if role == "waiter" and name == session]
             for stream in found:
                 stream.put(event_text("tabclosed", {}))
+            had_it = self.connect.tab_closed(session) if self.connect else self.claude_ids.get(session, "")
+            self.end_marks.pop(session, None)
             if not found:
-                self.end_marks[session] = time.monotonic() + END_MARK_SECONDS
-            self.closed_tabs[session] = self.claude_ids.get(session, "")
+                self.end_marks[session] = time.monotonic() + END_MARK_SECONDS, had_it
             if session in self.tabs():
                 self.commit([self.tabs_doc([name for name in self.tabs() if name != session])], restore=False)
             return bool(found)
 
     def ends_at_once(self, session, claude_id):
-        """Whether a waiter that connects is of the session whose tab the person closed, and has to end: the first one after the
-        tab was closed, and each one while another session has the name since. Else that session has its name again. A waiter
-        of another conversation is a new session's, and the closed tab does not count for it."""
-        closed = self.closed_tabs.get(session)
-        if closed is None or (claude_id and claude_id != closed):
+        """Whether a waiter that connects is the one an end mark waits for: of the conversation whose tab the person closed, or of the
+        one that followed it in the same process (/clear). A waiter without an id is taken for it. The mark counts once."""
+        until, marked = self.end_marks.get(session, (0, ""))
+        if until > time.monotonic() and claude_id and claude_id != marked and not (self.connect and self.connect.follows(claude_id, marked)):
             return False
-        if self.end_marks.pop(session, 0) > time.monotonic() or (self.connect and not self.connect.is_free(session, claude_id, self.connect.lister())):
-            return True
-        del self.closed_tabs[session]
-        return False
+        self.end_marks.pop(session, None)
+        return until > time.monotonic()
 
     def note_phone_helper(self):
         """Keeps on meta/mirror whether the helper's waiter is connected and when that changed (board_phone.helper_alive),
@@ -1395,6 +1396,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.check_caller()
             route(urlparse(self.path))
+        except board_connect.NameGiven as refusal:
+            self.send_json(refusal.status, {"error": str(refusal), "given": True})
         except Refused as refusal:
             self.send_json(refusal.status, {"error": str(refusal)})
         except board_team.LocalFile as error:

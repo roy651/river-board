@@ -224,6 +224,9 @@ shows a line for it, three at most until you unfold the rest. The line goes when
 - **A name is free at once** when the session that had it is gone: you closed its tab, or its process ended. The new session gets the
   cards under that name. A session that nothing is known of may be between two replies: its name is free one minute after its waiter was
   heard last, or ten while one of its cards runs or has an open reply, and the refusal says how long that still takes.
+- **The name is that session's** from the moment you press Connect, also over a restart of the server. While it has the name, a waiter
+  of any other session is refused under it, also of one that had the name before and was resumed. After `/clear` the new conversation in
+  the same window keeps the name.
 - **Not this one** is kept by the conversation's id, also when you resume it.
 - **After that** the hook looks after the session: when a reply or a due card waits and its waiter has been gone for a minute, the
   hook wakes it. It says the same thing twice at most, ten minutes apart, and leaves 30 seconds between two wakes.
