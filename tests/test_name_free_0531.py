@@ -28,7 +28,7 @@ class NameBase(FindBase):
     def works_as(self, name, sid=ALPHA_ID, folder=None):
         """A session connected under the name, whose waiter left just now, as at every reply. Returns its process and its hook."""
         hook = self.waker(sid, folder=folder)
-        self.offered(sid)
+        self.waits(sid, hook)
         self.assertEqual(self.press(sid, name=name)[0], 200)
         self.assertEqual(self.said(hook)[0], 2)
         hook = self.waker(sid, session=self.claude, folder=folder, source=None)
@@ -37,12 +37,12 @@ class NameBase(FindBase):
         return self.claude, hook
 
     def waits(self, sid, hook):
+        """The offer is this hook's, not one of an earlier hook of the same session."""
         self.assertTrue(wait_until(lambda: board_offers.offer_of(self.project, sid).get("waker") == hook.pid, 10), "the hook does not wait")
 
-    def new_session(self, sid=OTHER_ID, folder=None, title=None):
+    def new_session(self, sid=OTHER_ID, folder=None):
         """Another session offers itself. Returns its row on the page."""
-        self.waker(sid, folder=folder, title=title)
-        self.offered(sid)
+        self.waits(sid, self.waker(sid, folder=folder))
         return self.rows()[sid]
 
     def ends(self, claude, hook, hook_first):
