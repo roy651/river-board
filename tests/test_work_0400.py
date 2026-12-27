@@ -581,7 +581,7 @@ finish(result);
 
     def test_a_teammates_card_shows_the_counts_only_when_the_hub_sent_them(self):
         script = """
-byId("teamToggle").click(); await wait(100);
+byId("info-t:team").click(); await wait(100);
 document.querySelector('#cardsTable tr[data-card="alice/a12"]').click(); await wait(100);
 finish({ panel: byId("teamPanel").textContent });
 """

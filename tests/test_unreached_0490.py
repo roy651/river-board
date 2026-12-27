@@ -78,8 +78,8 @@ TEAM = {"link": {"state": "retrying", "team": "Core", "hub": "http://hub:8790", 
         "members": [{"id": "alice", "name": "Alice", "presence": "online", "timeZone": "UTC", "cards": 1, "asks": 0}], "overview": None, "hubOk": False}
 
 LOOK = """
-const toggle = byId("teamToggle"), mark = getComputedStyle(toggle, "::after");
-const result = { mark: mark.content !== "none" && mark.content !== "normal", tip: toggle.title };
+const tab = byId("tab-t:team"), mark = tab && getComputedStyle(tab, "::after");
+const result = { mark: !!mark && mark.content !== "none" && mark.content !== "normal", tip: tab && tab.title };
 showTeamPage(true); await wait(300);
 result.line = byId("teamUnreached").textContent;
 finish(result);
@@ -105,7 +105,8 @@ class UnreachedPageTest(unittest.TestCase):
         answering["link"].update(state="connected", connected=True, since="")
         for team in (answering, {"link": {"state": "not joined", "connected": False, "since": "2027-01-15T14:05:00Z"}}):
             result = self.look(team)
-            self.assertEqual((result["mark"], result["tip"], result["line"]), (False, "", ""), team)
+            tip = "Notes from colleagues, and what you asked them" if "hub" in team["link"] else None  # without a team there is no tab
+            self.assertEqual((result["mark"], result["tip"], result["line"]), (False, tip, ""), team)
 
 
 if __name__ == "__main__":

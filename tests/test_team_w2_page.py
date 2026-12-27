@@ -1,5 +1,5 @@
 """Tests of the page's part of team phase 3 wave 2 (river-board 0.37.0): the Team view's tabs and their URL hash, the
-Cards table and its side panel, Messages, People, Insights, Settings with the areas editor, deadlines and areas on
+Cards table and its side panel, People, Insights, Settings with the areas editor, deadlines and areas on
 cards, the offline marker, and the search box's placeholder. Standard library, with headless Chrome.
 
 Run from the plugin folder:
@@ -59,21 +59,21 @@ class TeamTabsPageTest(unittest.TestCase):
 
     def test_each_tab_draws_and_the_hash_follows_the_view(self):
         result = self.probe(self.board(), ROWS + """
-byId("teamToggle").click(); await wait(100);
+byId("info-t:team").click(); await wait(100);
 const result = { tabs: [...document.querySelectorAll(".teamtabs button")].map(b => [b.textContent, b.getAttribute("aria-selected")]), hashes: [location.hash],
                  drawn: [!!byId("cardsTable")] };
-for (const [name, id] of [["messages", null], ["people", "peopleTable"], ["insights", "teamToday"], ["settings", "teamLinkLine"]]) {
+for (const [name, id] of [["people", "peopleTable"], ["insights", "teamToday"], ["settings", "teamLinkLine"]]) {
   await tab(name);
   result.hashes.push(location.hash);
-  result.drawn.push(id ? !!byId(id) : byId("teamBody").textContent.includes("No notes yet"));
+  result.drawn.push(!!byId(id));
 }
-byId("boardTab").click(); await wait(50);
+byId("teamBack").click(); await wait(50);
 result.board = [location.hash, byId("teamSec").hidden];
 finish(result);
 """)
-        self.assertEqual(result["tabs"], [["Cards", "true"], ["Messages", "false"], ["People", "false"], ["Insights", "false"], ["Settings", "false"]])
-        self.assertEqual(result["hashes"], ["#team/cards", "#team/messages", "#team/people", "#team/insights", "#team/settings"])
-        self.assertEqual(result["drawn"], [True] * 5)
+        self.assertEqual(result["tabs"], [["Cards", "true"], ["People", "false"], ["Insights", "false"], ["Settings", "false"]])
+        self.assertEqual(result["hashes"], ["#team/cards", "#team/people", "#team/insights", "#team/settings"])
+        self.assertEqual(result["drawn"], [True] * 4)
         self.assertEqual(result["board"], ["", True])
 
     def test_a_load_at_team_insights_opens_insights(self):
@@ -92,7 +92,7 @@ finish({ shown: !byId("teamSec").hidden, chosen: [...document.querySelectorAll("
 
     def test_the_cards_table_lists_teammates_and_my_shared_cards_without_done(self):
         result = self.probe(self.board(), ROWS + """
-byId("teamToggle").click(); await wait(100);
+byId("info-t:team").click(); await wait(100);
 finish({ heads: [...byId("cardsTable").querySelectorAll("th")].map(h => h.textContent), rows: rows(), people: column(0), next: column(8),
          count: [...byId("teamBody").querySelectorAll(".wait")].map(w => w.textContent).find(t => t.includes(" card")) });
 """)
@@ -109,7 +109,7 @@ finish({ heads: [...byId("cardsTable").querySelectorAll("th")].map(h => h.textCo
         fixture = self.board()
         fixture["docs"]["streams"].append(streams_extra)
         result = self.probe(fixture, ROWS + """
-byId("teamToggle").click(); await wait(100);
+byId("info-t:team").click(); await wait(100);
 const result = {};
 byId("cardsPerson-cara").click(); await wait(50); result.person = rows();
 byId("cardsPerson-alice").click(); await wait(50); result.twoPeople = rows();
@@ -138,7 +138,7 @@ finish(result);
 
     def test_a_header_sorts_and_grouping_heads_each_group(self):
         result = self.probe(self.board(), ROWS + """
-byId("teamToggle").click(); await wait(100);
+byId("info-t:team").click(); await wait(100);
 byId("cardsSort-title").click(); await wait(50);
 const result = { up: column(2), sort: byId("cardsSort-title").parentElement.getAttribute("aria-sort") };
 byId("cardsSort-title").click(); await wait(50); result.down = column(2);
@@ -156,7 +156,7 @@ finish(result);
 
     def test_the_three_counts_set_the_filter(self):
         result = self.probe(self.board(), ROWS + """
-byId("teamToggle").click(); await wait(100);
+byId("info-t:team").click(); await wait(100);
 const result = { counts: [...document.querySelectorAll(".teamcounts button")].map(b => b.textContent),
                  more: [...document.querySelectorAll(".teamcounts .hint")].map(h => h.textContent) };
 byId("teamCount-today").click(); await wait(50); result.today = rows();
@@ -177,7 +177,7 @@ finish(result);
 
     def test_a_row_opens_the_side_panel_with_send_track_and_my_card_waits(self):
         result = self.probe(self.board(), ROWS + """
-byId("teamToggle").click(); await wait(100);
+byId("info-t:team").click(); await wait(100);
 document.querySelector('#cardsTable tr[data-card="alice/a12"]').click(); await wait(100);
 const panel = () => byId("teamPanel");
 const result = { buttons: buttons(panel()), chosen: document.querySelector("#cardsTable tr.chosen").dataset.card, title: panel().querySelector(".stream-title").textContent };
@@ -206,40 +206,11 @@ finish(result);
         self.assertTrue(result["closed"])
         self.assertTrue(result["panelGone"])
 
-    # 3. Messages and People.
-
-    def test_messages_list_notes_replies_and_tracking_cards_with_status(self):
-        fixture = self.board()
-        fixture["docs"]["streams"] += [
-            {"id": "note-n1", "no": 20, "title": "From Alice: look at this", "state": "incoming", "updatedAt": utc_in(-120),
-             "team": {"noteId": "n1", "role": "recipient", "from": {"id": "alice", "name": "Alice"}, "to": [], "fyi": False,
-                      "about": {"member": "bob", "card": "w5", "label": "W5", "mine": True}}},
-            {"id": "reply-n2", "no": 21, "title": "Answer from Cara", "state": "incoming", "updatedAt": utc_in(-240), "team": {"noteId": "n2", "role": "answers"}},
-            {"id": "track-n3", "no": 5, "sub": 1, "parent": "w5", "title": "To Alice: check W5", "state": "blocked", "updatedAt": utc_in(-7200),
-             "team": {"noteId": "n3", "role": "sender", "to": [{"id": "alice", "name": "Alice"}], "fyi": False, "all": False,
-                      "status": {"alice": {"name": "Alice", "taken": True, "answered": False, "done": False}}}},
-            {"id": "track-card-alice-a12", "no": 22, "title": "Tracking Alice's W12", "state": "blocked", "updatedAt": utc_in(-90000),
-             "team": {"track": {"member": "alice", "card": "a12", "filter": {"kind": "any"}, "label": "W12", "title": "Ship the gate"}}}]
-        fixture["docs"]["items"] = [{"id": "reply-n2", "stream": "reply-n2", "kind": "team", "askedBy": "team", "by": {"id": "cara", "name": "Cara"}, "title": "Yes", "status": "open", "order": 1, "fyi": True}]
-        result = self.probe(fixture, ROWS + """
-byId("teamToggle").click(); await wait(100);
-await tab("messages");
-const result = { rows: [...byId("messagesTable").querySelectorAll("tr[data-card]")].map(r => [...r.children].map(c => c.textContent)) };
-byId("messagesTable").querySelector('tr[data-card="note-n1"]').click(); await wait(100);
-result.after = [byId("teamSec").hidden, location.hash, byId("head-note-n1").getAttribute("aria-expanded")];
-finish(result);
-""")
-        rows = [r[:4] + [bool(r[4])] for r in result["rows"]]
-        self.assertEqual(rows, [["From Alice", "W20 From Alice: look at this", "Your W5", "new", True],
-                                ["From Cara", "W21 Answer from Cara", "", "replied", True],
-                                ["To Alice", "W5.1 To Alice: check W5", "W5 My shared", "taken", True],
-                                ["Tracking Alice", "W22 Tracking Alice's W12", "W12 Ship the gate", "tracking", True]])
-        self.assertEqual(result["rows"][0][4], "2 min")
-        self.assertEqual(result["after"], [True, "", "true"])
+    # 3. People. What came from colleagues is on the team's tab since 0.56.0 (test_team_tab_0560).
 
     def test_people_counts_cards_by_state_per_person(self):
         result = self.probe(self.board(), ROWS + """
-byId("teamToggle").click(); await wait(100);
+byId("info-t:team").click(); await wait(100);
 await tab("people");
 const row = (id) => [...byId("peopleTable").querySelector('tr[data-member="' + id + '"]').children].slice(6).map(c => c.textContent);
 finish({ heads: [...byId("peopleTable").querySelectorAll("th")].slice(6).map(h => h.textContent), alice: row("alice"), bob: row("bob"), cara: row("cara") });
@@ -372,7 +343,7 @@ finish(result);
 
     def test_the_side_panel_shows_a_teammates_late_deadline_and_area(self):
         result = self.probe(self.board(), ROWS + """
-byId("teamToggle").click(); await wait(100);
+byId("info-t:team").click(); await wait(100);
 const cells = [column(4)[2], column(5)[2], !!document.querySelector('#cardsTable tr[data-card="alice/a12"] .duemark.late')];
 document.querySelector('#cardsTable tr[data-card="alice/a12"]').click(); await wait(100);
 finish({ cells, panel: [...byId("teamPanel").querySelectorAll(".duemark, .areatag")].map(m => [m.className, m.textContent]) });
@@ -392,7 +363,7 @@ finish({ cells, panel: [...byId("teamPanel").querySelectorAll(".duemark, .areata
         fixture["cards"]["dan"] = [card("d1", "W3", "Dan's work", "idle", reconciled=True, updatedAt=utc_in(-10))]
         fixture["card"]["cara/c1"] = {"card": fixture["cards"]["cara"][0]}
         result = self.probe(fixture, ROWS + """
-byId("teamToggle").click(); await wait(100);
+byId("info-t:team").click(); await wait(100);
 const mark = (root) => { const m = root.querySelector(".offline"); return m ? m.textContent : ""; };
 const person = (id) => mark(document.querySelector('#cardsTable tr[data-card="' + id + '"]').children[0]);
 const result = { cells: Object.fromEntries(["alice/a12", "cara/c1", "dan/d1", "bob/w5"].map(id => [id, person(id)])) };
@@ -417,7 +388,7 @@ finish(result);
         fixture["team"]["members"][0].update(reconciled=False, lastSeen="2026-12-21T08:00:00Z")
         fixture["team"]["members"][2].update(presence="online")
         result = self.probe(fixture, ROWS + """
-byId("teamToggle").click(); await wait(100);
+byId("info-t:team").click(); await wait(100);
 const mark = (root) => { const m = root.querySelector(".offline"); return m ? m.textContent : ""; };
 const result = { alice: mark(document.querySelector('#cardsTable tr[data-card="alice/a12"]').children[0]),
                  cara: mark(document.querySelector('#cardsTable tr[data-card="cara/c1"]').children[0]) };

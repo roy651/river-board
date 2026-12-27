@@ -88,7 +88,7 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 --undo puts the previous status line back; --hook is the plugin's SessionStart hook
   team join <link> [--tz <zone>]
                                 joins the team of a hub (see river_hub.py) with a one-time invite link; on a team
-                                that shares by default, nothing is shared until the person answers on the Team page
+                                that shares by default, nothing is shared until the person answers on the team's tab
                                 (or with team share)
   team leave                    leaves the team; when the hub does not answer, the leave waits for it ("pending")
   team share --new-only | --all
@@ -99,8 +99,8 @@ Usage: python3 board.py [--project <folder>] <command> ...
   team send --to <id,id | all> --text <text> [--fyi] [--card <id>] [--no-track] [--title <title>]
             [--expects answer|done|read]
                                 a note to teammates. The card --card names waits for the answers unless --fyi or --no-track; without a
-                                card a tracking card follows them, named --title. --expects says when the wait ends: at an answer (the default on a
-                                card), when it is marked done, or never begins (read: the note is then an FYI)
+                                card the note gets a small private one on the team's tab, named --title. --expects says when the wait ends: at an
+                                answer (the default), when it is marked done, or never begins (read: the note is then an FYI)
   doctor [--session <name>] [--agent claude|codex|bob|antigravity]
                                 whether this session's agent is wired up to the board: one line per check (agent,
                                 hooks installed, session-start and end-of-turn hooks seen, server, waiter, Explain),
@@ -2030,7 +2030,7 @@ def save_overview(server, path, session):
     if writes is None:
         sys.exit("Run board.py overview-input first: the overview is written from it.")
     write(server, writes)
-    print("Saved: the overview is on the Team page's Insights tab" + (" and on the morning digest's card." if len(writes) > 1 else "."))
+    print("Saved: the overview is on Insights, on the team's page" + (" and on the morning digest's card." if len(writes) > 1 else "."))
 
 
 def agent_names(server):

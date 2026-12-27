@@ -291,10 +291,11 @@ section { min-width: 0; }
 .st-running { --state-c: var(--accent); }
 .st-blocked { --state-c: var(--bad); }
 .st-idle { --state-c: var(--line); }
-.st-parked { --state-c: var(--parked); }
-.st-done { --state-c: var(--ok); }
+.st-parked, .st-following, .st-sent { --state-c: var(--parked); }
+.st-done, .st-over { --state-c: var(--ok); }
 /* incoming: a team note that waits for the person (see board_team.py), in a pink of its own. */
 .st-incoming { --state-c: var(--pink); }
+.st-inbox { --state-c: var(--pink); }
 .pill.incoming { background: color-mix(in srgb, var(--pink) 14%, var(--bg)); color: var(--pink); }
 /* "was W57" among the chips of a card moved under another card. */
 .wasno { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
@@ -308,10 +309,15 @@ select.line.teamunder { width: auto; max-width: min(40ch, 100%); padding: 4px 8p
 .presence { font-family: var(--mono); font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--idle-soft); color: var(--idle); }
 .presence.online { background: var(--ok-soft); color: var(--ok); }
 .presence.idle { background: var(--warn-soft); color: var(--warn); }
-/* Team phase 2: the Board and Team switch, the lock on a card, the sharing marks, and the Team page. */
-.viewswitch { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; align-self: center; }
-.viewswitch button { border: 0; background: none; padding: 2px 10px; font-size: 13px; color: var(--muted); }
-.viewswitch button[aria-pressed="true"] { background: var(--accent-soft); color: var(--fg); font-weight: 600; }
+/* The team's tab: its name, cut where it is long, the mark of a question that waits on it, and what stands above its cards. */
+.sessiontabs .teamname { display: inline-block; max-width: min(28ch, 50vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.sessiontabs .askmark { font-family: var(--mono); font-size: 11px; margin-left: 6px; padding: 0 6px; border-radius: 8px; background: var(--warn-soft); color: var(--warn); }
+#teamTop { display: flex; flex-direction: column; gap: 8px; }
+#teamTop > :empty { display: none; }
+.teamhead { display: flex; align-items: center; gap: 12px; }
+.teamhead h2 { margin: 0; }
+.teamhead h2:focus { outline: none; }
+/* Team phase 2: the lock on a card, the sharing marks, and the Team page. */
 .titlepen.titlelock { opacity: 1; }
 .titlelock svg { width: 14px; height: 14px; }
 .titlelock.locked { color: var(--accent); }
@@ -391,8 +397,11 @@ input.line.plandate { width: auto; padding: 2px 8px; }
 .groupband .bandcount { font-weight: 400; }
 .groupcards { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .stategroup.folded { grid-template-columns: auto; justify-items: start; }
-.stategroup.folded > .groupband { flex-direction: row; gap: 6px; padding: 3px 12px 3px 9px; }
+.stategroup.folded > .groupband { flex-direction: row; gap: 6px; padding: 3px 12px 3px 9px; white-space: nowrap; }
 .splitlist .stategroup { flex: none; grid-template-columns: 34px minmax(0, 1fr); gap: 0 6px; }
+/* On the team's tab the bands have room for "Inbox". */
+.stategroup.kind:not(.folded) { grid-template-columns: 46px minmax(0, 1fr); }
+.splitlist .stategroup.kind:not(.folded) { grid-template-columns: 42px minmax(0, 1fr); }
 .splitlist .groupcards { gap: 6px; }
 /* A child card's line under its chips, naming its parent, and a parent's line of its children still in play, each
    name a link to that card. The parent's title is cut to fit. */
@@ -488,12 +497,12 @@ select.line.schedkind, input.line.schednum { width: auto; padding: 4px 8px; }
 .pill.doing { font-size: 11px; padding: 0 7px; }
 button.pill { border: 0; font-family: var(--mono); font-size: 12px; cursor: pointer; }
 button.pill:hover { text-decoration: underline; }
-/* A red flag while the team server does not answer: on the Team button, and in the box on top of the Team page. A mask, so it
+/* A red flag while the team server does not answer: on the team's tab, and in the box on top of it and of the Team page. A mask, so it
    takes the page's red (--bad) in every palette. */
-.viewswitch button.unreached::after, .flagicon { content: ""; display: inline-block; flex: none; width: 12px; height: 12px; background: var(--bad);
+.sessiontabs .tab.unreached::after, .flagicon { content: ""; display: inline-block; flex: none; width: 12px; height: 12px; background: var(--bad);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1 0h1.5v12H1zM2.5 1h8.5l-2.5 3 2.5 3H2.5z'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1 0h1.5v12H1zM2.5 1h8.5l-2.5 3 2.5 3H2.5z'/%3E%3C/svg%3E") center / contain no-repeat; }
-.viewswitch button.unreached::after { margin-left: 6px; vertical-align: -1px; }
+.sessiontabs .tab.unreached::after { margin-left: 6px; vertical-align: -1px; }
 /* A warning: a red edge and a pale red ground. */
 .warnbox { display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-left: 4px solid var(--bad); border-radius: 0 4px 4px 0; background: var(--bad-soft); font-size: 13px; }
 .warnbox { margin-bottom: 8px; }
@@ -573,7 +582,7 @@ button.pill:hover { text-decoration: underline; }
   .splitrow .rowtitle { line-height: 16.5px; }
   .splitrow.st-idle .wno { color: var(--muted); }
   /* A group's band is a strip with its count. */
-  .splitlist .stategroup { grid-template-columns: 16px minmax(0, 1fr); gap: 0 3px; }
+  .splitlist .stategroup, .splitlist .stategroup.kind:not(.folded) { grid-template-columns: 16px minmax(0, 1fr); gap: 0 3px; }
   .splitlist .groupband .bandlabel { display: none; }
 }
 .splitlist details.fold { flex: none; }
@@ -946,14 +955,13 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
           <button type="button" class="iconbtn searchopen" id="searchOpen" title="Search the board" aria-label="Search the board"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
           <input class="line" id="boardSearch" type="search" placeholder="Search (press /)" aria-label="Search the board" autocomplete="off" spellcheck="false">
         </span>
-        <span class="addwrap" id="addWrap"><button class="iconbtn" id="newStream" title="New card or board" aria-label="New card or board"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-          <span class="popmenu" id="addMenu" role="menu" aria-label="New" hidden><button type="button" role="menuitem" id="addCard">New card</button><button type="button" role="menuitem" id="addArea">New board</button>
+        <span class="addwrap" id="addWrap"><button class="iconbtn" id="newStream" title="New card, board or team" aria-label="New card, board or team"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          <span class="popmenu" id="addMenu" role="menu" aria-label="New" hidden><button type="button" role="menuitem" id="addCard">New card</button><button type="button" role="menuitem" id="addArea">New board</button><button type="button" role="menuitem" id="addJoin">Join a team</button><button type="button" role="menuitem" id="addTeam">Open a new team</button>
             <form class="areaform" id="areaForm" hidden><input class="line" id="areaName" type="text" maxlength="40" placeholder="Board name" aria-label="New board name" autocomplete="off" list="areaNames"><datalist id="areaNames"></datalist>
               <label class="sub" for="areaSession" id="areaSessionLabel">Session that runs it</label><select class="line" id="areaSession"></select>
               <span class="hint" id="areaHint" hidden></span><span class="err" id="areaError" hidden></span><button class="primary" type="submit" id="areaAdd">Add</button></form></span></span>
         <button class="iconbtn" id="collapseAll" title="Collapse all" aria-label="Collapse all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></svg></button>
         <button class="iconbtn" id="expandAll" title="Expand all" aria-label="Expand all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg></button>
-        <span class="viewswitch" id="viewSwitch" role="group" aria-label="Board or Team" hidden><button type="button" id="boardTab" aria-pressed="true">Board</button><button type="button" id="teamToggle" aria-pressed="false">Team</button></span>
         <button class="iconbtn" id="viewToggle" title="Split view" aria-label="Split view"><svg id="splitIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg><svg id="stackIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18"/></svg></button>
       </div>
       <span class="updatewrap" id="updateWrap" hidden><button type="button" class="updatedot" id="updateDot" aria-haspopup="dialog"></button><span class="updatetip" id="updateTip" aria-hidden="true"></span></span>
@@ -1064,16 +1072,20 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
     <div id="nsFiles"></div>
     <div class="row"><button class="primary" type="submit" id="nsSend">Send</button><button type="button" id="nsCancel">Cancel</button></div>
   </form>
+  <section id="teamTop" aria-label="The team" hidden>
+    <div class="warnbox" id="teamTopUnreached" role="status"></div>
+    <div class="stack" id="teamTopBody"></div>
+  </section>
   <div class="split" id="split">
     <nav class="splitlist" id="splitList" aria-label="Work streams" hidden></nav>
     <div class="splithandle" id="splitHandle" role="separator" aria-orientation="vertical" aria-label="Width of the list" title="Drag, or use the arrow keys, to resize the list. Double-click for a third of the page." tabindex="0" hidden></div>
     <section class="splitpane" id="splitPane">
-      <h2>Work streams</h2>
+      <h2 id="streamsHead">Work streams</h2>
       <div class="stack" id="streams"><div class="empty">Loading the board…</div></div>
     </section>
   </div>
   <section id="teamSec" hidden>
-    <h2>Team</h2>
+    <div class="teamhead"><h2 id="teamHead" tabindex="-1">Team</h2><button type="button" class="small" id="teamBack" title="Back to where you were">Back</button></div>
     <div class="warnbox" id="teamUnreached" role="status"></div>
     <div class="stack" id="teamBody"></div>
   </section>
@@ -1182,6 +1194,8 @@ let listening = { sessions: [], home: "" };
 function waits(session) { return !!session && listening.sessions.includes(session); }
 // The session a card belongs to: its owner when that is set and is not the home session's name, else the home
 // session ("" while the server has not named it). A card stored with the home session's name is a home card.
+// A card a session works on (board_waits.is_ordinary): no team card, a note made a card, or a card with what the person asked the team.
+function worksOn(s) { return !s.team || ["recipient", "asked"].includes(s.team.role); }
 function cardSession(s) { return s.owner && s.owner !== listening.home ? s.owner : listening.home; }
 // A session that owns a card on the board and has had no waiter connected for a minute is "not listening": its replies
 // wait until it listens again. The minute keeps a reconnect, a restarted waiter or a restarted server, from showing
@@ -1211,7 +1225,7 @@ function notListening(session) {
   if (!session || waits(session) || boardRuns(session)) return false;
   if ((listening.offers || []).some(o => o.tab === session)) return true;  // it is open and lost its waiter, by the server's same rule, also without a card
   // A card that follows a teammate waits for the hub, not for its session.
-  if (!state.streams.some(s => !s.archived && cardSession(s) === session && !(s.team && s.team.role !== "recipient"))) return false;
+  if (!state.streams.some(s => !s.archived && cardSession(s) === session && worksOn(s))) return false;
   const since = session in leftAt ? leftAt[session] : pageOpenedAt;
   return Date.now() - since >= (isBusy(session) ? BUSY_AWAY_MS : NOT_LISTENING_AFTER_MS);
 }
@@ -1387,6 +1401,11 @@ function markSpans(name, without) { return (boardRuns(name) ? [] : sessionMarks(
 // The i beside a tab, which opens the panel about its session or its area.
 function infoButton(place) {
   const b = el("button", "infobtn", "i"); b.type = "button"; b.id = "info-" + place.key;
+  if (place.team) {  // a page of its own, not a panel, and back
+    b.title = teamOn ? "Back to where you were" : "The team's page: its cards, people, insights and settings"; b.setAttribute("aria-label", b.title); b.setAttribute("aria-expanded", String(teamOn));
+    b.addEventListener("click", () => { if (teamOn) leaveTeamPage(); else openTeamPage(); });
+    return b;
+  }
   b.title = "About " + (place.entry ? "the board " + place.name : "session " + (place.session || "home session")); b.setAttribute("aria-label", b.title);
   b.setAttribute("aria-haspopup", "dialog"); b.setAttribute("aria-expanded", String(panelKey === place.key));
   b.addEventListener("click", () => openPlacePanel(place.key));
@@ -2831,7 +2850,7 @@ const STATE_ORDER = ["incoming", "you", "running", "blocked", "idle", "parked", 
 // due last; the "new" pill does not lift them. Other cards with the "new" pill first, then those that need the person,
 // then those with news, then the rest. Then the card updated last first, then the session's order.
 function streamOrder(a, b) {
-  const group = (s) => STATE_ORDER.indexOf(placeKey(s));
+  const group = (s) => { const st = placeKey(s); return st === "following" ? STATE_ORDER.indexOf("parked") + 0.5 : STATE_ORDER.indexOf(st); };
   const unread = (s) => (heldRead && heldRead.id === s.id ? heldRead.unread : facts(s).unread) ? 0 : 1;
   const due = (s) => { const t = logTime(s.due); return isFinite(t) ? t : Infinity; };
   const inGroup = placeKey(a) === "parked" ? due(a) - due(b) : unread(a) - unread(b) || rankOf(a) - rankOf(b);  // Infinity - Infinity is NaN, which falls through
@@ -2852,7 +2871,9 @@ function movedUp(s, f) { return !s.archived && !["incoming", "you", "done"].incl
 // An idle card on which all there is to do waits for a teammate's answer shows as parked. Its stored state stays idle. board_items.parks_itself
 // is the same rule for the phone page and the status.
 function parksItself(s) { const mine = s.archived || stateKey(s) !== "idle" ? [] : state.items.filter(i => i.stream === s.id); return mine.some(i => i.status === "waiting") && !mine.some(i => i.status === "answered" || (i.status === "open" && i.askedBy !== "you")); }
-function ownPlace(s) { return movedUp(s) ? "you" : parksItself(s) ? "parked" : stateKey(s); }
+// A colleague's card the person follows, while nothing changed on it.
+function followsQuietly(s) { return !s.archived && !!(s.team && s.team.track) && stateKey(s) === "blocked"; }
+function ownPlace(s) { return movedUp(s) ? "you" : parksItself(s) ? "parked" : followsQuietly(s) ? "following" : stateKey(s); }
 // The group a card stands in: its own, but for one that is held.
 function placeKey(s) { return held.get(s.id) || ownPlace(s); }
 // Words, a choice or a file on the card that were not sent yet.
@@ -2959,11 +2980,16 @@ function parentLine(s) {
   line.append(run);
   return line;
 }
+// The card a note of the person's was sent from, on the card that holds its answers because that one was finished or takes none.
+function sentFromLine(s) {
+  const from = s.team && s.team.sentFrom && state.streams.find(c => c.id === s.team.sentFrom);
+  return from ? relationLine(s.team.role === "answers" ? "To your note from " : "Sent from ", from) : null;
+}
 // The third row of a card's head, of its row in the split view's list and of the open card, only when there is something in it.
 // This row is the place for relations between cards, for good: today the parent or the recurring card, and whatever relation comes later goes
 // in here as one more line, never on top of the title or among the chips.
 function relationsRow(s) {
-  const lines = [parentLine(s)].filter(Boolean);
+  const lines = [parentLine(s), sentFromLine(s)].filter(Boolean);
   if (!lines.length) return null;
   const row = el("div", "relations"); row.append(...lines);
   return row;
@@ -2981,22 +3007,33 @@ function revealCard(id) {
   if (!c) return;
   if (state.query && !state.hits[c.id]) { searchBox.value = ""; searchChanged(); }
   if (!inTab(c, chosenTab())) {
-    const key = boardTabs().some(t => t.key === tabOf(c)) ? tabOf(c) : null;
+    const key = allTabs().some(t => t.key === tabOf(c)) ? tabOf(c) : null;
     personActed(); keepPlace(); chooseTab(key); putCardsBack(key);  // the link's card then takes the place of the one kept there
   }
-  if (!c.archived) (state.query ? searchFolds.delete(placeKey(c)) : openedStates.add(placeKey(c)));
+  const group = groupOf(c, chosenTab());
+  if (!c.archived) (state.query ? searchFolds.delete(group) : openedStates.add(group));
 }
 
 // Opens a card from a link as a log line does, and in split view shows its row in the list too.
 function openCard(c) { openFromLog(c); showRow(c.id); }
 
 // The board's groups, one per state, in this order: the state, the band's short label, the full name. Every live card
-// is in one, by placeKey. Incoming team notes come first: they wait for an answer.
-const GROUPS = [["incoming", "In", "Incoming"], ["you", "You", "Needs you"], ["running", "Run", "Running"], ["blocked", "Blk", "Blocked"], ["idle", "Idle", "Idle"], ["parked", "Park", "Parked"], ["done", "Done", "Done"]];
+// is in one, by placeKey. Incoming team notes come first: they wait for an answer. A colleague's card the person follows waits for
+// nothing, so it stands apart from the blocked ones until something changed on it.
+const FOLLOWING = ["following", "Foll", "Following"];
+const GROUPS = [["incoming", "In", "Incoming"], ["you", "You", "Needs you"], ["running", "Run", "Running"], ["blocked", "Blk", "Blocked"], ["idle", "Idle", "Idle"], ["parked", "Park", "Parked"], FOLLOWING, ["done", "Done", "Done"]];
+// The groups of the team's tab are kinds, not states: what needs the person, what they sent and wait for, the cards they follow, and what is over.
+const TEAM_GROUPS = [["inbox", "Inbox", "Inbox"], ["sent", "Sent", "Sent, waiting for an answer"], FOLLOWING, ["over", "Done", "Done"]];
+function teamPlace(s) { return s.state === "incoming" || facts(s).open.length ? "inbox" : s.state === "done" ? "over" : s.team.track ? "following" : "sent"; }
+function isTeamKey(key) { return typeof key === "string" && key.startsWith(TEAM_TAB); }
+// The group a card stands in on this tab.
+function groupOf(s, tab) { return isTeamKey(tab) ? teamPlace(s) : placeKey(s); }
 // The folded groups, this viewer's choice kept in this browser (board-folded-states, a list of states): Idle and
 // Parked until the person folds or opens one. While a search is on, every group starts open and the folds made then
 // last until the search is cleared, so the matches show.
 const FOLDED_DEFAULT = ["idle", "parked"];
+// The groups that came with the team's tab start folded, also for a browser that keeps its choice from before: for them the list says which are open.
+const FOLDED_FIRST = ["sent", "following", "over"];
 function storedFolds() {
   try { const kept = JSON.parse(localStorage.getItem("board-folded-states")); return Array.isArray(kept) ? kept : FOLDED_DEFAULT; } catch (e) { return FOLDED_DEFAULT; }
 }
@@ -3005,10 +3042,10 @@ const foldedStates = new Set(storedFolds()), searchFolds = new Set();
 const openedStates = new Set();
 // foldedAlone: the only group with cards shows open, or the board would look empty, unless the person folded it here.
 let onlyGroup = "", foldedAlone = "";
-function isFolded(st) { return state.query ? searchFolds.has(st) : foldedStates.has(st) && !openedStates.has(st) && (onlyGroup !== st || foldedAlone === st); }
+function isFolded(st) { return state.query ? searchFolds.has(st) : foldedStates.has(st) !== FOLDED_FIRST.includes(st) && !openedStates.has(st) && (onlyGroup !== st || foldedAlone === st); }
 function setFolded(st, folded) {
   const folds = state.query ? searchFolds : foldedStates;
-  if (folded) folds.add(st); else folds.delete(st);
+  if (folded !== (!state.query && FOLDED_FIRST.includes(st))) folds.add(st); else folds.delete(st);
   if (state.query) return;
   openedStates.delete(st); foldedAlone = folded ? st : "";
   keepChoice("board-folded-states", JSON.stringify([...foldedStates]));
@@ -3017,16 +3054,18 @@ function setFolded(st, folded) {
 // state without cards has no group. A group is its band, a button that folds it and opens it again, then its cards;
 // folded, the band alone.
 function drawGroups(cards, draw) {
-  const placeOf = new Map(cards.map(s => [s, placeKey(s)])), states = new Set(placeOf.values());
-  onlyGroup = states.size === 1 ? [...states][0] : "";
-  return GROUPS.filter(([st]) => states.has(st)).map(([st, short, name]) => {
+  const onTeam = isTeamKey(shownTab), placeOf = new Map(cards.map(s => [s, groupOf(s, shownTab)])), states = new Set(placeOf.values());
+  onlyGroup = states.size === 1 && !onTeam ? [...states][0] : "";
+  return (onTeam ? TEAM_GROUPS : GROUPS).filter(([st]) => states.has(st)).map(([st, short, name]) => {
     const members = cards.filter(s => placeOf.get(s) === st), folded = isFolded(st);
-    const group = el("section", "stategroup st-" + st + (folded ? " folded" : "")); group.id = "group-" + st;
+    const group = el("section", "stategroup" + (onTeam ? " kind" : "") + " st-" + st + (folded ? " folded" : "")); group.id = "group-" + st;
     const band = el("button", "groupband"); band.id = "band-" + st;
     // An answered card stays in its group until its session moves it, or, under You for its asks alone, until the person leaves it.
     // It does not count as needing the person any more.
     const answered = st === "you" ? members.filter(s => { const f = facts(s); return f.answered || (!f.open.length && stateKey(s) !== "you"); }).length : 0, count = members.length - answered;
-    band.append(el("span", "bandlabel", short), el("span", "bandcount", count));
+    // Folded, a line of its own has room for the word: "Following 3 cards".
+    const words = folded && st === "following";
+    band.append(el("span", "bandlabel", words ? name : short), el("span", "bandcount", words ? plural(count, "card") : count));
     const full = name + ", " + count + (count === 1 ? " card" : " cards") + (answered ? ", and " + answered + " answered" : "");
     band.title = full + (folded ? ". Open the group" : ". Fold the group"); band.setAttribute("aria-label", full); band.setAttribute("aria-expanded", String(!folded));
     band.addEventListener("click", () => { setFolded(st, !folded); render(); });
@@ -3139,6 +3178,7 @@ function noteArea(s) {
 function areaName(s) { return cardArea(s) || sessionLabel(cardSession(s)) || cardSession(s) || "home session"; }
 function areaChip(s) {
   if (s.team && typeof s.team.area === "string" && s.team.area && !cardArea(s)) return [noteArea(s)];
+  if (onTeamTab(s)) return chosenTab() === null ? [el("span", "areatag", teamTab().name)] : [];
   if (chosenTab() !== null && (!cardArea(s) || areaOf(s))) return [];
   const tabs = boardTabs(), names = new Set(tabs.map(t => t.name).concat(state.streams.filter(c => !c.archived).map(areaName), areaName(s)));
   return names.size > 1 && (tabs.length || cardArea(s)) ? [el("span", "areatag", areaName(s))] : [];
@@ -3827,6 +3867,7 @@ async function loadTeam() {
   if (team && team.link) teamChanged(team.link);
   if (team) teamView.overview = team.overview || null;
   render();
+  comeBack();  // the team's tab may have been the one chosen here
   teamRefresh();
 }
 function teamCall(action, body, button) {
@@ -3850,7 +3891,7 @@ function underSelect(s, value, changed) {
 // A note about a shared card links to it: the person's own card on this board, or a teammate's on the Team page
 // while it is shared.
 function aboutLink(about) {
-  const b = el("button", "small", about.mine ? "Open your " + (about.label || "card") : "Open " + (about.memberName || about.member) + "'s " + (about.label || "card") + " on the Team page");
+  const b = el("button", "small", about.mine ? "Open your " + (about.label || "card") : "Open " + (about.memberName || about.member) + "'s " + (about.label || "card") + " on the team's page");
   b.addEventListener("click", () => {
     if (about.mine) { revealCard(about.card); expanded[about.card] = true; chooseCard(about.card); showTeamPage(false); }
     else { openTeamCard(about.member, about.card); showTeamPage(true); }
@@ -3883,7 +3924,7 @@ function teamItem(item) {
   return card;
 }
 // An answer to a note of the person's, or what the board asks about a wait, on the card the note was sent from.
-function answersHere(s, item) { return !s.team || s.team.role === "recipient" ? !!item.note || (isNoteAnswer(s, item) && !item.id.startsWith("reply-left-")) : false; }
+function answersHere(s, item) { return worksOn(s) ? !!item.note || (isNoteAnswer(s, item) && !item.id.startsWith("reply-left-")) : false; }
 function answerControls(s, item) {
   const note = item.note || {}, key = "write:" + item.id, box = el("div", "teamform"), off = sendingNow.has("wait:" + item.id);
   if (drafts[key]) { box.append(writeForm(s, item)); return box; }
@@ -3984,17 +4025,27 @@ function replyKeys(item) { return (item.replies || [item]).map(r => r === item ?
 // An answer to an FYI note the person sent from this card: the item's id names the note, not the card.
 function isNoteAnswer(s, item) { return item.id !== s.id && String(item.id || "").startsWith("reply-"); }
 function isUnblockAsk(item) { return item.status === "open" && String(item.id || "").startsWith("unblock-"); }
+// A reply from the box on a note's card, to its sender or to everyone who got the note. It empties the box at the press, and a refused one
+// comes back (bringBack).
+function replyToNote(s, all, anyway) {
+  const dk = "team:" + s.id, d = drafts[dk] || (drafts[dk] = { reply: "" }), said = d.reply.trim();
+  if (d.sending) return;
+  if (!said) { d.empty = true; render(); focusFirst("teamtext-" + s.id); return; }
+  sendNoteReply(s, takeOut(dk, d, (all ? "all:" : "") + said, { reply: said, all }), anyway);
+}
+function sendNoteReply(s, one, anyway) {
+  const dk = "team:" + s.id, d = drafts[dk] || (drafts[dk] = { reply: "" });
+  d.sending = true; d.held = null; render();
+  window.board.team.reply(Object.assign({ card: s.id, text: one.shown.reply, clientId: one.press }, one.shown.all ? { all: true } : {}, anyway ? { sendAnyway: anyway } : {})).then(
+    (answer) => { d.sending = false; noLongerOnTheWay(dk, one); clearSendFailure(); render(); if (answer && answer.again) sayBelow(SENT_ONCE); }, (e) => { d.sending = false; bringBack(dk, one); d.heldAll = one.shown.all; if (!heldBack(d, e)) fail(e); });
+}
 function teamControls(s, item) {
   const t = s.team || {}, incoming = s.state === "incoming", gotItOnly = !!item.fyi || t.role === "answers" || t.role === "sender", unblockAsk = isUnblockAsk(item), noteAnswer = isNoteAnswer(s, item);
   const mayReply = t.role === "recipient" && !unblockAsk && !noteAnswer, readOnly = mayReply && incoming && !!item.fyi;  // for information: only Read, and the sender hears nothing
   const box = el("div", "teamform");
   const dk = "team:" + (noteAnswer ? item.id : s.id), d = drafts[dk] || (drafts[dk] = { reply: "", under: t.about && t.about.mine && state.streams.some(c => c.id === t.about.card) ? t.about.card : "" });
   const sender = t.from && t.from.name || "the sender";
-  const sendReply = (one, anyway) => {
-    d.sending = true; d.held = null; render();
-    window.board.team.reply(Object.assign({ card: s.id, text: one.shown.reply, clientId: one.press }, one.shown.all ? { all: true } : {}, anyway ? { sendAnyway: anyway } : {})).then(
-      (answer) => { d.sending = false; noLongerOnTheWay(dk, one); clearSendFailure(); render(); if (answer && answer.again) sayBelow(SENT_ONCE); }, (e) => { d.sending = false; bringBack(dk, one); d.heldAll = one.shown.all; if (!heldBack(d, e)) fail(e); });
-  };
+  const sendReply = (one, anyway) => sendNoteReply(s, one, anyway);
   if (mayReply && !incoming && !t.passedOn && !s.archived) {
     const key = "pass:" + s.id, line = el("div", "passrow"), b = el("button", null, "Send the note to " + cardAgent(s.id)); b.id = "pass-" + s.id; b.disabled = sendingNow.has(key);
     b.addEventListener("click", () => passOn(s, key, { item: s.id }));
@@ -4025,13 +4076,7 @@ function teamControls(s, item) {
       clearSendFailure(); render(); if (then) then(answer);
     }, (e) => { d.sending = false; d.telling = undefined; if (!heldBack(d, e)) fail(e); });
   };
-  // A reply empties the box at the press. A refused one comes back (bringBack).
-  const reply = (all, anyway) => {
-    const said = text();
-    if (d.sending) return;
-    if (!said) { d.empty = true; render(); return; }
-    sendReply(takeOut(dk, d, (all ? "all:" : "") + said, { reply: said, all }), anyway);
-  };
+  const reply = (all, anyway) => replyToNote(s, all, anyway);
   // Answer in the inbox ends the wait of the one who asked, and the note leaves the inbox. On a card made from the note, the card stays.
   const answer = (anyway) => {
     if (!incoming) return reply(false, anyway);
@@ -4055,10 +4100,9 @@ function teamControls(s, item) {
         const place = boardTabs().find(p => p.key === d.place);
         call("take", d.under ? { under: d.under } : place ? target(place) : {}, (answer) => showTaken(s, answer));
       }), underSelect(s, d.under, (v) => { d.under = v; render(); }));
-      if (!d.under && !(t.about && t.about.mine) && boardTabs().length) row.append(takeArea(s, d));
+      if (!d.under && !(t.about && t.about.mine) && boardTabs().length > 1) row.append(takeArea(s, d));
     }
     if (!incoming) {
-      if (Array.isArray(t.to) && t.to.length > 1) row.append(button("Reply to all", () => reply(true)));
       const done = button("Done...", () => { if (waiting()) { d.unsent = true; render(); } else openTell(s, ""); });
       done.title = "Asks what to tell " + sender + ", then moves the card to done";
       row.append(done);
@@ -4077,9 +4121,9 @@ function repliedLine(s) {
 }
 // The area a note goes to when the person takes it, unless it goes under a card or is about one: the chosen tab's first.
 function takeArea(s, d) {
-  if (!boardTabs().some(p => p.key === d.place)) d.place = chosenTab() || HOME_TAB;
+  if (!boardTabs().some(p => p.key === d.place)) d.place = placeShown();
   const pick = el("select", "line teamunder"); pick.id = "takearea-" + s.id; pick.setAttribute("aria-label", "On which board");
-  for (const p of boardTabs()) { const o = el("option", null, "In " + placeWords(p)); o.value = p.key; o.selected = p.key === d.place; pick.append(o); }
+  for (const p of boardTabs()) { const o = el("option", null, "On " + placeWords(p)); o.value = p.key; o.selected = p.key === d.place; pick.append(o); }
   pick.addEventListener("change", () => { d.place = pick.value; });
   return pick;
 }
@@ -4089,7 +4133,7 @@ function showTaken(s, answer) {
   if (!c) return;
   if (c.state === "incoming") Object.assign(c, { state: "idle", area: answer.area || null, owner: answer.session });  // the board's own event may come after the answer
   openCard(c);
-  sayBelow("It is " + (answer.label || "a card") + " now, in " + (answer.area || sessionLabel(answer.session) || answer.session || "the home session's board") + ".");
+  sayBelow("It is " + (answer.label || "a card") + " now, on " + (answer.area || sessionLabel(answer.session) || answer.session || "the home session's board") + ".");
 }
 // Finishing a note the person took: what to tell the sender, asked first. Nothing goes to them but the words in this box, at
 // the press of Send and done. The box starts with what the person had typed, else with the session's result.
@@ -4130,14 +4174,14 @@ function takenNote(s) {
 }
 
 // What a note to teammates is, one choice wherever one goes out: the person waits for an answer (the card it goes out from says so; from
-// none, a blocked card follows the note), or they only tell (FYI: nothing waits). `waits` is the choice shown, `changed` hears of another one.
+// none, a small private card on the team's tab), or they only tell (FYI: nothing waits). `waits` is the choice shown, `changed` hears of another one.
 // `expects` "done": the note's draft waits until they mark it done, not only answer. `card`: it goes out from a card.
 function waitChoice(key, options) {
   const { waits, changed, expects, card } = options;
   const box = el("div", "waitchoice"), hint = el("div", "hint");
   box.setAttribute("role", "radiogroup"); box.setAttribute("aria-label", "What the note is");
-  const say = (on) => { hint.textContent = on && card ? "This card shows whom it waits on, and the answer comes to it. You can go on with it meanwhile." : on ? "A blocked card on your board follows the note until they " + (expects === "done" ? "mark it done." : "answer or mark it done.")
-    : "Nothing waits on your board. An answer still comes to " + (card ? "this card." : "your board, as a card of its own."); };
+  const say = (on) => { hint.textContent = on && card ? "This card shows whom it waits on, and the answer comes to it. You can go on with it meanwhile." : on ? "A small private card on the team's tab waits for the answer" + (expects === "done" ? ", until they mark it done." : ".")
+    : "Nothing waits on your board. An answer still comes to " + (card ? "this card." : "the team's tab, as a card of its own."); };
   for (const [on, words] of [[true, "I wait for an answer"], [false, "Just so you know (FYI)"]]) {
     const label = el("label", "check"), pick = el("input"); pick.type = "radio"; pick.name = "waits-" + key; pick.id = (on ? "waits-" : "fyi-") + key; pick.checked = waits === on;
     pick.addEventListener("change", () => { say(on); changed(on); });
@@ -4173,13 +4217,18 @@ const unblocking = new Set();  // the cards whose Unblock waits for the server: 
 function cardTeamButtons(s) {
   const buttons = [], entry = (label, kind) => { const b = el("button", null, label); b.addEventListener("click", () => openPanel(s, kind)); buttons.push(b); };
   if (window.board && window.board.team && teamJoined()) entry(sendingTo[s.id] && sendingTo[s.id].text.trim() ? "Send to... (begun)" : "Send to...", "send");
+  const note = takenNote(s);
+  if (note && !note.fyi && Array.isArray(s.team.to) && s.team.to.length > 1) {
+    const b = el("button", null, "Reply to all"); b.title = "Sends what stands in the note's answer box to everyone who got the note";
+    b.addEventListener("click", () => replyToNote(s, true)); buttons.push(b);
+  }
   if (window.board && window.board.moveUnder && s.state !== "incoming") entry("Move under...", "under");
   if (canMoveArea(s) && moveChoices(s).length) entry("Move to board...", "area");
   // Blocked cards, each offered only by a board server with its route: Unblock puts one of the person's blocked cards
   // back to idle with a resume line (and ends the track of a teammate's card it waited on); Stop tracking ends a
   // tracking card; Stop waiting ends the card of a note the person sent; "Blocked by..." opens a form that makes the card wait on another card.
   const routes = window.board && window.board.team || {};
-  if (routes.unblock && s.state === "blocked" && (!s.team || s.team.role === "recipient")) {
+  if (routes.unblock && s.state === "blocked" && worksOn(s)) {
     const b = el("button", null, "Unblock"); b.disabled = unblocking.has(s.id);
     b.addEventListener("click", () => {
       unblocking.add(s.id);
@@ -4304,7 +4353,7 @@ function pressId(d, said) {
 }
 // Open again: a done or archived card goes back to idle and out of the archive. Words typed with it go to the card's session as
 // a note; without them nobody wakes.
-function canReopen(s) { return !!(window.board && window.board.reopen) && (s.archived || s.state === "done") && !isRecurring(s) && (!s.team || s.team.role === "recipient"); }
+function canReopen(s) { return !!(window.board && window.board.reopen) && (s.archived || s.state === "done") && !isRecurring(s) && worksOn(s); }
 function reopenForm(s) {
   const d = drafts["reopen:" + s.id] || (drafts["reopen:" + s.id] = { reply: "" });
   const form = el("div", "teamform"); form.setAttribute("role", "group"); form.setAttribute("aria-label", "Open again");
@@ -4339,7 +4388,7 @@ function noteWaits(s) {
 }
 const closing = {};  // card id -> {asks: the lines, sure: what they are about, pause}, while the panel asks
 function canClose(s) {
-  return !!(window.board && window.board.closeCard) && state.canWrite && !s.archived && (!s.team || (s.team.role === "sender" && !noteWaits(s))) && !["done", "incoming"].includes(s.state) && !facts(s).open.some(isReadAsk);
+  return !!(window.board && window.board.closeCard) && state.canWrite && !s.archived && (!s.team || s.team.role === "asked" || (s.team.role === "sender" && !noteWaits(s))) && !["done", "incoming"].includes(s.state) && !facts(s).open.some(isReadAsk);
 }
 function closeButton(s) {
   const b = el("button", null, "Mark this card done"); b.title = "Closes the card, with what is open on it. \u201cOpen again...\u201d brings it back.";
@@ -4398,7 +4447,7 @@ function moveForm(s) {
 // runs makes the card that session's, and its waiter wakes: the form says so before the write. The choices are the
 // areas of every session the page knows and of every name of the session record, without the area the card is in; one
 // that is there only by a name no area has can still go to its session's own area, which clears the name.
-function canMoveArea(s) { return !!(window.board && window.board.moveToArea) && state.canWrite && !s.archived && s.state !== "incoming"; }
+function canMoveArea(s) { return !!(window.board && window.board.moveToArea) && state.canWrite && !s.archived && s.state !== "incoming" && (!onTeamTab(s) || s.team.role === "asked"); }
 function moveChoices(s) {
   const recorded = Object.values(sessionRecords()).flatMap(r => Object.keys(r.names || {}).length ? Object.keys(r.names) : [r.folderSession || ""]);
   const stale = !!cardArea(s) && !areaOf(s);
@@ -4454,7 +4503,7 @@ let movedUndo = null, movedTimer = 0;
 async function dropOnTab(id, key) {
   const s = state.streams.find(x => x.id === id), place = boardTabs().find(t => t.key === key);
   if (!s || !place || key === tabOf(s)) return;
-  const before = { owner: s.owner || null, area: s.area || null }, wakes = place.session !== cardSession(s);
+  const before = Object.assign({ owner: s.owner || null, area: s.area || null }, s.team ? { team: s.team } : {}), wakes = place.session !== cardSession(s);
   try {
     const answer = await window.board.moveToArea(Object.assign({ card: id }, target(place)));
     const who = sessionLabel(place.session) || place.session;
@@ -5273,8 +5322,8 @@ function statePill(s, f, links, own) {
   const waiting = !asks && !sending && f.mine.some(i => i.status === "answered" && !unseen(i));
   const scheduled = !sending && !waiting && st === "parked" && isRecurring(s) && !s.archived;
   const finished = finishedUnread(s, f), by = !sending && !waiting && st === "blocked" ? blockerOf(s) : null;
-  const pillClass = sending ? "sending" : waiting ? "running" : scheduled ? "scheduled" : finished ? "finished" : parksItself(s) ? "parked" : stateKey(s);
-  const pillText = unknownState(s) && !sending && !waiting ? "unknown state " + st : sending ? "sent to " + cardAgent(s.id) : waiting ? "running" : scheduled ? "scheduled" : finished ? "finished, unread" : st === "you" ? "your move" : by ? "blocked by " + by.name : onIce(s) ? "on ice" : parksItself(s) ? "parked" : st;
+  const pillClass = sending ? "sending" : waiting ? "running" : scheduled ? "scheduled" : finished ? "finished" : parksItself(s) || followsQuietly(s) ? "parked" : stateKey(s);
+  const pillText = unknownState(s) && !sending && !waiting ? "unknown state " + st : sending ? "sent to " + cardAgent(s.id) : waiting ? "running" : scheduled ? "scheduled" : finished ? "finished, unread" : st === "you" ? "your move" : by ? "blocked by " + by.name : onIce(s) ? "on ice" : parksItself(s) ? "parked" : followsQuietly(s) ? "following" : st;
   const pill = el(by && links ? "button" : "span", "pill " + pillClass, pillText);
   if (by && links) { pill.id = "blocker-" + s.id; pill.title = "Open " + by.name + (by.title ? " " + by.title : ""); pill.addEventListener("click", (ev) => { ev.stopPropagation(); by.open(); }); }
   if (waiting) pill.title = cardAgent(s.id) + " has read your reply and is working on it.";
@@ -5311,7 +5360,7 @@ function numberedParts(f, ...number) {
   return box;
 }
 // Whether the stacked view's cards have drag handles. Each card's head then keeps their room, also one that has none.
-function dragsHere() { return !!state.canWrite && (manualOn || (boardTabs().length > 0 && !!(window.board && window.board.moveToArea))); }
+function dragsHere() { return !!state.canWrite && (manualOn || (boardTabs().length > 1 && !!(window.board && window.board.moveToArea))); }
 // A card, closed or open. Its head has up to three rows, as its row in the split view's list has: the title with the number at the
 // right, the chips with the date at the right, and the relations (relationsRow). The lines follow. In the split view's pane (inPane)
 // the chosen card is always open, its head opens and closes nothing, and it has no drag handle.
@@ -5343,7 +5392,7 @@ function renderStream(s, inPane) {
   }
   const top = el("span", "toprow"), chips = el("span", "chips"), chipRow = el("span", "chiprow"), related = relationsRow(s);
   top.append(title, numberedParts(f, ...(hasNumber(s) ? [numberChip(s)] : [])));
-  chips.append(...cardPills(s, f, true), ...sessionChip(cardSession(s)), ...deadlineMark(s), ...areaChip(s), ...shareMarks(s));
+  chips.append(...cardPills(s, f, true), ...workerChip(s), ...deadlineMark(s), ...areaChip(s), ...shareMarks(s));
   if (s.formerNo) { const was = el("span", "wasno", "was " + s.formerNo); was.title = "Moved under another card; it was " + s.formerNo; chips.append(was); }
   chipRow.append(chips, el("span", "stream-meta", stamp(s)));
   if (movable) head.append(dragHandle(s));
@@ -5773,7 +5822,7 @@ function render() {
     document.getElementById("archiveSum").textContent = "Archive (" + old.length + ")";
     document.getElementById("archive").replaceChildren(...(split ? [] : old.map(s => renderStream(s))));
     const anyLive = state.streams.some(x => !x.archived);
-    if (!live.length && !state.error && !sb.children.length) sb.append(!state.query && tab !== null ? noCardOnTab(tab) : el("div", "empty", state.query ? "No card matches the search." : anyLive ? "No work streams on this board." : noCardsYet()));
+    if (!live.length && !state.error && !sb.children.length && (state.query || !isTeamKey(tab))) sb.append(!state.query && tab !== null ? noCardOnTab(tab) : el("div", "empty", state.query ? "No card matches the search." : anyLive ? "No work streams on this board." : noCardsYet()));
   }
   drawFirstSteps();
   keepTitleHeights();
@@ -5785,7 +5834,7 @@ function render() {
   renderBar();
   drawAreaChoice();
   renderLog();
-  if (teamOn) for (const id of ["boardTabs", "logSec"]) document.getElementById(id).hidden = true;
+  if (teamOn) document.getElementById("logSec").hidden = true;
   // A row of the split view's list takes the focus back without scrolling the list, which drawSplit put back in place.
   if (keep) { const e = document.getElementById(keep.id); if (e) { e.focus({ preventScroll: !!e.closest("#splitList") }); try { e.setSelectionRange(keep.a, keep.b); } catch (x) {} } }
   // The window, or in split view the pane, goes back where it was. A switch between the views starts at the top.
@@ -7091,7 +7140,7 @@ function drawAreaChoice() {
   if (select.dataset.names === shown && !select.dataset.kept) return;
   select.dataset.names = shown;
   const chosen = select.dataset.kept || select.value;
-  row.hidden = !tabs.length;
+  row.hidden = tabs.length < 2;
   select.replaceChildren(...tabs.map(t => { const o = el("option", null, placeWords(t)); o.value = t.key; return o; }));
   select.value = tabs.some(t => t.key === chosen) ? chosen : HOME_TAB;
   if (select.value === chosen) delete select.dataset.kept;
@@ -7238,7 +7287,7 @@ function dragCard(ev, grip) {
   // the pointer; a search's archived matches, last in the group, have no place in the order and stay. A tab
   // under the pointer shows it takes the card, unless the card is in that area already.
   const live = new Set(state.streams.filter(s => !s.archived).map(s => s.id));
-  const dragged = state.streams.find(s => s.id === card.dataset.stream), takesCard = (tab) => !!tab && canMoveArea(dragged) && tab.dataset.place !== tabOf(dragged);
+  const dragged = state.streams.find(s => s.id === card.dataset.stream), takesCard = (tab) => !!tab && canMoveArea(dragged) && tab.dataset.place !== tabOf(dragged) && boardTabs().some(t => t.key === tab.dataset.place);
   let target = null;
   const move = (e) => {
     const tab = areaTabAt(e.clientX, e.clientY);
@@ -7335,7 +7384,7 @@ function listRow(s) {
   if (hasNumber(s)) { const no = el("span", "wno"); no.append(el("span", "wnoW", "W"), cardLabel(s).slice(1)); number.push(no); }
   top.append(numberedParts(f, ...number));
   // In the order of what stays longest where the row is short: the area is the first to go.
-  const [pill, ...small] = cardPills(s, f), red = sessionChip(cardSession(s));
+  const [pill, ...small] = cardPills(s, f), red = workerChip(s);
   chips.append(pill);
   const hits = state.query && state.hits[s.id];
   if (hits) chips.append(el("span", "hitcount", hits.length + (hits.length === 1 ? " match" : " matches")));
@@ -7415,7 +7464,7 @@ document.getElementById("iceForm").addEventListener("submit", (ev) => {
 // Put on ice is offered on an idle or a parked card without an open ask, not on a recurring one, which has Pause. The board's
 // server decides, and says why not.
 function canGoOnIce(s) {
-  return iceRoute() && !s.archived && ["idle", "parked"].includes(stateKey(s)) && !isRecurring(s) && (!s.team || s.team.role === "recipient") && !facts(s).open.length && !waitsOf(s).length;
+  return iceRoute() && !s.archived && ["idle", "parked"].includes(stateKey(s)) && !isRecurring(s) && worksOn(s) && !facts(s).open.length && !waitsOf(s).length;
 }
 function iceCall(s, said, call) {
   return () => sendOnce("ice:" + s.id, async () => {
@@ -7502,7 +7551,7 @@ function areaOf(s) { const name = cardArea(s); return name && areaEntries().find
 // The keys of the tabs: "a:<entry's id>", and "s:<session>" for a session's own, "s:" for the home session's, whether or
 // not the server has named it yet.
 function ownKey(session) { return HOME_TAB + (session === listening.home ? "" : session); }
-function tabOf(s) { const entry = areaOf(s); return entry ? "a:" + entry.id : ownKey(cardSession(s)); }
+function tabOf(s) { if (onTeamTab(s)) return teamTab().key; const entry = areaOf(s); return entry ? "a:" + entry.id : ownKey(cardSession(s)); }
 function inTab(s, key) { return key === null || tabOf(s) === key; }
 // The areas of these sessions in the tabs' order: { key, session, entry (null for its own area), name }.
 function places(sessions) {
@@ -7511,12 +7560,30 @@ function places(sessions) {
 }
 function boardTabs() {
   const sessions = [listening.home].concat(sessionNames().filter(n => n !== listening.home));
-  return sessions.length > 1 || areaEntries().length ? places(sessions) : [];
+  return sessions.length > 1 || areaEntries().length || teamTab() ? places(sessions) : [];
 }
+// The team's tab, "Team: <its name>", right after All. It stands for no session, so it is not among boardTabs, which are the boards a
+// card can go to. Null on a board without a team.
+const TEAM_TAB = "t:";
+function teamTab() {
+  if (!teamJoined()) return null;
+  const name = teamName(team.link);
+  return { key: TEAM_TAB + (team.link.key || "team"), team: true, name: name === "the team" ? "Team" : "Team: " + name };
+}
+function allTabs() { const own = teamTab(); return own ? [own].concat(boardTabs()) : boardTabs(); }
+// The cards that stand on it: a colleague's note until the person makes it a card, an answer that found its card finished, what the person
+// asked from no card, the card of a note from before 0.55.0, and a colleague's card they follow. What is left of a team the board is no
+// longer on stands with the home session's cards.
+function onTeamTab(s) {
+  if (!s.team || s.team.teamLeft || !teamJoined() || (s.team.role === "asked" && areaOf(s))) return false;  // an asked one that a session put on a board
+  return s.team.role !== "recipient" || s.state === "incoming" || (s.state === "done" || !!s.archived) && !becameCard(s);
+}
+// Whether the person made a card of this note, and did not only answer or read it.
+function becameCard(s) { const note = state.items.find(i => i.id === s.id && i.askedBy === "team"); return !note || note.reply === "Taken"; }
 let windowTab;  // the choice of this window, read once: another window's later choice changes nothing here
 function chosenTab() {
   if (windowTab === undefined) windowTab = keptHere("board-tab") || ALL_TABS;
-  return windowTab !== ALL_TABS && boardTabs().some(t => t.key === windowTab) ? windowTab : null;
+  return windowTab !== ALL_TABS && allTabs().some(t => t.key === windowTab) ? windowTab : null;
 }
 function chooseTab(key) { windowTab = key === null ? ALL_TABS : key; keepHere("board-tab", windowTab); }
 
@@ -7545,8 +7612,8 @@ function keepPlace() {
     place.page = Math.round(window.scrollY);
     place.open = Object.fromEntries(state.streams.filter(s => expanded[s.id] && inTab(s, chosenTab())).map(s => [s.id, drawnTab[s.id] || ""]));
   }
-  const known = new Set(boardTabs().map(t => t.key).concat(ALL_TABS));
-  for (const other of Object.keys(wasAt)) if (state.loaded >= COLLECTIONS.length && !known.has(other)) delete wasAt[other];
+  const known = new Set(allTabs().map(t => t.key).concat(ALL_TABS));
+  for (const other of Object.keys(wasAt)) if (state.loaded >= COLLECTIONS.length && !known.has(other) && (team || !other.startsWith(TEAM_TAB))) delete wasAt[other];
   keepHere(PLACES_KEPT, JSON.stringify(wasAt));
 }
 function keepPlaceSoon() { if (!placeTimer) placeTimer = setTimeout(keepPlace, PLACE_SAVED_MS); }
@@ -7581,7 +7648,9 @@ function scrollBackTo(key) {
 }
 // A press on a tab.
 function goToTab(key) {
-  personActed(); keepPlace(); chooseTab(key); putCardsBack(key); render(); scrollBackTo(key);
+  personActed(); keepPlace(); chooseTab(key); putCardsBack(key);
+  if (teamOn) showTeamPage(false); else render();
+  scrollBackTo(key);
 }
 // Once the board is read, and again when the sessions' names come in later and change the tab that shows.
 function comeBack() {
@@ -7600,7 +7669,7 @@ try { history.scrollRestoration = "manual"; } catch (e) {}
 // Each tab has its name and counts its cards on the board that need the person, and shows nothing at 0. A session's own tab has the
 // session's marks too, in red ("not listening"). All else about it is behind its i (drawPlacePanel).
 function drawTabs() {
-  const row = document.getElementById("boardTabs"), tabs = boardTabs(), chosen = chosenTab(), atWork = sessionsAtWork();
+  const row = document.getElementById("boardTabs"), tabs = boardTabs(), ofTeam = teamTab(), chosen = teamOn && ofTeam ? ofTeam.key : chosenTab(), atWork = sessionsAtWork();
   if (!tabs.some(t => !t.entry && t.session === closingTab)) closingTab = null;  // closed in another window
   drawPlacePanel();
   row.hidden = !tabs.length;
@@ -7627,7 +7696,16 @@ function drawTabs() {
     const { key, session, name } = place;
     return wrapped(tab(key, name, "Run by session " + (sessionLabel(session) || session) + ", " + sessionWord(session)).count(), place);
   };
-  row.replaceChildren(tab(null, "All").count(), ...tabs.map(t => t.entry ? areaTab(t) : ownTab(t)));
+  // The team's tab says in red that its server does not answer, and that a question about sharing waits on it.
+  const teamsTab = (place) => {
+    const { t, count } = tab(place.key, "", "Notes from colleagues, and what you asked them"), when = unreachedWhen();
+    t.append(el("span", "teamname", place.name)); count();
+    if (team.link.sharing === "asking") { const mark = el("span", "askmark", "question"); mark.title = "What may the team see of your cards? The question is on this tab."; t.append(mark); }
+    t.classList.toggle("unreached", !!when);
+    if (when) { t.title = "The team server does not answer since " + when + ". Usually the VPN."; t.setAttribute("aria-label", place.name + ". " + t.title); }
+    return wrapped(t, place);
+  };
+  row.replaceChildren(tab(null, "All").count(), ...(ofTeam ? [teamsTab(ofTeam)] : []), ...tabs.map(t => t.entry ? areaTab(t) : ownTab(t)));
 }
 // What an area's Rename, Give and Close open in its panel: areaChange {id, action, value, was, error}, `was` the name when it opened. The board's
 // server moves the area's cards along (board_areas.keep_in_step).
@@ -7711,6 +7789,8 @@ function sessionChip(name) {
   for (const mark of marks) chip.append(" ", mark);
   return [chip];
 }
+// The same for a card. No session works on a colleague's note or on a card the person follows, so these have none.
+function workerChip(s) { return onTeamTab(s) && s.team.role !== "asked" ? [] : sessionChip(cardSession(s)); }
 // Relabeling a tab works as renaming a card: `relabeling` holds the text typed so far per session name, so a
 // re-render keeps it. The box is in the tab's panel.
 const relabeling = {};
@@ -7788,9 +7868,10 @@ async function closeSessionTab(name) {
 }
 const newForm = document.getElementById("newForm");
 // The form opens with the chosen tab's area, on All with the home session's own.
+function placeShown() { const key = chosenTab(); return boardTabs().some(t => t.key === key) ? key : HOME_TAB; }
 function openNewForm() {
   newForm.hidden = false;
-  document.getElementById("nsArea").value = chosenTab() || HOME_TAB;
+  document.getElementById("nsArea").value = placeShown();
   drawNewFormNames();
   document.getElementById("nsTitle").focus();
 }
@@ -7801,8 +7882,12 @@ const areaNameBox = document.getElementById("areaName"), areaSessionBox = docume
 function showAddMenu(open) {
   addMenu.hidden = !open; addButton.setAttribute("aria-expanded", String(open)); areaForm.hidden = true;
   document.getElementById("addArea").hidden = !(state.canWrite && window.board && window.board.changeAreas);
+  const joins = !!(window.board && window.board.team && window.board.team.join) && !!team && !teamJoined();
+  document.getElementById("addJoin").hidden = document.getElementById("addTeam").hidden = !joins;
   if (open) placeMenu(addButton, addMenu);
 }
+// Both ways onto a team have their form on the Team page, which a board without a team opens only from here.
+for (const [id, box] of [["addJoin", "teamJoinLink"], ["addTeam", "teamOpenLink"]]) document.getElementById(id).addEventListener("click", () => { showAddMenu(false); openTeamPage(); focusFirst(box); });
 addButton.setAttribute("aria-haspopup", "menu"); addButton.setAttribute("aria-expanded", "false");
 addButton.addEventListener("click", (ev) => {
   showAddMenu(addMenu.hidden);
@@ -8382,19 +8467,19 @@ explainDialog.addEventListener("close", () => {
   if (button) button.focus();
 });
 
-// The Team page, top level beside the board (the Board and Team switch in the header). On a team it has five tabs:
+// The Team page, which the i on the team's tab opens. On a team it has four tabs:
 // Cards (every teammate's shared card and the person's own in one table, a card opened read-only in a side panel),
-// Messages (the person's notes, answers and tracking cards), People (the members and their cards by state), Insights
+// People (the members and their cards by state), Insights
 // (the hub's numbers from the link's copy, and today's overview lists) and Settings (the link, sharing, the team's
-// default, invites and areas). The chosen tab is in the URL hash, #team/<tab>, so a link opens it; the Board view
+// default, invites and areas). The chosen tab is in the URL hash, #team/<tab>, so a link opens it; the board
 // clears the hash. The status lines (the sharing question, errors, the as-of line) show above every tab. Not on a
-// team: a box for an invite link, and one to open a new team. Teammates' cards come from the board's server, which keeps a copy of what the hub
+// team: a box for an invite link, and one to open a new team, which the + menu leads to. Teammates' cards come from the board's server, which keeps a copy of what the hub
 // shares and never waits on the hub for a page. While the page is open it reads the roster and the overview every 15
 // seconds; otherwise every minute, for Send to.... The presence calls say which view is open, so that the board's
 // server reads the hub every 15 seconds while the Team view shows.
 let teamOn = false;
 const teamForm = { link: "", inviteName: "", inviteRole: "member", made: null, invites: null, choosing: null, area: "", areasError: "", rolesError: "" };
-const TEAM_TABS = [["cards", "Cards"], ["messages", "Messages"], ["people", "People"], ["insights", "Insights"], ["settings", "Settings"]];
+const TEAM_TABS = [["cards", "Cards"], ["people", "People"], ["insights", "Insights"], ["settings", "Settings"]];
 // What the Team page shows. `all`: every teammate's list forms by member id (null until read). `panel`: the card open in
 // the side panel, {member, id}, and `card` its whole form as the copy holds it. `track`: the open Track form {member,
 // card, kind, phrase}; `waitOn`: the open "My card waits on this" form {member, card, pick}. `filter`, `sort` and
@@ -8410,12 +8495,20 @@ function myId() { return team && team.link && team.link.memberId; }
 function isAdmin(link) { return link.admin === undefined ? link.role === "admin" : link.admin === true; }
 function roleWords(m) { return [isAdmin(m) ? "admin" : "", m.manager ? "manager" : ""].filter(Boolean).join(", "); }
 
-// The tab in the URL hash: "#team/<tab>" (an unknown tab or a bare "#team" is Cards), else "".
+// What a "#team/<tab>" address opens: that tab of the Team page, "inbox" for the team's tab on the board (also for a bare "#team", and for
+// "#team/messages" of before 0.56.0), and "" for any other address.
 function hashTab() {
   const found = /^#team(?:\/([a-z]*))?$/.exec(location.hash);
   if (!found) return "";
-  return TEAM_TABS.some(t => t[0] === found[1]) ? found[1] : "cards";
+  return TEAM_TABS.some(t => t[0] === found[1]) ? found[1] : "inbox";
 }
+// Goes there. A board without a team has the forms to join one there.
+async function openTeamAddress(where) {
+  if (where !== "inbox") { showTeamPage(true, where); return; }
+  if (!team) await loadTeam();
+  if (teamJoined()) { openInbox(); showHash(); } else showTeamPage(true);
+}
+function openInbox() { if (teamTab()) goToTab(teamTab().key); }
 // The hash follows the view without a history entry for each tab: #team/<tab> on the Team view, none on the Board.
 function showHash() {
   try { history.replaceState(null, "", teamOn ? "#team/" + teamView.tab : location.pathname + location.search); } catch (e) {}
@@ -8467,10 +8560,8 @@ function drawTeam() {
   document.getElementById("teamSec").hidden = !teamOn;
   document.getElementById("split").hidden = teamOn;
   document.getElementById("headSearch").hidden = teamOn;
-  document.getElementById("viewSwitch").hidden = !(window.board && window.board.team);
-  document.getElementById("teamToggle").setAttribute("aria-pressed", String(teamOn));
   drawUnreached();
-  document.getElementById("boardTab").setAttribute("aria-pressed", String(!teamOn));
+  drawTeamTop();
   if (!teamOn) return;
   const body = document.getElementById("teamBody");
   const link = team && team.link;
@@ -8481,10 +8572,20 @@ function drawTeam() {
   parts.push(...leftNotes(), teamTabs());
   const tab = teamView.tab;
   if (tab === "cards") parts.push(...cardsParts());
-  else if (tab === "messages") parts.push(...messagesParts());
   else if (tab === "people") parts.push(...membersParts(link));
   else if (tab === "insights") parts.push(...insightsParts());
   else parts.push(...settingsParts(link));
+  body.replaceChildren(...parts);
+}
+// Above the cards of the team's tab: what the link says of itself, the question what to share, and that the inbox is empty.
+function drawTeamTop() {
+  const shown = !teamOn && isTeamKey(chosenTab()), body = document.getElementById("teamTopBody");
+  document.getElementById("streamsHead").hidden = shown;  // the groups there say what they are
+  if (!shown) { document.getElementById("teamTop").hidden = true; body.replaceChildren(); return; }
+  const link = team.link, parts = [...statusParts(link)];
+  if (link.sharing === "asking") parts.push(consentParts(link));
+  if (!state.query && state.loaded >= COLLECTIONS.length && !state.streams.some(s => !s.archived && onTeamTab(s) && teamPlace(s) === "inbox")) parts.push(el("div", "empty", "Nothing in the inbox. Notes from colleagues land here, and the answers to yours that have no card to go to."));
+  document.getElementById("teamTop").hidden = !parts.length && !unreachedWhen();
   body.replaceChildren(...parts);
 }
 function joinParts() { return [el("p", "hint", "This board is not on a team."), joinBox(), openTeamBox()]; }
@@ -8502,19 +8603,17 @@ function teamTabs() {
 // board without a team.
 function unreachedWhen() { return team && team.link && team.link.connected === false && teamJoined() ? showTime(team.link.since, "time") : ""; }
 function drawUnreached() {
-  const toggle = document.getElementById("teamToggle"), box = document.getElementById("teamUnreached"), when = unreachedWhen();
-  toggle.classList.toggle("unreached", !!when);
-  if (when) {
-    const tip = "The team server does not answer since " + when + ". Usually the VPN.";
-    toggle.title = tip; toggle.setAttribute("aria-label", "Team. " + tip);
-  } else { toggle.removeAttribute("title"); toggle.removeAttribute("aria-label"); }
-  // The box is one element that stays, and its words are written only when they change, so a screen reader does not say them again at each redraw.
-  if (box.dataset.since === when) return;
-  box.dataset.since = when;
-  const words = el("div"), flag = el("span", "flagicon");
-  flag.setAttribute("aria-hidden", "true");
-  words.append(el("strong", null, "Not connected to the team server since " + when), "Usually the VPN is off. Your notes wait here and go out by themselves.");
-  box.replaceChildren(...(when ? [flag, words] : []));
+  const when = unreachedWhen();
+  // Each box is one element that stays, and its words are written only when they change, so a screen reader does not say them again at each redraw.
+  for (const id of ["teamUnreached", "teamTopUnreached"]) {
+    const box = document.getElementById(id);
+    if (box.dataset.since === when) continue;
+    box.dataset.since = when;
+    const words = el("div"), flag = el("span", "flagicon");
+    flag.setAttribute("aria-hidden", "true");
+    words.append(el("strong", null, "Not connected to the team server since " + when), "Usually the VPN is off. Your notes wait here and go out by themselves.");
+    box.replaceChildren(...(when ? [flag, words] : []));
+  }
 }
 function statusParts(link) {
   const parts = [];
@@ -8540,7 +8639,7 @@ function leftNotes() {
 function leaveQuestion(link) {
   const others = (team.members || []).filter(m => m.id !== link.memberId && isAdmin(m));
   const last = isAdmin(link) && Array.isArray(team.members) && !others.length;
-  const follows = state.streams.filter(s => s.team && (s.team.role === "sender" || s.team.track) && s.state !== "done" && !s.archived).length;
+  const follows = state.streams.filter(s => s.team && (["sender", "asked"].includes(s.team.role) || s.team.track) && s.state !== "done" && !s.archived).length;
   const unsent = link.unsent || 0;
   return "Leave " + teamName(link) + "?\n\nTeammates no longer see your cards once the server confirms it. No notes come to this board any more, and the ones you have stay on it."
     + (follows ? " " + (follows === 1 ? "One card that follows a note or a teammate's card ends" : follows + " cards that follow a note or a teammate's card end") + ", with a line that says so." : "")
@@ -8589,9 +8688,9 @@ function typedBox(id, form, key, placeholder, label) {
 const WHO_CAN_READ = "Whoever runs this server can read the cards your team shares, and its notes and replies.";
 function joinBox() {
   const box = el("div", "teamsec"), row = el("div", "row"), join = el("button", "primary", "Join"); box.id = "teamJoinBox";
-  join.addEventListener("click", () => teamCall("join", { link: teamForm.link.trim(), timeZone: deviceZone }, join).then(() => { teamForm.link = ""; loadTeam(); }, () => {}));
+  join.addEventListener("click", () => teamCall("join", { link: teamForm.link.trim(), timeZone: deviceZone }, join).then(async () => { teamForm.link = ""; await loadTeam(); openInbox(); }, () => {}));
   row.append(join);
-  box.append(el("div", "sub", "Join with a link"), el("p", "hint", "An admin of the team makes the invite link for you, on the Team page under Settings."),
+  box.append(el("div", "sub", "Join with a link"), el("p", "hint", "An admin of the team makes the invite link for you, on the team's page under Settings."),
     typedBox("teamJoinLink", teamForm, "link", "http://<hub>:<port>/join/...", "Invite link"), el("p", "hint", WHO_CAN_READ), row);
   return box;
 }
@@ -8600,7 +8699,7 @@ function openTeamBox() {
   open.addEventListener("click", () => {
     const f = serverForm;
     teamCall("open", { link: f.openLink.trim(), team: f.openTeam.trim(), name: f.openName.trim(), timeZone: deviceZone }, open)
-      .then(() => { f.openLink = f.openTeam = f.openName = ""; loadTeam(); }, () => {});
+      .then(async () => { f.openLink = f.openTeam = f.openName = ""; await loadTeam(); openInbox(); }, () => {});
   });
   row.append(open);
   box.append(el("div", "sub", "Open a new team"), el("p", "hint", "You need a link from the owner of the server, which works once. You become the team's admin, and invite the others."),
@@ -8648,7 +8747,7 @@ function serverParts() {
   if (make.disabled) make.title = "The server holds " + f.most + " teams, the most it takes.";
   make.addEventListener("click", () => teamCall("pass", undefined, make).then((made) => { f.made = made; render(); }, () => {}));
   row.append(make); box.append(row);
-  if (f.made) box.append(linkBox(f.made), el("div", "hint", "It opens one team, once, until " + showTime(f.made.expiresAt, "day") + ". They paste it on their Team page, under Open a new team."));
+  if (f.made) box.append(linkBox(f.made), el("div", "hint", "It opens one team, once, until " + showTime(f.made.expiresAt, "day") + ". They paste it on their board: +, Open a new team."));
   return [box];
 }
 function closeTeamForm(t) {
@@ -9088,56 +9187,8 @@ function trackForm(c) {
   });
   const cancel = el("button", null, "Cancel"); cancel.addEventListener("click", closed);
   const actions = el("div", "row"); actions.append(go, cancel);
-  form.append(actions, el("div", "hint", "Done always comes through, whatever the filter. A tracking card on your board waits for the changes."));
+  form.append(actions, el("div", "hint", "Done always comes through, whatever the filter. The card stands on the team's tab under Following, and comes up in the inbox when something changed."));
   return form;
-}
-
-// The Messages tab: the person's team notes and what follows them, newest first. A received note (note-*), a sent
-// note with its tracking card (track-<note>), a card of answers (reply-*) and a tracking card of a teammate's card
-// (track-card-*). A row opens that card on the Board.
-function messageOf(s) {
-  const t = s.team || {}, done = s.state === "done";
-  if (s.id.startsWith("track-card-") && t.track) {
-    return { kind: "Tracking", who: memberName(t.track.member), about: (t.track.label || "") + " " + (t.track.title || ""), status: done ? "stopped" : s.state === "you" ? "changed" : "tracking" };
-  }
-  if (s.id.startsWith("note-") && t.role === "recipient") {
-    const about = t.about ? (t.about.mine ? "Your " : (t.about.memberName || memberName(t.about.member)) + "'s ") + (t.about.label || "card") : "";
-    return { kind: "From", who: t.from && t.from.name || "", about, status: done ? "done" : s.state === "incoming" ? "new" : "taken" };
-  }
-  if (s.id.startsWith("track-") && t.role === "sender") {
-    const marks = Object.values(t.status || {});
-    const status = marks.length && marks.every(m => m.done) ? "done" : marks.some(m => m.answered) ? "replied" : marks.some(m => m.taken) ? "taken" : "sent";
-    const parent = state.streams.find(c => c.id === s.parent);
-    return { kind: "To", who: t.all ? "everyone" : (t.to || []).map(m => m.name).join(", "), about: parent ? cardLabel(parent) + " " + (parent.title || "") : "", status };
-  }
-  if (s.id.startsWith("reply-") && t.role === "answers") {
-    const item = state.items.find(i => i.stream === s.id);
-    return { kind: "From", who: item && item.by && item.by.name || "", about: "", status: done ? "done" : "replied" };
-  }
-  return null;
-}
-function ageText(at) {
-  const ms = logTime(at);
-  if (!isFinite(ms)) return "";
-  const minutes = Math.max(0, Math.floor((Date.now() - ms) / 60000));
-  return minutes < 60 ? minutes + " min" : quietFor(minutes * 60);
-}
-function messagesParts() {
-  const waits = state.streams.filter(s => !s.archived).flatMap(s => waitsOf(s).map(item => [s, { kind: "To", who: andWords((item.note.to || []).map(m => m.name)) || "the team", about: item.note.title, status: item.by ? "answered" : "waiting" }]));
-  const rows = state.streams.filter(s => !s.archived).map(s => [s, messageOf(s)]).filter(([, m]) => m).concat(waits)
-    .sort(([a], [b]) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
-  if (!rows.length) return [el("div", "hint", "No notes yet. Send one from a card's Send to..., or from a teammate's card on Cards.")];
-  const table = el("table", "teamtable"); table.id = "messagesTable";
-  const head = el("tr"); for (const h of ["Who", "Note", "About", "Status", "Age"]) head.append(el("th", null, h)); table.append(head);
-  for (const [s, m] of rows) {
-    const tr = el("tr", "clickable"); tr.dataset.card = s.id;
-    tr.append(el("td", "who", m.kind + " " + m.who), el("td", "ttl", (hasNumber(s) ? cardLabel(s) + " " : "") + (s.title || s.id)), el("td", null, m.about.trim()),
-      el("td", null, m.status), el("td", "wno2", ageText(s.updatedAt)));
-    tr.addEventListener("click", () => { revealCard(s.id); expanded[s.id] = true; chooseCard(s.id); showTeamPage(false); });
-    table.append(tr);
-  }
-  const box = el("div", "tablebox"); box.append(table);
-  return [box];
 }
 
 // The People tab: the roster, each person's shared cards by state (from the copy, the person's own from the board),
@@ -9457,7 +9508,7 @@ function adminParts() {
   const row = el("div", "row"); row.append(name, role, make); parts.push(row);
   if (teamForm.made) {
     if (teamForm.made.line) parts.push(el("div", "hint", "For somebody without River Board: they run this line in their project's folder. It installs River Board and joins the team."), linkBox({ link: teamForm.made.line, copiedFor: teamForm.made }), el("div", "hint", "For somebody who has a board already, the link alone:"));
-    parts.push(linkBox(teamForm.made), el("div", "hint", "One use, for " + teamForm.made.invite.name + ", until " + showTime(teamForm.made.invite.expiresAt, "day") + ". They join with it on their Team view, or with board.py team join."));
+    parts.push(linkBox(teamForm.made), el("div", "hint", "One use, for " + teamForm.made.invite.name + ", until " + showTime(teamForm.made.invite.expiresAt, "day") + ". They join with it on their board: +, Join a team. Or with board.py team join."));
   }
   return parts;
 }
@@ -9472,10 +9523,12 @@ function showTeamPage(on, tab) {
   presenceSentAt = 0; boardTouched();
   if (teamOn) { loadTeam(); if (team && team.link && isAdmin(team.link)) loadInvites(); }
 }
-document.getElementById("teamToggle").addEventListener("click", () => { keepPlace(); showTeamPage(true); });
-document.getElementById("boardTab").addEventListener("click", () => { const was = teamOn; showTeamPage(false); if (was) scrollBackTo(chosenTab()); });
+// The way in, from the i on the team's tab and from the + menu, and the way back to where the person was.
+function openTeamPage() { keepPlace(); showTeamPage(true); if (teamJoined()) focusFirst("teamHead"); }
+function leaveTeamPage() { showTeamPage(false); scrollBackTo(chosenTab()); }
+document.getElementById("teamBack").addEventListener("click", leaveTeamPage);
 // A #team/<tab> or #W20.10-D23 address typed or pasted while the page is open opens that tab or that ask.
-window.addEventListener("hashchange", () => { const tab = hashTab(); if (tab && window.board && window.board.team) showTeamPage(true, tab); else jumpToHash(); });
+window.addEventListener("hashchange", () => { const tab = hashTab(); if (tab && window.board && window.board.team) openTeamAddress(tab); else jumpToHash(); });
 // A board that shares reads the link every 15 seconds too, so its cards' sharing marks stay current.
 setInterval(() => { if (teamOn || !team || sharingShown()) loadTeam(); }, 15000);
 setInterval(() => { if (!teamOn && !sharingShown()) loadTeam(); }, 60000);
@@ -9534,7 +9587,7 @@ readDrafts();
   if (window.board) window.board.onListening(listeningChanged);
   if (window.board && window.board.onTurn) window.board.onTurn(turnsChanged);
   if (window.board && window.board.onWork) window.board.onWork(workChanged);
-  if (hashTab() && window.board && window.board.team) showTeamPage(true, hashTab());
+  if (hashTab() && window.board && window.board.team) openTeamAddress(hashTab());
   else loadTeam();
 })();
 </script>

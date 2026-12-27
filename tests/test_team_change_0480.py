@@ -536,7 +536,7 @@ finish({ box: box("q"), line: ask("q").querySelector(".wait").textContent, all: 
         result = self.probe(self.fixture(self.held("q")), self.LOOK + """
 const about = (id, text) => { sendingTo["about:alice:" + id] = { to: ["alice"], text, waits: true, inTeam: teamKey, name: "Alice", about: { member: "alice", card: id } }; };
 await loadTeam(); about("a12", "Your release looks late"); about("a13", " "); await joins("team-bb", () => {});
-byId("teamToggle").click(); await wait(50); const left = () => [...document.querySelectorAll(".leftnote")].map(b => b.textContent), result = { keys: Object.keys(sendingTo).filter(k => k.startsWith("about:")), left: left() };
+openTeamPage(); await wait(50); const left = () => [...document.querySelectorAll(".leftnote")].map(b => b.textContent), result = { keys: Object.keys(sendingTo).filter(k => k.startsWith("about:")), left: left() };
 keepDrafts(); for (const id of Object.keys(sendingTo)) delete sendingTo[id]; readDrafts(); await loadTeam(); result.reload = left().length;
 button(document.querySelector(".leftnote"), "Discard").click(); result.after = left().length; keepDrafts(); readDrafts(); render(); result.gone = left().length; finish(result);""")
         self.assertEqual((result["keys"], result["reload"], result["after"], result["gone"]), ([], 1, 0, 0))

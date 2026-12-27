@@ -1,5 +1,5 @@
 """Tests of the red flag for a team server that does not answer (0.49.1) and of where Antigravity's warning says how to turn Google's
-use of the texts off: the words, the installer, the flag on the Team button, the box on each tab of the Team page, and the link in the
+use of the texts off: the words, the installer, the flag on the team's tab, the box above its cards and on each tab of the Team page, and the link in the
 question at "works without asking" and in the i of Antigravity's tab. The pages run in headless Chrome.
 
 Run from the plugin folder:
@@ -45,25 +45,26 @@ class WordsTest(unittest.TestCase):
 
 
 LOOK_AT_THE_FLAG = """
-const toggle = byId("teamToggle"), after = getComputedStyle(toggle, "::after"), red = document.createElement("span");
+const mark = () => byId("tab-t:team"), toggle = mark(), after = getComputedStyle(toggle, "::after"), red = document.createElement("span");
 red.style.color = "var(--bad)"; document.body.append(red);
 const result = { flagged: toggle.classList.contains("unreached"), tip: toggle.title, label: toggle.getAttribute("aria-label"),
   shape: after.webkitMaskImage.startsWith("url(") && after.width === "12px" && after.height === "12px", red: after.backgroundColor === getComputedStyle(red).color };
 toggle.click(); await wait(100);
-result.pressed = toggle.getAttribute("aria-pressed");
+result.pressed = mark().getAttribute("aria-selected"); result.top = [byId("teamTopUnreached").textContent, byId("teamTopUnreached").getClientRects().length > 0];
+byId("info-t:team").click(); await wait(100);
 const boxes = {};
-for (const tab of ["cards", "messages", "people", "insights", "settings"]) {
+for (const tab of ["cards", "people", "insights", "settings"]) {
   chooseTeamTab(tab); await wait(150);
   const box = byId("teamUnreached");
   boxes[tab] = { text: box.textContent, role: box.getAttribute("role"), shown: box.getClientRects().length > 0, edge: getComputedStyle(box).borderLeftColor === getComputedStyle(red).color,
-                 first: box.querySelector("strong").textContent, above: box.compareDocumentPosition(byId("teamBody")) === Node.DOCUMENT_POSITION_FOLLOWING, twice: document.querySelectorAll(".warnbox").length };
+                 first: box.querySelector("strong").textContent, above: box.compareDocumentPosition(byId("teamBody")) === Node.DOCUMENT_POSITION_FOLLOWING, twice: [...document.querySelectorAll(".warnbox")].filter(b => b.getClientRects().length).length };
 }
 result.boxes = boxes;
 const kept = byId("teamUnreached").firstChild; drawTeam(); drawTeam();
 result.notRewritten = byId("teamUnreached").firstChild === kept;
-team.link.connected = true; drawTeam();
-result.after = { text: byId("teamUnreached").textContent, shown: byId("teamUnreached").getClientRects().length > 0, flagged: toggle.classList.contains("unreached"),
-                 tip: toggle.title, label: toggle.getAttribute("aria-label") };
+team.link.connected = true; render();
+result.after = { text: byId("teamUnreached").textContent, shown: byId("teamUnreached").getClientRects().length > 0, flagged: mark().classList.contains("unreached"),
+                 tip: mark().title, label: mark().getAttribute("aria-label") };
 finish(result);
 """
 
@@ -74,14 +75,15 @@ class FlagPageTest(unittest.TestCase):
         fixture = {"docs": {"streams": [card("w1", 1, "idle")], "items": [], "talk": [], "meta": []}, "team": TEAM}
         result = probe_in_frame(self, 1280, fixture, "await wait(300);\n" + LOOK_AT_THE_FLAG, ["--virtual-time-budget=30000"])
         tip = "The team server does not answer since 14:05. Usually the VPN."
-        self.assertEqual((result["flagged"], result["tip"], result["label"]), (True, tip, "Team. " + tip))
+        self.assertEqual((result["flagged"], result["tip"], result["label"]), (True, tip, "Team: Core. " + tip))
         self.assertEqual((result["shape"], result["red"], result["pressed"]), (True, True, "true"))
-        self.assertEqual(sorted(result["boxes"]), ["cards", "insights", "messages", "people", "settings"])
+        self.assertEqual(sorted(result["boxes"]), ["cards", "insights", "people", "settings"])
+        self.assertEqual(result["top"], ["Not connected to the team server since 14:05Usually the VPN is off. Your notes wait here and go out by themselves.", True])
         for tab, box in result["boxes"].items():
             self.assertEqual(box, {"text": "Not connected to the team server since 14:05Usually the VPN is off. Your notes wait here and go out by themselves.", "role": "status",
                                    "shown": True, "edge": True, "first": "Not connected to the team server since 14:05", "above": True, "twice": 1}, tab)
         self.assertTrue(result["notRewritten"])
-        self.assertEqual(result["after"], {"text": "", "shown": False, "flagged": False, "tip": "", "label": None})
+        self.assertEqual(result["after"], {"text": "", "shown": False, "flagged": False, "tip": "Notes from colleagues, and what you asked them", "label": None})
 
 
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")

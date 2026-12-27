@@ -130,7 +130,7 @@ check off there.
   "Back from park" in "New since you last read"; `board.py check` names a card that left parking without one.
 - **Parked cards carry no open ask**: `board.py check` names a parked card that still has an open or answered item.
 - **A deadline and a board**: a card's `deadline` ("YYYY-MM-DD") shows on its head as "due <date>", red once the
-  date is past and the card is not done, and its `area` shows as a tag. Both show in the Team view's table and side
+  date is past and the card is not done, and its `area` shows as a tag. Both show in the table of the team's page and side
   panel too. "Deadline..." in the Actions menu of an open card of yours opens a small form with a date box. Done or Esc
   closes it, and clearing removes the date. "Move to board..." sets the board (see [Tabs and boards](#tabs-and-boards)). `board.py check`, and every write command, flags a deadline that is not
   a date and a board over 40 characters. Such a value is not shared with teammates.
@@ -410,11 +410,11 @@ proxy or a sign-in page sends it, is recognized and said.
 | `--uninstall` | For all agents, so not with `--agent`. Asks, then takes out the hooks and skills that run this copy (`init --undo`), stops the boards' servers that run from it, and removes the folder, the command `river-board` and the icon. Boards and their data stay. Claude Code's plugin stays too, and the command that removes it is shown |
 
 **With `--join <link>`** the lines before the question also name the team server the link leads to. After the install the board joins through its own
-server, as on the Team page, which then asks which cards to share. The link is a secret, since whoever has it can join in your place:
+server, as with the plus button on the page. The team's tab then asks which cards to share. The link is a secret, since whoever has it can join in your place:
 `install.sh` hands it on over the standard input, so apart from the line you typed it is in no list of processes, and it is neither printed nor
 written to a file. In a folder that is joined to another board, it is that board that joins, and the question says so. Your shell may keep the line in its history: the invite works once. A link that is used up, too old or refused leaves River Board installed and the
 board open, and the installer says why. When the team server does not answer, the same line again does the rest. A board that is on
-a team already stays on it. On the Team page, under Settings, an invite shows this line beside the link.
+a team already stays on it. On the team's page, under Settings, an invite shows this line beside the link.
 
 `RIVER_BOARD_SOURCE` names another repository, such as a fork. The page for agents, [INSTALL.md](../INSTALL.md), has the same steps with
 `--dry-run` first and your yes before `--yes`.
@@ -641,8 +641,8 @@ You handle the note on the page.
 ## Tabs and boards
 
 A tab is a board, and every board has one session behind it. The whole page, with all boards of a project, is a workspace. This page mostly
-says "the board" for it, as the commands do. In the code, the commands and the files a board of the page is an `area`. With one session and no added board there are no tabs. Else
-All comes first, then each session's own tab, the home session's first, each followed by its boards. A session's own tab
+says "the board" for it, as the commands do. In the code, the commands and the files a board of the page is an `area`. With one session, no added board and no team there are no tabs. Else
+All comes first, then the team's tab (see [The team's tab](#the-teams-tab)), then each session's own tab, the home session's first, each followed by its boards. A session's own tab
 holds its cards that are on no other board. A session gets its tab when it listens, has a card in the workspace or runs a board. The
 tab then stays until you close it, also with no card, after the session ended and over a restart (`meta/tabs`, written
 by the board's server). An empty tab has a button for a new card. A tab shows only its board's cards, the open ones and the archive, and how many
@@ -731,7 +731,7 @@ and side tabs stay under the page header while you scroll a long card.
 
 The search box sits in the header beside the + ("Search (press /)") and widens while you use it. On a narrow window it folds to a
 magnifier, which opens it over its row, and `/` does the same. `/` puts the focus in the box when you are not
-typing somewhere else, Esc clears it, and a second Esc leaves the box. It is not shown on the Team page.
+typing somewhere else, Esc clears it, and a second Esc leaves the box. It is not shown on the team's page.
 
 A card matches when every word you type is somewhere on it, case and accents ignored (é finds e), also inside a
 longer word ("W12" finds W12.3). The search reads its label, title, summary, news, next, what it is blocked on or
@@ -1543,7 +1543,7 @@ something to undo.
 
 Team boards: a hub that knows the team, notes between the members' boards (phase 1), and each member's cards shared
 read-only with the team, with an overview of the team's day (phase 2). Since 0.37.0 a card can carry a deadline and
-an area, and the Team view has Insights, the team's numbers per week, which the hub computes (see "Insights").
+a board, and the team's page has Insights, the team's numbers per week, which the hub computes (see "Insights").
 
 ### The hub
 
@@ -1595,7 +1595,7 @@ Team > Settings has a section "This server":
 An admin cannot remove the member who owns the server. The owner may leave, and the page says first that nobody can then open
 or close a team, until the command names another owner.
 
-**Opening a team**: on a board that is on no team, the Team view offers "Join with a link" and "Open a new team". The second takes
+**Opening a team**: on a board that is on no team, the plus button offers "Join a team" and "Open a new team". The second takes
 the owner's link, the team's name and your name, and makes you its admin. Whoever runs the server can read the cards your
 team shares, since they lie on its disk, and the page says so.
 
@@ -1749,18 +1749,18 @@ for a manager. `hash` in `/api/cards` and in `card` events is of the card as tha
 
 ### Joining
 
-`board.py team join <link>` (or paste the link on the Team view) trades the invite for a member token and writes
+`board.py team join <link>` (or +, Join a team, and paste the link) trades the invite for a member token and writes
 `.claude/board/team.json` (readable by you only) and lists the team's files in `.claude/board/.gitignore`. The page
 never sees the token: the board's server talks to the hub, and the page talks only to the board's server. `board.py
 team leave` leaves the team; a board on a team joins another only after it leaves. An admin makes new links on the
-Team view. The link may be `http` or `https`.
+team's page. The link may be `http` or `https`.
 
 ### Notes
 
 - Send to... on a card (or `board.py team send --to avery,iris --text ... [--fyi] [--card <id>] [--no-track] [--title
   <title>] [--expects answer|done|read]`, which a session runs only when you told it to send that note)
   sends a note to some members or to all.
-- **One choice wherever a note goes out**, in Send to..., in a note from the Team page and in a session's draft: "I wait for an
+- **One choice wherever a note goes out**, in Send to..., in a note from the team's page and in a session's draft: "I wait for an
   answer" (the default) or "Just so you know (FYI)". The line after sending says which it was: "Sent to Avery at 14:42, and
   you wait for an answer." or "Sent to Avery at 14:42 as an FYI: nothing waits."
 - **I wait for an answer** makes no second card. The card you sent it from shows the wait beside its state, whatever that is: "Waits on Avery: no answer yet",
@@ -1774,12 +1774,12 @@ Team view. The link may be `http` or `https`.
   - The phone page shows such a card under Parked with "Waits on a teammate.", and what the board asks about the wait under Needs you. You answer that on the board.
   - After three days without a sign it asks: "No reply so far from Avery", with Write again, **Keep waiting** (the question comes again after three more days) and Stop waiting.
   - After Stop waiting a late answer still comes to the card. Somebody who marks the note done without a word, or leaves the team, is named in an ask when nobody else owes an answer.
-  - A card that is done or archived when the answer comes stays so, and the answer gets a small incoming card. Marking such a card done says so first. A card that waits does not go on ice.
+  - A card that is done or archived when the answer comes stays so, and the answer gets a small incoming card, with a link to that card. Marking such a card done says so first. A card that waits does not go on ice.
   - A note the team's server refuses for good shows as "Your note was not sent", with the reason.
-- A note from no card (from the Team page, or `team send` without `--card`) has a tracking card, in state blocked, with a line
-  for where each person stands: "Sent, not opened yet", "Taken by Avery, no answer yet", "Answered". Tracking cards from before 0.55.0 go on in the same way. It moves to done when
-  everyone answered or marked it done, and says how it ended: "Avery marked it done at 15:48 UTC, without an answer". A reply,
-  or a done with an answer, brings the card back to Needs you with Got it.
+- A note you wait for that went out from no card (from the team's page, or `team send` without `--card`), or from a card that is done, gets a small card of its own on the
+  team's tab: "Ask Avery: ...". It is private, and the wait stands on it as on any card. That is all, or Stop waiting, ends it. "Move to board..." or "Move under..." makes it a card
+  like any other, which keeps its wait. When it was sent from a done card, it links to that one.
+- A tracking card that an older board made for such a note goes on until it ends: blocked, with a line for where each person stands, then done. A reply brings it back with Got it.
 - **Just so you know (FYI)** makes nobody wait, and you hear nothing of it. A teammate whose board is older than 0.55.0 can answer it: that comes to the card you sent it from, as an ask
   with That is all and Write back. When that card is done or archived, or when the note went out from no card, the answer gets a small incoming card
   of its own. A hub of 0.45.0 names the note an answer is for. With an older hub, or a teammate's board before 0.45.0, the
@@ -1802,15 +1802,15 @@ Team view. The link may be `http` or `https`.
     box, and a line says so. A press on a draft that was changed a moment before sends nothing.
   - Somebody who left the team meanwhile does not hold up the others: they get the note, and the ask says who did not. With
     nobody left the ask is open again, and a card you marked done or archived meanwhile comes back with it.
-- When a teammate sends you an FYI note about one of your cards (Send to on your card on the Team page), and exactly
+- When a teammate sends you an FYI note about one of your cards (Send to on your card on the team's page), and exactly
   one wait on that card is for them, the note comes to it as their answer instead of as a card of
   its own. A note that asks for an answer always gets its own card.
-- A note to you lands as a card in state incoming, at the top beside the cards that need you, and counts in the
+- A note to you lands in the inbox on the team's tab, and on no session's. All shows it too, at the top beside the cards that need you, and it counts in the
   header's "needs you". A note sent from a card on a board shows that board among its chips. No session owns an incoming card. It has two buttons:
   - **Answer** sends the box's text. It ends the wait of the one who asked, and the note leaves your inbox.
   - **Make it a card** puts it on your board, under one of your cards (it is numbered under that card and goes to
     that card's session), else on the board of your card it is about, or the board you choose. The page opens the card and says where it is, and the one who asked sees
-    that you work on it. The card keeps Answer, which leaves the card where it is, Reply to all for a group note, and Done...
+    that you work on it. The card keeps Answer, which leaves the card where it is, and Done... "Reply to all", for a note to several people, is in its Actions menu and sends what stands in the answer box.
   - A note for information has **Read** alone, and its sender hears nothing.
 - An answer empties the box at the press and goes once; a refused one brings the text back. An empty box says "Write the answer first".
 - **A note that looks like it holds a secret is held**, wherever it is on its way to a teammate, by the rules of a shared card. All that goes out is read, also the first line of an earlier note and the area's name: the page says what it looks like, and
@@ -1855,9 +1855,9 @@ asks for what came after the last one it applied, and the hub sends it: notes wa
 server is not running. Your sends, replies and answers wait in `.claude/board/outbox.json` while the hub is out of
 reach and go out in order when it is back; each carries an id, so a resend is not delivered twice. An outbox call the
 hub answers with 429 stays in the outbox for the next flush. The server retries after 1 s, then twice as long each
-time, up to 60 s. The Team view shows the link's state: connected, retrying, removed from the team (the hub refused
+time, up to 60 s. The team's tab and the team's page show the link's state: connected, retrying, removed from the team (the hub refused
 the token: nothing more is sent, and sends are refused) or not joined. An event the board cannot apply is kept in
-`.claude/board/team_quarantine.jsonl`, the Team view says so, and the next event is applied.
+`.claude/board/team_quarantine.jsonl`, the team's tab says so, and the next event is applied.
 
 ### Shared cards
 
@@ -1873,7 +1873,7 @@ card. A digest result stays home even when it is moved out of the digest card. D
   title row keep a card off the hub; a private card keeps its children private too ("private through W20"). On a
   private team only cards ticked public are shared. Turning a card private removes it from the hub at once; the
   card shows "removal pending" until the hub confirms. What a teammate already saw cannot be unseen.
-- Nothing is shared until you answer once, on the Team page: Share new cards only (your existing cards get the
+- Nothing is shared until you answer once, on the team's tab: Share new cards only (your existing cards get the
   Private tick, without showing as new), Share all my cards, or Choose... The question comes back after a restore
   from a snapshot and when the admin switches the team from private to public. `board.py team share --new-only |
   --all` answers it too.
@@ -1904,7 +1904,7 @@ card. A digest result stays home even when it is moved out of the digest card. D
 - The board's server sends cards by state: a card's latest form, 5 s after the last change (30 s at most), and only
   when it changed. On every (re)connect it asks the hub what it holds and sends the difference, so a lost ledger, a
   hub restored from an old copy, or cards deleted while the hub was away all settle. Teammates' cards are kept on
-  your board, in `.claude/board/data/team_cache.json` (see "The Team page"). The files: `.claude/board/team_shared.json` (what the hub holds) and
+  your board, in `.claude/board/data/team_cache.json` (see "The team's page"). The files: `.claude/board/team_shared.json` (what the hub holds) and
   `team_removals.json` (removals not yet confirmed); the server does not exit idle while one is pending.
 - The hub keeps only the latest version of each card, and serves only cards that say they are not private and were
   put under the team's current setting. After a restart it serves each member's held cards at once, also before that
@@ -1912,14 +1912,31 @@ card. A digest result stays home even when it is moved out of the digest card. D
   `"reconciled": bool` (false: the owner's board has not reconnected since the hub started). The `cards` event on a
   first reconcile stays.
 
-### The Team page
+### The team's tab
 
-The Board and Team switch in the header. The Team view has five tabs: Cards, Messages, People, Insights and
-Settings. The tab is in the address (`#team/cards`, `#team/messages`, `#team/people`, `#team/insights`,
-`#team/settings`): opening such a link opens the Team view on that tab, and going back to Board clears it. The
-sharing question, the link's errors and the "The hub does not answer. As of ..." line show above every tab. While the team server
-does not answer (for a minute or more, usually the VPN is off), the Team button has a small red flag, and a red-edged box on top of every
-tab says "Not connected to the team server since" the time: your notes wait and go out by themselves.
+A board on a team has a tab "Team: <the team's name>", right after All. It is yours alone: what came from colleagues, and what you asked them. Its groups are kinds, not states:
+
+- **Inbox**: notes to you, answers to a note whose card is done, answers on a card of the group Sent, and a colleague's card you follow while something on it changed.
+  The number on the tab counts these cards. A note leaves the inbox with Answer, Read or Make it a card.
+- **Sent**: the cards of notes you sent from no card and wait for.
+- **Following 3 cards**: colleagues' cards you track, while nothing changed. They are not among the blocked cards on All either.
+- **Done**: notes you answered or read, and what is over.
+
+Sent, Following and Done start folded. A note you made a card stands on the board you chose, and not here. No card can be dragged onto this tab.
+
+Above the cards stand the question which of your cards the team may see, as long as it is open (the tab has the mark "question"), the link's errors, the line "The hub does not
+answer. As of ...", and, while the team server does not answer for a minute or more (usually the VPN is off), a red-edged box "Not connected to the team server since" the time: your
+notes wait and go out by themselves. The tab has a small red flag then.
+
+**Joining a team**, and opening a new one, is in the menu of the plus button. Once a board is on a team, these two entries are gone: Leave is on the team's page, under Settings.
+
+`#team` in the address, and `#team/messages` of before 0.56.0, open this tab.
+
+### The team's page
+
+Colleagues' own cards, the numbers and the settings. The i on the team's tab opens it, and Back, or a press on any tab, leaves it. It has four tabs: Cards, People, Insights and
+Settings. The tab is in the address (`#team/cards`, `#team/people`, `#team/insights`, `#team/settings`): opening such a link opens the page on that tab. What stands above
+the cards of the team's tab stands above every tab here too.
 
 - **Cards**: one table of every teammate's shared card and your own shared cards. Columns: Person, Label, Title,
   State, Board, Deadline, Updated, Asks, Next or Waiting on, Tracked. Filters: person and state (several at once),
@@ -1936,9 +1953,6 @@ tab says "Not connected to the team server since" the time: your notes wait and 
 - **Offline**: a teammate whose presence is away, or whose board has not reconnected to the hub since the hub
   started, shows their cards with "offline, as of <last seen>" (in the Person cell, the People row and the side
   panel).
-- **Messages**: your notes received (`note-*`), those a card of yours waits on, sent with a tracking card (`track-*`), answers (`reply-*`) and
-  tracking cards (`track-card-*`), newest first: who, the note, the card it is about, status (new, taken, sent,
-  replied, done, tracking, changed, stopped) and age. A row opens that card on the Board.
 - **People**: the members table, plus each person's shared cards counted by state.
 - **Insights**: from your board's copy of the hub's insights (8 weeks), with its "As of" time: team totals per week,
   people rows (a manager sees every row, anyone else their own, as the hub decides), the work counts (see "Work on a card"), waits, deadlines, boards, and the
@@ -2014,7 +2028,7 @@ cards each answer in 0.32 s on Python 3.14 (Mac), 0.76 s on Python 3.9.
 
 ### Written overview
 
-**Write overview**, on top of the Team page's Insights tab, takes a window: Today (the last 24 hours) or 7 days. A press
+**Write overview**, on top of Insights on the team's page, takes a window: Today (the last 24 hours) or 7 days. A press
 asks your board's home session, which spends one turn on it. It reads the cards the team shares for that: your press, or your tick for the morning digest, is what hands them to it. While no session listens the request waits, up to 12 hours,
 for the next one. The box keeps the latest overview of each window, and the two buttons switch between them. Each stays
 until a new one of its window takes its place, with the time it was written, "from N cards" and how many cards changed
@@ -2081,7 +2095,7 @@ backfill on a board already connected to a 0.40.0 hub counts as this week's. A h
 
 ### Leaving
 
-`board.py team leave` (or Leave on the Team page) tells the hub. When the hub does not answer, the leave waits
+`board.py team leave` (or Leave on the team's page, under Settings) tells the hub. When the hub does not answer, the leave waits
 ("Leaving, waiting for the hub"): nothing more is shared, and the board retries until the hub confirms, then forgets
 the team. The hub deletes a member's shared cards when it leaves or is removed. A removed member's cards leave every
 viewer at once: each viewer gets a `card` event with `removed` per card.
@@ -2098,7 +2112,7 @@ The page says before you leave what stops, what stays and how many cards end. On
 - A card blocked by a teammate's card waits no more. It comes to Needs you, and says whose card it waited on.
 - A session's draft for teammates loses its receivers and says whom it was for. A draft is kept with the team it was written in
   (`toTeam`). In another team, and when it was written on a board without a team, nobody is ticked on it until you do. What
-  you had ticked goes too, and your own words stay. What you had begun to write about a teammate's card stands on the Team page after
+  you had ticked goes too, and your own words stay. What you had begun to write about a teammate's card stands on the team's page after
   you joined the next team, to copy or to discard.
 - Notes you received stay. You can finish them, but no words go out from them any more, also when you join another team
   (`team.teamLeft` on the card): the other team may have a member with the same id.
@@ -2192,7 +2206,7 @@ manager gets them. Updating again restores both, since the booleans stay in the 
 
 ### Presence
 
-The Team view lists each member's name, time zone and presence: online (their board is connected and has a page
+The team's page lists each member's name, time zone and presence: online (their board is connected and has a page
 open, seen in the last 5 minutes), idle (connected, no page open), away (not connected), with when they were last
 seen.
 

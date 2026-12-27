@@ -210,7 +210,7 @@ finish(result);
         fixture["folds"] = "default"
         result = self.probe(fixture, """
 window.board.team.take = record("take", { taken: "note-n1", label: "W80", area: "Lab", session: "beta" });
-goToTab("a:lab"); goToTab(null); goToTab("s:"); byId("head-note-n1").click(); await wait(50);
+goToTab("a:lab"); goToTab("t:team"); byId("head-note-n1").click(); await wait(50);
 const result = { choice: byId("takearea-note-n1").value };
 delete drafts["team:note-n1"]; goToTab(null); byId("head-note-n1").click(); await wait(50); result.inAll = byId("takearea-note-n1").value;
 byId("takearea-note-n1").value = "a:lab"; byId("takearea-note-n1").dispatchEvent(new Event("change"));
@@ -219,7 +219,7 @@ result.said = byId("movedText").textContent; result.open = !!byId("head-note-n1"
 byId("head-note-n2").click(); await wait(50); result.about = [!!byId("takearea-note-n2"), byId("under-note-n2").value];
 finish(result);
 """)
-        self.assertEqual((result["choice"], result["inAll"], result["said"], result["open"], result["about"]), ("s:", "s:", "It is W80 now, in Lab.", True, [False, "w1"]))
+        self.assertEqual((result["choice"], result["inAll"], result["said"], result["open"], result["about"]), ("s:", "s:", "It is W80 now, on Lab.", True, [False, "w1"]))
         self.assertEqual([body for name, body in result["calls"] if name == "take"], [{"card": "note-n1", "area": "lab"}])
 
     def test_a_tracking_card_shows_a_line_for_each_person(self):
@@ -328,14 +328,14 @@ sessionStorage.setItem("phase", JSON.stringify(result)); location.reload(); awai
         self.assertEqual((result["reloaded"], result["draft"], result["box"], result["allReloaded"]), (result["lab"], "Half typed", "Half typed", result["all"]))
 
     def test_stacked_view_comes_back_to_the_open_cards_and_the_scroll(self):
-        result = self.probe(self.fixture(), self.HELPERS + """
+        result = self.probe(dict(self.fixture(), team=test_team3_page.PageChromeTest.team(self)), self.HELPERS + """
 const result = {};
 await tab("tab-a:lab"); byId("head-a3").click(); byId("head-a5").click(); await wait(30); byId("tab-talk-a5").click(); await wait(30); window.scrollTo(0, 700); await wait(400); result.lab = at();
 await tab("tab-s:"); byId("head-h2").click(); await wait(30); window.scrollTo(0, 60); await wait(400); result.home = at();
 await tab("tab-a:lab"); result.back = [at(), inCard("a5")];
 await tab("tab-s:"); result.homeBack = at();
 // The Team page and back.
-byId("teamToggle").click(); await wait(300); window.scrollTo(0, 0); await wait(300); byId("boardTab").click(); await wait(300); result.afterTeam = at();
+byId("info-t:team").click(); await wait(300); window.scrollTo(0, 0); await wait(300); byId("teamBack").click(); await wait(300); result.afterTeam = at();
 finish(result);
 """)
         self.assertEqual(result["lab"], [["a3", "a5"], 700])

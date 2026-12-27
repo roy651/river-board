@@ -64,14 +64,14 @@ def page_function(name, html=None):
 # The page's helpers that decide a card's session and draw its session chip.
 # The session record's helpers, which the chips, the tabs and the header read (see test_sessions.py).
 RECORD_FUNCTIONS = ["sessionRecords", "nameHeard", "hooksSeen", "sessionRecord", "recordHover", "stopOf", "stopTime", "stopWords", "sessionMarks", "markSpans", "infoButton"]
-SESSION_FUNCTIONS = ["cardSession", "sessionsAtWork", "sessionNames", "sessionLabels", "sessionLabel", "sessionChip", "waits", "isBusy", "notListening", "notListeningTip"] + RECORD_FUNCTIONS
+SESSION_FUNCTIONS = ["cardSession", "worksOn", "sessionsAtWork", "sessionNames", "sessionLabels", "sessionLabel", "sessionChip", "waits", "isBusy", "notListening", "notListeningTip"] + RECORD_FUNCTIONS
 # The state the page's notListening reads: the minute, the time the page opened, and when each session's waiter left.
 # The areas behind the tabs (0.41.0), and the readable id of an ask, which most drawings use.
-AREA_FUNCTIONS = ["areaEntries", "cardArea", "areaOf", "ownKey", "tabOf", "inTab", "places", "boardTabs", "keptHere", "keepHere", "chosenTab", "chooseTab", "sessionChoiceLabel", "canMoveArea"]
+AREA_FUNCTIONS = ["areaEntries", "cardArea", "areaOf", "ownKey", "tabOf", "inTab", "places", "boardTabs", "allTabs", "isTeamKey", "groupOf", "placeShown", "workerChip", "keptHere", "keepHere", "chosenTab", "chooseTab", "sessionChoiceLabel", "canMoveArea"]
 # The rows of a card's head and of its row in the split view's list (0.52.0).
-HEAD_FUNCTIONS = ["cardPills", "numberedParts", "relationsRow", "relationLine", "areaChip", "areaName", "dragsHere"]
+HEAD_FUNCTIONS = ["cardPills", "numberedParts", "relationsRow", "relationLine", "sentFromLine", "areaChip", "areaName", "dragsHere"]
 ASK_FUNCTIONS = ["hasNumber", "cardLabel", "askId", "askChip", "isFinishAsk", "isReadAsk", "isSettled"]
-PAGE_CONSTS = ("const AREA_MAX", "const ALL_TABS", "let windowTab", "const ASK_LETTERS", "let shownTab")
+PAGE_CONSTS = ("const AREA_MAX", "const TEAM_TAB", "const ALL_TABS", "let windowTab", "const ASK_LETTERS", "let shownTab")
 # What the drawings ask of the sessions the board runs, for page code that runs by function: none here. The whole page in
 # Chrome shows them (test_driver_page_0420.py).
 NO_DRIVE = """Object.assign(globalThis, { driveOf: () => null, driveAbout: () => [], boardRuns: () => false, driveStatus: () => null, driveView: () => ({ state: "", line: "", cards: [] }), showBobAlone() {}, showAntigravityAlone() {}, showCodexAlone() {}, showSwitchedOff() {},
@@ -82,8 +82,8 @@ for (const [name, plain] of Object.entries({ explainCosts: () => "", drawExplain
   drawNewFormNames() {}, newCardSession: () => "home", newFormKept: () => null, keepDrafts() {}, showPhonePossible() {}, commandBox: () => null, blockedNote: () => null,
   movedUp: () => false, placeKey: (s) => stateKey(s), doingPill: () => [], panelKey: null, drawPlacePanel() {}, holdPlaces() {}, cardsInView: () => [], letGo: () => false, leftFor: null, liveCardOf: () => "" }))
   if (!(name in globalThis)) globalThis[name] = plain;
-// Nor of finished and waiting cards, notes to teammates, and where the person was (test_page_0430.py shows them).
-Object.assign(globalThis, { finishedUnread: () => false, blockerOf: () => null, waitLines: () => [], waitsOf: () => [], notPassed: () => false, waitersLines: () => [], noteArea: () => [], heldNotes: () => null, noteBegun: (d) => d.note !== undefined, canReopen: () => false, panel: null, checkPanel() {},
+// Nor of a team, whose tab test_team_tab_0560.py shows, nor of finished and waiting cards, notes to teammates, and where the person was (test_page_0430.py shows them).
+Object.assign(globalThis, { teamTab: () => null, onTeamTab: () => false, followsQuietly: () => false, teamOn: false, finishedUnread: () => false, blockerOf: () => null, waitLines: () => [], waitsOf: () => [], notPassed: () => false, waitersLines: () => [], noteArea: () => [], heldNotes: () => null, noteBegun: (d) => d.note !== undefined, canReopen: () => false, panel: null, checkPanel() {},
   onlyRead: () => null, comeBack() {}, settlePlace() {}, keepPlaceSoon() {}, goToTab: (key) => { chooseTab(key); render(); }, drawnTab: {}, listed: [],
   onIce: () => false, icedCards: () => [], canGoOnIce: () => false, canClose: () => false, drawIce() {}, openDrawer() { document.getElementById("archiveFold").open = true; }, sessionStorage: { getItem: () => null, setItem() {} } });
 """
@@ -2193,7 +2193,7 @@ console.log(JSON.stringify({ noCountdowns, countdowns, again, zoned, removed, ze
         for gone in ['id="alerts"', 'id="tally"', "header.top.counting"]:
             self.assertNotIn(gone, page)
         # Three icon buttons with a hover text and an accessible name, each an inline 16px SVG.
-        for button_id, name in [("newStream", "New card or board"), ("collapseAll", "Collapse all"), ("expandAll", "Expand all")]:
+        for button_id, name in [("newStream", "New card, board or team"), ("collapseAll", "Collapse all"), ("expandAll", "Expand all")]:
             self.assertIn('<button class="iconbtn" id="' + button_id + '" title="' + name + '" aria-label="' + name + '"><svg viewBox="0 0 24 24"', page)
         self.assertIn(".iconbtn svg { width: 16px; height: 16px; }", page)
 
@@ -4451,7 +4451,7 @@ console.log(JSON.stringify({ chip: textOf(chip), labels: [cardLabel(parent), car
         names = [name for name in self.RECURRING_NAMES if name not in ("isRecurring", "scheduleWords", "recurringNote", "markSchedule")]
         names += ["listRow", "pickSelected", "chooseCard", "selectCard", "showChosen", "drawSplit", "splitWidth", "storedChoice", "keepChoice", "cardPane",
                   "drawGroups", "storedFolds", "isFolded", "setFolded"]
-        consts = [line for line in page.splitlines() if line.startswith(("const LIST_MIN_WIDTH", "const GROUPS", "const FOLDED_DEFAULT", "const foldedStates"))]
+        consts = [line for line in page.splitlines() if line.startswith(("const LIST_MIN_WIDTH", "const FOLLOWING", "const GROUPS", "const FOLDED_DEFAULT", "const FOLDED_FIRST", "const foldedStates"))]
         return self.card_script(page) + self.recurring_consts(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 FakeNode.prototype.addEventListener = function (name, handler) { (this.on || (this.on = {}))[name] = handler; };
 FakeNode.prototype.replaceChildren = function (...nodes) { this.children = []; this.append(...nodes); this.scrollTop = 0; };

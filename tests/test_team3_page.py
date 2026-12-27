@@ -99,9 +99,9 @@ console.log(JSON.stringify(cases.map(([query, card, items, talk]) => matchCard(q
 STUBS = """
 const fixture = __FIXTURE__;
 const calls = [];
-// Every state's group open (0.39.0 folds Idle and Parked by default), unless the fixture gives the folds, or "default"
+// Every group open (0.39.0 folds Idle and Parked by default, and those that came in 0.56.0 are folded unless named here), unless the fixture gives the folds, or "default"
 // to keep the page's own.
-if (fixture.folds !== "default") localStorage.setItem("board-folded-states", JSON.stringify(fixture.folds || []));
+if (fixture.folds !== "default") localStorage.setItem("board-folded-states", JSON.stringify(fixture.folds || ["sent", "following", "over"]));
 window.addEventListener("error", (e) => calls.push(["error", String(e.message)]));
 window.addEventListener("unhandledrejection", (e) => calls.push(["error", String(e.reason && e.reason.message || e.reason)]));
 const record = (name, value) => async (body) => { calls.push([name, body === undefined ? null : body]); return value; };
@@ -276,13 +276,13 @@ finish(result);
 
     def test_the_team_view_draws_roster_and_overview_from_one_call(self):
         result = self.probe({"team": self.team()}, """
-byId("teamToggle").click(); await wait(100);
+byId("info-t:team").click(); await wait(100);
 const result = { searchHidden: byId("headSearch").hidden, asOf: [...byId("teamBody").querySelectorAll(".wait")].map(w => w.textContent).filter(t => t.startsWith("The hub")) };
 byId("teamTab-insights").click(); await wait(100);
 result.today = byId("teamToday").textContent;
 byId("teamTab-people").click(); await wait(50);
 result.members = byId("peopleTable").textContent;
-byId("boardTab").click(); await wait(50);
+byId("teamBack").click(); await wait(50);
 result.searchShown = !byId("headSearch").hidden;
 finish(result);
 """)
@@ -295,14 +295,14 @@ finish(result);
         names = [c[0] for c in result["calls"]]
         self.assertNotIn("overview", names)
         self.assertGreaterEqual(names.count("info"), 1)
-        # The presence calls say which view shows: the switch to Team at once, and back.
+        # The presence calls say which view shows: the Team page at once, and back.
         presence = [c[1] for c in result["calls"] if c[0] == "presence"]
         self.assertEqual(presence[-2:], [[True, "team"], [True, "board"]])
 
     def test_the_team_view_says_as_of_when_the_hub_does_not_answer(self):
         fetched = utc_in(-600)
         result = self.probe({"team": self.team(hubOk=False, fetchedAt=fetched, rosterError="The hub did not answer")}, """
-byId("teamToggle").click(); await wait(100);
+byId("info-t:team").click(); await wait(100);
 const result = { waits: [...byId("teamBody").querySelectorAll(".wait")].map(w => w.textContent), errors: [...byId("teamBody").querySelectorAll(".err")].map(e => e.textContent) };
 byId("teamTab-insights").click(); await wait(100);
 result.today = byId("teamToday").textContent;
@@ -318,7 +318,7 @@ finish(result);
     def open_teammate_card(self):
         """Steps that open Alice's W12 read-only in the Cards tab's side panel."""
         return """
-byId("teamToggle").click(); await wait(100);
+byId("info-t:team").click(); await wait(100);
 document.querySelector('#cardsTable tr[data-card="alice/a12"]').click(); await wait(100);
 """
 
@@ -438,11 +438,11 @@ finish(result);
 
     def test_a_removed_or_refused_board_shows_its_error_in_place_of_the_copy(self):
         result = self.probe({"team": self.team()}, """
-const again = async () => { byId("boardTab").click(); await wait(50); byId("teamToggle").click(); await wait(100); };
+const again = async () => { byId("teamBack").click(); await wait(50); byId("info-t:team").click(); await wait(100); };
 const look = () => ({ errors: [...byId("teamBody").querySelectorAll(".err")].map(e => e.textContent),
                       waits: [...byId("teamBody").querySelectorAll(".wait")].map(w => w.textContent).filter(t => t.startsWith("The hub") || t.startsWith("Reading")),
                       today: byId("teamToday") ? byId("teamToday").textContent : null });
-byId("teamToggle").click(); await wait(100);
+byId("info-t:team").click(); await wait(100);
 byId("teamTab-insights").click(); await wait(100);
 const result = { first: look() };
 Object.assign(fixture.team, { hubOk: false, rosterError: "The hub refused (403): forbidden" }); await again();
@@ -465,7 +465,7 @@ finish(result);
         team["overview"]["moved"] = [{"member": "bob", "memberName": "Bob", "id": "b5", "label": "W5", "title": "My own", "state": "running", "news": "Moved"}]
         mine = {"id": "b5", "label": "W5", "title": "My own", "state": "running"}
         result = self.probe({"team": team, "cards": {"bob": [mine]}, "card": {"bob/b5": {"card": mine}}}, """
-byId("teamToggle").click(); await wait(100);
+byId("info-t:team").click(); await wait(100);
 byId("teamTab-insights").click(); await wait(100);
 document.querySelector("#teamToday .teamrow.clickable").click(); await wait(100);
 finish({ offered: buttons(byId("teamCard")) });
@@ -519,7 +519,7 @@ await press(byId("teamTrack")); result.trackOpened = focused();
 await press(button(byId("trackForm"), "State changes")); result.filter = focused();
 await press(button(byId("trackForm"), "Cancel")); result.trackCancelled = focused();
 await press(byId("teamTrack")); await press(button(byId("trackForm"), "Track")); result.tracked = focused();
-byId("boardTab").click(); await wait(50);
+byId("teamBack").click(); await wait(50);
 byId("head-w9").click(); await wait(50);
 await press(button(byId("notebar-w9"), "Blocked by...")); result.blockedByOpened = focused();
 await press(button(byId("notebar-w9"), "Cancel")); result.blockedByCancelled = focused();

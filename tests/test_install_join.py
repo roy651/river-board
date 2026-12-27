@@ -48,7 +48,7 @@ class JoinTest(unittest.TestCase):
         before, after = screen.split("Go on? [Y/n]")
         self.assertIn(ASKED, before)
         self.assertIn("It makes a board for this folder", before)
-        self.assertRegex(after, r'The board is on the team ".*" now, as Alice\. Look at its Team page: ')
+        self.assertRegex(after, r'The board is on the team ".*" now, as Alice\. Look at the team\'s tab on the board: ')
         self.assertEqual(machine.request("GET", "/api/team")["link"]["name"], "Alice")
         self.kept_secret(machine, link, after + before.replace(link, ""))  # a terminal echoes nothing of the line here
 
