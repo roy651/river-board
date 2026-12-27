@@ -97,10 +97,10 @@ def readable(text):
 
 
 @contextlib.contextmanager
-def locked():
+def locked(seconds=LOCK_SECONDS):
     """One writer at a time, over all boards of the person."""
     place().mkdir(parents=True, exist_ok=True, mode=0o700)
-    deadline = time.monotonic() + LOCK_SECONDS
+    deadline = time.monotonic() + seconds
     with open(place() / LOCK, "a") as lock:   # closing the file gives the lock back
         while not board_platform.lock_exclusive(lock):
             if time.monotonic() > deadline:

@@ -1276,9 +1276,9 @@ def wait(given, session):
             mark_read_handled(server, read)
         print_wake(meta_board(board), replies, due, compact, copy, versions, board_dir(project) / "attachments", notes,
                    phone_read(project, board, read), overview, shared, home, quota)
-        rules = board_hooks.changed_rules(project, agent.current().session_id())
-        if rules:
-            print(rules)
+        kept = board_hooks.kept_since(project, agent.current().session_id())
+        if kept:
+            print(kept)
         return
 
 
