@@ -95,6 +95,8 @@ class UpdateCheckTest(BoardTest):
         (self.board_home / board_updates.OFF_FILE).unlink()
         self.github = FakeGitHub()
         self.addCleanup(self.github.stop)
+        # One check at a time runs in this process. Its thread gives the lock back a moment after its answer is kept, and the next test needs it.
+        self.addCleanup(lambda: self.assertTrue(wait_for(lambda: not board_updates.refreshing.locked(), 10)))
         host = mock.patch.object(board_updates, "RAW_HOST", self.github.host)
         host.start()
         self.addCleanup(host.stop)

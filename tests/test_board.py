@@ -2941,7 +2941,8 @@ console.log(JSON.stringify({ canWrite: state.canWrite, error: state.error, notes
         script = self.NODE_PRELUDE + self.order_script() + renaming_line + "\n" + server_down + "\n" + "\n".join(page_function(name, page) for name in names) + """
 const token = process.argv[4];
 const posted = [];
-globalThis.fetch = (path, options) => { if (options && options.method === "POST") posted.push(JSON.parse(options.body)); return realFetch(base + path, options); };
+let flying = 0;  // the writes the server has not answered yet
+globalThis.fetch = (path, options) => { if (options && options.method === "POST") posted.push(JSON.parse(options.body)); flying++; return realFetch(base + path, options).finally(() => { flying--; }); };
 eval(fs.readFileSync(standInPath, "utf8"));
 // The stand-in document grown by what a card's head uses: listeners kept per event, focus, closest, and ids found
 // in the cards last drawn.
@@ -2965,7 +2966,7 @@ const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c
 const find = (id, test) => all(cards[id]).find(test);
 document.getElementById = (id) => Object.keys(cards).map(k => find(k, n => n.id === id)).find(Boolean) || null;
 document.activeElement = null;
-const tick = () => new Promise(r => setTimeout(r, 20));
+const pause = () => new Promise(r => setTimeout(r, 20)), tick = async () => { do await pause(); while (flying); await pause(); };
 const key = (box, name) => box.on.keydown({ key: name, preventDefault() {} });
 const head = () => cards.a.children[0];
 const titleNode = () => find("a", n => n.className.split(" ")[0] === "stream-title");
