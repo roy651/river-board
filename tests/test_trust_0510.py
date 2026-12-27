@@ -73,8 +73,10 @@ class TrustTest(CodexTest):
         note, ask, _ = self.one_ask({"permit": "touch b"})
         self.answer(ask, "Deny")
         self.closed(note, ask)
-        self.store.driver.kept["careful"] = {"codex": ["cx"]}
-        self.store.driver.save()
+        self.assertTrue(wait_until(lambda: self.store.driver.kept["careful"] == {"codex": []}, 5))  # the turn's last step empties it
+        with self.store.lock:
+            self.store.driver.kept["careful"] = {"codex": ["cx"]}
+            self.store.driver.save()
         self.restart(lambda: self.rewrite(self.data / "drive.json", refused={}, careful={}))
         self.assertEqual((len(self.store.driver.kept["refused"]["codex"]), self.store.driver.kept["careful"]), (1, {"codex": ["cx"]}))
 
