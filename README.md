@@ -154,7 +154,7 @@ that owns the card.
   them. See [Tabs and areas](docs/reference.md#tabs-and-areas).
 
 - **Team boards.** A small hub on a machine the team reaches carries notes between the members' boards (a draft Claude wrote for
-  a teammate goes out at your press, never before), and each
+  a teammate goes out at your press, never before). An answer comes back to the card you asked from, and your agent sees a teammate's words only once you send them on. Each
   member's cards show read-only on the Team page. The page reads a copy your board keeps, so it answers at once. Its
   tabs: Cards, one table of the team's cards to filter, sort and group, Messages, your notes and their answers,
   People, and Insights, the team's numbers per week (a manager sees every person, everyone else the team totals and their

@@ -4,7 +4,8 @@ the board's clerk work without a model.
 Usage: python3 board.py [--project <folder>] <command> ...
 
   start                         start the server when it is not running, and open the page when no page is open
-  get <collection> <id>         one document as {"id", "data", "version"}
+  get <collection> <id>         one document as {"id", "data", "version"}. This and every other command shows a teammate's words only
+                                once the person passed them on (board_passed.py)
   list <collection>             every document of a collection, one per line
   query <collection> [field=value ...]
                                 the documents whose fields equal the values (a value is read as JSON when it can be)
@@ -19,8 +20,8 @@ Usage: python3 board.py [--project <folder>] <command> ...
   wait --session <name>         ends when a reply waits, a parked card falls due, a blocked card's nudge date comes, or
                                 a recurring card's run is past its timeout, on a card that session owns, and prints
                                 them; the home session's waiter
-                                also ends for a requested overview, for each new team note not pushed yet (an open
-                                item askedBy team with pushedAt null), for asks of agents the board runs that nobody
+                                also ends for a requested overview, for each ask of the board about the team not pushed yet (an open
+                                item askedBy team with pushedAt null; what a teammate wrote wakes nobody), for asks of agents the board runs that nobody
                                 pushed (board_agent_asks.py), and when a read of the phone page is due (see board_phone.py), for
                                 which it writes meta/mirror.pollHandled, and once for each limit about to be used up, where the
                                 person ticked that for the phone (board_usage.py)
@@ -51,7 +52,7 @@ Usage: python3 board.py [--project <folder>] <command> ...
   check [--session <name>]      the checks of the skill's "Before a report" that need no judgement
   digest [--since <ISO>] [--format md|json]
                                 the board's digest (see board_digest.py); --since defaults to the last digest, else 24 h ago
-  snapshot                      writes open.md, archived.md and snapshot.json into .claude/board/
+  snapshot                      writes open.md, archived.md and snapshot.json into .claude/board/; the last holds everything, for restore
   mirror [--off] [--slug <slug>] [--record <file> ...]
                                 plans the database writes of the phone page on claude.ai (the page --slug names, else
                                 meta/mirror.slug) and prints the plan, {"ops", "cards", "asks", "changed", "slug",
@@ -97,9 +98,9 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 the team's default for cards without a tick (admin only, through the hub)
   team send --to <id,id | all> --text <text> [--fyi] [--card <id>] [--no-track] [--title <title>]
             [--expects answer|done|read]
-                                a note to teammates; a tracking card follows the answers unless --fyi or --no-track,
-                                under --card when given, named --title. --expects says when it ends: at an answer, when
-                                it is marked done (the default), or once it is read (the note is then an FYI)
+                                a note to teammates. The card --card names waits for the answers unless --fyi or --no-track; without a
+                                card a tracking card follows them, named --title. --expects says when the wait ends: at an answer (the default on a
+                                card), when it is marked done, or never begins (read: the note is then an FYI)
   doctor [--session <name>] [--agent claude|codex|bob|antigravity]
                                 whether this session's agent is wired up to the board: one line per check (agent,
                                 hooks installed, session-start and end-of-turn hooks seen, server, waiter, Explain),

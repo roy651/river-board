@@ -634,9 +634,8 @@ for it 20 seconds later, with one push for all that waits, and not while you are
 the agent as one on the board's page does. It costs a turn of the home session. With another agent as the home session nothing is pushed,
 and the settings menu says so.
 
-A new team note pushes too, once: the home session's waiter wakes for it, and the session pushes "W5 needs you: Note
-from Bob" (or "W12.1 needs you: Bob replied" for a reply on a tracking card, or on the card your FYI note went out from). The note's own text stays off the
-phone. You still handle the note on the page.
+What a teammate writes is not pushed: a push takes a turn of the session, and no word of a teammate starts one (see [What your agent sees of a
+teammate's words](#what-your-agent-sees-of-a-teammates-words)). The phone page counts the notes that wait.
 
 ## Tabs and areas
 
@@ -761,7 +760,9 @@ ask: proceed, not yet, or drop it. A card the session parked to run a check runs
 
 ## Blocked cards
 
-Parked waits on time; blocked waits on a person or a card, and an event wakes it. A blocked card says who or what it
+Parked waits on time; blocked waits on another card, and an event wakes it. A card that waits for a teammate's answer is neither: it shows the wait beside its
+state (see [Notes](#notes)), and stands under Parked while nothing else is to do on it. A session that waits on somebody outside the team parks its card. The server goes
+on taking `blocked` with free text ("Waiting on Iris"), since older sessions write it. A blocked card says who or what it
 waits on (`blocked`, required: the server refuses a blocked card without it), and may carry `blockedBy` (the card it
 waits on) and `due`, a date to nudge on. At that date the owning session wakes with a nudge line and leaves the card
 blocked. Its pill names what it waits on, "blocked by W20.10", and opens it, and that card says "W20.11 waits on this".
@@ -1390,8 +1391,8 @@ Bob can delete or damage things. What it may never do, set in its own deny list.
 - It counts from Bob's next turn. The board starts Bob with `--auto-approve`, and never presses Allow itself. Bob still asks
   for what it finds risky or protected (`rm -rf`, its own settings folder, a path outside the project when that is not allowed),
   and its follow-up questions come as before.
-- **On a card with a teammate's text the switch does not count.** That is a card with a teammate's note, also one you took over, a
-  reply or a line of theirs, a card that tracks or waits on a teammate's, a digest with a Team section, and a card under such a card.
+- **On a card with a teammate's text the switch does not count**, from the moment you sent that text on to Bob, and on the cards under it. Before that Bob does not see
+  the text (see [What your agent sees of a teammate's words](#what-your-agent-sees-of-a-teammates-words)), and the card is like any other. A text from before 0.55.0 counts too, since each agent saw it then.
   The card above it does not count: what you write there runs without asking. On a card that counts, Bob is as it is without the switch, and its ask says "Bob asks here, since this card has a text from Alice". Replies on both kinds of card that wait
   together get two turns.
 - **The limits.** Bob has one conversation, so what it remembers from an earlier turn can include a teammate's text. Nor does the
@@ -1662,27 +1663,36 @@ Team view. The link may be `http` or `https`.
 - **One choice wherever a note goes out**, in Send to..., in a note from the Team page and in a session's draft: "I wait for an
   answer" (the default) or "Just so you know (FYI)". The line after sending says which it was: "Sent to Avery at 14:42, and
   you wait for an answer." or "Sent to Avery at 14:42 as an FYI: nothing waits."
-- **I wait for an answer** makes a tracking card under the card you sent from, in the same area, in state blocked, with a line
-  for where each person stands: "Sent, not opened yet", "Taken by Avery, no answer yet", "Answered". It moves to done when
+- **I wait for an answer** makes no second card. The card you sent it from shows the wait beside its state, whatever that is: "Waits on Avery: no answer yet",
+  "Waits on Avery: works on it since 12:40". For several people it counts: "no replies so far", "Avery replied, Iris not yet", "All replied". **Write again** and **Stop waiting**
+  stand at that line on the open card.
+  - Each answer comes to the card as an ask, under Needs you, with **That is all** and **Write back**. It shows every answer you have not read yet, oldest first, and That is
+    all reads those the page showed: one that came just before your press stays. The wait goes on while somebody else owes an answer. Write back sends a further note to those who
+    answered, "Re: ...", and waits for them again, unless you choose "Just so you know".
+  - Waiting does not stop the card. When it is idle and nothing else is open on it, it shows under Parked. Its stored state stays idle, so a session that takes it up just sets it running.
+  - After three days without a sign it asks: "No reply so far from Avery", with Write again, **Keep waiting** (the question comes again after three more days) and Stop waiting.
+  - After Stop waiting a late answer still comes to the card. Somebody who marks the note done without a word, or leaves the team, is named in an ask when nobody else owes an answer.
+  - A card that is done or archived when the answer comes stays so, and the answer gets a small incoming card. Marking such a card done says so first. A card that waits does not go on ice.
+  - A note the team's server refuses for good shows as "Your note was not sent", with the reason.
+- A note from no card (from the Team page, or `team send` without `--card`) has a tracking card, in state blocked, with a line
+  for where each person stands: "Sent, not opened yet", "Taken by Avery, no answer yet", "Answered". Tracking cards from before 0.55.0 go on in the same way. It moves to done when
   everyone answered or marked it done, and says how it ended: "Avery marked it done at 15:48 UTC, without an answer". A reply,
-  or a done with an answer, brings the card back to Needs you (state you) with Got it; Got it returns it to blocked, or to
-  done when nobody owes an answer. It shows every reply you have not read yet, oldest first, and Got it reads those the page
-  showed: one that came just before your press stays. A take, or a done without an
-  answer, only adds a line.
-- **Just so you know (FYI)** makes no card, and nothing waits. An answer still comes to the card you sent it from, as an ask
-  with Got it. When that card is done or archived, or when the note went out from no card, the answer gets a small incoming card
+  or a done with an answer, brings the card back to Needs you with Got it.
+- **Just so you know (FYI)** makes nobody wait, and you hear nothing of it. A teammate whose board is older than 0.55.0 can answer it: that comes to the card you sent it from, as an ask
+  with That is all and Write back. When that card is done or archived, or when the note went out from no card, the answer gets a small incoming card
   of its own. A hub of 0.45.0 names the note an answer is for. With an older hub, or a teammate's board before 0.45.0, the
   answer names it by its first line: then it goes to a card only when every note of that line which went to this teammate
   came from that card, else it gets a card of its own. The board remembers the notes in `.claude/board/team_sent.json`.
-- From the command line there is more: without `--fyi` and `--expects` the tracking card waits until everyone marked the note
-  done, `--expects answer` ends it at the answer, `--expects read` sends an FYI with a tracking card that ends once it is read,
-  and `--no-track` keeps none.
+- From the command line: `--expects answer` (the default from a card) ends the wait at the answer, `--expects done` once they mark it done, `--expects read` is an FYI, and `--no-track`
+  waits for nothing.
+- In the data the wait is an item on the card, `reply-<note id>`, `askedBy` "team", status `waiting`, with `note`: `ids` (the notes of this exchange), `to`, `status` per person, `expects`,
+  `title`, `sentAt` and `lastSign`. An answer turns the same item to `open`.
 - **A draft a session wrote for somebody** comes to you as an ask with the text in a box, whatever the ask's kind, and the
   teammates to tick, Everyone first. Those the draft names (`to`: a member's id, a list of them, or "all") are ticked at first;
   without a name nobody is. Someone it names who is not on the team is said beside the box, with Copy. "Send through the board" sends it as
   you left it, once, also when the hub is down at the time, and the ask then says "Sent to Avery at 14:42, and you wait for an
-  answer" with a link to the tracking card. The choice starts as the session's draft has it (`fyi`, `expects`), and yours at
-  the press counts. One tracking card follows all receivers. "I send it myself" copies the text, also for somebody
+  answer". The choice starts as the session's draft has it (`fyi`, `expects`), and yours at
+  the press counts. One wait is for all receivers. "I send it myself" copies the text, also for somebody
   outside the team. Nothing a session writes on the ask sends it. On a board without a team a draft has only its Copy button.
   - The ask closes once its note is out. One with options to choose from stays open for your choice, and so does one while an answer
     you have begun stands below the note. An ask with several notes has a box for each, and closes with the last.
@@ -1691,14 +1701,18 @@ Team view. The link may be `http` or `https`.
   - Somebody who left the team meanwhile does not hold up the others: they get the note, and the ask says who did not. With
     nobody left the ask is open again, and a card you marked done or archived meanwhile comes back with it.
 - When a teammate sends you an FYI note about one of your cards (Send to on your card on the Team page), and exactly
-  one open tracking card under that card waits on them, the note lands there as their reply instead of as a card of
+  one wait on that card is for them, the note comes to it as their answer instead of as a card of
   its own. A note that asks for an answer always gets its own card.
 - A note to you lands as a card in state incoming, at the top beside the cards that need you, and counts in the
-  header's "needs you". A note sent from a card in an area shows that area among its chips. Take it (optionally under one of your cards: it is numbered under that card and goes to
-  that card's session; else in the area of your card it is about, or the area you choose), Reply to the sender, Reply to all for a group note, or Done with an optional answer. The page
-  then opens the card and says where it is. A reply empties the box at the press and goes once; a refused one brings the text back. A
-  reply with an empty box says "Write the reply first". An FYI note has Got it and Reply; the reply is a note of its own, "Re: ...", an FYI too. No session owns an incoming card;
-  the home session only pushes it to your phone (see Phone push).
+  header's "needs you". A note sent from a card in an area shows that area among its chips. No session owns an incoming card. It has two buttons:
+  - **Answer** sends the box's text. It ends the wait of the one who asked, and the note leaves your inbox.
+  - **Make it a card** puts it on your board, under one of your cards (it is numbered under that card and goes to
+    that card's session), else in the area of your card it is about, or the area you choose. The page opens the card and says where it is, and the one who asked sees
+    that you work on it. The card keeps Answer, which leaves the card where it is, Reply to all for a group note, and Done...
+  - A note for information has **Read** alone, and its sender hears nothing.
+- An answer empties the box at the press and goes once; a refused one brings the text back. An empty box says "Write the answer first".
+- **A text that looks like it holds a secret is held**, wherever it is on its way to a teammate, by the rules of a shared card: the page says what it looks like, and
+  "Send anyway" sends it. The board's own token, its token of the team and an invite link never go out.
 - Move under... lists every open numbered card but the one the card is under already; a move the board refuses says
   why in the form.
 - A reply, take or done the hub refuses for good adds the line "Not delivered: <why>" on the note card.
@@ -1708,11 +1722,29 @@ Team view. The link may be `http` or `https`.
   reply once more for each press. The line in the Chat says how often it came. When your own press finds that its note or
   reply had gone out already, the page says so.
 - A note from a private card carries no area.
-- A recipient who leaves the team or is removed counts as finished on the tracking card, marked "left".
+- A recipient who leaves the team or is removed owes no answer any more. When nobody else does, the card asks you.
 - Lines from teammates show with their names in the card's chat. Cards of team notes stay out of the phone page
   (`board.py mirror`), since they hold teammates' words.
 - The hub stamps each recipient's status in `notes/<id>.json` with `takenAt` and `doneAt` (ISO UTC), the first time
   only. A done without a take sets both. Notes from before 0.37.0 have none.
+
+### What your agent sees of a teammate's words
+
+**Only you hand a teammate's words to your agent.** A note, an answer and a line in the chat land on the card for you. They start no turn and stand in no wake line, for Claude Code, Codex, Bob
+and Antigravity alike. Until you pass them on, the board's commands and the prompts it makes say in their place: "Avery answered. Not passed on to you."
+
+- **Send to Claude** (your agent's name) stands under an answer, with a box for what the agent should do with it, on a card made from a note ("Send the note to Claude"), and beside each line of a teammate
+  in the chat. The agent gets the words with yours, in one note on the card, and sees them on the card from then on. The answer counts as read.
+- This covers `get`, `list`, `query`, `status`, `check`, `digest`, `overview-input`, `snapshot` (`open.md` and `archived.md`), `mirror`, `push-text` and `wait`, the hooks, the replies handed to Bob, Antigravity and
+  Codex, and the rest of the card around what you press Explain on. It covers copies of the words too: the title and the Summary of a card made from a note, the title of a teammate's card you follow or wait on,
+  a pin, the Team section of a digest and the written overview.
+- A session that writes such a card whole gives back what it was shown, and the board puts the words back in their place. A write that would show them, or that sets `passedOn`, is refused.
+- **What you ask for reads teammates' texts**: "Write overview" (and your tick "Overview in the morning digest") gives the cards the team shares to the agent that writes it, and Explain gives the very text you pressed it on
+  to a call that has no tools.
+- Texts from before 0.55.0 count as not passed on. On a card you took over before, press "Send the note to Claude" once.
+- **It is a rule of the board's commands, not a wall.** The files in `.claude/board/data` and `snapshot.json` hold the words as they came, and an agent that reads files or asks the board's
+  server for whole documents (`?whole=1`, as the page does) finds them. The skill tells it not to.
+
 
 ### Sync
 
@@ -1798,11 +1830,11 @@ tab says "Not connected to the team server since" the time: your notes wait and 
   cards, done ones included, and a second click clears it.
 - **A row** opens the card read-only in a side panel: Send to <name> about this..., Track, "My card waits on
   this..." (marks one of your open cards blocked by it, as Blocked by... does) and Close. The owner gets the note as
-  "About your W12: <title>", and Take it offers that card first. Your own card's panel has "Open on the Board".
+  "About your W12: <title>", and Make it a card offers that card first. Your own card's panel has "Open on the Board".
 - **Offline**: a teammate whose presence is away, or whose board has not reconnected to the hub since the hub
   started, shows their cards with "offline, as of <last seen>" (in the Person cell, the People row and the side
   panel).
-- **Messages**: your notes received (`note-*`), sent with a tracking card (`track-*`), answers (`reply-*`) and
+- **Messages**: your notes received (`note-*`), those a card of yours waits on, sent with a tracking card (`track-*`), answers (`reply-*`) and
   tracking cards (`track-card-*`), newest first: who, the note, the card it is about, status (new, taken, sent,
   replied, done, tracking, changed, stopped) and age. A row opens that card on the Board.
 - **People**: the members table, plus each person's shared cards counted by state.
@@ -1881,7 +1913,7 @@ cards each answer in 0.32 s on Python 3.14 (Mac), 0.76 s on Python 3.9.
 ### Written overview
 
 **Write overview**, on top of the Team page's Insights tab, takes a window: Today (the last 24 hours) or 7 days. A press
-asks your board's home session, which spends one turn on it. While no session listens the request waits, up to 12 hours,
+asks your board's home session, which spends one turn on it. It reads the cards the team shares for that: your press, or your tick for the morning digest, is what hands them to it. While no session listens the request waits, up to 12 hours,
 for the next one. The box keeps the latest overview of each window, and the two buttons switch between them. Each stays
 until a new one of its window takes its place, with the time it was written, "from N cards" and how many cards changed
 since. A label in it (W12, or Avery's W12) opens the card.
@@ -1955,9 +1987,10 @@ viewer at once: each viewer gets a `card` event with `removed` per card.
 The page says before you leave what stops, what stays and how many cards end. On your board:
 
 - Notes still on their way go out before you leave, and the question says how many there are. If the hub does not answer, they are not
-  sent: their cards end with "Not sent: the hub did not take it before you left Platform." A session's ask such a note went out from is open again.
+  sent: their cards say "Not sent: the hub did not take it before you left Platform." A session's ask such a note went out from is open again.
   A note or an answer that went to the hub and got no answer can have arrived: its card says "It may not have arrived: Dan did not confirm it.",
   and its ask stays closed, so that it does not go out twice.
+- A card that waits for an answer waits no more, with the line "You left Platform. No more answers come to this note." An answer you have not read stays.
 - A tracking card, of a note you sent or of a teammate's card, is done, with the line "You left Platform. No more answers come
   to this note." One with a reply you have not read stays until you press Got it.
 - A card blocked by a teammate's card waits no more. It comes to Needs you, and says whose card it waited on.
@@ -2094,7 +2127,8 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_cards.py` | Card numbers: the next sub under a number, moving a card under another card, and moving a card to another session |
 | `skills/board/board_areas.py` | Areas: the entries of `meta/areas`, the rule that keeps a card's area and owner in step, and moving a card to an area |
 | `skills/board/board_waits.py` | Cards blocked by a card or an ask of this board, cards a session finished, opening them again, and who may set a card to done |
-| `skills/board/board_notes.py` | The words of a tracking card: where each recipient stands, and how it ended |
+| `skills/board/board_notes.py` | The wait for an answer on the card a note was sent from, and the words of a tracking card: where each recipient stands, and how it ended |
+| `skills/board/board_passed.py` | What an agent sees of a teammate's words before and after you passed them on |
 | `skills/board/board_items.py` | The readable id of an ask: its number, its letter, and finding an ask by it |
 | `skills/board/board.py` | The session's command line: reads, writes, the waiter, status, new cards, checks, snapshot, restore, the list of boards, join, and the board's sessions |
 | `skills/board/board_meters.py` | The meters' feed: the status line passes its input to it, and it writes the numbers for the board's server |
@@ -2159,6 +2193,8 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `tests/test_start_page.py`, `tests/test_launcher.py` | Tests for the start page on scratch machines with stand-ins for the agents, and for the command and the icon |
 | `tests/test_aside_0480.py` | Tests for a question of Bob's that does not hold up the rest: withdrawn, set aside, gone on with, over a restart, and a card finished in one turn |
 | `tests/test_alone_0470.py` | Tests for "Bob works without asking": the cards on which it asks all the same, the ask's words, and the list of what ran |
+| `tests/test_notes_clear_0550.py`, `tests/test_notes_page_0550.py`, `tests/test_notes_older_0550.py` | Tests for the wait on the card a note was sent from: two boards and a hub, the page, and boards of 0.45.0 and 0.54.0 |
+| `tests/test_passed_on_0550.py` | Tests that no command, hook or prompt gives an agent a teammate's words before you passed them on |
 | `tests/check.py` | The unit suite, then the scenario tests a change touches (`--run` runs named ones) |
 | `tests/scenarios/` | Scenario tests: real Claude Code conversations on this checkout, on scratch boards (see its README) |
 | `tests/test_hub.py`, `tests/test_team.py` | Tests for the hub alone, and for moves and notes between two boards and a hub on loopback |
