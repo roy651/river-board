@@ -1,9 +1,9 @@
 """Boards of a team with a real hub behind them, each with its page open in headless Chrome, driven with a real mouse and real keys. For
 test_discussions_page_0580.py."""
 
+import base64
 import shutil
 import tempfile
-import time
 from pathlib import Path
 
 from test_board import wait_until
@@ -36,7 +36,7 @@ class Person:
         self.size(width, height)
         self.go()
 
-    def size(self, width, height, touch=False):
+    def size(self, width, height):
         self.browser.send("Emulation.setDeviceMetricsOverride", self.page, width=width, height=height, deviceScaleFactor=1, mobile=False)
 
     def go(self, hash=""):
@@ -53,8 +53,8 @@ class Person:
         said = lambda: self.run("try { return !!(" + script + "); } catch (e) { return false; }")
         self.case.assertTrue(wait_until(said, seconds), (self.name, script, self.run("return document.body.innerText")[-1500:]))
 
-    def click(self, selector, hold=0.0):
-        """A press with the mouse in the middle of the element, as soon as it is there and nothing lies over it."""
+    def click(self, selector, during=lambda: None):
+        """A press with the mouse in the middle of the element, as soon as it is there and nothing lies over it. `during` runs while the button is down."""
         places = []
 
         def found():
@@ -63,13 +63,13 @@ class Person:
         self.case.assertTrue(wait_until(found, 5), (self.name, selector, places[-1]))
         x, y = places[-1]
         self.browser.send("Input.dispatchMouseEvent", self.page, type="mouseMoved", x=x, y=y)
-        for kind in ("mousePressed", "mouseReleased"):
-            self.browser.send("Input.dispatchMouseEvent", self.page, type=kind, x=x, y=y, button="left", buttons=1 if kind == "mousePressed" else 0, clickCount=1)
-            time.sleep(hold if kind == "mousePressed" else 0)
+        self.browser.send("Input.dispatchMouseEvent", self.page, type="mousePressed", x=x, y=y, button="left", buttons=1, clickCount=1)
+        during()
+        self.browser.send("Input.dispatchMouseEvent", self.page, type="mouseReleased", x=x, y=y, button="left", buttons=0, clickCount=1)
 
-    def press(self, words):
+    def press(self, words, during=lambda: None):
         """The visible button with these words."""
-        self.click('([...document.querySelectorAll("button")].find(b => b.textContent.trim() === ' + repr(words) + " && b.getClientRects().length))")
+        self.click('([...document.querySelectorAll("button")].find(b => b.textContent.trim() === ' + repr(words) + " && b.getClientRects().length))", during)
 
     def type(self, words):
         for letter in words:
@@ -81,7 +81,6 @@ class Person:
         self.browser.send("Input.dispatchKeyEvent", self.page, type="keyUp", key=name, code=name, windowsVirtualKeyCode=KEYS[name])
 
     def picture(self, path):
-        import base64
         self.run("await new Promise(done => setTimeout(done, 400));")
         Path(path).write_bytes(base64.b64decode(self.browser.send("Page.captureScreenshot", self.page, format="png")["data"]))
 

@@ -6,6 +6,7 @@ Run from the plugin folder:
   python3 -m unittest discover -s tests -p test_discussions_page_0580.py
 """
 
+import json
 import os
 import unittest
 
@@ -110,21 +111,15 @@ class PressTest(PeopleCase):
         b.until('discCards()[0].disc.lines === 3')
         self.assertFalse(b.run("return !!" + TEAM_TAB + '.querySelector(".newdot")'))
 
-    def test_a_press_is_not_lost_to_the_mark_it_sends(self):
-        """The first press on a page with unread lines tells the board that they are read, and the page is drawn again at the answer."""
-        for n in range(4):
-            card = self.opened(self.alice, "Topic " + str(n))
-            self.reaches(self.blake, card)
-        b = self.page(self.blake, "blake", height=1400)
-        b.click('[id^="tab-t:"]')
-        b.until("discCards().length === 4")
-        for card in self.rows(self.blake):
-            b.click("#head-disc-" + card)
-            b.until('document.querySelector("#line-disc-%s-1")' % card)
-            b.click("#tab-updates-disc-" + card, hold=0.1)
-            b.until('document.querySelector("#tab-updates-disc-%s").getAttribute("aria-selected") === "true"' % card, 2)
-            b.click("#head-disc-" + card)
-            self.until(lambda: self.rows(self.blake)[card]["read"] == 1)
+    def test_a_line_that_comes_while_the_mouse_is_down_does_not_take_the_press(self):
+        card = self.opened(self.alice)
+        self.reaches(self.blake, card)
+        b = self.page(self.blake, "blake")
+        self.discussion(self.blake, card, b)
+        b.until(LINES + ".length === 1")
+        b.press("Actions", during=lambda: (self.says(self.alice, card, "One more."), b.until('discCards()[0].disc.lines === 2'), b.run("await new Promise(done => setTimeout(done, 200))")))
+        self.assertFalse(b.run('return document.getElementById("actionsmenu-disc-%s").hidden' % card))
+        b.until(LINES + ".length === 2")  # and the line shows once the button is up
 
     def test_a_line_below_the_window_is_not_read(self):
         cards = [self.opened(self.alice, "Topic " + str(n)) for n in range(3)]
@@ -285,10 +280,39 @@ class PressTest(PeopleCase):
         for tab, inside in (("talk", ".said .txt"), ("updates", '[id^="summary-"]')):
             a.click("#tab-" + tab + "-disc-" + card)
             a.until("document.querySelector('.disc " + inside + "')")
-            found = a.run("""document.activeElement.blur(); const sel = getSelection(), range = document.createRange(); range.selectNodeContents(document.querySelector('.disc %s')); sel.removeAllRanges(); sel.addRange(range);
+            found = a.run("""pinsOn = true; render(); document.activeElement.blur(); const sel = getSelection(), range = document.createRange(); range.selectNodeContents(document.querySelector('.disc %s')); sel.removeAllRanges(); sel.addRange(range);
 await new Promise(done => setTimeout(done, 200)); const box = document.querySelector(".stream.disc");
 return [sel.toString().length > 5, pinSel.hidden, askSel.hidden, box.querySelectorAll(".pinrow, .pinbtn, .askbtn, .keepicon").length, /Claude|Needs you|Remind/.test(box.textContent)];""" % inside)
             self.assertEqual(found, [True, True, True, 0, False], tab)
+
+    def test_words_begun_in_a_team_one_leaves_are_kept_for_the_person(self):
+        card = self.opened(self.alice)
+        self.reaches(self.blake, card)
+        b = self.page(self.blake, "blake")
+        self.discussion(self.blake, card, b)
+        b.click(self.box(card))
+        b.type("Half a thought")
+        self.team(self.blake, "leave")
+        b.run("await loadTeam()")
+        found = b.run('return [discCards().length, !!document.getElementById("group-talks"), Object.values(sendingTo).map(f => [f.left, f.text]), Object.keys(drafts).filter(key => key.includes("disc-"))]')
+        self.assertEqual(found, [0, False, [["the discussion \u201c" + TITLE + "\u201d", "Half a thought"]], []])
+
+    def test_a_line_that_was_refused_goes_back_into_the_box(self):
+        card = self.opened(self.alice)
+        a = self.page(self.alice, "alice")
+        self.discussion(self.alice, card, a)
+        self.alice.stop()
+        (self.alice.board_dir / "team_marks.json").write_text(json.dumps({"cards": {}, "refused": [
+            {"press": press(), "card": card, "title": TITLE, "text": "One line too many", "why": "a card holds at most 2000 lines", "at": "2026-12-01T10:00:00Z"},
+            {"press": press(), "card": "another-card", "title": "Prices", "text": "Gross.", "why": "no such team card", "at": "2026-12-01T10:00:00Z"}]}))
+        self.alice.start()
+        a.go()
+        a.until('document.querySelectorAll(".said.refused").length === 2')
+        self.assertIn("You, not posted, in Prices", a.run('return document.querySelector("#group-talks > .groupcards > .refused").textContent'))
+        a.press("Put it in the box")
+        a.until('document.querySelector("%s").value === "One line too many"' % self.box(card))
+        a.press("Put it away")
+        a.until('!document.querySelector(".said.refused")')
 
     def test_the_links_of_it_are_its_artifacts(self):
         card = self.opened(self.alice, text="The calm one: https://claude.ai/public/artifacts/0a1b2c3d-1111-2222-3333-444455556666")

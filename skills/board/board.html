@@ -10171,7 +10171,7 @@ for (const name of ["pointerup", "keyup", "pointermove", "scroll"]) document.add
 let discPressing = false, discLater = false;
 function discRender() { if (discPressing) discLater = true; else renderSoon(); }
 document.addEventListener("pointerdown", () => { discPressing = true; }, true);
-for (const name of ["pointerup", "pointercancel", "dragend", "blur"]) window.addEventListener(name, () => { discPressing = false; if (discLater) { discLater = false; renderSoon(); } }, true);
+for (const name of ["pointerup", "pointercancel", "dragend", "blur"]) window.addEventListener(name, (ev) => { if (name === "blur" && ev.target !== window) return; discPressing = false; if (discLater) { discLater = false; renderSoon(); } }, true);
 
 function discName(person) { return person && person.id === myId() ? "You" : person && person.name || "Somebody"; }
 // The chat's lines, newest first, as chatLines gives a card's. What is on its way stands on top.
