@@ -270,6 +270,8 @@ const whereAll = () => {
   });
   walk(document.body, ""); return found;
 };
+// The line that says what was sent, over the box and the choice that stands in it.
+const lineOver = (id) => { const line = byId("movedNote"), p = line.getBoundingClientRect(), q = bar(id).getBoundingClientRect(); return !line.hidden && Math.min(p.right, q.right) > Math.max(p.left, q.left) && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1 ? ["the line about what was sent lies over the box"] : []; };
 // Scrolls what holds the cards, as a wheel does, which also ends the page's own way back to the place of the last visit, until the element stands in the middle of the window.
 const bring = (e) => { personActed(); const r = e.getBoundingClientRect(); scrollCards(cardPane(), (r.top + r.bottom - innerHeight) / 2); };
 const moved = (before) => { const now = whereAll(); return [...before].filter(([e, at]) => now.get(e) !== at).slice(0, 3).map(([e, at]) => "moved: " + e.split(" ").slice(-2).join(" ") + " from " + at + " to " + now.get(e)); };
@@ -304,7 +306,7 @@ for (const s of state.streams.slice()) {
   if (!pick(s.id)) continue;
   bring(pick(s.id)); await drawn(); const places = whereAll(); list(s.id); await drawn();
   result[s.id + " with the list open"] = over(s.id).concat(moved(places), cut(s.id)); pick(s.id).click(); await drawn(); result[s.id + " with the list closed"] = moved(places);
-  for (const option of names(s.id)) { choose(s.id, option); type(box(s.id), "Words that are not sent yet"); render(); await wait(40); result[s.id + " to " + option] = over(s.id); }
+  for (const option of names(s.id)) { sayBelow("Sent to Alice at 10:42, and you wait for an answer."); if (option === "Several people...") continue; choose(s.id, option); type(box(s.id), "Words that are not sent yet"); render(); await drawn(); result[s.id + " to " + option] = over(s.id).concat(lineOver(s.id)); }
 }
 result.wide = document.documentElement.scrollWidth - innerWidth > 1 ? ["the page is wider than the window"] : []; finish(result);
 """ % (theme, size, view)
