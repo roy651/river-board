@@ -364,7 +364,7 @@ finish({ asked });
     def test_the_last_admin_is_told_what_the_team_loses(self):
         asked = self.leave(["bob"])
         self.assertIn("You are the team's last admin", asked)
-        for lost in ("invite", "remove", "default", "areas", "permissions", "hub's command line"):
+        for lost in ("invite", "remove", "default", "boards", "permissions", "hub's command line"):
             self.assertIn(lost, asked)
         self.assertNotIn("last admin", self.leave(["bob", "alice"]))
 

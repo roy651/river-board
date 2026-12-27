@@ -15,7 +15,7 @@ GROUPS = {
     "Agents": ["bobAlone", "antigravityAlone", "overviewInDigest", "echoReplies", "explainWith"],
     "Phone": ["mirrorWanted", "mirrorHint", "pushNumbersOnly", "done", "results", "due", "quota", "quietOn", "quietFrom", "quietTo", "pollHours", "phoneNeedsClaude"],
     "Look": ["themeOpts", "paletteOpts", "sizeOpts", "widthOpts"],
-    "Board": ["titleOpen", "titleInput", "clocksOpen", "clocksInput", "tzSelect", "tzInput", "manualShow", "alertsShow", "pinsShow", "logShow", "stickyShow"],
+    "Workspace": ["titleOpen", "titleInput", "clocksOpen", "clocksInput", "tzSelect", "tzInput", "manualShow", "alertsShow", "pinsShow", "logShow", "stickyShow"],
     None: ["metersHint", "menuHint", "newsOpen", "doctorOpen", "installApp", "menuVersion"]}
 
 
