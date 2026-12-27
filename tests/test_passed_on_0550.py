@@ -60,6 +60,7 @@ class BoardOfWords(NotesCase):
         self.team(self.avery, "done", card="note-" + read, text="Yes, " + word("readanswer") + ".")
         self.answered(self.open_answer), self.answered(read)
         self.team(self.roy, "done", card="w12", item="reply-" + read)
+        self.read_answer = read
 
         # A note taken over, one still in the inbox, one about a card, and one for information.
         for name, fyi in (("taken", False), ("inbox", False), ("forinformation", True)):
@@ -235,13 +236,13 @@ class HiddenTest(BoardOfWords):
         self.assertEqual(self.leaks(printed), {})
 
     def test_an_agent_cannot_pass_them_on_itself(self):
-        item, line = "reply-" + self.open_answer, next(key for key, data in self.docs(self.roy, "talk").items() if word("answer") in json.dumps(self.roy.docs("talk")[key]))
-        for args in (("items", item, {"passedOn": "2026-12-27T10:00:00Z"}), ("items", item, {"by": None}), ("items", item, {"askedBy": "you"}), ("items", item, {"replies": []}), ("talk", line, {"who": "you"}), ("talk", line, {"passedOn": "x"}),
+        item, line = "reply-" + self.read_answer, next(key for key, data in self.docs(self.roy, "talk").items() if word("answer") in json.dumps(self.roy.docs("talk")[key]))
+        for args in (("items", item, {"passedOn": "2026-12-27T10:00:00Z"}), ("items", item, {"by": None}), ("items", item, {"askedBy": "you"}), ("items", item, {"replies": []}), ("items", "reply-" + self.open_answer, {"by": None}), ("talk", line, {"who": "you"}), ("talk", line, {"passedOn": "x"}),
                      ("streams", self.taken, {"team": {"passedOn": "x"}}), ("streams", self.taken, {"team": None}), ("streams", "digest", {"run": None}), ("pins", "pin", {"stream": "blocked"})):
             with self.subTest(args):
                 done = self.roy.cli("update", args[0], args[1], "--data", json.dumps(args[2]))
                 self.assertNotEqual(done.returncode, 0, done.stdout)
-                self.assertIn("pass", done.stderr)
+                self.assertRegex(done.stderr, "passed on to you|passes a teammate's words on|is between the person and their team")
         self.assertEqual(self.leaks({"items": self.run_board("claude", "list", "items"), "talk": self.run_board("claude", "list", "talk"), "streams": self.run_board("claude", "list", "streams")}), {})
 
     def test_a_session_that_writes_a_card_whole_loses_no_word_of_it(self):
