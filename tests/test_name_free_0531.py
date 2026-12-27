@@ -178,11 +178,14 @@ class PressTest(NameBase):
         self.start_server()
         hook = self.waker()
         self.waits(ALPHA_ID, hook)
-        for told in (board_offers.now_iso(), (datetime.now(timezone.utc) + timedelta(seconds=2)).strftime("%Y-%m-%dT%H:%M:%SZ")):  # the second is of a press that was moved on itself
+        for ahead in (0, 2):  # the second is of a press that was moved on itself
+            told = (datetime.now(timezone.utc) + timedelta(seconds=ahead)).strftime("%Y-%m-%dT%H:%M:%SZ")
             board_offers.write_json(board_offers.path_of(self.project, ALPHA_ID), dict(board_offers.offer_of(self.project, ALPHA_ID), told=told))
             self.assertEqual(self.press(name="web-shop")[0], 200)
             self.assertGreater(board_offers.answer_of(self.project, ALPHA_ID)["at"], told)
-        self.assertEqual(self.said(hook)[0], 2)
+            # The hook that heard the first press notes it in the same file, so it has ended before the next one is set.
+            self.assertEqual(self.said(hook or self.waker(session=self.claude, source=None))[0], 2)
+            hook = None
 
 
 class GraceTest(NameBase):
