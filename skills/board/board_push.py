@@ -104,7 +104,7 @@ def card_push_text(board, card_ids, link="", results=()):
     finished = {item.get("stream") for item in board["items"] if item.get("status") == "open" and board_items.is_finish_ask(item)}
     kinds_of = {card_id: "results" if card_id in results else "done" if card_id in finished else card_kind(card, found) for card_id, card in found.items()}
     cards = [found[card_id] for card_id in dict.fromkeys(card_ids) if card_id in found]
-    cards = [card for card in cards if not card.get("archived") and ("team" not in card or kinds_of[card["id"]] == "unblocked")
+    cards = [card for card in cards if not card.get("archived") and (card.get("team") is None or kinds_of[card["id"]] == "unblocked")
              and kinds_of[card["id"]] and (kinds.get(kinds_of[card["id"]]) is True or card["id"] in results)]
     if not cards:
         return ""

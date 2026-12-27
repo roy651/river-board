@@ -7,7 +7,7 @@ entry's session. A name without an entry is a tag only, and the card sits in its
 
 import re
 
-from board_cards import Refused, move_session_writes, whole
+from board_cards import Refused, leaves_the_team, move_session_writes, whole
 
 DOCUMENT = "areas"  # in `meta`
 HOME = "homeSession"  # in `meta`: the home session's name as the areas were last written for it (Store.follow_home)
@@ -213,11 +213,12 @@ def move_area_writes(cards, entries, card_id, area_id, session, with_subs, home,
     if card is None:
         raise Refused(404, "no card " + card_id)
     target, name = entry["session"] if entry else session, entry["name"] if entry else None
+    from_team = leaves_the_team(card)
     subs = open_descendants(cards, card_id) if with_subs else []
     if target == (card["data"].get("owner") or home):
         if card["data"].get("archived"):
             raise Refused(400, "an archived card moves to no board")
-        if (area_name(card["data"]) or None) == name and not subs:
+        if (area_name(card["data"]) or None) == name and not subs and not from_team:
             raise Refused(409, "the card is on that board already")
         writes = [{"op": "update", "collection": "streams", "doc_id": card_id, "data": {"area": name}}]
     else:
@@ -225,6 +226,7 @@ def move_area_writes(cards, entries, card_id, area_id, session, with_subs, home,
         writes[0]["data"]["area"] = name
         along = " with " + str(len(subs)) + (" sub-card" if len(subs) == 1 else " sub-cards") if subs else ""
         writes[1]["data"]["title"] += (", to the board " + name if name else "") + along
+    writes[0]["data"].update(from_team)
     for sub in subs:
         fields = {"area": name}
         if (cards[sub]["data"].get("owner") or home) != target:

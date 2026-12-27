@@ -35,13 +35,15 @@ def ago(**time):
 class NotesCase(unittest.TestCase):
     """A hub, Roy's board with the card w12, and the boards of his team."""
 
+    ASKER = "Roy"
+
     def setUp(self):
         board_environment(self)
         often = mock.patch.dict(os.environ, {"RIVER_BOARD_TEAM_POLL_SECONDS": "1", "RIVER_BOARD_TEAM_POLL_TEAM_SECONDS": "1"})  # a board knows a new member's name at its next read
         often.start()
         self.addCleanup(often.stop)
         self.hub = HubFixture(self).start()
-        self.roy = self.joined("Roy")
+        self.roy = self.asker = self.joined(self.ASKER)
         self.write(self.roy, "streams", "w12", no=12, title="Web shop", state="idle")
 
     def joined(self, name):
@@ -563,7 +565,7 @@ class PlaceTest(unittest.TestCase):
 
     def test_the_rule_on_the_page(self):
         page = PAGE.read_text(encoding="utf-8")
-        rules = "\n".join(re.search(r"^" + start + r".*$", page, re.MULTILINE).group(0) for start in (r"const STATE_ORDER = ", r"function stateKey\(", r"function movedUp\(", r"function parksItself\(", r"function ownPlace\("))
+        rules = "\n".join(re.search(r"^" + start + r".*$", page, re.MULTILINE).group(0) for start in (r"const STATE_ORDER = ", r"function stateKey\(", r"function movedUp\(", r"function parksItself\(", r"function followsQuietly\(", r"function ownPlace\("))
         script = ("const state = {items: []};\n" + rules + "\nconst facts = (s) => ({ asked: state.items.filter(i => i.stream === s.id && i.askedBy !== 'you') });\n"
                   "const out = JSON.parse(process.argv[1]).map(([card, items]) => { state.items = items; return ownPlace(card); }); console.log(JSON.stringify(out));")
         cases = self.cases()

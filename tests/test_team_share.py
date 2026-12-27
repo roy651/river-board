@@ -59,7 +59,7 @@ class SharingTest(unittest.TestCase):
             write(member, card_id, **data)
         result = member.cli("team", "join", self.hub.invite(name, role), "--tz", "Europe/London")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout)["sharing"], "waits for your choice on the Team page")
+        self.assertEqual(json.loads(result.stdout)["sharing"], "waits for your choice on the team's tab")
         self.assertTrue(wait_until(lambda: member.team_state() == "connected", 10))
         ignored = set((member.board_dir / ".gitignore").read_text().splitlines())
         self.assertTrue({"team_shared.json", "team_removals.json"} <= ignored, ignored)
@@ -265,8 +265,9 @@ class SharingTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: seen(bob, "alice") == [], 5))
         status, sent = bob.call("POST", "/api/team/send", {"to": ["alice"], "text": "And now?", "about": {"member": "alice", "card": "w12"}})
         self.assertEqual(status, 200)
-        self.assertTrue(wait_until(lambda: str((bob.card(sent["tracking"]) or {}).get("blocked")).startswith("Not sent: "), 10), bob.card(sent["tracking"]))
-        self.assertIn("not shared", bob.card(sent["tracking"])["blocked"])
+        waits = lambda: bob.docs("items")[sent["waits"]]["data"]
+        self.assertTrue(wait_until(lambda: waits()["title"] == "Your note was not sent", 10), waits())
+        self.assertIn("not shared", str(waits()["blocks"]))
 
     def test_a_note_about_my_card_answers_my_open_note_to_its_sender(self):
         """W12 waits for Bob's answer to Alice's note. Bob's note about W12, from the Team page, comes to it as that answer, and no card of

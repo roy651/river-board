@@ -9,6 +9,7 @@ import json
 import unittest
 
 import test_notes_0430
+import test_team
 from test_hub import wait_until
 
 import board_items
@@ -33,6 +34,10 @@ class Base(test_notes_0430.NotesTest):
     def send(self, member, to="bob", text="The release is out.\nIt has the fix.", **body):
         return self.call(member, "send", to=[to], text=text, **body)["note"]
 
+    def sent_before(self, member, **body):
+        """A note from no card with the card that a board before 0.55.0 made for it."""
+        return test_team.older(member, self.call(member, "send", **dict({"to": ["bob"], "text": "The release is out.\nIt has the fix."}, **body)), body["expects"])["note"]
+
     def item(self, member, item_id):
         doc = member.docs("items").get(item_id)
         return doc["data"] if doc else None
@@ -51,13 +56,13 @@ class ChoiceTest(Base):
         self.put(alice, "w3", no=3, title="Home", state="idle")
         self.assertEqual([self.item(alice, "reply-" + self.send(alice, card=card, **WAITS))["stream"] for card in ("w1", "w2", "w3")], ["w1", "w2", "w3"])
         self.assertEqual(set(alice.docs("streams")), {"w1", "w2", "w3"})
-        # From a card that takes no answer, the tracking card is in its area.
+        # From a card that takes no answer, the note gets a card of its own, which is its session's and on the team's tab.
         self.put(alice, "w1", no=1, title="Release", state="done", area="Lab", owner="beta")
-        track = alice.card("track-" + self.send(alice, card="w1", **WAITS))
-        self.assertEqual((track["parent"], track["owner"], track["area"]), ("w1", "beta", "Lab"))
-        self.assertEqual(alice.card("track-" + self.send(alice, **WAITS)).get("owner"), None)  # from no card
-        # It follows the hub, so its area's session has nothing to do about it.
-        self.assertNotIn("To Bob", alice.cli("check", "--session", "beta").stdout)
+        asked = alice.card("ask-" + self.send(alice, card="w1", **WAITS))
+        self.assertEqual((asked["team"]["sentFrom"], asked["owner"], asked.get("area")), ("w1", "beta", None))
+        self.assertEqual(alice.card("ask-" + self.send(alice, **WAITS)).get("owner"), None)  # from no card
+        # It waits, so its session has nothing to do about it.
+        self.assertNotIn("Ask Bob", alice.cli("check", "--session", "beta").stdout)
 
     def test_an_awaited_note_ends_at_the_answer(self):
         alice, bob = self.pair()
@@ -67,7 +72,7 @@ class ChoiceTest(Base):
         self.opened(alice, "reply-" + note)
         self.call(alice, "done", card="w1", item="reply-" + note)
         self.assertEqual((self.item(alice, "reply-" + note)["status"], alice.card("w1")["state"]), ("closed", "idle"))
-        note = self.send(alice, **WAITS)  # from no card
+        note = self.sent_before(alice, **WAITS)  # from no card, on a board before 0.55.0
         self.call(bob, "reply", card=self.arrives(bob, note), text="Have it.")
         self.opened(alice, "track-" + note)
         self.got_it(alice, "track-" + note)
@@ -157,7 +162,7 @@ class ChoiceTest(Base):
     def test_got_it_reads_only_the_replies_the_page_showed(self):
         alice, bob = self.pair()
         self.put(alice, "w1", no=1, title="Card", state="idle")
-        awaited, waits, told, loose = self.send(alice, card="w1", text="Awaited", **WAITS), self.send(alice, text="Waits", **WAITS), self.send(alice, card="w1", text="Told", **FYI), self.send(alice, text="Loose", fyi=False, track=False)
+        awaited, waits, told, loose = self.send(alice, card="w1", text="Awaited", **WAITS), self.sent_before(alice, text="Waits", **WAITS), self.send(alice, card="w1", text="Told", **FYI), self.send(alice, text="Loose", fyi=False, track=False)
         for item_id, note, body in (("reply-" + awaited, awaited, {"card": "w1", "item": "reply-" + awaited}), ("track-" + waits, waits, {"card": "track-" + waits}), ("reply-" + told, told, {"card": "w1", "item": "reply-" + told}), ("reply-" + loose, loose, {"card": "reply-" + loose})):
             with self.subTest(item_id):
                 received = self.arrives(bob, note)
@@ -290,7 +295,7 @@ class DraftTest(Base):
 class RepliesTest(Base):
     def test_every_reply_not_read_yet_oldest_first(self):
         alice, bob = self.pair()
-        note = self.send(alice, **WAITS)
+        note = self.sent_before(alice, **WAITS)
         received = self.arrives(bob, note)
         self.call(bob, "reply", card=received, text="test")
         self.opened(alice, "track-" + note)

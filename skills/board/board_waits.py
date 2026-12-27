@@ -67,14 +67,15 @@ def name_of(card):
 
 
 def role_of(card):
-    """A team card's role: recipient, sender or answers, "track" for a card that follows a teammate's, else ""."""
-    team = card["data"].get("team")
+    """A team card's role: recipient, asked (the person's own card for a note sent from no card), sender or answers, "track" for a card that
+    follows a teammate's, else ""."""
+    team = card["data"].get("team") if card else None
     return (team.get("role") or "track") if isinstance(team, dict) else ""
 
 
 def is_ordinary(card):
-    """A card a session works on: no team card, or a teammate's note the person took."""
-    return role_of(card) in ("", "recipient")
+    """A card a session works on: no team card, a teammate's note the person took, or a card with what the person asked."""
+    return role_of(card) in ("", "recipient", "asked")
 
 
 def is_settled(item):

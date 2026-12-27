@@ -61,7 +61,7 @@ def waiting(board, now):
         card, opened = cards.get(item.get("stream")), parse_time(item.get("agentAskAt"))
         if not is_marked(item) or not is_ask(item) or item.get("pushedAt") is not None or opened is None or now - opened > PUSH_WITHIN:
             return False
-        if card is None or card.get("archived") or card.get("state") == "done" or "team" in card:  # the phone holds no team card
+        if card is None or card.get("archived") or card.get("state") == "done" or card.get("team") is not None:  # the phone holds no team card
             return False
         if board_items.is_finish_ask(item) and not done_ticked:
             return False

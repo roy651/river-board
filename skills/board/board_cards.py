@@ -115,7 +115,7 @@ def move_under_writes(cards, card_id, parent_id):
             sub = last
         fields = {"no": no, "sub": sub}
         if doc is card:
-            fields["parent"] = parent_id
+            fields.update(leaves_the_team(card), parent=parent_id)
         if label_of(doc["data"]):
             fields["formerNo"] = label_of(doc["data"])
         if team_note:
@@ -193,6 +193,13 @@ def move_out_writes(cards, meta, card_id):
         card_fields.update({"repeat": dict(recurring(card), lastSub=last)} if recurring(card) else {"lastSub": last})
     writes.append({"op": "update", "collection": "streams", "doc_id": parent["id"], "data": {}, "if_version": parent["version"]})
     return writes, moved
+
+
+def leaves_the_team(card):
+    """The fields that make a card with what the person asked the team (role asked) one like any other, once they move it to a board or
+    under a card. It stays private, and its wait stays on it."""
+    team = card["data"].get("team")
+    return {"team": None} if isinstance(team, dict) and team.get("role") == "asked" else {}
 
 
 def move_session_writes(cards, card_id, session, home, now):

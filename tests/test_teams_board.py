@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_team3_page  # noqa: E402
 from test_board import CHROME  # noqa: E402
 from test_hub import HubFixture, shared, wait_until  # noqa: E402
-from test_team import Board, board_environment  # noqa: E402
+from test_team import Board, board_environment, older  # noqa: E402
 
 
 class BoardsTest(unittest.TestCase):
@@ -276,15 +276,15 @@ class LeaveTest(BoardsTest):
     def test_a_note_the_hub_never_took_says_so(self):
         self.hub.stop()
         self.assertTrue(wait_until(lambda: self.alice.team_state() == "retrying", 15))
-        waits, told = self.send(self.alice, "Please stop the release")["tracking"], self.send(self.alice, "It is out", card="w2", fyi=True)
+        note, told = self.send(self.alice, "Please stop the release"), self.send(self.alice, "It is out", card="w2", fyi=True)
         self.assertEqual(self.ok(self.alice, "GET", "/api/team")["link"]["unsent"], 2)
         self.assertIn("pending", self.ok(self.alice, "POST", "/api/team/leave", {}))
-        line = "Not sent: the hub did not take it before you left Team."
+        waits, line = note["tracking"], "Not sent: the hub did not take it before you left Team"
         for moment in ("while the leave waits", "after it"):
             with self.subTest(moment):
                 card = self.alice.card(waits)
-                self.assertEqual((card["state"], card["summary"], card["blocked"]), ("done", line, None))
-                self.assertIn(line, self.lines(self.alice, waits))
+                item = self.alice.docs("items")[note["waits"]]["data"]
+                self.assertEqual((card["state"], item["title"], item["blocks"]), ("idle", "Your note was not sent", [{"t": "p", "v": line}]))  # it stays, with the words, until the person read that
                 self.assertIn("Not delivered: the hub did not take it before you left Team", self.lines(self.alice, "w2"))
             if moment == "while the leave waits":
                 self.hub.restart()
@@ -370,7 +370,7 @@ class LeaveTest(BoardsTest):
 
     def test_leaving_ends_what_followed_the_team(self):
         alice, dan = self.alice, self.dan
-        waits, answered = self.send(alice, "Can you review?")["tracking"], self.send(alice, "And this?")
+        waits, answered = older(alice, self.send(alice, "Can you review?"))["tracking"], older(alice, self.send(alice, "And this?"))
         self.assertTrue(wait_until(lambda: "note-" + answered["note"] in dan.docs("streams"), 10))
         self.ok(dan, "POST", "/api/team/reply", {"card": "note-" + answered["note"], "text": "Yes, tomorrow"})
         self.assertTrue(wait_until(lambda: alice.card(answered["tracking"])["state"] == "you", 10))

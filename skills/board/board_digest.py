@@ -321,6 +321,8 @@ def stalled_entries(live, now):
         updated = board.parse_time(card.get("updatedAt")) if card.get("updatedAt") else None
         quiet = now - updated if updated else None
         state = card.get("state")
+        if state == "blocked" and isinstance(card.get("team"), dict) and card["team"].get("track"):
+            continue  # it follows a teammate's card, and waits for nothing
         if state == "running" and (quiet is None or quiet > STALLED_RUNNING):
             found.append(entry(card, "running, no update for " + (age(updated, now) if updated else "an unknown time")))
         elif state == "blocked" and (quiet is None or quiet > STALLED_WAITING):

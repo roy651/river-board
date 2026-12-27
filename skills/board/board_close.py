@@ -66,7 +66,7 @@ def why_not(store, card):
         return "is a teammate's note: its own Done asks what to tell them"
     if role == "sender" and board_notes.still_waits(data):
         return "follows a note you sent: it ends with Stop waiting or Got it"
-    if role and role != "sender":
+    if role not in ("", "sender", "asked"):
         return "follows a teammate's card or note: it ends with Stop tracking or Got it"
     if any(board_items.is_read_ask(item["data"]) and item["data"].get("status") == "open" for item in unsettled(store, card)):
         return "waits for your Read, which closes it"

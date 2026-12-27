@@ -194,7 +194,7 @@ class FilesTest(LinkCase):
         """Also when the outbox is in use at that moment: left there, it would go out although the person was told it failed."""
         self.link.names["bob"] = "Bob"
         ids = iter(["one", "two"])
-        with on_windows(), swaps_refused("track-one.json", lambda n: True), swaps_refused("track-two.json", lambda n: True), swaps_refused("outbox.json", lambda n: n == 2), \
+        with on_windows(), swaps_refused("ask-one.json", lambda n: True), swaps_refused("ask-two.json", lambda n: True), swaps_refused("outbox.json", lambda n: n == 2), \
                 mock.patch.object(board_team, "new_id", lambda: next(ids)), self.assertRaises(board_team.Refused) as refused:
             board_team.files_tried(lambda: self.link.send({"to": ["bob"], "text": "Hi"}))
         self.assertIn("the batch was not applied", str(refused.exception))
@@ -253,7 +253,7 @@ class FilesTest(LinkCase):
         with on_windows(), reads_refused("outbox.json", 2):
             sent = board_team.files_tried(lambda: self.link.send({"to": ["bob"], "text": "Hi"}))
         self.assertEqual([entry["clientId"] for entry in self.read("outbox.json")], [sent["note"]])
-        self.assertEqual([card for card in self.store.docs["streams"] if card.startswith("track-")], [sent["tracking"]])
+        self.assertEqual([card for card in self.store.docs["streams"] if card.startswith("ask-")], [sent["tracking"]])
 
     def test_broken_json_is_read_as_before(self):
         (self.board_dir / "outbox.json").write_text("{not json")
@@ -580,11 +580,11 @@ class PageTest(LinkCase):
         result = probe_in_frame(self, 1280, {"docs": {"streams": [card("w1", 1, "idle")], "items": [], "talk": [], "meta": []}, "team": team}, """
 await wait(300);
 showTeamPage(true); await wait(300);
-finish({ lines: [...document.querySelectorAll("#teamBody .wait")].map(n => n.textContent), tip: byId("teamToggle").title });
+finish({ lines: [...document.querySelectorAll("#teamBody .wait")].map(n => n.textContent), tip: byId("tab-" + teamTab().key).title });
 """, ["--virtual-time-budget=20000"])
         self.assertTrue(any(line.startswith(WORDS) and "team_state.json" in line for line in result["lines"]), result)
         self.assertFalse(any("Not connected" in line or "the hub did not answer" in line for line in result["lines"]), result)
-        self.assertEqual(result["tip"], "")
+        self.assertNotIn("does not answer", result["tip"])
 
 
 if __name__ == "__main__":

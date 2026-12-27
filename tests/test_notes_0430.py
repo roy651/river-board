@@ -162,16 +162,17 @@ class SendTest(NotesTest):
         self.put(alice, "w12", no=12, title="Release", state="you")
         press = {"to": ["bob"], "text": "Out", "clientId": "press-0123456789"}
         self.assertEqual(alice.call("POST", "/api/team/send", press)[0], 200)
-        self.assertTrue(wait_until(lambda: alice.card("track-press-0123456789")["blocked"] == "Sent, not opened yet", 10))
+        arrived = lambda: (alice.docs("items").get("reply-press-0123456789") or {"data": {"note": {"onItsWay": True}}})["data"]["note"].get("onItsWay") is None
+        self.assertTrue(wait_until(arrived, 10))
         # The hub forgot the press (it keeps them for days), and the board sends it once more.
         self.hub.stop()
         for path in (self.hub.data / "clients").glob("*.json"):
             path.unlink()
-        self.write(alice, {"op": "delete", "collection": "streams", "doc_id": "track-press-0123456789"})
+        self.write(alice, *({"op": "delete", "collection": collection, "doc_id": doc_id} for collection, doc_id in (("streams", "ask-press-0123456789"), ("items", "reply-press-0123456789"), ("talk", "sent-press-0123456789"))))
         self.assertEqual(alice.call("POST", "/api/team/send", press)[0], 200)
         self.hub.process = subprocess.Popen([sys.executable, str(HUB), "serve", "--data", str(self.hub.root), "--port", str(self.hub.port), "--host", "127.0.0.1"], stdout=subprocess.DEVNULL)
         self.assertTrue(wait_until(lambda: alice.call("GET", "/api/ping")[1]["team"]["outbox"] == 0, 70))
-        self.assertEqual(alice.card("track-press-0123456789")["blocked"], "Sent, not opened yet")
+        self.assertTrue(arrived())
         self.assertEqual(len([e for e in self.sent_events("bob") if e["type"] == "note"]), 1)
 
     def test_nothing_of_a_private_card_goes_along(self):
@@ -198,6 +199,8 @@ class SendTest(NotesTest):
         alice, bob = self.pair()
         send = lambda *more: json.loads(alice.cli("team", "send", "--to", "bob", "--text", "The build is green. Fine to merge?", *more).stdout)
         answer = send("--title", "Merge the build?", "--expects", "answer")
+        self.assertEqual(alice.card(answer["tracking"])["title"], "Merge the build?")  # the card of today, and from here on one of before 0.55.0
+        answer = test_team.older(alice, answer, "answer")
         card = self.arrives(bob, answer["note"])
         self.assertTrue(wait_until(lambda: alice.card(answer["tracking"])["blocked"] == "Sent, not opened yet", 10))
         bob.call("POST", "/api/team/take", {"card": card})
@@ -206,10 +209,10 @@ class SendTest(NotesTest):
         self.assertTrue(wait_until(lambda: alice.card(answer["tracking"])["state"] == "you", 10))
         self.got_it(alice, answer["tracking"])
         track = alice.card(answer["tracking"])
-        self.assertEqual((track["title"], track["state"]), ("Merge the build?", "done"))  # an answer is all it waited for
+        self.assertEqual(track["state"], "done")  # an answer is all it waited for
         self.assertRegex(track["summary"], r"^Bob answered at \d\d:\d\d UTC\.$")
 
-        read = send("--expects", "read")
+        read = test_team.older(alice, send("--expects", "read"), "read", True, [{"id": "bob", "name": "Bob"}])
         card = self.arrives(bob, read["note"])
         self.assertTrue(bob.card(card)["team"]["fyi"])
         self.got_it(bob, card)
@@ -246,7 +249,7 @@ class AnswerTest(NotesTest):
 
     def test_one_press_is_one_reply_and_the_same_words_again_write_nothing(self):
         alice, bob = self.pair()
-        sent = json.loads(alice.cli("team", "send", "--to", "bob", "--text", "Is the baseline good?").stdout)
+        sent = test_team.older(alice, json.loads(alice.cli("team", "send", "--to", "bob", "--text", "Is the baseline good?").stdout))
         card = self.arrives(bob, sent["note"])
         for _ in range(3):
             bob.call("POST", "/api/team/reply", {"card": card, "text": "It is", "clientId": "press-0002"})
@@ -269,7 +272,7 @@ class AnswerTest(NotesTest):
 
     def test_the_same_words_again_do_not_wake_the_session(self):
         alice, bob = self.pair()
-        sent = json.loads(alice.cli("team", "send", "--to", "bob", "--text", "Is the baseline good?").stdout)
+        sent = test_team.older(alice, json.loads(alice.cli("team", "send", "--to", "bob", "--text", "Is the baseline good?").stdout))
         card = self.arrives(bob, sent["note"])
         bob.call("POST", "/api/team/reply", {"card": card, "text": "It is"})
         self.assertTrue(wait_until(lambda: sent["tracking"] in alice.docs("items"), 10))
@@ -299,7 +302,7 @@ class TakenTest(NotesTest):
 
     def test_a_finished_note_tells_the_sender_only_at_the_press_that_asks_what(self):
         alice, bob = self.pair()
-        sent = json.loads(alice.cli("team", "send", "--to", "bob", "--text", "Fix the typo").stdout)
+        sent = test_team.older(alice, json.loads(alice.cli("team", "send", "--to", "bob", "--text", "Fix the typo").stdout))
         card = self.arrives(bob, sent["note"])
         bob.call("POST", "/api/team/take", {"card": card})
         finished = json.loads(bob.cli("finish", card, "--text", "Fixed in 63f0ffc").stdout)
