@@ -27,20 +27,20 @@ def areas_problem(data):
     """What is wrong with a meta/areas document, or None."""
     areas = data.get("areas")
     if set(data) != {"areas"} or not isinstance(areas, list) or len(areas) > AREAS_MAX:
-        return "meta/areas holds only areas, a list of at most " + str(AREAS_MAX) + " entries {id, name, session}"
+        return "meta/areas holds only boards, a list of at most " + str(AREAS_MAX) + " entries {id, name, session}"
     names, ids = set(), set()
     for entry in areas:
         if not isinstance(entry, dict) or set(entry) != {"id", "name", "session"}:
-            return "an area is {id, name, session}"
+            return "a board is {id, name, session}"
         if not isinstance(entry["id"], str) or not AREA_ID.fullmatch(entry["id"]) or entry["id"] in ids:
-            return "an area's id is 1 to 40 letters, digits, _ or -, and no two areas share one"
+            return "a board's id is 1 to 40 letters, digits, _ or -, and no two boards share one"
         name, session = entry["name"], entry["session"]
         if not isinstance(name, str) or not name.strip() or name != name.strip() or len(name) > NAME_MAX:
-            return "an area's name is 1 to " + str(NAME_MAX) + " characters, with no space at its ends"
+            return "a board's name is 1 to " + str(NAME_MAX) + " characters, with no space at its ends"
         if name.casefold() in names:
-            return "there is an area named " + name + " already"
+            return "there is a board named " + name + " already"
         if not isinstance(session, str) or not session.strip() or len(session) > SESSION_MAX:
-            return "an area's session is a session name of 1 to " + str(SESSION_MAX) + " characters"
+            return "a board's session is a session name of 1 to " + str(SESSION_MAX) + " characters"
         ids.add(entry["id"])
         names.add(name.casefold())
     return None
@@ -103,7 +103,7 @@ def taken_by_rename(before, after, streams, home):
                 counts[session] = counts.get(session, 0) + 1
         if counts:
             said = " and ".join(str(count) + (" card" if count == 1 else " cards") + " of " + session for session, count in sorted(counts.items()))
-            return said + (" carries" if list(counts.values()) == [1] else " carry") + " the name " + entry["name"] + ". Choose another name, or move them with Move to area... first"
+            return said + (" carries" if list(counts.values()) == [1] else " carry") + " the name " + entry["name"] + ". Choose another name, or move them with Move to board... first"
     return None
 
 
@@ -140,7 +140,7 @@ def keep_in_step(planned, streams, before, after, home, now):
         by_area = data.get("owner") != doc["data"].get("owner")  # not a write of the owner, which took the card out of its area
         if stored and by_area and (stored.get("owner") or home) != data["owner"] and is_open(data):
             arrived.setdefault((data["owner"], area_name(data)), []).append(card_id)
-    items = [wake_item(cards[0], "Moved to " + session + ", to the area " + name + ("" if len(cards) == 1 else ": " + str(len(cards)) + " cards"), now)
+    items = [wake_item(cards[0], "Moved to " + session + ", to the board " + name + ("" if len(cards) == 1 else ": " + str(len(cards)) + " cards"), now)
              for (session, name), cards in sorted(arrived.items())]
     if before == after:
         return changed, items
@@ -168,7 +168,7 @@ def keep_in_step(planned, streams, before, after, home, now):
         woken.setdefault(session, []).append((name, sorted(cards)))
     for session, areas in woken.items():
         said = " and ".join(name + " (" + str(len(cards)) + (" card)" if len(cards) == 1 else " cards)") for name, cards in areas)
-        items.append(wake_item(areas[0][1][0][1], "Now " + session + "'s: the area " + said, now))
+        items.append(wake_item(areas[0][1][0][1], "Now " + session + "'s: the board " + said, now))
     return changed, items
 
 
@@ -181,9 +181,9 @@ def changed_areas(entries, body, new_id):
     if action == "add":
         return entries + [{"id": new_id, "name": name, "session": body.get("session")}]
     if action not in ("rename", "give", "close"):
-        raise Refused(400, "an area's action is add, rename, give or close")
+        raise Refused(400, "a board's action is add, rename, give or close")
     if not any(entry["id"] == area_id for entry in entries):
-        raise Refused(404, "no such area")
+        raise Refused(404, "no such board")
     if action == "close":
         return [entry for entry in entries if entry["id"] != area_id]
     change = {"name": name} if action == "rename" else {"session": body.get("session")}
@@ -208,7 +208,7 @@ def move_area_writes(cards, entries, card_id, area_id, session, with_subs, home,
     `with_subs` takes the card's open sub-cards along, with no item of their own."""
     entry = next((entry for entry in entries if entry["id"] == area_id), None)
     if area_id and entry is None:
-        raise Refused(404, "no such area")
+        raise Refused(404, "no such board")
     card = cards.get(card_id)
     if card is None:
         raise Refused(404, "no card " + card_id)
@@ -216,15 +216,15 @@ def move_area_writes(cards, entries, card_id, area_id, session, with_subs, home,
     subs = open_descendants(cards, card_id) if with_subs else []
     if target == (card["data"].get("owner") or home):
         if card["data"].get("archived"):
-            raise Refused(400, "an archived card moves to no area")
+            raise Refused(400, "an archived card moves to no board")
         if (area_name(card["data"]) or None) == name and not subs:
-            raise Refused(409, "the card is in that area already")
+            raise Refused(409, "the card is on that board already")
         writes = [{"op": "update", "collection": "streams", "doc_id": card_id, "data": {"area": name}}]
     else:
         writes = move_session_writes(cards, card_id, target, home, now)
         writes[0]["data"]["area"] = name
         along = " with " + str(len(subs)) + (" sub-card" if len(subs) == 1 else " sub-cards") if subs else ""
-        writes[1]["data"]["title"] += (", to the area " + name if name else "") + along
+        writes[1]["data"]["title"] += (", to the board " + name if name else "") + along
     for sub in subs:
         fields = {"area": name}
         if (cards[sub]["data"].get("owner") or home) != target:

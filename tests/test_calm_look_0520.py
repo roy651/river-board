@@ -262,7 +262,7 @@ for (const key of ["a:lab", "a:docs", "s:docs", "s:"]) { await bring(key); const
 finish(out);
 """ % json.dumps(RECORDS))
         lab, docs, session, home = (result[key] for key in ("a:lab", "a:docs", "s:docs", "s:"))
-        self.assertEqual((lab["title"], lab["facts"], lab["actions"], lab["body"]), ("Lab", ["Run by", "home, listening", "Cards", "3 open, 1 needs you"], ["Rename", "Give to another session", "Remove area"], ""))
+        self.assertEqual((lab["title"], lab["facts"], lab["actions"], lab["body"]), ("Lab", ["Run by", "home, listening", "Cards", "3 open, 1 needs you"], ["Rename", "Give to another session", "Remove board"], ""))
         self.assertEqual((docs["title"], docs["facts"]), ("Docs", ["Run by", "docs, listening", "Cards", "0 open"]))
         self.assertEqual((session["title"], session["facts"], session["actions"]), ("docs", ["Session", "docs, listening", "Cards", "0 open"], ["Rename", "Remove session"]))
         for words in ("5b1f3e62-aaaa", "Claude Code", "/work/docs", "claude --resume 5b1f3e62-aaaa"):
@@ -270,7 +270,7 @@ finish(out);
         self.assertEqual((home["facts"][3], home["actions"], home["body"]), ("8 open, 1 needs you", ["Rename"], "No conversation is recorded for this session yet."))    # the home session's tab never closes
         for look in result.values():
             self.assertEqual((look["under"], look["expanded"], look["focus"]), (True, "true", "sessionDialog"))
-        self.assertEqual((lab["label"], session["label"]), ("About the area Lab", "About session docs"))
+        self.assertEqual((lab["label"], session["label"]), ("About the board Lab", "About session docs"))
 
     def test_the_keyboard_and_a_click_beside_it_close_it_and_go_back_to_the_i(self):
         result = self.probe(1280, PANEL + """
@@ -310,7 +310,7 @@ finish(Object.assign(out, { wrote: wrote(), labels: calls.filter(c => c[0] === "
         self.assertEqual((result["label"], result["labels"]), ([True, "tabrename-docs", False], [{"docs": "Writing"}]))
         self.assertEqual(result["wrote"], [{"action": "rename", "id": "lab", "name": "Works"}, {"action": "give", "id": "lab", "session": "docs"}, {"action": "close", "id": "lab"}])
         self.assertEqual((result["renamed"], result["given"], result["closed"]), ([True, "arearename-lab"], True, [False, "tab-*"]))
-        self.assertTrue(result["says"].startswith("docs runs Lab then.") and result["asks"].startswith("Remove the area Lab?"), result)
+        self.assertTrue(result["says"].startswith("docs runs Lab then.") and result["asks"].startswith("Remove the board Lab?"), result)
 
     def test_it_stays_inside_a_narrow_or_enlarged_page(self):
         for width, size in ((430, 100), (430, 150), (900, 150)):

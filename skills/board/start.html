@@ -77,8 +77,8 @@ footer { font-size: 13px; color: var(--muted); }
   <p id="closed" hidden></p>
   <main id="main" class="wrap" style="width: 100%" hidden>
     <section aria-labelledby="boardsHead">
-      <div class="sectionhead"><h2 id="boardsHead">Boards</h2><button id="newButton" type="button" aria-expanded="false" aria-controls="newForm">New board</button></div>
-      <p id="noBoards" hidden>There is no board on this machine yet: a board is a page with a card for each piece of work you give your agent.</p>
+      <div class="sectionhead"><h2 id="boardsHead">Workspaces</h2><button id="newButton" type="button" aria-expanded="false" aria-controls="newForm">New workspace</button></div>
+      <p id="noBoards" hidden>There is no workspace on this machine yet: a workspace is the page of one project, with a card for each piece of work you give your agent.</p>
       <form id="newForm" hidden>
         <label>Folder of the project, in your home folder<input id="newFolder" list="folders" autocomplete="off" spellcheck="false" placeholder="~/work/shop" required></label>
         <datalist id="folders"></datalist>
@@ -86,7 +86,7 @@ footer { font-size: 13px; color: var(--muted); }
         <label id="newAgentLabel">Agent<select id="newAgent"></select></label>
         <p class="hint">It writes .claude/board.json and .claude/board in that folder, and keeps them out of git.</p>
         <p class="err" id="newError" role="alert" hidden></p>
-        <div class="actions"><button class="primary" type="submit">Make the board</button><button id="newCancel" type="button">Cancel</button></div>
+        <div class="actions"><button class="primary" type="submit">Make the workspace</button><button id="newCancel" type="button">Cancel</button></div>
       </form>
       <div id="said" class="said" role="status" hidden></div>
       <p class="err" id="boardsError" role="alert" hidden></p>
@@ -99,10 +99,10 @@ footer { font-size: 13px; color: var(--muted); }
     </section>
     <section aria-labelledby="sessionsHead">
       <div class="sectionhead"><h2 id="sessionsHead">Claude sessions</h2><button id="sessionsLook" type="button">Show what runs now</button></div>
-      <p class="hint" id="sessionsHint" role="status">The Claude Code sessions on this machine, by board or folder.</p>
+      <p class="hint" id="sessionsHint" role="status">The Claude Code sessions on this machine, by workspace or folder.</p>
       <div class="rows" id="sessions"></div>
     </section>
-    <footer>River Board __VERSION__. This page ends by itself half an hour after you close it. Your boards go on without it.</footer>
+    <footer>River Board __VERSION__. This page ends by itself half an hour after you close it. Your workspaces go on without it.</footer>
   </main>
 </div>
 <script nonce="__NONCE__">
@@ -207,8 +207,8 @@ function boardRow(id) {
     state.textContent = board.working ? "agent at work" : STATES[board.state];
     state.className = "chip " + (board.working ? "working" : board.state);
     place.textContent = board.folder;
-    changed.textContent = board.changed ? "changed " + when(board.changed) : board.state === "gone" ? "The folder or its board is gone. Taking it off the list deletes no file."
-      : board.state === "closed" ? "River Board cannot read the files of this board." : "";
+    changed.textContent = board.changed ? "changed " + when(board.changed) : board.state === "gone" ? "The folder or its workspace is gone. Taking it off the list deletes no file."
+      : board.state === "closed" ? "River Board cannot read the files of this workspace." : "";
     open.hidden = !there; off.hidden = board.state !== "gone";
     open.setAttribute("aria-label", "Open " + board.title); off.setAttribute("aria-label", "Take " + board.title + " off the list");
   } };
@@ -255,7 +255,7 @@ byId("newForm").addEventListener("submit", async (event) => {
     const made = await openWith(() => ask("/api/new", { folder: byId("newFolder").value, title: byId("newTitle").value, agent: byId("newAgent").value }));
     const name = byId("newAgent").selectedOptions[0];
     byId("newForm").reset(); showForm(false);
-    say(byId("said"), made.there ? "There is a board already in " + made.there + ": " + made.title + ". It is open now."
+    say(byId("said"), made.there ? "There is a workspace already in " + made.there + ": " + made.title + ". It is open now."
       : made.title + " is open. " + (made.connect ? "First connect " + (name ? name.textContent : "the agent") + " below, under Agents. Then: " : "") + made.next);
     drawAgents();
   } catch (error) { say(byId("newError"), words(error)); }
@@ -272,7 +272,7 @@ function agentRow(one) {
   main.append(line);
   row.append(main, actions);
   if (!one.found) { main.append(el("div", "sub", "Not on this machine. " + one.install)); return row; }
-  const joined = !one.perBoard ? (one.connected ? "connected" : "not connected") : one.boards ? "connected to " + (one.boards - one.missing.length) + " of " + one.boards + (one.boards === 1 ? " board" : " boards") : "connected board by board";
+  const joined = !one.perBoard ? (one.connected ? "connected" : "not connected") : one.boards ? "connected to " + (one.boards - one.missing.length) + " of " + one.boards + (one.boards === 1 ? " workspace" : " workspaces") : "connected workspace by workspace";
   line.append(el("span", "chip" + (one.connected ? " running" : ""), joined));
   if (one.signedIn !== null) line.append(el("span", "chip" + (one.signedIn ? "" : " needs"), SIGNED[one.signedIn]));
   if (one.problem) main.append(el("div", "sub", one.problem));
@@ -282,7 +282,7 @@ function agentRow(one) {
 
   // Two presses: the first shows what would be written, the second writes that.
   const below = el("div", "below"), which = el("select");
-  below.hidden = true; which.setAttribute("aria-label", "The board to connect " + one.name + " to");
+  below.hidden = true; which.setAttribute("aria-label", "The workspace to connect " + one.name + " to");
   which.append(...one.missing.map(board => { const option = el("option", null, board.title); option.value = board.id; return option; }));
   which.hidden = !one.perBoard;
   const look = button("Connect", async () => {
@@ -331,7 +331,7 @@ byId("sessionsLook").addEventListener("click", async () => {
     byId("sessions").replaceChildren(...groups.map(group => {
       const row = el("div", "row"), main = el("div", "main"), line = el("div", "line");
       line.append(el("span", group.board ? "name" : "name mono", group.title));
-      if (group.board) line.append(el("span", "chip", "board"));
+      if (group.board) line.append(el("span", "chip", "workspace"));
       main.append(line);
       if (group.board) main.append(el("div", "sub mono", group.folder));
       for (const session of group.sessions) {

@@ -2003,7 +2003,7 @@ def watch_presence(store):
         try:
             store.follow_home()  # board.json can get another session name while the server runs
         except Exception as error:
-            print("The areas did not follow the home session's name: " + repr(error), file=sys.stderr, flush=True)
+            print("The boards did not follow the home session's name: " + repr(error), file=sys.stderr, flush=True)
 
 
 def sync_work(store):

@@ -1368,7 +1368,7 @@ class Hub:
         areas = body.get("areas")
         if "areas" in body and not (isinstance(areas, list) and len(areas) <= AREAS_MAX
                                     and all(isinstance(area, str) and area.strip() and len(area) <= AREA_MAX for area in areas)):
-            raise Refused(400, "areas is a list of at most " + str(AREAS_MAX) + " texts of 1 to " + str(AREA_MAX) + " characters")
+            raise Refused(400, "the team's boards are a list of at most " + str(AREAS_MAX) + " texts of 1 to " + str(AREA_MAX) + " characters")
         with self.lock:
             if name is not None:
                 write_json(self.data / "team.json", dict(team_info(self.data), name=name))

@@ -96,7 +96,7 @@ byId("teamToggle").click(); await wait(100);
 finish({ heads: [...byId("cardsTable").querySelectorAll("th")].map(h => h.textContent), rows: rows(), people: column(0), next: column(8),
          count: [...byId("teamBody").querySelectorAll(".wait")].map(w => w.textContent).find(t => t.includes(" card")) });
 """)
-        self.assertEqual(result["heads"], ["Person", "Label", "Title", "State", "Area", "Deadline", "Updated ↓", "Asks", "Next or Waiting on", "Tracked"])
+        self.assertEqual(result["heads"], ["Person", "Label", "Title", "State", "Board", "Deadline", "Updated ↓", "Asks", "Next or Waiting on", "Tracked"])
         # Newest first; my private W6 and Alice's done W13 left out.
         self.assertEqual(result["rows"], ["bob/w5", "cara/c1", "alice/a12", "alice/a14", "cara/c2"])
         self.assertEqual(result["people"], ["You", "Cara", "Alice", "Alice", "Cara"])
@@ -348,7 +348,7 @@ finish({ w1: marks("w1"), w2: marks("w2"), w3: marks("w3"), w4: marks("w4"), red
     def test_my_card_writes_and_clears_its_deadline(self):
         streams = [{"id": "w1", "no": 1, "title": "Mine", "state": "running", "deadline": PAST, "readAt": "2026-12-01T00:00:00Z", "updatedAt": "2026-12-01T00:00:00Z"}]
         # Since 0.39.0 the box is in the Actions menu: Deadline... opens a small form in the note box. A card's area is set
-        # by Move to area... since 0.41.0 (test_areas_0410), also on a team, whose list only suggests names.
+        # by Move to board... since 0.41.0 (test_areas_0410), also on a team, whose list only suggests names.
         script = """
 const set = async (id, value) => { const box = byId(id); box.value = value; box.dispatchEvent(new Event("change")); await wait(50); };
 byId("head-w1").click(); await wait(50);
@@ -456,7 +456,7 @@ finish(result);
 type(byId("teamAreaNew"), "Docs"); byId("teamAreaAdd").click(); await wait(50);
 finish({ shown: byId("teamAreasError") ? byId("teamAreasError").textContent : null, typed: byId("teamAreaNew").value, banner: byId("err").hidden ? "" : byId("err").textContent });
 """, hash="#team/settings")
-        self.assertEqual(result["shown"], "The areas were not saved: the hub is older than 0.37.0.")
+        self.assertEqual(result["shown"], "The boards were not saved: the hub is older than 0.37.0.")
         self.assertEqual(result["typed"], "Docs")
         self.assertEqual(result["banner"], "")
 

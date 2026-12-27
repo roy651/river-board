@@ -410,7 +410,7 @@ class DeadlineAreaCheckTest(unittest.TestCase):
 
     def findings(self, **data):
         card = dict({"id": "w5", "no": 5, "title": "Five", "state": "idle"}, **data)
-        return [line for line in board.card_findings(card, {"items": [], "talk": []}, self.NOW) if "deadline" in line or "area" in line]
+        return [line for line in board.card_findings(card, {"items": [], "talk": []}, self.NOW) if "deadline" in line or "on a board" in line]
 
     def test_a_deadline_that_is_not_a_date_is_flagged(self):
         for deadline in ("2026-02-30", "2026-12-24T10:00:00Z", "Friday", 5):
@@ -420,7 +420,7 @@ class DeadlineAreaCheckTest(unittest.TestCase):
         self.assertEqual(self.findings(deadline=None), [])  # cleared by the page
 
     def test_an_area_over_40_characters_is_flagged(self):
-        self.assertEqual(self.findings(area="x" * 41), ["W5 Five has an area of 41 characters, over 40: shorten it. Teammates do not see it."])
+        self.assertEqual(self.findings(area="x" * 41), ["W5 Five is on a board with a name of 41 characters, over 40: shorten it. Teammates do not see it."])
         self.assertEqual(self.findings(area="x" * 40), [])
 
 

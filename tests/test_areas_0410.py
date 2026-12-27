@@ -1,5 +1,5 @@
 """Tests of areas (river-board 0.41.0): a tab is an area with one session behind it. The rule that keeps a card's owner and
-area in step, on the server; board.py's new-card, check and waiter; and the page's tabs, +, Move to area..., drop with
+area in step, on the server; board.py's new-card, check and waiter; and the page's tabs, +, Move to board..., drop with
 Undo, and an area's menu.
 
 Run from the plugin folder:
@@ -66,7 +66,7 @@ class AreaRuleTest(AreaServerTest):
         # The home session's card needs no owner, and a name no entry has is a tag that decides nothing.
         self.put("b", title="B", area="Ops")
         self.put("c", title="C", area="Old tag", owner="gamma")
-        self.assertEqual((self.stream("b"), self.stream("c"), self.moved()), ((None, "Ops"), ("gamma", "Old tag"), [("a", "Moved to home, to the area Ops")]))
+        self.assertEqual((self.stream("b"), self.stream("c"), self.moved()), ((None, "Ops"), ("gamma", "Old tag"), [("a", "Moved to home, to the board Ops")]))
 
     def test_a_change_of_the_areas_takes_their_cards_along_and_wakes_each_session_once(self):
         self.areas(LAB, OPS)
@@ -77,15 +77,15 @@ class AreaRuleTest(AreaServerTest):
         self.assertEqual(self.moved(), [])
         self.areas(dict(LAB, name="Laboratory", session="gamma"), OPS)
         self.assertEqual([self.stream(c) for c in ("one", "two", "shut", "put")], [("gamma", "Laboratory")] * 4)
-        self.assertEqual(self.moved(), [("one", "Now gamma's: the area Laboratory (2 cards)")])
-        # Closed: the cards are in their session's own area.
+        self.assertEqual(self.moved(), [("one", "Now gamma's: the board Laboratory (2 cards)")])
+        # Closed: the cards are in their session's own board.
         self.areas(OPS)
         self.assertEqual([self.stream(c) for c in ("one", "two", "put")], [("gamma", None)] * 3)
         # A new area under a name that cards carry already takes them, and their new session wakes.
         self.put("tag", title="Tag", area="Docs", owner="beta", no=9)
         self.areas(OPS, {"id": "docs", "name": "Docs", "session": "home"})
         self.assertEqual(self.stream("tag"), ("home", "Docs"))
-        self.assertEqual(sorted(self.moved()), [("one", "Now gamma's: the area Laboratory (2 cards)"), ("tag", "Now home's: the area Docs (1 card)")])
+        self.assertEqual(sorted(self.moved()), [("one", "Now gamma's: the board Laboratory (2 cards)"), ("tag", "Now home's: the board Docs (1 card)")])
 
     def test_a_rename_to_a_name_other_sessions_cards_carry_is_refused(self):
         self.areas(LAB, OPS)
@@ -93,7 +93,7 @@ class AreaRuleTest(AreaServerTest):
         self.put("two", title="Two", no=2, area="Plans", owner="gamma", archived=True)
         self.put("own", title="Own", no=3, area="Drafts", owner="beta")
         status, answer = self.call("POST", "/api/areas", {"action": "rename", "id": "lab", "name": "Plans"})
-        self.assertEqual((status, answer["error"]), (409, "2 cards of gamma carry the name Plans. Choose another name, or move them with Move to area... first"))
+        self.assertEqual((status, answer["error"]), (409, "2 cards of gamma carry the name Plans. Choose another name, or move them with Move to board... first"))
         self.assertEqual((self.stream("one"), self.call("GET", "/api/docs/meta/areas")[1]["data"]["areas"], self.moved()), (("gamma", "Plans"), [LAB, OPS], []))
         # The session's own cards with the name simply join.
         self.assertEqual(self.call("POST", "/api/areas", {"action": "rename", "id": "lab", "name": "Drafts"})[0], 200)
@@ -107,7 +107,7 @@ class AreaRuleTest(AreaServerTest):
         self.put("shut", "update", area="Lab")
         self.assertEqual(self.moved(), [])
         self.put("a", "update", area="Lab")
-        self.assertEqual(self.moved(), [("a", "Moved to beta, to the area Lab")])
+        self.assertEqual(self.moved(), [("a", "Moved to beta, to the board Lab")])
         self.put("a", "update", owner="home")  # a session that hands a card over by its owner does so as before
         self.assertEqual(len(self.moved()), 1)
 
@@ -154,7 +154,7 @@ class AreaRuleTest(AreaServerTest):
         status, answer = move(card="top", area="lab", subs=True)
         self.assertEqual((status, answer["moved"]), (200, ["top", "kid", "grandkid"]))
         self.assertEqual([self.stream(c) for c in ("top", "kid", "grandkid", "shut")], [("beta", "Lab")] * 3 + [(None, None)])
-        self.assertEqual(self.moved(), [("top", "Moved to beta from home, to the area Lab with 2 sub-cards")])
+        self.assertEqual(self.moved(), [("top", "Moved to beta from home, to the board Lab with 2 sub-cards")])
         self.assertEqual(self.call("GET", "/api/docs/items/" + answer["item"])[1]["data"]["kind"], "moved")
         self.assertEqual(move(card="top", session="beta")[1]["item"], None)  # into its session's own area
         self.assertEqual(self.stream("top"), ("beta", None))
@@ -175,7 +175,7 @@ class AreaCommandTest(AreaServerTest):
         self.areas(LAB, OPS)
         self.assertEqual(self.cli("new-card", "a", "A", "--area", "lab").returncode, 0)
         self.assertEqual(self.stream("a"), ("beta", "Lab"))
-        self.assertEqual(self.moved(), [("a", "Opened in the area Lab by home")])  # so beta wakes for it
+        self.assertEqual(self.moved(), [("a", "Opened on the board Lab by home")])  # so beta wakes for it
         self.assertEqual(self.cli("new-card", "in-ops", "In ops", "--area", "Ops").returncode, 0)
         self.assertEqual((self.stream("in-ops"), len(self.moved())), ((None, "Ops"), 1))
         self.assertEqual(self.cli("new-card", "kid", "Kid", "--parent", "a").returncode, 0)
@@ -185,8 +185,8 @@ class AreaCommandTest(AreaServerTest):
         self.assertEqual(self.cli("new-card", "plain", "Plain").returncode, 0)
         self.assertEqual(self.stream("plain"), (None, None))
         refused = self.cli("new-card", "x", "X", "--area", "Nope")
-        self.assertIn("No area named Nope. The areas: Lab, Ops.", refused.stderr)
-        self.assertIn("The area Lab is beta's, not home's", self.cli("new-card", "x", "X", "--area", "Lab", "--owner", "home").stderr)
+        self.assertIn("No board named Nope. The boards: Lab, Ops.", refused.stderr)
+        self.assertIn("The board Lab is beta's, not home's", self.cli("new-card", "x", "X", "--area", "Lab", "--owner", "home").stderr)
         self.assertEqual(self.call("GET", "/api/docs/streams/x")[0], 404)
 
     def test_new_card_lands_in_the_own_area_of_the_conversation_that_opens_it(self):
@@ -201,10 +201,10 @@ class AreaCommandTest(AreaServerTest):
         self.areas(LAB)
         self.restore_write({"op": "set", "collection": "streams", "doc_id": "odd", "data": {"no": 3, "title": "Odd", "area": "Lab", "owner": "home", "state": "idle"}})
         for session in ("home", "beta"):
-            self.assertIn("W3 Odd is in the area Lab, which beta runs, but belongs to home.", self.cli("check", "--session", session).stdout)
+            self.assertIn("W3 Odd is on the board Lab, which beta runs, but belongs to home.", self.cli("check", "--session", session).stdout)
         self.assertNotIn("Odd", self.cli("check", "--session", "gamma").stdout)
-        self.assertIn("Areas of this session, besides its own: Lab.", self.cli("status", "--session", "beta").stdout)
-        self.assertNotIn("Areas of this session", self.cli("status", "--session", "home").stdout)
+        self.assertIn("Boards of this session, besides its own: Lab.", self.cli("status", "--session", "beta").stdout)
+        self.assertNotIn("Boards of this session", self.cli("status", "--session", "home").stdout)
 
     def test_a_real_waiter_wakes_once_for_an_area_of_three_cards_and_for_a_card_moved_to_it(self):
         self.areas(LAB, OPS)
@@ -219,14 +219,14 @@ class AreaCommandTest(AreaServerTest):
         beta, home = waiter("beta"), waiter("home")
         self.assertEqual(self.call("POST", "/api/areas", {"action": "give", "id": "ops", "session": "beta"})[0], 200)
         lines = wake_lines(beta.communicate(timeout=15)[0])
-        self.assertEqual((lines[0], json.loads(lines[1])["title"], len(lines)), ("1 reply waits. echoReplies: off.", "Now beta's: the area Ops (3 cards)", 2))
+        self.assertEqual((lines[0], json.loads(lines[1])["title"], len(lines)), ("1 reply waits. echoReplies: off.", "Now beta's: the board Ops (3 cards)", 2))
         self.assertIsNone(home.poll())
         # The session reads it, listens again, and wakes for one card moved into its area.
         self.write({"op": "update", "collection": "items", "doc_id": json.loads(lines[1])["item"], "data": {"status": "closed"}})
         self.put("h", title="H", no=7, state="idle")
         again = waiter("beta")
         self.assertEqual(self.call("POST", "/api/move-area", {"card": "h", "area": "lab"})[0], 200)
-        self.assertEqual(json.loads(wake_lines(again.communicate(timeout=15)[0])[1])["title"], "Moved to beta from home, to the area Lab")
+        self.assertEqual(json.loads(wake_lines(again.communicate(timeout=15)[0])[1])["title"], "Moved to beta from home, to the board Lab")
         self.assertIsNone(home.poll())
 
 
@@ -297,7 +297,7 @@ type(byId("areaName"), "Old tag"); await wait(20);
 result.hint = byId("areaHint").textContent;
 type(byId("areaName"), "New"); byId("areaForm").requestSubmit(); await wait(50);
 result.after = [byId("addMenu").hidden, document.activeElement.id, localStorage.getItem("board-tab")];
-window.board.changeAreas = async () => { throw new Error("there is an area named New already"); };
+window.board.changeAreas = async () => { throw new Error("there is a board named New already"); };
 await press("newStream"); await press("addArea"); type(byId("areaName"), "New"); byId("areaForm").requestSubmit(); await wait(50);
 result.refused = [byId("areaError").textContent, byId("addMenu").hidden];
 key(byId("areaName"), "Escape"); await wait(30); result.escaped = [byId("addMenu").hidden, document.activeElement.id];
@@ -307,13 +307,13 @@ byId("nsTitle").value = "Lab work"; byId("nsText").value = "Set up the lab"; byI
 chooseTab(null); render(); await press("newStream"); await press("addCard"); result.onAll = byId("nsArea").value;
 finish(result);
 """)
-        self.assertEqual((result["menu"], result["first"], result["second"]), (["New card", "New area", "Add"], "addCard", "addArea"))
+        self.assertEqual((result["menu"], result["first"], result["second"]), (["New card", "New board", "Add"], "addCard", "addArea"))
         # The tab's session first, only sessions the board knows; the names on cards without an area, and the team's.
         self.assertEqual(result["form"], ["areaName", "beta", ["home", "beta"], ["Infra", "Old tag"]])
         self.assertEqual(result["hint"], "2 cards with this name go in it, 1 of them done or archived. 2 of another session become beta's, which wakes once.")
         self.assertEqual(result["after"], [True, "newStream", "a:new"])
         self.assertIn(["changeAreas", {"action": "add", "name": "New", "session": "beta"}], result["calls"])
-        self.assertEqual(result["refused"], ["Not added: there is an area named New already.", False])
+        self.assertEqual(result["refused"], ["Not added: there is a board named New already.", False])
         self.assertEqual(result["escaped"], [True, "newStream"])
         self.assertEqual(result["card"], [False, "a:lab", ["home", "Ops (home)", "beta", "Lab (beta)"]])
         added = [write["data"] for name, writes in result["calls"] if name == "batch" for write in writes if write["collection"] == "streams"]
@@ -328,7 +328,7 @@ const entries = (id) => byId("actionsmenu-" + id) ? buttons(byId("actionsmenu-" 
 for (const id of ["a", "tag", "note", "taken"]) byId("head-" + id).click();
 await wait(50);
 const result = { entries: ["a", "note", "taken"].map(id => entries(id).filter(t => /Move to|Area/.test(t))) };
-const open = async (id) => { byId("actions-" + id).click(); await wait(30); button(byId("actionsmenu-" + id), "Move to area...").click(); await wait(50); };
+const open = async (id) => { byId("actions-" + id).click(); await wait(30); button(byId("actionsmenu-" + id), "Move to board...").click(); await wait(50); };
 await open("a");
 const pick = () => byId("movearea-a"), hint = () => pick().closest(".teamform").querySelector(".hint").textContent;
 result.form = [document.activeElement.id, [...pick().querySelectorAll("optgroup")].map(g => [g.label, [...g.children].map(o => [o.value, o.textContent])])];
@@ -342,10 +342,10 @@ await open("tag"); result.tag = [...byId("movearea-tag").options].map(o => o.val
 key(byId("movearea-tag"), "Escape"); await wait(30); result.escaped = document.activeElement.id;
 finish(result);
 """)
-        self.assertEqual(result["entries"], [["Move to area..."], [], ["Move to area..."]])
-        self.assertEqual(result["form"], ["movearea-a", [["Session home (home session)", [["a:ops", "Ops"]]], ["Session beta", [["s:beta", "beta (its own area)"], ["a:lab", "Lab"]]]]])
-        self.assertEqual(result["same"], ["The card's session decides who works on it: an area of another session makes it that session's.", "Take its 1 open sub-card along"])
-        self.assertEqual(result["other"], "Session beta runs this area: the card becomes beta's, and beta wakes for it.")
+        self.assertEqual(result["entries"], [["Move to board..."], [], ["Move to board..."]])
+        self.assertEqual(result["form"], ["movearea-a", [["Session home (home session)", [["a:ops", "Ops"]]], ["Session beta", [["s:beta", "beta (its own board)"], ["a:lab", "Lab"]]]]])
+        self.assertEqual(result["same"], ["The card's session decides who works on it: a board of another session makes it that session's.", "Take its 1 open sub-card along"])
+        self.assertEqual(result["other"], "Session beta runs this board: the card becomes beta's, and beta wakes for it.")
         self.assertEqual(result["after"], [False, "actions-a"])
         self.assertEqual([c[1] for c in result["calls"] if c[0] == "moveToArea"], [{"card": "a", "subs": True, "area": "lab"}, {"card": "a", "subs": False, "session": "beta"}])
         self.assertEqual((result["tag"], result["escaped"]), (["", "s:", "a:ops", "s:beta", "a:lab"], "actions-tag"))
@@ -371,7 +371,7 @@ result.marked.push(await drop("tag", "tab-a:ops")); result.same = byId("movedTex
 // Onto the tab it is on, and onto All: nothing.
 result.marked.push(await drop("a", "tab-s:"), await drop("a", "tab-*"));
 await wait(10100); result.gone = byId("movedNote").hidden;
-window.board.moveToArea = async () => { throw new Error("no such area"); };
+window.board.moveToArea = async () => { throw new Error("no such board"); };
 await drop("a", "tab-a:lab"); result.refused = byId("err").textContent;
 finish(result);
 """)
@@ -383,7 +383,7 @@ finish(result);
         self.assertEqual([c[1] for c in result["calls"] if c[0] == "batch"], [[
             {"op": "update", "collection": "streams", "doc_id": "a", "data": {"owner": None, "area": None}},
             {"op": "update", "collection": "items", "doc_id": "woke", "data": {"status": "closed", "answer": "Taken back from the page."}}]])
-        self.assertEqual(result["refused"], "Not moved: no such area.")
+        self.assertEqual(result["refused"], "Not moved: no such board.")
 
     def test_an_incoming_note_lights_no_tab_and_is_not_moved(self):
         streams = [card("mine", 1, "running"), card("note", 2, "incoming", team={"noteId": "n1", "role": "recipient", "from": {"id": "al", "name": "Al"}})]
@@ -411,17 +411,17 @@ result.says = byId("areachange-lab").closest("form").querySelector("span").textC
 await press("areachange-go");
 await press("areaclose-lab");
 result.close = byId("areachange-go").closest("form").textContent;
-window.board.changeAreas = async () => { throw new Error("no such area"); };
+window.board.changeAreas = async () => { throw new Error("no such board"); };
 await press("areachange-go"); result.refused = byId("areachange-go").closest("form").querySelector(".err").textContent;
 await press("areachange-cancel"); result.cancelled = document.activeElement.id;
 finish(result);
 """)
-        self.assertEqual(result["menu"], [["Rename", "Give to another session", "Remove area"], "sessionDialog"])
+        self.assertEqual(result["menu"], [["Rename", "Give to another session", "Remove board"], "sessionDialog"])
         self.assertEqual(result["escaped"], [True, "info-a:lab"])
         self.assertEqual((result["rename"], result["renamed"]), (["areachange-lab", "Lab"], [False, "arearename-lab"]))
         self.assertEqual((result["give"], result["says"]), (["", "home"], "home runs Lab then. Its 1 open card goes along, and home wakes once."))
-        self.assertEqual(result["close"], "Remove the area Lab? Its 1 open card goes back to beta's own area.RemoveCancel")
-        self.assertEqual((result["refused"], result["cancelled"]), ("Not changed: no such area.", "areaclose-lab"))
+        self.assertEqual(result["close"], "Remove the board Lab? Its 1 open card goes back to beta's own board.RemoveCancel")
+        self.assertEqual((result["refused"], result["cancelled"]), ("Not changed: no such board.", "areaclose-lab"))
         self.assertEqual([c[1] for c in result["calls"] if c[0] == "changeAreas"], [{"action": "rename", "id": "lab", "name": "Labs"}, {"action": "give", "id": "lab", "session": "home"}])
 
     def test_a_session_that_runs_areas_does_not_close_its_tab(self):
@@ -431,7 +431,7 @@ const result = { ask: document.querySelector(".tabask").textContent, focus: docu
 await press("tabclose-cancel"); result.tab = !!byId("tab-s:beta");
 finish(result);
 """)
-        self.assertEqual(result["ask"], "beta still runs Lab. Remove that area or give it to another session first.OK")
+        self.assertEqual(result["ask"], "beta still runs Lab. Remove that board or give it to another session first.OK")
         self.assertEqual((result["focus"], result["tab"], [c for c in result["calls"] if c[0] == "batch"]), ("tabclose-cancel", True, []))
 
     def test_areas_a_browser_of_0_39_made_go_to_the_board_once(self):

@@ -93,7 +93,7 @@ def listed():
 def project_of(board_id):
     project = listed().get(board_id) if isinstance(board_id, str) else None
     if project is None:
-        raise Refused(404, "This board is not in the list any more.")
+        raise Refused(404, "This workspace is not in the list any more.")
     return project
 
 
@@ -210,10 +210,10 @@ def open_board(project):
         return address(server)
     state = presence(project)
     if state != "here":
-        raise Refused(409, "The board of " + board_install.tilde(project) + (" is gone." if state == "gone" else " may not be read by River Board."))
+        raise Refused(409, "The workspace in " + board_install.tilde(project) + (" is gone." if state == "gone" else " may not be read by River Board."))
     done = board_install.run_board(PLUGIN, project, "start", adapter=home_agent(project), quiet=True)
     if done.returncode:
-        raise Refused(500, "The board did not start: " + last_line(done.stderr))
+        raise Refused(500, "The workspace did not start: " + last_line(done.stderr))
     return done.stdout.strip().partition(" ")[0]
 
 
@@ -221,7 +221,7 @@ def forget(board_id):
     """Takes a board that is gone off the list. Only the list's own file goes."""
     project = project_of(board_id)
     if presence(project) != "gone":
-        raise Refused(409, "This board is there, so it stays in the list.")
+        raise Refused(409, "This workspace is there, so it stays in the list.")
     for path in board_server.registry_dir().glob("*.json"):  # also the same folder under another spelling
         entry = board_updates.read_json(path)
         if isinstance(entry, dict) and isinstance(entry.get("project"), str) and board.same_folder(Path(entry["project"]), project):
@@ -283,7 +283,7 @@ def connect_preview(name, board_id):
         raise Refused(409, board_install.Found(name).update_words())
     project = project_of(board_id) if board_install.in_project(adapter) else Path.home()
     if board_install.in_project(adapter) and presence(project) != "here":
-        raise Refused(409, "The board of " + board_install.tilde(project) + " is gone.")
+        raise Refused(409, "The workspace in " + board_install.tilde(project) + " is gone.")
 
     if not adapter.RUNS_FROM_CLONE:
         text, ready = "River Board runs " + adapter.DISPLAY_NAME + "'s own command, which installs the plugin:\n" + adapter.INSTALL_COMMAND, True
@@ -374,7 +374,7 @@ def chosen_folder(text):
     """The folder the person named, or a refusal in words. A path without / or ~ in front starts in the home folder."""
     text = text.strip() if isinstance(text, str) else ""
     if not text or "\0" in text:
-        raise Refused(400, "Name the folder the board is for.")
+        raise Refused(400, "Name the folder the workspace is for.")
     home = Path.home().resolve()
     try:
         place = (home / Path(text).expanduser()).resolve()
@@ -394,7 +394,7 @@ def new_board(body):
     try:
         found = board_install.Place(place, folder().resolve())
     except board_install.Stop:
-        raise Refused(403, "A board cannot be made in " + board_install.tilde(place) + ", since you may not write there.")
+        raise Refused(403, "A workspace cannot be made in " + board_install.tilde(place) + ", since you may not write there.")
     if not found.project:
         raise Refused(409, found.why_not)
     if not found.new:
@@ -409,7 +409,7 @@ def new_board(body):
         raise Refused(409, "River Board needs a coding agent on this machine: see Agents.")
     adapter = usable.get(body.get("agent")) or (next(iter(usable.values())) if len(usable) == 1 else None)
     if adapter is None:
-        raise Refused(400, "Say which agent the board is for.")
+        raise Refused(400, "Say which agent the workspace is for.")
     title = body.get("title") if isinstance(body.get("title"), str) else ""
     title = " ".join("".join(letter if letter.isprintable() else " " for letter in title).split())[:TITLE_MAX] or place.name
     board_install.make_board(PLUGIN, place, title, adapter)

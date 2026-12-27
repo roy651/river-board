@@ -668,7 +668,7 @@ finish({ oneAgent, refused, made, opened, form: byId("newForm").hidden, none: by
     @unittest.skipUnless(CHROME, "needs Chrome to run the page")
     def test_without_a_board_there_is_one_sentence_and_the_button(self):
         text = self.shown(self.machine(agents=()).open(), seconds=3)
-        self.assertRegex(text, r'<p id="noBoards">There is no board on this machine yet')
+        self.assertRegex(text, r'<p id="noBoards">There is no workspace on this machine yet')
         self.assertRegex(text, r'<button id="newButton"[^>]*class="primary"')
 
 

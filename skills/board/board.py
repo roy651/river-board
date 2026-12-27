@@ -1480,7 +1480,7 @@ def status(board, session, home):
         head.append("The person marked done: " + ", ".join(card_name(card) + " (" + str(card.get("doneAt"))[5:16].replace("T", " ") + " UTC)" for card in closed) + ". Leave " + ("it." if len(closed) == 1 else "them."))
     areas = [entry["name"] for entry in board_entries(board) if entry["session"] == session]
     if areas:
-        head.append("Areas of this session, besides its own: " + ", ".join(areas) + ".")
+        head.append("Boards of this session, besides its own: " + ", ".join(areas) + ".")
     compact = open_compact_request(board, session, home)
     if compact and is_old_request(compact):
         head.append("An old compact request was dropped (request " + str(compact.get("request")) + ", " + str(compact.get("requestedAt")) + "). Do not act on it.")
@@ -1579,8 +1579,8 @@ def check(board, session, home, on_team=False):
             findings += long_block_findings(card, board) + note_findings(card, board, on_team)
         entry = board_areas.out_of_step(card, board_entries(board), home)
         if entry and session in (entry["session"], card.get("owner") or home):
-            findings.append(card_name(card) + " is in the area " + entry["name"] + ", which " + entry["session"] + " runs, but belongs to "
-                            + str(card.get("owner") or home) + ". Write its area again (board.py update streams " + card["id"] + "): the server puts the two in step.")
+            findings.append(card_name(card) + " is on the board " + entry["name"] + ", which " + entry["session"] + " runs, but belongs to "
+                            + str(card.get("owner") or home) + ". Write its `area` again (board.py update streams " + card["id"] + "): the server puts the two in step.")
 
     print("\n".join(findings) if findings else "No findings.")
     print("Still yours: cards older than the last decision in the chat, and asks in a card's next or blocks without an open item.")
@@ -1617,7 +1617,7 @@ def card_findings(card, board, now):
     if "deadline" in card and card["deadline"] is not None and not board_share.is_date(card["deadline"]):
         findings.append(card_name(card) + " has deadline " + json.dumps(card["deadline"]) + ", not a date: write it as YYYY-MM-DD, or remove it. Teammates do not see it.")
     if isinstance(card.get("area"), str) and len(card["area"].strip()) > board_share.AREA_MAX:
-        findings.append(card_name(card) + " has an area of " + str(len(card["area"].strip())) + " characters, over " + str(board_share.AREA_MAX) + ": shorten it. Teammates do not see it.")
+        findings.append(card_name(card) + " is on a board with a name of " + str(len(card["area"].strip())) + " characters, over " + str(board_share.AREA_MAX) + ": shorten it. Teammates do not see it.")
     mine = [i for i in board["items"] if i.get("stream") == card["id"]]
     pending = [i for i in mine if i.get("status") in ("open", "answered")]
     if pending and (card.get("archived") or card.get("state") == "done"):
@@ -1882,10 +1882,10 @@ def area_named(server, name, owner):
     entries = board_areas.entries_of(get_doc(server, "meta", board_areas.DOCUMENT))
     entry = board_areas.find_area(name, entries)
     if entry is None:
-        known = "The areas: " + ", ".join(found["name"] for found in entries) + "." if entries else "The board has no areas besides each session's own."
-        sys.exit("No area named " + name + ". " + known + " The person adds one on the page (+, New area).")
+        known = "The boards: " + ", ".join(found["name"] for found in entries) + "." if entries else "There are no boards besides each session's own."
+        sys.exit("No board named " + name + ". " + known + " The person adds one on the page (+, New board).")
     if owner and owner != entry["session"]:
-        sys.exit("The area " + entry["name"] + " is " + entry["session"] + "'s, not " + owner + "'s: leave out --owner.")
+        sys.exit("The board " + entry["name"] + " is " + entry["session"] + "'s, not " + owner + "'s: leave out --owner.")
     return entry
 
 
@@ -1901,7 +1901,7 @@ def arrival(card_id, area, opener):
     """The write of the item that wakes the session whose area a new card is opened in, when another session opens it."""
     if area is None or area["session"] == opener:
         return []
-    title = "Opened in the area " + area["name"] + " by " + str(opener or "the home session")
+    title = "Opened on the board " + area["name"] + " by " + str(opener or "the home session")
     return [{"op": "add", "collection": "items", "data": board_areas.wake_item(card_id, title, utc_now())}]
 
 
@@ -2887,7 +2887,7 @@ def parse_arguments():
     card.add_argument("doc_id")
     card.add_argument("title")
     card.add_argument("--owner")
-    card.add_argument("--area")
+    card.add_argument("--area", "--board")  # a board on the page is an area in the code
     card.add_argument("--parent")
     under = commands.add_parser("move-under")
     under.add_argument("doc_id")

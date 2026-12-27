@@ -246,14 +246,14 @@ byId("head-w1").click(); await wait(30);
     def test_it_closes_on_a_click_outside_on_escape_and_when_the_card_changes_its_area(self):
         script = self.PRESS + """
 const result = { shut: [] };
-for (const [label, id] of [["Move to area...", "movearea-w1"], ["Move under...", "under-w1"], ["Send to...", "sendtext-w1"]]) {
+for (const [label, id] of [["Move to board...", "movearea-w1"], ["Move under...", "under-w1"], ["Send to...", "sendtext-w1"]]) {
   await open("w1", label); const there = !!byId(id) && !!byId(id).closest(".popmenu.panel"), focused = document.activeElement.id;
   byId(id).click(); await wait(20); const stays = !!byId("panel-w1");
   outside(); await wait(20); const clicked = !byId("panel-w1");
   await open("w1", label); key(document.activeElement, "Escape"); await wait(20);
   result.shut.push([there, focused === id, stays, clicked, !byId("panel-w1"), document.activeElement.id]);
 }
-await open("w1", "Move to area..."); const box = byId("panel-w1").getBoundingClientRect();
+await open("w1", "Move to board..."); const box = byId("panel-w1").getBoundingClientRect();
 result.inside = box.left >= 0 && box.right <= innerWidth && box.width > 200 || [box.left, box.right, box.width, innerWidth];
 state.streams.find(s => s.id === "w1").area = "Lab"; render(); result.moved = !byId("panel-w1");  // a drop, or another window
 result.wide = document.documentElement.scrollWidth;

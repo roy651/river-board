@@ -85,7 +85,7 @@ check off there.
 - **One card per work stream**, with a status, a stable title and a one-line tagline that says what is new, what
   blocks, or whose move it is. Cards that need you come first, cards with news second.
 - **A card's rows**: its title with the number at the right, a dot before the number when there is news since you last read, then its
-  state, its area and the date, and, when it has one, its parent (a result's recurring card). A long title is cut; hover it, or open the card, for all of it. "your move · 2" says
+  state, its board and the date, and, when it has one, its parent (a result's recurring card). A long title is cut; hover it, or open the card, for all of it. "your move · 2" says
   that two questions wait for you. The row under the chips is the place of relations between cards.
 - **Rename a card**: the pencil after a card's title lets you change the title on the page. Its number stays.
 - **Card numbers**: every card has a number, W1, W2 and so on, given once and never reused. Say "merge W3 into W7"
@@ -107,7 +107,7 @@ check off there.
   command and a Copy button. Every item has a reply box and a button that names who gets it ("Send to Claude"), and an id (see
   [The id of an ask](#the-id-of-an-ask)).
 - **A free text box at the bottom of every card**, and a "New work stream" form (the plus button in the header) to open a stream
-  from the page. When the board has tabs, the form lets you choose the card's area, the open tab's first. On the Chat side
+  from the page. When the board has tabs, the form lets you choose the card's board, the open tab's first. On the Chat side
   the box stands above the lines.
 - **Replies that wake the session**: while the header's session chip says "listening", a reply you send on the page
   wakes the session with nothing typed in the chat. It says "running" while a card runs or the session works on a
@@ -129,11 +129,11 @@ check off there.
 - **Back from park**: when a card leaves parking, Claude writes where it stands and the next move, marked
   "Back from park" in "New since you last read"; `board.py check` names a card that left parking without one.
 - **Parked cards carry no open ask**: `board.py check` names a parked card that still has an open or answered item.
-- **A deadline and an area**: a card's `deadline` ("YYYY-MM-DD") shows on its head as "due <date>", red once the
+- **A deadline and a board**: a card's `deadline` ("YYYY-MM-DD") shows on its head as "due <date>", red once the
   date is past and the card is not done, and its `area` shows as a tag. Both show in the Team view's table and side
   panel too. "Deadline..." in the Actions menu of an open card of yours opens a small form with a date box. Done or Esc
-  closes it, and clearing removes the date. "Move to area..." sets the area (see [Tabs and areas](#tabs-and-areas)). `board.py check`, and every write command, flags a deadline that is not
-  a date and an area over 40 characters. Such a value is not shared with teammates.
+  closes it, and clearing removes the date. "Move to board..." sets the board (see [Tabs and boards](#tabs-and-boards)). `board.py check`, and every write command, flags a deadline that is not
+  a date and a board over 40 characters. Such a value is not shared with teammates.
 - **Checks on every write**: `board.py set`, `update` and `batch` print the check's findings for the cards they wrote.
 - **Files in replies**: paste or drop any file into a reply box, a note on a card or the New work stream form, up to
   25 MB each. It uploads at once and shows under the box with a cross to take it off. Images (PNG, JPEG, GIF, WebP)
@@ -172,7 +172,7 @@ check off there.
   the foot: What's new, First steps, Connection check, Install as an app, and the version of the board server that is running, which
   stays the older one until that server restarts.
 - **A split view per viewer**, the toggle after Expand all: the cards as a list at the left (with the rows of
-  the cards: title and number, then state, area and last change, then the parent) and the chosen card, open, at the right, as in Gmail or Outlook. Drag the
+  the cards: title and number, then state, board and last change, then the parent) and the chosen card, open, at the right, as in Gmail or Outlook. Drag the
   line between them to resize the list (56 px to half the page; double-click for a third), and use Arrow Up and
   Arrow Down in the list. Narrower than 240 px a row shows the number and the title, with a dot when the card needs
   you, and the Log shows only its summary line; narrower than 160 px, the number alone without its W (20.1), in the
@@ -296,7 +296,7 @@ one-line hover, an i that opens the conversation with the command that resumes i
 and "no hooks" (its waiter has listened for more than ten minutes and none of the conversation's hooks reached the
 board: type `/reload-plugins` in it). How a stopped session shows is in the next part. `board.py sessions` prints one line per name, the home session first, with the
 conversation behind it, its resume command and "no hooks" when it is marked so.
-"Move to area..." makes a card another session's when that session runs the area (see [Tabs and areas](#tabs-and-areas)):
+"Move to board..." makes a card another session's when that session runs the board (see [Tabs and boards](#tabs-and-boards)):
 it writes the card's `area` and `owner` and an answered item of kind `moved`, so that session's waiter wakes for it. An
 archived card or an incoming team note cannot be moved.
 
@@ -487,17 +487,17 @@ fresh snapshot of it and loads it into the local board. The old page is left as 
 `river-board` in a terminal, or River Board's icon, opens a page with everything of River Board on this machine. With a command of
 `board.py` behind it, such as `river-board status`, it runs that. It needs macOS or Linux.
 
-- **Boards**: title, folder, how many asks need you, running or asleep, and the last change. Open starts the server of a board that sleeps.
-  The numbers of a board that sleeps are read from its files, so looking does not wake it. A board that runs is never restarted from here. A
-  board whose folder is gone has "Take off the list", which removes the entry of the list and no other file.
+- **Workspaces**: title, folder, how many asks need you, running or asleep, and the last change. Open starts the server of one that sleeps.
+  The numbers of one that sleeps are read from its files, so looking does not wake it. One that runs is never restarted from here. A
+  workspace whose folder is gone has "Take off the list", which removes the entry of the list and no other file.
 - **Agents**: Claude Code, Codex, IBM Bob and Antigravity. Whether you are signed in comes from `claude auth status`, `codex login status` and
   `agy login --status`, of which only the yes or no is taken. Bob has no such command. Connect shows what [init](#init) would write, or Claude Code's own
-  install command, and a second press does it. If the files changed between the two, it shows them again first. Antigravity is connected board
-  by board. Where Claude Code's plugin is the only copy of River Board, Codex, Bob and Antigravity need the installer's line, which the page shows: their hooks
+  install command, and a second press does it. If the files changed between the two, it shows them again first. Antigravity is connected workspace
+  by workspace. Where Claude Code's plugin is the only copy of River Board, Codex, Bob and Antigravity need the installer's line, which the page shows: their hooks
   need a copy that stays in its place.
-- **Claude sessions**: on a press, what `claude agents --json` lists, by board or folder. Only a list.
-- **New board**: a folder that is there and lies in your home folder, and a title. It suggests the folders Claude Code sessions ran in, whose names
-  are in `~/.claude.json`. A folder that has a board, or lies inside one that has, opens that.
+- **Claude sessions**: on a press, what `claude agents --json` lists, by workspace or folder. Only a list.
+- **New workspace**: a folder that is there and lies in your home folder, and a title. It suggests the folders Claude Code sessions ran in, whose names
+  are in `~/.claude.json`. A folder that has a workspace, or lies inside one that has, opens that.
 
 The page has a small server of its own, on 127.0.0.1, which ends by itself after 30 minutes without a page. Its port and its token, a new
 one at each start, are in `~/.river-board/start.json`, which only you can read. The address it is opened with holds a key that works once
@@ -638,46 +638,47 @@ A teammate's note or answer pushes too, once: the home session's waiter wakes fo
 Never a word of the note or a title: that stays on your board, for you and for your agent (see [What your agent sees of a teammate's words](#what-your-agent-sees-of-a-teammates-words)).
 You handle the note on the page.
 
-## Tabs and areas
+## Tabs and boards
 
-A tab is an area, and every area has one session behind it. With one session and no added area there are no tabs. Else
-All comes first, then each session's own tab, the home session's first, each followed by its areas. A session's own tab
-holds its cards that are in no other area. A session gets its tab when it listens, has a card on the board or runs an area. The
+A tab is a board, and every board has one session behind it. The whole page, with all boards of a project, is a workspace. This page mostly
+says "the board" for it, as the commands do. In the code, the commands and the files a board of the page is an `area`. With one session and no added board there are no tabs. Else
+All comes first, then each session's own tab, the home session's first, each followed by its boards. A session's own tab
+holds its cards that are on no other board. A session gets its tab when it listens, has a card in the workspace or runs a board. The
 tab then stays until you close it, also with no card, after the session ended and over a restart (`meta/tabs`, written
-by the board's server). An empty tab has a button for a new card. A tab shows only its area's cards, on the board and in the archive, and how many
+by the board's server). An empty tab has a button for a new card. A tab shows only its board's cards, the open ones and the archive, and how many
 of its cards need you; the log stays whole. The i on a tab, which shows when you point at the tab or reach it with the keyboard, opens a
-panel: the session that runs the area and whether it listens, how many cards are open, the session's conversation, and what you can do with
+panel: the session that runs the board and whether it listens, how many cards are open, the session's conversation, and what you can do with
 the tab. Escape or a click beside the panel closes it. Each tab, All included, comes back to where you left it: in the split view the chosen card, the tab open in
-it and both scrolls, in the stacked view the open cards and the scroll. When that card has left the area, the next one in the
-list shows. A link, a search or an ask's id opens its card all the same, and the area comes back to that from then on. This is
+it and both scrolls, in the stacked view the open cards and the scroll. When that card has left the board, the next one in the
+list shows. A link, a search or an ask's id opens its card all the same, and the board comes back to that from then on. This is
 kept in the window, so a reload keeps it and two open windows do not disturb each other; a new window starts from the last
 one's. What you typed and did not send stays through a reload of the window too. On All
-each card shows its area, or the name of its session's own tab. Its session shows only when it does not listen, in red.
+each card shows its board, or the name of its session's own tab. Its session shows only when it does not listen, in red.
 
-- **Add an area**: +, New area, a name of at most 40 characters and the session that runs it. The name box offers the
-  names your cards carry already without an area, and the team's suggestions. Cards that carry the name go into the new
-  area; the form says how many, and whether they come from another session.
-- **Move a card**: Actions, "Move to area...", or drag the card by its six dots onto a tab. Within one session only the area
-  changes. An area of another session makes the card that session's, and it wakes. The form says so first; after a drop a
+- **Add a board**: +, New board, a name of at most 40 characters and the session that runs it. The name box offers the
+  names your cards carry already without a board, and the team's suggestions. Cards that carry the name go into the new
+  board; the form says how many, and whether they come from another session.
+- **Move a card**: Actions, "Move to board...", or drag the card by its six dots onto a tab. Within one session only the board
+  changes. A board of another session makes the card that session's, and it wakes. The form says so first; after a drop a
   message says so and offers Undo for ten seconds. Sub-cards stay where they are unless you tick "Take its open sub-cards
   along".
-- **An area's panel** (the i on its tab): rename it (its cards follow), give it to another session (its cards go
-  along, and that session wakes once), or remove it (its cards go back to its session's own area). A rename to a name that
+- **A board's panel** (the i on its tab): rename it (its cards follow), give it to another session (its cards go
+  along, and that session wakes once), or remove it (its cards go back to its session's own board). A rename to a name that
   another session's cards carry is refused, with their number.
 - **A session's own tab**: Rename in its panel gives it a short label of your own (at most 20 characters), shown to every viewer; an
-  empty label brings the session's name back. "Remove session" in another session's panel takes its tab off the board, after you confirm: its open
+  empty label brings the session's name back. "Remove session" in another session's panel takes its tab off the page, after you confirm: its open
   cards go to the archive (Bring back to the board restores each) and its waiter stops listening. A session that still
-  runs other areas cannot be removed.
-- **A new card** goes into the area of the tab you are on, on All into the home session's own.
+  runs other boards cannot be removed.
+- **A new card** goes onto the board of the tab you are on, on All onto the home session's own.
 
-Areas made in the browser with 0.39.0 or 0.40.0 move to the board at the first load, run by the home session. A card's old
-area name that no area has stays as a tag. On a team a shared card carries its area's name, and the team's list of areas
-(Team > Settings) suggests names. When the home session gets another name in `.claude/board.json`, its areas follow.
+Boards made in the browser with 0.39.0 or 0.40.0 move to the workspace at the first load, run by the home session. A card's old
+board name that no board has stays as a tag. On a team a shared card carries its board's name, and the team's list of boards
+(Team > Settings) suggests names. When the home session gets another name in `.claude/board.json`, its boards follow.
 
 `meta/areas` holds `{areas: [{id, name, session}]}`. The server keeps a card's `area` and `owner` in step on every write: a
 write of `area` gives the card the area's session, which wakes when it is another one, and a write of `owner` alone takes
 the card out of an area another session runs. `board.py check` names a card where the two differ. A session opens a card
-elsewhere than in its own area with `board.py new-card <id> "<title>" --area "<name>"`. The page uses `POST /api/areas
+elsewhere than on its own board with `board.py new-card <id> "<title>" --board "<name>"` (or `--area`). The page uses `POST /api/areas
 {action: add, rename, give or close, id, name, session}` and `POST /api/move-area {card, area or session, subs}`.
 
 ## The id of an ask
@@ -717,7 +718,7 @@ Claude has it: "Waiting for Claude's next turn" (or "Claude's session is listeni
 then "Claude is working on this", and nothing once it is closed.
 
 **The Actions menu** beside the note box's Send button holds the card's other actions: Remind me, Pause or Resume, Run now and Edit schedule
-on a recurring card, Send to..., Move under..., Move to area..., Blocked by... or Unblock, Deadline...,
+on a recurring card, Send to..., Move under..., Move to board..., Blocked by... or Unblock, Deadline...,
 Mark this card done, Put on ice or Take off ice, and Move to archive or Bring back to the board. The menu opens upward near the bottom of the window. Esc or a click
 outside closes it, and Arrow Up and Arrow Down move through it, Arrow Down also from the button.
 
@@ -820,7 +821,7 @@ text, and "Move to archive" drops it. A parked card loses its due time and what 
 there on a card that runs, is blocked or has an open ask, nor on a recurring card, which has Pause. A card with a reply its session has
 not dealt with, or one that another card waits on, is refused, with the reason.
 
-The drawer has a line for an idea: write it, press Enter, and a card lies on ice, in the area of the tab you are on. No session
+The drawer has a line for an idea: write it, press Enter, and a card lies on ice, on the board of the tab you are on. No session
 wakes for it and none gets a note.
 
 A card on ice is quiet. It wakes no session, is pushed to no phone, counts nowhere, and is not on the phone page, in the
@@ -1805,10 +1806,10 @@ Team view. The link may be `http` or `https`.
   one wait on that card is for them, the note comes to it as their answer instead of as a card of
   its own. A note that asks for an answer always gets its own card.
 - A note to you lands as a card in state incoming, at the top beside the cards that need you, and counts in the
-  header's "needs you". A note sent from a card in an area shows that area among its chips. No session owns an incoming card. It has two buttons:
+  header's "needs you". A note sent from a card on a board shows that board among its chips. No session owns an incoming card. It has two buttons:
   - **Answer** sends the box's text. It ends the wait of the one who asked, and the note leaves your inbox.
   - **Make it a card** puts it on your board, under one of your cards (it is numbered under that card and goes to
-    that card's session), else in the area of your card it is about, or the area you choose. The page opens the card and says where it is, and the one who asked sees
+    that card's session), else on the board of your card it is about, or the board you choose. The page opens the card and says where it is, and the one who asked sees
     that you work on it. The card keeps Answer, which leaves the card where it is, Reply to all for a group note, and Done...
   - A note for information has **Read** alone, and its sender hears nothing.
 - An answer empties the box at the press and goes once; a refused one brings the text back. An empty box says "Write the answer first".
@@ -1921,9 +1922,9 @@ does not answer (for a minute or more, usually the VPN is off), the Team button 
 tab says "Not connected to the team server since" the time: your notes wait and go out by themselves.
 
 - **Cards**: one table of every teammate's shared card and your own shared cards. Columns: Person, Label, Title,
-  State, Area, Deadline, Updated, Asks, Next or Waiting on, Tracked. Filters: person and state (several at once),
-  area, a text box (title, label, summary, news, next, blocked, case and accents ignored) and Tracked by me. Click a
-  header to sort, click again to reverse. Group by person, state or area. Done cards are hidden unless State picks
+  State, Board, Deadline, Updated, Asks, Next or Waiting on, Tracked. Filters: person and state (several at once),
+  board, a text box (title, label, summary, news, next, blocked, case and accents ignored) and Tracked by me. Click a
+  header to sort, click again to reverse. Group by person, state or board. Done cards are hidden unless State picks
   Done.
 - **The three counts** above the table come from today's overview: Today (what moved since your local midnight),
   Stalled (running with no update for a day, blocked or parked for three days) and Decisions (taken today). Each
@@ -1940,12 +1941,12 @@ tab says "Not connected to the team server since" the time: your notes wait and 
   replied, done, tracking, changed, stopped) and age. A row opens that card on the Board.
 - **People**: the members table, plus each person's shared cards counted by state.
 - **Insights**: from your board's copy of the hub's insights (8 weeks), with its "As of" time: team totals per week,
-  people rows (a manager sees every row, anyone else their own, as the hub decides), the work counts (see "Work on a card"), waits, deadlines, areas, and the
+  people rows (a manager sees every row, anyone else their own, as the hub decides), the work counts (see "Work on a card"), waits, deadlines, boards, and the
   decision log (When, Name, Decision as "W13: <question>", Choice) with a text filter. Then today's lists (Today,
   Stalled, Decisions). "No insights yet" until your board has a copy. See "Insights" below.
 - **Settings**: the link line (team, hub, state, outbox, Leave) and Your sharing, your own cards that are not shared
   as they stand. An admin also gets the team's default (or `board.py team visibility public|private`), invites, a Permissions table with an Admin and a Manager box per person, and
-  Areas: at most 30, each at most 40 characters. The admin can also rename the team, and the owner of the server has "This
+  Boards: at most 30, each at most 40 characters. The admin can also rename the team, and the owner of the server has "This
   server" there (see "Several teams on one server"). A hub older than 0.37.0 refuses them, and the editor says so. Setting who is admin or manager needs a 0.40.0 hub.
 
 The page never waits on the hub. Your board's server keeps the roster, today's overview and every member's shared

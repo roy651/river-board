@@ -140,7 +140,7 @@ that owns the card.
 - **You finish the cards.** When its work is done, a session puts the result on the card with one button, Read. Your press
   makes it done. Open a done card again from its Actions menu. See [Finished cards](docs/reference.md#finished-cards).
 
-- **Each area remembers where you were**: the card, its tab and the scroll, in this window, also after a reload.
+- **Each board remembers where you were**: the card, its tab and the scroll, in this window, also after a reload.
 
 - **Board search.** A search box in the header shows only the cards whose title, summary, text, items or talk
   lines hold your words, and where each matched. Include archived adds the archive. See
@@ -149,9 +149,9 @@ that owns the card.
 - **Usage of all agents.** The header shows how much of each agent's quota is used and whether it lasts until the reset. A click shows the
   burn rate by the hour and each session's context window. See [Usage panel](docs/reference.md#usage-panel).
 
-- **Several sessions, one board.** A second session, or a session in another folder, joins the board under its own
-  name. The tabs are areas: each session has its own, and you add more with the plus button and move cards between
-  them. See [Tabs and areas](docs/reference.md#tabs-and-areas).
+- **Several sessions, one workspace.** A second session, or a session in another folder, joins under its own
+  name. The tabs are boards: each session has its own, and you add more with the plus button and move cards between
+  them. See [Tabs and boards](docs/reference.md#tabs-and-boards).
 
 - **Team boards.** A small hub on a machine the team reaches carries notes between the members' boards (a draft Claude wrote for
   a teammate goes out at your press, never before). An answer comes back to the card you asked from, and your agent sees a teammate's words only once you send them on. Each
@@ -162,8 +162,8 @@ that owns the card.
   done only. See [Team](docs/reference.md#team) and
   [Tracking and blocked by](docs/reference.md#tracking-and-blocked-by).
 
-- **Deadlines and areas.** A card can carry a deadline, shown as "due <date>" and red once past, and sits in an
-  area. Both are shared with the team. See [What you get](docs/reference.md#what-you-get).
+- **Deadlines.** A card can carry a deadline, shown as "due <date>" and red once past. The team sees it
+  with the board the card is on. See [What you get](docs/reference.md#what-you-get).
 
 - **The board on your phone.** Tick one box and the home session keeps a private claude.ai page with the open cards
   and their asks. Reply there, and the session puts your reply on the board as your answer. See

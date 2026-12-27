@@ -2193,7 +2193,7 @@ console.log(JSON.stringify({ noCountdowns, countdowns, again, zoned, removed, ze
         for gone in ['id="alerts"', 'id="tally"', "header.top.counting"]:
             self.assertNotIn(gone, page)
         # Three icon buttons with a hover text and an accessible name, each an inline 16px SVG.
-        for button_id, name in [("newStream", "New card or area"), ("collapseAll", "Collapse all"), ("expandAll", "Expand all")]:
+        for button_id, name in [("newStream", "New card or board"), ("collapseAll", "Collapse all"), ("expandAll", "Expand all")]:
             self.assertIn('<button class="iconbtn" id="' + button_id + '" title="' + name + '" aria-label="' + name + '"><svg viewBox="0 0 24 24"', page)
         self.assertIn(".iconbtn svg { width: 16px; height: 16px; }", page)
 
@@ -3274,7 +3274,7 @@ console.log(JSON.stringify({ alone, oneSession, two, chosen, keptOnRedraw: keptO
         self.assertEqual(result["homeUnknown"], [["s:", "home session"], ["s:home", "home"], ["s:zed", "zed"]])
         self.assertEqual(result["homeKnown"], [["s:", "home"], ["s:zed", "zed"]])
         self.assertIn('updatedAt: at, readAt: at }, recurring ? recurring.card : {}, newStreamPlace(), newStreamPrivacy());', page)
-        self.assertIn('<label class="sub" for="nsArea">Area</label>', page)
+        self.assertIn('<label class="sub" for="nsArea">Board</label>', page)
 
 
     def session_tabs_script(self, page):

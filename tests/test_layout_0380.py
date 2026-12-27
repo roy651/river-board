@@ -536,9 +536,9 @@ key(document.activeElement, "Escape"); await wait(30);
 await press("mine", "Move under..."); result.under = focus();
 await press("mine", "Deadline..."); result.deadline = focus();
 await press("mine", "Remind me"); result.remind = focus();
-await press("mine", "Move to area..."); result.place = focus();
+await press("mine", "Move to board..."); result.place = focus();
 button(byId("movearea-mine").closest(".teamform"), "Cancel").focus(); button(byId("movearea-mine").closest(".teamform"), "Cancel").click(); await wait(30); result.cancelled = focus();
-await press("mine", "Move to area...");
+await press("mine", "Move to board...");
 const pick = byId("movearea-mine"); pick.value = "s:zed"; pick.dispatchEvent(new Event("change")); await wait(30);
 const move = button(byId("movearea-mine").closest(".teamform"), "Move"); move.focus(); move.click(); await wait(50); result.moved = focus();
 // Unblock stays disabled while the server has not answered, also in a menu opened again.

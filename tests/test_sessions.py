@@ -805,8 +805,8 @@ console.log(JSON.stringify({
 """
         result = SessionPageTest.run_page_code(self, script)
         self.assertEqual(result["choices"], ["s:", "s:gamma", "s:zed"])
-        self.assertEqual(result["options"], [["", "Choose an area"], ["Session home (home session)", [["s:", "home (its own area)", False]]],
-                                             ["Session gamma", [["s:gamma", "gamma (its own area)", False]]], ["Session zed", [["s:zed", "zed (its own area)", True]]]])
+        self.assertEqual(result["options"], [["", "Choose a board"], ["Session home (home session)", [["s:", "home (its own board)", False]]],
+                                             ["Session gamma", [["s:gamma", "gamma (its own board)", False]]], ["Session zed", [["s:zed", "zed (its own board)", True]]]])
         self.assertFalse(result["move"])
 
     def test_move_to_session_writes_the_owner_and_a_moved_item(self):

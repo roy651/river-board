@@ -946,9 +946,9 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
           <button type="button" class="iconbtn searchopen" id="searchOpen" title="Search the board" aria-label="Search the board"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
           <input class="line" id="boardSearch" type="search" placeholder="Search (press /)" aria-label="Search the board" autocomplete="off" spellcheck="false">
         </span>
-        <span class="addwrap" id="addWrap"><button class="iconbtn" id="newStream" title="New card or area" aria-label="New card or area"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-          <span class="popmenu" id="addMenu" role="menu" aria-label="New" hidden><button type="button" role="menuitem" id="addCard">New card</button><button type="button" role="menuitem" id="addArea">New area</button>
-            <form class="areaform" id="areaForm" hidden><input class="line" id="areaName" type="text" maxlength="40" placeholder="Area name" aria-label="New area name" autocomplete="off" list="areaNames"><datalist id="areaNames"></datalist>
+        <span class="addwrap" id="addWrap"><button class="iconbtn" id="newStream" title="New card or board" aria-label="New card or board"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          <span class="popmenu" id="addMenu" role="menu" aria-label="New" hidden><button type="button" role="menuitem" id="addCard">New card</button><button type="button" role="menuitem" id="addArea">New board</button>
+            <form class="areaform" id="areaForm" hidden><input class="line" id="areaName" type="text" maxlength="40" placeholder="Board name" aria-label="New board name" autocomplete="off" list="areaNames"><datalist id="areaNames"></datalist>
               <label class="sub" for="areaSession" id="areaSessionLabel">Session that runs it</label><select class="line" id="areaSession"></select>
               <span class="hint" id="areaHint" hidden></span><span class="err" id="areaError" hidden></span><button class="primary" type="submit" id="areaAdd">Add</button></form></span></span>
         <button class="iconbtn" id="collapseAll" title="Collapse all" aria-label="Collapse all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></svg></button>
@@ -1000,10 +1000,10 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
             <div class="menurow"><span>Size</span><div class="opts" id="sizeOpts"><button class="opt" data-size-choice="100">100%</button><button class="opt" data-size-choice="110">110%</button><button class="opt" data-size-choice="125">125%</button><button class="opt" data-size-choice="140">140%</button><button class="opt" data-size-choice="150">150%</button></div></div>
             <div class="menurow"><span>Width</span><div class="opts" id="widthOpts"><button class="opt" data-width-choice="narrow">Narrow</button><button class="opt" data-width-choice="wide">Wide</button><button class="opt" data-width-choice="full">Full</button></div></div>
           </section>
-          <section class="menugroup" aria-labelledby="menuBoard"><h3 id="menuBoard">Board</h3>
+          <section class="menugroup" aria-labelledby="menuBoard"><h3 id="menuBoard">Workspace</h3>
             <div class="menurow"><span>Title</span><button type="button" id="titleOpen">Change title</button></div>
             <form class="stack" id="titleForm" hidden>
-              <input class="line" id="titleInput" type="text" maxlength="90" aria-label="New board title">
+              <input class="line" id="titleInput" type="text" maxlength="90" aria-label="New workspace title">
               <div class="row"><button class="primary" type="submit">Save</button><button type="button" id="titleCancel">Cancel</button></div>
             </form>
             <div class="menurow"><span>Countdowns</span><button type="button" id="clocksOpen">Change countdowns</button></div>
@@ -1044,7 +1044,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
     <button type="button" class="linkbtn" id="searchAsk" hidden></button>
   </div>
   </div>
-  <div class="tabs sessiontabs" id="boardTabs" role="tablist" aria-label="Areas" hidden></div>
+  <div class="tabs sessiontabs" id="boardTabs" role="tablist" aria-label="Boards" hidden></div>
   <div class="sessionlines" id="sessionLines" role="status"></div>
   <section class="offers" id="offers" aria-label="Sessions that are not on the board" hidden></section>
   <div class="err" id="err" hidden></div>
@@ -1055,7 +1055,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
     <input class="line" id="nsTitle" type="text" maxlength="90" placeholder="A short title that will stay">
     <label class="check" id="nsPrivateRow" hidden title="Teammates do not see a private card, nor the cards under it. The check for secrets before sharing catches known shapes only."><input type="checkbox" id="nsPrivate"> Private: teammates do not see it</label>
     <div class="stack" id="nsAreaRow" hidden>
-      <label class="sub" for="nsArea">Area</label>
+      <label class="sub" for="nsArea">Board</label>
       <select class="line" id="nsArea"></select>
     </div>
     <label class="check"><input type="checkbox" id="nsRepeat"> <span id="nsRepeatWords">New recurring card, run on a schedule</span></label>
@@ -1387,7 +1387,7 @@ function markSpans(name, without) { return (boardRuns(name) ? [] : sessionMarks(
 // The i beside a tab, which opens the panel about its session or its area.
 function infoButton(place) {
   const b = el("button", "infobtn", "i"); b.type = "button"; b.id = "info-" + place.key;
-  b.title = "About " + (place.entry ? "the area " + place.name : "session " + (place.session || "home session")); b.setAttribute("aria-label", b.title);
+  b.title = "About " + (place.entry ? "the board " + place.name : "session " + (place.session || "home session")); b.setAttribute("aria-label", b.title);
   b.setAttribute("aria-haspopup", "dialog"); b.setAttribute("aria-expanded", String(panelKey === place.key));
   b.addEventListener("click", () => openPlacePanel(place.key));
   return b;
@@ -3130,7 +3130,7 @@ function waitersLines(s) {
 }
 // The area a teammate's note comes from, as its sender names it.
 function noteArea(s) {
-  const chip = el("span", "areatag", s.team.area); chip.title = "Sent from the area " + s.team.area + (s.team.from ? " of " + s.team.from.name : "");
+  const chip = el("span", "areatag", s.team.area); chip.title = "Sent from the board " + s.team.area + (s.team.from ? " of " + s.team.from.name : "");
   return chip;
 }
 // The one area chip of a card: the area's name, or for a card in a session's own area that session's label. A teammate's note
@@ -4078,7 +4078,7 @@ function repliedLine(s) {
 // The area a note goes to when the person takes it, unless it goes under a card or is about one: the chosen tab's first.
 function takeArea(s, d) {
   if (!boardTabs().some(p => p.key === d.place)) d.place = chosenTab() || HOME_TAB;
-  const pick = el("select", "line teamunder"); pick.id = "takearea-" + s.id; pick.setAttribute("aria-label", "In which area");
+  const pick = el("select", "line teamunder"); pick.id = "takearea-" + s.id; pick.setAttribute("aria-label", "On which board");
   for (const p of boardTabs()) { const o = el("option", null, "In " + placeWords(p)); o.value = p.key; o.selected = p.key === d.place; pick.append(o); }
   pick.addEventListener("change", () => { d.place = pick.value; });
   return pick;
@@ -4089,7 +4089,7 @@ function showTaken(s, answer) {
   if (!c) return;
   if (c.state === "incoming") Object.assign(c, { state: "idle", area: answer.area || null, owner: answer.session });  // the board's own event may come after the answer
   openCard(c);
-  sayBelow("It is " + (answer.label || "a card") + " now, in " + (answer.area || sessionLabel(answer.session) || answer.session || "the home session's area") + ".");
+  sayBelow("It is " + (answer.label || "a card") + " now, in " + (answer.area || sessionLabel(answer.session) || answer.session || "the home session's board") + ".");
 }
 // Finishing a note the person took: what to tell the sender, asked first. Nothing goes to them but the words in this box, at
 // the press of Send and done. The box starts with what the person had typed, else with the session's result.
@@ -4174,7 +4174,7 @@ function cardTeamButtons(s) {
   const buttons = [], entry = (label, kind) => { const b = el("button", null, label); b.addEventListener("click", () => openPanel(s, kind)); buttons.push(b); };
   if (window.board && window.board.team && teamJoined()) entry(sendingTo[s.id] && sendingTo[s.id].text.trim() ? "Send to... (begun)" : "Send to...", "send");
   if (window.board && window.board.moveUnder && s.state !== "incoming") entry("Move under...", "under");
-  if (canMoveArea(s) && moveChoices(s).length) entry("Move to area...", "area");
+  if (canMoveArea(s) && moveChoices(s).length) entry("Move to board...", "area");
   // Blocked cards, each offered only by a board server with its route: Unblock puts one of the person's blocked cards
   // back to idle with a resume line (and ends the track of a teammate's card it waited on); Stop tracking ends a
   // tracking card; Stop waiting ends the card of a note the person sent; "Blocked by..." opens a form that makes the card wait on another card.
@@ -4415,14 +4415,14 @@ function openSubs(id) {
 }
 function moveAreaForm(s) {
   const m = movingArea[s.id], choices = moveChoices(s), to = choices.find(p => p.key === m.to), subs = openSubs(s.id);
-  const form = el("div", "teamform"); form.setAttribute("role", "group"); form.setAttribute("aria-label", "Move to area");
+  const form = el("div", "teamform"); form.setAttribute("role", "group"); form.setAttribute("aria-label", "Move to board");
   const close = () => { delete movingArea[s.id]; closePanel(true); };
   const row = el("div", "row");
-  const pick = el("select", "line teamunder"); pick.id = "movearea-" + s.id; pick.setAttribute("aria-label", "To which area");
-  pick.append(Object.assign(el("option", null, "Choose an area"), { value: "" }));
+  const pick = el("select", "line teamunder"); pick.id = "movearea-" + s.id; pick.setAttribute("aria-label", "To which board");
+  pick.append(Object.assign(el("option", null, "Choose a board"), { value: "" }));
   for (const session of [...new Set(choices.map(p => p.session))]) {
     const group = el("optgroup"); group.label = "Session " + (sessionChoiceLabel(session) || "home session") + (session === listening.home ? " (home session)" : "");
-    for (const p of choices.filter(p => p.session === session)) { const o = el("option", null, p.entry ? p.name : p.name + " (its own area)"); o.value = p.key; o.selected = p.key === m.to; group.append(o); }
+    for (const p of choices.filter(p => p.session === session)) { const o = el("option", null, p.entry ? p.name : p.name + " (its own board)"); o.value = p.key; o.selected = p.key === m.to; group.append(o); }
     pick.append(group);
   }
   pick.addEventListener("change", () => { m.to = pick.value; m.refused = ""; render(); });
@@ -4442,7 +4442,7 @@ function moveAreaForm(s) {
     label.append(box, " Take its " + plural(subs.length, "open sub-card") + " along"); form.append(label);
   }
   const other = to && to.session !== cardSession(s) ? sessionLabel(to.session) || to.session : "";
-  form.append(el("div", "hint", other ? "Session " + other + " runs this area: the card becomes " + other + "'s, and " + other + (takesCard(to.session) === "wakes" ? " wakes for it." : " reads it at its next prompt.") : "The card's session decides who works on it: an area of another session makes it that session's."));
+  form.append(el("div", "hint", other ? "Session " + other + " runs this board: the card becomes " + other + "'s, and " + other + (takesCard(to.session) === "wakes" ? " wakes for it." : " reads it at its next prompt.") : "The card's session decides who works on it: a board of another session makes it that session's."));
   return form;
 }
 // What the server takes for a place: an area by its id, a session's own area by the session's name.
@@ -5773,7 +5773,7 @@ function render() {
     document.getElementById("archiveSum").textContent = "Archive (" + old.length + ")";
     document.getElementById("archive").replaceChildren(...(split ? [] : old.map(s => renderStream(s))));
     const anyLive = state.streams.some(x => !x.archived);
-    if (!live.length && !state.error && !sb.children.length) sb.append(!state.query && tab !== null ? noCardOnTab(tab) : el("div", "empty", state.query ? "No card matches the search." : anyLive ? "No work streams in this area." : noCardsYet()));
+    if (!live.length && !state.error && !sb.children.length) sb.append(!state.query && tab !== null ? noCardOnTab(tab) : el("div", "empty", state.query ? "No card matches the search." : anyLive ? "No work streams on this board." : noCardsYet()));
   }
   drawFirstSteps();
   keepTitleHeights();
@@ -6313,7 +6313,7 @@ function placeActions(place) {
     if (areaChange) return [areaChangeForm(entry)];
     const opens = (what) => () => { const name = nameNow(); areaChange = { id: entry.id, action: what, value: what === "rename" ? name : "", was: name, error: "" }; render(); focusFirst("areachange-" + entry.id, "areachange-cancel"); };
     return [action("arearename-" + entry.id, "Rename", opens("rename")), ...(sessionNames().length > 1 ? [action("areagive-" + entry.id, "Give to another session", opens("give"))] : []),
-      action("areaclose-" + entry.id, "Remove area", opens("close"))];
+      action("areaclose-" + entry.id, "Remove board", opens("close"))];
   }
   if (!session || !boardTabs().some(t => t.key === key)) return [];
   if (session in relabeling) return [tabLabelBox(session), el("span", "hint", "Enter saves the name.")];
@@ -7188,7 +7188,7 @@ function gripIcon() { return document.getElementById("gripIcon").content.firstEl
 function dragHandle(s) {
   const b = el("button", "grip"); b.id = "grip-" + s.id; b.append(gripIcon());
   b.setAttribute("aria-label", "Move " + (hasNumber(s) ? cardLabel(s) + " " : "") + (s.title || s.id));
-  b.title = manualOn ? "Drag, or use the arrow keys, to move the card" : "Drag onto a tab to move the card to that area";
+  b.title = manualOn ? "Drag, or use the arrow keys, to move the card" : "Drag onto a tab to move the card to that board";
   if (canMoveUnder(s)) b.title += ". → puts it under the card above it at its level, ← takes it out one level, Enter opens Move under";
   b.addEventListener("keydown", (ev) => {
     if (canMoveUnder(s) && ["ArrowRight", "ArrowLeft", "Enter"].includes(ev.key)) { ev.preventDefault(); levelKey(s, ev.key); return; }
@@ -7634,11 +7634,11 @@ function drawTabs() {
 let areaChange = null;
 function areaChangeForm(entry) {
   const c = areaChange, form = el("form", "tabask"), cards = state.streams.filter(s => !s.archived && tabOf(s) === "a:" + entry.id).length;
-  form.setAttribute("aria-label", "Change the area " + entry.name);
+  form.setAttribute("aria-label", "Change the board " + entry.name);
   const goes = cards ? " Its " + plural(cards, "open card") + (cards === 1 ? " goes" : " go") : "", who = (name) => sessionLabel(name) || name;
   let button = "Save", say = null;
   if (c.action === "rename") {
-    const box = el("input", "line tabbox"); box.id = "areachange-" + entry.id; box.type = "text"; box.maxLength = AREA_MAX; box.value = c.value; box.setAttribute("aria-label", "New name of the area " + entry.name);
+    const box = el("input", "line tabbox"); box.id = "areachange-" + entry.id; box.type = "text"; box.maxLength = AREA_MAX; box.value = c.value; box.setAttribute("aria-label", "New name of the board " + entry.name);
     box.addEventListener("input", () => { c.value = box.value; });
     form.append(box);
   } else if (c.action === "give") {
@@ -7647,7 +7647,7 @@ function areaChangeForm(entry) {
     for (const name of sessionNames().filter(n => n !== entry.session)) { const o = el("option", null, sessionChoiceLabel(name)); o.value = name; o.selected = name === c.value; pick.append(o); }
     pick.addEventListener("change", () => { c.value = pick.value; render(); });
     form.append(pick); button = "Give"; say = c.value ? who(c.value) + " runs " + entry.name + " then." + (goes ? goes + " along, and " + who(c.value) + (takesCard(c.value) === "wakes" ? " wakes once." : " reads them at its next prompt.") : "") : "";
-  } else { button = "Remove"; say = "Remove the area " + entry.name + "?" + (goes ? goes + " back to " + who(entry.session) + "'s own area." : " It has no open cards."); }
+  } else { button = "Remove"; say = "Remove the board " + entry.name + "?" + (goes ? goes + " back to " + who(entry.session) + "'s own board." : " It has no open cards."); }
   if (say) form.append(el("span", null, say));
   const go = el("button", "small", button), cancel = el("button", "small", "Cancel"); go.id = "areachange-go"; cancel.id = "areachange-cancel"; cancel.type = "button";
   const close = () => { areaChange = null; render(); focusFirst("area" + c.action + "-" + entry.id); };
@@ -7681,7 +7681,7 @@ async function carryOldAreas() {
     try {
       const answer = await window.board.changeAreas({ action: "add", name, session: listening.home });
       if (mode === "area" && name === area) chooseTab("a:" + answer.areas[answer.areas.length - 1].id);
-    } catch (e) { if (!/there is an area named/.test(e && e.message)) return; }  // kept in the browser for the next load
+    } catch (e) { if (!/there is a board named/.test(e && e.message)) return; }  // kept in the browser for the next load
   }
   if (read("board-tab") === null && mode === "session" && session !== null) chooseTab(HOME_TAB + session);
   for (const key of ["board-new-areas", "board-area-tab", "board-tabs", "board-session-tabs", "board-session-tab"]) try { localStorage.removeItem(key); } catch (e) {}
@@ -7766,7 +7766,7 @@ function closeTabAsk(name) {
   const ask = el("span", "tabask"), runs = areaEntries().filter(a => a.session === name).map(a => a.name);
   if (runs.length) {
     const ok = el("button", "small", "OK"); ok.id = "tabclose-cancel"; ok.addEventListener("click", leave);
-    ask.append(el("span", null, (sessionLabel(name) || name) + " still runs " + runs.join(", ") + ". Remove " + (runs.length === 1 ? "that area" : "those areas") + " or give " + (runs.length === 1 ? "it" : "them") + " to another session first."), ok);
+    ask.append(el("span", null, (sessionLabel(name) || name) + " still runs " + runs.join(", ") + ". Remove " + (runs.length === 1 ? "that board" : "those boards") + " or give " + (runs.length === 1 ? "it" : "them") + " to another session first."), ok);
     return ask;
   }
   const close = el("button", "small", "Remove"), cancel = el("button", "small", "Cancel"); cancel.id = "tabclose-cancel";
@@ -8097,7 +8097,7 @@ function keptAreaGone() {
   if (!kept || boardTabs().some(t => t.key === kept)) return false;
   const loaded = state.loaded >= COLLECTIONS.length && !!listening.home;
   if (loaded) { delete select.dataset.kept; delete select.dataset.names; drawAreaChoice(); drawNewFormNames(); }
-  newStreamDraft.fileNote = loaded ? "The area you chose is gone. Look at the area, then send again." : "The board is still loading. Send again in a moment."; drawNewStreamFiles();
+  newStreamDraft.fileNote = loaded ? "The board you chose is gone. Look at the board, then send again." : "The board is still loading. Send again in a moment."; drawNewStreamFiles();
   return true;
 }
 document.getElementById("nsPrivate").addEventListener("change", (ev) => { delete ev.target.dataset.kept; });
@@ -8546,7 +8546,7 @@ function leaveQuestion(link) {
     + (follows ? " " + (follows === 1 ? "One card that follows a note or a teammate's card ends" : follows + " cards that follow a note or a teammate's card end") + ", with a line that says so." : "")
     + (unsent ? "\n\n" + (unsent === 1 ? "One note of yours is" : unsent + " notes of yours are") + " still on the way. They go out first. If the server does not answer, they are not sent, and their cards say so." : "")
     + (ownsServer() ? "\n\nYou own this server. After you leave, nobody can open or close teams on it, until someone is made its owner with the hub's command line." : "")
-    + (last ? "\n\nYou are the team's last admin. After you leave, nobody can invite or remove people, change the team's default, its areas or people's permissions, until someone makes an admin with the hub's command line. To avoid that, make someone else an admin first." : "");
+    + (last ? "\n\nYou are the team's last admin. After you leave, nobody can invite or remove people, change the team's default, its boards or people's permissions, until someone makes an admin with the hub's command line. To avoid that, make someone else an admin first." : "");
 }
 // The link line, on Settings: team, hub, the person's name and role, the link's state, the outbox, and Leave.
 function linkParts(link) {
@@ -8845,7 +8845,7 @@ function cardRows() {
 }
 // What follows a card in the table: what it waits on when parked, what blocks it when blocked, else its next step.
 function nextOrWaiting(c) { return (c.state === "parked" ? c.waitingOn : c.state === "blocked" ? c.blocked : c.next) || ""; }
-const CARD_COLUMNS = [["person", "Person"], ["label", "Label"], ["title", "Title"], ["state", "State"], ["area", "Area"], ["deadline", "Deadline"],
+const CARD_COLUMNS = [["person", "Person"], ["label", "Label"], ["title", "Title"], ["state", "State"], ["area", "Board"], ["deadline", "Deadline"],
   ["updated", "Updated"], ["asks", "Asks"], ["next", "Next or Waiting on"], ["tracked", "Tracked"]];
 function sortValue(row, key) {
   const c = row.card;
@@ -8881,8 +8881,8 @@ function shownRows(rows) {
   });
   const by = teamView.group;
   if (by === "none") return { groups: [["", kept]], hidden };
-  const title = (r) => by === "person" ? r.name : by === "state" ? r.card.state : r.card.area || "No area";
-  const order = (t) => by === "state" ? String(STATE_GROUPS.indexOf(t) + 10) : t === "No area" ? "￿" : t;
+  const title = (r) => by === "person" ? r.name : by === "state" ? r.card.state : r.card.area || "No board";
+  const order = (t) => by === "state" ? String(STATE_GROUPS.indexOf(t) + 10) : t === "No board" ? "￿" : t;
   const groups = {};
   for (const r of kept) (groups[title(r)] = groups[title(r)] || []).push(r);
   return { groups: Object.keys(groups).sort((a, b) => order(a).localeCompare(order(b))).map(t => [t, groups[t]]), hidden };
@@ -8953,9 +8953,9 @@ function filterParts(rows) {
   };
   const people = (team.members || []).map(m => [m.id, m.id === myId() ? "You" : m.name]);
   box.append(toggles("Person", "cardsPerson-", people, f.people), toggles("State", "cardsState-", STATE_GROUPS.map(s => [s, s === "you" ? "needs owner" : s]), f.states));
-  const area = el("select", "line teamunder"); area.id = "cardsArea"; area.setAttribute("aria-label", "Area");
+  const area = el("select", "line teamunder"); area.id = "cardsArea"; area.setAttribute("aria-label", "Board");
   const areas = [...new Set(teamAreas().concat(rows.map(r => r.card.area).filter(Boolean)))].sort();
-  for (const [value, text] of [["", "Any area"], ["-", "No area"]].concat(areas.map(a => [a, a]))) { const o = el("option", null, text); o.value = value; o.selected = f.area === value; area.append(o); }
+  for (const [value, text] of [["", "Any board"], ["-", "No board"]].concat(areas.map(a => [a, a]))) { const o = el("option", null, text); o.value = value; o.selected = f.area === value; area.append(o); }
   area.addEventListener("change", () => { f.area = area.value; render(); });
   const text = el("input", "line cardsearch"); text.id = "cardsText"; text.type = "search"; text.placeholder = "Find in the cards"; text.value = f.text; text.setAttribute("aria-label", "Find in the cards");
   text.addEventListener("input", () => { f.text = text.value; render(); });
@@ -8963,7 +8963,7 @@ function filterParts(rows) {
   tick.addEventListener("change", () => { f.tracked = tick.checked; render(); });
   tracked.append(tick, document.createTextNode(" Tracked by me"));
   const group = el("select", "line teamunder"); group.id = "cardsGroup"; group.setAttribute("aria-label", "Group by");
-  for (const [value, label] of [["none", "No grouping"], ["person", "Group by person"], ["state", "Group by state"], ["area", "Group by area"]]) { const o = el("option", null, label); o.value = value; o.selected = teamView.group === value; group.append(o); }
+  for (const [value, label] of [["none", "No grouping"], ["person", "Group by person"], ["state", "Group by state"], ["area", "Group by board"]]) { const o = el("option", null, label); o.value = value; o.selected = teamView.group === value; group.append(o); }
   group.addEventListener("change", () => { teamView.group = group.value; render(); });
   const line = el("div", "row"); line.append(text, area, group, tracked);
   box.append(line);
@@ -9324,8 +9324,8 @@ function insightsTables(x) {
     deadlines.map(([name, d]) => [name, (d.label ? d.label + " " : "") + (d.title || d.card), cell(el("span", "duemark" + (d.overdue ? " late" : ""), d.deadline))]))
     : el("div", "hint", "No deadlines."));
   const areas = t.areas || [];
-  parts.push(el("div", "sub", "Areas"), areas.length ? plainTable("insightsAreas", ["Area", "Open", "Done in the window"], areas.map(a => [a.area || "No area", a.open || 0, a.doneInWindow || 0]))
-    : el("div", "hint", "No areas on the cards."));
+  parts.push(el("div", "sub", "Boards"), areas.length ? plainTable("insightsAreas", ["Board", "Open", "Done in the window"], areas.map(a => [a.area || "No board", a.open || 0, a.doneInWindow || 0]))
+    : el("div", "hint", "No boards on the cards."));
   parts.push(...decisionParts(x.decisions || []));
   return parts;
 }
@@ -9376,17 +9376,17 @@ function defaultParts(link) {
 // The team's areas, the list a card's Area picks from: each with Remove, and a box to add one (at most 30, each at
 // most 40 characters, as the hub keeps them). Every change sends the whole list.
 function areasParts() {
-  const areas = teamAreas(), parts = [el("div", "sub", "Areas")];
+  const areas = teamAreas(), parts = [el("div", "sub", "Boards")];
   const list = el("div", "opts"); list.id = "teamAreas";
   for (const a of areas) {
     const remove = el("button", "small", "Remove"); remove.setAttribute("aria-label", "Remove " + a);
     remove.addEventListener("click", () => saveAreas(areas.filter(x => x !== a), remove));
     const chip = el("span", "areatag", a + " "); chip.append(remove); list.append(chip);
   }
-  if (!areas.length) list.append(el("span", "hint", "No areas yet: a card's Area is free text."));
-  const box = el("input", "line remindwait"); box.id = "teamAreaNew"; box.type = "text"; box.maxLength = 40; box.placeholder = "A new area"; box.value = teamForm.area;
+  if (!areas.length) list.append(el("span", "hint", "No boards yet: a card's Board is free text."));
+  const box = el("input", "line remindwait"); box.id = "teamAreaNew"; box.type = "text"; box.maxLength = 40; box.placeholder = "A new board"; box.value = teamForm.area;
   box.addEventListener("input", () => { teamForm.area = box.value; });
-  const add = el("button", null, "Add area"); add.id = "teamAreaAdd"; add.disabled = areas.length >= 30;
+  const add = el("button", null, "Add board"); add.id = "teamAreaAdd"; add.disabled = areas.length >= 30;
   add.addEventListener("click", () => {
     const name = teamForm.area.trim();
     if (!name || areas.includes(name)) return;
@@ -9403,7 +9403,7 @@ function saveAreas(list, button) {
   button.disabled = true;
   return window.board.team.setAreas(list).then(
     () => { teamForm.areasError = ""; loadTeam(); return true; },
-    (e) => { button.disabled = false; teamForm.areasError = "The areas were not saved: " + (e && e.message || "unknown error") + "."; render(); return false; });
+    (e) => { button.disabled = false; teamForm.areasError = "The boards were not saved: " + (e && e.message || "unknown error") + "."; render(); return false; });
 }
 // People's permissions: two boxes per person. Each change goes to the hub at once; a refusal (the last admin) shows its
 // text under the table, and the boxes show what the hub holds.
