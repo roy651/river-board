@@ -1713,7 +1713,7 @@ taken care of at the start.
 
 **Known, and left as it is**
 
-- Going back to a hub before 0.48.0 and then up through 0.48 to 0.54 puts `shared/` into `before-teams/`: move it to `teams/first/` by hand, with the hub stopped.
+- A data folder that went back to a hub older than 0.48.0, and then up again through one of 0.48 to 0.54, has its `shared/` in `before-teams/`: move it to `teams/first/` by hand, with the hub stopped.
 - A hub of 0.48 to 0.54 on a folder that this one used replays its event log unfiltered: older boards get `ended` and `shared`, which they count as skipped, and `thread` in a note.
 - A member who left and joined again counts as another person, so they can give the second yes to a rule they wrote before.
 
