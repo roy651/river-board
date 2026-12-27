@@ -2326,6 +2326,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `tests/test_start_page.py`, `tests/test_launcher.py` | Tests for the start page on scratch machines with stand-ins for the agents, and for the command and the icon |
 | `tests/test_aside_0480.py` | Tests for a question of Bob's that does not hold up the rest: withdrawn, set aside, gone on with, over a restart, and a card finished in one turn |
 | `tests/test_alone_0470.py` | Tests for "Bob works without asking": the cards on which it asks all the same, the ask's words, and the list of what ran |
+| `tests/test_team_tab_0560.py`, `tests/test_team_tab_link_0560.py`, `tests/test_one_box_0560.py`, `tests/test_words_0560.py` | Tests for the team's tab on the page, for the boards and the hub behind it, for the one text box of a card and that nothing on a card lies over anything, and for the words board and workspace |
 | `tests/test_notes_clear_0550.py`, `tests/test_notes_page_0550.py`, `tests/test_notes_older_0550.py` | Tests for the wait on the card a note was sent from: two boards and a hub, the page, and boards of 0.45.0 and 0.54.0 |
 | `tests/test_passed_on_0550.py` | Tests that no command, hook or prompt gives an agent a teammate's words before you passed them on |
 | `tests/check.py` | The unit suite, then the scenario tests a change touches (`--run` runs named ones) |
