@@ -1628,74 +1628,94 @@ No board shows them yet.
 |---|---|---|
 | `discussion` | `open`, `closed` with an `outcome` of one sentence | The owner closes, every member opens it again |
 | `backlog` | `idea`, `ready`, `taken`, `done` | Every member makes an idea ready and back, and a done card ready again. A ready card is taken by the first who asks. The taker finishes it or gives it back, which makes it `ready`, and may take it again once it is done |
-| `knowledge`, with a `sort`: `rule`, `decision`, `recipe`, `finding` | `waiting` (rules only), `in use`, `old` | A rule waits until somebody other than the author of that version says yes. The others are in use at once. The owner sets an entry to old, and back |
+| `knowledge`, with a `sort`: `rule`, `decision`, `recipe`, `finding` | `waiting` (rules only), `in use`, `old` | A rule waits until somebody other than the author of that version says yes. The others are in use at once. The owner sets an entry to old, and back: a rule goes back to `waiting` and needs a second yes again |
 
 **Who may do what.** Every member writes in the chat and suggests a change, whatever the state. The summary, taking a suggestion over, closing,
 setting an entry to old and handing the card over are for its owner. They are for every member when the owner gave no sign on that card for
-7 days, or left the team. A sign is anything the owner does on the card, a chat line too. An admin has no more rights than others, but for one:
-an admin withdraws any line and any suggestion, others only their own. A member who took a card and then left leaves it `ready`, with the
+7 days, or left the team. A sign is anything the owner does on the card, a chat line too. A member who took a card and then left leaves it `ready`, with the
 name still in `taker`; anyone may then set it to done, give it back (which takes the name off) or take it.
 
-**A changed rule.** A new version of a rule in use sets the card to `waiting`. `inUse` keeps the number of the version that had its second yes, and
-that one stays in use until the new one has its own. An `old` card is not in use, whatever `inUse` says.
+**Taking something away.** Everybody withdraws their own chat lines and suggestions and takes off their own work cards. An admin does it for all, and the owner
+takes off any work card. Only the owner and an admin, however long the owner was silent, delete the card, erase an old version, or replace the present version and
+erase it with the same press. Of an erased version its number, its author and who erased it when stay; of a deleted card a mark, so that boards drop it.
 
-**On the disk**, `teams/<id>/shared/`: a record and a chat per card. They stay when a member leaves, with the names beside the ids. When the
+**A changed rule.** A new version of a rule in use sets the card to `waiting`. `inUse` keeps the number of the version that had its second yes, and
+that one stays in use, with its title, until a later one has its own. `inUse` 0 means that none is in use: before the first yes, when the card is `old`, and
+when the version in use was erased.
+
+**On the disk**, `teams/<id>/shared/`: a record, a chat and the older versions per card. They stay when a member leaves, with the names beside the ids. When the
 team is closed they go with its folder after 30 days.
 
 `<card id>.json`:
 
 | Field | |
 |---|---|
-| `id`, `kind`, `title`, `state`, `createdBy`, `createdAt`, `updatedAt` | The id is the client id of the press that made the card. A person is always `{id, name}` |
-| `sort`, `inUse` | Knowledge only. `inUse` is a version's number or null |
-| `rev` | One up with every change, a chat line too |
+| `id`, `kind`, `state`, `createdBy`, `createdAt`, `updatedAt` | The id is the client id of the press that made the card. A person is always `{id, name}` |
+| `sort`, `inUse` | Knowledge only. `inUse` is a version's number or 0 |
+| `rev`, `stamp` | `rev` goes one up with every change, a chat line too. `stamp` is random and new with every change |
 | `owner`, `ownerAt` | The owner, or null, and the owner's last sign |
-| `summary` | `{version, by, at}` with `blocks`, or for knowledge `text`: the entry as an agent reads it, in the Agent Skills form. The hub checks its size and nothing else. `yes: {id, name, at}` on a rule with its second yes, `takenOverBy` on a suggestion taken over, whose writer stays in `by` |
-| `versions` | The older summaries in the same form: of knowledge all, of the others the last 20 |
-| `suggestions` | `{id, by, at, version, title, blocks or text}`, one per member: a new one takes the place of the one before. `version` is the summary it began from |
+| `summary` | `{version, title, by, at}` with `blocks`, or for knowledge `text`: the entry as an agent reads it, in the Agent Skills form. The hub checks its size and nothing else. `yes: {id, name, at}` on a rule with its second yes, `takenOverBy` on a suggestion taken over, whose writer stays in `by` |
+| `suggestions` | `{id, by, at, version, title, blocks or text}`, one per member: a new one takes the place of the one before. The hub makes the `id`. `version` is the summary it began from, `title` is null when it stays |
 | `links` | Work cards: `{id, member, card, label, title, state, private, at}`. The board of `member` makes up the `id` and gives the rest. Of a private card only `state` is kept |
 | `taker` | `{id, name, at}` or null |
 | `outcome` | The sentence of the last close. It stays when the card is opened again |
 | `presses` | The answers to the last 20 presses, for one that comes again after a stop. Never sent |
 
-`<card id>.jsonl`, a line each: `{id, n, rev, by, at, text, names}`. `n` counts from 1, `rev` is the card's after this line, `names` holds the ids of members
+The record of a deleted card is its mark, `{id, kind, rev, stamp, deleted: {by, at}}`.
+
+`<card id>.jsonl`, a line each: `{id, n, rev, stamp, by, at, text, names}`. `n` counts from 1, `rev` and `stamp` are the card's after this line, `names` holds the ids of members
 named in it. A withdrawn line has `text` null, no names, and `withdrawn: {by, at}`.
 
-**API.** Each `POST` takes a `clientId`, and all but `create` the `card`. Its answer has `card` and `rev`.
+`<card id>.versions.jsonl`, a line per older summary, in the same form as `summary`: of knowledge all, of the others the last 20. The file is only appended to, and written anew
+after an erasing. An erased version has `title` null, no `blocks` or `text`, and `erased: {by, at}`.
+
+**API.** Each `POST` takes a `clientId`, and all but `create` the `card`. Its answer has `card`, `rev` and `stamp`.
 
 | Address | Body, and what else the answer has |
 |---|---|
-| `GET /api/shared` | `{cards}`: of each `id, kind, sort, title, state, rev, version, inUse, owner, taker, lines, createdBy, createdAt, updatedAt`. `lines` is a number |
+| `GET /api/shared` | `{cards}`: of each `id, kind, sort, title, state, rev, stamp, version, inUse, owner, taker, lines, createdBy, createdAt, updatedAt`, and the marks of deleted cards. `lines` is a number. `title` is that of the version in use, else of the present one |
 | `GET /api/shared/card?id=&from=&version=` | `{card, lines, next, withdrawn}`. `lines` are those from number `from` on, at most 1 MB; `next` is the number to go on from, or null. `withdrawn` holds the numbers of all withdrawn lines. `card.versions` comes without the texts: `version=3` adds `version` with that one whole |
+| | Of a deleted card `card` is its mark |
 | `POST /api/shared/create` | `kind, title`, and `blocks`; for knowledge `sort` and `text`; for backlog `state`, `idea` (default) or `ready` |
 | `/line` | `text, names`. Answer: `n` |
 | `/withdraw` | `line` (its number) or `suggestion` (its id) |
-| `/summary` | `version` (the one the edit began from), `blocks` or `text`, and `title` to change it. Answer: `version` |
-| `/suggest` | the same. Answer: `suggestion`, its id |
+| `/summary` | `version` (the one the edit began from), `blocks` or `text`, `title` to change it, and `erase: true` to keep nothing of the replaced one. Answer: `version` |
+| `/suggest` | the same without `erase`. Answer: `suggestion`, its id |
 | `/accept` | `suggestion`, and `version`, the present one. Answer: `version` |
+| `/erase` | `version`, an older one |
 | `/state` | `state`; `outcome` to close; `version` for the second yes to a rule |
 | `/take`, `/giveback`, `/done` | nothing more. `take` answers with `state` and `taker` |
 | `/link` | `link` (its id), `state`, `private`, and when not private `workCard, label, title` |
+| `/unlink` | `link` |
 | `/owner` | `to`, a member's id |
+| `/delete` | nothing more |
 
 Refusals: 404 for a card that is not there, in the same words as for one of another team. 403 when it is not for this member. 409 when the card is in
 another state, or the summary has another version, which then comes along as `present`; for a card somebody has, `taker` comes along. 413 and 409 for the limits.
 
-**Limits**: 64 KB for a card's title, summary and links, and for a suggestion in their place. 20,000 characters a chat line, 2,000 lines a card, 2,000 cards and
-50 MB a team, chats and older versions included. A full team can still close, take, finish, give back and withdraw.
+**Limits**: 64 KB for a title and its summary, and for a suggestion. 20,000 characters a chat line, 2,000 lines and 50 work cards a card, 2,000 cards a team, deleted ones not
+counted, and 50 MB for all the files in `shared/`. A full team can still do what makes something smaller (delete, erase, withdraw, a shorter summary), and close, take, finish and give back.
 
-**Events.** `shared` `{card, rev}` goes to every other member whose board said `shared` in its header `X-River-Features` when it last connected. The others
-are not kept one either, so a board reads `GET /api/shared` at each connect and on `resync`, and then the cards whose `rev` differs.
+**Events.** `shared` `{card, rev, stamp}` goes to every connected board that said `shared` in the header `X-River-Features` of that connection, also to those of the member who made the
+change. Nothing is kept for a board that is away, so a board reads `GET /api/shared` at each connect and on `resync`, and then the cards whose `stamp` differs from its own. `rev` does not do
+for that: after the hub's data was restored from a backup it counts over the same numbers again. For the same reason a board asks for the lines from its own last one on, and reads the whole chat
+when that line's `stamp` is another.
 
 **What a hub can** stands in `GET /api/hello`: `can: ["shared", "thread", "ended"]`. A hub before 0.55.0 sends no `can`.
 
 **Two additions to notes.** `POST /api/send` takes `thread`, the id of a note of the same exchange which the sender sent or received. The hub puts the
-exchange's first note there, and leaves out one it does not know. `POST /api/ended {noteId, to}` is the asking side's "That is all" or
+exchange's first note there, for the recipients who sent or received that one. The others get the note without it, as does everybody when the hub does not know the id. `POST /api/ended {noteId, to}` is the asking side's "That is all" or
 "Stop waiting", for all recipients or those in `to`. Each gets the event `ended` `{noteId, from, at}`, once. Boards that did not say
 `thread` or `ended` in the header get today's note and no event.
 
 **Upgrade** needs no step and no order. A hub before 0.55.0 leaves `shared/` alone, and this one finds it again. Somebody who left in between is
 taken care of at the start.
+
+**Known, and left as it is**
+
+- Going back to a hub before 0.48.0 and then up through 0.48 to 0.54 puts `shared/` into `before-teams/`: move it to `teams/first/` by hand, with the hub stopped.
+- A hub of 0.48 to 0.54 on a folder that this one used replays its event log unfiltered: older boards get `ended` and `shared`, which they count as skipped, and `thread` in a note.
+- A member who left and joined again counts as another person, so they can give the second yes to a rule they wrote before.
 
 ### Permissions
 
@@ -2150,8 +2170,8 @@ seen.
   keeps the answer to each client id for 30 days.
 - Teams on one server are apart on its disk and in every answer, but whoever has that machine can read them all. Only the owner of the
   server lists, opens and closes teams (see "Several teams on one server").
-- The hub does not look for secrets in a team card: it is one file and does not have the boards' rules. A line or a suggestion can be withdrawn, a summary and its
-  older versions cannot.
+- The hub does not look for secrets in a team card: it is one file and does not have the boards' rules. A line or a suggestion can be withdrawn,
+  an old version erased, the present one replaced and erased, and a card deleted. The text is then gone from the hub's disk, not from a backup or a board that read it.
 - Only admins list invites, make links, change permissions and remove members. Only managers get other people's Insights rows, waits and work counts.
 
 ## Files
