@@ -70,6 +70,7 @@ class NameBase(FindBase):
             if response.status != 200:
                 return response.status
             first = response.readline().decode().strip()
+            response.close()   # it holds the socket too
         finally:
             connection.close()
         self.assertTrue(wait_until(lambda: name not in self.call("GET", "/api/ping")[1]["sessions"], 10), "the server still counts the closed waiter")
