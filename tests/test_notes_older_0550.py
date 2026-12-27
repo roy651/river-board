@@ -38,7 +38,7 @@ class OlderBoardTest(NotesCase):
         status, answer = member.call("POST", "/api/team/join", {"link": self.hub.invite(name), "timeZone": "UTC"})
         self.assertEqual(status, 200, answer)
         self.until(lambda: member.team_state() == "connected")
-        self.until(lambda: name in [one["name"] for one in self.roy.call("GET", "/api/team")[1]["members"] or []])
+        self.until(lambda: name in [one["name"] for one in self.alice.call("GET", "/api/team")[1]["members"] or []])
         return member
 
     def test_an_older_board_is_asked_and_answers(self):
@@ -54,7 +54,7 @@ class OlderBoardTest(NotesCase):
                 self.until(lambda: self.wait(note)["note"]["status"][who]["taken"])
                 self.team(blake, "reply", card="note-" + note, text="It works.")
                 self.assertEqual(self.answered(note)["title"], name + " answered")
-                self.team(self.roy, "done", card="w12", item="reply-" + note)
+                self.team(self.alice, "done", card="w12", item="reply-" + note)
                 self.team(blake, "done", card="note-" + note)
                 self.until(lambda: self.wait(note)["note"]["status"][who]["done"])
                 self.assertEqual(self.wait(note)["status"], "closed")
@@ -63,21 +63,21 @@ class OlderBoardTest(NotesCase):
                 self.arrived(blake, note)
                 self.team(blake, "done", card="note-" + note, text="They fit.")
                 self.answered(note)
-                again = self.team(self.roy, "writeback", card="w12", item="reply-" + note, text="All of them?", seen=self.seen(note))["note"]
+                again = self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="All of them?", seen=self.seen(note))["note"]
                 self.arrived(blake, again)
                 self.assertEqual(blake.docs("items")["note-" + again]["data"]["blocks"][0]["v"], "Re: And the shoes?\n\nAll of them?")
                 self.team(blake, "done", card="note-" + again)  # without a word
                 self.until(lambda: self.wait(note)["status"] == "open")
                 self.assertEqual(self.wait(note)["title"], name + " is done, without an answer")
-                self.team(self.roy, "done", card="w12", item="reply-" + note)
+                self.team(self.alice, "done", card="w12", item="reply-" + note)
                 # An FYI is answered there with a note, which comes to the card it went out from.
-                note = self.team(self.roy, "send", to=[who], text="Out now", card="w12", fyi=True)["note"]
+                note = self.team(self.alice, "send", to=[who], text="Out now", card="w12", fyi=True)["note"]
                 self.arrived(blake, note)
                 self.team(blake, "reply", card="note-" + note, text="Thanks!")
                 self.until(lambda: (self.wait(note) or {}).get("status") == "open")
                 self.assertEqual((self.wait(note)["stream"], self.wait(note)["blocks"]), ("w12", [{"t": "p", "v": "Thanks!"}]))
-                self.team(self.roy, "done", card="w12", item="reply-" + note)
-                self.assertEqual(self.roy.card("w12")["state"], "idle")
+                self.team(self.alice, "done", card="w12", item="reply-" + note)
+                self.assertEqual(self.alice.card("w12")["state"], "idle")
 
     def test_an_older_board_asks_and_gets_its_answers(self):
         for version, commit in VERSIONS.items():
@@ -88,32 +88,32 @@ class OlderBoardTest(NotesCase):
                 track = lambda note: blake.docs("streams")["track-" + note]["data"]
 
                 def asks(**body):
-                    note = self.team(blake, "send", to=["roy"], text="Is it out?", card="b1", **body)["note"]
-                    self.arrived(self.roy, note)
+                    note = self.team(blake, "send", to=["alice"], text="Is it out?", card="b1", **body)["note"]
+                    self.arrived(self.alice, note)
                     if not body.get("fyi"):  # an answer that came before the hub's word on the send was lost on 0.45.0
                         self.until(lambda: not str(track(note)["blocked"]).startswith("On its way"))
                     return note
                 # Answer in the inbox ends the wait there, whatever it waits for, and leaves the inbox here.
                 for expects in ("answer", None):
                     note = asks(**({"expects": expects} if expects else {}))
-                    self.team(self.roy, "done", card="note-" + note, text="Since noon.")
-                    self.assertEqual(self.roy.card("note-" + note)["state"], "done")
+                    self.team(self.alice, "done", card="note-" + note, text="Since noon.")
+                    self.assertEqual(self.alice.card("note-" + note)["state"], "done")
                     self.until(lambda: track(note)["state"] == "you")
                     self.assertEqual(blake.docs("items")["track-" + note]["data"]["blocks"], [{"t": "p", "v": "Since noon."}])
                     self.team(blake, "done", card="track-" + note)
                     self.assertEqual(track(note)["state"], "done")
                 # Make it a card, and an answer from that card.
                 note = asks(expects="answer")
-                self.team(self.roy, "take", card="note-" + note)
-                self.until(lambda: track(note)["team"]["status"]["roy"]["taken"])
-                self.team(self.roy, "reply", card="note-" + note, text="Tomorrow.")
+                self.team(self.alice, "take", card="note-" + note)
+                self.until(lambda: track(note)["team"]["status"]["alice"]["taken"])
+                self.team(self.alice, "reply", card="note-" + note, text="Tomorrow.")
                 self.until(lambda: track(note)["state"] == "you")
-                self.assertEqual(self.roy.card("note-" + note)["state"], "idle")
+                self.assertEqual(self.alice.card("note-" + note)["state"], "idle")
                 # Read on one for information: its sender hears nothing.
                 note = asks(fyi=True)
                 before = len(blake.docs("talk"))
-                self.team(self.roy, "done", card="note-" + note)
-                self.until(lambda: self.roy.call("GET", "/api/ping")[1]["team"]["outbox"] == 0)
+                self.team(self.alice, "done", card="note-" + note)
+                self.until(lambda: self.alice.call("GET", "/api/ping")[1]["team"]["outbox"] == 0)
                 self.assertEqual((len(blake.docs("talk")), "reply-" + note in blake.docs("streams")), (before, False))
 
 
