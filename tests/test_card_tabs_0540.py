@@ -8,7 +8,6 @@ Run from the plugin folder:
 import json
 import unittest
 
-import test_layout_0380
 import test_page_0430
 import test_team3_page
 from test_board import CHROME
@@ -45,7 +44,6 @@ class CardTabsTest(unittest.TestCase):
     probe = test_team3_page.PageChromeTest.probe
     team = test_team3_page.PageChromeTest.team
     board = test_page_0430.PageTest.board
-    in_real_time = test_layout_0380.LayoutChromeTest.probe_in_real_time
 
     def at_width(self, width, fixture, script):
         return probe_in_frame(self, width, fixture, script, ["--virtual-time-budget=20000"])
@@ -166,14 +164,18 @@ finish(result);
         talk = [said("t%d" % n, day(1, "10:%02d" % n), "Line %d" % n) for n in range(30)] + [said("t-old", day(1, "09:00"), "https://example.com/chat")]
         items = [item("q1", "w1", status="closed", blocks=[{"t": "p", "v": "https://example.com/ask"}])]
         streams = [card("w1", 1, "idle", blocks=[{"t": "p", "v": "First"}, {"t": "p", "v": "https://example.com/summary"}], blocksAt=day(3))]
-        # On the real clock: the jump waits for the tab's animation, which stands still under Chrome's virtual time.
-        result = self.in_real_time(1280, self.board(streams, items, talk=talk), READ_TAB + """
+        result = self.probe(self.board(streams, items, talk=talk), READ_TAB + """
 const result = {}; await openTab("w1", "artifacts");
+// Under Chrome's virtual time a smooth scroll does not move, and the tab's animation, which the jump waits for, does not end: the
+// scroll goes at once here, and the animation is ended below.
+const scrollNow = window.scrollTo.bind(window); window.scrollTo = (x, y) => typeof x === "object" ? scrollNow(0, x.top) : scrollNow(x, y);
 for (const name of ["chat", "ask", "summary"]) {
   byId("tab-artifacts-w1").click(); await wait(50);
   const row = [...document.querySelectorAll(".things li")].find(li => li.querySelector("a").href.endsWith("/" + name)), go = row.querySelector("button"); result.label = go.getAttribute("aria-label");
-  go.click(); await wait(700);
-  const marked = document.querySelector(".jumpmark"), r = marked.getBoundingClientRect(); result[name] = [document.querySelector(".tabs.stick [aria-selected=true]").id, marked.id, r.top >= 0 && r.bottom <= innerHeight];
+  go.click();
+  const marked = () => document.querySelector(".jumpmark"), inView = () => { const r = marked().getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; };
+  for (let n = 0; n < 40 && !(marked() && inView()); n++) { for (const a of document.querySelector(".tabs.stick ~ .scene .face").getAnimations()) a.finish(); await wait(50); }
+  result[name] = [document.querySelector(".tabs.stick [aria-selected=true]").id, marked().id, inView()];
 }
 finish(result);
 """)
