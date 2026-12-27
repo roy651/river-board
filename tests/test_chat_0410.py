@@ -376,7 +376,7 @@ class OverviewSaveTest(BoardTest):
             self.assertEqual(self.cli("overview-input", "--since", window).returncode, 0)
             text.write_text(words)
             self.assertEqual(self.cli("overview-save", str(text)).returncode, 0)
-            return self.call("GET", "/api/docs/meta/overview")[1]["data"]
+            return self.call("GET", "/api/docs/meta/overview?whole=1")[1]["data"]
         first = save("today", "The day.")
         self.assertEqual({window: held["text"] for window, held in first["saved"].items()}, {"today": "The day.", "7d": "The old week."})
         self.assertEqual((first["saved"]["7d"]["cards"], first["text"], first["handled"]), (4, None, 2))

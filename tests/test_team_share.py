@@ -269,18 +269,19 @@ class SharingTest(unittest.TestCase):
         self.assertIn("not shared", bob.card(sent["tracking"])["blocked"])
 
     def test_a_note_about_my_card_answers_my_open_note_to_its_sender(self):
-        """Alice's note to Bob keeps a tracking card under W12. Bob's note about W12, from the Team page, lands on it as
-        his reply: the card comes back to Alice, and no card of its own is made."""
+        """W12 waits for Bob's answer to Alice's note. Bob's note about W12, from the Team page, comes to it as that answer, and no card of
+        its own is made."""
         alice = self.joined("Alice", "admin", [("w12", {"no": 12, "title": "Collector batch limit", "state": "running"})])
         bob = self.joined("Bob")
         self.answered(alice, "--all")
         self.assertTrue(wait_until(lambda: seen(bob, "alice") == ["w12"], 10))
         sent = json.loads(alice.cli("team", "send", "--to", "bob", "--text", "Can you check the limit?", "--card", "w12").stdout)
-        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["blocked"] == "Sent, not opened yet", 10))
+        wait = lambda: alice.docs("items")[sent["waits"]]["data"]
+        self.assertTrue(wait_until(lambda: not wait()["note"]["onItsWay"], 10))
         status, about = bob.call("POST", "/api/team/send", {"to": ["alice"], "text": "test", "fyi": True, "about": {"member": "alice", "card": "w12"}})
         self.assertEqual(status, 200, about)
-        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["state"] == "you", 10), alice.card(sent["tracking"]))
-        self.assertEqual(alice.docs("items")[sent["tracking"]]["data"]["blocks"], [{"t": "p", "v": "test"}])
+        self.assertTrue(wait_until(lambda: wait()["status"] == "open", 10), wait())
+        self.assertEqual((wait()["stream"], wait()["blocks"]), ("w12", [{"t": "p", "v": "test"}]))
         self.assertIsNone(alice.card("note-" + about["note"]))
 
     def test_gitignore_repaired_on_start(self):

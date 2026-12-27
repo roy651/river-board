@@ -313,7 +313,7 @@ def go_on(batch, card, answer):
     """The card runs, and its session wakes for an item with what the person answered on the ask it waited on (`answer`). A
     card of a session the board runs asks the person first."""
     data, at = card["data"], now_text()
-    blocked_by = data["blockedBy"]
+    blocked_by = board_passed.View(batch.store.docs).blocker(data["blockedBy"])  # its title goes into what the session reads
     what = str(blocked_by.get("label")) + (" is finished" if not blocked_by.get("item") else " is closed" if answer else " got no answer, and its card is done")
     waited = {key: data[key] for key in WAIT_FIELDS if data.get(key) is not None}
     if is_driven(batch.store, card):

@@ -168,9 +168,9 @@ class TeamChangeTest(test_teams_board.BoardsTest):
         sent = self.press("ask", to=["dan", "cara"], waits=True, draft={"v": "One", "to": ["dan", "cara"]}, inTeam=self.key)[1]["sent"]
         self.assertEqual(self.item("ask")["status"], "closed")
         self.assertIn("pending", self.ok(self.alice, "POST", "/api/team/leave", {}))
-        ask, track = self.item("ask"), self.alice.card("track-" + sent["noteId"])
+        ask = self.item("ask")
         self.assertEqual((ask["status"], ask["sent"], ask["sentNotes"]), ("open", None, []))
-        self.assertEqual((track["state"], track["archived"], track["summary"]), ("done", True, "Not sent: the hub did not take it before you left Team"))
+        self.assertNotIn("reply-" + sent["noteId"], self.alice.docs("items"))  # nobody waits for an answer to it
         self.assertIn("Not delivered: the hub did not take it before you left Team", self.lines(self.alice, "w1"))
         self.hub.restart()
         self.assertTrue(wait_until(lambda: self.alice.team_state() == "not joined", 40))
@@ -205,7 +205,9 @@ class TeamChangeTest(test_teams_board.BoardsTest):
         self.assertTrue(wait_until(lambda: self.alice.team_state() == "retrying", 15))
         self.assertEqual(self.press("ask", to=["dan"], draft={"v": "One", "to": "dan"}, inTeam=self.key)[0], 200)
         self.assertEqual(self.press("followed", to=["dan"], draft={"v": "Three", "to": "dan"}, inTeam=self.key, waits=True)[0], 200)
-        self.assertEqual(self.close("w2")[0], 200)
+        waits = self.close("w2")[1]
+        self.assertEqual(waits["asks"], ["It waits on Dan for an answer. That answer then comes as a card of its own."])
+        self.assertEqual(self.close("w2", sure=waits["sure"])[0], 200)
         answer = self.close("w1")[1]
         self.assertEqual(answer["asks"], ["1 question is open on it, and it closes with it."])
         self.assertEqual(self.close("w1", sure=answer["sure"]), (200, {"card": "w1", "stay": []}))
@@ -308,9 +310,9 @@ class LinkTest(unittest.TestCase):
                 self.hub(send=lost)
                 self.link.leave()
                 words = "It may not have arrived: Bob, Cara did not confirm it."
-                ask, track = self.store.get("items", "ask")["data"], self.card("track-" + note)
+                ask, wait = self.store.get("items", "ask")["data"], self.store.get("items", "reply-" + note)["data"]
                 self.assertEqual((ask["status"], ask["sent"]["unsure"], ask["sentNotes"][0]["unsure"]), ("closed", True, True))
-                self.assertEqual((track["state"], track["summary"]), ("done", words))
+                self.assertEqual(wait["status"], "closed")
                 self.assertIn(("board", "Your note: it" + words[2:]), self.lines("w12"))
 
     def test_a_note_the_hub_never_heard_of_is_offered_again(self):

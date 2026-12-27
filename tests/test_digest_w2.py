@@ -196,7 +196,7 @@ class TeamDigestCliTest(BoardTest):
         (data_dir / "team_cache.json").write_text(json.dumps(team_cache(bob={"w12": cached("w12", "W12", "Release", "done", board.iso(now - timedelta(hours=1)))})))
         digest = json.loads(self.cli("digest", "--format", "json").stdout)
         team = next(section for section in digest["sections"] if section["key"] == "team")
-        self.assertEqual([board_digest.entry_line(item) for item in team["entries"]], ["W1 Ship: due " + deadline, "Bob: W12 Release is now done"])
+        self.assertEqual([board_digest.entry_line(item) for item in team["entries"]], ["W1 Ship: due " + deadline, "Bob: W12 is now done"])  # no title: an agent reads this (board_passed.py)
         (data_dir / "team_cache.json").unlink()
         digest = json.loads(self.cli("digest", "--format", "json").stdout)
         self.assertNotIn("team", [section["key"] for section in digest["sections"]])
@@ -211,7 +211,7 @@ class TeamDigestCliTest(BoardTest):
         (board_dir / "team.json").write_text(json.dumps({"hub": "http://127.0.0.1:9", "token": "t", "memberId": "alice", "name": "Alice", "role": "member"}))
         digest = json.loads(self.cli("digest", "--format", "json").stdout)
         team = next(section for section in digest["sections"] if section["key"] == "team")
-        self.assertEqual([board_digest.entry_line(item) for item in team["entries"]], ["Bob: W12 Release is now done"])
+        self.assertEqual([board_digest.entry_line(item) for item in team["entries"]], ["Bob: W12 is now done"])
 
 
 if __name__ == "__main__":

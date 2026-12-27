@@ -886,16 +886,17 @@ class TeamLink:
         item that says whom it waited on. Only the item and the chat say it: news and `blocked` are shared with the next team."""
         card_id, blocked_by, at = doc["id"], doc["data"]["blockedBy"], now_text()
         name = self.names.get(blocked_by["member"], blocked_by["member"])
-        what = "This card waited on " + name + "'s " + str(blocked_by.get("label") or "card") + (", " + str(blocked_by["title"]) if blocked_by.get("title") else "") + "."
+        what = "This card waited on " + name + "'s " + str(blocked_by.get("label") or "card")
         kept = {key: value for key, value in doc["data"].items() if key not in ("blocked", "blockedBy", "due")}
         woken = close_note(UNBLOCK_PREFIX + card_id, "You left the team", at) if is_open(self.store.get("items", UNBLOCK_PREFIX + card_id)) else []
-        line = talk(card_id, "you", "click", said + what, at)
+        line = talk(card_id, "you", "click", said + what + ".", at)  # without the card's title: an agent reads the chat (board_passed.py)
+        title = ", " + str(blocked_by["title"]) if blocked_by.get("title") else ""
         # Like an answer to a note on this card (answer_item), so that Got it closes it and gives the card back.
         self.store.write(woken + [
             {"op": "set", "collection": "streams", "doc_id": card_id, "data": dict(kept, state="you", archived=False, **touched(at))}, line,
             {"op": "set", "collection": "items", "doc_id": ANSWER_PREFIX + "left-" + card_id, "data": {
                 "stream": card_id, "kind": "team", "askedBy": "team", "by": {"id": blocked_by["member"], "name": name}, "title": said + "Nobody follows what this card waited on", "fyi": True,
-                "blocks": [{"t": "p", "v": what + " Go on with it, or say what it waits on now."}], "status": "open", "order": 1, "at": at, "pushedAt": None}}])
+                "blocks": [{"t": "p", "v": what + title + ". Go on with it, or say what it waits on now."}], "status": "open", "order": 1, "at": at, "pushedAt": None}}])
 
     def roster(self):
         """The hub's roster and its team.json (name, visibility, areas), for the cache. Its names are kept for the

@@ -143,13 +143,16 @@ class TurnTest(CodexTest):
         self.assertEqual(self.heard("prompt"), [])
 
     def test_no_word_of_ours_names_a_command_of_the_board(self):
+        self.put("talk", "said", stream="cx2", who="claude", kind="update", text="Half of it is painted.", at=after(0))
+        self.put("talk", "theirs", stream="cx2", who="team", kind="note", by=ALICE, text="Paint it red", at=after(1), passedOn=None)
         self.put("items", "gave", stream="cx2", kind="moved", askedBy="you", status="answered", title="Moved to codex", reply="", repliedAt=after(0))
         self.assertTrue(wait_until(lambda: self.heard("prompt"), 10))
         context = self.heard("prompt")[0]["context"]
         self.assertNotIn("python3", context)
         self.assertEqual([part for part in context.split("board.py")[1:]], [part for part in context.split("Do not run board.py")[1:]])
         self.assertIn('The card {"id": "cx2", "title": "Another"', context)
-        self.assertIn(str(self.project / ".claude" / "board" / "data" / "talk"), context)
+        self.assertRegex(context, r"What was said on it:\n.*, the agent: Half of it is painted\.\n.*, a teammate: Alice wrote here\. Not passed on to you\.")
+        self.assertNotIn(str(self.project / ".claude" / "board" / "data"), context)  # its files hold what was not passed on
 
     def test_replies_on_two_cards_get_a_part_each(self):
         self.script([{"say": "[W3]\nFor three.\n[W4]\nFor four."}])

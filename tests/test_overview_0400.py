@@ -136,7 +136,7 @@ class RoundTripTest(BoardTest):
         return process
 
     def overview(self):
-        return self.call("GET", "/api/docs/meta/overview")[1]["data"]
+        return self.call("GET", "/api/docs/meta/overview?whole=1")[1]["data"]  # as the page has it: a session does not see the text
 
     def test_the_request_wakes_the_home_session_and_the_save_answers_it(self):
         self.start_server()

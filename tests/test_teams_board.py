@@ -276,7 +276,7 @@ class LeaveTest(BoardsTest):
     def test_a_note_the_hub_never_took_says_so(self):
         self.hub.stop()
         self.assertTrue(wait_until(lambda: self.alice.team_state() == "retrying", 15))
-        waits, told = self.send(self.alice, "Please stop the release", card="w1")["tracking"], self.send(self.alice, "It is out", card="w2", fyi=True)
+        waits, told = self.send(self.alice, "Please stop the release")["tracking"], self.send(self.alice, "It is out", card="w2", fyi=True)
         self.assertEqual(self.ok(self.alice, "GET", "/api/team")["link"]["unsent"], 2)
         self.assertIn("pending", self.ok(self.alice, "POST", "/api/team/leave", {}))
         line = "Not sent: the hub did not take it before you left Team."
@@ -299,7 +299,7 @@ class LeaveTest(BoardsTest):
         self.assertTrue(wait_until(lambda: told in self.alice.docs("streams"), 10))
         other_dan, change = self.next_team()
         change()
-        self.ok(self.alice, "POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": told, "data": {"team": {"teamLeft": None}}}]})
+        self.ok(self.alice, "POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": told, "data": {"team": {"teamLeft": None}}}], "page": True})
         self.ok(self.alice, "POST", "/api/team/reply", {"card": told, "text": "For the first Dan"})
         self.assertTrue(wait_until(lambda: any("this answers a note this team does not have" in line for line in self.lines(self.alice, told)), 10), self.lines(self.alice, told))
         self.assertEqual(self.got(other_dan), [])
@@ -370,7 +370,7 @@ class LeaveTest(BoardsTest):
 
     def test_leaving_ends_what_followed_the_team(self):
         alice, dan = self.alice, self.dan
-        waits, answered = self.send(alice, "Can you review?", card="w1")["tracking"], self.send(alice, "And this?", card="w1")
+        waits, answered = self.send(alice, "Can you review?")["tracking"], self.send(alice, "And this?")
         self.assertTrue(wait_until(lambda: "note-" + answered["note"] in dan.docs("streams"), 10))
         self.ok(dan, "POST", "/api/team/reply", {"card": "note-" + answered["note"], "text": "Yes, tomorrow"})
         self.assertTrue(wait_until(lambda: alice.card(answered["tracking"])["state"] == "you", 10))
@@ -396,9 +396,10 @@ class LeaveTest(BoardsTest):
         # Her own card that waited on Dan's waits no more, and is hers. What it says of the old team is not on the card itself,
         # whose news and `blocked` the next team reads.
         self.assertEqual([cards["w2"].get(key) for key in ("state", "blockedBy", "blocked", "news")], ["you", None, None, None])
-        self.assertIn("You left Team. This card waited on Dan's W3, Dan's gate.", self.lines(alice, "w2"))
+        self.assertIn("You left Team. This card waited on Dan's W3.", self.lines(alice, "w2"))
         left = alice.docs("items")["reply-left-w2"]["data"]
         self.assertEqual((left["status"], left["title"]), ("open", "You left Team. Nobody follows what this card waited on"))
+        self.assertIn("This card waited on Dan's W3, Dan's gate.", left["blocks"][0]["v"])
         self.ok(alice, "POST", "/api/team/done", {"card": "w2", "item": "reply-left-w2"})
         self.assertEqual(alice.card("w2")["state"], "idle")
         self.assertTrue(cards[gone]["team"]["teamLeft"])  # also of a card stopped before, so that it is not taken up again

@@ -15,6 +15,7 @@ NOT_PASSED = "Not passed on to you."
 # What the board itself writes on a teammate's line of this kind.
 BOARDS_WORDS = {"taken": "Took it", "done": "Done", "left": "Left the team"}
 A_SENTENCE = 12  # characters from which a teammate's text inside a longer pin makes that pin theirs: "Yes" is in many texts
+WRITTEN = "The written overview is on the board. " + NOT_PASSED
 TEAM_PART = "The team part is on the board. " + NOT_PASSED
 
 
@@ -43,7 +44,7 @@ class View:
 
     def see(self, collection, doc_id, data):
         """The fields of this document as an agent sees them: the same object when nothing is hidden."""
-        look = {"talk": self.line, "items": self.item, "streams": self.card, "pins": self.pin}.get(collection)
+        look = {"talk": self.line, "items": self.item, "streams": self.card, "pins": self.pin, "meta": self.meta}.get(collection)
         return look(doc_id, data) if look else data
 
     def line(self, _, data):
@@ -58,6 +59,8 @@ class View:
             data = data if seen is waited["blockedBy"] else dict(data, waited=dict(waited, blockedBy=seen))
         if data.get("askedBy") != "team" or not isinstance(data.get("by"), dict):
             return data
+        if item_id.startswith("reply-left-"):  # the board's own words, but for the title of a card in its text, before 0.55.0
+            return {key: value for key, value in data.items() if key != "blocks"}
         replies = [reply for reply in data.get("replies") or [] if isinstance(reply, dict)]
         hidden = [reply for reply in replies if not reply.get("passedOn")]
         if not hidden and (replies or data.get("passedOn")):
@@ -119,6 +122,13 @@ class View:
             title = blocked_by.get("title") if seen is data or seen.get("title") == data.get("title") else seen["title"]
         return blocked_by if blocked_by.get("title") == title or not blocked_by.get("title") else dict(blocked_by, title=title)
 
+    def meta(self, doc_id, data):
+        """The written overviews tell what is on teammates' cards. The person asked one agent for them, and reads them on the page."""
+        saved = {window: dict(held, text=WRITTEN) for window, held in fields_of(data.get("saved")).items() if fields_of(held).get("text")}
+        if doc_id != "overview" or not (saved or data.get("text")):
+            return data
+        return dict(data, **({"saved": dict(data["saved"], **saved)} if saved else {}), **({"text": WRITTEN} if data.get("text") else {}))
+
     def pin(self, _, data):
         """A pin keeps a copy of the text it was made from."""
         text, card_id = str(data.get("text") or "").strip(), data.get("stream")
@@ -143,11 +153,12 @@ class View:
 
 
 def holds_team_part(card):
-    """Whether this is a digest that names teammates' cards or a note of theirs (`run.team`; one from before 0.55.0 has its heading)."""
+    """Whether this is a digest that names teammates' cards or a note of theirs (`run.team`; one from before 0.55.0 has its heading), or holds the written overview."""
     if not board_share.is_run_result(card):
         return False
     headings = [str(block.get("v")) for block in card.get("blocks") or [] if isinstance(block, dict) and block.get("t") == "h"]
-    return fields_of(card.get("run")).get("team") is True or any(text.startswith("Team (") for text in headings)
+    written = any(isinstance(block, dict) and block.get("overview") for block in card.get("blocks") or [])
+    return written or fields_of(card.get("run")).get("team") is True or any(text.startswith("Team (") for text in headings)
 
 
 def theirs_of(card, team):

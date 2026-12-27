@@ -83,7 +83,7 @@ for (const [name, plain] of Object.entries({ explainCosts: () => "", drawExplain
   movedUp: () => false, placeKey: (s) => stateKey(s), doingPill: () => [], panelKey: null, drawPlacePanel() {}, holdPlaces() {}, cardsInView: () => [], letGo: () => false, leftFor: null, liveCardOf: () => "" }))
   if (!(name in globalThis)) globalThis[name] = plain;
 // Nor of finished and waiting cards, notes to teammates, and where the person was (test_page_0430.py shows them).
-Object.assign(globalThis, { finishedUnread: () => false, blockerOf: () => null, waitersLines: () => [], noteArea: () => [], heldNotes: () => null, noteBegun: (d) => d.note !== undefined, canReopen: () => false, panel: null, checkPanel() {},
+Object.assign(globalThis, { finishedUnread: () => false, blockerOf: () => null, waitLines: () => [], waitsOf: () => [], notPassed: () => false, waitersLines: () => [], noteArea: () => [], heldNotes: () => null, noteBegun: (d) => d.note !== undefined, canReopen: () => false, panel: null, checkPanel() {},
   onlyRead: () => null, comeBack() {}, settlePlace() {}, keepPlaceSoon() {}, goToTab: (key) => { chooseTab(key); render(); }, drawnTab: {}, listed: [],
   onIce: () => false, icedCards: () => [], canGoOnIce: () => false, canClose: () => false, drawIce() {}, openDrawer() { document.getElementById("archiveFold").open = true; }, sessionStorage: { getItem: () => null, setItem() {} } });
 """
@@ -3662,7 +3662,7 @@ setTimeout(() => console.log(JSON.stringify({ offered, readOnly, withButton, row
         self.assertEqual(result["droppedForm"], [False, False, "", "Not saved: the card is running now."])
         # An archived parked card has no line at all, so no button.
         self.assertEqual(result["archivedLine"], 0)
-        self.assertIn('if (ev.target.closest("button.pill, .wno, .titlepen, .grip, .parkline, .famlink, .workline, .searchjump, .searchmore")) return;', page)
+        self.assertIn('if (ev.target.closest("button.pill, .wno, .titlepen, .grip, .parkline, .waitline button, .famlink, .workline, .searchjump, .searchmore")) return;', page)
 
     def test_page_remind_days_are_nine_in_the_chosen_zone(self):
         page = PAGE.read_text()

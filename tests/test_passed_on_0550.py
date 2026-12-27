@@ -72,9 +72,10 @@ class BoardOfWords(NotesCase):
         put("streams", "goeson", title="Goes on", no=32, state="idle")
         put("items", "unblocked", stream="goeson", kind="unblocked", askedBy="you", title="W13 is finished", status="answered", repliedAt="2026-12-27T09:00:00Z", order=1,
             waited={"blocked": "Waiting on W13", "blockedBy": {"card": self.taken, "label": "W13", "title": self.roy.card(self.taken)["title"]}})
+        put("meta", "overview", saved={"7d": {"text": "Avery works on " + word("overview"), "at": "2026-12-27T09:00:00Z"}})
         put("pins", "pin", stream="w12", text="Run " + word("answer"), **{"from": "selection"})
         put("streams", "digest", title="Digest", no=33, state="you", run={"at": "2026-12-27T09:00:00Z", "missed": 0, "team": True}, copyBlocks=[{"t": "p", "v": "Own part."}],
-            blocks=[{"t": "p", "v": "Own part."}, {"t": "h", "v": "Team (1)"}, {"t": "list", "v": ["Avery: W2 " + word("digest") + " is now done"]}])
+            blocks=[{"t": "list", "v": ["Avery works on " + word("digestoverview")], "overview": True}, {"t": "p", "v": "Own part."}, {"t": "h", "v": "Team (1)"}, {"t": "list", "v": ["Avery: W2 " + word("digest") + " is now done"]}])
         put("streams", "olddigest", title="Digest", no=34, state="you", run={"at": "2026-12-26T09:00:00Z"}, blocks=[{"t": "h", "v": "Team (1)"}, {"t": "p", "v": word("olddigest")}])
         put("streams", "track-card-avery-w2", title="Avery's W2: " + word("tracktitle"), no=35, state="you", news="Avery's W2: changed", team={"track": {"member": "avery", "card": "w2", "filter": {"kind": "any"}, "label": "W2", "title": word("tracktitle")}, "passedOn": None})
         put("items", "track-card-avery-w2", stream="track-card-avery-w2", kind="team", askedBy="team", by=AVERY, title="Avery's W2: changed", status="open", order=1, blocks=[{"t": "p", "v": word("tracknews")}], passedOn=None)
@@ -215,6 +216,20 @@ class HiddenTest(BoardOfWords):
         self.team(self.roy, "passon", card="w12", line="second", page=True)
         self.assertEqual(self.leaks({"talk": self.run_board("bob", "list", "talk"), "items": self.run_board("bob", "list", "items")}), {"talk": [word("second")], "items": [word("second")]})
         self.team(self.roy, "passon", card=self.inbox, item=self.inbox, page=True, status=409)  # in the inbox it has no agent
+
+    def test_what_the_board_writes_later_does_not_quote_them(self):
+        """A card that waited on the taken note goes on once that is done, and one that waited on Avery's card asks once the person left the team."""
+        self.write(self.roy, "streams", "blocked", "update", blockedBy={"title": self.roy.card(self.taken)["title"]})  # as a session blocked it before 0.55.0
+        self.team(self.roy, "done", card=self.taken, tell=True)
+        self.assertEqual(self.roy.card("blocked")["state"], "running")
+        self.assertEqual(self.docs(self.roy, "items")["unblock-byperson"]["status"], "open")
+        self.team(self.roy, "leave")
+        self.assertEqual(self.roy.card("waitsonhers")["state"], "you")
+        printed = {collection: self.run_board("claude", "list", collection) for collection in ("streams", "items", "talk", "meta")}
+        printed.update(status=self.run_board("claude", "status"), wait=self.run_board("claude", "wait", "--session", "home"))
+        self.assertIn("is finished: A note from Avery", printed["items"])
+        self.assertIn("Nobody follows what this card waited on", printed["items"])
+        self.assertEqual(self.leaks(printed), {})
 
     def test_an_agent_cannot_pass_them_on_itself(self):
         item, line = "reply-" + self.open_answer, next(key for key, data in self.docs(self.roy, "talk").items() if word("answer") in json.dumps(self.roy.docs("talk")[key]))

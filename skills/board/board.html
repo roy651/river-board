@@ -9241,7 +9241,7 @@ function writtenOverview() {
   }
   const home = listening.home, name = agentName(home), drive = waits(home) ? null : writesOverviews(driveOf(home)), off = !!drive && !boardRuns(home), failed = o.turn && o.turn.error && counter(o.turn.request) === counter(o.request) ? String(o.turn.error) : "";
   const ask = el("button", "primary", pending ? "Writing…" : shown ? "Write again" : "Write overview"); ask.id = "overviewWrite"; ask.disabled = pending || !state.canWrite || off;
-  ask.title = "Ask " + name + " to write what the team works on, what moved, what is stuck and who waits. It takes one model turn" + (drive ? ", which costs coins." : ".");
+  ask.title = "Ask " + name + " to write what the team works on, what moved, what is stuck and who waits. For that it reads the cards the team shares. It takes one model turn" + (drive ? ", which costs coins." : ".");
   ask.addEventListener("click", () => requestOverview(ask));
   row.append(ask);
   box.append(row);
