@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/river-board.gif" width="900" alt="A demo board with five cards and session meters in the header. The person picks the recommended launch date on W3 and presses Send. The card shows running, then its update arrives. The parked card W5 comes due, moves to the top with a new decision, and the need-you count goes back to one.">
+  <img src="docs/media/river-board.gif" width="900" alt="A demo board with five cards. The person picks the recommended launch date on W3 and presses Send. The card shows running, then its update arrives. The parked card W5 comes due, moves to the top with a new decision, and the need-you count goes back to one.">
 </p>
 
 <p align="center"><sub>A demo board. Your pick on W3 wakes the session, which answers on the card. Then the parked W5 comes due and asks for you.</sub></p>
@@ -107,7 +107,7 @@ that owns the card.
   decision shows its options with Claude's recommendation. An action shows the exact command with a Copy button.
   See [What you get](docs/reference.md#what-you-get).
 
-  <img src="docs/media/board-needs-you.png" width="800" alt="The stacked view with three need-you cards first: the Website launch card open on a decision with three options and Claude's recommendation, a reply box and a Send button.">
+  <img src="docs/media/board-needs-you.png" width="800" alt="The stacked view with three need-you cards first: the Website launch card open on a decision with three options and Claude's recommendation, a reply box and the button Send to Claude.">
 
 - **Replies that wake the session.** While the header says "listening", Send wakes the session with nothing typed in
   the chat. The card shows when Claude has read your reply and when it is working on it.
@@ -116,13 +116,13 @@ that owns the card.
   comes back on its own when that time comes: the session wakes, runs the check or asks you, and the card returns
   with its news. Park a card yourself with "Remind me". See [Reminders](docs/reference.md#reminders).
 
-  <img src="docs/media/board-parked.png" width="800" alt="The board's header with the need-you count, a Compact button and three meters (context 34 percent, 5 hours 22 percent, 7 days 41 percent), above six cards. The last, Docs refresh, is open and parked: waiting on the team review, due on a date.">
+  <img src="docs/media/board-parked.png" width="800" alt="The board's header with the need-you count and how much of its week Claude has used (41 percent), above six cards. The last, Docs refresh, is open and parked: waiting on the team review, due on a date.">
 
 - **Recurring checks with result cards.** Standing instructions on a schedule: every few hours, daily or weekly. A
   quiet run adds one line to the card. A run with findings opens a result card, such as W2.1, for you to read and
   answer. See [Recurring cards](docs/reference.md#recurring-cards).
 
-  <img src="docs/media/board-recurring.png" width="800" alt="A result card, W2.1, with a table of weekly metrics, above its recurring card W2, which lists its last three runs and has Pause, Run now and Edit schedule buttons.">
+  <img src="docs/media/board-recurring.png" width="800" alt="A result card, W2.1, with a table of weekly metrics, above its recurring card W2, which lists its last three runs on its Summary tab.">
 
 - **An id for every ask.** W20.10-D23 is a decision on card W20.10. It stands before the ask's title, and the search box
   and the page's address open it. See [The id of an ask](docs/reference.md#the-id-of-an-ask).

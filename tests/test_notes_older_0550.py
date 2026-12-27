@@ -90,6 +90,8 @@ class OlderBoardTest(NotesCase):
                 def asks(**body):
                     note = self.team(blake, "send", to=["roy"], text="Is it out?", card="b1", **body)["note"]
                     self.arrived(self.roy, note)
+                    if not body.get("fyi"):  # an answer that came before the hub's word on the send was lost on 0.45.0
+                        self.until(lambda: not str(track(note)["blocked"]).startswith("On its way"))
                     return note
                 # Answer in the inbox ends the wait there, whatever it waits for, and leaves the inbox here.
                 for expects in ("answer", None):

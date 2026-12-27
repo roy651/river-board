@@ -303,7 +303,7 @@ section { min-width: 0; }
 .item.team { border-left-color: var(--pink); }
 /* The forms of Send to... and Move under..., in the card's note box, and the Team view. */
 .teamform { display: flex; flex-direction: column; gap: 8px; }
-select.line.teamunder { width: auto; max-width: 40ch; padding: 4px 8px; }
+select.line.teamunder { width: auto; max-width: min(40ch, 100%); padding: 4px 8px; }
 .teamtable td, .teamtable th { padding-right: 18px; }
 .presence { font-family: var(--mono); font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--idle-soft); color: var(--idle); }
 .presence.online { background: var(--ok-soft); color: var(--ok); }
