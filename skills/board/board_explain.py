@@ -94,7 +94,7 @@ def key_of(stream, text, question="", block=""):
 
 def card_text(card, talk, agent_name="Claude"):
     """The card as plain text: title, state, summary, blocks, then its last chat lines, oldest first, the agent's under its name."""
-    lines = ["Title: " + str(card.get("title") or ""), "State: " + str(card.get("state") or ""), "Summary: " + str(card.get("summary") or ""), "", "Updates and findings:"]
+    lines = ["Title: " + str(card.get("title") or ""), "State: " + str(card.get("state") or ""), "Line under the title: " + str(card.get("summary") or ""), "", "Summary tab:"]
     lines += snapshot.blocks_to_md(card.get("blocks"))
     chat = sorted((t for t in talk if t.get("stream") == card.get("id")), key=lambda t: str(t.get("at")))[-CHAT_LINES:]
     lines += ["", "Last chat lines:"]

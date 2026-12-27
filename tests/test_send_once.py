@@ -47,7 +47,7 @@ for (const s of state.streams) expanded[s.id] = true; render();
             for delay in (500, 3000):
                 with self.subTest(view=view, delay=delay):
                     result = self.probe(self.board([card("w1", 1, "idle"), card("w2", 2, "idle")]), self.SLOW + "delay = %d; chosenId = 'w1'; setView('%s'); await wait(50);" % (delay, view) + """
-const box = () => byId("ask-w1"), send = () => button(byId("notebar-w1").querySelector(".noterow"), "Send");
+const box = () => byId("ask-w1"), send = () => button(byId("notebar-w1").querySelector(".noterow"), "Send to Claude");
 let drawings = 0; const drawn = render; render = () => { drawings++; drawn(); };
 type(box(), "Stop the run"); enter(box()); const result = { box: box().value, line: going("w1x").concat(going("ask:w1")), drawings };
 enter(box()); send().click();
@@ -162,11 +162,11 @@ finish(result);
                 with self.subTest(name, when=when):
                     result = self.probe(self.board([card("w1", 1, "you")], [ask]), self.SLOW + "const change = %s, during = %s;" % (json.dumps(change), json.dumps(when == "during")) + """
 const box = () => byId("reply-q"), ask = () => byId("src-w1-iq"), q = () => state.items.find(i => i.id === "q"), answers = () => taken().map(([, writes]) => [writes[0].data.choice, writes[0].data.reply]);
-button(ask(), "Red").click(); type(box(), "Not on Friday"); button(ask(), "Send").click(); await wait(20); type(box(), "Oak then");
+button(ask(), "Red").click(); type(box(), "Not on Friday"); button(ask(), "Send to Claude").click(); await wait(20); type(box(), "Oak then");
 const lands = () => { Object.assign(q(), sent[0][1][0].data); render(); }, opens = () => { Object.assign(q(), { status: "open" }, change); render(); };
 if (during) { lands(); opens(); await wait(600); } else { await wait(600); lands(); }
 const between = ask().textContent.includes("Not on Friday"); if (!during) opens(); taken();
-const result = { between, old: ask().textContent.includes("Not on Friday"), box: box().value }; button(ask(), "Send").click(); await wait(600);
+const result = { between, old: ask().textContent.includes("Not on Friday"), box: box().value }; button(ask(), "Send to Claude").click(); await wait(600);
 finish(Object.assign(result, { answers: answers() }));
 """)
                     self.assertEqual((result["between"], result["old"], result["box"], result["answers"]), (when == "after", False, "Oak then", [["", "Oak then"]]))
@@ -175,13 +175,13 @@ finish(Object.assign(result, { answers: answers() }));
         ask = item("q", "w1", kind="question", title="Which?", options=["Red", "Blue"])
         result = self.probe(self.board([card("w1", 1, "you")], [ask]), self.SLOW + """
 const box = () => byId("reply-q"), ask = () => byId("src-w1-iq"), q = () => state.items.find(i => i.id === "q"), old = () => ask().textContent.includes("Not on Friday"), result = {};
-const answer = async () => { Object.assign(q(), { status: "open", title: "Which?", repliedAt: null }); delete drafts.q; editing.clear(); render(); button(ask(), "Red").click(); type(box(), "Not on Friday"); button(ask(), "Send").click(); type(box(), "Oak then"); await wait(600); return sent.at(-1)[1][0].data; };
+const answer = async () => { Object.assign(q(), { status: "open", title: "Which?", repliedAt: null }); delete drafts.q; editing.clear(); render(); button(ask(), "Red").click(); type(box(), "Not on Friday"); button(ask(), "Send to Claude").click(); type(box(), "Oak then"); await wait(600); return sent.at(-1)[1][0].data; };
 // The board's event has not come yet: still open from before. Then it comes with the answer and the ask opened again in one.
 const data = await answer(); result.waits = old(); Object.assign(q(), data, { status: "open" }); render(); result.opened = [old(), box().value];
 // Another title while it is still answered.
 Object.assign(q(), await answer()); render(); result.landed = old(); q().title = "And the door?"; render(); result.renamed = [old(), (drafts.q || {}).sentBefore === undefined];
 // A failed answer to a question that changed meanwhile: the words are back, the choice is not.
-refuse = new Error("busy"); Object.assign(q(), { status: "open", title: "Which?" }); delete drafts.q; editing.clear(); render(); button(ask(), "Red").click(); type(box(), "Not on Friday"); button(ask(), "Send").click(); q().title = "And the door?"; await wait(600);
+refuse = new Error("busy"); Object.assign(q(), { status: "open", title: "Which?" }); delete drafts.q; editing.clear(); render(); button(ask(), "Red").click(); type(box(), "Not on Friday"); button(ask(), "Send to Claude").click(); q().title = "And the door?"; await wait(600);
 result.failed = [box().value, drafts.q.choice];
 finish(result);
 """)
@@ -191,7 +191,7 @@ finish(result);
     def test_the_options_are_locked_while_an_answer_is_on_its_way(self):
         result = self.probe(self.board([card("w1", 1, "you")], [item("q", "w1", title="Which?", options=["Red", "Blue"])]), self.SLOW + """
 const ask = () => byId("src-w1-iq"), locked = () => [...ask().querySelectorAll(".opt")].map(b => b.disabled);
-button(ask(), "Red").click(); button(ask(), "Send").click(); const result = { press: locked() }; render(); result.drawn = locked(); button(ask(), "Blue").click(); result.choice = drafts.q.choice;
+button(ask(), "Red").click(); button(ask(), "Send to Claude").click(); const result = { press: locked() }; render(); result.drawn = locked(); button(ask(), "Blue").click(); result.choice = drafts.q.choice;
 refuse = new Error("busy"); await wait(600); refuse = null; result.free = editing.has("q") || !byId("reply-q") ? "sent" : locked(); finish(result);
 """)
         self.assertEqual((result["press"], result["drawn"], result["choice"]), ([True, True], [True, True], ""))
@@ -223,7 +223,7 @@ finish({ during: [during.reply, during.pressId === press], after: JSON.parse(ses
     def test_a_reply_on_an_ask(self):
         asks = [item("q", "w1", kind="question", title="Which?", options=["Red", "Blue"]), item("r", "w1", n=2, title="Do it"), item("bob", "w1", n=3, kind="question", title="Go on?", drive={"session": "home"})]
         result = self.probe(self.board([card("w1", 1, "you")], asks), self.SLOW + """
-const ask = (id) => byId("src-w1-i" + id), box = (id) => byId("reply-" + id), send = (id) => button(ask(id), "Send"), result = {};
+const ask = (id) => byId("src-w1-i" + id), box = (id) => byId("reply-" + id), send = (id) => button(ask(id), "Send to Claude"), result = {};
 const chosen = () => [...ask("q").querySelectorAll(".opt")].map(b => b.getAttribute("aria-pressed"));
 const arrives = (id, fields) => { Object.assign(state.items.find(i => i.id === id), { status: "answered", repliedAt: "2026-12-23T10:00:00Z" }, fields); render(); };
 button(ask("q"), "Red").click(); type(box("q"), "But not on Friday"); send("q").click();
@@ -265,7 +265,7 @@ const forms = {
   reply: [() => byId("src-note-n1-inote-n1"), "teamtext-note-n1", (root) => button(root, "Reply to Alice")],
   done: [() => byId("src-note-n1-inote-n1"), "teamtext-note-n1", (root) => button(root, "Done")],
   held: [() => byId("src-w1-iheld"), "note-held", (root) => button(root, "Send through the board")],
-  send: [() => byId("panel-w2"), "sendtext-w2", (root) => button(root, "Send")],
+  send: [() => byId("panel-w2"), "sendtext-w2", (root) => button(root, "Send to Alice")],
   tell: [() => byId("tell-note-n2"), "telltext-note-n2", (root) => button(root, "Send and done")],
   reopen: [() => byId("panel-w3"), "reopentext-w3", (root) => button(root, "Open again")],
 };

@@ -272,7 +272,7 @@ let answer; window.board.team.send = (body) => { calls.push(["send", body]); ret
 await open("w1", "Send to..."); button(byId("panel-w1"), "Alice").click(); type(byId("sendtext-w1"), "Half a no"); outside(); await wait(20);
 byId("actions-w1").click(); await wait(20); const result = { entry: buttons(byId("actionsmenu-w1")).filter(t => t.startsWith("Send to")) }; byId("actions-w1").click(); await wait(20);
 await open("w1", "Send to... (begun)"); result.text = byId("sendtext-w1").value; type(byId("sendtext-w1"), "Half a note");
-const send = button(byId("panel-w1"), "Send"); send.click(); render(); result.waiting = !button(byId("panel-w1"), "Send"); send.click(); answer({}); await wait(30);
+const send = button(byId("panel-w1"), "Send to Alice"); send.click(); render(); result.waiting = !button(byId("panel-w1"), "Send to Alice"); send.click(); answer({}); await wait(30);
 result.gone = [!byId("panel-w1"), "w1" in sendingTo];
 finish(result);
 """)

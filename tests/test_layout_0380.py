@@ -454,7 +454,7 @@ finish(result);
         rows, entries = result["rows"], result["entries"]
         # The note row: the box, Send, Actions; the old buttons all in the menu, in their old order, closed.
         for id in ["idle", "blk", "rep", "fin", "old"]:
-            self.assertEqual(rows[id], ["box", "Send", "Actions"], id)
+            self.assertEqual(rows[id], ["box", "Send to Claude", "Actions"], id)
             self.assertTrue(entries[id][1] and entries[id][2], id)
         self.assertEqual(entries["idle"][0], ["Remind me", "Send to...", "Move under...", "Blocked by...", "Deadline..."])
         self.assertEqual(entries["blk"][0], ["Remind me", "Send to...", "Move under...", "Unblock", "Deadline..."])
@@ -575,7 +575,7 @@ const again = byId("ask-t");
 result.kept = [again !== ask, again.style.width, again.style.height, Math.round(again.getBoundingClientRect().width), byId("reply-i1").style.height];
 // Wider than the room beside Send and Actions: the buttons go to the next line, the box stays inside its row.
 again.style.width = Math.round(row.width) + "px"; await wait(100); render(); await wait(50);
-const wide = byId("ask-t").getBoundingClientRect(), send = button(byId("notebar-t").querySelector(".noterow"), "Send").getBoundingClientRect();
+const wide = byId("ask-t").getBoundingClientRect(), send = button(byId("notebar-t").querySelector(".noterow"), "Send to Claude").getBoundingClientRect();
 result.wide = [wide.right <= row.right + 1, send.top >= wide.bottom - 1];
 // The corner's mark in the muted colour, in light and dark.
 const mark = () => getComputedStyle(byId("ask-t")).backgroundImage;

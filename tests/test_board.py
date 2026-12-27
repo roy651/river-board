@@ -2640,7 +2640,7 @@ applyZone("UTC");
 globalThis.window = globalThis;  // no board server here, so the note box takes no files
 state.talk = []; state.pins = []; state.canWrite = true;
 const face = () => el("div", "face");
-const updatesFace = face, needsFace = face, talkFace = face, pinsFace = face;
+const updatesFace = face, needsFace = face, talkFace = face, artifactsFace = face, pinsFace = face, cardThings = () => [];
 function gripIcon() { return new FakeNode("svg"); }
 function pinIcon() { return new FakeNode("svg"); }
 function titlePencil() { return new FakeNode("button"); }
@@ -2666,10 +2666,10 @@ console.log(JSON.stringify({ off, offTab, on, storedPins: state.pins.length }));
 """
         result = self.run_page_code(script)
         # Off by default: no Pins tab and no pin control. A card left on its Pins tab shows Updates instead.
-        self.assertEqual(result["off"], {"tabs": ["Updates and findings", "Needs you", "Chat2"], "pin": 0})
-        self.assertEqual(result["offTab"], ["Updates and findings"])
+        self.assertEqual(result["off"], {"tabs": ["Summary", "Needs you", "Chat2"], "pin": 0})
+        self.assertEqual(result["offTab"], ["Summary"])
         # On: both come back, and the stored pin was never touched.
-        self.assertEqual(result["on"], {"tabs": ["Updates and findings", "Needs you", "Chat2", "Pins1"], "pin": 1})
+        self.assertEqual(result["on"], {"tabs": ["Summary", "Needs you", "Chat2", "Pins1"], "pin": 1})
         self.assertEqual(result["storedPins"], 1)
         self.assertNotIn('"Transcript"', page)
         self.assertNotIn("talkAll", page)
@@ -3644,12 +3644,12 @@ setTimeout(() => console.log(JSON.stringify({ offered, readOnly, withButton, row
         self.assertEqual(result["readOnly"], [])
         self.assertEqual(result["withButton"], ["idle", "blocked", "you", "none", "ownNote"])
         # Remind me is in the Actions menu, after Send.
-        self.assertEqual(result["rowButtons"], ["Send", "Actions", "Remind me"])
+        self.assertEqual(result["rowButtons"], ["Send to Claude", "Actions", "Remind me"])
         self.assertEqual(result["opened"], [["Tomorrow", "false", False], ["In 3 days", "false", False], ["In a week", "false", False],
                                             ["date", "remind-day-idle", "", "2026-12-16"], ["text", "remind-wait-idle", "", 120],
                                             ["Remind me", "", True], ["Cancel", "", False]])
         # While the form is open the note row has no second Remind me.
-        self.assertEqual(result["sendRow"], ["Send"])
+        self.assertEqual(result["sendRow"], ["Send to Claude"])
         self.assertEqual(result["dayChosen"], [[["Tomorrow", "false", False], ["In 3 days", "true", False], ["In a week", "false", False],
                                                 ["date", "remind-day-idle", "2026-12-18", "2026-12-16"], ["text", "remind-wait-idle", "", 120],
                                                 ["Remind me", "", True], ["Cancel", "", False]], "Due 2026-12-18 09:00 UTC."])
@@ -3893,7 +3893,7 @@ const read = async (path) => (await realFetch(base + path, { headers: { "X-Board
   pending.children[1].children[1].handlers.click();
   card = renderItem(item);
   drafts.i1.reply = "see attached";
-  await all(card).find(n => n.tag === "button" && textOf(n) === "Send").handlers.click();
+  await all(card).find(n => n.tag === "button" && textOf(n) === "Send to Claude").handlers.click();
   await new Promise(resolve => setTimeout(resolve, 300));  // logTalk does not wait for its write
   const stored = (await read("/api/docs/items/i1")).data;
   const talk = (await read("/api/docs/talk")).docs.map(d => d.data);
@@ -4293,17 +4293,17 @@ const button = (node, label) => all(node).find(n => n.tag === "button" && textOf
   drafts.i1.reply = "see";
   const pasting = box.handlers.paste({ clipboardData: { files: [png], getData: () => "" }, preventDefault: () => prevented++ });
   let card = renderItem(item);
-  const during = [button(card, "Send").disabled, textOf(card.querySelectorAll(".pending")[0])];
-  await button(card, "Send").handlers.click();
+  const during = [button(card, "Send to Claude").disabled, textOf(card.querySelectorAll(".pending")[0])];
+  await button(card, "Send to Claude").handlers.click();
   const writesDuring = writes.length;
   release.forEach(done => done()); await pasting;
   card = renderItem(item);
-  const after = [button(card, "Send").disabled, textOf(card.querySelectorAll(".pending")[0])];
-  await button(card, "Send").handlers.click();
+  const after = [button(card, "Send to Claude").disabled, textOf(card.querySelectorAll(".pending")[0])];
+  await button(card, "Send to Claude").handlers.click();
   const sent = writes.slice();
   // A note on a card with files and no text is not sent, and says why.
   drafts["ask:s1"] = { reply: "", files: [{ id: "bcdefghij0123456789a.pdf", name: "notes.pdf", type: "application/pdf", size: 13 }] };
-  await button(noteBox({ id: "s1", title: "S" }), "Send").handlers.click();
+  await button(noteBox({ id: "s1", title: "S" }), "Send to Claude").handlers.click();
   console.log(JSON.stringify({ textPaste, prevented, during, writesDuring, after, sent, askNote: drafts["ask:s1"].fileNote, askWrites: writes.length - sent.length }));
 })();
 """
@@ -4352,7 +4352,7 @@ const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c
 const button = (node, label) => all(node).find(n => n.tag === "button" && textOf(n) === label);
 const item = { id: "i1", stream: "s1" };
 const reply = () => sendItem(item, { choice: "", reply: "hi" });
-const note = async () => { drafts["ask:s1"] = { reply: "a note", files: [] }; await button(noteBox({ id: "s1", title: "S" }), "Send").handlers.click(); };
+const note = async () => { drafts["ask:s1"] = { reply: "a note", files: [] }; await button(noteBox({ id: "s1", title: "S" }), "Send to Claude").handlers.click(); };
 const lost = new Error("lost the connection to the board's server. Open the board again from your coding agent to start it");
 const disconnect = () => { for (const callback of streamErrors) callback(lost); };
 const snapshot = () => { for (const callback of snapshots) callback({ docs: [] }); };
@@ -5194,15 +5194,15 @@ console.log(JSON.stringify(result));
         self.assertEqual(result["paused"]["lines"], [["span", "Paused." + london]])
         self.assertEqual(result["running"]["lines"], [["span", "Running now. Repeats every 6 hours."]])
         self.assertEqual(result["stuck"]["lines"], [["span", "The run of 2026-12-16 11:00 GMT+2 did not finish: Claude clears it at its next turn. Repeats every hour."]])
-        self.assertEqual(result["stuck"]["buttons"], ["Send", "Actions", "Pause", "Run now", "Edit schedule"])
+        self.assertEqual(result["stuck"]["buttons"], ["Send to Claude", "Actions", "Pause", "Run now", "Edit schedule"])
         self.assertEqual(result["unset"]["lines"], [["span", "Next run not set yet: Claude sets it at its next turn. Repeats weekly on Monday at 09:00 Europe/London."]])
         # No Remind me and no reminder line on any of them; Pause or Resume, Run now when it may run, Edit schedule, in
         # the Actions menu after Send.
-        self.assertEqual(result["parked"]["buttons"], ["Send", "Actions", "Pause", "Run now", "Edit schedule"])
-        self.assertEqual(result["late"]["buttons"], ["Send", "Actions", "Pause", "Run now", "Edit schedule"])
-        self.assertEqual(result["paused"]["buttons"], ["Send", "Actions", "Resume", "Edit schedule"])
-        self.assertEqual(result["running"]["buttons"], ["Send", "Actions", "Pause", "Edit schedule"])
-        self.assertEqual(result["unset"]["buttons"], ["Send", "Actions", "Pause", "Run now", "Edit schedule"])
+        self.assertEqual(result["parked"]["buttons"], ["Send to Claude", "Actions", "Pause", "Run now", "Edit schedule"])
+        self.assertEqual(result["late"]["buttons"], ["Send to Claude", "Actions", "Pause", "Run now", "Edit schedule"])
+        self.assertEqual(result["paused"]["buttons"], ["Send to Claude", "Actions", "Resume", "Edit schedule"])
+        self.assertEqual(result["running"]["buttons"], ["Send to Claude", "Actions", "Pause", "Edit schedule"])
+        self.assertEqual(result["unset"]["buttons"], ["Send to Claude", "Actions", "Pause", "Run now", "Edit schedule"])
         self.assertEqual({name: case["remind"] for name, case in result.items() if name != "why"}, {name: False for name in ["parked", "late", "paused", "running", "stuck", "unset"]})
         self.assertEqual(result["why"], "the card repeats on a schedule")
 
@@ -5788,10 +5788,10 @@ class CliTest(BoardTest):
             writes.append({"op": "set", "collection": "talk", "doc_id": doc_id + "you", "data": {"stream": doc_id, "who": "you", "text": "x", "at": "2026-12-08T11:00:00Z"}})
             writes.append({"op": "set", "collection": "talk", "doc_id": doc_id + "old", "data": {"stream": doc_id, "who": "claude", "text": "x", "at": "2026-12-08T09:00:00Z"}})
         self.restore_write(*writes)
-        findings = [line for line in self.cli("check").stdout.splitlines() if "Updates and findings were" in line]
+        findings = [line for line in self.cli("check").stdout.splitlines() if "Summary tab was" in line]
         # Cards come in id order.
-        self.assertEqual(findings, ["W6 Bare: its Updates and findings were last rewritten at never stamped, 6 transcript lines ago. Rewrite them as the current state.",
-                                    "W1 Five: its Updates and findings were last rewritten at " + stamp + ", 5 transcript lines ago. Rewrite them as the current state."])
+        self.assertEqual(findings, ["W6 Bare: its Summary tab was last rewritten at never stamped, 6 transcript lines ago. Rewrite them as the current state.",
+                                    "W1 Five: its Summary tab was last rewritten at " + stamp + ", 5 transcript lines ago. Rewrite them as the current state."])
 
     def test_check_reports_a_parked_card_with_an_open_ask(self):
         self.start_server()

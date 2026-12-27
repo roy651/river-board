@@ -330,7 +330,7 @@ result.wide = document.documentElement.scrollWidth - innerWidth; finish(Object.a
         fixture = self.board([card("w1", 1, "you")], [self.held("q", to="all")])
         fixture["team"]["members"] = [m for m in fixture["team"]["members"] if m["id"] == "bob"]
         result = self.probe(fixture, self.LOOK + """
-const result = { box: box("q") }; openPanel(state.streams[0], "send"); await wait(30); button(byId("panel-w1"), "Everyone").click(); type(byId("sendtext-w1"), "Hello"); render(); result.form = button(byId("panel-w1"), "Send").disabled; finish(result);""")
+const result = { box: box("q") }; openPanel(state.streams[0], "send"); await wait(30); button(byId("panel-w1"), "Everyone").click(); type(byId("sendtext-w1"), "Hello"); render(); result.form = button(byId("panel-w1"), "Send to everyone").disabled; finish(result);""")
         self.assertEqual((result["box"], result["form"]), ([["Everyone"], True, False], True))
 
     def test_a_board_without_a_team_copies_it(self):

@@ -108,7 +108,7 @@ window.board.answer = record("answer", { passedOn: true });
 expanded.w1 = true; tabs.w1 = "needs"; render(); await wait(50);
 const item = byId("src-w1-ia"), look = see();
 button(item, "Allow once").click(); await wait(30);
-button(byId("src-w1-ia"), "Send").click(); await wait(30);
+button(byId("src-w1-ia"), "Send to Bob").click(); await wait(30);
 finish({ text: item.textContent, sent: byId("src-w1-ib").querySelector(".row").textContent, wide: document.documentElement.scrollWidth, look, box: !!byId("reply-a") });
 """, 390)
         self.assertIn("W1-D2Bob asks: date -u", result["text"])

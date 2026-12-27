@@ -133,7 +133,7 @@ finish({ parent: document.querySelector('[data-stream="w1-1"] .underline .famlin
         cards = [card("w1", 1, "you"), card("w2", 2, "idle"), card("w3", 3, "running")]
         result = self.probe(cards, [ask("a", "w1"), ask("b", "w2"), ask("c", "w3")], """
 state.db.batch = async (writes) => { Object.assign(state.items.find(d => d.id === writes[0].doc_id), writes[0].data); render(); }; state.db.doc = () => ({ set: async () => {} });
-byId("head-w2").click(); await wait(50); const box = byId("reply-b"), press = button(byId("src-w2-ib"), "Send");
+byId("head-w2").click(); await wait(50); const box = byId("reply-b"), press = button(byId("src-w2-ib"), "Send to Claude");
 type(box, "Go"); press.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); press.click(); await wait(100);
 const out = { answered: [state.items.find(i => i.id === "b").status, place("w2"), band(), pills("w2")[0]] };
 document.querySelector('.stream[data-stream="w2"] .tabs').click(); await wait(3000); render(); out.within = place("w2");

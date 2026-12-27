@@ -108,12 +108,12 @@ const form = () => byId("panel-w1"), result = { start: choice(form()) };
 // The card's sticky title and tabs lie where the form is, and must not cover it.
 const area = form().getBoundingClientRect(), bar = byId("tab-needs-w1").getBoundingClientRect(), y = bar.top + bar.height / 2;
 result.over = area.top < y && y < area.bottom && y < innerHeight; result.onTop = form().contains(document.elementFromPoint(area.left + area.width / 2, y));
-button(form(), "Alice").click(); type(byId("sendtext-w1"), "Ready?"); render(); button(form(), "Send").click(); await wait(50); result.waits = byId("movedText").textContent; result.closed = !byId("panel-w1");
+button(form(), "Alice").click(); type(byId("sendtext-w1"), "Ready?"); render(); button(form(), "Send to Alice").click(); await wait(50); result.waits = byId("movedText").textContent; result.closed = !byId("panel-w1");
 byId("actions-w1").click(); button(byId("actionsmenu-w1"), "Send to...").click(); await wait(50);
-button(form(), "Everyone").click(); byId("fyi-w1").click(); type(byId("sendtext-w1"), "It is out"); render(); result.fyi = choice(form()); button(form(), "Send").click(); await wait(50); result.told = byId("movedText").textContent;
+button(form(), "Everyone").click(); byId("fyi-w1").click(); type(byId("sendtext-w1"), "It is out"); render(); result.fyi = choice(form()); button(form(), "Send to everyone").click(); await wait(50); result.told = byId("movedText").textContent;
 showTeamPage(true, "cards"); await wait(100); openTeamCard("alice", "a12"); await wait(100); byId("teamSendAbout").click(); await wait(50);
 result.about = choice(byId("teamPanel")); byId("fyi-about:alice:a12").click(); result.aboutHint = choice(byId("teamPanel")).hint; result.wide = document.documentElement.scrollWidth - innerWidth;
-type(byId("sendtext-about:alice:a12"), "Nice"); button(byId("teamPanel"), "Send").click(); await wait(50);
+type(byId("sendtext-about:alice:a12"), "Nice"); button(byId("teamPanel"), "Send to Alice").click(); await wait(50);
 finish(Object.assign(result, { sends: sends.map(({ clientId, ...body }) => body) }));
 """
         result = self.probe(fixture, script)
@@ -165,7 +165,7 @@ finish(Object.assign(result, { sends: sends.map(({ draft, keepOpen, ...body }) =
 sessionStorage.setItem("board-drafts", JSON.stringify(""" + json.dumps(kept) + """)); readDrafts(); render();
 const sends = []; window.board.team.send = async (body) => { sends.push(body); return { again: body.card === "w1" }; }; window.board.team.sendItem = record("sendItem", {});
 const result = {};
-for (const id of ["w1", "w2", "w3"]) { expanded[id] = true; openPanel(state.streams.find(s => s.id === id), "send"); await wait(50); result[id] = [byId("sendtext-" + id).value, choice(byId("panel-" + id)).picked[0]]; button(byId("panel-" + id), "Send").click(); await wait(50); if (id === "w1") result.again = byId("movedText").textContent; }
+for (const id of ["w1", "w2", "w3"]) { expanded[id] = true; openPanel(state.streams.find(s => s.id === id), "send"); await wait(50); result[id] = [byId("sendtext-" + id).value, choice(byId("panel-" + id)).picked[0]]; button(byId("panel-" + id), { w1: "Send to Alice", w2: "Send to everyone", w3: "Send to Cara" }[id]).click(); await wait(50); if (id === "w1") result.again = byId("movedText").textContent; }
 result.note = byId("note-ask").value;
 // And over a reload of the new page: the choice stays with the text.
 type(byId("note-ask"), "Changed"); byId("fyi-ask").click(); openPanel(state.streams[1], "send"); await wait(20); type(byId("sendtext-w2"), "Begun"); byId("fyi-w2").click(); keepDrafts();
@@ -197,7 +197,7 @@ const lose = async () => { const now = answers; answers = []; for (const [, no] 
 const taken = () => writes.splice(0), enter = (box) => key(box, "Enter");
 for (const id of ["w1", "w2", "w3"]) expanded[id] = true; render();
 let ran = 0; for (let n = 0; n < 3; n++) sendOnce("k", async () => { ran++; await wait(10); }); await wait(40);
-const result = { ran }, send = (id) => button(byId("notebar-" + id).querySelector(".noterow"), "Send");
+const result = { ran }, send = (id) => button(byId("notebar-" + id).querySelector(".noterow"), "Send to Claude");
 
 // The note: a click, the event's drawing, a click and Enter.
 type(byId("ask-w1"), "Stop the run"); send("w1").click(); render(); result.off = [send("w1").disabled, byId("ask-w1").value];
@@ -213,8 +213,8 @@ type(byId("ask-w1"), "First"); drafts["ask:w1"].files = [files("a.txt")]; send("
 result.typed = [byId("ask-w1").value, drafts["ask:w1"].files.map(f => f.id), lines.map(all => all.map(f => f.id))]; taken();
 
 // An answer, Mark done, a schedule's button and a new card.
-const q = () => byId("src-w1-iq"); type(byId("reply-q"), "Red it is"); button(q(), "Send").click(); render(); result.answerOff = button(q(), "Send").disabled; button(q(), "Send").click(); enter(byId("reply-q")); await answer(); result.answer = taken(); await answer();
-const a = () => byId("src-w2-ia"); button(a(), "Mark done").click(); render(); result.doneOff = [button(a(), "Mark done").disabled, button(a(), "Send").disabled]; button(a(), "Mark done").click(); await answer(); result.done = taken(); await answer();
+const q = () => byId("src-w1-iq"); type(byId("reply-q"), "Red it is"); button(q(), "Send to Claude").click(); render(); result.answerOff = button(q(), "Send to Claude").disabled; button(q(), "Send to Claude").click(); enter(byId("reply-q")); await answer(); result.answer = taken(); await answer();
+const a = () => byId("src-w2-ia"); button(a(), "Mark done").click(); render(); result.doneOff = [button(a(), "Mark done").disabled, button(a(), "Send to Claude").disabled]; button(a(), "Mark done").click(); await answer(); result.done = taken(); await answer();
 const pause = () => [...byId("notebar-w3").querySelectorAll("button")].find(b => b.textContent === "Pause"); pause().click(); render(); result.pauseOff = pause().disabled; pause().click(); await answer(); result.pause = taken();
 byId("newStream").click(); byId("addCard").click(); byId("nsTitle").value = "New one"; type(byId("nsText"), "Do this"); byId("nsSend").click(); await wait(20); drawNewStreamFiles(); result.newOff = byId("nsSend").disabled; byId("nsSend").click(); enter(byId("nsText"));
 for (let n = 0; n < 5; n++) await answer(); result.card = taken().filter(w => ["streams", "items", "talk"].includes(w[0])); result.closed = [byId("newForm").hidden, byId("nsSend").disabled];
@@ -284,7 +284,7 @@ finish(result);
         ask = lambda key, **more: item(key, "w1", kind="question", title="Which " + key, **more)
         result = self.probe(self.board([card("w1", 1, "you")], [ask("q"), ask("r", n=2), ask("s", n=3), ask("bob", n=4, drive={"session": "home"})]), self.SLOW + """
 window.board.answer = (body) => slow(["answer", body]); byId("head-w1").click(); await wait(50);
-const box = (id) => byId("reply-" + id), send = (id) => button(byId("src-w1-i" + id), "Send"), arrives = (id) => { Object.assign(state.items.find(i => i.id === id), { status: "answered", repliedAt: "2026-12-23T10:00:00Z", reply: "Red" }); render(); };
+const box = (id) => byId("reply-" + id), send = (id) => button(byId("src-w1-i" + id), "Send to Claude"), arrives = (id) => { Object.assign(state.items.find(i => i.id === id), { status: "answered", repliedAt: "2026-12-23T10:00:00Z", reply: "Red" }); render(); };
 const result = {};
 // The board's event comes first: the box stays, with its button off.
 type(box("q"), "Red"); send("q").click(); arrives("q"); result.box = [!!box("q"), send("q").disabled];

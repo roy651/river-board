@@ -4,7 +4,7 @@
 <style>
 /* The hidden attribute must win over any display rule below. The claude.ai host used to supply this rule. */
 [hidden] { display: none !important; }
-/* Layout: one column of work stream cards. A card has two faces, Updates and Needs you. Cards that wait for the
+/* Layout: one column of work stream cards. A card's tabs are Summary, Needs you, Chat, Artifacts and Pins. Cards that wait for the
    operator come first, cards with unread news second, the rest in their own order. The log closes the page. */
 :root {
   --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -674,6 +674,11 @@ input.line:focus-visible, select.line:focus-visible { outline: 2px solid var(--a
 .files, .pending { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 .thumb img { display: block; max-width: 160px; max-height: 120px; border: 1px solid var(--line); border-radius: 4px; }
 .filechip { display: inline-flex; gap: 6px; align-items: baseline; padding: 2px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; color: var(--fg); text-decoration: none; }
+/* The Artifacts tab: each thing with a line under it, the files and pictures side by side. */
+.things { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.things.sidebyside { flex-flow: row wrap; gap: 12px 16px; }
+.things li { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.things .linkbtn { font-size: inherit; }
 .pendingfile { display: inline-flex; align-items: flex-start; gap: 2px; }
 /* Inline code in a colour of its own, the one VS Code gives it, so it reads as code and not as text. light-dark()
    follows the theme's color-scheme. */
@@ -693,7 +698,7 @@ details.fold > .stack { margin-top: 10px; }
 .newbox li.resume { list-style: none; margin-left: -18px; border-left: 3px solid var(--accent); background: var(--bg); padding: 6px 10px; border-radius: 0 4px 4px 0; }
 .resumelabel { color: var(--accent); font-weight: 600; }
 .said.resume { background: var(--accent-soft); padding-right: 12px; }
-/* The answers the person has read, on Updates and findings: a line each (see keptAnswers), its title on one line. */
+/* The answers the person has read, on Summary: a line each (see keptAnswers), its title on one line. */
 .kept { display: flex; flex-direction: column; border-top: 1px solid var(--line); padding-top: 12px; }
 .keptone { border-bottom: 1px solid var(--line); padding: 7px 0; }
 .keptone summary { cursor: pointer; }
@@ -729,8 +734,11 @@ button.logtxt:hover { color: var(--accent); }
 /* The note box takes the row's room beside Send and Actions; a width the person drags past that puts the buttons on
    the next line (see keepBoxSizes). */
 .noterow { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
-.noterow textarea { flex: 1 1 auto; width: auto; min-width: 0; }
-.noterow textarea[style*="width"] { flex-grow: 0; }
+/* In a row under 420px the box starts wider than the row (the 999), so it has a line of its own, and the two buttons stand
+   under it with their whole words. */
+.noterow textarea { flex: 1 1 max(12em, (420px - 100%) * 999); width: auto; min-width: 0; }
+.noterow textarea[style*="width"] { flex: 0 1 auto; }
+.noterow textarea:not([style*="width"]) ~ .actionswrap { margin-left: auto; }
 .noterow > button, .noterow > .actionswrap { flex: none; }
 /* A small menu under or over its button: a card's Actions, and +. */
 .actionswrap, .addwrap { position: relative; display: inline-flex; }
@@ -760,7 +768,11 @@ button.actionsbtn::after { content: " \25BE"; color: var(--muted); }
 /* On the Chat tab the note box stands above the lines, newest first under it, and scrolls with them. */
 .notebar.intop { position: relative; bottom: auto; margin: 0; padding: 12px 16px 0; }
 .notebar.intop::before { content: none; }
-.tabs.stick { position: sticky; top: calc(var(--head-h, 0px) + var(--title-h, 0px)); z-index: 3; }
+.tabs.stick { container: cardtabs / inline-size; flex-wrap: wrap; position: sticky; top: calc(var(--head-h, 0px) + var(--title-h, 0px)); z-index: 3; }
+.tabs.stick .tab { white-space: nowrap; }
+/* A narrow card keeps its tabs on one row, closer together. Those that still do not fit go to a second row. */
+@container cardtabs (width < 480px) { .tabs.stick .tab { padding-inline: 8px; } }
+@container cardtabs (width < 360px) { .tabs.stick .tab { padding-inline: 4px; font-size: 12px; } .tabs.stick .n { margin-left: 2px; } }
 /* Keyboard focus and the browser's own scrolls inside an open card stop clear of its sticky parts. */
 .face * { scroll-margin-top: calc(var(--title-h, 0px) + var(--tabs-h, 0px) + var(--find-h, 0px)); scroll-margin-bottom: var(--notebar-h, 0px); }
 /* The search row of a long chat sticks right under the card's stuck tab row, across the card's whole width. */
@@ -1142,7 +1154,7 @@ function readDrafts() {
 let draftTimer = 0;
 document.addEventListener("input", () => { if (!draftTimer) draftTimer = setTimeout(() => { draftTimer = 0; keepDrafts(); }, 300); });
 window.addEventListener("pagehide", keepDrafts);
-const tabs = {};            // stream id -> "updates" | "needs" | "talk" | "pins"
+const tabs = {};            // stream id -> "updates" (Summary) | "needs" | "talk" | "artifacts" | "pins"
 const expanded = {};        // stream id -> true | false, the operator's explicit choice
 const openFolds = new Set();
 let flipId = "";
@@ -2615,6 +2627,8 @@ function receiversOf(to) {
   return { to: found, strangers };
 }
 function namesOf(to) { return to === "all" ? "everyone" : to.map(memberName).join(", "); }
+// What the Send button of a note says: who gets it.
+function sendLabel(to) { return "Send" + (to === "all" ? " to everyone" : to.length > 1 ? " to " + to.length + " people" : to.length ? " to " + memberName(to[0]) : ""); }
 // Whether a note to `to` reaches anybody: Everyone is nobody while the person is alone on the team.
 function reaches(to) { return to === "all" ? (team && team.members || []).some(m => m.id !== team.link.memberId) : to.length > 0; }
 // A note in a box, so that what the person edits there is what goes out, the teammates it goes to, and the two buttons. The
@@ -2708,7 +2722,7 @@ function readRow(item) {
   row.append(read);
   return row;
 }
-// A card with nothing open but Read opens on Updates and findings, where the thing to read is, with the button there too.
+// A card with nothing open but Read opens on Summary, where the thing to read is, with the button there too.
 function onlyRead(f) { return f.open.length > 0 && f.open.every(isReadAsk) ? f.open[0] : null; }
 function renderItem(item) {
   if (item.askedBy === "team") return teamItem(item);
@@ -2767,7 +2781,7 @@ function renderItem(item) {
   if (!item.drive) { acceptFiles(ta, d, render); card.append(ta, pendingFiles(d, render)); }
   else if (item.kind === "question") card.append(ta);
   const row = el("div", "row actions");
-  const s = el("button", unsentNote ? null : "primary", notes ? "Answer " + cardAgent(item.stream) : "Send"); s.disabled = d.uploading > 0 || sendingNow.has(item.id);
+  const s = el("button", unsentNote ? null : "primary", (notes ? "Answer " : "Send to ") + cardAgent(item.stream)); s.disabled = d.uploading > 0 || sendingNow.has(item.id);
   s.addEventListener("click", () => {
     if (!d.uploading && (d.choice || d.reply.trim() || d.files.length)) return sendItem(item, replyPatch(d, item), s);
     if (d.sentBefore && !d.uploading) { delete drafts[item.id]; editing.delete(item.id); render(); }  // nothing to add after all
@@ -3474,7 +3488,7 @@ function cutAtWord(text, most) {
   const end = line.lastIndexOf(" ", most);
   return line.slice(0, end > 0 ? end : most) + "…";
 }
-// The answers the person has read stay on Updates and findings, the newest five, each folded to a line: its time and what
+// The answers the person has read stay on Summary, the newest five, each folded to a line: its time and what
 // the person had asked, for an answer to no ask its own first line. The newest stands open while it is long and the findings
 // were not written again after it. What the person opened or folded by hand wins over that: talk line id -> true | false.
 const KEPT_ANSWERS = 5, KEPT_TITLE = 90, LONG_ANSWER = 400;
@@ -3574,7 +3588,7 @@ function noteBox(s, inTop) {
     const draft = drafts[dk] || (drafts[dk] = { reply: "", files: [] });
     ask.value = draft.reply; ask.addEventListener("input", () => { draft.reply = ask.value; });
     acceptFiles(ask, draft, render);
-    const b = el("button", null, "Send"); b.disabled = draft.uploading > 0;
+    const b = el("button", null, "Send to " + cardAgent(s.id)); b.disabled = draft.uploading > 0;
     b.addEventListener("click", () => {
       const text = ask.value.trim(); if (draft.uploading) return;
       if (!text) { if (draft.files.length) { draft.fileNote = "Write a line: it becomes the title."; render(); } return; }
@@ -4105,7 +4119,7 @@ function sendForm(s) {
   const ta = el("textarea"); ta.id = "sendtext-" + s.id; ta.value = f.text; ta.placeholder = "The note: what you need, or what they should know";
   ta.setAttribute("aria-label", "Note to the team");
   const choice = waitChoice(s.id, { waits: f.waits, changed: (on) => { f.waits = on; }, card: !f.about });
-  const send = el("button", "primary", "Send");
+  const send = el("button", "primary", sendLabel(f.to));
   const ready = () => !f.sending && reaches(f.to) && f.text.trim() !== "";
   send.disabled = !ready();
   // Typing draws nothing, so the box keeps the focus: it sets the button itself.
@@ -4665,7 +4679,7 @@ function headScroll(cardTop, cardBottom, headBottom, windowBottom) { return -Mat
 
 function pinPlace(p) {
   const item = p.item ? state.items.find(i => i.id === p.item) : null;
-  const where = p.talk ? "the chat" : p.item ? "the item: " + (item && item.title || p.item) : typeof p.block === "number" ? "Updates, block " + (p.block + 1) : "the card";
+  const where = p.talk ? "the chat" : p.item ? "the item: " + (item && item.title || p.item) : typeof p.block === "number" ? "Summary, block " + (p.block + 1) : "the card";
   return p.from === "selection" ? "a selection in " + where : where;
 }
 // True while the pinned text is still where the pin says it came from. Blocks are rewritten, transcript lines are not.
@@ -4748,6 +4762,108 @@ function pinsFace(s) {
     if (row.children.length) box.append(row);
     face.append(box);
   }
+  return face;
+}
+
+// The Artifacts tab: what came up on a card that one can open. The page reads it from what it has; nothing is stored or asked for.
+// The id in the address of a claude.ai artifact, "" for any other address. The same artifact has several forms of address.
+function artifactId(href) {
+  const url = new URL(href), found = /\/artifacts?\/(?=[\w-]*\d)([\w-]{8,})/.exec(url.pathname);
+  return found && !url.username && ["claude.ai", "www.claude.ai"].includes(url.hostname) ? found[1] : "";
+}
+// The web links in a text, as {href, words}: those the page draws as links, so the same rules hold (webLink). `words` is the text of a
+// written link, but not when it reads as an address itself. In code, a link counts only when nothing else stands there.
+function linksIn(text, isCode) {
+  const box = el("div"), found = []; box.append(isCode ? codeBox({ t: "code", v: text }) : structured(text));
+  const alone = (pre) => ![...pre.querySelectorAll("a")].reduce((rest, a) => rest.replace(a.textContent, ""), pre.textContent).trim();
+  for (const a of box.querySelectorAll("a")) {
+    const pre = a.closest("pre"), words = a.title ? a.textContent.trim() : "";
+    if (a.textContent.endsWith("…") && !words) continue;  // a title cut in the middle of an address
+    if (!pre || alone(pre)) found.push({ href: a.href, words: /^https?:/i.test(words) ? "" : words });
+  }
+  for (const code of box.querySelectorAll("code.inline")) {
+    const link = /^https?:\/\/[^\s<>"'`]+$/i.test(code.textContent.trim()) ? webLink(code.textContent.trim()) : null;
+    if (link && link.href) found.push({ href: link.href, words: "" });
+  }
+  return found;
+}
+const linksRead = {};  // card id -> Map of each text with a link its last drawing read -> its links
+// The things on a card, each once, the newest first: {key, file} or {key, href, words, artifact}, and with it who brought it, when (`at`,
+// Infinity when no time is known) and where (`place`, as goToSource takes it), all three of the first time it came up.
+function cardThings(s, f) {
+  const before = linksRead[s.id] || new Map(), read = linksRead[s.id] = new Map();
+  const linksOf = (text, isCode) => {
+    text = String(text == null ? "" : text);
+    if (!/https?:\/\//i.test(text)) return [];
+    const key = (isCode ? "code " : "text ") + text;
+    if (!read.has(key)) read.set(key, before.get(key) || linksIn(text, isCode));
+    return read.get(key);
+  };
+  const blockLinks = (b) => {
+    if (!b || typeof b !== "object") return [];
+    const { head, rows } = b.t === "table" ? tableParts(b) : {};
+    const texts = b.t === "table" ? [].concat(head || [], rows).flat() : [].concat(b.v || []);
+    return texts.flatMap(text => linksOf(text, b.t === "code"));
+  };
+  const sources = [], askedAt = new Map();
+  const add = (who, at, place, links, files) => {
+    const kept = (Array.isArray(files) ? files : []).filter(file => file && file.id), ms = logTime(at);
+    if (links.length || kept.length) sources.push({ who, at: isFinite(ms) ? ms : Infinity, place, links, files: kept });
+  };
+  // The chat's lines go first: of two places with the same time, the line in the chat is the one to jump to.
+  for (const t of state.talk) {
+    if (t.stream !== s.id) continue;
+    if (t.item && !(String(t.at) >= askedAt.get(t.item))) askedAt.set(t.item, String(t.at));
+    add(whoName(t), t.at, { talk: t.id }, linksOf(t.text), t.files);
+  }
+  const agent = cardAgent(s.id);
+  for (const item of f.mine) {
+    const place = { item: item.id }, at = item.at || askedAt.get(item.id) || item.updatedAt, blocks = Array.isArray(item.blocks) ? item.blocks : [];
+    // The title of the person's own note, and of a teammate's, is the start of its text, cut.
+    if (item.askedBy === "team") for (const one of item.replies || [{ by: item.by, at }]) add(String(one.by && one.by.name || "Teammate"), one.at, place, item.replies ? linksOf(one.text) : blocks.flatMap(blockLinks));
+    else if (item.askedBy !== "you") {
+      const out = new Set(notesOf(item).filter(note => note.sent).map(note => note.at));
+      add(agent, at, place, linksOf(item.title).concat(blocks.filter((b, n) => b && (b.t !== "note" || out.has(n))).flatMap(blockLinks)));
+    }
+    add("You", item.repliedAt || at, place, linksOf(item.reply), item.files);
+    add(agent, item.answeredAt || item.updatedAt || item.repliedAt || at, place, linksOf(item.answer));
+  }
+  (Array.isArray(s.blocks) ? s.blocks : []).forEach((b, block) => { if (b && b.t !== "note") add(agent, s.blocksAt || s.updatedAt, { block }, blockLinks(b)); });
+
+  const order = (a, b) => a < b ? -1 : a > b ? 1 : 0, things = new Map();
+  for (const source of sources.sort((a, b) => order(a.at, b.at))) {
+    const first = { who: source.who, at: source.at, place: source.place };
+    for (const file of source.files) if (!things.has("file " + file.id)) things.set("file " + file.id, Object.assign({ key: "file " + file.id, file }, first));
+    for (const link of source.links) {
+      const id = artifactId(link.href), key = id ? "artifact " + id : link.href, known = things.get(key);
+      if (!known) things.set(key, Object.assign({ key, href: link.href, words: link.words, artifact: !!id }, first));
+      else if (!known.words) known.words = link.words;
+    }
+  }
+  const newness = (thing) => thing.at === Infinity ? -Infinity : thing.at;
+  return [...things.values()].sort((a, b) => order(newness(b), newness(a)));
+}
+const ADDRESS_SHOWN = 80, OTHER_LINKS_OPEN = 5;  // an artifact's address is shown whole
+function shortAddress(href) { return href.length <= ADDRESS_SHOWN ? href : href.slice(0, 44) + "…" + href.slice(45 - ADDRESS_SHOWN); }
+function artifactsFace(s, things) {
+  const face = el("div", "face");
+  const jump = (place) => place.item ? jumpToAsk(state.items.find(i => i.id === place.item)) : goToSource(s, place, "jumpmark");
+  const row = ({ key, file, href, words, who, at, place }) => {
+    const li = el("li"), from = el("div", "wait"), where = place.talk ? "in the chat" : place.item ? "in " + (askId(state.items.find(i => i.id === place.item)) || "an ask") : "in Summary";
+    const go = el("button", "linkbtn", where); go.id = "place-" + s.id + "-" + key; go.setAttribute("aria-label", "Go to its place " + where);
+    go.addEventListener("click", () => jump(place));
+    from.append(who + (at === Infinity ? "" : " · " + showTime(at, "stamp") + " " + zoneLabel(at)) + " · ", go);
+    const open = !file ? webLink(href, words || shortAddress(href)) : window.board && window.board.attachmentUrl ? fileLink(file) : el("span", null, (file.name || file.id) + ", on the local board only");
+    open.id = "thing-" + s.id + "-" + key;
+    li.append(open, from);
+    return li;
+  };
+  const list = (shown, look) => { const ul = el("ul", "things" + look); ul.append(...shown.map(row)); return ul; };
+  const files = things.filter(t => t.file), artifacts = things.filter(t => t.artifact), others = things.filter(t => t.href && !t.artifact);
+  if (artifacts.length) face.append(el("div", "sub", "Artifacts"), list(artifacts, ""));
+  if (files.length) face.append(el("div", "sub", "Files and pictures"), list(files, " sidebyside"));
+  if (others.length > OTHER_LINKS_OPEN) face.append(fold("otherlinks-" + s.id, "Other links (" + others.length + ")", [list(others, "")]));
+  else if (others.length) face.append(el("div", "sub", "Other links"), list(others, ""));
   return face;
 }
 
@@ -4945,10 +5061,11 @@ async function saveTitle(id) {
   catch (e) { renaming[id] = title; fail(e); }
 }
 
-// A card's tabs, each [key, label, count, hot]. The Pins tab only with "Show pins" on.
-function cardTabs(s, f) {
-  const shown = [["updates", "Updates and findings", f.unread ? "•" : "", false], ["needs", "Needs you", f.open.length || "", f.open.length > 0],
+// A card's tabs, each [key, label, count, hot]. Artifacts only with something in it (`things`), Pins only with "Show pins" on.
+function cardTabs(s, f, things) {
+  const shown = [["updates", "Summary", f.unread ? "•" : "", false], ["needs", "Needs you", f.open.length || "", f.open.length > 0],
     ["talk", "Chat", state.talk.filter(t => t.stream === s.id).length || "", false]];
+  if (things.length) shown.push(["artifacts", "Artifacts", things.length, false]);
   if (pinsOn) shown.push(["pins", "Pins", state.pins.filter(p => p.stream === s.id).length || "", false]);
   return shown;
 }
@@ -5071,7 +5188,7 @@ function renderStream(s, inPane) {
   if (worked) lead.append(worked);
   if (lead.children.length) card.append(lead);
 
-  const shownTabs = cardTabs(s, f);
+  const things = cardThings(s, f), shownTabs = cardTabs(s, f, things);
   const tab = shownTabs.some(t => t[0] === tabs[s.id]) ? tabs[s.id] : (f.open.length && !onlyRead(f) ? "needs" : "updates");
   drawnTab[s.id] = tab;
   const bar = el("div", "tabs stick"); bar.setAttribute("role", "tablist");
@@ -5082,9 +5199,17 @@ function renderStream(s, inPane) {
     return t;
   };
   bar.append(...shownTabs.map(t => mk(...t)));
+  // Arrow Left and Arrow Right open the tab beside the one with the focus, around the ends.
+  bar.addEventListener("keydown", (ev) => {
+    const step = ev.key === "ArrowRight" ? 1 : ev.key === "ArrowLeft" ? -1 : 0, all = [...bar.children], at = all.indexOf(ev.target);
+    if (!step || at < 0 || ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
+    ev.preventDefault();
+    const next = all[(at + step + all.length) % all.length];
+    next.click(); focusFirst(next.id);
+  });
   card.append(bar);
   const scene = el("div", "scene");
-  const face = tab === "needs" ? needsFace(s, f) : tab === "talk" ? talkFace(s) : tab === "pins" ? pinsFace(s) : updatesFace(s, f);
+  const face = tab === "needs" ? needsFace(s, f) : tab === "talk" ? talkFace(s) : tab === "artifacts" ? artifactsFace(s, things) : tab === "pins" ? pinsFace(s) : updatesFace(s, f);
   if (flipId === s.id) { face.classList.add("flip"); flipId = ""; }
   scene.append(face);
   // On the Chat tab the note box stands above the lines, so what the person writes is next to the newest line.

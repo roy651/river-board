@@ -71,7 +71,7 @@ check off there.
 | You want | What to do | What happens |
 |---|---|---|
 | A board for this project | In a session in the project folder, type `/river-board:board` | The session offers the work streams it would put on the board, opens the page in the browser and becomes the home session |
-| To answer Claude | Reply on the card and press Send, or Enter (Shift+Enter starts a new line) | The session wakes while the header's chip says "listening" or "running". When it says "away", type "read the board" in the chat |
+| To answer Claude | Reply on the card and press "Send to Claude", or Enter (Shift+Enter starts a new line) | The session wakes while the header's chip says "listening" or "running". When it says "away", type "read the board" in the chat |
 | A new work stream | The plus button in the header, or `/river-board:board <text>` | A new card with your text as its first note |
 | Something checked on a schedule | The plus button, tick "New recurring card", and give the instructions, what is worth your attention and the schedule | A card that runs every N hours, daily or weekly. Runs with nothing for you add one line to it; a run with findings opens a result card, W57.1. See [Recurring cards](#recurring-cards) |
 | A second session on the same project | Start it with a name of its own ("work on the board as <name>"), then type `/river-board:board` | It joins the board and offers to add its own work streams |
@@ -91,14 +91,20 @@ check off there.
 - **Card numbers**: every card has a number, W1, W2 and so on, given once and never reused. Say "merge W3 into W7"
   and Claude knows which cards you mean. A click on the number copies it. A result card of a recurring card is
   numbered under it: W57.1, W57.2.
-- **Three sides per card, four with pins**: updates and findings (with "New since you last read", "Where it stands" and
-  "Answers you have read"), the items that need you, and Chat, the lines said on that stream (see
-  [Layout choices and Chat](#layout-choices-and-chat)).
+- **A card's tabs**: Summary (with "New since you last read", "Where it stands" and "Answers you have read"), Needs you, and
+  Chat, the lines said on that stream (see [Layout choices and Chat](#layout-choices-and-chat)). Artifacts and Pins come after
+  them when there is something to show. The left and right arrow keys go from tab to tab.
+- **Artifacts**: what came up on a card that you can open, each thing once, the newest first: links to claude.ai artifacts, then files and
+  pictures, then other links (folded when there are more than five). It reads the card's Summary, its asks with your replies and
+  Claude's answers, and its chat, whoever wrote them, also on an archived card. Under each thing stands who brought it and when it
+  came up first. A press on "in the chat", "in W3-D2" or "in Summary" goes to that place. A link that stands in the Summary only
+  has the time the Summary was last written. Left out are file paths, addresses inside commands, and notes that were not sent yet. The
+  tab shows only on a card with something in it, and the page asks the web for nothing.
 - **Pins** ("Show pins" in the cog, off by default): pin a block, a chat line or any text you select on a card, and
   find it again from the Pins side.
 - **Links and paths**: web addresses open in a new tab, and file paths show as chips with a "Copy path" button.
 - **Items that need you**: a decision with its options and Claude's recommendation, or an action with the exact
-  command and a Copy button. Every item has a reply box and a Send button, and an id (see
+  command and a Copy button. Every item has a reply box and a button that names who gets it ("Send to Claude"), and an id (see
   [The id of an ask](#the-id-of-an-ask)).
 - **A free text box at the bottom of every card**, and a "New work stream" form (the plus button in the header) to open a stream
   from the page. When the board has tabs, the form lets you choose the card's area, the open tab's first. On the Chat side
@@ -135,10 +141,10 @@ check off there.
 - **Structure in replies**: Claude's transcript lines and answers, and your own replies, show paragraphs, bullet
   and numbered lists, `inline code`, **bold**, `#` headings, `|` tables, `[text](https://...)` links, and fenced
   blocks as code boxes with a Copy button.
-- **Answers you have read** stay on Updates and findings: the newest five, each a line with its time and what you had
+- **Answers you have read** stay on Summary: the newest five, each a line with its time and what you had
   asked. A click opens one, and all of them are on the Chat tab. The newest stands open when it is long, until the
   findings are written again.
-- **Findings that stay current**: the server stamps when a card's Updates and findings were last written, and
+- **Findings that stay current**: the server stamps when a card's Summary was last written, and
   `board.py check` names a card whose transcript ran 5 or more of Claude's lines past them.
 - **Cards in groups by state**: Incoming, Needs you, Running, Blocked, Idle, Parked, Done, each a group with a band
   at its left that names the state, counts its cards (Needs you: those you have not answered) and folds or opens the group on a click. Idle and Parked start
@@ -710,7 +716,7 @@ later goes on top. It moves neither the box you type in nor, when you have scrol
 Claude has it: "Waiting for Claude's next turn" (or "Claude's session is listening"),
 then "Claude is working on this", and nothing once it is closed.
 
-**The Actions menu** beside Send holds the card's other actions: Remind me, Pause or Resume, Run now and Edit schedule
+**The Actions menu** beside the note box's Send button holds the card's other actions: Remind me, Pause or Resume, Run now and Edit schedule
 on a recurring card, Send to..., Move under..., Move to area..., Blocked by... or Unblock, Deadline...,
 Mark this card done, Put on ice or Take off ice, and Move to archive or Bring back to the board. The menu opens upward near the bottom of the window. Esc or a click
 outside closes it, and Arrow Up and Arrow Down move through it, Arrow Down also from the button.
@@ -795,7 +801,7 @@ answer that still comes brings it back to you. A done or archived card has
 
 You finish a card, not a session. When its work is done, a session runs `board.py finish <card> --text "<the result in one
 line>"`: the card comes to Needs you, below the cards that ask something, as "finished, unread", with one button, Read. The
-press makes it done and wakes no session. The card opens on Updates and findings, with the button under them. With another ask
+press makes it done and wakes no session. The card opens on Summary, with the button under them. With another ask
 still open, Read leaves the card with you for that one. Words you write instead go to the session, which finishes it again. Any other write of a session that sets a card to done is refused, but for a result
 card you answered with Seen, and with `--person-said-so`, which it uses when you asked in the chat to close the card. The
 morning digest works the same way: it opens on the digest. No session can press Read.
@@ -831,8 +837,8 @@ N hours, daily at a time, or weekly on a day at a time, in a time zone the card 
 make it). Make one with the plus button and "New recurring card", or ask Claude in the chat.
 
 - **Its state** reads "scheduled" between runs (stored as parked).
-- **Under its title**: the next run in your zone and the schedule in words, or "Paused". Its Updates and findings
-  list the last 20 runs, each "nothing new" or the result card it opened or added to. A quiet run does not mark the
+- **Under its title**: the next run in your zone and the schedule in words, or "Paused". Its Summary
+  lists the last 20 runs, each "nothing new" or the result card it opened or added to. A quiet run does not mark the
   card new.
 - **A run with findings** opens a result card, W57.1, titled after the recurring card and the run's time, with the
   findings and an ask with "Seen". A line under its title leads back to the recurring card. While that card is open
@@ -979,7 +985,7 @@ the temp folders, locale, proxy and certificate settings (`HTTPS_PROXY`, `NO_PRO
 `NODE_EXTRA_CA_CERTS` and the like), `CLAUDE_CONFIG_DIR`, and `CLAUDE_CODE_OAUTH_TOKEN`, which is the login itself
 for someone who signs in with a token from `claude setup-token`. No `ANTHROPIC_*` variable (an API key would replace
 your login) and no other variable of the session that started the server get through. It sends the piece you
-clicked (or selected, with its block), your question when you asked one, the card's title, state, summary and Updates and findings, and the card's last 15 chat lines, marked as
+clicked (or selected, with its block), your question when you asked one, the card's title, state, the line under its title and its Summary tab, and the card's last 15 chat lines, marked as
 material to explain and never as instructions. A call takes about 5 seconds and uses your Claude plan like any
 other request. One call runs at a time per board; it gives up after 45 seconds, and a call that gives up, or the
 server stopping, ends `claude` and anything it started. The dialog says so when `claude` is not installed, not

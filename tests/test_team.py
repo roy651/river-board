@@ -849,7 +849,7 @@ class NoteLinkTest(unittest.TestCase):
         self.assertGreaterEqual(card["blocksAt"], card["updatedAt"])  # the store stamps blocksAt as it writes them
         self.assertEqual(card["summary"], "Bob's note: The repository moves tonight.")
         self.assertEqual(card["news"], "Taken from Bob's note.")
-        self.assertEqual(card["next"], "Read Bob's note in Updates and decide what to do with it.")
+        self.assertEqual(card["next"], "Read Bob's note in Summary and decide what to do with it.")
 
     def test_a_taken_note_keeps_what_its_card_already_says(self):
         self.event({"type": "note", "note": {"id": "n9", "from": {"id": "bob", "name": "Bob"}, "to": [{"id": "alice", "name": "Alice"}], "text": "Look", "fyi": False, "at": "2026-12-24T15:01:30Z"}})
@@ -895,7 +895,7 @@ class TeamPageTest(unittest.TestCase):
     def team_script(self):
         page = test_board.PAGE.read_text()
         names = ["whoName", "teamJoined", "teamCall", "underChoices", "underSelect", "teamItem", "isUnblockAsk", "teamControls", "takenNote",
-                 "cardTeamButtons", "sendForm", "receiverTicks", "namesOf", "reaches", "waitChoice", "sentWords", "memberName", "isNoteAnswer", "replyKeys", "moveForm", "hasNumber", "cardLabel", "telling", "pressId", "openPanel", "closePanel", "focusFirst"]
+                 "cardTeamButtons", "sendForm", "sendLabel", "receiverTicks", "namesOf", "reaches", "waitChoice", "sentWords", "memberName", "isNoteAnswer", "replyKeys", "moveForm", "hasNumber", "cardLabel", "telling", "pressId", "openPanel", "closePanel", "focusFirst"]
         return self.page_helpers(page) + "\n".join(test_board.page_function(name, page) for name in names) + """
 FakeNode.prototype.addEventListener = function (type, handler) { (this.on = this.on || {})[type] = handler; };
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
@@ -989,11 +989,11 @@ state.streams = [card, parent];
   form = sendForm(card);
   const box = find(form, n => n.tag === "textarea")[0];
   box.value = "Can you check this?"; box.on.input();
-  result.readyAfterTyping = !button(form, "Send").disabled;
+  result.readyAfterTyping = !button(form, "Send to 2 people").disabled;
   result.pressed = find(form, n => n.tag === "button" && n["aria-pressed"] === "true").map(textOf);
-  await button(form, "Send").on.click(); await tick();
+  await button(form, "Send to 2 people").on.click(); await tick();
   sendingTo.w12 = { to: "all", text: "Heads up", waits: false };
-  await button(sendForm(card), "Send").on.click(); await tick();
+  await button(sendForm(card), "Send to everyone").on.click(); await tick();
   await button(row, "Move under...").on.click();
   movingUnder.w12.parent = "w20";
   await button(moveForm(card), "Move").on.click(); await tick();
@@ -1084,7 +1084,7 @@ state.items = state.streams.filter(s => s.team).map(s => ({ id: s.id, stream: s.
 renderBar();
 const fyi = state.streams[0];
 console.log(JSON.stringify({ chip: nodes.needChip.textContent, hidden: nodes.needChip.hidden, title: document.title, badge,
-                             tab: cardTabs(fyi, facts(fyi))[1], frame: frameClasses(fyi, facts(fyi)) }));
+                             tab: cardTabs(fyi, facts(fyi), [])[1], frame: frameClasses(fyi, facts(fyi)) }));
 """
         result = self.run_page_code(script)
         self.assertEqual((result["chip"], result["hidden"], result["title"], result["badge"]), ("3 need you", False, "(3) Board", 3))

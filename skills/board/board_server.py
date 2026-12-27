@@ -953,7 +953,7 @@ class Store:
             problem = child_problem(data, self.docs["streams"] if cards is None else cards)
             if problem:
                 raise Refused(400, collection + "/" + doc_id + ": " + problem)
-        # A write of a card's blocks (its Updates and findings) stamps when they were written, so `board.py check` can
+        # A write of a card's blocks (its Summary tab) stamps when they were written, so `board.py check` can
         # tell a card whose blocks fell behind its transcript. A restore keeps the snapshot's stamp.
         if collection == "streams" and not restore and "blocks" in write["data"]:
             data = dict(data, blocksAt=datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"))

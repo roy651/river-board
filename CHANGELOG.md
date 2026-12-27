@@ -6,8 +6,13 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
-## Unreleased
+## 0.54.0 (2026-12-27)
 
+- **A new tab, Artifacts, on every card where something came up that you can open**: links to claude.ai artifacts, files and pictures, and other
+  links, each once, the newest first, with who brought it and when. A press goes to the chat line, the ask or the Summary it came from.
+- **"Updates and findings" is now called Summary.** The left and right arrow keys go from tab to tab.
+- **The buttons say who gets your text**: "Send to Claude", "Send to Bob", and in a note to the team "Send to Avery", "Send to 2 people" or
+  "Send to everyone". On a narrow card the note box has a line of its own, with the buttons under it.
 - **A Connect at work shows a turning wheel.** From the press until the board answered, the button is off and says "Connecting". The line of a
   session being connected, and the box under its i, show the wheel and "This takes up to 20 seconds." until it listens. Not shown with reduced motion.
 - The "changed" mark is gone from the session chips and tabs. It showed at every normal Connect of a new session. "Before it" under the i stays.

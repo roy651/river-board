@@ -319,7 +319,7 @@ what the hooks hand you.
   state `running`, or while a card of the home session has an answered item that you stamped `seenAt` and have not
   closed yet; "listening" while the home session's waiter is connected; and "away" otherwise, with the tooltip "No
   session is listening. Replies are read at Bob's next turn." A card owned by a session other than the home
-  session says on its Updates side whether that session is listening. A session that owns a card and has had no waiter for a minute (ten
+  session says on its Summary tab whether that session is listening. A session that owns a card and has had no waiter for a minute (ten
   minutes while it has a running card or a reply not closed) is marked "not listening" on its cards, in a red chip, and on its
   tab, and for the home session on the header chip. A session that listens has no chip on its cards. Never say you are listening unless your waiter runs.
 - While a card has an answered item you have not stamped `seenAt` on (a reply or a note), its state pill reads "sent
@@ -432,7 +432,7 @@ one and stamps `requestedAt`, and the home session's waiter ends with `A compact
 `handled`. `board.py status` shows an open request. Then:
 
 1. Bring the project's durable state up to date: the handoff file if the project keeps one, the memory files, the
-   backlog or tracker, every card's Updates and findings (`board.py check` clean), and the open items.
+   backlog or tracker, every card's Summary tab (`board.py check` clean), and the open items.
 2. Write `meta/compact` (an update) with `handled` equal to the request number `<n>`, `handledAt` (ISO UTC now),
    `ctxAtReady` (the current context percentage if you know it), `state` `ready` (all is saved) or `hold` (a gap
    makes a compaction unsafe now), and a one line `note`: what was saved, or what the gap is. Write it last, after
@@ -529,7 +529,7 @@ These checks cover the cards this session owns (see "Several sessions on one boa
 it reports the checks that need no judgement (missing or shared numbers, `lastNo` too low, a done or archived card
 with open items, a card waiting on the person with no open item, a parked card without its three fields, an
 overdue parked card, a parked card with an open ask or a reply from the person, a blocked card without `blocked`, with
-an open ask, or with no change for 7 days, an idle or running card whose words say it only waits, a long "Updates and findings" tab, blocks that
+an open ask, or with no change for 7 days, an idle or running card whose words say it only waits, a long Summary tab, blocks that
 fell 5 or more of Bob's transcript lines behind, a `note` block without a receiver, a text to send that stands in a `code`
 block, an `updatedAt` in the future, a recurring card's run marked
 running past its timeout). The first two checks below stay with the session.
@@ -539,7 +539,7 @@ running past its timeout). The first two checks below stay with the session.
 - For every card whose `next` or blocks ask the person to decide or do something, an open item exists. If none
   does, create it.
 - A card with an open checklist in its blocks or an open item is never finished and never archived.
-- A card whose "Updates and findings" tab runs past about 30 lines is compacted first, as "Writing a card" says.
+- A card whose Summary tab runs past about 30 lines is compacted first, as "Writing a card" says.
 - Every card, archived ones included, has a `no`. Number any that lack one, as "Card numbers" says.
 - No two cards share a `no` and a `sub` (a result card shares its parent's `no`). If two do, the card created later (by `createdAt` when both have one, else by the
   time of each card's first transcript line) takes the next free number. Raise `lastNo` to it in the same batch,
@@ -634,8 +634,9 @@ write `sid` or `sidAt` yourself.
   "you"`, `updatedAt` and `updated`, and `readAt` when the card was read, so a rename does not mark it new. Keep using the card's id and number, and name it by its new title from then on.
 - `summary` is the tagline under the title: the one important message in short, plain words. What is new, or what
   blocks, or what waits on the person, or whose move it is. Rewrite it on every update.
+- The field `summary` is not the Summary tab: `summary` is the one line under the title, and the tab shows the card's `blocks`. Write both.
 - `running`, `blocked` and `next` are one sentence each. Findings go in `blocks`, the result first.
-- The blocks (the "Updates and findings" tab) hold the card's current state only: what is done, what is current,
+- The blocks (the Summary tab) hold the card's current state only: what is done, what is current,
   what is next, and the facts needed to understand that. Rewrite them on each update, never append to them, and
   at every milestone rewrite them as the current state. The server stamps `blocksAt` on every write that holds
   `blocks`; `board.py check` names a card with 5 or more of Bob's `talk` lines after it.
@@ -749,7 +750,7 @@ and Bob's own check. So:
 - Act. Then write `answer` on the item, set `status` to `closed` (or back to `open` with an `answer` when it still
   needs them), and add a `talk` line of kind `answer`. Write both with the structure "Writing a card" describes.
 - An answer to a note the person wrote on a card (an item with `askedBy: "you"`) is always also written as a
-  `talk` line of kind `answer`. The Updates side of the card no longer shows notes, so the transcript is the only
+  `talk` line of kind `answer`. The Summary tab no longer shows notes, so the transcript is the only
   place the person sees the answer.
 - A stream document with `createdBy: "you"` whose `summary` still reads "Opened by you. Waiting for Bob to pick
   it up." is a work stream the person opened from the page. Keep their title, read their first note in `items`, then write its summary, plan and state.

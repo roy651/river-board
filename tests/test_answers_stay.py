@@ -1,4 +1,4 @@
-"""Tests of the answers that stay on Updates and findings after "Mark read": which ones, their titles and times, what stands
+"""Tests of the answers that stay on Summary after "Mark read": which ones, their titles and times, what stands
 open, pins, Explain and the search, and the heading "Where it stands". The whole page in headless Chrome.
 
 Run from the plugin folder:

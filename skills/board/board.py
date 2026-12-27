@@ -1623,9 +1623,9 @@ def card_findings(card, board, now):
     if not card.get("archived") and card.get("state") not in ("done", "parked"):
         behind = lines_behind(card, board["talk"])
         if behind >= LINES_BEHIND_MAX:
-            findings.append(card_name(card) + ": its Updates and findings were last rewritten at " + str(card.get("blocksAt") or "never stamped") + ", " + str(behind) + " transcript lines ago. Rewrite them as the current state.")
+            findings.append(card_name(card) + ": its Summary tab was last rewritten at " + str(card.get("blocksAt") or "never stamped") + ", " + str(behind) + " transcript lines ago. Rewrite them as the current state.")
     if not card.get("archived") and block_lines(card.get("blocks")) > BLOCK_LINES_MAX:
-        findings.append(card_name(card) + ": Updates and findings runs to about " + str(block_lines(card.get("blocks"))) + " lines. Compact it.")
+        findings.append(card_name(card) + ": its Summary tab runs to about " + str(block_lines(card.get("blocks"))) + " lines. Compact it.")
     # A recurring card leaves parking at every run; its run lines say what happened, so a quiet run writes no line.
     if not is_recurring(card) and not has_resume_line(card, board["talk"]):
         findings.append(card_name(card) + " left parking at " + str(card["unparkedAt"]) + " without a resume line. Add a talk line of kind resume: what it waited on, what happened, where it stands, the next move.")
