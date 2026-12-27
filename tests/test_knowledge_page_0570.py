@@ -224,7 +224,10 @@ const hit = (id) => { const b = byId(id), r = b.getBoundingClientRect(); return 
 const wrongs = (ids) => { const r = dialog.getBoundingClientRect(), found = []; if (r.left < 0 || r.top < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) found.push("the dialog leaves the window"); if (byId("knowBody").scrollWidth > byId("knowBody").clientWidth + 1) found.push("too wide inside");
   for (const id of ids) if (!hit(id)) found.push("covered: " + id); if (byId("knowBody").clientHeight < 60) found.push("no room for the words"); return found; };
 result.drawer = byId("know").scrollWidth > byId("know").clientWidth + 1 ? ["the drawer is too wide"] : []; result.page = document.documentElement.scrollWidth > innerWidth + 1 ? ["the page is too wide"] : [];
-await click("know-%s"); result.entry = wrongs(["knowEdit", "knowIce", "knowClose"]); await click("knowEdit"); wrongKnow("Not kept: the text looks like it holds a GitHub token. Take it out first"); result.form = wrongs(["knowSave", "knowLater"]); finish(result);
+await click("know-%s"); result.entry = wrongs(["knowEdit", "knowIce", "knowClose"]); await click("knowEdit"); wrongKnow("Not kept: the text looks like it holds a GitHub token. Take it out first"); result.form = wrongs(["knowSave", "knowLater"]);
+// At another size the header can need one more row. The browser says so and tells the page a frame later (test_slim_0511 has the same).
+for (let n = calls.length; n--;) if (/ResizeObserver loop completed/.test(calls[n][1])) calls.splice(n, 1);
+finish(result);
 """
         for width, height, view, size, theme in ((1280, 900, "stacked", 100, "light"), (1280, 420, "split", 100, "dark"), (900, 600, "split", 150, "light"), (400, 800, "stacked", 100, "dark"), (400, 420, "stacked", 100, "light"), (400, 700, "stacked", 150, "light")):
             with self.subTest(width=width, height=height, view=view, size=size):
