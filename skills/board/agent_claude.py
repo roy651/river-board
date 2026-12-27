@@ -271,6 +271,11 @@ def hook_output(event, text):
     return ""
 
 
+def context(event, text):
+    """What the SessionStart and UserPromptSubmit hooks print to hand `text` to the conversation: plain text, which Claude Code adds to its context."""
+    return text
+
+
 # The Stop hook's input: Claude Code sends {session_id, transcript_path, cwd, last_assistant_message, ...} on stdin.
 
 def hook_session(hook):

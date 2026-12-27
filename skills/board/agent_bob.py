@@ -253,7 +253,7 @@ def typed_turn(hook):
 # The plugin folder init writes. Its hooks file has Bob's settings shape, {"hooks": {Event: [group]}}; Bob checks it
 # strictly, and one unknown event or key makes it skip every hook in the file.
 
-HOOK_EVENTS = {"SessionStart": "start", "UserPromptSubmit": "prompt", "Stop": "stop"}
+HOOK_EVENTS = {"SessionStart": "start", "UserPromptSubmit": "prompt", "Stop": "stop", "PostCompact": "compacted"}
 HOOK_TIMEOUT = 10
 BOB_EVENTS = ("SessionStart", "UserPromptSubmit", "PreCompact", "PostCompact", "PreToolUse", "PostToolUse",
               "PermissionRequest", "PermissionResolved", "Notification", "Stop", "SessionEnd")

@@ -1,7 +1,7 @@
 """The plugin's hooks. The agent runs them; the person and the session never do.
 
 Usage (the hook's input arrives as JSON on stdin):
-  python3 board_hooks.py stop | start | prompt | failed [--agent <name>]
+  python3 board_hooks.py stop | start | prompt | compacted | failed [--agent <name>]
 
 stop, when a turn ends: in a project folder with a board whose server is running, it reads the text the agent wrote to
 the person in the turn that just ended (the agent adapter reads it from the hook's input: turn_from_hook) and sends it
@@ -27,9 +27,13 @@ already continued by it. So a reply the session leaves open blocks its Stop hook
 stop only keeps the turn's text, and the replies wait for the next prompt. On Claude Code, which has a waiter, stop
 tells a conversation whose waiter ended to start it again (waiter_check), or else reminds it once to put a message the
 person typed on its card (chat_check), and start gives a resumed or compacted conversation its board line (board_line);
-otherwise they print nothing. --agent
+otherwise they print nothing but the person's rules. --agent
 names the adapter for a hook whose environment does not tell (Codex's hooks.json passes --agent codex, Bob's plugin
 --agent bob).
+
+The person's rules (board_knowledge.py) go with start to every agent, from the disk, so also with no server, and with prompt when they are others
+than this session was given last. A waiter prints changed ones with its wake (board.py wait). compacted, after an agent shortened the conversation
+without a new start (Bob's PostCompact), has the next prompt give them again.
 
 failed, when a turn ended with an error of the agent's service (Claude Code's StopFailure): it leaves a file for each board of
 the conversation that says why (board_stops.py), and asks no server, so a server that is down or hangs costs it nothing.
@@ -267,6 +271,54 @@ def write_handed(board_dir, handed, sid, keys):
         board_doctor.ignore_in_git(board_dir, HANDED_LOCK)
 
 
+# The person's rules (board_knowledge.py). What a session was given last stands among the things it was handed, as one key.
+
+def rules_given(handed, sid):
+    import board_knowledge
+    keys = [key for key in handed.get(sid) or [] if str(key).startswith(board_knowledge.RULES_KEY)]
+    return keys[-1][len(board_knowledge.RULES_KEY):] if keys else None
+
+
+def note_rules(board_dir, sid, key):
+    """`key` None: the session does not have them any more, since its agent shortened the conversation."""
+    import board_knowledge
+    try:
+        with handed_lock(board_dir):
+            handed = read_handed(board_dir)
+            handed[sid] = [held for held in handed.get(sid) or [] if not str(held).startswith(board_knowledge.RULES_KEY)]
+            write_handed(board_dir, handed, sid, [board_knowledge.RULES_KEY + key] if key else [])
+    except OSError:
+        pass  # a board that never ran has no folder yet: the rules are given all the same, and once more later
+
+
+def rules_for_the_start(folder, sid):
+    """The person's rules for a session of this board that starts, or goes on after its conversation was shortened, or ""."""
+    import board
+    import board_knowledge
+    if not folder:
+        return ""
+    text, key = board_knowledge.rules_at_start(folder)
+    if sid and (text or rules_given(read_handed(board.board_dir(folder)), sid)):
+        note_rules(board.board_dir(folder), sid, key)
+    return text
+
+
+def changed_rules(folder, sid):
+    """The rules for a session in the middle of its work, when they are others than it was given last, or ""."""
+    import board
+    import board_knowledge
+    if not (folder and sid and board.board_dir(folder).is_dir()):
+        return ""
+    text, key = board_knowledge.rules_since(folder, rules_given(read_handed(board.board_dir(folder)), sid))
+    if text:
+        note_rules(board.board_dir(folder), sid, key)
+    return text
+
+
+def joined(*parts):
+    return "\n\n".join(part for part in parts if part)
+
+
 def without_teammates_cards(board_docs):
     """The board as a turn that runs without asking is handed it: the cards with a teammate's text get a turn of their own."""
     if not os.environ.get(ALONE_VARIABLE):
@@ -415,14 +467,17 @@ def start(hook):
     adapter, sid, server, folder, session, hook_folder = server_of(hook)
     note_session(adapter, folder, hook)
     line = board_line(adapter, hook, sid, folder, server)
+    rules = rules_for_the_start(folder, sid)
+    if not adapter.REPLIES_THROUGH_HOOKS:
+        line = joined(line, adapter.context("start", rules))
     if not server:
-        return line
+        return line if not adapter.REPLIES_THROUGH_HOOKS else adapter.hook_output("start", rules)
     try:
         seen(server, sid, "start", hook_folder, session)
     except OSError:
         if adapter.REPLIES_THROUGH_HOOKS:
-            return adapter.hook_output("start", "river-board: this folder has a board, but its server is not running. "
-                                       "Run: python3 " + str(BOARD_SCRIPT) + " start")
+            return adapter.hook_output("start", joined("river-board: this folder has a board, but its server is not running. "
+                                                       "Run: python3 " + str(BOARD_SCRIPT) + " start", rules))
         return line
     if not adapter.REPLIES_THROUGH_HOOKS:
         return line
@@ -433,7 +488,7 @@ def start(hook):
     text = "river-board: this folder works on a board as session " + str(session) + "." + scripts + " Its status:\n" + status
     waiting = "" if os.environ.get(DRIVEN_VARIABLE) else replies_text(server, folder, session, sid)
     named = session_line(adapter, session)
-    return adapter.hook_output("start", (named + "\n" if named else "") + text + ("\n\n" + waiting if waiting else ""))
+    return adapter.hook_output("start", joined((named + "\n" if named else "") + text, rules, waiting))
 
 
 def prompt(hook):
@@ -443,12 +498,23 @@ def prompt(hook):
         return ""
     seen(server, sid, "prompt", hook_folder, session)
     if not adapter.REPLIES_THROUGH_HOOKS:
-        return ""
+        return adapter.context("prompt", changed_rules(folder, sid))
     if os.environ.get(DRIVEN_VARIABLE) and str(hook.get("prompt") or "").startswith(SAID_NO):
         return ""  # what came since the turn began waits for the next one
     waiting = replies_text(server, folder, session, sid)
     named = session_line(adapter, session)
-    return adapter.hook_output("prompt", (named + "\n" if named and waiting else "") + waiting)
+    # A turn the board runs for nothing is not begun (board_handover.blocks), so changed rules go with a reply there.
+    rules = changed_rules(folder, sid) if waiting or not os.environ.get(DRIVEN_VARIABLE) else ""
+    return adapter.hook_output("prompt", joined((named + "\n" if named and waiting else "") + waiting, rules))
+
+
+def compacted(hook):
+    """An agent whose start hook does not run again after it shortened a conversation, and that says so with an event of its own (IBM Bob): the
+    rules go with the next prompt."""
+    import board
+    _, sid, _, folder, _, _ = server_of(hook)
+    if folder and sid and rules_given(read_handed(board.board_dir(folder)), sid):
+        note_rules(board.board_dir(folder), sid, None)
 
 
 def stop(hook):
@@ -588,6 +654,12 @@ def run(event, hook, said):
     except BaseException:
         pass  # a hook never disturbs the session
     if event == "failed":
+        return
+    if event == "compacted":
+        try:
+            compacted(hook)
+        except BaseException:
+            pass  # the same
         return
     try:
         offer_session(event, hook)

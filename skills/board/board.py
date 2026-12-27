@@ -175,6 +175,8 @@ import board_areas
 import board_doctor
 import board_hooks
 import board_items
+import board_keep
+import board_knowledge
 import board_notes
 import board_offers
 import board_overview
@@ -1274,6 +1276,9 @@ def wait(given, session):
             mark_read_handled(server, read)
         print_wake(meta_board(board), replies, due, compact, copy, versions, board_dir(project) / "attachments", notes,
                    phone_read(project, board, read), overview, shared, home, quota)
+        rules = board_hooks.changed_rules(project, agent.current().session_id())
+        if rules:
+            print(rules)
         return
 
 
@@ -1392,6 +1397,8 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
             fields["files"] = files
         if item.get("passed"):  # a teammate's words, which the person hands over with this reply (board_team.pass_on)
             fields["passed"] = item["passed"]
+        if isinstance(item.get("keep"), dict):  # Keep this: the person asks for a title, a sentence and tags
+            fields.update(board_keep.wake_fields(item["keep"], "python3 " + shlex.join([str(Path(__file__).resolve()), "--project", str(attachments.parents[2])])))
         if isinstance(item.get("waited"), dict):  # a card that goes on, by itself or because the person said so
             by = (item.get("waited") or {}).get("blockedBy") or {}
             fields.update(unblocked=True, by=(str(by.get("label") or "") + " " + str(by.get("title") or "")).strip())
@@ -2878,6 +2885,18 @@ def parse_arguments():
     finish.add_argument("--text", required=True)
     commands.add_parser("reopen").add_argument("card")
     commands.add_parser("ice").add_argument("card")
+    knowledge = commands.add_parser("knowledge").add_subparsers(dest="knowledge_command", required=True)
+    knowledge.add_parser("list").add_argument("--kind", choices=board_knowledge.KINDS)
+    knowledge.add_parser("find").add_argument("words")
+    knowledge.add_parser("get").add_argument("name")
+    know_draft = knowledge.add_parser("draft")
+    know_draft.add_argument("--draft")
+    know_draft.add_argument("--entry")
+    know_draft.add_argument("--card")
+    for name in ("--title", "--sentence", "--tags", "--text"):
+        know_draft.add_argument(name)
+    know_draft.add_argument("--kind", choices=board_knowledge.KINDS)
+    know_draft.add_argument("--scope", choices=board_knowledge.SCOPES)
     waiting = commands.add_parser("wait").add_mutually_exclusive_group(required=True)
     waiting.add_argument("--session")
     waiting.add_argument("--phone", action="store_true")  # the helper's waiter, see board_phone_helper.py
@@ -2963,6 +2982,32 @@ def parse_arguments():
     joining.add_argument("folder")
     joining.add_argument("--session", required=True)
     return parser.parse_args()
+
+
+def knowledge_command(server, args):
+    """What the person keeps, for a session: list, find and get show what they said yes to, and draft writes something for them to look at."""
+    if args.knowledge_command == "draft":
+        fields = {"title": args.title, "description": args.sentence, "tags": args.tags, "text": args.text, "kind": args.kind, "scope": args.scope}
+        body = {"action": "draft", "draft": args.draft, "entry": args.entry, "card": args.card, "agent": agent.current().SHORT_NAME, "fields": fields}
+        held = checked(*request(server, "POST", "/api/knowledge", body))["draft"]
+        print("Draft " + held["id"] + ": " + held["fields"]["title"] + ". It is kept once the person says yes to it on the page.")
+        return
+    if args.knowledge_command == "get":
+        entry = checked(*request(server, "GET", "/api/knowledge?name=" + quote(args.name, safe="")))["entry"]
+        if not entry["confirmed"]:
+            sys.exit("The words of " + entry["name"] + " are not those the person said yes to: they were changed outside the board. Leave them until the person looked at them.")
+        print("\n".join([entry_line(entry), "From: " + ", ".join(part for part in (entry["fromCard"], entry["fromBy"], entry["fromDate"]) if part)]
+                        + (["It has to do with words of " + entry["fromWords"] + ", a teammate."] if entry["fromWords"] else []) + (["On ice since " + entry["onIce"][:10] + ": old, do not go by it."] if entry["onIce"] else []) + (["", entry["text"]] if entry["text"] else [])))
+        return
+    words = args.words if args.knowledge_command == "find" else ""
+    found = checked(*request(server, "GET", "/api/knowledge" + ("?find=" + quote(words, safe="") if words else "")))["entries"]
+    if not words:
+        found = [entry for entry in found if entry["confirmed"] and entry["here"] and not entry["onIce"] and args.kind in (None, entry["kind"])]
+    print("\n".join(entry_line(entry) + (" (more: knowledge get)" if entry["hasText"] else "") for entry in found) or "Nothing is kept" + (" with these words" if words else "") + ".")
+
+
+def entry_line(entry):
+    return entry["name"] + " | " + entry["kind"] + ", " + entry["updated"][:10] + " | " + entry["title"] + ": " + entry["description"] + (" [" + ", ".join(entry["tags"]) + "]" if entry["tags"] else "")
 
 
 def doctor(given, session, adapter, by_agent=False):
@@ -3262,6 +3307,8 @@ def main():
         if args.command == "ice":
             body["action"] = "put"
         print(json.dumps(checked(*request(server, "POST", "/api/" + args.command, body)), ensure_ascii=False))
+    elif args.command == "knowledge":
+        knowledge_command(server, args)
     elif args.command == "status":
         status(read_board(server), args.session or default_session, home)
     elif args.command == "new-card":

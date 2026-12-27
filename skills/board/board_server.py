@@ -52,6 +52,7 @@ import board_hooks
 import board_ice
 import board_items
 import board_join
+import board_keep
 import board_notes
 import board_overview
 import board_phone_helper
@@ -145,7 +146,7 @@ STAND_IN = """
 
   // One event stream carries every collection. The latest documents are kept for a late onSnapshot.
   // `listening` names the sessions whose waiter is connected, and the home session.
-  const latest = {}, listeners = {}, errorListeners = [], listeningListeners = [], turnListeners = [], workListeners = [];
+  const latest = {}, listeners = {}, errorListeners = [], listeningListeners = [], turnListeners = [], workListeners = [], knowledgeListeners = [];
   let latestWork = {};
   let listening = { sessions: [], home: "" };
   const snapshotOf = (docs) => ({ docs: docs.map(d => ({ id: d.id, data: () => d.data })) });
@@ -165,6 +166,8 @@ STAND_IN = """
     latestWork = JSON.parse(event.data).work;
     for (const callback of workListeners) callback(latestWork);
   });
+  // `knowledge`: something the person keeps, or a draft of it, changed through this board's server.
+  events.addEventListener("knowledge", () => { for (const callback of knowledgeListeners) callback(); });
   events.addEventListener("listening", (event) => {
     listening = JSON.parse(event.data);
     for (const callback of listeningListeners) callback(listening);
@@ -328,6 +331,10 @@ STAND_IN = """
     // The ice box (board_ice.py): {action: "put", card}, or {action: "add", text, owner, area, press} for an idea. Take off
     // ice is `reopen` without a text.
     ice: (body) => call("POST", "/api/ice", body),
+    // What the person keeps (board_keep.py): the drawer, or one entry whole by its name, and {action: keep, draft, save, drop, ice, unice}.
+    knowledge: (name) => call("GET", "/api/knowledge" + (name ? "?name=" + encodeURIComponent(name) : "")),
+    keepKnowledge: (body) => call("POST", "/api/knowledge", Object.assign({ page: true }, body)),
+    onKnowledge(callback) { knowledgeListeners.push(callback); },
     // Uploads a pasted or dropped file as it is, and gives back {id, name, type, size}. The server checks its size.
     async attach(file) {
       const headers = { "Content-Type": file.type || "application/octet-stream", "X-File-Name": encodeURIComponent(file.name || ""), "X-Board-Token": TOKEN };
@@ -1363,6 +1370,13 @@ class Store:
                 texts[kind] = self.docs_event(collection, kind)
             stream.put(texts[kind])
 
+    def tell_pages(self, name, data):
+        """An event for the board's own pages, which no waiter gets."""
+        with self.lock:
+            for role, _, stream in self.streams:
+                if role == "page":
+                    stream.put(event_text(name, data))
+
     def broadcast(self, text):
         for _, _, stream in self.streams:
             stream.put(text)
@@ -1525,6 +1539,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, self.server.team.cached(url.path[len("/api/team/"):], query))
         elif url.path == "/api/work":
             self.send_json(200, {"work": board_work.for_page(store)})
+        elif url.path == "/api/knowledge":
+            # What the person keeps (board_keep.py): the drawer, with `name` one entry whole, with `find` those that hold these words.
+            self.send_json(200, board_keep.asked_for(self.server.project, {key: values[0] for key, values in parse_qs(url.query, keep_blank_values=True).items()}))
         elif url.path == "/api/doctor":
             self.send_json(200, self.server.store.doctor(self.server.project, self.server.version))
         elif url.path == "/api/sessions":
@@ -1602,6 +1619,9 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/ice":
             # Put on ice and the drawer's line for an idea, or board.py ice (`by` "session").
             self.send_json(200, board_ice.act(self.server.store, body, page=body.get("by") != "session"))
+        elif url.path == "/api/knowledge":
+            # Keep this, the drawer and board.py knowledge draft. Only a browser sends Origin, which `check_caller` compared with this page's address.
+            self.send_json(200, board_keep.act(self.server, body, person=body.get("page") is True and self.headers.get("Origin") is not None))
         elif url.path == "/api/acquire":
             ttl = body.get("ttl_ms")
             if not isinstance(ttl, (int, float)):

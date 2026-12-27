@@ -13,7 +13,7 @@ bob, antigravity or all), or, with no --agent, the only one found, or the one th
   removes the link and removes any folder it made. When the hooks file was changed since init last wrote it, --undo
   removes only river-board's hooks.
 - IBM Bob: init writes river-board's plugin folder in Bob's plugins folder (agent_bob.plugin_folder): plugin.json,
-  hooks/hooks.json with the three hooks, and the Bob variant of the skill (bob/skills/board in this plugin), copied.
+  hooks/hooks.json with the four hooks, and the Bob variant of the skill (bob/skills/board in this plugin), copied.
   It builds the folder beside Bob's plugins folder and renames it into place, so Bob sees it whole; a Bob session
   already open picks it up after a restart. It prints each change first and makes it only with --yes; a folder of
   that name that is not river-board's is left alone. --undo (also only with --yes) removes the files init wrote, the

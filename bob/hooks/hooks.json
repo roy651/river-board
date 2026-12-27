@@ -33,6 +33,17 @@
           }
         ]
       }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"RIVER_BOARD_PLUGIN/skills/board/board_hooks.py\" compacted --agent bob",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

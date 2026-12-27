@@ -1,0 +1,241 @@
+"""Keep this, and the drawer with the person's knowledge (board_knowledge.py), as the board's page and board.py use them.
+
+"Keep this" stands beside an answered decision, on a finished card and on a line of the chat. A press makes a draft from what the board knows:
+the words that stand there, the card, who and when. When a session works on the card and can reach the board, it is asked for a title, a sentence and
+tags, in an item it reads like any other of the person's (`keep`). The person sees the draft, changes what they like, and says yes. Without a session
+they write it themselves.
+
+- Only the page keeps, changes or takes away. A session reads, and writes drafts.
+- A teammate's words go in only when the person passed them on (board_passed.py), and the entry says whose they are.
+"""
+
+import agent
+import board_knowledge
+import board_notes
+import board_passed
+import board_waits
+from board_cards import Refused, label_of
+
+ONLY_THE_PERSON = "only the person keeps, changes or puts away their knowledge, on the board's page. A session writes a draft: board.py knowledge draft"
+KIND_OF = {"decision": "decision", "card": "finding", "line": "finding"}   # what a draft is proposed to be
+SHORT = ("name", "title", "description", "tags", "kind", "scope", "workspace", "confirmed", "broken", "onIce", "updated", "hash", "fromStream", "fromItem", "fromWorkspace")
+TODO = ("The person wants to keep this. Write a title, one sentence (what it says, and when it matters) and tags for it, and shorten the text to what helps the next time. "
+        "Kind: rule (what you must always or never do), decision, recipe (steps) or finding (what is true). Then run: {command} . "
+        "It is a draft: the person reads it on the page and says yes there. Do not tell them about it, and close this item without a line on the card.")
+
+
+# What the drawer shows.
+
+def short(entry, project):
+    return dict({field: entry[field] for field in SHORT}, here=board_knowledge.holds_in(entry, project), hasText=bool(entry["text"]))
+
+
+def listing(project):
+    """The drawer: every entry without its text, the drafts of this workspace, the tags in use, and how full the rules are."""
+    entries = board_knowledge.listing()
+    given, left, size = board_knowledge.fitting(board_knowledge.rules_of(entries, project))
+    return {"entries": [short(entry, project) for entry in entries], "drafts": board_knowledge.drafts(project), "tags": tags_in_use(entries), "workspace": board_knowledge.workspace_of(project),
+            "rules": {"count": len(given), "bytes": size, "most": board_knowledge.RULES_MAX, "mostBytes": board_knowledge.RULES_BYTES, "left": [rule["name"] for rule in left]}}
+
+
+def tags_in_use(entries):
+    """The tags of the entries, the ones used most first."""
+    count = {}
+    for entry in entries:
+        for tag in entry["tags"]:
+            count[tag] = count.get(tag, 0) + 1
+    return sorted(count, key=lambda tag: (-count[tag], tag))
+
+
+def one(name, project):
+    """An entry whole, with its older versions: those whose words are others."""
+    entry = board_knowledge.read(name)
+    older = [version for version in board_knowledge.versions(name) if any(version[field] != entry[field] for field in board_knowledge.WRITTEN)]
+    return {"entry": dict(entry, here=board_knowledge.holds_in(entry, project)), "versions": [{field: version[field] for field in ("n", "hash", "title", "description", "tags", "kind", "scope", "text", "updated", "onIce")} for version in older]}
+
+
+def asked_for(project, query):
+    if query.get("name"):
+        return one(query["name"], project)
+    if query.get("find") is not None:
+        return {"entries": [short(entry, project) for entry in board_knowledge.find([entry for entry in board_knowledge.listing() if for_sessions(entry, project)], query["find"])]}
+    return listing(project)
+
+
+def for_sessions(entry, project):
+    """Whether a session is shown this entry: one that is for this workspace, not on ice, and whose words the person said yes to."""
+    return entry["confirmed"] and not entry["onIce"] and board_knowledge.holds_in(entry, project)
+
+
+# What the page and a session do.
+
+def act(server, body, person):
+    """`person`: the request comes from the page."""
+    action, store, project, tokens = body.get("action"), server.store, server.project, server.team.own_tokens
+    if action == "draft":
+        answer = draft(store, project, body, person, tokens)
+    elif not person:
+        raise Refused(403, ONLY_THE_PERSON)
+    elif action == "keep":
+        answer = keep(store, project, body, tokens)
+    elif action == "save":
+        answer = save(project, body, tokens)
+    elif action in ("ice", "unice"):
+        answer = {"entry": board_knowledge.lay_on_ice(body.get("name"), body.get("base"), action == "ice", project)}
+    elif action == "drop":
+        board_knowledge.drop_draft(body.get("draft"))
+        answer = {}
+    else:
+        raise Refused(400, "action is keep, draft, save, drop, ice or unice")
+    store.tell_pages("knowledge", {})
+    return answer
+
+
+def save(project, body, tokens):
+    """The yes. The draft it was made from goes, once the entry is there."""
+    held = board_knowledge.read_draft(body["draft"]) if body.get("draft") else {}
+    name = body.get("name") or held.get("entry")
+    entry = board_knowledge.save(body.get("fields") or {}, project, name=name, base=body.get("base"), source=held.get("source") or {"fromBy": "you", "fromDate": board_knowledge.now_text()[:10], "fromWorkspace": board_knowledge.workspace_of(project)}, own_tokens=tokens,
+                                 elsewhere=body.get("elsewhere") is True)
+    if held:
+        board_knowledge.drop_draft(held["id"])
+    return {"entry": entry}
+
+
+def keep(store, project, body, tokens):
+    """Keep this: a draft from what stands on the card, {card, item or line}. The same press again finds the draft it made."""
+    with store.lock:
+        fields, source = source_of(store, body)
+        source["fromWorkspace"] = board_knowledge.workspace_of(project)
+    with board_knowledge.locked():
+        for draft in board_knowledge.drafts(project):
+            if (draft["source"].get("fromStream"), draft["source"].get("fromItem")) == (source["fromStream"], source["fromItem"]):
+                return {"draft": draft}
+        if len(board_knowledge.drafts(project)) >= board_knowledge.DRAFTS_MAX:
+            raise Refused(409, "There are " + str(board_knowledge.DRAFTS_MAX) + " drafts. Keep some, or throw some away first")
+        agent = agent_there(store, source["fromStream"])
+        draft = {"id": board_knowledge.new_id(), "workspace": source["fromWorkspace"], "at": board_knowledge.now_text(), "fields": fields, "source": source, "entry": "", "asked": agent, "written": False}
+        board_knowledge.write_draft(draft, tokens)
+    if agent:
+        ask_the_agent(store, draft)
+    return {"draft": draft}
+
+
+def agent_there(store, card_id):
+    """The name of the agent that works on this card now and whose commands can reach the board, else ""."""
+    card = store.get("streams", card_id)
+    session = card["data"].get("owner") or store.home_session()
+    if session in store.waiting_sessions():
+        adapter = agent.AGENTS.get(store.driver.newest_record(session)[1].get("agent")) or agent.current()
+    else:
+        adapter = store.driver.adapter_of(session) if session in store.driver.driven_names() else None
+    return adapter.SHORT_NAME if adapter and getattr(adapter, "SHELL_REACHES_BOARD", True) else ""
+
+
+def ask_the_agent(store, draft):
+    at, title = board_waits.now_text(), "Keep this: " + draft["fields"]["title"]
+    item = {"stream": draft["source"]["fromStream"], "kind": "question", "askedBy": "you", "title": board_notes.first_line(title, 90), "reply": title, "status": "answered", "order": board_waits.order_now(), "repliedAt": at,
+            "keep": {"draft": draft["id"], "text": draft["fields"]["text"] or draft["fields"]["description"]}}
+    store.write([{"op": "add", "collection": "items", "data": item}, board_waits.line(item["stream"], "you", "click", title, at)])
+
+
+def wake_fields(keep, command):
+    """What a session is told beside such an item (board.print_wake). `keep`: the item's own field."""
+    tags = tags_in_use(board_knowledge.listing())[:40]
+    command = command + " knowledge draft --draft " + str(keep.get("draft")) + ' --title "..." --sentence "..." --tags "a, b" --kind <kind> --scope <me or workspace> --text "..."'
+    return {"keep": keep.get("text") or "", "tagsInUse": tags, "todo": TODO.replace("{command}", command)}
+
+
+def draft(store, project, body, person, tokens):
+    """A session's draft: for one the person asked for (`draft`), a new one, or other words for an entry (`entry`). What it leaves out stays as it is."""
+    given = {field: value for field, value in (body.get("fields") or {}).items() if field in board_knowledge.WRITTEN and value is not None}
+    with board_knowledge.locked():
+        if body.get("draft"):
+            held = board_knowledge.read_draft(body["draft"])
+        else:
+            held = {"id": board_knowledge.new_id(), "workspace": board_knowledge.workspace_of(project), "at": board_knowledge.now_text(), "entry": "", "asked": "",
+                    "fields": {"title": "", "description": "", "text": "", "tags": [], "kind": "finding", "scope": "workspace"}, "source": session_source(store, project, body)}
+            if len(board_knowledge.drafts(project)) >= board_knowledge.DRAFTS_MAX:
+                raise Refused(409, "There are " + str(board_knowledge.DRAFTS_MAX) + " drafts that the person has not looked at. Write no more of them now")
+        if body.get("entry"):
+            entry = board_knowledge.read(body["entry"])
+            held.update(entry=entry["name"], base=entry["hash"], fields={field: entry[field] for field in board_knowledge.WRITTEN})
+        fields = board_knowledge.checked(dict(held["fields"], **given), tokens)
+        held.update(fields=fields, written=True)
+        return {"draft": board_knowledge.write_draft(held, tokens)}
+
+
+# Where the words come from.
+
+def session_source(store, project, body):
+    source = {"fromBy": body.get("agent") if isinstance(body.get("agent"), str) else "a session", "fromDate": board_knowledge.now_text()[:10], "fromWorkspace": board_knowledge.workspace_of(project), "fromCard": "", "fromStream": "", "fromItem": "", "fromWords": ""}
+    if body.get("card"):
+        with store.lock:
+            card = board_waits.card_named(store.docs["streams"], body["card"])
+            source.update(fromCard=label_of(card["data"]) or "", fromStream=card["id"], fromWords=teammates_on(store, card["id"]))
+    return source
+
+
+def source_of(store, body):
+    """The fields of a draft and where they come from, for what the person pressed on. A teammate's words are read as an agent sees them, so that none goes
+    in that was not passed on. The caller holds the store's lock."""
+    card = board_waits.card_named(store.docs["streams"], body.get("card"))
+    view, seen = board_passed.View(store.docs), None
+    source = {"fromCard": label_of(card["data"]) or "", "fromStream": card["id"], "fromItem": "", "fromBy": "you", "fromDate": board_knowledge.now_text()[:10], "fromWords": teammates_on(store, card["id"])}
+    if body.get("item"):
+        what, doc = "decision", store.get("items", body["item"])
+        if doc is None or doc["data"].get("stream") != card["id"] or not is_decided(doc["data"]):
+            raise Refused(404, "no answered decision " + str(body["item"]) + " on this card")
+        seen, day = view.see("items", doc["id"], doc["data"]), doc["data"].get("repliedAt")
+        title, text = seen.get("title"), decision_text(seen)
+    elif body.get("line"):
+        what, doc = "line", store.get("talk", body["line"])
+        if doc is None or doc["data"].get("stream") != card["id"] or not doc["data"].get("text"):
+            raise Refused(404, "no line " + str(body["line"]) + " on this card")
+        seen, day = view.see("talk", doc["id"], doc["data"]), doc["data"].get("at")
+        if seen is not doc["data"]:
+            raise Refused(409, "These words of " + board_passed.name_of(doc["data"].get("by")) + "'s are with you alone. Send them to your agent first, then keep them")
+        title, text = board_notes.first_line(seen["text"], board_knowledge.TITLE_MAX), seen["text"]
+        source["fromBy"] = {"you": "you", "team": board_passed.name_of(doc["data"].get("by"))}.get(doc["data"].get("who"), "a session")
+        source["fromWords"] = source["fromBy"] if doc["data"].get("who") == "team" else ""
+    else:
+        if card["data"].get("state") != "done" and not card["data"].get("archived"):
+            raise Refused(409, "this card is not finished yet")
+        what, doc, seen, day = "card", card, view.see("streams", card["id"], card["data"]), card["data"].get("updatedAt")
+        title, text = seen.get("title"), card_text(seen)
+    if what != "card":
+        source["fromItem"] = doc["id"]
+    # One short line says it all: it is the sentence, and no text stands under it.
+    short = what == "line" and "\n" not in text.strip() and len(text.strip()) <= board_knowledge.SENTENCE_MAX
+    source["fromDate"] = str(day or board_knowledge.now_text())[:10]
+    kind = "rule" if what == "line" and doc["data"].get("who") == "you" else KIND_OF[what]
+    return {"title": board_notes.first_line(str(title or ""), board_knowledge.TITLE_MAX), "description": text.strip() if short else "", "text": "" if short else text[:board_knowledge.TEXT_MAX].strip(), "tags": [], "kind": kind, "scope": "workspace"}, source
+
+
+def is_decided(item):
+    return item.get("status") in ("answered", "closed") and item.get("askedBy") not in ("you", "team") and bool(item.get("choice") or item.get("reply")) and item.get("kind") == "decision"
+
+
+def decision_text(item):
+    """The question, what there was to choose, the choice and the person's words."""
+    options = [option for option in item.get("options") or [] if isinstance(option, str)]
+    parts = ["Question: " + str(item.get("title") or ""), "Options: " + "; ".join(options) if options else "", "Decided: " + str(item["choice"]) if item.get("choice") else "",
+             ("Why, in the person's words: " if item.get("choice") else "Decided, in the person's words: ") + str(item["reply"]) if item.get("reply") else ""]
+    return "\n".join(part for part in parts if part)
+
+
+def card_text(card):
+    """How it ended: the line under the title, the news and the texts of its Summary, without what stands there of a teammate's words."""
+    blocks = [str(block.get("v")) for block in card.get("blocks") or [] if isinstance(block, dict) and block.get("t") in ("p", "h", "code") and isinstance(block.get("v"), str)]
+    lists = ["- " + str(entry) for block in card.get("blocks") or [] if isinstance(block, dict) and block.get("t") == "list" and isinstance(block.get("v"), list) for entry in block["v"]]
+    parts = [str(card.get(field)) for field in ("summary", "news") if card.get(field)] + blocks + lists
+    return "\n".join(part for part in dict.fromkeys(parts) if board_passed.NOT_PASSED not in part)
+
+
+def teammates_on(store, card_id):
+    """The names of the teammates with words on this card, as one text: an entry made from it says so."""
+    card = store.get("streams", card_id)["data"]
+    team = board_passed.fields_of(card.get("team"))
+    names = [board_passed.name_of(team["from"])] if isinstance(team.get("from"), dict) else []
+    names += [board_passed.name_of(doc["data"].get("by")) for doc in store.docs["talk"].values() if doc["data"].get("stream") == card_id and doc["data"].get("who") == "team"]
+    return ", ".join(dict.fromkeys(names))
