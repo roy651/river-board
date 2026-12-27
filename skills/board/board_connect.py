@@ -36,9 +36,7 @@ class Connect:
     def __init__(self, store, project):
         self.store, self.project = store, Path(project)
         self.found = {}         # session id -> what the last "Find running sessions" said of it
-        self.offered = {}       # session id -> the process of its offer, None once that is over. One whose offer is gone is over
         self.shown = None       # what the pages were told last
-        self.began = datetime.now(timezone.utc)
         self.finding = threading.Lock()
         # One press at a time. A press that joins a folder, or takes that back, reads and writes in it without the store's lock, which
         # every other request and the server's timer wait for. What such a look said is kept in `found` and in the answers.
@@ -81,23 +79,39 @@ class Connect:
         return sorted(rows, key=lambda row: (row["at"], row["sid"]), reverse=True)
 
     def open_offers(self):
-        """The offers of the sessions that run, whose process the session record keeps. One that does not run takes its offer with it, and
-        the record notes that it ended. That counts too for an offer seen here earlier, which the session's own hook took back when the process ended. An offer that went
-        while its process runs says nothing of the kind: its window has another conversation."""
-        offers = board_offers.offers(self.project)
-        self.offered.update({sid: offer.get("pid") for sid, offer in offers.items()})
-        ended = [sid for sid, pid in self.offered.items() if isinstance(pid, int) and not board_platform.process_alive(pid)]
-        self.offered.update({sid: None for sid in self.offered if sid in ended or sid not in offers})
-        for sid in [sid for sid, offer in offers.items() if sid in ended or not board_offers.is_alive(offer)]:
-            board_offers.withdraw(self.project, sid)
-            del offers[sid]
-        news = [(sid, "ended", stamp(datetime.now(timezone.utc))) for sid in ended] + [(sid, "pid", offer.get("pid")) for sid, offer in offers.items()]
-        news = [(sid, key, value) for sid, key, value in news if sid in self.store.records and self.store.records[sid].get(key) != value]
-        for sid, key, value in news:
-            self.store.records[sid][key] = value
-        if news:
+        """The offers of the sessions that run. One that does not takes its offer with it. The session record keeps the process of each."""
+        offers, changed = board_offers.offers(self.project), False
+        for sid, offer in list(offers.items()):
+            alive, entry = board_offers.is_alive(offer), self.store.records.get(sid)
+            if entry is not None and isinstance(offer.get("pid"), int):
+                process = [offer["pid"], offer.get("began") or (board_platform.started(offer["pid"]) if alive else "gone")]
+                changed = changed or process != entry.get("process")
+                entry["process"] = process
+            if not alive:
+                board_offers.withdraw(self.project, sid)
+                del offers[sid]
+        if changed:
             self.write_records()
         return offers
+
+    def process_of(self, sid):
+        """[pid, its start] of the agent that has the conversation, or None when it is not known."""
+        offer, known = board_offers.offer_of(self.project, sid), (self.store.records.get(sid) or {}).get("process")
+        return [offer["pid"], offer.get("began") or ""] if isinstance(offer.get("pid"), int) and offer["pid"] != (known or [None])[0] else known
+
+    def runs(self, sid):
+        """Whether the session's process runs, looked at now. None when it is not known, as of a session from before 0.53.1 or without hooks."""
+        process = self.process_of(sid)
+        return board_platform.still_runs(*process) if process else None
+
+    def is_heard(self, sid, process=None):
+        """The conversation is heard, from this process when it says so. One known to be gone was that of the time before it was resumed."""
+        self.open_offers()
+        entry = self.store.records.get(sid) or {}
+        if process:
+            entry["process"] = process
+        elif self.runs(sid) is False:
+            entry.pop("process", None)
 
     def write_records(self):
         write_records(self.store.data_dir.parent, self.store.records, set(self.store.waiter_ids.values()))
@@ -136,7 +150,7 @@ class Connect:
         - "open": it runs, and is neither. Find lists it. By itself it is offered when it is new here. One whose tab the person removed is
           not, and one that lost its waiter keeps its tab, which offers Connect.
         - "": it ended, or nothing is known of its process and it does not listen."""
-        if (self.store.records.get(sid) or {}).get("ended"):
+        if self.runs(sid) is False:
             return ""
         name = self.name_of(sid)
         if name and self.store.waiter_ids.get(name) == sid:
@@ -257,14 +271,14 @@ class Connect:
         names = {sid: (records.get(sid) or {}).get("folderSession") or self.usual_name(offer, self.adapter_of(offer))
                  for sid, offer in offers.items() if by_hooks(offer) and board_offers.is_alive(offer)}
         names.update({sid: entry.get("folderSession") for sid, entry in records.items()
-                      if by_hooks(entry) and sid not in offers and sid not in self.offered and now - last_active(entry) < BUSY_AWAY})
+                      if by_hooks(entry) and sid not in offers and self.runs(sid) is None and now - last_active(entry) < BUSY_AWAY})
         return names
 
     def is_free(self, name, sid, adapter):
         """Whether the session can have the name: no other one works under it, nor may be between two waiters."""
         with self.store.lock:
             self.open_offers()
-            return not self.is_taken(name, sid, adapter) and not self.may_come_back(name, sid, adapter)
+            return not self.taken_by(name, sid, adapter) and not self.may_come_back(name, sid, adapter)
 
     def held(self, name, sid):
         """What the session record has of the conversation under this name, or {}."""
@@ -277,39 +291,38 @@ class Connect:
         given, at = board_offers.given_to(self.project, name)
         return given if given and at >= str(self.held(name, last).get("heard") or "") else last
 
-    def follows(self, sid, before):
-        """Whether the conversation came after that other one in the same process, as /clear begins one."""
-        earlier = self.store.records.get(before) or {}
-        if sid == before or not earlier.get("pid") or earlier.get("ended"):
-            return False
-        return board_offers.offer_of(self.project, sid).get("pid") == earlier["pid"] and board_platform.process_alive(earlier["pid"])
+    def follows(self, sid, before, process=None):
+        """Whether the conversation came after that other one in the same process, as /clear begins one. `process`: the one its waiter named."""
+        process, earlier = process or self.process_of(sid), self.process_of(before)
+        return bool(sid != before and process and process == earlier and board_platform.still_runs(*earlier) and not board_offers.offer_of(self.project, before))
 
     def is_left(self, name, sid):
-        """Whether the session that had the name last is known to have left it to this one: the person closed its tab, its process ended, or
-        this one follows it. No offer is no proof of that: a session from before the hooks has none."""
+        """Whether the session that had the name last is known to have left it to this one: the person closed its tab, its process is gone, or
+        this one follows it."""
         last = self.had_last(name)
-        return bool(self.held(name, last).get("closed") or (self.store.records.get(last) or {}).get("ended")) or self.follows(sid, last)
+        return bool(self.held(name, last).get("closed")) or self.runs(last) is False or self.follows(sid, last)
 
-    def is_taken(self, name, sid, adapter):
-        """Whether another session works under the name: one listens, one of an agent without a waiter is open under it, another open one was
-        connected as it, a folder was joined under it for a session that still has to hear of it, or the conversation that had it last is
-        open and its tab was not closed. An agent that names its own sessions works under that name already."""
+    def taken_by(self, name, sid, adapter):
+        """Why the session cannot have the name, or "": another one listens under it, one of an agent without a waiter is open under it, a
+        folder was joined under it for a session that still has to hear of it, or the one that was connected as it, or had it last, is
+        open, however long it is silent, and its tab was not closed. An agent that names its own sessions works under that name already."""
+        words = "another session works as " + name + ": choose another name"
         if any(other != sid and taken == name for other, taken in self.names_by_hooks().items()):
-            return True
+            return words
         with_name = {other: answer for other, answer in board_offers.answers(self.project).items() if isinstance(answer, dict) and answer.get("answer") == "connect" and answer.get("name") == name and not answer.get("over")}
         offers = board_offers.offers(self.project)
         if any(other != sid and self.joining(other, answer, offers) == "joining" for other, answer in with_name.items()):
-            return True
+            return words
         others = (set(with_name) | {str(self.store.claude_ids.get(name) or "")}) - {sid}
-        if any(board_offers.is_open(self.project, other) and not self.held(name, other).get("closed") for other in others):
-            return True
+        if any((self.runs(other) or board_offers.is_open(self.project, other)) and not self.held(name, other).get("closed") and not self.follows(sid, other) for other in others):
+            return name + " is open in another session. Close it, " + ("" if name == self.store.home_session() else "or remove it from the board, ") + "or choose another name"
         if name == getattr(adapter, "SESSION_NAME", None):
-            return False
-        return name in self.store.waiting_sessions() or name in (self.store.driver.driven_names() if self.store.driver else [])
+            return ""
+        return words if name in self.store.waiting_sessions() or name in (self.store.driver.driven_names() if self.store.driver else []) else ""
 
     def may_come_back(self, name, sid, adapter):
         """(seconds since a waiter of the name was heard, seconds until the name is free, whether its session is busy) while that session
-        may be between two waiters, else None. One that is known to have left the name to session `sid` does not come back."""
+        may be between two waiters, else None. That is asked where its process is not known: see is_left and taken_by."""
         heard = parse_time(self.store.heard().get(name) or "")
         if heard is None or name == getattr(adapter, "SESSION_NAME", None) or self.had_last(name) == sid or self.is_left(name, sid):
             return None
@@ -320,32 +333,27 @@ class Connect:
     # The conversation a name was given to, and the waiters of others.
 
     def holder(self, name):
-        """The conversation the person gave the name to, while it has it: its tab is not closed, it did not end, no other one listened under
-        the name since, and it was heard within the time a waiter may be away. Its Connect counts as heard, and so does the start of
-        this server for a waiter that the server before had. Else None."""
-        given, at = board_offers.given_to(self.project, name)
-        if not given or self.had_last(name) != given or self.is_left(name, given):
-            return None
-        if self.store.waiter_ids.get(name) == given:
-            return given
-        began = stamp(self.began) if self.store.claude_ids.get(name) == given else ""
-        return given if self.was_heard(name, at, self.held(name, given).get("heard"), began) else None
+        """The conversation the person gave the name to, while its process is known to run, however long it is silent, and its tab is not
+        closed. Else None, also when another one listened under the name since."""
+        given = board_offers.given_to(self.project, name)[0]
+        return given if given and self.had_last(name) == given and self.runs(given) and not self.held(name, given).get("closed") else None
 
-    def refuse_another(self, name, sid):
+    def refuse_another(self, name, sid, process):
         """Refuses a waiter of another conversation than the one the name was given to. One without an id is let in as before."""
         self.open_offers()
         holder = self.holder(name) if name and sid else None
-        if holder and holder != sid and not self.follows(sid, holder):
+        if holder and holder != sid and not self.follows(sid, holder, process):
             raise NameGiven(409, "The person gave the name " + name + " to another session with Connect on the board, so this session cannot listen under it. "
                             "Do not start this waiter again. On the board's page the person can connect this session under another name.")
 
-    def goes_over(self, name, sid):
+    def listens(self, name, sid, process):
         """A waiter of the conversation listens under the name: when it follows the one the name was given to, the name is its own now. That
         the person sent this one away, or removed its tab, is over."""
+        self.is_heard(sid, process)
         if board_offers.answer_of(self.project, sid).get("answer") in ("no", "removed"):
             board_offers.write_answer(self.project, sid, {})
         given, at = board_offers.given_to(self.project, name)
-        if given and self.follows(sid, given):
+        if given and self.follows(sid, given, process):
             board_offers.write_answer(self.project, given, {})
             board_offers.write_answer(self.project, sid, {"answer": "connect", "name": name, "at": at})
 
@@ -368,8 +376,8 @@ class Connect:
     def suggested(self, sid, offer, adapter, joins=False):
         """The name Connect proposes: the one the session had here last, else the one it has by itself (usual_name), while no other session
         works as it. Else the
-        session's title, or its agent's or folder's name, with a number when the board has it already, unless the session that had it is
-        known to be gone. Where Connect joins the folder the name is the folder's too, so its own name comes first."""
+        session's title, or its agent's or folder's name, with a number when the board has it already, unless the session that had it left
+        it (is_left). Where Connect joins the folder the name is the folder's too, so its own name comes first."""
         folder, home = offer.get("folder") or str(self.project), self.store.home_session()
         answer = board_offers.answer_of(self.project, sid)
         last = self.name_of(sid) or (answer.get("name") if answer.get("answer") == "removed" else "")
@@ -419,7 +427,9 @@ class Connect:
                 self.connect(sid, offer, name)
             else:
                 self.found.pop(sid, None)
-                if self.name_of(sid):
+                if offer and self.is_pressed(sid, earlier, "here"):   # the press is taken back, and Find lists it still
+                    board_offers.write_answer(self.project, sid, {"answer": "removed", "name": earlier["name"], "at": board_offers.now_iso()})
+                elif self.name_of(sid):
                     pass  # it lost its waiter: its tab stands for it, and only its line goes
                 elif joining:
                     board_offers.write_answer(self.project, sid, {})  # the folder stays joined, and the session can be offered again
@@ -439,8 +449,9 @@ class Connect:
         if not name:
             raise Refused(400, "give the session a name")
         self.open_offers()
-        if self.is_taken(name, sid, adapter):
-            raise Refused(409, "another session works as " + name + ": choose another name")
+        taken = self.taken_by(name, sid, adapter)
+        if taken:
+            raise Refused(409, taken)
         away = self.may_come_back(name, sid, adapter)
         if away:
             since, left, busy = away

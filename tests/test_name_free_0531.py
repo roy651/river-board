@@ -9,12 +9,12 @@ No agent runs here. A sleeping process stands for Claude Code, as in test_connec
 
 import http.client
 import json
+import os
 import re
 import subprocess
 import sys
 import time
 import unittest
-from datetime import timedelta
 from urllib.parse import urlencode
 
 from test_board import SKILL, wait_until
@@ -25,6 +25,7 @@ from test_sessions import ALPHA_ID, CODEX_ID, OTHER_ID, THIRD_ID
 sys.path.insert(0, str(SKILL))
 import board_connect  # noqa: E402
 import board_offers  # noqa: E402
+import board_platform  # noqa: E402
 import board_server  # noqa: E402
 
 
@@ -61,11 +62,11 @@ class NameBase(FindBase):
     def close_tab(self, name):
         return self.call("POST", "/api/end-waiter", {"session": name})
 
-    def waiter_gets(self, name, sid):
+    def waiter_gets(self, name, sid, process=None):
         """What a waiter that connects now gets first: the refusal's status, or the name of the event."""
         connection = http.client.HTTPConnection("127.0.0.1", self.info["port"], timeout=20)
         try:
-            connection.request("GET", "/events?" + urlencode({"role": "waiter", "session": name, "claude_session": sid, "token": self.info["token"]}))
+            connection.request("GET", "/events?" + urlencode({"role": "waiter", "session": name, "claude_session": sid, "token": self.info["token"], "process": process or ""}))
             response = connection.getresponse()
             if response.status != 200:
                 return response.status
@@ -126,8 +127,6 @@ class GoneTest(NameBase):
         claude, hook = self.works_as("web-shop")
         self.rows()
         self.ends(claude, hook, False)
-        self.rows()
-        self.assertIn("ended", self.records()[ALPHA_ID])
         server.terminate()
         server.wait()
         self.start_server()
@@ -136,7 +135,7 @@ class GoneTest(NameBase):
         self.press(OTHER_ID, answer="no")
         # Resumed, without an offer: its hook or its waiter says that it is open again.
         self.assertEqual(self.call("POST", "/api/seen", {"sid": ALPHA_ID, "event": "start", "agent": "claude"})[0], 200)
-        self.assertNotIn("ended", self.records()[ALPHA_ID])
+        self.assertNotIn("process", self.records()[ALPHA_ID])
         self.new_session(CODEX_ID)
         self.assertEqual(self.press(CODEX_ID, name="web-shop")[0], 409)
 
@@ -145,8 +144,6 @@ class GoneTest(NameBase):
         claude, hook = self.works_as("web-shop")
         self.rows()
         self.ends(claude, hook, True)
-        self.rows()
-        self.assertIn("ended", self.records()[ALPHA_ID])
         self.close(self.waiter_stream("web-shop", ALPHA_ID)[1], "web-shop")
         self.new_session()
         self.assertEqual(self.press(OTHER_ID, name="web-shop")[0], 409)
@@ -198,7 +195,7 @@ class GraceTest(NameBase):
         self.start_server()
         self.works_as("web-shop")
         self.new_session()
-        self.assertIn("another session works as web-shop: choose another name", json.dumps(self.press(OTHER_ID, name="web-shop")[1]))
+        self.assertIn("web-shop is open in another session. Close it, or remove it from the board, or choose another name", json.dumps(self.press(OTHER_ID, name="web-shop")[1]))
 
     def test_the_words_for_the_time_left(self):
         words = board_connect.time_words
@@ -413,32 +410,93 @@ class GivenTest(NameBase):
         self.assertEqual(self.waiter_gets("web-shop", OTHER_ID), "event: tabclosed")   # its hook had told it already
         self.assertEqual(self.waiter_gets("web-shop", ALPHA_ID), "event: presence")
 
-    def test_how_long_the_name_stays_with_its_session(self):
-        self.set_file_before_start("web-shop", heard=ago(seconds=50))
-        self.assertEqual(self.holder("web-shop"), ALPHA_ID)
-        self.set_file_before_start("web-shop", heard=ago(seconds=70))
-        self.assertIsNone(self.holder("web-shop"))
-        self.assertEqual(self.holder("web-shop", busy=True), ALPHA_ID)
-        self.set_file_before_start("web-shop", heard=ago(minutes=11))
-        self.assertIsNone(self.holder("web-shop", busy=True))
-        self.assertEqual(self.holder("web-shop", began=0), ALPHA_ID)   # the server began just now: the one before may have had its waiter
-        self.set_file_before_start("web-shop", heard=ago(minutes=11), last=OTHER_ID)
-        self.assertIsNone(self.holder("web-shop", began=0))
+    def test_who_holds_a_name_goes_by_the_process(self):
+        running, gone = self.session(), self.session()
+        gone.kill()
+        gone.wait()
+        began = board_platform.started(running.pid)
+        self.assertTrue(began)
+        for what, process, more, holds in (("runs", [running.pid, began], {}, True), ("is gone", [gone.pid, began], {}, False), ("its number is another program's by now", [running.pid, "earlier"], {}, False),
+                                           ("not known, as in 0.53.0", None, {}, False), ("runs, and its tab was removed", [running.pid, began], {"closed": ago(minutes=1)}, False)):
+            with self.subTest(what):
+                (self.project / ".claude" / "board" / "connect").mkdir(parents=True, exist_ok=True)
+                self.set_file("connect/answers.json", {ALPHA_ID: {"answer": "connect", "name": "web-shop", "at": ago(hours=9)}})
+                self.set_file("sessions.json", {ALPHA_ID: dict({"agent": "claude", "names": {"web-shop": dict({"since": ago(hours=9), "heard": ago(hours=8)}, **more)}}, **({"process": process} if process else {}))})
+                self.set_file("claude_ids.json", {"web-shop": ALPHA_ID})
+                store = board_server.Store(self.project / ".claude" / "board" / "data", self.project / ".claude" / "board.json")
+                self.assertEqual(board_connect.Connect(store, self.project).holder("web-shop"), ALPHA_ID if holds else None)
 
-    def set_file_before_start(self, name, heard, last=ALPHA_ID):
-        """ALPHA_ID was given the name long ago, and `last` listened under it last."""
-        (self.project / ".claude" / "board" / "connect").mkdir(parents=True, exist_ok=True)
-        self.set_file("connect/answers.json", {ALPHA_ID: {"answer": "connect", "name": name, "at": ago(hours=2)}})
-        self.set_file("sessions.json", {last: {"agent": "claude", "names": {name: {"since": ago(hours=2), "heard": heard}}}})
-        self.set_file("claude_ids.json", {name: last})
+    def heard_long_ago(self, sid, name="web-shop"):
+        """The server is started again over a record in which the session was heard nine minutes ago."""
+        self.restarted(lambda records: records[sid]["names"][name].update(heard=ago(minutes=9), since=ago(hours=1)))
 
-    def holder(self, name, busy=False, began=60):
-        """What the server says, `began` minutes after its start."""
-        store = board_server.Store(self.project / ".claude" / "board" / "data", self.project / ".claude" / "board.json")
-        store.busy_sessions = lambda: [name] if busy else []
-        connect = board_connect.Connect(store, self.project)
-        connect.began -= timedelta(minutes=began)
-        return connect.holder(name)
+    def restarted(self, change=lambda records: None, while_down=lambda: None):
+        server = next(process for process in self.processes if process.pid == self.info["pid"])
+        server.terminate()
+        server.wait()
+        while_down()
+        records = self.records()
+        change(records)
+        self.set_file("sessions.json", records)
+        return self.start_server()
+
+    def test_a_session_of_0530_that_ended_before_the_update_does_not_block_its_name(self):
+        """Its record has no process, and no hook of it is there any more."""
+        self.start_server()
+        self.card_of("web-shop", "running")
+        claude, hook = self.works_as("web-shop")
+        self.ends(claude, hook, False)
+        board_offers.withdraw(self.project, ALPHA_ID)
+
+        def as_before(records):
+            records[ALPHA_ID].pop("process", None)
+            records[ALPHA_ID]["names"]["web-shop"].update(heard=ago(hours=1), since=ago(hours=2))
+        self.restarted(as_before)
+        self.assertEqual(self.waiter_gets("web-shop", OTHER_ID), "event: presence")
+
+    def test_an_end_while_the_server_is_down_frees_the_name(self):
+        self.start_server()
+        self.card_of("web-shop", "running")
+        claude, hook = self.works_as("web-shop")
+        self.rows()
+        self.restarted(while_down=lambda: self.ends(claude, hook, False))
+        self.assertEqual(self.waiter_gets("web-shop", CODEX_ID), "event: presence")
+        self.assertEqual(board_offers.offers(self.project), {})
+
+    def test_an_open_session_keeps_its_name_for_waiters_and_for_connect_however_long_it_is_silent(self):
+        self.start_server()
+        self.works_as("web-shop")
+        self.close_tab("web-shop")
+        self.new_session()
+        self.press(OTHER_ID, name="web-shop")
+        self.listened("web-shop", OTHER_ID)
+        self.heard_long_ago(OTHER_ID)
+        self.assertEqual(self.waiter_gets("web-shop", ALPHA_ID), 409)
+        self.new_session(CODEX_ID)
+        status, answer = self.press(CODEX_ID, name="web-shop")
+        self.assertEqual((status, answer["error"]), (409, "web-shop is open in another session. Close it, or remove it from the board, or choose another name"))
+        self.assertEqual(self.waiter_gets("web-shop", OTHER_ID), "event: presence")
+
+    def test_after_clear_with_the_offers_switched_off_the_waiter_says_which_process_it_is(self):
+        self.start_server()
+        claude, hook = self.works_as("web-shop")
+        self.write({"op": "set", "collection": "meta", "doc_id": "settings", "data": {"offerSessions": False}})
+        self.assertEqual(self.said(hook), (0, ""))
+        another = self.session()
+        self.assertEqual(self.waiter_gets("web-shop", ALPHA_ID, claude.pid), "event: presence")
+        self.assertEqual(self.waiter_gets("web-shop", THIRD_ID, another.pid), 409)
+        self.assertEqual(self.waiter_gets("web-shop", OTHER_ID, claude.pid), "event: presence")
+        self.assertEqual(self.waiter_gets("web-shop", THIRD_ID, another.pid), 409)
+        claude.kill()
+        claude.wait()
+        self.assertEqual(self.waiter_gets("web-shop", THIRD_ID, another.pid), "event: presence")
+
+    def test_a_waiter_tells_the_process_of_its_session(self):
+        self.start_server()
+        waiter = self.popen(["wait", "--session", "web-shop"], self.project)
+        self.assertTrue(wait_until(lambda: "process" in self.records().get(ALPHA_ID, {}), 15))
+        self.assertEqual(self.records()[ALPHA_ID]["process"], [os.getpid(), board_platform.started(os.getpid())])   # this test stands for the agent
+        self.end(waiter)
 
     def test_the_new_session_gets_the_cards_of_the_old_one(self):
         self.start_server()

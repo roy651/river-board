@@ -1038,6 +1038,8 @@ class Store:
             first = not held.get(event) or bool(held.get("stopped"))
             board_doctor.note_hook(self.data_dir.parent, self.hooks_seen, sid, event, agent_name, now)
             board_doctor.note_sighting(self.records, sid, event, agent_name, folder, session, now)
+            if self.connect:
+                self.connect.is_heard(sid)
             board_doctor.write_records(self.data_dir.parent, self.records, set(self.waiter_ids.values()))
             if first:
                 self.announce_listening()  # under the lock, as open_stream and close_stream do, so no older list follows a newer one
@@ -1144,29 +1146,31 @@ class Store:
 
     # Event streams. A new stream gets every collection first, then each change as it happens.
 
-    def open_stream(self, role, session, claude_id="", folder=None, started=None):
-        """`started`: when the waiter's process started, which tells a new one from one that only connects again. Refuses a waiter whose session name already listens. The check and the registration share one lock hold,
+    def open_stream(self, role, session, claude_id="", folder=None, started=None, process=None):
+        """`started`: when the waiter's process started, which tells a new one from one that only connects again. `process`: the pid of
+        the agent it runs under. Refuses a waiter whose session name already listens. The check and the registration share one lock hold,
         so two waiters that connect at once cannot both get in. A waiter's Claude Code session id is kept for its
         session name, and the session record notes the waiter's name and folder under that id."""
         stream = queue.Queue()
+        process = [process, board_platform.started(process)] if process and board_platform.process_alive(process) else None
         with self.lock:
             if role == "waiter" and self.connect:
-                self.connect.refuse_another(session, claude_id)
+                self.connect.refuse_another(session, claude_id, process)
             if role == "waiter" and session in self.waiting_sessions():
                 raise Refused(409, "a session named " + json.dumps(session) + " already listens on this board")
             if role == "phone" and self.count("phone"):
                 raise Refused(409, "a session reads the phone page already")
-            if role == "waiter" and self.ends_at_once(session, claude_id):
+            if role == "waiter" and self.ends_at_once(session, claude_id, process):
                 stream.put(event_text("tabclosed", {}))
                 return stream  # it is not one of the streams, so the name stays free for another session
             if role == "waiter" and board_hooks.SESSION_ID.match(claude_id) and session:
                 previous = self.claude_ids.get(session)
                 board_doctor.note_waiter(self.records, claude_id, session, folder, previous, agent.current().NAME, datetime.now(timezone.utc))
+                if self.connect:
+                    self.connect.listens(session, claude_id, process)
                 board_doctor.write_records(self.data_dir.parent, self.records, set(self.waiter_ids.values()))
                 self.waiter_ids[session] = claude_id
                 self.works_again(claude_id, started)
-                if self.connect:
-                    self.connect.goes_over(session, claude_id)
             if role == "waiter" and claude_id and self.claude_ids.get(session) != claude_id:
                 self.claude_ids[session] = claude_id
                 temporary = self.claude_ids_file.with_name(self.claude_ids_file.name + ".tmp")
@@ -1225,11 +1229,11 @@ class Store:
                 self.commit([self.tabs_doc([name for name in self.tabs() if name != session])], restore=False)
             return bool(found)
 
-    def ends_at_once(self, session, claude_id):
+    def ends_at_once(self, session, claude_id, process):
         """Whether a waiter that connects is the one an end mark waits for: of the conversation whose tab the person closed, or of the
         one that followed it in the same process (/clear). A waiter without an id is taken for it. The mark counts once."""
         until, marked = self.end_marks.get(session, (0, ""))
-        if until > time.monotonic() and claude_id and claude_id != marked and not (self.connect and self.connect.follows(claude_id, marked)):
+        if until > time.monotonic() and claude_id and claude_id != marked and not (self.connect and self.connect.follows(claude_id, marked, process)):
             return False
         self.end_marks.pop(session, None)
         return until > time.monotonic()
@@ -1443,7 +1447,8 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/events":
             query = parse_qs(url.query)
             role = query["role"][0] if query.get("role") in (["waiter"], ["phone"]) else "page"  # phone: board_phone_helper's waiter
-            self.send_events(role, query.get("session", [""])[0], query.get("claude_session", [""])[0], query.get("folder", [None])[0], query.get("started", [None])[0])
+            self.send_events(role, query.get("session", [""])[0], query.get("claude_session", [""])[0], query.get("folder", [None])[0], query.get("started", [None])[0],
+                             int(query["process"][0]) if query.get("process", [""])[0].isdigit() else None)
         elif url.path == "/api/ping":
             # `board` is this plugin's board.py, for the page's "Run once: python3 <board.py> meters-setup".
             # `installed` is the newest river-board Claude Code has installed, and `published` the newest its
@@ -1835,9 +1840,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def send_events(self, role, session, claude_id, folder, started):
+    def send_events(self, role, session, claude_id, folder, started, process):
         store = self.server.store
-        stream = store.open_stream(role, session, claude_id, folder, started)
+        stream = store.open_stream(role, session, claude_id, folder, started, process)
         # The page and the waiter send nothing after their request, so a read returns only when they close the
         # connection. It then ends the stream at once, which keeps the listening state and the idle time exact. A waiter
         # that ends with events still unread resets the connection: that ends the stream too.

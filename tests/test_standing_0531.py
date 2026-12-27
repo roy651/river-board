@@ -9,10 +9,12 @@ No agent runs here. A sleeping process stands for Claude Code, as in test_connec
 
 import itertools
 import json
+import os
+import signal
 import sys
 import time
 import unittest
-from datetime import timedelta
+import uuid
 from unittest import mock
 
 import test_page_0430
@@ -27,10 +29,11 @@ sys.path.insert(0, str(SKILL))
 import board_connect  # noqa: E402
 import board_found  # noqa: E402
 import board_offers  # noqa: E402
+import board_platform  # noqa: E402
 import board_server  # noqa: E402
 
 NAME = "web-shop"
-PROCESSES = ("runs, with an offer", "runs, without one", "ended")
+PROCESSES = ("runs, with an offer", "runs, known by its waiter", "not known", "ended")
 ANSWERS = ("none", "not this one", "connect, not heard since", "connect, listened since", "tab removed")
 WAITERS = ("never", "listens", "heard just now", "heard an hour ago")
 
@@ -62,7 +65,7 @@ class TableTest(NameBase):
         self.running, gone = self.session(), self.session()
         gone.kill()
         gone.wait()
-        self.pids = {"runs, with an offer": self.running.pid, "runs, without one": self.running.pid, "ended": gone.pid}
+        self.pids = {"runs, with an offer": self.running.pid, "runs, known by its waiter": self.running.pid, "not known": self.running.pid, "ended": gone.pid}
 
     def board_with(self, process, answer, waiter, removed, taken):
         """The server's part in this process, over files that say this."""
@@ -83,10 +86,11 @@ class TableTest(NameBase):
         board_offers.withdraw(self.project, ALPHA_ID)
         store = board_server.Store(folder / "data", self.project / ".claude" / "board.json")
         store.connect = board_connect.Connect(store, self.project)
-        store.connect.began -= timedelta(hours=1)
         if waiter == "listens":
             store.waiter_ids[NAME] = ALPHA_ID
-        if process != "runs, without one":
+        if process == "runs, known by its waiter":
+            store.records[ALPHA_ID]["process"] = [self.running.pid, board_platform.started(self.running.pid)]
+        if process in ("runs, with an offer", "ended"):
             board_offers.write_json(board_offers.path_of(self.project, ALPHA_ID), {"sid": ALPHA_ID, "agent": "claude", "title": "", "folder": str(self.project.resolve()), "at": ago(minutes=30),
                                                                                   "pid": self.pids[process], "waker": self.pids[process]})
         return store.connect
@@ -180,6 +184,67 @@ class FlowTest(NameBase):
         self.assertEqual(self.press(THIRD_ID, name="private")[0], 200)
         self.assertEqual(self.waiter_gets("private", THIRD_ID), "event: presence")
         self.assertTrue(row["reached"])
+
+    def test_the_same_with_a_server_that_starts_again_at_each_point(self):
+        """The person's order: connected, its tab removed, closed, a new one, Connect, its waiter, closed with its tab, a third one."""
+        self.start_server()
+        for point in range(8):
+            with self.subTest(restart_after=point):
+                name, steps = "private " + str(point), itertools.count()
+                first, second, third = (str(uuid.uuid4()) for _ in range(3))
+
+                def step():
+                    if next(steps) == point:
+                        server = next(process for process in self.processes if process.pid == self.info["pid"])
+                        server.terminate()
+                        server.wait()
+                        self.start_server()
+                claude, hook = self.works_as(name, first)
+                step()
+                self.close_tab(name)
+                step()
+                self.ends(claude, hook, point % 2 == 0)
+                step()
+                self.new_session(second)
+                step()
+                self.assertEqual(self.press(second, name=name)[0], 200)
+                step()
+                self.assertEqual(self.waiter_gets(name, first), 409)
+                self.assertEqual(self.waiter_gets(name, second), "event: presence")
+                self.assertIn(name, self.tabs())
+                step()
+                self.claude.kill()
+                self.claude.wait()
+                step()
+                self.new_session(third)
+                step()
+                self.assertEqual(self.press(third, name=name)[0], 200)
+                self.assertEqual(self.waiter_gets(name, third), "event: presence")
+                self.claude.kill()
+                self.claude.wait()
+
+    def test_not_this_one_takes_a_press_back(self):
+        self.start_server()
+        claude, hook = self.works_as(NAME)
+        hook.kill()   # so that it does not hear of the press before it is taken back
+        hook.wait()
+        self.lost()
+        self.assertEqual(self.press(name=NAME)[0], 200)
+        self.assertEqual([(row["tab"], row["state"]) for row in self.rows().values()], [("", "connecting")])
+        self.assertEqual(self.press(answer="no")[0], 200)
+        self.assertEqual([(row["tab"], row["state"]) for row in self.rows().values()], [(NAME, "new")])
+        # A new one that was never connected: its line goes, Find lists it, and its hook waits on.
+        row = self.new_session()
+        hook = self.processes[-1]
+        os.kill(hook.pid, signal.SIGSTOP)
+        self.press(OTHER_ID, name="docs")
+        self.press(OTHER_ID, answer="no")
+        os.kill(hook.pid, signal.SIGCONT)
+        self.assertEqual((row["state"], OTHER_ID in self.rows()), ("new", False))
+        self.lists((OTHER_ID, self.project, {"pid": self.claude.pid}))
+        self.assertEqual((self.find()[OTHER_ID]["name"], self.rows()[OTHER_ID]["reached"]), ("docs", True))
+        self.assertEqual(self.press(OTHER_ID, name="docs")[0], 200)
+        self.assertEqual(self.said(hook)[0], 2)
 
     def test_a_session_whose_tab_was_removed_is_found_and_connected_without_a_restart(self):
         self.start_server()

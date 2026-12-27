@@ -153,6 +153,7 @@ and ends with exit code 1.
 
 import argparse
 import contextlib
+import functools
 import http.client
 import io
 import json
@@ -1117,6 +1118,12 @@ def went_out_of_use(board, session, home):
     return found is not None and board_phone.flip_out_read_due(found[0], found[1], utc_now(), found[2])
 
 
+@functools.lru_cache(maxsize=None)
+def agent_process():
+    """The process of the session this waiter belongs to (board_offers.agent_process). It stays the same, so it is looked up once."""
+    return board_offers.agent_process()
+
+
 class NameTaken(Exception):
     """The server refused the stream: a waiter under the same session name already listens."""
 
@@ -1146,6 +1153,7 @@ def wait_once(server, session, home, processes, connected=None, typed=lambda: No
     # session's context window, and with the waiter's folder it goes into the session record.
     claude_id = agent.current().session_id()
     claude_part = "&claude_session=" + quote(claude_id, safe="") + "&started=" + quote(STARTED_AT, safe="") if claude_id else ""
+    claude_part += "&process=" + str(agent_process() or "") if claude_id else ""
     try:
         claude_part += "&folder=" + quote(str(Path.cwd()), safe="")
     except OSError:

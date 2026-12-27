@@ -3,8 +3,8 @@ them the hooks need. The person decides on the page (board_connect.py, the serve
 background hook waits for it (board_waker.py).
 
 In .claude/board/connect/:
-- <session id>.json, an offer: {sid, agent, folder, joined, title, source, at, pid, waker, told, woke}. The session's hook writes it, and
-  nobody else. `joined` is the session name a joined folder has: the server reads no folder of the person's while others wait for it. `pid` is the agent's process: an offer whose process is gone is over. `waker` is the process of the background
+- <session id>.json, an offer: {sid, agent, folder, joined, title, source, at, pid, began, waker, told, woke}. The session's hook writes it, and
+  nobody else. `joined` is the session name a joined folder has: the server reads no folder of the person's while others wait for it. `pid` is the agent's process and `began` its start: an offer whose process is gone is over. `waker` is the process of the background
   hook, `told` the press that hook handed to the session last, and `woke` what it woke the session for, each with how
   often and when.
 - answers.json, what the person said of each: {"<session id>": {"answer": "connect" or "no", "name", "at"}}. The server writes it,
@@ -215,7 +215,7 @@ def is_alive(offer):
     """Whether the session of the offer is still open."""
     pid = offer.get("pid")
     if isinstance(pid, int):
-        return board_platform.process_alive(pid)
+        return board_platform.still_runs(pid, offer.get("began"))
     try:
         began = datetime.strptime(str(offer.get("at")), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
     except ValueError:
@@ -254,7 +254,8 @@ def write_offer(project, sid, agent_name, folder, hook, pid, **more):
     """Writes the session's offer, keeping what an earlier one of it holds."""
     earlier = offer_of(project, sid)
     begins = {} if earlier and hook.get("source") in (None, "compact") else {"source": hook.get("source"), "at": now_iso()}
-    offer = {"title": "", "source": None, **earlier, **begins, "sid": sid, "agent": agent_name, "folder": str(Path(folder).resolve()), "joined": nearest_board(folder)[1] or "", "pid": pid, **more}
+    offer = {"title": "", "source": None, **earlier, **begins, "sid": sid, "agent": agent_name, "folder": str(Path(folder).resolve()), "joined": nearest_board(folder)[1] or "", "pid": pid,
+             "began": board_platform.started(pid) if pid else "", **more}
     offer["title"] = one_line(hook.get("session_title"), TITLE_MAX) or offer["title"]
     write_json(folder_of(project) / (sid + ".json"), offer)
     if pid is not None:

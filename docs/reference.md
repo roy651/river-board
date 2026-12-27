@@ -222,9 +222,10 @@ shows a line for it, three at most until you unfold the rest. The line goes when
   home session's while no other session works as it. When the session does not listen within two minutes, the line says what to type
   in it, with Copy. It may be in the middle of a turn, or wait for a permission.
 - **A name is free at once** when the session that had it is gone: you closed its tab, or its process ended. The new session gets the
-  cards under that name. A session that nothing is known of may be between two replies: its name is free one minute after its waiter was
-  heard last, or ten while one of its cards runs or has an open reply, and the refusal says how long that still takes.
-- **The name is that session's** from the moment you press Connect, also over a restart of the server. While it has the name, a waiter
+  cards under that name. While its process runs, the name is its own, however long it is silent. Of a session from before 0.53.1, or
+  without hooks, the board does not know the process: its name is free one minute after its waiter was heard last, or ten while one of
+  its cards runs or has an open reply, and the refusal says how long that still takes.
+- **The name is that session's** from the moment you press Connect, also over a restart of the server. While its process runs and its tab is there, a waiter
   of any other session is refused under it, also of one that had the name before and was resumed. After `/clear` the new conversation in
   the same window keeps the name.
 - **Where an open session is**: connected, it has a tab, also without a card. After Connect it has a line until it listens. Else Find running

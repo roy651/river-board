@@ -90,6 +90,8 @@ def kernel32():
     library.OpenProcess.restype = wintypes.HANDLE
     library.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
     library.GetExitCodeProcess.restype = wintypes.BOOL
+    library.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    library.GetProcessTimes.restype = wintypes.BOOL
     library.CloseHandle.argtypes = [wintypes.HANDLE]
     library.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
     library.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
@@ -126,6 +128,48 @@ def process_alive(pid):
     except PermissionError:
         pass
     return True
+
+
+SAME_LOOK_SECONDS = 5
+looked = {}   # pid -> (time.monotonic() of the look, what started() found)
+
+
+def started(pid):
+    """When the running process started, as text that tells it from a later process with the same number. "" when that is not known.
+    What a look found counts for SAME_LOOK_SECONDS."""
+    when, found = looked.get(pid, (None, ""))
+    if when is None or time.monotonic() - when > SAME_LOOK_SECONDS:
+        found = look_at_start(pid)
+        looked[pid] = time.monotonic(), found
+    return found
+
+
+def look_at_start(pid):
+    if windows():
+        from ctypes import wintypes
+        library = kernel32()
+        handle = library.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return ""
+        try:
+            times = [wintypes.FILETIME() for _ in range(4)]   # the first is when it was created
+            worked = library.GetProcessTimes(handle, *(ctypes.byref(one) for one in times))
+            return str((times[0].dwHighDateTime << 32) + times[0].dwLowDateTime) if worked else ""
+        finally:
+            library.CloseHandle(handle)
+    try:
+        return Path("/proc/" + str(pid) + "/stat").read_text().rpartition(")")[2].split()[19]   # exact, where ps rounds
+    except (OSError, IndexError):
+        pass
+    try:
+        return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, env=dict(os.environ, LC_ALL="C", TZ="UTC")).stdout.strip()
+    except OSError:
+        return ""
+
+
+def still_runs(pid, began):
+    """Whether the process that started then runs. Without a start, or where none can be read, the number alone counts."""
+    return process_alive(pid) and (not began or started(pid) in ("", began))
 
 
 def parent_of(pid):
