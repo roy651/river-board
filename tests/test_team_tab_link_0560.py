@@ -91,7 +91,7 @@ class AskCardTest(NotesCase):
         note = self.team(blake, "send", to=["alice"], text="Look at the plan")["note"]
         self.arrived(self.asker, note)
         self.team(self.asker, "take", card="note-" + note)
-        self.team(self.asker, "passon", card="note-" + note, item="note-" + note, text="Compare it with mine", files=files + ["no file"], clientId="press-0123456789")
+        self.team(self.asker, "passon", card="note-" + note, item="note-" + note, text="Compare it with mine", files=files + ["no file"], page=True, clientId="press-0123456789")
         [reply] = [item for item in self.docs(self.asker, "items").values() if item.get("passed")]
         line = self.docs(self.asker, "talk")["pass-press-0123456789"]
         self.assertEqual((reply["reply"], [one["text"] for one in reply["passed"]], reply["files"], line["files"]), ("Compare it with mine", ["Look at the plan"], files, files))
