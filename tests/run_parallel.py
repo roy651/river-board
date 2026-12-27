@@ -6,8 +6,8 @@
   python3 tests/run_parallel.py --jobs 4                      four processes at a time (default: one per processor)
   python3 tests/run_parallel.py --shard 2/3                   the second of three parts, for three machines
 
-The tests are the ones `python3 -m unittest discover -s tests` finds. The longest files start first, and the files in
-SPLIT run class by class. Exit code 1 when a test fails, a process crashes or runs out of time, a file runs no test, or
+The tests are the ones `python3 -m unittest discover -s tests` finds. The longest files start first. The files in
+SPLIT run class by class, those in PIECES in pieces of about the same number of tests. Exit code 1 when a test fails, a process crashes or runs out of time, a file runs no test, or
 the number of tests run is not the number found.
 """
 
@@ -16,6 +16,7 @@ import concurrent.futures
 import faulthandler
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -30,41 +31,69 @@ PLUGIN = TESTS.parent
 # Files so long that one of them would set the time of the whole run.
 SPLIT = {"test_board", "test_driver_0420", "test_team_share"}
 
+# Files whose time lies in one long class: each runs in this many pieces, "test_watch.1of2" and "test_watch.2of2".
+PIECES = {"test_install_0460": 4, "test_team_change_0480": 3, "test_aside_0480": 2, "test_update_now": 2, "test_watch": 2}
+
 # About how many seconds the long files and classes take. Only the order and the shards depend on it: a wrong or missing
 # number makes a run slower, never wrong.
 SECONDS = {
-    "test_team_share.SharingTest": 95,
-    "test_driver_0420.StopTest": 76,
-    "test_chat_0410": 56,
-    "test_waits_0430": 49,
-    "test_roles_0400": 44,
-    "test_phone": 43,
-    "test_board.CliTest": 38,
-    "test_notes_0430": 35,
-    "test_driver_0420.TurnTest": 35,
-    "test_areas_0410": 35,
+    "test_install_0460": 210,
+    "test_team_change_0480": 205,
+    "test_aside_0480": 144,
+    "test_watch": 144,
+    "test_update_now": 102,
+    "test_codex_run_0510": 95,
+    "test_phone_helper": 88,
+    "test_agy_alone_0491": 85,
+    "test_teams_board": 85,
+    "test_agent_asks_push_0510": 79,
+    "test_close_card": 78,
+    "test_driver_0420.StopTest": 75,
+    "test_name_free_0531": 74,
+    "test_launcher": 72,
+    "test_stops_0450": 71,
+    "test_install_join": 58,
+    "test_connect_0510": 51,
+    "test_antigravity_0490": 50,
+    "test_calm_look_0520": 50,
+    "test_chat_0410": 50,
+    "test_standing_0531": 50,
+    "test_team": 50,
+    "test_board.CliTest": 49,
+    "test_alone_0470": 48,
+    "test_results_0450": 47,
+    "test_your_move": 47,
+    "test_start_page": 46,
+    "test_waits_0430": 46,
+    "test_phone": 41,
+    "test_notes_0430": 38,
+    "test_roles_0400": 38,
+    "test_small_fixes_0480": 38,
+    "test_areas_0410": 37,
+    "test_notes_send": 36,
+    "test_notes_0450": 35,
+    "test_team_share.SharingTest": 35,
     "test_page_0430": 34,
-    "test_layout_0380": 30,
+    "test_send_once": 34,
+    "test_find_0530": 33,
+    "test_trust_0510": 33,
+    "test_card_tabs_0540": 32,
+    "test_layout_0380": 32,
+    "test_page_0450": 32,
+    "test_usage": 32,
+    "test_hub3": 31,
+    "test_hub": 30,
+    "test_hub_teams": 30,
     "test_overview_0440": 30,
-    "test_team": 28,
-    "test_board.PageCodeTest": 28,
-    "test_team_w2_page": 27,
-    "test_team_w2_link": 25,
-    "test_hub": 25,
-    "test_hub3": 25,
-    "test_hub_w2": 24,
-    "test_explain_0440": 24,
-    "test_ask_ids_0410": 23,
-    "test_team3_link": 23,
-    "test_sessions": 23,
-    "test_overview_0400": 22,
-    "test_team3_page": 22,
-    "test_bob_alone_0440": 20,
-    "test_driver_page_0420": 20,
-    "test_driver_0420.ConsentTest": 20,
-    "test_driver_0420.AskTest": 19,
+    "test_agents_alike_0510": 28,
+    "test_reload_0480": 28,
+    "test_team3_link": 27,
+    "test_board.PageCodeTest": 26,
+    "test_hub_w2": 26,
+    "test_slim_0511": 26,
+    "test_team_w2_link": 26,
 }
-SECONDS_PER_OTHER_TEST = 0.5
+SECONDS_PER_OTHER_TEST = 0.8
 
 running = set()  # the processes of the units that run now
 
@@ -94,10 +123,14 @@ def flat(suite):
 
 
 def tests_of(unit):
-    """The tests of a file ("test_team") or of one of its classes ("test_team.LinkTest"), as unittest finds them."""
-    module, _, class_name = unit.partition(".")
-    tests = flat(unittest.TestLoader().discover(str(TESTS), pattern=module + ".py"))
-    return [test for test in tests if not class_name or type(test).__name__ == class_name]
+    """The tests of a file ("test_team"), of one of its classes ("test_team.LinkTest") or of a piece of it ("test_team.1of2")."""
+    module, _, wanted = unit.partition(".")
+    tests = list(flat(unittest.TestLoader().discover(str(TESTS), pattern=module + ".py")))
+    piece = re.fullmatch(r"(\d+)of(\d+)", wanted)
+    if piece:
+        number, pieces = int(piece[1]), int(piece[2])
+        return tests[number - 1::pieces]
+    return [test for test in tests if not wanted or type(test).__name__ == wanted]
 
 
 def run_unit(unit, report_file, timeout):
@@ -155,12 +188,18 @@ def find_units(names):
             for test in tests:
                 unit = name + "." + type(test).__name__
                 units[unit] = units.get(unit, 0) + 1
+        elif name in PIECES and tests:
+            for number in range(1, PIECES[name] + 1):
+                units[name + "." + str(number) + "of" + str(PIECES[name])] = len(tests[number - 1::PIECES[name]])
         else:
             units[name] = len(tests)
     return units
 
 
 def expected_seconds(unit, count):
+    name = unit.partition(".")[0]
+    if name in PIECES:
+        return SECONDS[name] / PIECES[name]
     return SECONDS.get(unit, count * SECONDS_PER_OTHER_TEST)
 
 
