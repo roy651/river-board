@@ -67,9 +67,13 @@ class NameBase(FindBase):
         try:
             connection.request("GET", "/events?" + urlencode({"role": "waiter", "session": name, "claude_session": sid, "token": self.info["token"]}))
             response = connection.getresponse()
-            return response.readline().decode().strip() if response.status == 200 else response.status
+            if response.status != 200:
+                return response.status
+            first = response.readline().decode().strip()
         finally:
             connection.close()
+        self.assertTrue(wait_until(lambda: name not in self.call("GET", "/api/ping")[1]["sessions"], 10), "the server still counts the closed waiter")
+        return first
 
     def has_the_name(self, name):
         return json.loads((self.project / ".claude" / "board" / "claude_ids.json").read_text())[name]
