@@ -6,6 +6,12 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.53.1 (2026-12-27)
+
+- **A session's name is free as soon as the session is gone.** Close its tab or end the session, and Connect proposes and takes the same name for a new
+  one at once, which then has the cards. The new session is never ended for the tab you closed, and the old one cannot take the name back from it.
+- While a session may only be between two replies its name stays taken, and the board now says for how long.
+
 ## 0.53.0 (2026-12-27)
 
 - **"Find running sessions" looks on the whole machine**, not only in the board's folder. Connect for a Claude Code session elsewhere joins its folder to

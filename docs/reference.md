@@ -221,6 +221,9 @@ shows a line for it, three at most until you unfold the rest. The line goes when
 - **Connect** wakes the session, which reads the board's skill, joins under the name in the box and listens. The name proposed is the
   home session's while no other session works as it. When the session does not listen within two minutes, the line says what to type
   in it, with Copy. It may be in the middle of a turn, or wait for a permission.
+- **A name is free at once** when the session that had it is gone: you closed its tab, or its process ended. The new session gets the
+  cards under that name. A session that nothing is known of may be between two replies: its name is free one minute after its waiter was
+  heard last, or ten while one of its cards runs or has an open reply, and the refusal says how long that still takes.
 - **Not this one** is kept by the conversation's id, also when you resume it.
 - **After that** the hook looks after the session: when a reply or a due card waits and its waiter has been gone for a minute, the
   hook wakes it. It says the same thing twice at most, ten minutes apart, and leaves 30 seconds between two wakes.

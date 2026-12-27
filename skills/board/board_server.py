@@ -599,6 +599,7 @@ class Store:
         self.streams = []           # (role, session, queue) for every open event stream
         self.leases = {}            # "collection/id" -> (holder, expires)
         self.end_marks = {}         # session name -> time.monotonic() until which its next waiter ends at once
+        self.closed_tabs = {}       # session name -> the conversation that had it when the person closed its tab, "" when not known
         # Presence: page id -> time.monotonic() until which that board page counts as in use (touched lately while
         # visible). In memory only: a restarted server reads every page as not in use until one says so again.
         self.presence = {}
@@ -1153,6 +1154,9 @@ class Store:
                 raise Refused(409, "a session named " + json.dumps(session) + " already listens on this board")
             if role == "phone" and self.count("phone"):
                 raise Refused(409, "a session reads the phone page already")
+            if role == "waiter" and self.ends_at_once(session, claude_id):
+                stream.put(event_text("tabclosed", {}))
+                return stream  # it is not one of the streams, so the name stays free for another session
             if role == "waiter" and board_hooks.SESSION_ID.match(claude_id) and session:
                 previous = self.claude_ids.get(session)
                 board_doctor.note_waiter(self.records, claude_id, session, folder, previous, agent.current().NAME, datetime.now(timezone.utc))
@@ -1167,11 +1171,7 @@ class Store:
                     board_platform.replace(temporary, self.claude_ids_file)
                 except OSError:
                     pass  # kept in memory until the server ends
-            # A waiter of a session whose tab was closed while none of its waiters was connected ends at once:
-            # `tabclosed` goes first, before anything it could wake for.
-            if role == "waiter" and self.end_marks.pop(session, 0) > time.monotonic():
-                stream.put(event_text("tabclosed", {}))
-            elif role == "waiter" and session:
+            if role == "waiter" and session:
                 self.commit([], restore=False, tabs=[session])
             # A waiter learns at once whether the board page is in use, so a reconnected waiter knows it.
             if role in ("waiter", "phone"):
@@ -1202,7 +1202,7 @@ class Store:
     def end_waiter(self, session):
         """Sends `tabclosed` to the waiter of that session, which then ends. When none is connected (a waiter
         reconnects after each wake), the session is marked for END_MARK_SECONDS, and its next waiter ends as it
-        connects. The board no longer keeps its tab (board_tabs). Never the home session or an unnamed one. True when a
+        connects (ends_at_once). The board no longer keeps its tab (board_tabs). Never the home session or an unnamed one. True when a
         connected waiter was told."""
         if not session or session == self.home_session():
             raise Refused(409, "the home session's waiter, or one without a name, is not ended from the page")
@@ -1215,9 +1215,22 @@ class Store:
                 stream.put(event_text("tabclosed", {}))
             if not found:
                 self.end_marks[session] = time.monotonic() + END_MARK_SECONDS
+            self.closed_tabs[session] = self.claude_ids.get(session, "")
             if session in self.tabs():
                 self.commit([self.tabs_doc([name for name in self.tabs() if name != session])], restore=False)
             return bool(found)
+
+    def ends_at_once(self, session, claude_id):
+        """Whether a waiter that connects is of the session whose tab the person closed, and has to end: the first one after the
+        tab was closed, and each one while another session has the name since. Else that session has its name again. A waiter
+        of another conversation is a new session's, and the closed tab does not count for it."""
+        closed = self.closed_tabs.get(session)
+        if closed is None or (claude_id and claude_id != closed):
+            return False
+        if self.end_marks.pop(session, 0) > time.monotonic() or (self.connect and not self.connect.is_free(session, claude_id, self.connect.lister())):
+            return True
+        del self.closed_tabs[session]
+        return False
 
     def note_phone_helper(self):
         """Keeps on meta/mirror whether the helper's waiter is connected and when that changed (board_phone.helper_alive),

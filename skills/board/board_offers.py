@@ -9,7 +9,8 @@ In .claude/board/connect/:
   often and when.
 - answers.json, what the person said of each: {"<session id>": {"answer": "connect" or "no", "name", "at"}}. The server writes it,
   and nobody else. `joins` is there when that Connect also joined the session's folder to this board, {folder, name, at, pid} of the
-  session as it was found, and `made`: whether the folder had no .claude before. It is null once the session listened by itself.
+  session as it was found, `made`: whether the folder had no .claude before, and `joined`: whether its pointer was there
+  already. It is null once the session listened by itself.
 - <session id>.told, the time of such a press once the session heard of it. The hook writes it. It stays when the session ends, so that
   the conversation is not told again when it is resumed.
 
