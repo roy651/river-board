@@ -10494,7 +10494,7 @@ function discBox(s, inTop) {
   text.id = "ask-" + s.id; text.value = d.reply; text.placeholder = "Write to the team. @ and a name tells that person"; text.setAttribute("aria-label", "Write to the team on " + s.title);
   const said = namesLine(text), press = (anyway) => {
     const words = text.value.trim(); if (!words) return;
-    const names = namedIn(words), one = takeOut(dk, d, JSON.stringify([words, names]), { reply: words, files: [], names, target: { name: "the team" } });
+    const one = takeOut(dk, d, JSON.stringify([words]), { reply: words, files: [], target: { name: "the team" }, told: said.textContent.includes(NOBODY) });
     emptyBox(d); text.value = ""; closeAt(); showSending(dk, row);
     if (one) postDisc(s, one, anyway);
   };
@@ -10509,13 +10509,15 @@ function discBox(s, inTop) {
   return bar;
 }
 function postDisc(s, one, anyway) {
-  const dk = "ask:" + s.id, { reply: text, names } = one.shown;
+  const dk = "ask:" + s.id, { reply: text, told } = one.shown;
   return sendOnce(dk + " " + one.press, async () => {
     try {
+      const names = await namesToPost(text);
       await window.board.shared("line", Object.assign({ card: s.disc.id, text, names, press: one.press }, anyway ? { sendAnyway: anyway } : {}));
       clearSendFailure(); await readDiscs();
       const now = discCard(s.id); if (now) await readDisc(now);  // the chat has it before the line that says it is being sent goes
       noLongerOnTheWay(dk, one);
+      if (!told && strangers(text).length) sayBelow("Posted. " + nobodyWords(text));
     } catch (e) { bringBack(dk, one); const d = boxOf(s); if (d.back !== one || !heldBack(d, e)) fail(e); }
   });
 }
@@ -10601,15 +10603,47 @@ function namedIn(text) {
   }
   return [...new Set(found)];
 }
-// Under a box: who of those named does not hear of it, since their board is older. The hub knows that of boards that connected (`shared` in the roster).
+// The words after an "@" that fit nobody on the team. The one at the caret counts only when no name begins with it, since it is still being typed.
+const NOBODY = "Nobody on the team is called ";
+function strangers(text, caret = -1) {
+  let rest = text;
+  for (const m of (team && team.members || []).slice().sort((a, b) => b.name.length - a.name.length)) rest = rest.replace(new RegExp("@" + m.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\p{L}\\p{N}_])", "giu"), found => " ".repeat(found.length));
+  const words = [...rest.matchAll(/(^|[^\p{L}\p{N}_@.])@(\p{L}[\p{L}\p{N}_]*)/gu)];
+  return [...new Set(words.filter(found => found.index + found[0].length !== caret || !(team && team.members || []).some(m => searchFold(m.name).startsWith(searchFold(found[2])))).map(found => found[2]))];
+}
+function nobodyWords(text, caret) { const words = strangers(text, caret); return words.length ? NOBODY + (words.length === 1 ? words[0] : words.slice(0, -1).join(", ") + " or " + words[words.length - 1]) + "." : ""; }
+// The hub does not tell a board of somebody who joins, and the board reads its members once a minute. So for a word that fits nobody they are read
+// again: a moment after it was typed, once per word, and before a line with one goes out.
+const askedFor = new Set();
+async function askPeople() {
+  try { const found = await window.board.shared("people"); if (team && Array.isArray(found.members) && found.members.length) team.members = found.members; } catch (e) {}  // then with those the page knows
+}
+async function namesToPost(text) { if (strangers(text).length) await askPeople(); return namedIn(text); }
+let askTimer = 0;
+function askSoon(box, show) {
+  clearTimeout(askTimer);
+  const news = () => strangers(box.value, box.selectionStart).filter(word => !askedFor.has(word));
+  if (news().length) askTimer = setTimeout(async () => {
+    const words = news(); if (!words.length || !box.isConnected) return;
+    for (const word of words) askedFor.add(word);
+    await askPeople();
+    const now = document.getElementById(box.id);  // the page may have been drawn anew meanwhile
+    if (now && now !== box) { render(); return; }
+    show(); if (document.activeElement === box) lookAt(box);
+  }, 400);
+}
+// Under a box: whom the words name that is not on the team, and who of those named does not hear of it, since their board is older. The hub knows that of boards that connected (`shared` in the roster).
 function namesLine(box) {
   const line = el("div", "wait"); line.id = "names-" + box.id; line.setAttribute("role", "status");
   const show = () => {
     const named = namedIn(box.value), deaf = teamOthers().filter(m => m.shared === false && named.includes(m.id)).map(m => m.name);
     const words = !deaf.length ? "" : andWords(deaf) + (deaf.length === 1 ? " does not hear of it: that board is older and shows no discussions." : " do not hear of it: their boards are older and show no discussions.");
-    if (line.textContent !== words) line.textContent = words;
+    // A word that fits nobody is said once the members were read again for it.
+    const unknown = strangers(box.value, box.selectionStart).every(word => askedFor.has(word)) ? nobodyWords(box.value, box.selectionStart) : "", all = [unknown, words].filter(Boolean).join(" ");
+    if (line.textContent !== all) line.textContent = all;
   };
-  box.addEventListener("input", show); show();
+  const typed = () => { show(); askSoon(box, show); };
+  box.addEventListener("input", typed); typed();
   return line;
 }
 let naming = null;  // the open list: { id: of the box, start: where the "@" stands, found: the members, on: the marked one }
@@ -10692,13 +10726,15 @@ function showNewDisc() {
   document.getElementById("discPost").disabled = sendingNow.has(NEW_DISC) || !(d.title || "").trim() || !d.reply.trim();
 }
 function postNewDisc(anyway) {
-  const d = newDisc(), body = { title: d.title.trim(), text: d.reply.trim() };
+  const d = newDisc(), body = { title: d.title.trim(), text: d.reply.trim() }, told = document.getElementById("names-discText").textContent.includes(NOBODY);
   if (!body.title || !body.text) return;
-  body.names = namedIn(body.text); d.wrong = "";
+  d.wrong = "";
   return sendOnce(NEW_DISC, async () => {
     try {
+      body.names = await namesToPost(body.text);
       const made = await window.board.shared("create", Object.assign({ press: pressId(d, NEW_DISC) }, body, anyway ? { sendAnyway: anyway } : {}));  // one id for the form, also when its words changed after an answer that was lost
       delete drafts[NEW_DISC]; clearSendFailure(); await readDiscs(); showDisc(DISC + made.card);
+      if (!told && strangers(body.text).length) sayBelow("Posted. " + nobodyWords(body.text));
     } catch (e) { if (!heldBack(d, e)) discWrong(d, e); }
   });
 }

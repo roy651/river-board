@@ -7,6 +7,7 @@ Run from the plugin folder:
 
 import http.client
 import json
+import os
 import secrets
 import tempfile
 import time
@@ -245,6 +246,22 @@ class CopyTest(DiscussionCase):
 
 
 class PostTest(DiscussionCase):
+    def test_the_page_can_have_the_members_read_again(self):
+        """The hub tells a board of nobody who joins, and the board reads its members once a minute."""
+        self.joined("Blake")
+        slow = mock.patch.dict(os.environ, {"RIVER_BOARD_TEAM_POLL_SECONDS": "3600", "RIVER_BOARD_TEAM_POLL_TEAM_SECONDS": "3600"})
+        with slow:
+            self.restarted(self.alice)
+        self.until(lambda: self.alice.team_state() == "connected")
+        known = lambda: [one["name"] for one in self.alice.call("GET", "/api/team")[1]["members"] or []]
+        self.until(lambda: len(known()) == 2)
+        time.sleep(0.5)  # what the connect reads is over
+        self.hub.member("Avery")
+        self.assertEqual(known(), ["Alice", "Blake"])
+        self.assertEqual([one["name"] for one in self.ask_board(self.alice, "people")["members"]], ["Alice", "Avery", "Blake"])
+        self.hub.stop()
+        self.assertEqual(len(self.ask_board(self.alice, "people")["members"]), 3)  # what the board knows, when the hub is away
+
     def test_a_title_corrected_after_an_answer_that_was_lost_makes_no_second_card(self):
         once = press()
         first = self.ask_board(self.alice, "create", title="Prises", text="Net or gros?", press=once)["card"]

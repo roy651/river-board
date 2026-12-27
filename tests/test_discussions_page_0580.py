@@ -9,6 +9,7 @@ Run from the plugin folder:
 import json
 import os
 import unittest
+from unittest import mock
 
 import test_team3_page
 from disc_people import PeopleCase
@@ -285,6 +286,55 @@ class PressTest(PeopleCase):
         look = person.run("""await new Promise(done => setTimeout(done, 100)); const p = document.getElementById("panel-%s"), r = p.getBoundingClientRect(), head = p.querySelector(".sub") || p.firstElementChild; p.scrollTop = 0; const h = head.getBoundingClientRect(), on = document.elementFromPoint(h.left + 5, h.top + h.height / 2);
 const pane = cardPane(); return [r.top >= (pane ? pane.getBoundingClientRect().top : headerBottom()) - 1, r.bottom <= innerHeight + 1, p.contains(on)];""" % id)
         self.assertEqual(look, [True, True, True], (id, person.run("return innerHeight")))
+
+    def test_one_who_joined_a_moment_ago_is_named_all_the_same(self):
+        with mock.patch.dict(os.environ, {"RIVER_BOARD_TEAM_POLL_SECONDS": "3600", "RIVER_BOARD_TEAM_POLL_TEAM_SECONDS": "3600"}):
+            self.restarted(self.alice)
+        self.until(lambda: self.alice.team_state() == "connected")
+        card = self.opened(self.alice)
+        a = self.page(self.alice, "alice")
+        self.discussion(self.alice, card, a)
+        a.until("team.members.length === 2")
+        # At once after the last letter: the page asks before the line goes out.
+        avery, token = self.hub.member("Avery")
+        a.click(self.box(card))
+        a.type("@Avery, which one?")
+        a.key("Enter")
+        self.reaches(self.alice, card, 2)
+        self.assertEqual(self.ask_board(self.alice, "read", card=card)["lines"][1]["names"], ["avery"])
+        # In a new discussion too, and the list offers one who joined while the person typed.
+        self.hub.member("Cara")
+        a.click("#newDiscLink")
+        a.type("Prices")
+        a.key("Enter")
+        a.type("Net or gross, @Ca")
+        a.until('document.querySelector("#atlist") && document.querySelector("#atlist").textContent.startsWith("Cara")')
+        a.key("Enter")
+        a.click("#discPost")
+        self.until(lambda: len(self.rows(self.alice)) == 2)
+        prices = next(row for row in self.rows(self.alice).values() if row["title"] == "Prices")["id"]
+        self.reaches(self.alice, prices, 1)
+        self.assertEqual(self.ask_board(self.alice, "read", card=prices)["lines"][0]["names"], ["cara"])
+
+    def test_a_name_that_fits_nobody_is_said_before_the_press_and_the_line_goes_out(self):
+        card = self.opened(self.alice)
+        a = self.page(self.alice, "alice")
+        self.discussion(self.alice, card, a)
+        under = 'document.querySelector("#names-ask-disc-%s").textContent' % card
+        a.click(self.box(card))
+        a.type("@Bla")
+        a.run("await new Promise(done => setTimeout(done, 900))")
+        self.assertEqual(a.run("return " + under), "")  # it can still become Blake
+        a.type("ke and @Avry, mail avery@example.com")
+        a.until(under + ' === "Nobody on the team is called Avry."')
+        a.key("Enter")
+        self.reaches(self.alice, card, 2)
+        self.assertEqual(self.ask_board(self.alice, "read", card=card)["lines"][1]["names"], ["blake"])
+        self.assertTrue(a.run('return document.getElementById("movedNote").hidden'))
+        # Pressed before the page could say it, it says so after.
+        a.type("@Avry and @Carra?")
+        a.key("Enter")
+        a.until('document.getElementById("movedText").textContent === "Posted. Nobody on the team is called Avry or Carra."')
 
     def test_two_edits_of_the_summary_stand_side_by_side(self):
         card = self.opened(self.alice)

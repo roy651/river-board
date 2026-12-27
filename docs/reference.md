@@ -2000,7 +2000,8 @@ older one the page shows no group and no entry for a new one.
   opens one again. After a week without a sign of the owner on it, or once the owner left the team, everybody may edit the summary and close.
 - **Delete...** is for the owner and an admin. It says first how many people wrote there, and who. It goes for everybody. Words you had begun there stay in its place, with who deleted it: copy them, start a new
   discussion with them, or put them away.
-- **Naming somebody**: type "@" and choose the name, or type it whole. Beside the name it says when that person's board is older than 0.58.0 and shows no discussions: they hear nothing of it.
+- **Naming somebody**: type "@" and choose the name, or type it whole. Beside the name it says when that person's board is older than 0.58.0 and shows no discussions: they hear nothing of it. The hub does not
+  tell the boards of somebody who joins, so for a name that fits nobody the page has the members read again, also before the line goes out. When it still fits nobody, the line under the box says so.
 - **What is new**: you follow a discussion you started, wrote in or were named in, and one where you pressed Follow. New lines of others there make a dot on the team's tab and "2 new" on the card, until its Chat
   was on your screen. All others are there without a mark. **Mute** stops the marks. A line that names you counts on the tab all the same, until that very line
   was on your screen. "2 name you" on the card leads to the first one. A folded group says when something in it names you, and a press on the tab's number opens it.
@@ -2028,7 +2029,7 @@ restored from a backup, the read mark goes back to the last line that is the sam
 id of the page's press, which is its id in the chat too. `meta/named` holds who named you and when, for the phone: `{lines: [{id, by, at, told, pushed}]}`, written by the server, marked `told` by the home session's waiter and `pushed` by the command. `board.py
 push-text --named` prints the line for the phone.
 
-On the board's server the page asks with `POST /api/shared/<act>`: `list`, `read`, `mark`, `create`, `line`, `withdraw`, `summary`, `close`, `open`, `delete`, `drop`. Each needs `page: true` and the page's address in
+On the board's server the page asks with `POST /api/shared/<act>`: `list`, `read`, `mark`, `create`, `line`, `withdraw`, `summary`, `close`, `open`, `delete`, `drop`, `people`. Each needs `page: true` and the page's address in
 `Origin`, else 403. Pages hear of a change with the event `shared`, which carries nothing.
 
 The hub's roster, `GET /api/members`, has `shared` per member since 0.58.0: whether their board shows discussions, or null when the hub does not know, as for a board that has not connected since the hub started.

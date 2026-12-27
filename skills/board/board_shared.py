@@ -392,7 +392,7 @@ class SharedCards:
 
     def act(self, act, body):
         acts = {"list": self.list, "read": self.one, "mark": self.mark, "create": self.create, "line": self.line, "withdraw": self.withdraw, "summary": self.summary,
-                "close": self.close, "open": self.open_again, "delete": self.delete, "drop": self.drop_refused}
+                "close": self.close, "open": self.open_again, "delete": self.delete, "drop": self.drop_refused, "people": self.people}
         if act not in acts:
             raise Refused(404, "no such address")
         return acts[act](body)
@@ -433,6 +433,13 @@ class SharedCards:
         if not known and not any(entry["clientId"] == press for entry in self.link.read_outbox()):
             self.link.queue(LINE, {"clientId": press, "card": card_id, "text": text, "names": self.names_of(names)}, title=title)
         self.said_changed()
+
+    def people(self, body):
+        """The members, read again from the hub: it tells a board of nobody who joins, so the person can name one the board does not know yet."""
+        if self.on_team() and self.link.state == "connected":
+            self.link.read_roster_now()
+        with self.link.cache_lock:
+            return {"members": self.link.cache["members"] or []}
 
     def names_of(self, names):
         """The members among these ids, without the person."""
