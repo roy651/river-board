@@ -307,7 +307,7 @@ class SharedCards:
         pending = self.pending() if on else {}
         with self.lock:
             marks, me, admin = self.marks(), self.me(), on and self.link.permissions()["admin"]
-            cards = [self.row(held, marks["cards"].get(card_id) or {}, len(pending.get(card_id, ())), me, admin) for card_id, held in self.cards.items()] if on and self.can else []
+            cards = [self.row(held, marks["cards"].get(card_id) or {}, pending.get(card_id, []), me, admin) for card_id, held in self.cards.items()] if on and self.can else []
             return {"can": on and self.can, "cards": sorted(cards, key=lambda card: card["updatedAt"], reverse=True), "hubOk": self.link.state == "connected",
                     "fetchedAt": self.fetched_at, "refused": marks["refused"] if on else []}
 
@@ -315,10 +315,12 @@ class SharedCards:
         return self.link.team() is not None and not self.link.removed() and not self.link.leaving()
 
     def row(self, held, mark, pending, me, admin):
+        """A discussion in the list. `key` is another one whenever `one` would give something else."""
         card, lines = held["card"], held["lines"]
         follows, new, named = self.news(held, mark, me)
-        return dict({key: card.get(key) for key in ("id", "title", "state", "owner", "createdBy", "createdAt", "updatedAt", "outcome", "stamp")},
-                    lines=len(lines), writers=sorted({line["by"]["name"] for line in lines}, key=str.casefold), pending=pending, follows=follows, muted=mark.get("mute") is True,
+        return dict({key: card.get(key) for key in ("id", "title", "state", "owner", "createdBy", "createdAt", "updatedAt", "outcome")},
+                    key=" ".join([str(card.get("stamp"))] + [line["id"] for line in pending]), summary=bool(card["summary"]["blocks"]),
+                    lines=len(lines), writers=sorted({line["by"]["name"] for line in lines}, key=str.casefold), pending=len(pending), follows=follows, muted=mark.get("mute") is True,
                     new=len(new), named=len(named), read=mark.get("read") or 0, leads=self.leads(card, me), mayDelete=bool(admin) or person_id(card["owner"]) == me)
 
     @staticmethod

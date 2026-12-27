@@ -1654,7 +1654,7 @@ does; the owner's own token makes a pass unnecessary. For the owner: `GET /api/t
 ### Team cards
 
 Since 0.55.0 the hub keeps cards that belong to the team and to no member: discussions, backlog and knowledge. This is the hub's part.
-No board shows them yet.
+Since 0.58.0 boards show the discussions (see [Discussions](#discussions)), and none of the others yet.
 
 | Kind | Its states | Who changes them |
 |---|---|---|
@@ -1968,9 +1968,10 @@ card. A digest result stays home even when it is moved out of the digest card. D
 A board on a team has a tab "Team: <the team's name>", right after All. It is yours alone: what came from colleagues, and what you asked them. Its groups are kinds, not states:
 
 - **Inbox**: notes to you, answers to a note whose card is done, answers on a card of the group Sent, and a colleague's card you follow while something on it changed.
-  The number on the tab counts these cards. A note leaves the inbox with Answer, Read or Make it a card.
+  The number on the tab counts these cards, and the discussions in which a line you have not read names you. A note leaves the inbox with Answer, Read or Make it a card.
 - **Sent**: the cards of notes you sent from no card and wait for.
 - A card with what you asked, on which nobody is waited for any more, stands with the cards of its state: idle, running and so on.
+- **Discussions**, right under the Inbox, and the closed ones in a folded line of their own (see [Discussions](#discussions)).
 - **Following 3 cards**: colleagues' cards you track, while nothing changed. They are not among the blocked cards on All either.
 - **Done**: notes you answered or read, and what is over.
 
@@ -1983,6 +1984,50 @@ notes wait and go out by themselves. The tab has a small red flag then.
 **Joining a team**, and opening a new one, is in the menu of the plus button. Once a board is on a team, these two entries are gone: Leave is on the team's page, under Settings.
 
 `#team` in the address, and `#team/messages` of before 0.56.0, open this tab.
+
+### Discussions
+
+Since 0.58.0. A discussion is a card of the whole team, on any topic. It stands in the group Discussions on the team's tab, and nowhere else. It needs a hub of 0.55.0 or newer: with an
+older one the page shows no group and no entry for a new one.
+
+- **New discussion**, in the menu of the plus button and at the head of the group, asks for a title and a first line. Whoever opens one owns it.
+- **Chat**: everybody on the team writes there at any time, also when it is closed. The button says "Post to the team". Your own line has "Take it back": its words go on every board, and that a line was
+  there stays.
+- **Summary**: its owner writes it, and the title. When somebody else changed it while you wrote, the present one stands beside yours, and you put the two together: "Save my text in its place" then
+  replaces the one you see.
+- **Artifacts**: each web link of the chat, the summary and the outcome. Files do not go into a discussion yet: put a link.
+- **Close...**, in the Actions menu, is the owner's too, and asks for one sentence, what came out. The sentence stands on the card and on top of its Summary. Closed ones are folded under the open ones. Anybody
+  opens one again. After a week without a sign of the owner on it, or once the owner left the team, everybody may edit the summary and close.
+- **Delete...** is for the owner and an admin. It says first how many people wrote there, and who. It goes for everybody.
+- **Naming somebody**: type "@" and choose the name, or type it whole. Beside the name it says when that person's board is older than 0.58.0 and shows no discussions: they hear nothing of it.
+- **What is new**: you follow a discussion you started, wrote in or were named in, and one where you pressed Follow. New lines of others there make a dot on the team's tab and "2 new" on the card, until its Chat
+  was on your screen. All others are there without a mark. **Mute** stops the marks. A line that names you counts on the tab all the same.
+- **Your phone** hears only of a line that names you, unless you are at the board or have read it: "Avery named you in a discussion", without a word of it. The home session sends that line, as those for team notes.
+- **While the team's server is away** the page shows the board's copy. A chat line waits and goes out by itself, once. A new discussion, the summary, closing, taking back and deleting need the server, and say so: your
+  text stays. A line the server refuses for good stands above the box with the reason, to be put in the box again or away.
+- **A text that looks like it holds a secret** is held, as in a note, with "Post anyway": a line, a title, the summary and the closing sentence. The board's own tokens never go out.
+- The board's search does not look into discussions.
+
+**Agents see none of it.** What stands in a discussion is your colleagues' words, and only you hand those to an agent. No command, wake line, hook or prompt has a word of one, and no agent posts there: the board's
+server answers only its own page, which a browser names with each request. On the page a discussion has no pin, no Explain and no "Send to Claude". As with notes this is a rule of the board and not a wall: the copy lies on
+your disk.
+
+On the disk, in `.claude/board/`, kept out of git, and deleted when the board leaves the team:
+
+| | |
+|---|---|
+| `data/team_cards/<id>.json` | The copy of one discussion: `{card, lines}`, as `GET /api/shared/card` gives them |
+| `data/team_cards.json` | `{can, fetchedAt}`: whether the hub keeps discussions, and when it was last read |
+| `team_marks.json` | `cards`: per discussion `read` (the number of the last line you saw), `follow` and `mute`. `refused`: your lines the hub did not take, with why |
+
+The copy is compared with the hub's list at each connect and on `resync`, by each card's `stamp`, and a card is read at its event `shared`, from the last line held on. A chat line goes through `outbox.json` with the
+id of the page's press, which is its id in the chat too. `meta/named` holds who named you and when, for the phone: `{lines: [{id, by, at, told}]}`, written by the server and marked `told` by the home session's waiter. `board.py
+push-text --named` prints the line for the phone.
+
+On the board's server the page asks with `POST /api/shared/<act>`: `list`, `read`, `mark`, `create`, `line`, `withdraw`, `summary`, `close`, `open`, `delete`, `drop`. Each needs `page: true` and the page's address in
+`Origin`, else 403. Pages hear of a change with the event `shared`, which carries nothing.
+
+The hub's roster, `GET /api/members`, has `shared` per member since 0.58.0: whether their board shows discussions, or null when the hub does not know, as for a board that has not connected since the hub started.
 
 ### The team's page
 
@@ -2293,6 +2338,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_steps.py` | The first steps with each agent, for the page's panel |
 | `skills/board/board_update_now.py` | Update now: what the board can update, and the process that does it |
 | `skills/board/board_join.py` | The installer's `--join`: the line for an invite, and the join after the install |
+| `skills/board/board_shared.py` | The team's discussions: this board's copy, what the page reads and posts, the person's marks, and who is told on the phone (see Discussions) |
 | `skills/board/board_teams.py` | Several teams on one server, from a board: opening a team, the owner's list, and the team's name |
 | `skills/board/board_cards.py` | Card numbers: the next sub under a number, moving a card under another card, and moving a card to another session |
 | `skills/board/board_areas.py` | Areas: the entries of `meta/areas`, the rule that keeps a card's area and owner in step, and moving a card to an area |
@@ -2371,6 +2417,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `tests/scenarios/` | Scenario tests: real Claude Code conversations on this checkout, on scratch boards (see its README) |
 | `tests/test_hub.py`, `tests/test_team.py` | Tests for the hub alone, and for moves and notes between two boards and a hub on loopback |
 | `tests/test_hub_teams.py`, `tests/test_teams_board.py`, `tests/fixtures/hub_0450/` | Tests for several teams on one server: that none sees another, the move of a 0.45.0 data folder, opening and closing teams, leaving one, and the page |
+| `tests/test_discussions_link_0580.py`, `tests/test_discussions_page_0580.py`, `tests/disc_people.py` | Tests for the discussions: between boards and a hub, and on the page with a real mouse; and the people with a browser that the second one uses |
 | `tests/test_team_change_0480.py` | Tests for what a change of team does to notes drafted for several people, to a card on ice and to the phone copy |
 | `tests/test_agent_guard.py` | Fails when a file other than the adapters names Claude Code, Codex, Bob or Antigravity |
 

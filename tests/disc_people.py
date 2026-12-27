@@ -1,0 +1,91 @@
+"""Boards of a team with a real hub behind them, each with its page open in headless Chrome, driven with a real mouse and real keys. For
+test_discussions_page_0580.py."""
+
+import shutil
+import tempfile
+import time
+from pathlib import Path
+
+from test_board import wait_until
+from test_discussions_link_0580 import DiscussionCase
+from test_watch import Browser
+
+KEYS = {"Enter": 13, "Escape": 27, "Tab": 9, "ArrowDown": 40, "ArrowUp": 38, "ArrowLeft": 37, "ArrowRight": 39, "Backspace": 8}
+# The place of an element, once it is in view and nothing lies over it: else what does.
+PLACE = """const e = typeof SEL === "string" ? document.querySelector(SEL) : SEL; if (!e) return "not there";
+if (e.closest(".face")) await Promise.allSettled(e.closest(".face").getAnimations().map(turn => turn.finished));  // a tab that turns
+if (!e.isConnected) return "drawn anew";
+let r = e.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) { e.scrollIntoView({ block: "center" }); await new Promise(done => setTimeout(done, 60)); r = e.getBoundingClientRect(); }
+const at = () => { r = e.getBoundingClientRect(); return [r.left + Math.min(r.width / 2, 200), r.top + r.height / 2]; }, free = (on) => on && (e.contains(on) || on.contains(e));
+let [x, y] = at(), on = document.elementFromPoint(x, y);
+if (!free(on)) { e.scrollIntoView({ block: "center" }); await new Promise(done => setTimeout(done, 60)); [x, y] = at(); on = document.elementFromPoint(x, y); }  // as a person scrolls to it
+return free(on) ? [x, y] : "under " + (on && (on.id || on.className || on.tagName)) + " at " + [x, y, innerHeight];"""
+
+
+class Person:
+    """A member with the page of their board open."""
+
+    def __init__(self, case, member, name, width=1280, height=800):
+        self.case, self.member, self.name = case, member, name
+        profile = Path(tempfile.mkdtemp(prefix="board-disc-"))
+        self.browser = Browser(profile)
+        case.addCleanup(shutil.rmtree, profile, ignore_errors=True)
+        case.addCleanup(self.browser.close)
+        self.page = self.browser.open("about:blank")
+        self.browser.send("Page.enable", self.page)
+        self.size(width, height)
+        self.go()
+
+    def size(self, width, height, touch=False):
+        self.browser.send("Emulation.setDeviceMetricsOverride", self.page, width=width, height=height, deviceScaleFactor=1, mobile=False)
+
+    def go(self, hash=""):
+        self.browser.send("Page.navigate", self.page, url="http://127.0.0.1:" + str(self.member.info["port"]) + "/" + hash)
+        self.until("state.loaded >= 7 && teamJoined()")
+
+    def dark(self, on=True):
+        self.browser.send("Emulation.setEmulatedMedia", self.page, features=[{"name": "prefers-color-scheme", "value": "dark" if on else "light"}])
+
+    def run(self, script):
+        return self.browser.run(self.page, script)
+
+    def until(self, script, seconds=15):
+        said = lambda: self.run("try { return !!(" + script + "); } catch (e) { return false; }")
+        self.case.assertTrue(wait_until(said, seconds), (self.name, script, self.run("return document.body.innerText")[-1500:]))
+
+    def click(self, selector, hold=0.0):
+        """A press with the mouse in the middle of the element, as soon as it is there and nothing lies over it."""
+        places = []
+
+        def found():
+            places.append(self.run(PLACE.replace("SEL", repr(selector) if not selector.startswith("(") else selector)))
+            return isinstance(places[-1], list)
+        self.case.assertTrue(wait_until(found, 5), (self.name, selector, places[-1]))
+        x, y = places[-1]
+        self.browser.send("Input.dispatchMouseEvent", self.page, type="mouseMoved", x=x, y=y)
+        for kind in ("mousePressed", "mouseReleased"):
+            self.browser.send("Input.dispatchMouseEvent", self.page, type=kind, x=x, y=y, button="left", buttons=1 if kind == "mousePressed" else 0, clickCount=1)
+            time.sleep(hold if kind == "mousePressed" else 0)
+
+    def press(self, words):
+        """The visible button with these words."""
+        self.click('([...document.querySelectorAll("button")].find(b => b.textContent.trim() === ' + repr(words) + " && b.getClientRects().length))")
+
+    def type(self, words):
+        for letter in words:
+            self.browser.send("Input.insertText", self.page, text=letter)
+
+    def key(self, name, shift=False):
+        more = {"text": "\r"} if name == "Enter" else {}
+        self.browser.send("Input.dispatchKeyEvent", self.page, type="keyDown", key=name, code=name, windowsVirtualKeyCode=KEYS[name], modifiers=8 if shift else 0, **more)
+        self.browser.send("Input.dispatchKeyEvent", self.page, type="keyUp", key=name, code=name, windowsVirtualKeyCode=KEYS[name])
+
+    def picture(self, path):
+        import base64
+        self.run("await new Promise(done => setTimeout(done, 400));")
+        Path(path).write_bytes(base64.b64decode(self.browser.send("Page.captureScreenshot", self.page, format="png")["data"]))
+
+
+class PeopleCase(DiscussionCase):
+    def page(self, member, name, **how):
+        return Person(self, member, name, **how)

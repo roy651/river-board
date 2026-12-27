@@ -880,6 +880,23 @@ button.searchjump:hover { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) { .jumpmark { animation-timing-function: steps(1, end); } }
 mark.hit { background: var(--warn-soft); color: inherit; }
 .said.hit.current { outline: 2px solid var(--warn); outline-offset: 2px; }
+/* The team's discussions (see renderDisc): the group's head with the way to a new one, a new line, and two summaries side by side. */
+.st-talks { --state-c: var(--accent); }
+.st-closed { --state-c: var(--idle); }
+.dischead { justify-content: space-between; align-items: baseline; gap: 4px 12px; }
+.said.fresh { border-left-width: 4px; padding-left: 10px; }
+.said.refused { border-left-color: var(--bad); }
+.takeback { font-size: 12px; opacity: 0; }
+.said:hover .takeback, .takeback:focus-visible { opacity: 1; }
+@media (hover: none) { .takeback { opacity: 1; } }
+.outcome { border-left: 3px solid var(--ok); padding: 2px 0 2px 12px; }
+.outcome p { margin: 0; }
+.discform textarea { width: 100%; box-sizing: border-box; }
+.twotexts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px 20px; align-items: start; }
+.present { border: 1px solid var(--line); border-radius: 4px; padding: 10px 12px; max-height: 50vh; overflow: auto; }
+.atlist > button .wait { font-weight: 400; }
+#discWrong:empty { display: none; }
+@container splitlist (width < 300px) { .dischead .linkbtn { display: none; } }
 /* A short or narrow window keeps the card's title row, tab row, the chat's search row and the note box in place. The
    title row and note box stay positioned, so their ::before borders keep to their own box. */
 @media (max-height: 639px), (max-width: 520px) { .tabs.stick, .chatfind { position: static; } .stream-head.stick, .notebar { position: relative; top: auto; bottom: auto; } .actions { bottom: 0; } .face * { scroll-margin: 0; } }
@@ -1006,7 +1023,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
           <input class="line" id="boardSearch" type="search" placeholder="Search (press /)" aria-label="Search the board" autocomplete="off" spellcheck="false">
         </span>
         <span class="addwrap" id="addWrap"><button class="iconbtn" id="newStream" title="New card, board or team" aria-label="New card, board or team"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-          <span class="popmenu" id="addMenu" role="menu" aria-label="New" hidden><button type="button" role="menuitem" id="addCard">New card</button><button type="button" role="menuitem" id="addArea">New board</button><button type="button" role="menuitem" id="addJoin">Join a team</button><button type="button" role="menuitem" id="addTeam">Open a new team</button>
+          <span class="popmenu" id="addMenu" role="menu" aria-label="New" hidden><button type="button" role="menuitem" id="addCard">New card</button><button type="button" role="menuitem" id="addArea">New board</button><button type="button" role="menuitem" id="addDisc" hidden>New discussion</button><button type="button" role="menuitem" id="addJoin">Join a team</button><button type="button" role="menuitem" id="addTeam">Open a new team</button>
             <form class="areaform" id="areaForm" hidden><input class="line" id="areaName" type="text" maxlength="40" placeholder="Board name" aria-label="New board name" autocomplete="off" list="areaNames"><datalist id="areaNames"></datalist>
               <label class="sub" for="areaSession" id="areaSessionLabel">Session that runs it</label><select class="line" id="areaSession"></select>
               <span class="hint" id="areaHint" hidden></span><span class="err" id="areaError" hidden></span><button class="primary" type="submit" id="areaAdd">Add</button></form></span></span>
@@ -1122,6 +1139,14 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
     <div id="nsFiles"></div>
     <div class="row"><button class="primary" type="submit" id="nsSend">Send</button><button type="button" id="nsCancel">Cancel</button></div>
   </form>
+  <form class="newform" id="discForm" aria-labelledby="discHeading" hidden>
+    <label class="sub" for="discTitle" id="discHeading">New discussion</label>
+    <input class="line" id="discTitle" type="text" maxlength="200" autocomplete="off" placeholder="What it is about">
+    <textarea id="discText" aria-label="The first line of its chat" placeholder="The first line. @ and a name tells that person"></textarea>
+    <div class="hint">Everybody on the team sees it and can write there. You keep its summary, and close it with a sentence.</div>
+    <div class="stack" id="discWrong"></div>
+    <div class="row"><button class="primary" type="submit" id="discPost">Post to the team</button><button type="button" id="discCancel">Cancel</button></div>
+  </form>
   <section id="teamTop" aria-label="The team" hidden>
     <div class="warnbox" id="teamTopUnreached" role="status"></div>
     <div class="stack" id="teamTopBody"></div>
@@ -1186,6 +1211,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
   </dialog>
 </div>
 <div id="pickRoot"></div>
+<div id="atRoot"></div>
 <div class="movednote" id="movedNote" role="status" hidden><span id="movedText"></span><button type="button" class="small" id="movedUndo">Undo</button></div>
 <button class="primary pinsel" id="pinSel" hidden>Pin selection</button>
 <button type="button" class="askbtn asksel" id="askSel" hidden aria-label="Explain the selection" title="Explain the selection">?</button>
@@ -1207,7 +1233,7 @@ const drafts = {};          // key -> { reply, choice, files }
 const editing = new Set();  // sent items the operator reopened
 // What was typed and not sent yet, kept in this window so that a reload does not lose it (KEPT_DRAFTS). Not what only holds
 // while the page is open: an upload under way, a call that waits.
-const KEPT_DRAFTS = "board-drafts", DRAFT_FIELDS = ["reply", "choice", "files", "note", "to", "waits", "draft", "changed", "inTeam", "under", "place", "open", "proposal", "sentAs", "pressId", "sentBefore", "notSent", "back", "whom", "toName", "shown", "withNote", "expect", "box"];
+const KEPT_DRAFTS = "board-drafts", DRAFT_FIELDS = ["reply", "choice", "files", "note", "to", "waits", "draft", "changed", "inTeam", "under", "place", "open", "proposal", "sentAs", "pressId", "sentBefore", "notSent", "back", "whom", "toName", "shown", "withNote", "expect", "box", "title", "version"];
 function keepDrafts() {
   const fields = (d) => Object.fromEntries(DRAFT_FIELDS.filter(k => d[k] !== undefined).map(k => [k, d[k]]));
   const typed = {}, kept = (d) => Object.assign(fields(d), d.more ? { more: Object.fromEntries(Object.entries(d.more).map(([n, note]) => [n, fields(note)])) } : {});
@@ -3098,20 +3124,20 @@ const FOLLOWING = ["following", "Foll", "Following"];
 const GROUPS = [["incoming", "In", "Incoming"], ["you", "You", "Needs you"], ["running", "Run", "Running"], ["blocked", "Blk", "Blocked"], ["idle", "Idle", "Idle"], ["parked", "Park", "Parked"], FOLLOWING, ["done", "Done", "Done"]];
 // The groups of the team's tab are kinds, not states: what needs the person, what they sent and wait for, the cards they follow, and what is over.
 // A card with what the person asked, on which nobody is waited for any more, stands with the cards of its state, as on All.
-const TEAM_GROUPS = [["inbox", "Inbox", "Inbox"], ["sent", "Sent", "Sent, waiting for an answer"], ...GROUPS.filter(([st]) => ["you", "running", "blocked", "idle", "parked"].includes(st)), FOLLOWING, ["over", "Done", "Done"]];
+const TEAM_GROUPS = [["inbox", "Inbox", "Inbox"], ["talks", "Disc", "Discussions"], ["closed", "Closed", "Closed discussions"], ["sent", "Sent", "Sent, waiting for an answer"], ...GROUPS.filter(([st]) => ["you", "running", "blocked", "idle", "parked"].includes(st)), FOLLOWING, ["over", "Done", "Done"]];
 function teamPlace(s) {
   if (s.state === "incoming" || facts(s).open.length) return "inbox";
   return s.state === "done" ? "over" : s.team.track ? "following" : s.team.role === "asked" && !waitsOf(s).length ? placeKey(s) : "sent";
 }
 function isTeamKey(key) { return typeof key === "string" && key.startsWith(TEAM_TAB); }
 // The group a card stands in on this tab.
-function groupOf(s, tab) { return isTeamKey(tab) ? teamPlace(s) : placeKey(s); }
+function groupOf(s, tab) { return s.disc ? discPlace(s) : isTeamKey(tab) ? teamPlace(s) : placeKey(s); }
 // The folded groups, this viewer's choice kept in this browser (board-folded-states, a list of states): Idle and
 // Parked until the person folds or opens one. While a search is on, every group starts open and the folds made then
 // last until the search is cleared, so the matches show.
 const FOLDED_DEFAULT = ["idle", "parked"];
 // The groups that came with the team's tab start folded, also for a browser that keeps its choice from before: for them the list says which are open.
-const FOLDED_FIRST = ["sent", "following", "over"];
+const FOLDED_FIRST = ["closed", "sent", "following", "over"];
 function storedFolds() {
   try { const kept = JSON.parse(localStorage.getItem("board-folded-states")); return Array.isArray(kept) ? kept : FOLDED_DEFAULT; } catch (e) { return FOLDED_DEFAULT; }
 }
@@ -3134,7 +3160,8 @@ function setFolded(st, folded) {
 function drawGroups(cards, draw) {
   const onTeam = isTeamKey(shownTab), placeOf = new Map(cards.map(s => [s, groupOf(s, shownTab)])), states = new Set(placeOf.values());
   onlyGroup = states.size === 1 && !onTeam ? [...states][0] : "";
-  return (onTeam ? TEAM_GROUPS : GROUPS).filter(([st]) => states.has(st)).map(([st, short, name]) => {
+  // The team's discussions keep their group while there is none, since a new one starts there.
+  return (onTeam ? TEAM_GROUPS : GROUPS).filter(([st]) => states.has(st) || st === "talks" && onTeam && discs.can && !state.query).map(([st, short, name]) => {
     const members = cards.filter(s => placeOf.get(s) === st), folded = isFolded(st);
     const group = el("section", "stategroup" + (onTeam ? " kind" : "") + " st-" + st + (folded ? " folded" : "")); group.id = "group-" + st;
     const band = el("button", "groupband"); band.id = "band-" + st;
@@ -3142,13 +3169,13 @@ function drawGroups(cards, draw) {
     // It does not count as needing the person any more.
     const answered = st === "you" ? members.filter(s => { const f = facts(s); return f.answered || (!f.open.length && stateKey(s) !== "you"); }).length : 0, count = members.length - answered;
     // Folded, a line of its own has room for the word: "Following 3 cards".
-    const words = folded && st === "following";
-    band.append(el("span", "bandlabel", words ? name : short), el("span", "bandcount", words ? plural(count, "card") : count));
+    const words = folded && ["following", "talks", "closed"].includes(st);
+    band.append(el("span", "bandlabel", words ? name : short), el("span", "bandcount", words && st === "following" ? plural(count, "card") : count));
     const full = name + ", " + count + (count === 1 ? " card" : " cards") + (answered ? ", and " + answered + " answered" : "");
     band.title = full + (folded ? ". Open the group" : ". Fold the group"); band.setAttribute("aria-label", full); band.setAttribute("aria-expanded", String(!folded));
     band.addEventListener("click", () => { setFolded(st, !folded); render(); });
     group.append(band);
-    if (!folded) { const body = el("div", "groupcards"); body.append(...members.map(draw)); group.append(body); }
+    if (!folded) { const body = el("div", "groupcards"); body.append(...(st === "talks" ? discsHead(count) : []), ...members.map(draw)); group.append(body); }
     return group;
   });
 }
@@ -3942,12 +3969,17 @@ function tickRows(key, how, done) {
 function placePickList(scrolled) {
   const list = document.querySelector("#pickRoot > .picklist"), who = picking && document.getElementById("to-" + picking.key);
   if (!list || !who) return;
-  const zoom = pageZoom(), edge = 8, gap = 4, name = who.getBoundingClientRect(), button = who.parentElement.getBoundingClientRect(), right = Math.min(window.innerWidth, document.documentElement.getBoundingClientRect().right);
+  const name = who.getBoundingClientRect(), button = who.parentElement.getBoundingClientRect();
   if (scrolled && (button.bottom < 0 || button.top > window.innerHeight)) { closePickList(false); return; }
+  placeBeside(list, button, name.left);
+}
+// Puts a list above or below `button`, a place in the window, from `left` on, by the rule above.
+function placeBeside(list, button, left) {
+  const zoom = pageZoom(), edge = 8, gap = 4, right = Math.min(window.innerWidth, document.documentElement.getBoundingClientRect().right);
   const above = button.top - gap - edge, below = window.innerHeight - button.bottom - gap - edge;
   list.style.maxHeight = Math.max(above, below, 60) / zoom + "px"; list.style.maxWidth = Math.min(320, (right - 2 * edge) / zoom) + "px";
   const size = list.getBoundingClientRect();
-  list.style.left = Math.max(edge, Math.min(name.left, right - edge - size.width)) / zoom + "px";
+  list.style.left = Math.max(edge, Math.min(left, right - edge - size.width)) / zoom + "px";
   list.style.top = Math.max(edge, Math.min(below > above ? button.bottom + gap : button.top - gap - size.height, window.innerHeight - edge - size.height)) / zoom + "px";
 }
 document.addEventListener("scroll", (ev) => { if (picking && !(ev.target.closest && ev.target.closest("#pickRoot"))) placePickList(true); }, true);
@@ -4128,13 +4160,13 @@ function actionsMenu(s, entries) {
 // again... and what Mark this card done asks first. One is open at a time (`panel`: the card, the kind and the card's tab when it opened). A click outside, Escape,
 // and the card going to another area close it. What was typed in it stays for the next time, until Cancel or a press.
 let panel = null;
-const PANELS = { under: (s) => moveForm(s), area: (s) => moveAreaForm(s), reopen: (s) => reopenForm(s), close: (s) => closeForm(s), tell: (s) => tellForm(s) };
+const PANELS = { under: (s) => moveForm(s), area: (s) => moveAreaForm(s), reopen: (s) => reopenForm(s), close: (s) => closeForm(s), tell: (s) => tellForm(s), discclose: (s) => discCloseForm(s), discdelete: (s) => discDeleteForm(s) };
 function openPanel(s, kind) {
   panel = { id: s.id, kind, tab: tabOf(s) };
   if (kind === "under") movingUnder[s.id] = { parent: "" };
   if (kind === "area") movingArea[s.id] = { to: "", subs: false };
   render();
-  focusFirst({ under: "under-", area: "movearea-", reopen: "reopentext-", close: "closeleave-", tell: "telltext-" }[kind] + s.id);
+  focusFirst({ under: "under-", area: "movearea-", reopen: "reopentext-", close: "closeleave-", tell: "telltext-", discclose: "discclose-", discdelete: "discdelete-" }[kind] + s.id);
 }
 function closePanel(focus) {
   if (!panel) return;
@@ -4145,7 +4177,7 @@ function closePanel(focus) {
 }
 // The panel of a card that is gone, or that another way moved to another area, is not drawn again.
 function checkPanel() {
-  const s = panel && state.streams.find(c => c.id === panel.id);
+  const s = panel && (state.streams.find(c => c.id === panel.id) || discCard(panel.id));
   if (panel && (!s || tabOf(s) !== panel.tab || (panel.kind === "tell" && !telling(s)))) panel = null;
 }
 document.addEventListener("click", (ev) => { if (panel && !(ev.target.closest && ev.target.closest(".actionswrap"))) closePanel(false); });
@@ -4236,6 +4268,7 @@ function teamChanged(link) {
     if (f.text.trim()) sendingTo["left:" + f.inTeam + ":" + id] = { text: f.text, to: [], waits: true, left: f.name || f.about.member };
   }
   if (before === undefined || before === key) return;
+  leaveDiscs(before);
   Object.assign(teamForm, { inviteName: "", inviteRole: "member", made: null, invites: null, choosing: null, area: "", areasError: "", rolesError: "" });
   Object.assign(teamView, { overview: null, all: null, panel: null, card: null, gone: "", track: null, waitOn: null, insights: undefined, insightsAt: null, decisions: "" });
   Object.assign(teamView.filter, { people: [], states: [], area: "", text: "", tracked: false, count: "" });
@@ -4246,7 +4279,7 @@ function teamChanged(link) {
 async function loadTeam() {
   if (!(window.board && window.board.team)) return;
   // A read that failed changes nothing on the page. From a minute without one the team counts as not reached (unreachedWhen).
-  try { team = await window.board.team.info(); teamUnreadSince = 0; } catch (e) { teamUnreadSince = teamUnreadSince || Date.now(); }
+  try { const found = await window.board.team.info(); if (!discs.read) await readDiscs(); else readDiscs(); team = found; teamUnreadSince = 0; } catch (e) { teamUnreadSince = teamUnreadSince || Date.now(); }
   if (team && team.link) teamChanged(team.link);
   if (team) teamView.overview = team.overview || null;
   render();
@@ -4354,11 +4387,11 @@ function passLink(s, t) {
   return b;
 }
 // A note that looks like it holds a secret was not sent: what it is, and Send anyway, as a shared card has it.
-function heldLine(d, send) {
+function heldLine(d, send, label = "Send anyway") {
   if (!d.held) return [];
-  const line = el("div", "row heldline"), anyway = el("button", "small", "Send anyway"); line.setAttribute("role", "alert");
+  const line = el("div", "row heldline"), anyway = el("button", "small", label); line.setAttribute("role", "alert");
   anyway.addEventListener("click", () => { const held = d.held; d.held = null; send(held); });
-  line.append(el("span", "notechanged", d.heldWords + ". Take it out, or send it as it is."), anyway);
+  line.append(el("span", "notechanged", d.heldWords + ". Take it out, or " + label.split(" ")[0].toLowerCase() + " it as it is."), anyway);
   return [line];
 }
 // Keeps what the board held back on a draft, and says whether it did.
@@ -4836,7 +4869,7 @@ const CHAT_LAST = 5, CHAT_STEP = 10;
 const chats = {};  // stream id -> { first, find, at, matches, rest }
 function chatOf(id) { return chats[id] || (chats[id] = { first: "", find: "", at: -1, matches: [], rest: 0 }); }
 // The card's lines, newest first. Lines of one time keep the later one on top.
-function chatLines(id) { return state.talk.filter(t => t.stream === id).sort((a, b) => String(a.at).localeCompare(String(b.at))).reverse(); }
+function chatLines(id) { return discCard(id) ? discLines(id) : state.talk.filter(t => t.stream === id).sort((a, b) => String(a.at).localeCompare(String(b.at))).reverse(); }
 // How many of the lines are shown, for a card's `first`. A line id no longer there means the last five.
 function chatEnd(lines, first) {
   const at = first === "all" ? lines.length - 1 : first ? lines.findIndex(t => t.id === first) : -1;
@@ -5322,25 +5355,7 @@ const linksRead = {};  // card id -> Map of each text with a link its last drawi
 // The things on a card, each once, the newest first: {key, file} or {key, href, words, around, artifact}, and with it who brought it ("" when
 // nobody knows), when (`at`, Infinity when no time is known) and where (`place`, as goToSource takes it), all of the first time it came up.
 function cardThings(s, f) {
-  const before = linksRead[s.id] || new Map(), read = linksRead[s.id] = new Map();
-  const linksOf = (text, isCode) => {
-    text = String(text == null ? "" : text);
-    if (!/https?:\/\//i.test(text)) return [];
-    const key = (isCode ? "code " : "text ") + text;
-    if (!read.has(key)) read.set(key, before.get(key) || linksIn(text, isCode));
-    return read.get(key);
-  };
-  const blockLinks = (b) => {
-    if (!b || typeof b !== "object") return [];
-    const { head, rows } = b.t === "table" ? tableParts(b) : {};
-    const texts = b.t === "table" ? [].concat(head || [], rows).flat() : [].concat(b.v || []);
-    return texts.flatMap(text => linksOf(text, b.t === "code"));
-  };
-  const sources = [], asks = new Map(), answers = new Map();  // of an item's id: its first line in the chat, and its first of kind "answer"
-  const add = (who, at, place, links, files) => {
-    const kept = (Array.isArray(files) ? files : []).filter(file => file && file.id), ms = logTime(at);
-    if (links.length || kept.length) sources.push({ who, at: isFinite(ms) ? ms : Infinity, place, links, files: kept });
-  };
+  const { linksOf, blockLinks, add, sources } = thingReader(s.id), asks = new Map(), answers = new Map();  // of an item's id: its first line in the chat, and its first of kind "answer"
   // The chat's lines go first: of two places with the same time, the line in the chat is the one to jump to.
   for (const t of state.talk) {
     if (t.stream !== s.id) continue;
@@ -5368,7 +5383,32 @@ function cardThings(s, f) {
     if (answer) add(whoName(answer), answer.at, { talk: answer.id }, linksOf(item.answer).filter(link => inChat.has(link.href)));
   }
   (Array.isArray(s.blocks) ? s.blocks : []).forEach((b, block) => { if (b && b.t !== "note") add(writer(null, s.blocksAt || s.updatedAt), s.blocksAt || s.updatedAt, { block }, blockLinks(b)); });
-
+  return thingsOf(sources);
+}
+// What reads the texts of one card: `add` notes what came up at one place, in `sources`.
+function thingReader(id) {
+  const before = linksRead[id] || new Map(), read = linksRead[id] = new Map(), sources = [];
+  const linksOf = (text, isCode) => {
+    text = String(text == null ? "" : text);
+    if (!/https?:\/\//i.test(text)) return [];
+    const key = (isCode ? "code " : "text ") + text;
+    if (!read.has(key)) read.set(key, before.get(key) || linksIn(text, isCode));
+    return read.get(key);
+  };
+  const blockLinks = (b) => {
+    if (!b || typeof b !== "object") return [];
+    const { head, rows } = b.t === "table" ? tableParts(b) : {};
+    const texts = b.t === "table" ? [].concat(head || [], rows).flat() : [].concat(b.v || []);
+    return texts.flatMap(text => linksOf(text, b.t === "code"));
+  };
+  const add = (who, at, place, links, files) => {
+    const kept = (Array.isArray(files) ? files : []).filter(file => file && file.id), ms = logTime(at);
+    if (links.length || kept.length) sources.push({ who, at: isFinite(ms) ? ms : Infinity, place, links, files: kept });
+  };
+  return { linksOf, blockLinks, add, sources };
+}
+// Each thing once, the newest first, with who, when and where it came up first.
+function thingsOf(sources) {
   const order = (a, b) => a < b ? -1 : a > b ? 1 : 0, things = new Map();
   for (const source of sources.sort((a, b) => order(a.at, b.at))) {
     const first = { who: source.who, at: source.at, place: source.place };
@@ -5386,7 +5426,7 @@ const ADDRESS_SHOWN = 80, OTHER_LINKS_OPEN = 5;  // an artifact's address is sho
 function shortAddress(href) { return href.length <= ADDRESS_SHOWN ? href : href.slice(0, 44) + "…" + href.slice(45 - ADDRESS_SHOWN); }
 function artifactsFace(s, things) {
   const face = el("div", "face");
-  const jump = (place) => place.item ? jumpToAsk(state.items.find(i => i.id === place.item)) : goToSource(s, place, "jumpmark");
+  const jump = (place) => s.disc ? goToDiscSource(s, place) : place.item ? jumpToAsk(state.items.find(i => i.id === place.item)) : goToSource(s, place, "jumpmark");
   const row = ({ key, file, href, words, around, who, at, place }) => {
     const li = el("li"), from = el("div", "wait"), where = place.talk ? "in the chat" : place.item ? "in " + (askId(state.items.find(i => i.id === place.item)) || "an ask") : "in Summary";
     const go = el("button", "linkbtn", where); go.id = "place-" + s.id + "-" + key; go.setAttribute("aria-label", "Go to its place " + where);
@@ -5668,6 +5708,7 @@ function dragsHere() { return !!state.canWrite && (manualOn || (boardTabs().leng
 // right, the chips with the date at the right, and the relations (relationsRow). The lines follow. In the split view's pane (inPane)
 // the chosen card is always open, its head opens and closes nothing, and it has no drag handle.
 function renderStream(s, inPane) {
+  if (s.disc) return renderDisc(s, inPane);
   const f = facts(s);
   const card = el("div", "stream" + frameClasses(s, f)); card.dataset.stream = s.id;
   const isOpen = inPane || expanded[s.id] === true;  // every card starts closed; only an explicit choice opens it
@@ -5734,6 +5775,20 @@ function renderStream(s, inPane) {
   // The chosen tab went away: the one shown in its place is chosen now, so that the card does not go back when that tab returns.
   if (tabs[s.id] && !there) tabs[s.id] = tab;
   drawnTab[s.id] = tab;
+  card.append(cardTabBar(s, shownTabs, tab));
+  const scene = el("div", "scene");
+  const face = tab === "needs" ? needsFace(s, f) : tab === "talk" ? talkFace(s) : tab === "artifacts" ? artifactsFace(s, things) : tab === "pins" ? pinsFace(s) : updatesFace(s, f);
+  if (flipId === s.id) { face.classList.add("flip"); flipId = ""; }
+  scene.append(face);
+  // On the Chat tab the note box stands above the lines, so what the person writes is next to the newest line.
+  const inTop = tab === "talk", note = noteBox(s, inTop);
+  if (note && inTop) card.append(note);
+  card.append(scene);
+  if (note && !inTop) card.append(note);
+  return card;
+}
+// The row of an open card's tabs, each [key, label, count, whether it needs the person], with `tab` chosen.
+function cardTabBar(s, shownTabs, tab) {
   const bar = el("div", "tabs stick"); bar.setAttribute("role", "tablist");
   const mk = (key, label, n, hot) => {
     const t = el("button", "tab" + (hot ? " hot" : ""), label); t.id = "tab-" + key + "-" + s.id; t.setAttribute("role", "tab"); t.setAttribute("aria-selected", String(tab === key));
@@ -5750,17 +5805,7 @@ function renderStream(s, inPane) {
     const next = all[(at + step + all.length) % all.length];
     next.click(); focusFirst(next.id);
   });
-  card.append(bar);
-  const scene = el("div", "scene");
-  const face = tab === "needs" ? needsFace(s, f) : tab === "talk" ? talkFace(s) : tab === "artifacts" ? artifactsFace(s, things) : tab === "pins" ? pinsFace(s) : updatesFace(s, f);
-  if (flipId === s.id) { face.classList.add("flip"); flipId = ""; }
-  scene.append(face);
-  // On the Chat tab the note box stands above the lines, so what the person writes is next to the newest line.
-  const inTop = tab === "talk", note = noteBox(s, inTop);
-  if (note && inTop) card.append(note);
-  card.append(scene);
-  if (note && !inTop) card.append(note);
-  return card;
+  return bar;
 }
 
 // The session chip, first match wins: "stopped at 07:09" while the home session is stopped (see stopOf); "not listening" while
@@ -6113,6 +6158,7 @@ function render() {
   else {
     const tab = shownTab = chosenTab();
     let live = liveOrder(state.streams.filter(x => !x.archived)).filter(x => inTab(x, tab));
+    live = live.concat(shownDiscs(tab));
     if (typedAt !== null && !pane) live = heldOrder(live, orderBefore.split("\n"));
     let old = state.streams.filter(x => x.archived && !onIce(x) && inTab(x, tab)).sort(archiveOrder), iced = icedCards(tab);
     if (state.query) { ({ live, old } = searchCards(live, old.concat(iced))); iced = []; }
@@ -6126,6 +6172,7 @@ function render() {
     const anyLive = state.streams.some(x => !x.archived);
     if (!live.length && !state.error && !sb.children.length && (state.query || !isTeamKey(tab))) sb.append(!state.query && tab !== null ? noCardOnTab(tab) : el("div", "empty", state.query ? "No card matches the search." : anyLive ? "No work streams on this board." : noCardsYet()));
   }
+  discsDrawn(); showNewDisc();
   drawKnowledge();
   drawFirstSteps();
   keepTitleHeights();
@@ -6158,7 +6205,7 @@ function render() {
   if (fellBack) showChosen(chosenId);
   settlePlace();
   // An open Actions menu is placed once the window has its scroll back.
-  placeOpenMenu(); placePickList(); placeMoved();
+  placeOpenMenu(); placePickList(); drawAt(); placeMoved();
   keepJumpMark();
   carryOldAreas();
   keepPlaceSoon();
@@ -6402,7 +6449,8 @@ function wordsNotSent() {
 function draftInReach(key) {
   const id = key.replace(/^(ask|team|tell|reopen|blockedby):/, ""), item = state.items.find(i => i.id === id), card = state.streams.find(s => s.id === id);
   if (item && (item.status === "open" || item.status === "answered" && editing.has(id))) return true;
-  if (id === key) return key === ICE_IDEA;
+  if (/^(ask|sum|out):disc-/.test(key)) return !!discCard(key.slice(4));
+  if (id === key) return key === ICE_IDEA || key === NEW_DISC;
   return !!card && (!card.archived || key.startsWith("reopen:"));
 }
 // A choice pressed on an ask that was settled elsewhere means nothing any more, and nobody could clear it.
@@ -7676,6 +7724,7 @@ function showChosen(id) { const pane = cardPane(); if (pane) pane.scrollTop = 0;
 // the dots and the number; the pills, the search hits, a parked card's date, the area, and at the right the last change; the
 // relations. The tooltip gives the title, what a red chip says, the summary and what comes next whole, one to a line.
 function listRow(s) {
+  if (s.disc) return discRow(s);
   const f = facts(s);
   const row = el("button", "splitrow" + frameClasses(s, f)); row.id = "row-" + s.id; row.dataset.stream = s.id;
   if (s.id === chosenId) row.setAttribute("aria-current", "true");
@@ -8064,7 +8113,7 @@ function areaOf(s) { const name = cardArea(s); return name && areaEntries().find
 // The keys of the tabs: "a:<entry's id>", and "s:<session>" for a session's own, "s:" for the home session's, whether or
 // not the server has named it yet.
 function ownKey(session) { return HOME_TAB + (session === listening.home ? "" : session); }
-function tabOf(s) { if (onTeamTab(s)) return teamTab().key; const entry = areaOf(s); return entry ? "a:" + entry.id : ownKey(cardSession(s)); }
+function tabOf(s) { if (s.disc || onTeamTab(s)) return (teamTab() || {}).key; const entry = areaOf(s); return entry ? "a:" + entry.id : ownKey(cardSession(s)); }
 function inTab(s, key) { return key === null || tabOf(s) === key; }
 // The areas of these sessions in the tabs' order: { key, session, entry (null for its own area), name }.
 function places(sessions) {
@@ -8123,7 +8172,7 @@ function keepPlace() {
     if (chosenId) place.cardTab = drawnTab[chosenId];
   } else {
     place.page = Math.round(window.scrollY);
-    place.open = Object.fromEntries(state.streams.filter(s => expanded[s.id] && inTab(s, chosenTab())).map(s => [s.id, drawnTab[s.id] || ""]));
+    place.open = Object.fromEntries(state.streams.concat(discCards()).filter(s => expanded[s.id] && inTab(s, chosenTab())).map(s => [s.id, drawnTab[s.id] || ""]));
   }
   const known = new Set(allTabs().map(t => t.key).concat(ALL_TABS));
   for (const other of Object.keys(wasAt)) if (state.loaded >= COLLECTIONS.length && !known.has(other) && (team || !other.startsWith(TEAM_TAB))) delete wasAt[other];
@@ -8139,7 +8188,7 @@ window.addEventListener("pagehide", () => { if (scrolled) keepPlace(); });
 function putCardsBack(key) {
   const place = wasAt[key || ALL_TABS];
   if (!place) return;
-  if (place.open) for (const s of state.streams) if (inTab(s, key)) { expanded[s.id] = s.id in place.open; if (place.open[s.id]) tabs[s.id] = place.open[s.id]; }
+  if (place.open) for (const s of state.streams.concat(discCards())) if (inTab(s, key)) { expanded[s.id] = s.id in place.open; if (place.open[s.id]) tabs[s.id] = place.open[s.id]; }
   if (place.card) {
     chosenId = place.card; listed = [place.card].concat(place.next || []);
     if (place.cardTab && splitShown()) tabs[place.card] = place.cardTab;
@@ -8188,7 +8237,7 @@ function drawTabs() {
   row.hidden = !tabs.length;
   if (row.hidden) { row.replaceChildren(); return; }
   const tab = (key, label, tip) => {
-    const need = state.streams.filter(s => !s.archived && inTab(s, key) && facts(s).open.length).length;
+    const need = state.streams.filter(s => !s.archived && inTab(s, key) && facts(s).open.length).length + (isTeamKey(key) ? discCards().filter(s => s.disc.named).length : 0);
     const t = el("button", "tab" + (need ? " hot" : ""), label); t.id = "tab-" + (key === null ? "*" : key);
     t.setAttribute("role", "tab"); t.setAttribute("aria-selected", String(chosen === key));
     if (key !== null) t.dataset.place = key;
@@ -8213,6 +8262,8 @@ function drawTabs() {
   const teamsTab = (place) => {
     const { t, count } = tab(place.key, "", "Notes from colleagues, and what you asked them"), when = unreachedWhen();
     t.append(el("span", "teamname", place.name)); count();
+    const news = discCards().filter(s => s.disc.new && !s.disc.named).length;
+    if (news) { const dot = el("span", "newdot"); dot.title = "New lines in " + plural(news, "discussion"); dot.setAttribute("role", "img"); dot.setAttribute("aria-label", dot.title); t.append(dot); }
     if (team.link.sharing === "asking") { const mark = el("span", "askmark", "question"); mark.title = "What may the team see of your cards? The question is on this tab."; t.append(mark); }
     t.classList.toggle("unreached", !!when);
     if (when) { t.title = "The team server does not answer since " + when + ". Usually the VPN."; t.setAttribute("aria-label", place.name + ". " + t.title); }
@@ -8397,6 +8448,7 @@ function showAddMenu(open) {
   addMenu.hidden = !open; addButton.setAttribute("aria-expanded", String(open)); areaForm.hidden = true;
   document.getElementById("addArea").hidden = !(state.canWrite && window.board && window.board.changeAreas);
   const joins = !!(window.board && window.board.team && window.board.team.join) && !!team && !teamJoined();
+  document.getElementById("addDisc").hidden = !(state.canWrite && discs.can && teamJoined());
   document.getElementById("addJoin").hidden = document.getElementById("addTeam").hidden = !joins;
   if (open) placeMenu(addButton, addMenu);
 }
@@ -8782,7 +8834,7 @@ function selectionPin() {
   if (active && (active.tagName === "TEXTAREA" || active.tagName === "INPUT")) return null;
   const text = selectionText(sel).trim(); if (!text) return null;
   const from = elementOf(sel.anchorNode), to = elementOf(sel.focusNode);
-  const card = from && from.closest(".stream");
+  const card = from && from.closest(".stream:not(.disc)");  // the words of a discussion stay out of the pins, which agents read
   if (!card || !to || to.closest(".stream") !== card) return null;
   // The selection's source is the block or transcript line around it, else the card itself.
   const around = elementOf(sel.getRangeAt(0).commonAncestorContainer).closest("[data-source]");
@@ -9161,6 +9213,7 @@ function leaveQuestion(link) {
   return "Leave " + teamName(link) + "?\n\nTeammates no longer see your cards once the server confirms it. No notes come to this board any more, and the ones you have stay on it."
     + (follows ? " " + (follows === 1 ? "One card that follows a note or a teammate's card ends" : follows + " cards that follow a note or a teammate's card end") + ", with a line that says so." : "")
     + (unsent ? "\n\n" + (unsent === 1 ? "One note of yours is" : unsent + " notes of yours are") + " still on the way. They go out first. If the server does not answer, they are not sent, and their cards say so." : "")
+    + (link.posts ? "\n\n" + plural(link.posts, "line") + " of yours for discussions " + (link.posts === 1 ? "is" : "are") + " still on the way too. If the server does not answer, " + (link.posts === 1 ? "it is" : "they are") + " not posted." : "")
     + (ownsServer() ? "\n\nYou own this server. After you leave, nobody can open or close teams on it, until someone is made its owner with the hub's command line." : "")
     + (last ? "\n\nYou are the team's last admin. After you leave, nobody can invite or remove people, change the team's default, its boards or people's permissions, until someone makes an admin with the hub's command line. To avoid that, make someone else an admin first." : "");
 }
@@ -10050,6 +10103,493 @@ window.addEventListener("hashchange", () => { const tab = hashTab(); if (tab && 
 setInterval(() => { if (teamOn || !team || teamUnreadSince || sharingShown()) loadTeam(); }, 15000);
 setInterval(() => { if (!teamOn && !teamUnreadSince && !sharingShown()) loadTeam(); }, 60000);
 
+// Discussions: cards that belong to the team and not to one member (board_shared.py). They stand in the team's tab, under the inbox, in their
+// own groups, and nowhere else: they are not among `state.streams`, so nothing that goes over the board's cards finds one. On the page each is
+// drawn as a card, from `{ id: "disc-<its id>", disc: its row, title, updatedAt }`, so that opening, choosing, folding and scrolling work as for any other.
+// What stands in them is the words of colleagues. None of it goes to an agent from here: no pin, no Explain, no "Send to Claude".
+const DISC = "disc-", NEW_DISC = "newdisc";  // NEW_DISC: the draft of the form for a new one
+const discs = { can: false, cards: [], refused: [], hubOk: true, fetchedAt: null, read: false };  // the board's answer to `list`
+const discWhole = {};   // discussion id -> { key, card, lines, pending } as read last, or { key, wrong }
+const discReading = {}; // discussion id -> the key being read
+const discFrom = {};    // card id of an open one -> up to which line the person had read when they opened it: later lines keep their "new" while it is open
+const discMarked = {};  // discussion id -> the last line the board was told of as read
+let discDrawn = new Map(), discOpen = new Set(), discKnownNames = null;
+const discAsk = {};     // card id -> the number of the own line the person is asked about taking back
+function discRoute() { return !!(window.board && window.board.shared); }
+function discCards() { return discs.can && teamJoined() ? discs.cards : []; }
+function discCard(id) { return discCards().find(s => s.id === id); }
+async function readDiscs() {
+  if (!discRoute()) return;
+  let found;
+  try { found = await window.board.shared("list"); } catch (e) { return; }  // what the page has stays
+  const before = JSON.stringify([discs.can, discs.cards, discs.refused, discs.hubOk]);
+  Object.assign(discs, { can: found.can === true, refused: found.refused || [], hubOk: found.hubOk !== false, fetchedAt: found.fetchedAt, read: true,
+    cards: (found.cards || []).map(c => ({ id: DISC + c.id, disc: c, title: c.title, updatedAt: c.updatedAt })) });
+  const names = discs.cards.reduce((n, s) => n + s.disc.named, 0);
+  if (discKnownNames !== null && names > discKnownNames && alerts.on) chime(TEAM_TONES);
+  discKnownNames = names;
+  if (JSON.stringify([discs.can, discs.cards, discs.refused, discs.hubOk]) !== before) discRender();
+}
+// One discussion whole. `key` of its row changes with everything `read` gives.
+async function readDisc(s) {
+  const { id, key } = s.disc;
+  if (discReading[id] === key) return;
+  discReading[id] = key;
+  try { discWhole[id] = Object.assign({ key }, await window.board.shared("read", { card: id })); }
+  catch (e) { discWhole[id] = Object.assign({}, discWhole[id], { key, wrong: true }); setTimeout(() => { if (discWhole[id] && discWhole[id].wrong) { discWhole[id].key = ""; render(); } }, 3000); }
+  finally { if (discReading[id] === key) delete discReading[id]; }
+  discRender();
+}
+// The group of one: closed ones have their own. One that is closed while the person has it open stays where it was until they leave it.
+function discPlace(s) {
+  const own = s.disc.state === "closed" ? "closed" : "talks", open = splitShown() ? chosenId === s.id : expanded[s.id] === true;
+  return own === "closed" && open && discDrawn.get(s.id) === "talks" ? "talks" : own;
+}
+function shownDiscs(tab) { return isTeamKey(tab) && !state.query ? discCards() : []; }
+// Before and after a drawing: which are open, so that one just opened starts on the right tab and with what was new then.
+function discsDrawn() {
+  const shown = teamOn ? [] : shownDiscs(shownTab), open = shown.filter(s => splitShown() ? s.id === chosenId : expanded[s.id] === true);
+  discDrawn = new Map(shown.map(s => [s.id, discPlace(s)]));
+  discOpen = new Set(open.map(s => s.id));
+  for (const id of Object.keys(discFrom)) if (!discOpen.has(id)) delete discFrom[id];
+  for (const s of open) markDiscRead(s);
+}
+// The lines count as read once the newest of them was on the screen of somebody who is there.
+function markDiscRead(s) {
+  const c = s.disc, whole = discWhole[c.id], last = whole && whole.lines && whole.lines.length ? whole.lines[whole.lines.length - 1].n : 0;
+  if (tabs[s.id] !== "talk" || last <= Math.max(c.read, discMarked[c.id] || 0) || document.visibilityState !== "visible" || isAway()) return;
+  const box = document.getElementById("talk-" + s.id), newest = box && box.firstElementChild, pane = cardPane();
+  if (!newest || newest.getBoundingClientRect().top + 20 > Math.min(cardsBottom(pane), window.innerHeight) || newest.getBoundingClientRect().bottom < cardsTop(pane)) return;
+  discMarked[c.id] = last;
+  window.board.shared("mark", { card: c.id, read: last }).catch(() => { delete discMarked[c.id]; });
+}
+const markDiscs = () => { if (discOpen.size) for (const s of discCards()) if (discOpen.has(s.id)) markDiscRead(s); };
+for (const name of ["pointerup", "keyup", "pointermove", "scroll"]) document.addEventListener(name, markDiscs, { capture: true, passive: true });
+// What the server tells of a discussion is drawn once the mouse button is up again: a button drawn anew under it would lose the press.
+let discPressing = false, discLater = false;
+function discRender() { if (discPressing) discLater = true; else renderSoon(); }
+document.addEventListener("pointerdown", () => { discPressing = true; }, true);
+for (const name of ["pointerup", "pointercancel", "dragend", "blur"]) window.addEventListener(name, () => { discPressing = false; if (discLater) { discLater = false; renderSoon(); } }, true);
+
+function discName(person) { return person && person.id === myId() ? "You" : person && person.name || "Somebody"; }
+// The chat's lines, newest first, as chatLines gives a card's. What is on its way stands on top.
+function discLines(id) {
+  const s = discCard(id), whole = s && discWhole[s.disc.id];
+  return whole && whole.lines ? whole.lines.concat((whole.pending || []).map(line => Object.assign({ waits: true }, line))).slice().reverse() : [];
+}
+function discFrame(s) { const c = s.disc; return (c.named ? " need" : c.new ? " unread" : " wasread") + " st-" + discPlace(s); }
+function discPills(s) {
+  const c = s.disc, pill = (look, words, tip) => { const p = el("span", "pill " + look, words); if (tip) p.title = tip; return p; };
+  const pills = [c.named ? pill("you", "names you", "A line you have not read names you") : pill(c.state === "closed" ? "idle" : "running", c.state)];
+  if (c.new) pills.push(pill("incoming", c.new + " new", plural(c.new, "new line") + " since you last read"));
+  if (c.muted) pills.push(pill("sending", "muted", "New lines here show no mark. A line that names you still does."));
+  return pills.concat(el("span", "areatag", c.owner ? "by " + discName(c.owner).replace(/^You$/, "you") : "nobody's"));
+}
+// The row in the split view's list.
+function discRow(s) {
+  const row = el("button", "splitrow disc" + discFrame(s)), top = el("span", "toprow"), chips = el("span", "chips"), chipRow = el("span", "chiprow"); row.id = "row-" + s.id; row.dataset.stream = s.id;
+  if (s.id === chosenId) row.setAttribute("aria-current", "true");
+  top.append(el("span", "rowtitle", s.title), numberedParts({ unread: s.disc.new || s.disc.named }));
+  chips.append(...discPills(s)); chipRow.append(chips, el("span", "stream-meta rowstamp", stamp(s)));
+  row.append(top, chipRow);
+  row.title = [s.title, s.disc.outcome && s.disc.state === "closed" ? "What came out: " + s.disc.outcome : ""].filter(Boolean).join("\n");
+  row.addEventListener("click", () => selectCard(s.id));
+  return row;
+}
+function renderDisc(s, inPane) {
+  const c = s.disc, isOpen = inPane || expanded[s.id] === true, gutter = !inPane && dragsHere(), whole = discWhole[c.id];
+  const card = el("div", "stream disc" + discFrame(s)); card.dataset.stream = s.id;
+  const head = el(inPane ? "div" : "button", "stream-head" + (gutter ? " gutter" : "")); head.id = "head-" + s.id; head.setAttribute("aria-expanded", String(isOpen));
+  const title = el("span", "stream-title" + (inPane ? " panetitle" : "") + (isOpen ? "" : " oneline")), top = el("span", "toprow"), chips = el("span", "chips"), chipRow = el("span", "chiprow");
+  title.title = s.title; title.append(isOpen ? s.title : el("span", "titletext", s.title));
+  top.append(title, numberedParts({ unread: c.new || c.named }));
+  chips.append(...discPills(s)); chipRow.append(chips, el("span", "stream-meta", stamp(s)));
+  head.append(top, chipRow);
+  if (c.state === "closed" && c.outcome) head.append(el("span", "stream-line", "What came out: " + c.outcome));
+  if (!inPane) head.addEventListener("click", () => { expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
+  card.append(head);
+  if (!isOpen) return card;
+  head.className += " stick";
+  if (!discOpen.has(s.id) || !(s.id in discFrom)) {
+    discFrom[s.id] = c.read;
+    if (c.named || c.new || !tabs[s.id]) tabs[s.id] = c.named || c.new || !c.summary && c.state === "open" ? "talk" : "updates";
+  }
+  if (!whole || whole.key !== c.key) readDisc(s);
+  const things = whole && whole.card ? discThings(s, whole) : [], count = c.lines || "";
+  const shown = [["updates", "Summary", "", false], ["talk", "Chat", count, c.named > 0]].concat(things.length ? [["artifacts", "Artifacts", things.length, false]] : []);
+  if (whole && whole.card && !shown.some(t => t[0] === tabs[s.id])) tabs[s.id] = "updates";
+  const tab = drawnTab[s.id] = tabs[s.id];
+  card.append(cardTabBar(s, shown, tab));
+  const scene = el("div", "scene"), face = !(whole && whole.card) ? el("div", "face") : tab === "talk" ? discChat(s, whole) : tab === "artifacts" ? artifactsFace(s, things) : discSummary(s, whole);
+  if (!(whole && whole.card)) face.append(el("div", "empty", whole && whole.wrong ? "This discussion could not be read. The board tries again." : "Reading the discussion…"));
+  if (flipId === s.id) { face.classList.add("flip"); flipId = ""; }
+  scene.append(face);
+  const box = state.canWrite ? discBox(s, tab === "talk") : null;
+  card.append(...(tab === "talk" ? [box, scene] : [scene, box]).filter(Boolean));
+  return card;
+}
+// The Summary tab: what came out, the summary, and for its owner the way to change it.
+function discSummary(s, whole) {
+  const face = el("div", "face"), c = s.disc, { summary, outcome, owner } = whole.card, d = drafts["sum:" + s.id];
+  if (c.state === "closed" && outcome) { const box = el("div", "outcome"); box.id = "outcome-" + s.id; box.append(el("div", "sub", "What came out"), rich("p", null, outcome)); face.append(box); }
+  if (d) { face.append(discSummaryForm(s, whole, d)); return face; }
+  const written = summary.blocks.length > 0, who = owner ? owner.name : "Nobody";
+  if (written) { const box = renderBlocks(summary.blocks); box.id = "summary-" + s.id; face.append(box, el("div", "wait", "Written by " + discName(summary.by).replace(/^You$/, "you") + ", " + showTime(summary.at, "stamp") + " " + zoneLabel(logTime(summary.at)))); }
+  else face.append(el("div", "empty", c.leads ? "No summary yet. It says what this is about, and later what was said, for somebody who did not read the chat." : "No summary yet. " + who + " writes it."));
+  if (c.leads && state.canWrite) {
+    const row = el("div", "row"), edit = el("button", null, written ? "Edit the summary" : "Write the summary"); edit.id = "sumedit-" + s.id;
+    edit.addEventListener("click", () => { drafts["sum:" + s.id] = { reply: discText(summary.blocks), title: summary.title, version: summary.version, open: true, files: [] }; render(); focusFirst("sumtext-" + s.id); });
+    row.append(edit); face.append(row);
+  } else if (written && owner) face.append(el("div", "hint", who + " edits the summary, and closes the discussion. After a week without a sign of " + who + " everybody can."));
+  return face;
+}
+// A summary's blocks as text to edit. The board writes one paragraph with what was typed; other boards may write others.
+function discText(blocks) {
+  return blocks.map(b => b.t === "h" ? "## " + b.v : b.t === "code" ? "```\n" + b.v + "\n```" : b.t === "table" ? ((head) => pinTableMarkdown([head].concat(b.rows || []).map(r => r.join(" | ")).join("\n")))(b.head || []) : blockText(b)).join("\n\n");
+}
+// The form of the summary. When somebody else changed it meanwhile, the present one stands beside the text in the box, and the person puts the
+// two together: what they save then takes the place of the one they see.
+function discSummaryForm(s, whole, d) {
+  const { summary } = whole.card, moved = summary.version !== d.version, form = el("div", "teamform discform"); form.setAttribute("role", "group"); form.setAttribute("aria-label", "The summary");
+  const title = el("input", "line"), text = el("textarea"), mine = el("div", "stack");
+  title.id = "sumtitle-" + s.id; title.type = "text"; title.maxLength = 200; title.value = d.title || ""; title.setAttribute("aria-label", "Title"); title.addEventListener("input", () => { d.title = title.value; ready(); });
+  text.id = "sumtext-" + s.id; text.rows = 8; text.value = d.reply; text.placeholder = "What this is about, and what was said so far"; text.setAttribute("aria-label", "The summary"); text.addEventListener("input", () => { d.reply = text.value; });
+  noFilesHere(text);
+  mine.append(title, text);
+  if (moved) {
+    const pair = el("div", "twotexts"), theirs = el("div", "stack"), present = el("div", "present"); theirs.id = "sumpresent-" + s.id;
+    present.append(el("strong", null, summary.title), summary.blocks.length ? renderBlocks(summary.blocks) : el("div", "empty", "It is empty now."));
+    const line = el("div", "notechanged", discName(summary.by) + " changed the summary while you wrote. This is it now:"); line.setAttribute("role", "alert");
+    theirs.append(line, present); mine.prepend(el("div", "sub", "Yours, not saved"));
+    pair.append(theirs, mine); form.append(pair);
+  } else form.append(mine);
+  const row = el("div", "row"), save = el("button", "primary", moved ? "Save my text in its place" : "Save the summary"), cancel = el("button", null, "Cancel");
+  const ready = () => { save.disabled = sendingNow.has("sum:" + s.id) || !title.value.trim(); };
+  save.id = "sumsave-" + s.id; cancel.id = "sumcancel-" + s.id; ready();
+  const go = (anyway) => sendOnce("sum:" + s.id, async () => {
+    const body = { version: summary.version, text: d.reply, title: d.title };
+    try {
+      await window.board.shared("summary", Object.assign({ card: s.disc.id, press: pressId(d, JSON.stringify(body)) }, body, anyway ? { sendAnyway: anyway } : {}));
+      delete drafts["sum:" + s.id]; clearSendFailure(); await readDiscs();
+    } catch (e) {
+      if (e && e.present && discWhole[s.disc.id]) Object.assign(discWhole[s.disc.id].card, { summary: e.present });
+      else if (!heldBack(d, e)) discWrong(d, e);
+    }
+  });
+  save.addEventListener("click", () => { d.wrong = ""; go(); }); cancel.addEventListener("click", () => { delete drafts["sum:" + s.id]; render(); focusFirst("sumedit-" + s.id); });
+  row.append(save, cancel); form.append(...heldLine(d, go, "Post anyway"), ...wrongLine(d), row);
+  return form;
+}
+// What went wrong at a press that needs the team's server, beside the text, which stays.
+function discWrong(d, e) { d.wrong = (e instanceof TypeError ? SERVER_DOWN : e && e.noAnswer ? NO_ANSWER : "Not done: " + (e && e.message || "the board's server refused") + ". Your text is kept."); render(); }
+function wrongLine(d) { if (!d.wrong) return []; const line = el("div", "notechanged", d.wrong); line.setAttribute("role", "alert"); return [line]; }
+function noFilesHere(box) {
+  const files = (transfer) => Array.from(transfer && transfer.files || []), say = () => sayBelow("Files do not go into a discussion yet. Put a link to it.");
+  box.addEventListener("paste", (ev) => { if (files(ev.clipboardData).length && !ev.clipboardData.getData("text/plain")) { ev.preventDefault(); say(); } });
+  box.addEventListener("dragover", (ev) => { if (ev.dataTransfer && Array.from(ev.dataTransfer.types || []).includes("Files")) ev.preventDefault(); });
+  box.addEventListener("drop", (ev) => { if (files(ev.dataTransfer).length) { ev.preventDefault(); say(); } });
+}
+
+// The Chat tab, newest line first.
+function discChat(s, whole) {
+  const face = el("div", "face"), lines = discLines(s.id), chat = chatOf(s.id), end = chatEnd(lines, chat.first);
+  if (!lines.length) { face.append(el("div", "empty", "Nothing written yet.")); return face; }
+  chat.matches = chatMatches(lines.map(line => line.text || ""), chat.find); chat.rest = 0;
+  if (chat.at >= chat.matches.length) chat.at = -1;
+  if (lines.length > CHAT_LAST) face.append(chatFind(s, chat));
+  const box = el("div", "talk"), current = chat.at >= 0 ? chat.matches[chat.at] : -1; box.id = "talk-" + s.id;
+  lines.slice(0, end).forEach((line, n) => {
+    const drawn = discLine(s, line);
+    if (chat.matches.includes(n)) drawn.className += n === current ? " hit current" : " hit";
+    box.append(drawn);
+  });
+  face.append(box);
+  const links = chatLinks(lines, end), row = el("div", "row");
+  for (const [label, first] of links) { const b = el("button", "linkbtn", label); b.addEventListener("click", () => showLines(s.id, first)); row.append(b); }
+  if (links.length) face.append(row);
+  return face;
+}
+function discLine(s, line) {
+  const me = myId(), own = line.waits || line.by.id === me, box = el("div", "said" + (own ? "" : " team")), who = el("div", "who"); box.id = "line-" + s.id + "-" + (line.n || line.id);
+  who.append(el("b", null, own ? "You" : line.by.name));
+  if (line.waits) {
+    who.append(discs.hubOk ? " · on its way" : " · waits for the team's server");
+    box.append(who, replyText("", line.text));
+    return box;
+  }
+  who.append(" · " + showTime(line.at, "stamp") + " " + zoneLabel(logTime(line.at)));
+  const isNew = !own && !line.withdrawn && line.n > (discFrom[s.id] || 0) && (s.disc.follows && !s.disc.muted || line.names.includes(me));
+  if (isNew) { box.className += " fresh"; who.append(" ", el("span", "newtag", line.names.includes(me) ? "new, names you" : "new")); }
+  if (line.withdrawn) { box.append(who, el("div", "wait", line.withdrawn.by.id === line.by.id ? (own ? "You" : line.by.name) + " took this line back." : discName(line.withdrawn.by) + " took this line away.")); return box; }
+  box.append(who, replyText("", line.text));
+  if (!own || !state.canWrite) return box;
+  if (discAsk[s.id] !== line.n) {
+    const back = el("button", "linkbtn takeback", "Take it back"); back.id = "takeback-" + s.id + "-" + line.n;
+    back.addEventListener("click", () => { discAsk[s.id] = line.n; render(); focusFirst("takebackno-" + s.id); });
+    who.append(" ", back);
+    return box;
+  }
+  const ask = el("div", "teamform"), row = el("div", "row"), d = discAskDraft(s, line.n), yes = el("button", "primary", "Take it back"), no = el("button", null, "Leave it"), done = () => { delete discAsk[s.id]; };
+  yes.id = "takebackyes-" + s.id; no.id = "takebackno-" + s.id; yes.disabled = no.disabled = sendingNow.has("takeback:" + s.id);
+  yes.addEventListener("click", () => sendOnce("takeback:" + s.id, async () => {
+    d.wrong = "";
+    try { await window.board.shared("withdraw", { card: s.disc.id, line: line.n, press: pressId(d, "withdraw") }); done(); await readDiscs(); } catch (e) { discWrong(d, e); }
+  }));
+  no.addEventListener("click", () => { done(); render(); focusFirst("takeback-" + s.id + "-" + line.n); });
+  row.append(yes, no); ask.append(el("div", null, "Take this line back? Its words go for everybody. That a line was here stays."), ...wrongLine(d), row); box.append(ask);
+  return box;
+}
+const discAskDrafts = {};
+function discAskDraft(s, n) { const key = s.id + " " + n; return discAskDrafts[key] || (discAskDrafts[key] = {}); }
+
+// The box for the team, and the menu with what else one can do here.
+function discBox(s, inTop) {
+  const bar = el("div", "notebar toperson" + (inTop ? " intop" : "")), row = el("div", "noterow"), dk = "ask:" + s.id, d = boxOf(s), text = el("textarea"), post = el("button", "primary", "Post to the team"); bar.id = "notebar-" + s.id;
+  text.id = "ask-" + s.id; text.value = d.reply; text.placeholder = "Write to the team. @ and a name tells that person"; text.setAttribute("aria-label", "Write to the team on " + s.title);
+  const said = namesLine(text), press = (anyway) => {
+    const words = text.value.trim(); if (!words) return;
+    const names = namedIn(words), one = takeOut(dk, d, JSON.stringify([words, names]), { reply: words, files: [], names, target: { name: "the team" } });
+    emptyBox(d); text.value = ""; closeAt(); showSending(dk, row);
+    if (one) postDisc(s, one, anyway);
+  };
+  text.addEventListener("input", () => { d.reply = text.value; });
+  watchAt(text); noFilesHere(text);
+  post.id = "post-" + s.id; post.addEventListener("click", () => press());
+  enterSends(text, () => press());
+  row.append(text, post, actionsMenu(s, discActions(s)));
+  const going = sendingLines(dk);
+  bar.append(...discRefused(s), ...notSentLines(dk, text.id, one => postDisc(s, one)), ...heldLine(d, (held) => press(held), "Post anyway"), row, said, ...(going ? [going] : []));
+  if (!discs.hubOk) bar.append(el("div", "wait", "The team's server does not answer. What you post here goes out when it does."));
+  return bar;
+}
+function postDisc(s, one, anyway) {
+  const dk = "ask:" + s.id, { reply: text, names } = one.shown;
+  return sendOnce(dk + " " + one.press, async () => {
+    try {
+      await window.board.shared("line", Object.assign({ card: s.disc.id, text, names, press: one.press }, anyway ? { sendAnyway: anyway } : {}));
+      clearSendFailure(); await readDiscs();
+      const now = discCard(s.id); if (now) await readDisc(now);  // the chat has it before the line that says it is being sent goes
+      noLongerOnTheWay(dk, one);
+    } catch (e) { bringBack(dk, one); const d = boxOf(s); if (d.back !== one || !heldBack(d, e)) fail(e); }
+  });
+}
+// The person's lines that the team's server did not take, with why. One for a discussion that is gone stands above the group.
+function discRefused(s) {
+  return discs.refused.filter(one => s ? DISC + one.card === s.id : !discCard(DISC + one.card)).map(one => {
+    const line = said("You, not posted" + (s ? "" : ", in " + (one.title || "a discussion")), one.text), row = el("div", "row"), again = el("button", "small", "Put it in the box"), off = el("button", "small", "Put it away"); line.id = "refused-" + one.press; line.className += " refused";
+    const drop = () => window.board.shared("drop", { press: one.press }).then(readDiscs, fail);
+    again.addEventListener("click", () => { const d = boxOf(s); if (d.reply.trim()) { sayBriefly("Send what is in the box first, or clear it."); return; } d.reply = one.text; drop(); render(); focusFirst("ask-" + s.id); });
+    off.addEventListener("click", drop);
+    row.append(...(s ? [again, off] : [copyButton(one.text), off])); line.append(el("div", "wait", one.why), row);
+    return line;
+  });
+}
+function discActions(s) {
+  const c = s.disc, act = (label, press) => { const b = el("button", null, label); b.addEventListener("click", press); return b; };
+  const mark = (body) => () => window.board.shared("mark", Object.assign({ card: c.id }, body)).then(readDiscs, fail);
+  const entries = [c.muted ? act("Unmute", mark({ mute: false })) : c.follows ? act("Mute", mark({ mute: true })) : act("Follow", mark({ follow: true }))];
+  if (c.state === "closed") entries.push(act("Open again", () => sendOnce("open:" + s.id, async () => {
+    try { await window.board.shared("open", { card: c.id, press: pressId({}, "open") }); clearSendFailure(); await readDiscs(); } catch (e) { sayNotDone(e); }
+  })));
+  else if (c.leads) entries.push(act("Close...", () => openPanel(s, "discclose")));
+  if (c.mayDelete) entries.push(act("Delete...", () => openPanel(s, "discdelete")));
+  return entries;
+}
+function sayNotDone(e) { if (e instanceof TypeError || e && e.noAnswer) fail(e); else sayBriefly("Not done: " + (e && e.message || "the board's server refused") + "."); }
+function discCloseForm(s) {
+  const key = "out:" + s.id, d = drafts[key] || (drafts[key] = { reply: "", files: [] }), form = el("div", "teamform"), box = el("textarea"), row = el("div", "row"), yes = el("button", "primary", "Close the discussion"), no = el("button", null, "Leave it open");
+  form.setAttribute("role", "group"); form.setAttribute("aria-label", "Close the discussion");
+  box.id = "discclose-" + s.id; box.rows = 2; box.maxLength = 500; box.value = d.reply; box.placeholder = "What came out, in one sentence"; box.setAttribute("aria-label", "What came out, in one sentence");
+  const ready = () => { yes.disabled = sendingNow.has(key) || !box.value.trim(); };
+  box.addEventListener("input", () => { d.reply = box.value; ready(); }); noFilesHere(box);
+  const go = (anyway) => sendOnce(key, async () => {
+    d.wrong = "";
+    try {
+      await window.board.shared("close", Object.assign({ card: s.disc.id, outcome: d.reply, press: pressId(d, d.reply) }, anyway ? { sendAnyway: anyway } : {}));
+      delete drafts[key]; clearSendFailure(); await readDiscs(); closePanel(true);
+    } catch (e) { if (!heldBack(d, e)) discWrong(d, e); }
+  });
+  yes.id = "discclosed-" + s.id; no.id = "discopen-" + s.id; yes.addEventListener("click", () => go()); no.addEventListener("click", () => closePanel(true)); enterSends(box, () => go()); ready();
+  row.append(yes, no);
+  form.append(el("div", "sub", "Close the discussion"), el("div", "hint", "Everybody sees the sentence, goes on writing here if they like, and can open it again."), box, ...heldLine(d, go, "Post anyway"), ...wrongLine(d), row);
+  return form;
+}
+function discDeleteForm(s) {
+  const c = s.disc, d = discAskDraft(s, "delete"), form = el("div", "teamform"), row = el("div", "row"), yes = el("button", "primary", "Yes, delete it"), no = el("button", null, "Leave it"), mine = team.link.name, all = c.writers.map(name => name === mine ? "you" : name).sort((a, b) => (b === "you") - (a === "you"));
+  form.setAttribute("role", "group"); form.setAttribute("aria-label", "Delete the discussion");
+  yes.id = "discdeleted-" + s.id; no.id = "discdelete-" + s.id; yes.disabled = no.disabled = sendingNow.has("delete:" + s.id);
+  yes.addEventListener("click", () => sendOnce("delete:" + s.id, async () => {
+    d.wrong = "";
+    try { await window.board.shared("delete", { card: c.id, press: pressId(d, "delete") }); closePanel(false); clearSendFailure(); await readDiscs(); sayBelow("The discussion is deleted."); } catch (e) { discWrong(d, e); }
+  }));
+  no.addEventListener("click", () => closePanel(true));
+  row.append(yes, no);
+  form.append(el("div", "sub", "Delete the discussion"), el("div", null, (!all.length ? "Nobody wrote on it yet." : all.length === 1 ? (all[0] === "you" ? "Only you wrote on it." : "One person wrote on it: " + all[0] + ".") : all.length + " people wrote on it: " + andWords(all) + ".") + " It goes for everybody, with every line, and nobody can bring it back."), ...wrongLine(d), row);
+  return form;
+}
+// The links that came up in the chat, the summary and the outcome, as the Artifacts tab of a card has them.
+function discThings(s, whole) {
+  const { linksOf, blockLinks, add, sources } = thingReader(s.id), { summary, outcome, state: now, updatedAt } = whole.card;
+  for (const line of whole.lines) if (line.text) add(discName(line.by), line.at, { talk: String(line.n) }, linksOf(line.text));
+  for (const b of summary.blocks) add(discName(summary.by), summary.at, { block: "summary" }, blockLinks(b));
+  if (now === "closed" && outcome) add("", updatedAt, { block: "outcome" }, linksOf(outcome));
+  return thingsOf(sources);
+}
+function goToDiscSource(s, place) {
+  tabs[s.id] = place.talk ? "talk" : "updates";
+  if (place.talk) { const lines = discLines(s.id), at = lines.findIndex(line => String(line.n) === place.talk); if (at >= 0) revealLine(chatOf(s.id), lines, at); }
+  flipId = s.id; render();
+  const target = document.getElementById(place.talk ? "line-" + s.id + "-" + place.talk : place.block + "-" + s.id) || document.getElementById("head-" + s.id);
+  target.classList.add("jumpmark"); jumpMark = { id: target.id, at: Date.now(), card: s.id, source: place }; scrollToTarget(target);
+}
+
+// Naming somebody: "@" and a name of the team, chosen from the list that opens at the "@", or typed.
+function teamOthers() { return (team && team.members || []).filter(m => m.id !== myId()); }
+// The ids of those a text names. A longer name counts before a shorter one that it begins with.
+function namedIn(text) {
+  let rest = text; const found = [];
+  for (const m of teamOthers().slice().sort((a, b) => b.name.length - a.name.length)) {
+    const at = new RegExp("(^|[^\\p{L}\\p{N}_@])@" + m.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\p{L}\\p{N}_])", "giu"), same = teamOthers().filter(o => o.name.toLowerCase() === m.name.toLowerCase());
+    if (!at.test(rest)) continue;
+    rest = rest.replace(at, "$1 "); found.push(...same.map(o => o.id));
+  }
+  return [...new Set(found)];
+}
+// Under a box: who of those named does not hear of it, since their board is older. The hub knows that of boards that connected (`shared` in the roster).
+function namesLine(box) {
+  const line = el("div", "wait"); line.id = "names-" + box.id; line.setAttribute("role", "status");
+  const show = () => {
+    const named = namedIn(box.value), deaf = teamOthers().filter(m => m.shared === false && named.includes(m.id)).map(m => m.name);
+    const words = !deaf.length ? "" : andWords(deaf) + (deaf.length === 1 ? " does not hear of it: that board is older and shows no discussions." : " do not hear of it: their boards are older and show no discussions.");
+    if (line.textContent !== words) line.textContent = words;
+  };
+  box.addEventListener("input", show); show();
+  return line;
+}
+let naming = null;  // the open list: { id: of the box, start: where the "@" stands, found: the members, on: the marked one }
+function closeAt() {
+  const box = naming && document.getElementById(naming.id); naming = null; document.getElementById("atRoot").replaceChildren();
+  if (box) { box.removeAttribute("aria-activedescendant"); box.removeAttribute("aria-controls"); }
+}
+// What is typed after an "@" that begins a word, up to the caret, and who fits.
+function lookAt(box) {
+  const typed = box.selectionStart === box.selectionEnd ? /(?:^|[^\p{L}\p{N}_@])@([^\n@]{0,40})$/u.exec(box.value.slice(0, box.selectionStart)) : null, asked = typed ? searchFold(typed[1]) : "";
+  const found = typed ? teamOthers().filter(m => searchFold(m.name).startsWith(asked) || asked && searchFold(m.name).split(/\s+/).some(part => part.startsWith(asked))) : [];
+  if (!found.length || found.length === 1 && searchFold(found[0].name) === asked) { if (naming) closeAt(); return; }
+  const start = box.selectionStart - typed[1].length - 1;
+  naming = { id: box.id, start, found, on: naming && naming.id === box.id && naming.start === start ? Math.min(naming.on, found.length - 1) : 0 };
+  drawAt();
+}
+function drawAt() {
+  const box = naming && document.getElementById(naming.id);
+  if (!naming) return;
+  if (!box || document.activeElement !== box) { closeAt(); return; }
+  const list = el("div", "picklist atlist"); list.id = "atlist"; list.setAttribute("role", "listbox"); list.setAttribute("aria-label", "Whom it names");
+  naming.found.forEach((m, n) => {
+    const b = el("button"); b.type = "button"; b.id = "at-" + n; b.tabIndex = -1; b.setAttribute("role", "option"); b.setAttribute("aria-selected", String(n === naming.on));
+    b.append(m.name); if (m.shared === false) b.append(el("span", "wait", " an older board, hears nothing"));
+    b.addEventListener("mousedown", (ev) => ev.preventDefault());  // the box keeps the focus
+    b.addEventListener("click", () => takeAt(n));
+    list.append(b);
+  });
+  document.getElementById("atRoot").replaceChildren(list);
+  box.setAttribute("aria-controls", "atlist"); box.setAttribute("aria-activedescendant", "at-" + naming.on);
+  placeAt();
+  list.children[naming.on].scrollIntoView({ block: "nearest" });
+}
+function placeAt(scrolled) {
+  const list = document.querySelector("#atRoot > .picklist"), box = naming && document.getElementById(naming.id);
+  if (!list || !box) return;
+  const r = box.getBoundingClientRect();
+  if (scrolled && (r.bottom < 0 || r.top > window.innerHeight)) { closeAt(); return; }
+  placeBeside(list, r, r.left);
+}
+function takeAt(n) {
+  const box = document.getElementById(naming.id), { start, found } = naming, end = box.selectionStart, name = "@" + found[n].name + " ", after = box.value.slice(end).replace(/^ /, "");
+  closeAt(); box.focus({ preventScroll: true });
+  box.value = box.value.slice(0, start) + name + after; box.setSelectionRange(start + name.length, start + name.length);
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+}
+// Before enterSends on the same box: while the list is open, Enter takes the marked name and sends nothing.
+function watchAt(box) {
+  box.setAttribute("aria-autocomplete", "list");
+  box.addEventListener("input", (ev) => { if (!ev.isComposing) lookAt(box); });
+  box.addEventListener("click", () => lookAt(box));
+  box.addEventListener("keyup", (ev) => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(ev.key)) lookAt(box); });
+  box.addEventListener("keydown", (ev) => {
+    if (!naming || naming.id !== box.id || ev.isComposing || ev.keyCode === 229) return;
+    const step = ev.key === "ArrowDown" ? 1 : ev.key === "ArrowUp" ? -1 : 0;
+    if (step) { naming.on = (naming.on + step + naming.found.length) % naming.found.length; drawAt(); }
+    else if ((ev.key === "Enter" || ev.key === "Tab") && !ev.shiftKey) takeAt(naming.on);
+    else if (ev.key === "Escape") closeAt();
+    else return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+  });
+}
+document.addEventListener("focusin", (ev) => { if (naming && ev.target.id !== naming.id) closeAt(); });
+document.addEventListener("pointerdown", (ev) => { if (naming && ev.target.id !== naming.id && !ev.target.closest("#atRoot")) closeAt(); });
+document.addEventListener("scroll", (ev) => { if (naming && !(ev.target.closest && ev.target.closest("#atRoot"))) placeAt(true); }, true);
+window.addEventListener("resize", () => placeAt());
+
+// A new discussion: a title and the first line of its chat. The form stands above the cards, as the one for a new card.
+const discForm = document.getElementById("discForm"), discTitle = document.getElementById("discTitle"), discText1 = document.getElementById("discText");
+function newDisc() { return drafts[NEW_DISC] || (drafts[NEW_DISC] = { reply: "", title: "", open: true, files: [] }); }
+function openNewDisc() { newDisc(); showNewDisc(); discForm.scrollIntoView({ block: "nearest" }); discTitle.focus(); }
+function showNewDisc() {
+  const d = drafts[NEW_DISC], gone = !d || !discs.can || !teamJoined() || teamOn;
+  if (discForm.hidden !== gone) discForm.hidden = gone;
+  if (gone) return;
+  if (discTitle.value !== (d.title || "")) discTitle.value = d.title || "";
+  if (discText1.value !== d.reply) discText1.value = d.reply;
+  document.getElementById("discWrong").replaceChildren(...heldLine(d, postNewDisc, "Post anyway"), ...wrongLine(d));
+  document.getElementById("discPost").disabled = sendingNow.has(NEW_DISC) || !(d.title || "").trim() || !d.reply.trim();
+}
+function postNewDisc(anyway) {
+  const d = newDisc(), body = { title: d.title.trim(), text: d.reply.trim() };
+  if (!body.title || !body.text) return;
+  body.names = namedIn(body.text); d.wrong = "";
+  return sendOnce(NEW_DISC, async () => {
+    try {
+      const made = await window.board.shared("create", Object.assign({ press: pressId(d, JSON.stringify(body)) }, body, anyway ? { sendAnyway: anyway } : {}));
+      delete drafts[NEW_DISC]; clearSendFailure(); await readDiscs(); showDisc(DISC + made.card);
+    } catch (e) { if (!heldBack(d, e)) discWrong(d, e); }
+  });
+}
+// Goes to a discussion on the team's tab and opens it on its chat.
+function showDisc(id) {
+  if (!teamTab()) return;
+  if (state.query) { searchBox.value = ""; searchChanged(); }
+  if (chosenTab() !== teamTab().key) { personActed(); keepPlace(); chooseTab(teamTab().key); putCardsBack(teamTab().key); }
+  const s = discCard(id); if (!s) { render(); return; }
+  openedStates.add(discPlace(s)); expanded[id] = true; chooseCard(id); tabs[id] = "talk"; render();
+  const row = document.getElementById((splitShown() ? "row-" : "head-") + id); if (row) row.scrollIntoView({ block: "nearest" });
+}
+document.getElementById("addDisc").addEventListener("click", () => { showAddMenu(false); openNewDisc(); });
+discTitle.addEventListener("input", () => { newDisc().title = discTitle.value; showNewDisc(); });
+discText1.addEventListener("input", () => { newDisc().reply = discText1.value; showNewDisc(); });
+discTitle.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); discText1.focus(); } });
+watchAt(discText1); noFilesHere(discText1); enterSends(discText1, () => postNewDisc());
+discText1.after(namesLine(discText1));
+discForm.addEventListener("submit", (ev) => { ev.preventDefault(); postNewDisc(); });
+document.getElementById("discCancel").addEventListener("click", () => { delete drafts[NEW_DISC]; closeAt(); showNewDisc(); keepDrafts(); addButton.focus(); });
+// The head of the group, with its whole name and the way to a new one.
+function discsHead(count) {
+  const row = el("div", "row dischead"), add = el("button", "linkbtn", "New discussion"); add.id = "newDiscLink"; add.addEventListener("click", openNewDisc);
+  row.append(el("div", "sub", "Discussions"), ...(state.canWrite ? [add] : []));
+  return [row, ...discRefused(null), ...(count ? [] : [el("div", "empty", "No open discussion. In one everybody on the team writes, on any topic.")])];
+}
+// Words begun on a discussion of a team the board has left wait on the Team page, as those of a note do.
+function leaveDiscs(key) {
+  for (const [id, d] of Object.entries(drafts)) {
+    if (!/^(ask|sum|out):disc-/.test(id) && id !== NEW_DISC) continue;
+    const s = discs.cards.find(one => id.endsWith(":" + one.id)), words = [d.reply].concat((d.notSent || []).map(one => one.shown.reply)).filter(text => String(text || "").trim());
+    delete drafts[id];
+    if (words.length) sendingTo["left:" + key + ":" + id] = { text: words.join("\n\n"), to: [], waits: true, left: s ? "the discussion “" + s.title + "”" : "a discussion" };
+  }
+  Object.assign(discs, { can: false, cards: [], refused: [], read: false }); discKnownNames = null;
+  for (const held of [discWhole, discFrom, discMarked, discAsk]) for (const id of Object.keys(held)) delete held[id];
+}
+
 function start() {
   const timer = setTimeout(() => { if (state.loaded < COLLECTIONS.length) { state.error = "The board's store did not answer. Reload the page, or open the board again from your coding agent."; render(); } }, 10000);
   const seen = new Set();
@@ -10104,6 +10644,7 @@ readDrafts();
   if (window.board) window.board.onListening(listeningChanged);
   if (window.board && window.board.onTurn) window.board.onTurn(turnsChanged);
   if (window.board && window.board.onWork) window.board.onWork(workChanged);
+  if (discRoute()) window.board.onShared(readDiscs);
   if (knowRoute()) { window.board.onKnowledge(readKnowledge); readKnowledge(); }
   if (hashTab() && window.board && window.board.team) openTeamAddress(hashTab());
   else loadTeam();
