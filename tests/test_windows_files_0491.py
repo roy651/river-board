@@ -297,7 +297,7 @@ class FilesTest(LinkCase):
         with reads_refused("team.json", ALWAYS), mock.patch.object(board_team.threading, "Thread") as thread:
             self.link.start()
             self.assertTrue(self.link.pending(), "the server may end while a removal waits")
-        self.assertEqual(thread.call_count, 3)
+        self.assertEqual(thread.call_count, 4)  # the receiver, the sender, the cache, and the discussions
 
     def test_track_keeps_the_words_of_the_file(self):
         self.write("outbox.json", [])

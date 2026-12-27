@@ -25,6 +25,12 @@ def press():
 
 
 class DiscussionCase(NotesCase):
+    def joined(self, name):
+        """A member whose board has heard that the hub keeps discussions."""
+        member = super().joined(name)
+        self.until(lambda: self.ask_board(member, "list")["can"])
+        return member
+
     def ask_board(self, member, act, status=200, origin=True, **body):
         """What the page of this member's board gets for an act on discussions. A browser names the page's address in Origin."""
         connection = http.client.HTTPConnection("127.0.0.1", member.info["port"], timeout=30)

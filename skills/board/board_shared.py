@@ -423,8 +423,6 @@ class SharedCards:
         """A new discussion, and its first line."""
         if not self.on_team():
             raise Refused(409, "this board is not on a team")
-        if not self.can:
-            raise Refused(409, OLDER_HUB)
         press, title = self.press_of(body), one_line(body.get("title"))
         if not 1 <= len(title) <= TITLE_MAX:
             raise Refused(400, "a discussion needs a title of 1 to " + str(TITLE_MAX) + " characters")
@@ -481,6 +479,8 @@ class SharedCards:
             self.link.mark_removed(401)
         if status == 409 and isinstance(answer.get("present"), dict):
             raise Changed(str(answer.get("error")), answer["present"])
+        if status == 404 and act == "create":
+            raise Refused(409, OLDER_HUB)
         if status != 200:
             raise Refused(status, str(answer.get("error")))
         try:

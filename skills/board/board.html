@@ -892,6 +892,8 @@ mark.hit { background: var(--warn-soft); color: inherit; }
 .outcome { border-left: 3px solid var(--ok); padding: 2px 0 2px 12px; }
 .outcome p { margin: 0; }
 .discform textarea { width: 100%; box-sizing: border-box; }
+/* While the summary is written, the box for the chat does not stay in view over it. */
+.stream:has(.discform) > .notebar { position: relative; bottom: auto; }
 .twotexts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px 20px; align-items: start; }
 .present { border: 1px solid var(--line); border-radius: 4px; padding: 10px 12px; max-height: 50vh; overflow: auto; }
 .atlist > button .wait { font-weight: 400; }
@@ -10495,7 +10497,8 @@ function drawAt() {
   document.getElementById("atRoot").replaceChildren(list);
   box.setAttribute("aria-controls", "atlist"); box.setAttribute("aria-activedescendant", "at-" + naming.on);
   placeAt();
-  list.children[naming.on].scrollIntoView({ block: "nearest" });
+  const marked = list.children[naming.on].getBoundingClientRect(), shown = list.getBoundingClientRect();
+  if (marked.bottom > shown.bottom) list.scrollTop += (marked.bottom - shown.bottom + 4) / pageZoom();
 }
 function placeAt(scrolled) {
   const list = document.querySelector("#atRoot > .picklist"), box = naming && document.getElementById(naming.id);
@@ -10534,7 +10537,7 @@ window.addEventListener("resize", () => placeAt());
 // A new discussion: a title and the first line of its chat. The form stands above the cards, as the one for a new card.
 const discForm = document.getElementById("discForm"), discTitle = document.getElementById("discTitle"), discText1 = document.getElementById("discText");
 function newDisc() { return drafts[NEW_DISC] || (drafts[NEW_DISC] = { reply: "", title: "", open: true, files: [] }); }
-function openNewDisc() { newDisc(); showNewDisc(); discForm.scrollIntoView({ block: "nearest" }); discTitle.focus(); }
+function openNewDisc() { newDisc(); showNewDisc(); discTitle.focus(); }
 function showNewDisc() {
   const d = drafts[NEW_DISC], gone = !d || !discs.can || !teamJoined() || teamOn;
   if (discForm.hidden !== gone) discForm.hidden = gone;
@@ -10562,7 +10565,7 @@ function showDisc(id) {
   if (chosenTab() !== teamTab().key) { personActed(); keepPlace(); chooseTab(teamTab().key); putCardsBack(teamTab().key); }
   const s = discCard(id); if (!s) { render(); return; }
   openedStates.add(discPlace(s)); expanded[id] = true; chooseCard(id); tabs[id] = "talk"; render();
-  const row = document.getElementById((splitShown() ? "row-" : "head-") + id); if (row) row.scrollIntoView({ block: "nearest" });
+  if (splitShown()) showRow(id); else scrollToTarget(document.getElementById("head-" + id));
 }
 document.getElementById("addDisc").addEventListener("click", () => { showAddMenu(false); openNewDisc(); });
 discTitle.addEventListener("input", () => { newDisc().title = discTitle.value; showNewDisc(); });

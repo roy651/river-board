@@ -57,8 +57,8 @@ def page_function(name, html=None):
     while True:
         depth += {"{": 1, "}": -1}.get(html[index], 0)
         index += 1
-        if depth == 0:
-            return html[start:index]
+        if depth == 0:  # a card's drawing goes on in the function of its row of tabs
+            return html[start:index] + ("\n" + page_function("cardTabBar", html) if name == "renderStream" else "")
 
 
 # The page's helpers that decide a card's session and draw its session chip.
@@ -82,6 +82,8 @@ for (const [name, plain] of Object.entries({ explainCosts: () => "", drawExplain
   drawNewFormNames() {}, newCardSession: () => "home", newFormKept: () => null, keepDrafts() {}, showPhonePossible() {}, commandBox: () => null, blockedNote: () => null,
   movedUp: () => false, placeKey: (s) => stateKey(s), doingPill: () => [], panelKey: null, drawPlacePanel() {}, holdPlaces() {}, cardsInView: () => [], letGo: () => false, leftFor: null, liveCardOf: () => "" }))
   if (!(name in globalThis)) globalThis[name] = plain;
+// Nor of the team's discussions, which test_discussions_page_0580.py shows.
+Object.assign(globalThis, { discCard: () => undefined, discCards: () => [], shownDiscs: () => [], discsDrawn() {}, showNewDisc() {}, drawAt() {}, discs: { can: false } });
 // Nor of a team, whose tab test_team_tab_0560.py shows, nor of finished and waiting cards, notes to teammates, and where the person was (test_page_0430.py shows them).
 Object.assign(globalThis, { teamTab: () => null, onTeamTab: () => false, boxPeople: () => [], knowsPeople: () => false, rosterUnread: () => false, placePickList() {}, drawPickList() {}, placeMoved() {}, unseenWords: () => [], exchangesOf: () => [], heldLine: () => [], takenNote: () => null, followsQuietly: () => false, teamOn: false, finishedUnread: () => false, blockerOf: () => null, waitLines: () => [], waitsOf: () => [], notPassed: () => false, waitersLines: () => [], noteArea: () => [], heldNotes: () => null, noteBegun: (d) => d.note !== undefined, canReopen: () => false, panel: null, checkPanel() {},
   onlyRead: () => null, comeBack() {}, settlePlace() {}, keepPlaceSoon() {}, goToTab: (key) => { chooseTab(key); render(); }, drawnTab: {}, listed: [],
