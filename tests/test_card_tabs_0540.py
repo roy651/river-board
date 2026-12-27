@@ -221,13 +221,13 @@ const look = async (view) => {
 };
 byId("head-w1").click(); await wait(50); finish({ board: await look("stacked"), split: await look("split") });
 """
-        for width in (400, 900, 1280):
+        for width in (400, 480, 900, 1280):
             result = self.at_width(width, fixture, script)
             for view in ("board", "split"):
                 with self.subTest(width=width, view=view):
                     seen = result[view]
                     # In a narrow card the box has a row of its own, and the two buttons stand under it.
-                    if width > 400:
+                    if width > 480:
                         self.assertFalse(seen["under"])
                     self.assertEqual([name for name, holds in seen.items() if not holds and name != "under"], [])
 

@@ -115,7 +115,7 @@ class ExplainTest(BoardTest):
         self.assertNotEqual(Path(call["cwd"]).resolve(), self.project.resolve())
         self.assertFalse(Path(call["cwd"]).exists())
         prompt = call["stdin"]
-        for part in ["The canary veto trips on one flake.", "Title: Gate check", "State: running", "Summary: Checking the canary veto.",
+        for part in ["The canary veto trips on one flake.", "Title: Gate check", "State: running", "Line under the title: Checking the canary veto.",
                      "- 13 of 200 tasks", "chat line 19", "chat line 05", "BEGIN CLICKED PIECE", "END CARD"]:
             self.assertIn(part, prompt)
         self.assertNotIn("chat line 04", prompt)  # only the last 15 chat lines
