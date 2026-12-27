@@ -3154,7 +3154,7 @@ class TeamLink:
 
     def writeback(self, body):
         """Write back on an answer, and Write again on a wait: {card, item, text, waits, to, seen, clientId, sendAnyway}. A note of its own for the hub, which
-        names the first one by its first line. `to` is whom the form named (writes_to), `seen` the answers it stood under. One that came meanwhile stays, unread. The same
+        names the first one by its first line. `to` is whom the form named (writes_to), `seen` the answers it stood under. One that came meanwhile stays, unread, and so do those of anybody it does not go to. The same
         item goes on waiting, for them (`waits`) and for whoever still owes an answer. An answer to an FYI note has no wait yet, and gets one."""
         self.require_link()
         text, waits = body.get("text"), body.get("waits") is not False
@@ -3177,6 +3177,9 @@ class TeamLink:
             left = board_notes.not_shown(data, body["seen"] if isinstance(body.get("seen"), list) else [])
             read = [reply for reply in board_notes.replies_of(data) if reply not in left]
             to = self.writes_to(body, note, read)
+            # Writing to one of them leaves what the others answered as it is, unread.
+            ids = {member["id"] for member in to}
+            left = [reply for reply in board_notes.replies_of(data) if reply in left or (reply.get("by") or {}).get("id") not in ids]
             words = board_notes.answer_text(note["title"], text)
             if len(words) > TEXT_MAX:
                 raise Refused(400, "the note is too long by " + str(len(words) - TEXT_MAX) + " characters")
@@ -3198,7 +3201,7 @@ class TeamLink:
             else:
                 after = dict(data, status="closed", reply="Wrote back", repliedAt=at, **kept)
             self.goes_out(card["id"], out,
-                          [{"op": "set", "collection": "items", "doc_id": held["id"], "data": after}, self.sent_line(card["id"], note_id, text, not waits, to, at)] + ([] if left else self.settled_card(held, at)))
+                          [{"op": "set", "collection": "items", "doc_id": held["id"], "data": after}, self.sent_line(card["id"], note_id, text, not waits, to, at)] + ([] if left else self.settled_card(held, at) + (self.ask_is_over(card, {held["id"]}) if after["status"] == "closed" else [])))
         return dict(self.sent_answer(note_id), waits=held["id"] if waits else None, left=len(left))
 
     @staticmethod

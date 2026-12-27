@@ -1806,7 +1806,7 @@ team's page. The link may be `http` or `https`.
   one wait on that card is for them, the note comes to it as their answer instead of as a card of
   its own. A note that asks for an answer always gets its own card.
 - A note to you lands in the inbox on the team's tab, and on no session's. All shows it too, at the top beside the cards that need you, and it counts in the
-  header's "needs you". A note sent from a card on a board shows that board among its chips. No session owns an incoming card. It has two buttons:
+  header's "needs you". A note sent from a card on a board says so among its chips: "from Avery's Design". No session owns an incoming card. It has two buttons:
   - **Answer** sends the box's text. It ends the wait of the one who asked, and the note leaves your inbox.
   - **Make it a card** puts it on your board, under one of your cards (it is numbered under that card and goes to
     that card's session), else on the board of your card it is about, or the board you choose. The page opens the card and says where it is, and the one who asked sees
@@ -1819,7 +1819,7 @@ team's page. The link may be `http` or `https`.
   why in the form.
 - A reply, take or done the hub refuses for good adds the line "Not delivered: <why>" on the note card.
 - A note you took is finished by you alone. "Done, tell Avery..." in the Actions menu, or Read when a session finished the work, asks "Tell Avery it is done?" with
-  a text box: Send and done, or Done without a word. Nothing else goes to the sender, whatever a session wrote on the card.
+  a text box. Your agent's result stands above it, and Take it over puts it in the box: Send and done, or Done without a word. Nothing else goes to the sender, whatever a session wrote on the card.
 - The same words of one person on one note within a minute count as one reply: a board of 0.42.0 or older can send a
   reply once more for each press. The line in the Chat says how often it came. When your own press finds that its note or
   reply had gone out already, the page says so.
@@ -1839,7 +1839,9 @@ from, everyone who got that note, whom the card waits on, and whose answer it ho
 - What you typed stays when you change the choice. After a send the choice is back at your agent.
 - **Write back** and **Write again** set the box to these people. "I wait for an answer" or "Just so you know" stands above it then.
 - Files go to your agent only.
-- When the exchange ends while you write to somebody, the words stay, and a line says that they go to your agent now.
+- What you typed belongs to the one you wrote it for, also over a reload. When that exchange ends meanwhile, the words stay and Send is off: "This exchange is over. Your words are kept. Choose who gets
+  them." While the page has not read the team yet, Send waits too.
+- Writing back to one person leaves the answers of the others as they are, unread.
 - A send that failed stands above the box with the name of the one it was for.
 
 A note in the inbox that is no card yet has a box to its sender, and an ask of your agent keeps its own answer field.
@@ -1934,6 +1936,7 @@ A board on a team has a tab "Team: <the team's name>", right after All. It is yo
 - **Inbox**: notes to you, answers to a note whose card is done, answers on a card of the group Sent, and a colleague's card you follow while something on it changed.
   The number on the tab counts these cards. A note leaves the inbox with Answer, Read or Make it a card.
 - **Sent**: the cards of notes you sent from no card and wait for.
+- A card with what you asked, on which nobody is waited for any more, stands with the cards of its state: idle, running and so on.
 - **Following 3 cards**: colleagues' cards you track, while nothing changed. They are not among the blocked cards on All either.
 - **Done**: notes you answered or read, and what is over.
 
@@ -1949,7 +1952,7 @@ notes wait and go out by themselves. The tab has a small red flag then.
 
 ### The team's page
 
-Colleagues' own cards, the numbers and the settings. The i on the team's tab opens it, and Back, or a press on any tab, leaves it. It has four tabs: Cards, People, Insights and
+Colleagues' own cards, the numbers and the settings. The i on the team's tab, which always shows, opens it, and Back, or a press on any tab, leaves it. It has four tabs: Cards, People, Insights and
 Settings. The tab is in the address (`#team/cards`, `#team/people`, `#team/insights`, `#team/settings`): opening such a link opens the page on that tab. What stands above
 the cards of the team's tab stands above every tab here too.
 
@@ -1982,14 +1985,14 @@ The page never waits on the hub. Your board's server keeps the roster, today's o
 card (yours included), whole with its hash, in `.claude/board/data/team_cache.json`, and the page reads that copy at
 once. The server syncs it in full when its link to the hub (re)connects (fetching only the cards whose hash changed),
 fetches one card when the hub says it changed, and reads the roster and overview every 15 s while a page shows the
-Team tab, else every 60 s. With the hub out of reach the page shows the copy "as of <time>". Every hub call goes over
+team's page, else every 60 s. With the hub out of reach the page shows the copy "as of <time>". Every hub call goes over
 one kept-alive connection and writes a line to `.claude/board/server.log` (`hub GET /api/members 412 ms 200`).
 
 The cache's keys: `members`, `overview`, `cards` (every member's list), `fetchedAt`, `areas` (the team's list, from
 the roster read), `memberId` (this board's member), `insights` (the hub's `/api/insights?weeks=8` answer, or null on a
 hub without it) and `insightsAt`. Each cached card keeps `reconciled` from the hub's list (false: the owner's board has
 not reconnected since the hub started). Insights are read at the first roster poll after a start, then at a poll at
-least 5 minutes after the last read while a page shows the Team tab, else 30 minutes, and at the next pass after a
+least 5 minutes after the last read while a page shows the team's page, else 30 minutes, and at the next pass after a
 leave, a join or a role change. A failed read keeps the old copy with its `insightsAt` and leaves the hub's state
 alone. The tests set the periods with `RIVER_BOARD_TEAM_INSIGHTS_TEAM_SECONDS` (300) and
 `RIVER_BOARD_TEAM_INSIGHTS_SECONDS` (1800).

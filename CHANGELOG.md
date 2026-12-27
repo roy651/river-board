@@ -14,11 +14,13 @@ plugin.json has no heading here.
 - **Joining a team, or opening a new one, is in the menu of the plus button.** The question which cards the team may see, and "Not connected to the team server", show on the team's tab.
 - **A card has one text box**, at its foot, and beside it stands who gets the words: Claude, or the colleagues this card has to do with. The button says it too: "Send to Claude", "Answer Alice". With a colleague chosen the
   box changes its colour. To hand a colleague's note or answer to Claude, tick "With Alice's note". Buttons no longer lie over each other in the split view.
-- "Reply to all" is a choice of that box, and "Done, tell Alice..." is in the Actions menu.
+- What you typed belongs to the one you wrote it for, also over a reload. When that exchange ends meanwhile, your words stay and wait until you choose who gets them.
+- "Reply to all" is a choice of that box, and "Done, tell Alice..." is in the Actions menu. Claude's result is offered there by its name, and is no longer put in the box as your words.
 - **What was called an area is a board now**: New board, Move to board... The whole page of a project is a workspace, a word that only the start page and the settings use. Commands and files keep their names, and `new-card --board` is
   a second name of `--area`.
 - A note you wait for that went out from no card gets a small private card, "Ask Alice: ...", under Sent on the team's tab. An answer to a finished card links to that card.
 - A colleague's card you follow is no longer among the blocked ones. It stands in the line "Following 3 cards", and comes up in the inbox when something changed on it.
+- A Connect pressed within a second of the one before it reaches the session too.
 - A restore on a private team could share a card once before you had answered the question what to share. Each card is now decided right before it goes out.
 
 ## 0.55.0 (2026-12-27)

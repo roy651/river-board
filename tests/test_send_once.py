@@ -130,7 +130,7 @@ finish(Object.assign(result, { sent: taken().map(([what, body]) => [what, body.t
         result = self.probe(self.board([note], [first]), self.SLOW + """
 const box = () => byId("telltext-note-n1") || byId("ask-note-n1"), root = () => byId("notebar-note-n1"), onTheirWay = () => [...root().querySelectorAll(".said")].map(l => l.textContent).filter(t => t.startsWith("You, sending"));
 refuse = new Error("busy"); openTell(state.streams[0], ""); await wait(20); type(box(), "All done"); button(root(), "Send and done").click(); await wait(600); const back = box().value; refuse = null;
-button(root(), "Cancel").click(); await wait(20); type(box(), "Not yet"); byId("send-note-n1").click(); await wait(20); finish({ back, going: onTheirWay() });
+button(root(), "Cancel").click(); await wait(20); aimBox(state.streams[0], "sender"); type(box(), "Not yet"); byId("send-note-n1").click(); await wait(20); finish({ back, going: onTheirWay() });
 """)
         self.assertEqual((result["back"], result["going"]), ("All done", ["You, sending to AliceNot yet"]))
 

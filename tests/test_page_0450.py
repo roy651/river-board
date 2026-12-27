@@ -331,9 +331,9 @@ byId("head-track-n1").click(); await wait(50);
 const text = (id) => byId(id).textContent, result = { two: text("src-track-n1-itrack-n1"), buttons: buttons(byId("src-track-n1-itrack-n1")).slice(1) };
 window.board.team.passOn = record("passOn", {}); window.board.team.done = async (body) => { calls.push(["done", body]); result.seen = result.seen || body.seen; return { left: 1 }; };
 button(byId("src-track-n1-itrack-n1"), "Got it").click(); await wait(50); result.said = byId("movedText").textContent; calls.pop();
-byId("head-note-n5").click(); await wait(50); type(byId("ask-note-n5"), "Begun to Alice"); byId("to-note-n5").value = "sender"; byId("to-note-n5").dispatchEvent(new Event("change"));
+byId("head-note-n5").click(); await wait(50); type(byId("ask-note-n5"), "Begun to Alice"); aimBox(state.streams.find(s => s.id === "note-n5"), "sender");
 const answer = byId("src-note-n5-ireply-n2"); result.answer = [text("src-note-n5-ireply-n2"), buttons(answer).slice(1)];
-button(answer, "That is all").click(); await wait(50); result.box = [byId("ask-note-n5").value, byId("to-note-n5").value];
+button(answer, "That is all").click(); await wait(50); result.box = [byId("ask-note-n5").value, drafts["ask:note-n5"].whom];
 finish(result);
 """)
         for words in ("From Alice, Cara, on your note.", "Alice, 12-23 09:10 UTC", "test", "dfdffd"):

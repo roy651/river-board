@@ -14,7 +14,7 @@ import test_team3_page
 from test_board import CHROME
 from test_layout_0380 import card, probe_in_frame
 from test_notes_page_0550 import ALICE, AT, CARA, answer, wait
-from test_page_0430 import item, team_note
+from test_page_0430 import READ_ASK, item, team_note
 
 BOB, LONG = {"id": "bob", "name": "Bob"}, {"id": "long", "name": "Bartholomew Featherstonehaugh-Cholmondeley"}
 LINE = {"id": "hub-l-w1", "stream": "w1", "item": "", "who": "team", "kind": "reply", "by": ALICE, "text": "Yes, on both.", "at": AT, "passedOn": None}
@@ -34,10 +34,10 @@ class BoxCase(unittest.TestCase):
     board = test_page_0430.PageTest.board
 
     HELPERS = test_notes_page_0550.NotesPageTest.HELPERS + """
-const bar = (id) => byId("notebar-" + id), box = (id) => byId("ask-" + id), pick = (id) => byId("to-" + id), go = (id) => byId("send-" + id);
-const names = (id) => pick(id) ? [...pick(id).options].map(o => o.textContent) : null;
-const choose = (id, name) => { const p = pick(id); p.value = [...p.options].find(o => o.textContent === name).value; p.dispatchEvent(new Event("change", { bubbles: true })); };
-const look = (id) => [pick(id) ? pick(id).selectedOptions[0].textContent : null, go(id).textContent, box(id).placeholder, box(id).value, bar(id).classList.contains("toperson")];
+const bar = (id) => byId("notebar-" + id), box = (id) => byId("ask-" + id), pick = (id) => byId("to-" + id), list = (id) => { if (!byId("tolist-" + id)) pick(id).click(); return [...byId("tolist-" + id).querySelectorAll("button")]; }, go = (id) => byId("send-" + id);
+const names = (id) => { if (!pick(id)) return null; const found = list(id).map(b => b.textContent); pick(id).click(); return found; };
+const choose = (id, name) => list(id).find(b => b.textContent === name).click();
+const look = (id) => [pick(id) ? pick(id).querySelector(".toname").textContent : null, go(id).textContent, box(id).placeholder, box(id).value, bar(id).classList.contains("toperson")];
 const tick = (id) => bar(id).querySelector(".check input"), open = async (id) => { byId("head-" + id).click(); await wait(50); };
 const sent = () => calls2.map(([name, body]) => { const { clientId, ...rest } = body; return [name, rest]; });
 """
@@ -96,19 +96,17 @@ choose("w1", "Cara"); type(box("w1"), "And you?"); go("w1").click(); await wait(
         self.assertEqual((result["then"], result["aimed"]), (["Claude", False], [True, "ask-w1", 1]))
         seen, base = ["hub-l-w1"], {"card": "w1", "item": "reply-n-w1"}
         self.assertEqual(result["sent"], [["writeBack", dict(base, text="Which version?", waits=False, to=["alice"], seen=seen)], ["passOn", dict(base, text="", seen=seen)],
-                                          ["writeBack", dict(base, text="And you?", waits=True, to=["cara"], seen=seen)]])
+                                          ["writeBack", dict(base, text="And you?", waits=True, to=["cara"], seen=[])]])  # Alice's answer is not read by a word to Cara
 
     def test_whom_a_note_goes_to_stays_while_answers_come(self):
         """The person writes to both again, and one of them answers meanwhile. The words still go to both, and nobody's answer counts as read."""
         both = json.dumps(answer("w1", ALICE, ALICE, CARA))
         result = self.look(self.board([card("w1", 1, "idle")], [wait("w1", ALICE, CARA)]), """
 await open("w1"); button(byId("head-w1"), "Write again").click(); await wait(20); type(box("w1"), "Did you see this?"); state.items = [""" + both + """]; render(); const result = { look: look("w1"), names: names("w1") };
-go("w1").click(); await wait(30); // The exchange ends while words for them stand in the box: they go to nobody unseen.
-choose("w1", "Alice"); type(box("w1"), "One more thing"); state.items[0].status = "closed"; render(); result.lost = [look("w1"), bar("w1").querySelector('[role="alert"]').textContent]; finish(Object.assign(result, { sent: sent() }));
+go("w1").click(); await wait(30); finish(Object.assign(result, { sent: sent() }));
 """)
         self.assertEqual((result["look"][:2], result["names"]), (["Alice and Cara", "Send to Alice and Cara"], ["Claude", "Alice", "Cara", "Alice and Cara"]))
-        self.assertEqual([body["to"] for _, body in result["sent"]], [["alice", "cara"]])
-        self.assertEqual(result["lost"], [[None, "Send to Claude", "Write to Claude about this stream: a question, a decision, a correction", "One more thing", False], "What you write goes to Claude now: the exchange with Alice is over."])
+        self.assertEqual([(body["to"], body["seen"]) for _, body in result["sent"]], [(["alice", "cara"], [])])  # the answer that came while she was written to stays unread
 
     def test_what_did_not_go_out_comes_back_for_the_one_it_was_for(self):
         note, first = made()
@@ -149,6 +147,93 @@ await open("note-n2"); result.fyi = names("note-n2"); byId("actions-note-n2").cl
         self.assertEqual((result["fyi"], result["sent"]), (["Claude", "Alice"], [["done", {"card": "note-n1", "text": "It is out", "tell": True}], ["done", {"card": "note-n2"}]]))
 
 
+class KeptTest(BoxCase):
+    """Words in the box belong to whom they were written for, and the page never changes that by itself."""
+
+    OVER = "This exchange is over. Your words are kept. Choose who gets them."
+    AGAIN = """
+const id = "note-n1", phase = JSON.parse(sessionStorage.getItem("phase") || "null"), again = async (kept) => { sessionStorage.setItem("phase", JSON.stringify(kept)); location.reload(); await wait(9000); };
+"""
+
+    def test_the_person_chosen_stays_over_a_reload_also_while_the_team_is_not_read(self):
+        note, first = made()
+        fixture = self.board([note, card("w1", 1, "idle")], [first, answer("w1", ALICE, ALICE)])
+        # After the reload the board's server answers the first read of the team late, and the page is looked at before.
+        script = self.AGAIN + """
+if (!phase) { await open(id); await open("w1"); choose(id, "Alice"); type(box(id), "for Alice only"); byId("writeback-reply-n-w1").click(); type(box("w1"), "and this"); bar("w1").querySelectorAll('.waitchoice [type="radio"]')[1].click(); keepDrafts(); await again({}); return; }
+const shown = team; team = null; render(); await open(id); await open("w1"); const line = (card) => bar(card).querySelector(".wait, [role=alert]").textContent;
+const result = { before: look(id), line: line(id), off: [go(id).disabled, go("w1").disabled] }; key(box(id), "Enter"); await wait(20); result.nothing = calls.filter(c => c[0] === "batch").length + calls2.length;
+team = shown; render(); result.after = [look(id), look("w1")]; go(id).click(); go("w1").click(); await wait(40); finish(Object.assign(result, { sent: sent() }));
+"""
+        result = self.look(fixture, script)
+        aimed = ["Alice", "Answer Alice", "Your answer to Alice", "for Alice only", True]
+        self.assertEqual((result["before"], result["line"], result["off"], result["nothing"]), (aimed, "Reading the team. Your words wait for Alice.", [True, True], 0))
+        self.assertEqual(result["after"], [aimed, ["Alice", "Send to Alice", "Your note to Alice", "and this", True]])
+        self.assertEqual(result["sent"], [["reply", {"card": "note-n1", "text": "for Alice only"}], ["writeBack", {"card": "w1", "item": "reply-n-w1", "text": "and this", "waits": False, "to": ["alice"], "seen": ["hub-l-w1"]}]])
+
+    def test_a_failed_read_of_the_team_changes_nothing_and_shows_after_a_minute(self):
+        note, first = made()
+        incoming, second = team_note("note-n5")
+        result = self.look(self.board([note, incoming], [first, second]), """
+const id = "note-n1"; await open(id); choose(id, "Alice"); type(box(id), "for Alice only"); byId("tab-t:team").click(); window.board.team.info = async () => { throw new Error("no answer"); };
+const tabs = () => [...byId("boardTabs").querySelectorAll('[role="tab"]')].map(t => t.textContent), before = tabs(); await loadTeam(); const result = { same: JSON.stringify(tabs()) === JSON.stringify(before), chosen: chosenTab(), mark: byId("tab-t:team").classList.contains("unreached") };
+byId("tab-s:").click(); result.box = look(id); teamUnreadSince -= 61000; render(); result.later = [byId("tab-t:team").classList.contains("unreached"), look(id)[0]]; window.board.team.info = async () => fixture.team; await loadTeam(); result.again = byId("tab-t:team").classList.contains("unreached"); finish(result);
+""")
+        self.assertEqual((result["same"], result["chosen"], result["mark"]), (True, "t:team", False))
+        self.assertEqual((result["box"][0], result["box"][3], result["later"], result["again"]), ("Alice", "for Alice only", [True, "Alice"], False))
+
+    def test_an_exchange_that_ends_keeps_the_words_for_the_person_until_somebody_is_chosen(self):
+        note, first = made()
+        result = self.look(self.board([note, card("w1", 1, "idle")], [first, answer("w1", ALICE, ALICE)]), """
+await open("w1"); const result = { ends: {} }, ends = { read: () => { state.items[1].status = "closed"; }, done: () => { state.streams[1].state = "done"; openedStates.add("done"); }, left: () => { state.items[1].note.teamLeft = true; } };
+for (const [how, end] of Object.entries(ends)) {
+  const kept = JSON.stringify([state.items, state.streams]); choose("w1", "Alice"); type(box("w1"), "Alice, just for you"); end(); render(); key(box("w1"), "Enter"); go("w1").click(); await wait(20);
+  result.ends[how] = [look("w1"), go("w1").disabled, bar("w1").querySelector('[role="alert"]').textContent, names("w1"), calls2.length + calls.filter(c => c[0] === "batch").length];
+  if (how === "left") { choose("w1", "Claude"); result.chosen = [look("w1"), go("w1").disabled]; } type(box("w1"), ""); render(); result.empty = look("w1")[1]; [state.items, state.streams] = JSON.parse(kept); render(); type(box("w1"), "");
+}
+finish(result);
+""")
+        for how, found in result["ends"].items():
+            self.assertEqual(found, [["Alice", "Send to Alice", "Your note to Alice", "Alice, just for you", True], True, self.OVER, ["Claude"], 0], how)
+        self.assertEqual(result["chosen"][1], False)
+        self.assertEqual((result["chosen"][0][1], result["empty"]), ("Send to Claude", "Send to Claude"))
+
+    def test_what_was_begun_in_0550_comes_over_with_its_person(self):
+        note, first = made(to=(BOB, CARA))
+        cards = [note, card("w1", 1, "idle"), card("w2", 2, "idle")]
+        over = dict(answer("w2", ALICE, ALICE), status="closed")
+        kept = {"team:note-n1": {"reply": "", "under": "", "notSent": [{"said": "Lost", "press": "a" * 24, "at": 1, "shown": {"reply": "Lost", "all": False}, "fromBox": {"reply": "Lost", "choice": "", "files": []}},
+                                                                        {"said": "all:Both", "press": "b" * 24, "at": 2, "shown": {"reply": "Both", "all": True}, "fromBox": {"reply": "Both", "choice": "", "files": []}}]},
+                "write:reply-n-w1": {"reply": "Begun to Alice", "asks": False}, "write:reply-n-w2": {"reply": "Too late", "asks": True}, "ask:w1": {"reply": "For the agent", "files": []}}
+        result = self.look(self.board(cards, [first, answer("w1", ALICE, ALICE), over]), """
+const shown = team; team = null; Object.assign(drafts, """ + json.dumps(kept) + """); await open("note-n1"); await open("w1"); await open("w2"); const result = { waits: drafts["write:reply-n-w1"].reply }; team = shown; render();
+const unsentLines = (id) => [...bar(id).querySelectorAll('[id^="notsent-"]')].map(l => l.textContent); result.note = [look("note-n1")[3], unsentLines("note-n1")]; result.own = [look("w1").slice(0, 4), unsentLines("w1")]; result.over = [look("w2")[0], look("w2")[3], go("w2").disabled];
+for (const again of [...bar("note-n1").querySelectorAll("button")].filter(b => b.textContent === "Send again")) { button(bar("note-n1"), "Send again").click(); await wait(40); } button(bar("w1"), "Change").click(); await wait(20); type(box("w1"), ""); button(bar("w1"), "Change").click(); await wait(20); result.changed = look("w1"); go("w1").click(); await wait(30);
+finish(Object.assign(result, { sent: calls2.map(([name, body]) => [name, body.text, !!body.all, body.waits, body.clientId[0]]) }));
+""")
+        self.assertEqual(result["waits"], "Begun to Alice")  # nothing is moved before the team is read
+        self.assertEqual(result["note"], ["", ["You, not sent to AliceLostSend againChange", "You, not sent to Alice and CaraBothSend againChange"]])
+        self.assertEqual(result["own"], [["Claude", "Send to Claude", "Write to Claude about this stream: a question, a decision, a correction", "For the agent"], ["You, not sent to AliceBegun to AliceSend againChange"]])
+        self.assertEqual((result["over"], result["changed"][:2], result["changed"][3]), (["Alice", "Too late", True], ["Alice", "Send to Alice"], "Begun to Alice"))
+        self.assertEqual([call[:4] for call in result["sent"]], [["reply", "Lost", False, None], ["reply", "Both", True, None], ["writeBack", "Begun to Alice", False, False]])
+        self.assertEqual([call[4] for call in result["sent"][:2]], ["a", "b"])  # the same press, so the hub takes it once
+
+    def test_the_done_panel_offers_the_agents_result_by_its_name_and_keeps_the_persons_words(self):
+        note, first = made()
+        finished = dict(READ_ASK, id="fin", stream="note-n1", title="Finished: the numbers are wrong")
+        result = self.look(self.board([dict(note, state="you")], [first, finished]), """
+const id = "note-n1", panel_ = () => byId("tell-" + id), text = () => byId("telltext-" + id).value, result = {}; await open(id); byId("read-fin").click(); await wait(50);
+result.first = [text(), panel_().querySelector(".resultline").textContent, button(panel_(), "Send and done").disabled]; document.body.click(); await wait(20); result.shut = [!!panel_(), Object.keys(drafts).includes("tell:" + id)];
+state.items[1].title = "Finished: all right after the fix"; render(); type(box(id), "for the agent"); byId("read-fin").click(); await wait(50); result.second = panel_().querySelector(".resultline").textContent; type(byId("telltext-" + id), "In my words"); button(panel_(), "Cancel").click(); await wait(20);
+result.box = look(id)[3]; byId("actions-" + id).click(); button(byId("actionsmenu-" + id), "Done, tell Alice...").click(); await wait(30); result.again = text(); byId("telltake-" + id).click(); await wait(20); result.taken = [text(), !!panel_().querySelector(".resultline")]; button(panel_(), "Send and done").click(); await wait(30);
+finish(Object.assign(result, { sent: sent(), left: look(id)[3] }));
+""")
+        self.assertEqual((result["first"], result["shut"]), (["", "Claude's result: the numbers are wrongTake it over", True], [False, False]))
+        self.assertEqual((result["second"], result["box"], result["again"]), ("Claude's result: all right after the fixTake it over", "for the agent", "In my words"))
+        self.assertEqual((result["taken"], result["left"]), (["In my words\nall right after the fix", False], "for the agent"))
+        self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "In my words\nall right after the fix", "tell": True}]])
+
+
 class OverlapTest(BoxCase):
     """No button and no box of a card lies over another, at each width, in both views, with long names, at 150 %, and in a low window."""
 
@@ -184,7 +269,8 @@ for (const s of state.streams.slice()) {
   if (splitShown()) selectCard(s.id); else { for (const other of state.streams) expanded[other.id] = other.id === s.id; render(); }
   await wait(60); result[s.id] = over(s.id);
   if (!pick(s.id)) continue;
-  for (const option of [...pick(s.id).options].map(o => o.textContent)) { choose(s.id, option); type(box(s.id), "Words that are not sent yet"); render(); await wait(40); result[s.id + " to " + option] = over(s.id); }
+  list(s.id); await wait(30); result[s.id + " with the list open"] = over(s.id); byId("tolist-" + s.id).getBoundingClientRect().right > innerWidth + 1 && result[s.id].push("the list leaves the window"); pick(s.id).click();
+  for (const option of names(s.id)) { choose(s.id, option); type(box(s.id), "Words that are not sent yet"); render(); await wait(40); result[s.id + " to " + option] = over(s.id); }
 }
 result.wide = document.documentElement.scrollWidth - innerWidth > 1 ? ["the page is wider than the window"] : []; finish(result);
 """ % (theme, size, view)
@@ -196,8 +282,8 @@ result.wide = document.documentElement.scrollWidth - innerWidth > 1 ? ["the page
         return lies
 
     def test_nothing_lies_over_anything(self):
-        for width, height, view, size, theme in ((1280, 900, "stacked", 100, "light"), (1280, 600, "split", 100, "dark"), (1280, 900, "split", 150, "light"), (900, 900, "split", 100, "light"), (900, 600, "split", 100, "dark"),
-                                                 (900, 900, "stacked", 150, "dark"), (400, 900, "stacked", 100, "light"), (400, 600, "stacked", 150, "dark")):
+        for width, height, view, size, theme in ((1280, 900, "stacked", 100, "light"), (1280, 600, "split", 100, "dark"), (1280, 900, "split", 150, "light"), (900, 900, "split", 150, "light"), (900, 900, "split", 100, "light"), (900, 600, "split", 100, "dark"),
+                                                 (900, 900, "stacked", 150, "dark"), (400, 900, "stacked", 100, "light"), (400, 600, "stacked", 150, "dark"), (400, 900, "stacked", 150, "light")):
             with self.subTest(width=width, height=height, view=view, size=size):
                 self.assertEqual(self.measure(width, height, view, size, theme), {})
 

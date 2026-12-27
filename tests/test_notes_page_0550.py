@@ -68,9 +68,9 @@ const group = (id) => byId("head-" + id).closest(".stategroup").id, held = () =>
 byId("head-w1").click(); await wait(50); const root = () => byId("src-w1-ireply-n-w1"), result = { text: root().textContent, buttons: buttons(root()).slice(1) };
 button(root(), "That is all").click(); await wait(20);
 button(root(), "Send to Claude").click(); await wait(20); type(byId("ask-w1"), "Try it on the test shop"); byId("send-w1").click(); await wait(20);
-button(root(), "Write back").click(); await wait(20); result.focus = document.activeElement.id; result.form = [byId("send-w1").textContent, byId("to-w1").value];
+button(root(), "Write back").click(); await wait(20); result.focus = document.activeElement.id; result.form = [byId("send-w1").textContent, drafts["ask:w1"].whom];
 type(byId("ask-w1"), "Which version?"); refuse = held(); byId("send-w1").click(); await wait(30);
-const bar = byId("notebar-w1"); result.held = [bar.querySelector(".heldline").textContent, byId("ask-w1").value, state.error]; button(bar, "Send anyway").click(); await wait(30); result.gone = byId("ask-w1").value === "" && byId("to-w1").value === "";
+const bar = byId("notebar-w1"); result.held = [bar.querySelector(".heldline").textContent, byId("ask-w1").value, state.error]; button(bar, "Send anyway").click(); await wait(30); result.gone = byId("ask-w1").value === "" && !drafts["ask:w1"].whom;
 byId("tab-talk-w1").click(); await wait(50); result.links = [...document.querySelectorAll('[id^="passline-"]')].map(b => b.id); byId("passline-hub-l-w1").click(); await wait(20);
 finish(Object.assign(result, { sent: calls2.map(([name, body]) => { const { clientId, ...rest } = body; return [name, rest]; }), presses: calls2.filter(c => c[0] === "writeBack").map(c => c[1].clientId) }));
 """)

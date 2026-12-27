@@ -73,13 +73,13 @@ finish(result);
         result = self.probe(fixture, """
 let answer; window.board.team.done = (body) => { calls.push(["done", body]); return new Promise(done => { answer = done; }); };
 byId("head-note-n1").click(); await wait(50);
-const result = { before: buttons(byId("notebar-note-n1").querySelector(".noterow")).slice(0, 1) };
+const result = { before: buttons(byId("notebar-note-n1").querySelector(".noterow")).slice(1, 2) };
 byId("read-fin").click(); await wait(50);
 const form = byId("tell-note-n1"); result.panel = byId("panel-note-n1").contains(form);
-result.form = [form.firstChild.textContent, byId("telltext-note-n1").value, buttons(form), document.activeElement.id];
+result.form = [form.firstChild.textContent, byId("telltext-note-n1").value, buttons(form).slice(1), document.activeElement.id];
 type(byId("telltext-note-n1"), "  "); result.empty = button(form, "Send and done").disabled;
 type(byId("telltext-note-n1"), "It is out"); render();
-button(byId("tell-note-n1"), "Cancel").click(); await wait(20); result.back = [byId("ask-note-n1").value, byId("to-note-n1").value]; byId("read-fin").click(); await wait(20); result.again = byId("telltext-note-n1").value;
+button(byId("tell-note-n1"), "Cancel").click(); await wait(20); result.back = [byId("ask-note-n1").value, !!byId("tell-note-n1")]; byId("read-fin").click(); await wait(20); result.again = byId("telltext-note-n1").value;
 const send = button(byId("tell-note-n1"), "Send and done"); send.click(); await wait(30);
 result.waiting = [buttons(byId("tell-note-n1")), byId("tell-note-n1").textContent];
 send.click(); answer({}); await wait(30);
@@ -87,8 +87,8 @@ result.gone = !byId("tell-note-n1");
 finish(result);
 """)
         self.assertEqual((result["before"], result["panel"]), (["Send to Claude"], True))
-        self.assertEqual(result["form"], ["Tell Alice it is done?", "Released, all green", ["Send and done", "Done without a word", "Cancel"], "telltext-note-n1"])
-        self.assertEqual((result["back"], result["again"]), (["It is out", "sender"], "It is out"))
+        self.assertEqual(result["form"], ["Tell Alice it is done?", "", ["Send and done", "Done without a word", "Cancel"], "telltext-note-n1"])
+        self.assertEqual((result["back"], result["again"]), (["", False], "It is out"))
         self.assertEqual((result["empty"], result["waiting"], result["gone"]), (True, [[], "You, sending to AliceIt is out"], True))
         self.assertEqual([call for call in result["calls"] if call[0] in ("done", "batch")], [["done", {"card": "note-n1", "text": "It is out", "tell": True}]])
 
@@ -170,7 +170,7 @@ finish(Object.assign(result, { sends: sends.map(({ draft, keepOpen, ...body }) =
 const sends = []; let answer, refuse;
 window.board.team.reply = (body) => { sends.push(body); return new Promise((done, no) => { answer = done; refuse = no; }); };
 byId("head-note-n1").click(); await wait(50);
-const box = () => byId("ask-note-n1"), press = () => { byId("to-note-n1").value = "sender"; byId("to-note-n1").dispatchEvent(new Event("change")); byId("send-note-n1").click(); };
+const box = () => byId("ask-note-n1"), press = () => { aimBox(state.streams[0], "sender"); byId("send-note-n1").click(); };
 type(box(), "It is"); press();
 // The board's event draws the card again before the answer is here: on 12-22 the text and an enabled button came back so.
 state.talk = [""" + str(line).replace("'", '"') + """]; render();
@@ -199,7 +199,7 @@ button(form, "Read").click(); await wait(30);
 setView("split"); await wait(30); result.row = byId("row-note-n1").querySelector(".areatag").textContent;
 finish(result);
 """)
-        self.assertEqual((result["chip"], result["row"], result["title"], result["buttons"]), ("Board development", "Board development", "From Alice: Look at this", ["Read"]))
+        self.assertEqual((result["chip"], result["row"], result["title"], result["buttons"]), ("from Alice's Board development", "from Alice's Board development", "From Alice: Look at this", ["Read"]))
         self.assertFalse(result["box"])
         self.assertEqual([(name, body.get("text")) for name, body in result["calls"] if name in ("reply", "done")], [("done", None)])
 

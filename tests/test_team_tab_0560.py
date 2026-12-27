@@ -163,6 +163,22 @@ searchBox.value = "nothing like it"; searchChanged(); await wait(50); result.sea
         self.assertEqual((sorted(result["menu"]), result["search"]), (["Mark this card done", "Move to board..."], "No card matches the search."))
 
 
+    def test_a_card_on_which_nobody_is_waited_for_leaves_sent(self):
+        asked = lambda id, no, state: card("ask-" + id, no, state, private=True, team={"role": "asked", "noteId": id})
+        fixture = self.fixture([asked("a", 1, "idle"), asked("b", 2, "idle"), asked("c", 3, "running")], [wait("ask-a", ALICE), dict(answer("ask-b", ALICE, ALICE), status="closed")])
+        result = self.look(dict(fixture, folds=["sent"]), 'byId("tab-t:team").click(); await wait(30); finish({ groups: groups().map(g => [g[0], g[2]]), wide: byId("group-idle").classList.contains("kind") });')
+        self.assertEqual(result["groups"], [["sent", ["ask-a"]], ["running", ["ask-c"]], ["idle", ["ask-b"]]])
+
+    def test_the_chip_of_a_note_says_whose_board_it_names_and_the_i_always_shows(self):
+        note, first = team_note("note-n1", area="Design")
+        result = self.look(self.fixture([note], [first], ("home", "beta")), """
+const seen = (key) => getComputedStyle(byId("info-" + key)).opacity, result = { all: byId("head-note-n1").querySelector(".areatag").textContent, team: seen("t:team"), other: seen("s:beta") };
+byId("tab-s:").click(); result.elsewhere = seen("t:team"); result.says = [byId("info-t:team").title, byId("info-t:team").getAttribute("aria-label")]; finish(result);
+""")
+        self.assertEqual((result["all"], result["says"]), ("from Alice's Design", ["Members, insights and settings"] * 2))
+        self.assertEqual((result["team"], result["elsewhere"], result["other"]), ("1", "1", "0"))
+
+
 class WaysTest(TabCase):
     def test_the_i_opens_the_team_page_and_back_leads_to_where_the_person_was(self):
         fixture = self.fixture([card("w1", 1, "you"), card("w2", 2, "you", area="Lab", owner="beta")], [], ("home", "beta"), meta=[{"id": "areas", "areas": [LAB]}])
@@ -172,7 +188,7 @@ info().click(); await wait(100); const look = () => [teamOn, location.hash, chos
 result.page = look(); result.pageTabs = [...document.querySelectorAll(".teamtabs button")].map(b => b.textContent); byId("teamBack").click(); await wait(50); result.back = look().slice(0, 5); result.shown = shown();
 info().click(); await wait(50); info().click(); await wait(50); result.again = look().slice(0, 3); info().click(); await wait(50); byId("tab-t:team").click(); await wait(50); result.inbox = look().slice(0, 3); finish(result);
 """)
-        self.assertEqual((result["tip"], result["gone"]), ("The team's page: its cards, people, insights and settings", [False] * 3))
+        self.assertEqual((result["tip"], result["gone"]), ("Members, insights and settings", [False] * 3))
         self.assertEqual(result["page"], [True, "#team/cards", "tab-t:team", "true", True, "teamHead"])
         self.assertEqual(result["pageTabs"], ["Cards", "People", "Insights", "Settings"])
         self.assertEqual((result["back"], result["shown"]), ([False, "", "tab-a:lab", "false", False], ["w2"]))

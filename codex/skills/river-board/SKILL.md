@@ -1032,7 +1032,7 @@ workspace, a word the page uses only where both stand together. In this skill, i
 
 A tab on the page is an area, and every area has one session behind it. A session's own area holds its cards that are in no
 other; it needs no entry and carries the session's label. The person adds further areas with + (New board), each run by one
-session, and `meta/areas` holds them. With one session and no such area the page shows no tabs.
+session, and `meta/areas` holds them. With one session and no such area the page shows no tabs, unless the board is on a team, which has a tab of its own.
 
 - You handle every card you own, whatever its area: the waiter, `status` and `check` go by session. `status` names your
   areas.
