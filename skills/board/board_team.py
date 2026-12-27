@@ -1613,8 +1613,11 @@ class TeamLink:
             batches[-1].append((card_id, form))
             size += bytes_
         waiting = [(batch, drops if index == 0 else []) for index, batch in enumerate(batches)]
+        left_here = False
         while waiting:
             batch, batch_drops = waiting.pop(0)
+            judged, batch = batch, self.still_shared(batch)
+            left_here = left_here or len(batch) < len(judged)
             body = {"put": [{"id": card_id, "card": form} for card_id, form in batch], "drop": batch_drops}
             if not body["put"] and not body["drop"]:
                 continue
@@ -1657,7 +1660,20 @@ class TeamLink:
                 private_write(self.board_dir / SHARED_FILE, current)
                 self.queue_removals([card_id for card_id, _ in puts if card_id in self.dirty])
         files_tried(merge)
-        return full and self.post_cards(team, {"reconciled": True}) is not None
+        return full and not left_here and self.post_cards(team, {"reconciled": True}) is not None
+
+    def still_shared(self, batch):
+        """The cards of a batch that may go out at this moment, as they stand now. Since they were judged the person may have
+        made one private, or a restore may have opened the sharing question. The store's lock is held for the whole look, as it
+        is for every write and its hook, so a card is never judged by half of a change."""
+        if not batch:
+            return []
+        with self.store.lock:
+            if not self.sharing_on():
+                return []
+            view = self.view()
+            judged = [(card_id, *self.judge(card_id, view)) for card_id, _ in batch if card_id in view["cards"]]
+        return [(card_id, form) for card_id, status, _, form in judged if status == "shared"]
 
     # The sharing question and the team's default.
 

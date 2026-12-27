@@ -173,6 +173,48 @@ class CompareAgainTest(unittest.TestCase):
             self.cycle()
         self.assertEqual((self.link.visibility(), self.link.read_state()["ask"]), ("public", "public"))
 
+    def changed_before_the_put(self, change):
+        """A cycle in which `change` happens once: after the cards were read for judging, and before the first of them goes out."""
+        read, changed = self.link.view, []
+
+        def view():
+            cards = read()
+            if not changed:
+                changed.append(True)
+                change()
+            return cards
+        with mock.patch.object(self.link, "view", view):
+            self.cycle()
+
+    def test_a_restore_after_the_look_at_the_answer_sends_no_card(self):
+        """The person ticked the card private, and a restore brings the public tick back in the middle of a send."""
+        def restored():
+            self.link.store.write([{"op": "update", "collection": "streams", "doc_id": "w1", "data": {"private": False, "title": "Restored"}}], restore=True)
+        for name in ("before the cards are read", "after they were judged"):
+            with self.subTest(name):
+                self.board()
+                before = name.startswith("before")
+                self.link.store.write([{"op": "update", "collection": "streams", "doc_id": "w1", "data": {"private": before}}])
+                if before:
+                    send = self.link.send_cards
+                    with mock.patch.object(self.link, "send_cards", lambda *how: (restored(), send(*how))[1]):
+                        self.cycle()
+                else:
+                    self.changed_before_the_put(restored)
+                self.assertEqual((self.hub.puts, self.link.read_state()["ask"]), ([], "restore"))
+                self.cycle()
+                self.assertEqual((self.hub.puts, self.hub.compares), ([], 0))
+                self.link.share({"answer": "all"})
+                self.cycle()
+                self.assertEqual((self.hub.cards["w1"]["title"], self.hub.compares), ("Restored", 1))
+
+    def test_a_card_made_private_after_it_was_judged_stays_here(self):
+        self.board()
+        self.changed_before_the_put(lambda: self.link.store.write([{"op": "update", "collection": "streams", "doc_id": "w1", "data": {"private": True}}]))
+        self.assertEqual(self.hub.puts, [])
+        self.cycle()
+        self.assertEqual((self.hub.puts, self.hub.compares), ([], 1))
+
     def test_a_read_that_failed_is_done_again(self):
         self.board()
         self.link.update_state(sharing=None, ask="join")
