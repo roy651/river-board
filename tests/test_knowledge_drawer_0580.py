@@ -1,0 +1,132 @@
+"""Tests of the drawer with what became of each entry (0.58.0): the counts, the person's word, the question after "wrong" and its three answers, and what
+a session is given of the list. The whole page in headless Chrome.
+
+Run from the plugin folder:
+  python3 -m unittest discover -s tests -p test_knowledge_drawer_0580.py
+"""
+
+import json
+import unittest
+
+import test_knowledge_page_0570
+from test_board import CHROME
+from test_knowledge_0570 import RULE
+from test_layout_0380 import card, probe_in_frame
+from test_notes_page_0550 import AT
+
+import board_knowledge
+
+NONE = {"opened": 0, "helped": 0, "wrong": 0, "last": "", "yours": None, "asks": [], "said": []}
+WRONG = {"said": "wrong", "why": "It is built by day now", "by": "Codex", "at": "2026-12-20T10:00:00Z", "card": "W12"}
+
+
+def uses(**more):
+    return dict(NONE, **more)
+
+
+@unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
+class DrawerCase(test_knowledge_page_0570.KnowledgeCase):
+    def look(self, script, **given):
+        """`given`: the uses of each entry by name, and `list` and `silent` of the drawer."""
+        extra = {field: given.pop(field) for field in ("list", "silent") if field in given}
+        with_uses = "const became = " + json.dumps({name.replace("_", "-"): value for name, value in given.items()}) + """;
+Object.assign(drawer, """ + json.dumps(extra) + """); const setUses = () => { for (const e of drawer.entries) if (became[e.name]) { e.uses = became[e.name]; whole[e.name].entry.uses = became[e.name]; } }; setUses(); await readKnowledge();
+byId("knowFold").open = true; await wait(40); const row = (name) => byId("know-" + name).innerText.split("\\n"), pressed = (id) => byId(id) && byId(id).getAttribute("aria-pressed");
+"""
+        return self.probe(self.board([card("w1", 1, "idle")]), self.helpers() + with_uses + script)
+
+
+class RowsTest(DrawerCase):
+    def test_each_entry_shows_what_became_of_it(self):
+        for title, kind in (("Used", "finding"), ("New", "decision"), ("Mine", "recipe"), ("Always", "rule"), ("Doubted", "finding")):
+            self.save(title=title, kind=kind)
+        result = self.look("""
+finish({ rows: ["used", "new", "mine", "always", "doubted"].map(n => row(n).slice(-1)[0]), mark: byId("know-doubted").querySelector(".knowmark").textContent, sum: byId("knowSum").textContent });
+""", used=uses(opened=3, helped=2, wrong=1, last="2026-12-20T10:00:00Z"), new=uses(), mine=uses(opened=1, last="2026-12-19T10:00:00Z", yours={"said": "helped", "at": AT}), always=uses(helped=1, last="2026-12-18T10:00:00Z"),
+            doubted=uses(opened=1, wrong=1, last="2026-12-20T10:00:00Z", asks=[WRONG], said=[WRONG]))
+        self.assertEqual(result["rows"], ["opened 3, helped 2, wrong 1, last used 2026-12-20", "not opened yet", "opened 1, last used 2026-12-19. You: it helped", "helped 1, last used 2026-12-18", "opened 1, wrong 1, last used 2026-12-20"])
+        self.assertEqual((result["mark"], result["sum"]), ("said to be wrong", "Knowledge 5, 1 said to be wrong"))
+
+    def test_the_drawer_says_what_a_session_is_given_of_the_list_and_whose_uses_are_missing(self):
+        self.save(title="Used", kind="finding")
+        says = lambda **given: self.look('finish({ list: byId("knowList") && byId("knowList").textContent, silent: byId("knowSilent") && byId("knowSilent").textContent });', **given)
+        all_of_it = says(list={"count": 12, "sentences": 12, "titles": 0}, silent=[])
+        self.assertEqual((all_of_it["list"], all_of_it["silent"]), ("List for a session: 12, each with its sentence.", None))
+        part = says(list={"count": 60, "sentences": 20, "titles": 30}, silent=["Codex"])
+        self.assertEqual(part["list"], "List for a session: 60. There is room for 20 with their sentence and 30 by title only. The other 10 it has to search for.")
+        self.assertEqual(part["silent"], "Codex cannot say what it opened, or what helped, in turns the board runs. That is missing here.")
+        self.assertEqual(says(list={"count": 60, "sentences": 0, "titles": 60})["list"], "List for a session: 60, by title only.")
+        self.assertIsNone(says(list={"count": 0, "sentences": 0, "titles": 0})["list"])
+
+    def test_a_board_without_the_counts_shows_the_drawer_as_before(self):
+        self.save(title="Used", kind="finding")
+        result = self.look('const result = { row: row("used").slice(-1)[0], sum: byId("knowSum").textContent }; await click("know-used"); finish(Object.assign(result, { word: !!byId("knowHelped"), title: byId("knowTitle").textContent }));')
+        self.assertEqual((result["row"], result["sum"], result["word"], result["title"]), (RULE["description"], "Knowledge 1", False, "Used"))
+
+
+class WordTest(DrawerCase):
+    def test_the_persons_press_is_sent_and_a_second_one_takes_it_back(self):
+        entry = self.save(title="Used", kind="finding")
+        result = self.look("""
+answerKnow = (body) => { became.used = Object.assign({}, became.used, { yours: body.said ? { said: body.said, at: "2026-12-28T10:00:00Z" } : null }); setUses(); return {}; };
+await click("know-used"); const result = { counts: byId("knowUses").textContent, before: [pressed("knowHelped"), pressed("knowWrongWord")], asks: !!byId("knowAsk") }; await click("knowHelped"); result.after = [pressed("knowHelped"), document.activeElement.id, !!byId("knowAsk")];
+await click("knowHelped"); result.back = pressed("knowHelped"); await click("knowWrongWord"); result.asked = byId("knowAsk").textContent; await click("knowClose"); finish(Object.assign(result, { sent: sentKnow, row: row("used").slice(-1)[0] }));
+""", used=uses(opened=3, helped=2, last="2026-12-20T10:00:00Z", said=[dict(WRONG, said="helped", why="It named the job", card="")]))
+        self.assertEqual(result["counts"], "On this board: opened 3, helped 2, last used 2026-12-20.")
+        self.assertEqual((result["before"], result["asks"], result["after"], result["back"]), (["false", "false"], False, ["true", "knowHelped", False], "false"))
+        self.assertEqual(result["sent"], [{"action": "word", "name": "used", "said": said, "base": entry["hash"]} for said in ("helped", "", "wrong")])
+        self.assertIn("You said that this is wrong.", result["asked"])
+        self.assertEqual(result["row"], "opened 3, helped 2, last used 2026-12-20. You: it is wrong")
+
+    def test_wrong_asks_with_three_answers(self):
+        entry = self.save(title="Doubted", kind="finding")
+        result = self.look("""
+answerKnow = (body) => { became.doubted = Object.assign({}, became.doubted, { asks: [] }); setUses(); return {}; }; await click("know-doubted");
+const result = { asks: byId("knowAsk").innerText, first: byId("knowBody").firstChild === byId("knowAsk"), buttons: buttons(byId("knowAsk")), said: byId("knowBody").textContent.includes("What was said of it 1") };
+await click("knowChangeIt"); result.change = [byId("knowTitle").textContent, sentKnow.length]; await click("knowLater"); await click("know-doubted"); await click("knowRight"); result.after = [!!byId("knowAsk"), dialog.open];
+became.doubted.asks = """ + json.dumps([WRONG]) + """; setUses(); await click("knowClose"); await click("know-doubted"); await click("knowOld"); finish(Object.assign(result, { sent: sentKnow }));
+""", doubted=uses(wrong=1, asks=[WRONG], said=[WRONG], last="2026-12-20T10:00:00Z"))
+        self.assertIn("Codex says that this is wrong (W12, 2026-12-20): It is built by day now", result["asks"])
+        self.assertEqual((result["first"], result["buttons"], result["said"]), (True, ["Change it", "Old", "It is right"], True))
+        self.assertEqual((result["change"], result["after"]), (["Change: Doubted", 0], [False, True]))
+        self.assertEqual(result["sent"], [{"action": "right", "name": "doubted", "base": entry["hash"]}, {"action": "ice", "name": "doubted", "base": entry["hash"]}])
+
+    def test_a_question_that_comes_while_the_entry_is_open_shows_at_once_and_a_form_stays(self):
+        self.save(title="Doubted", kind="finding")
+        result = self.look("""
+const ask = async () => { became.doubted = """ + json.dumps(uses(wrong=1, asks=[WRONG], said=[WRONG], last=AT)) + """; setUses(); await readKnowledge(); await wait(60); };
+await click("know-doubted"); const result = { before: !!byId("knowAsk") }; byId("knowEdit").focus(); await ask(); result.after = [!!byId("knowAsk"), document.activeElement.id]; await click("knowEdit"); type(byId("knowSentence"), "Mine");
+became.doubted = """ + json.dumps(uses()) + """; setUses(); await readKnowledge(); await wait(60); result.form = val("knowSentence"); await click("knowLater"); await click("know-doubted"); await click("knowDelete"); await ask(); result.asks = !!byId("knowAskDelete"); finish(result);
+""", doubted=uses())
+        self.assertEqual((result["before"], result["after"], result["form"], result["asks"]), (False, [True, "knowEdit"], "Mine", True))
+
+    def test_words_without_a_yes_and_an_entry_on_ice_take_no_word(self):
+        entry, iced = self.save(title="Changed", kind="finding"), self.save(title="Iced", kind="finding")
+        self.file(entry["name"]).write_text(self.file(entry["name"]).read_text().replace("Never", "Always"))
+        board_knowledge.lay_on_ice(iced["name"], iced["hash"], True, self.shop)
+        result = self.look('await click("know-changed"); const result = { changed: !!byId("knowHelped") }; await click("knowClose"); openFolds.add("know-ice"); render(); await click("know-iced"); finish(Object.assign(result, { iced: !!byId("knowHelped") }));', changed=uses(), iced=uses())
+        self.assertEqual((result["changed"], result["iced"]), (False, False))
+
+
+class SizeTest(DrawerCase):
+    def test_nothing_is_cut_and_every_button_can_be_pressed(self):
+        entry = self.save(title="A long title of an entry that goes on for a while, up to the most", kind="finding", description="A sentence. " * 30, text="Words " * 300, tags="one tag, another tag, a third tag")
+        said = [dict(WRONG, why="A reason that goes on " * 13, card="W12.10")] * 3
+        fill = "const u = " + json.dumps(uses(opened=1234, helped=567, wrong=89, last=AT, asks=said, said=said, yours={"said": "wrong", "at": AT})) + "; drawer.entries[0].uses = u; Object.values(whole)[0].entry.uses = u; drawer.list = { count: 60, sentences: 20, titles: 30 }; drawer.silent = ['Codex']; await readKnowledge();"
+        script = self.helpers() + fill + """
+document.documentElement.dataset.theme = "%s"; applySize(%d); parent.document.getElementById("frame").height = %d; await wait(50); setView("%s"); await wait(50); byId("knowFold").open = true; await wait(50); const result = {};
+const hit = (id) => { const b = byId(id); b.scrollIntoView({ block: "nearest" }); const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)); };
+result.drawer = byId("know").scrollWidth > byId("know").clientWidth + 1 ? ["the drawer is too wide"] : []; result.page = document.documentElement.scrollWidth > innerWidth + 1 ? ["the page is too wide"] : [];
+await click("know-%s"); const r = dialog.getBoundingClientRect(); result.dialog = r.left < 0 || r.top < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5 ? ["the dialog leaves the window"] : [];
+result.inside = byId("knowBody").scrollWidth > byId("knowBody").clientWidth + 1 ? ["too wide inside"] : []; result.covered = ["knowChangeIt", "knowOld", "knowRight", "knowHelped", "knowWrongWord", "knowEdit", "knowIce", "knowDelete", "knowClose"].filter(id => !hit(id));
+for (let n = calls.length; n--;) if (/ResizeObserver loop completed/.test(calls[n][1])) calls.splice(n, 1);
+finish(result);
+"""
+        for width, height, view, size, theme in ((1280, 900, "stacked", 100, "light"), (1280, 420, "split", 100, "dark"), (900, 600, "split", 150, "light"), (400, 800, "stacked", 100, "dark"), (400, 420, "stacked", 100, "light"), (400, 700, "stacked", 150, "light")):
+            with self.subTest(width=width, height=height, view=view, size=size):
+                found = probe_in_frame(self, width, self.board([card("w1", 1, "idle")]), script % (theme, size, height, view, entry["name"]), ["--virtual-time-budget=20000"])
+                self.assertEqual({key: wrong for key, wrong in found.items() if wrong and key != "calls"}, {})
+
+
+if __name__ == "__main__":
+    unittest.main()

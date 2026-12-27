@@ -709,6 +709,7 @@ details.fold > .stack { margin-top: 10px; }
 .knowrow b { font-weight: 600; }
 .knowrow .wait { font-size: 13px; }
 .knowmark { font-family: var(--mono); font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); }
+.knowword { align-items: center; }
 .knowtext { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
 .knowfield { display: flex; flex-direction: column; gap: 4px; }
 .knowfield > label, .knowfield > .sub { font-size: 13px; color: var(--muted); }
@@ -7861,8 +7862,8 @@ function drawKnowledge() {
   const sec = document.getElementById("knowSec");
   sec.hidden = teamOn || !!state.query || !knowRoute() || !know;
   if (sec.hidden) return;
-  const live = know.entries.filter(e => !e.onIce && e.here), waiting = know.drafts.length, full = know.rules;
-  document.getElementById("knowSum").textContent = "Knowledge" + (live.length ? " " + live.length : "") + (waiting ? ", " + plural(waiting, "draft") + " to look at" : "");
+  const live = know.entries.filter(e => !e.onIce && e.here), waiting = know.drafts.length, full = know.rules, doubted = live.filter(isDoubted).length;
+  document.getElementById("knowSum").textContent = "Knowledge" + (live.length ? " " + live.length : "") + (waiting ? ", " + plural(waiting, "draft") + " to look at" : "") + (doubted ? ", " + doubted + " said to be wrong" : "");
   if (!document.getElementById("knowFold").open) return;
   const words = searchWords(document.getElementById("knowFind").value), fits = (e) => (!knowKind || e.kind === knowKind) && words.every(w => searchFold([e.title, e.description, e.name, ...e.tags].join(" ")).includes(w));
   const rows = [], kinds = el("div", "opts");
@@ -7875,6 +7876,7 @@ function drawKnowledge() {
   if (know.entries.length) rows.push(kinds);
   if (full.count) rows.push(el("div", "wait", "Rules: " + full.count + ", " + full.percent + " % of the room in what a session is given."));
   if (full.left.length) rows.push(el("div", "warnbox", "Not every rule fits in what a session is given. " + plural(full.left.length, "rule") + " left out here: " + andWords(full.left.map(name => called(know.entries.find(e => e.name === name) || { name }))) + ". Shorten one, or put one on ice."));
+  rows.push(...listLines());
   if ((know.damaged || []).length) rows.push(el("div", "warnbox", "The file with your yes to each entry was damaged. It is kept as " + know.damaged[0] + ". The words are all here: open each entry that asks for it, and say yes again."));
   const shown = live.filter(fits), old = know.entries.filter(e => e.onIce && e.here && fits(e)), others = know.entries.filter(e => !e.here && fits(e));
   rows.push(...shown.map(knowRow));
@@ -7889,7 +7891,8 @@ function knowRow(entry) {
   const b = el("button", "knowrow"), head = el("span", "knowhead"); b.type = "button"; b.id = "know-" + entry.name;
   head.append(el("b", null, called(entry)), el("span", "chip", kindName(entry.kind).toLowerCase()), el("span", "wait", scopeWords(entry)));
   if (!entry.confirmed) head.append(el("span", "knowmark", { lost: "asks for your yes again", unreadable: "its file cannot be read" }[entry.why] || "changed outside the board"));
-  b.append(head, ...(entry.title ? [el("span", "wait", entry.description)] : [])); b.addEventListener("click", () => showEntry(entry.name));
+  if (isDoubted(entry)) head.append(el("span", "knowmark", "said to be wrong"));
+  b.append(head, ...(entry.title ? [el("span", "wait", entry.description)] : []), ...becameLine(entry)); b.addEventListener("click", () => showEntry(entry.name));
   return b;
 }
 function draftRow(draft) {
@@ -7897,6 +7900,48 @@ function draftRow(draft) {
   head.append(el("span", "knowmark", "draft"), el("b", null, called(draft.fields)), el("span", "wait", from));
   b.append(head, ...(draft.fields.title && draft.fields.description ? [el("span", "wait", draft.fields.description)] : [])); b.addEventListener("click", () => showDraft(draft));
   return b;
+}
+// What became of an entry on this board (board_uses.py): the agents' counts, the person's word apart from them, and the question after a "wrong", which
+// stands on the entry and never on a card.
+function isDoubted(entry) { const u = entry.uses; return !!u && !entry.onIce && (u.asks.length > 0 || !!u.yours && u.yours.said === "wrong"); }
+function countWords(u) { return [["opened", u.opened], ["helped", u.helped], ["wrong", u.wrong]].filter(([, n]) => n).map(([word, n]) => word + " " + n).concat(u.last ? ["last used " + u.last.slice(0, 10)] : []).join(", "); }
+function becameLine(entry) {
+  const u = entry.uses; if (!u) return [];
+  const words = countWords(u) || (entry.kind === "rule" ? "" : "not opened yet"), yours = u.yours ? "You: " + (u.yours.said === "helped" ? "it helped" : "it is wrong") : "";
+  return words || yours ? [el("span", "wait", [words, yours].filter(Boolean).join(". "))] : [];
+}
+// What a session is given of the list, and whose uses nobody hears of.
+function listLines() {
+  const { list, silent } = know, lines = [];
+  if (list && list.count) {
+    const { count, sentences, titles } = list, left = count - sentences - titles, line = el("div", "wait", "List for a session: " + count + (sentences === count ? ", each with its sentence." : titles === count ? ", by title only." :
+      ". There is room for " + [sentences ? sentences + " with their sentence" : "", titles ? titles + " by title only" : ""].filter(Boolean).join(" and ") + "." + (left ? " The other " + left + " it has to search for." : "")));
+    line.id = "knowList"; lines.push(line);
+  }
+  if ((silent || []).length) { const line = el("div", "wait", andWords(silent) + " cannot say what it opened, or what helped, in turns the board runs. That is missing here."); line.id = "knowSilent"; lines.push(line); }
+  return lines;
+}
+// In the dialog of an entry: the counts with the person's word, the question, and what the agents said.
+function becameParts(entry, press) {
+  const u = entry.uses, line = el("div", "wait", "On this board: " + (countWords(u) || "not opened yet") + "."), parts = [line]; line.id = "knowUses";
+  if (entry.confirmed && !entry.onIce) {
+    const box = el("div", "opts knowword"); box.setAttribute("role", "group"); box.setAttribute("aria-label", "Your word on it"); box.append(el("span", "wait", "Your word:"));
+    for (const [id, said, words] of [["knowHelped", "helped", "Helped"], ["knowWrongWord", "wrong", "Wrong"]]) {
+      const on = !!u.yours && u.yours.said === said, b = knowButton(id, words, "opt", press({ action: "word", said: on ? "" : said }, id)); b.setAttribute("aria-pressed", String(on)); box.append(b);
+    }
+    parts.push(box);
+  }
+  if (u.said.length) parts.push(fold("knowsaid-" + entry.name, "What was said of it " + u.said.length, [...u.said].reverse().map(one => el("div", "wait", one.by + ": " + (one.said === "helped" ? "it helped" : "it is wrong") + placeAndDay(one) + (one.why ? ": " + one.why : "")))));
+  return parts;
+}
+function placeAndDay(one) { return " (" + [one.card, one.at.slice(0, 10)].filter(Boolean).join(", ") + ")"; }
+function doubtBox(entry, press) {
+  const box = el("div", "warnbox stack"), row = el("div", "row"), u = entry.uses; box.id = "knowAsk"; box.setAttribute("role", "status");
+  if (u.yours && u.yours.said === "wrong") box.append(el("div", null, "You said that this is wrong."));
+  for (const one of u.asks.slice(-3)) box.append(el("div", null, one.by + " says that this is wrong" + placeAndDay(one) + (one.why ? ": " + one.why : ".")));
+  row.append(knowButton("knowChangeIt", "Change it", "small", () => formOf(entry, entry)), knowButton("knowOld", "Old", "small", press({ action: "ice" })), knowButton("knowRight", "It is right", "small", press({ action: "right" })));
+  row.children[1].title = "Put it on ice: no session finds it any more"; box.append(el("div", null, "What shall become of it?"), row);
+  return box;
 }
 document.getElementById("knowFold").addEventListener("toggle", () => { render(); readKnowledge(); });
 document.getElementById("knowFind").addEventListener("input", () => drawKnowledge());
@@ -7966,17 +8011,20 @@ function fromLine(from) {
   line.append(by + (from.fromDate ? ", " + from.fromDate : ""));
   return [line].concat(from.fromWords ? [el("div", "wait", by === from.fromWords ? "These are words of " + from.fromWords + ", a teammate." : "There are words of " + from.fromWords + " on that card. Look that nothing of theirs is in here that should not be.")] : []);
 }
-async function showEntry(name, said = "") {
+async function showEntry(name, said = "", focus = "knowClose") {
   let found;
   keepWrong = null;
   try { found = await window.board.knowledge(name); } catch (e) { keepWrong = { id: knowBack, words: wrongWords(e) }; await readKnowledge(); render(); return; }   // it was deleted on another board, for one
   const { entry, versions } = found, again = () => showEntry(name);
-  knowOpen = { name, hash: entry.hash };
+  knowOpen = { name, hash: entry.hash, uses: JSON.stringify(entry.uses) };
   openKnow(called(entry));
   const facts = el("div", "row"); facts.append(el("span", "chip", kindName(entry.kind).toLowerCase()), el("span", "wait", (entry.scope === "me" ? "For you, everywhere" : entry.here ? "For this workspace" : "For the workspace " + entry.workspace) + (entry.tags.length ? ", tags: " + entry.tags.join(", ") : "")));
   const body = [facts, ...(entry.title ? [el("div", null, entry.description)] : []), ...(entry.text ? [el("div", "knowtext", entry.text)] : []), ...fromLine(entry)];
   if (!entry.confirmed) body.unshift(el("div", "warnbox", ({ lost: "The board lost your yes to these words, since the file with it was damaged. ", unreadable: "The file of this entry cannot be read as text: somebody wrote in it. The older versions are below. " }[entry.why] || "Somebody changed this file outside the board. ") + (entry.kind === "rule" ? "No session is given it: a rule holds only in the words you said yes to." : "No session finds it before you say yes to these words.")));
   if (entry.onIce) body.unshift(el("div", "wait", "On ice since " + entry.onIce.slice(0, 10) + ". No session finds it" + (entry.kind === "rule" ? ", and the rule does not hold." : ".")));
+  const press = (body, id) => async () => { await knowCall(Object.assign({ name, base: entry.hash }, body)); await readKnowledge(); await showEntry(name, "", id); };
+  if (entry.uses) body.push(...becameParts(entry, press));
+  if (isDoubted(entry)) body.unshift(doubtBox(entry, press));
   if (said) { const line = el("div", "wait", said); line.setAttribute("role", "status"); body.unshift(line); }
   if (versions.length) body.push(fold("knowversions-" + name, "Older versions " + versions.length, versions.map(v => {
     const box = el("div", "stack"), take = el("button", "small", "Take these words again"); take.type = "button"; take.id = "knowtake-" + v.n;
@@ -7987,11 +8035,12 @@ async function showEntry(name, said = "") {
   const change = (action) => async () => { await knowCall({ action, name, base: entry.hash }); await readKnowledge(); await again(); };
   knowParts(body, [...(entry.confirmed || entry.why === "unreadable" ? [] : [knowButton("knowYes", "Yes, keep these words", "primary", async () => { await knowCall({ action: "save", name, base: entry.hash, fields: entry, elsewhere: !entry.here }); await readKnowledge(); await again(); })]),
     knowButton("knowEdit", "Change...", null, () => formOf(entry, entry)), knowButton("knowIce", entry.onIce ? "Take off ice" : "Put on ice", null, change(entry.onIce ? "unice" : "ice")), knowButton("knowDelete", "Delete...", null, () => askDelete(entry, versions.length)), knowButton("knowClose", "Close", null, closeKnow)]);
-  focusFirst("knowClose");
+  focusFirst(focus, "knowClose");
 }
 // Deleting takes the older versions along, so that what was kept by mistake is gone. On ice is the usual way.
 function askDelete(entry, older) {
   const ask = el("div", "warnbox", "Delete \u201c" + called(entry) + "\u201d for good" + (older ? ", with its " + plural(older, "older version") : "") + "? Nothing can bring it back. An entry that is only old can lie on ice instead."); ask.id = "knowAskDelete";
+  knowOpen = null;   // what became of it meanwhile takes this question's place no more
   knowParts([ask], [knowButton("knowDeleteYes", "Delete for good", "primary", async () => { await knowCall({ action: "delete", name: entry.name, base: entry.hash }); delete knowTyped["entry:" + entry.name]; keepAllTyped(); await readKnowledge(); knowBack = "knowNew"; closeKnow(); }), knowButton("knowDeleteNo", "Keep it", null, () => showEntry(entry.name))]);
   focusFirst("knowDeleteNo");
 }
@@ -8080,6 +8129,11 @@ async function saveKnow() {
 function takeUntouched(f, fields) { for (const [field, value] of Object.entries(fields)) if (!f.touched[field]) f[field] = value; }
 // What came from the server while the dialog is open: other words of the agent stand above the form, which keeps the ones the person sees.
 function knowFollows() {
+  if (knowOpen && knowOpen.uses && !sendingNow.has("knowledge")) {   // an entry stands open: an agent's word on it shows at once
+    const entry = know.entries.find(e => e.name === knowOpen.name), at = document.activeElement;
+    if (entry && JSON.stringify(entry.uses) !== knowOpen.uses) showEntry(entry.name, "", at && knowDialog.contains(at) && at.id || "knowClose");
+    return;
+  }
   if (!knowOpen || !knowOpen.draft) return;
   const { f, draft } = knowOpen, fresh = know.drafts.find(d => d.id === draft.id);
   if (!fresh) { if (!sendingNow.has("knowledge")) wrongKnow("this draft was kept or thrown away on another page"); return; }

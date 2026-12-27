@@ -66,7 +66,11 @@ def place():
 
 def now_text():
     """To the microsecond: the drawer and the rules go by the order in which entries were kept, and two can come within a millisecond."""
-    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    return iso(datetime.now(timezone.utc))
+
+
+def iso(moment):
+    return moment.isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
 def workspace_of(project):
@@ -97,10 +101,10 @@ def readable(text):
 
 
 @contextlib.contextmanager
-def locked():
+def locked(seconds=LOCK_SECONDS):
     """One writer at a time, over all boards of the person."""
     place().mkdir(parents=True, exist_ok=True, mode=0o700)
-    deadline = time.monotonic() + LOCK_SECONDS
+    deadline = time.monotonic() + seconds
     with open(place() / LOCK, "a") as lock:   # closing the file gives the lock back
         while not board_platform.lock_exclusive(lock):
             if time.monotonic() > deadline:

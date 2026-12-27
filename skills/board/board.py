@@ -1282,9 +1282,9 @@ def wait(given, session):
             mark_read_handled(server, read)
         print_wake(meta_board(board), replies, due, compact, copy, versions, board_dir(project) / "attachments", notes,
                    phone_read(project, board, read), overview, shared, home, quota, named)
-        rules = board_hooks.changed_rules(project, agent.current().session_id())
-        if rules:
-            print(rules)
+        kept = board_hooks.kept_since(project, agent.current().session_id())
+        if kept:
+            print(kept)
         return
 
 
@@ -2914,7 +2914,16 @@ def parse_arguments():
     knowledge = commands.add_parser("knowledge").add_subparsers(dest="knowledge_command", required=True)
     knowledge.add_parser("list").add_argument("--kind", choices=board_knowledge.KINDS)
     knowledge.add_parser("find").add_argument("words")
-    knowledge.add_parser("get").add_argument("name")
+    know_get = knowledge.add_parser("get")
+    know_used = knowledge.add_parser("used")
+    for one in (know_get, know_used):
+        one.add_argument("name")
+        one.add_argument("--card")
+    know_word = know_used.add_mutually_exclusive_group(required=True)
+    for said in ("helped", "wrong"):
+        know_word.add_argument("--" + said, dest="said", action="store_const", const=said)
+    know_used.add_argument("--why")
+    knowledge.add_parser("compare")
     know_draft = knowledge.add_parser("draft")
     know_draft.add_argument("--draft")
     know_draft.add_argument("--entry")
@@ -3011,8 +3020,9 @@ def parse_arguments():
     return parser.parse_args()
 
 
-def knowledge_command(server, args):
-    """What the person keeps, for a session: list, find and get show what they said yes to, and draft writes something for them to look at."""
+def knowledge_command(server, args, session):
+    """What the person keeps, for a session: list, find and get show what they said yes to, used says whether it helped, and draft writes something for them to look at.
+    compare is for the person: what a search by words would have offered, beside what was opened (board_uses.py)."""
     if args.knowledge_command == "draft":
         fields = {"title": args.title, "description": args.sentence, "tags": args.tags, "text": args.text, "kind": args.kind, "scope": args.scope}
         body = {"action": "draft", "draft": args.draft, "entry": args.entry, "card": args.card, "agent": agent.current().SHORT_NAME, "fields": fields}
@@ -3020,17 +3030,38 @@ def knowledge_command(server, args):
         print("Draft " + held["id"] + ": " + (held["fields"]["title"] or held["fields"]["description"]).rstrip(".") + ". It is kept once the person says yes to it on the page.")
         return
     if args.knowledge_command == "get":
-        entry = checked(*request(server, "GET", "/api/knowledge?name=" + quote(args.name, safe="")))["entry"]
-        if not entry["confirmed"]:
-            sys.exit("The words of " + entry["name"] + " are not those the person said yes to: they were changed outside the board. Leave them until the person looked at them.")
+        entry = checked(*request(server, "POST", "/api/knowledge", {"action": "get", "name": args.name, "card": args.card, "session": session}))["entry"]
         print("\n".join([entry_line(entry), "From: " + ", ".join(part for part in (entry["fromCard"], entry["fromBy"], entry["fromDate"]) if part)]
-                        + (["It has to do with words of " + entry["fromWords"] + ", a teammate."] if entry["fromWords"] else []) + (["On ice since " + entry["onIce"][:10] + ": old, do not go by it."] if entry["onIce"] else []) + (["", entry["text"]] if entry["text"] else [])))
+                        + (["It has to do with words of " + entry["fromWords"] + ", a teammate."] if entry["fromWords"] else []) + (["On ice since " + entry["onIce"][:10] + ": old, do not go by it."] if entry["onIce"] else [])
+                        + PERSONS_WORD.get((entry["uses"]["yours"] or {}).get("said"), []) + (["", entry["text"]] if entry["text"] else [])))
+        return
+    if args.knowledge_command == "used":
+        body = {"action": "used", "name": args.name, "said": args.said, "why": args.why, "card": args.card, "session": session, "agent": agent.current().SHORT_NAME}
+        noted = checked(*request(server, "POST", "/api/knowledge", body))
+        print("Noted." + (" The person is asked about it in their drawer." if noted["asks"] else " The person said that it is right: go by it." if noted["right"] else ""))
+        return
+    if args.knowledge_command == "compare":
+        print_compared(checked(*request(server, "GET", "/api/knowledge?compare=1")))
         return
     words = args.words if args.knowledge_command == "find" else ""
     found = checked(*request(server, "GET", "/api/knowledge" + ("?find=" + quote(words, safe="") if words else "")))["entries"]
     if not words:
         found = [entry for entry in found if entry["confirmed"] and entry["here"] and not entry["onIce"] and args.kind in (None, entry["kind"])]
     print("\n".join(entry_line(entry) + (" (more: knowledge get)" if entry["hasText"] else "") for entry in found) or "Nothing is kept" + (" with these words" if words else "") + ".")
+
+
+PERSONS_WORD = {"wrong": ["The person says that this is wrong, and has not changed it yet: do not go by it."], "helped": ["The person says that this helped."]}
+
+
+def print_compared(found):
+    print("Since " + found["since"] + ", what a search by words would have offered beside what agents opened. Nobody was shown the offers.")
+    for name, words in (("offeredAndOpened", "Offered and opened"), ("offeredOnly", "Offered and not opened"), ("openedOnly", "Opened and not offered")):
+        print(words + ": " + str(len(found[name])))
+        for card, entry in found[name]:
+            print("  " + card + " " + entry)
+    print("Opened for no card that is known: " + str(found["noCard"]))
+    if found["silentCards"] or found["silent"]:
+        print("Left out: " + str(found["silentCards"]) + (" card" if found["silentCards"] == 1 else " cards") + " of an agent that cannot say what it opened" + (" (" + ", ".join(found["silent"]) + ")" if found["silent"] else "") + ".")
 
 
 def entry_line(entry):
@@ -3342,7 +3373,7 @@ def main():
             body["action"] = "put"
         print(json.dumps(checked(*request(server, "POST", "/api/" + args.command, body)), ensure_ascii=False))
     elif args.command == "knowledge":
-        knowledge_command(server, args)
+        knowledge_command(server, args, named or opening_session(project, default_session))
     elif args.command == "status":
         status(read_board(server), args.session or default_session, home)
     elif args.command == "new-card":

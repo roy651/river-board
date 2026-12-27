@@ -52,7 +52,6 @@ import board_hooks
 import board_ice
 import board_items
 import board_join
-import board_keep
 import board_notes
 import board_overview
 import board_phone_helper
@@ -71,6 +70,7 @@ import board_teams
 import board_update_now
 import board_updates
 import board_usage
+import board_uses
 import board_waits
 import board_watch
 import board_work
@@ -78,13 +78,13 @@ from board_areas import move_area_writes
 from board_cards import Refused, is_on_ice, move_out_writes, move_session_writes, move_under_writes, state_problem, whole
 from snapshot import COLLECTIONS as SNAPSHOT_COLLECTIONS, DOC_ID
 
-# The server also keeps three collections that stay on this machine and off every generic channel: `turns` (the text of
-# each turn, sent by the plugin's Stop hook to POST /api/turn), `explains` (the answers of Explain) and `work` (the
-# commits, reviews and test runs of each card, see board_work.py). Only the server writes them; /api/write refuses
+# The server also keeps four collections that stay on this machine and off every generic channel: `turns` (the text of
+# each turn, sent by the plugin's Stop hook to POST /api/turn), `explains` (the answers of Explain), `work` (the
+# commits, reviews and test runs of each card, see board_work.py) and `knowledge_uses` (what became of what the person keeps, see board_uses.py). Only the server writes them; /api/write refuses
 # them, /api/docs does not serve them and the `docs` events do not carry them (pages get `work` in an event of its
 # own). Their files are readable by the owner only. Snapshots and the read-only copy use snapshot.COLLECTIONS, which
 # leaves them out.
-PRIVATE_COLLECTIONS = ["turns", "explains", board_work.COLLECTION]
+PRIVATE_COLLECTIONS = ["turns", "explains", board_work.COLLECTION, board_uses.COLLECTION]
 COLLECTIONS = SNAPSHOT_COLLECTIONS + PRIVATE_COLLECTIONS
 TURNS_KEPT = 300
 
@@ -653,6 +653,8 @@ class Store:
         self.on_write = None
         # What runs the turns of an agent that cannot wake by itself (board_driver.py). It looks after each batch.
         self.driver = None
+        # The search by words that runs unseen (board_uses.Unseen). It looks after each batch.
+        self.unseen = None
         # The sessions that are not on the board (board_connect.py).
         self.connect = None
         self.usage = None           # what the usage panel shows (board_usage.py)
@@ -912,6 +914,8 @@ class Store:
                         print("The team link missed a write: " + repr(error), file=sys.stderr, flush=True)
             if self.driver:
                 self.driver.changed.set()
+            if self.unseen and not restore:
+                self.unseen.look([(collection, before, doc) for (collection, _, before), (_, _, doc) in zip(done, planned)])
 
     def plan(self, write, restore=False, cards=None):
         """The document one write leads to, or None for a delete. Refuses a bad write or a stale if_version. A restore
@@ -1548,8 +1552,9 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/work":
             self.send_json(200, {"work": board_work.for_page(store)})
         elif url.path == "/api/knowledge":
-            # What the person keeps (board_keep.py): the drawer, with `name` one entry whole, with `find` those that hold these words.
-            self.send_json(200, board_keep.asked_for(self.server.project, {key: values[0] for key, values in parse_qs(url.query, keep_blank_values=True).items()}))
+            # What the person keeps (board_keep.py) and what became of it (board_uses.py): the drawer, with `name` one entry whole, with `find` those that hold these
+            # words, with `compare` what a search would have offered beside what was opened.
+            self.send_json(200, board_uses.asked_for(self.server, {key: values[0] for key, values in parse_qs(url.query, keep_blank_values=True).items()}))
         elif url.path == "/api/doctor":
             self.send_json(200, self.server.store.doctor(self.server.project, self.server.version))
         elif url.path == "/api/sessions":
@@ -1628,8 +1633,8 @@ class Handler(BaseHTTPRequestHandler):
             # Put on ice and the drawer's line for an idea, or board.py ice (`by` "session").
             self.send_json(200, board_ice.act(self.server.store, body, page=body.get("by") != "session"))
         elif url.path == "/api/knowledge":
-            # Keep this, the drawer and board.py knowledge draft. Only a browser sends Origin, which `check_caller` compared with this page's address.
-            self.send_json(200, board_keep.act(self.server, body, person=body.get("page") is True and self.headers.get("Origin") is not None))
+            # Keep this, the drawer and board.py knowledge draft, get and used. Only a browser sends Origin, which `check_caller` compared with this page's address.
+            self.send_json(200, board_uses.act(self.server, body, person=body.get("page") is True and self.headers.get("Origin") is not None))
         elif url.path == "/api/acquire":
             ttl = body.get("ttl_ms")
             if not isinstance(ttl, (int, float)):
@@ -2133,6 +2138,8 @@ def main():
     server.explaining = threading.Lock()  # one Explain call at a time on this board
     server.store.driver = board_driver.Driver(server.store, board_dir, project)
     server.store.connect = board_connect.Connect(server.store, project)
+    server.store.unseen = board_uses.Unseen(server.store, project)
+    server.store.unseen.start()
     server.store.take_stops()
     for name in ["SIGTERM", "SIGINT", "SIGHUP"]:  # Windows has no SIGHUP
         if hasattr(signal, name):

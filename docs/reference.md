@@ -846,7 +846,7 @@ same for all your workspaces, and outside every project.
   the card it came from and its older versions, each with "Take these words again". "Put on ice" lays an old one aside, and "Delete..." takes one away for good, with its versions, after a question.
 - **Your rules are given to every session** of the workspace, whatever agent it is: at its start, again after its conversation was shortened, and with the next wake or prompt when one changed. The
   text says that they are yours, that a file of the project wins where both speak, and that the session says so on its card. All rules of a workspace together have the room of one message to a session, about 7,400 characters; the drawer says how much of it is taken. A rule that does not fit is refused at the yes, with the workspace where it does not. Decisions,
-  recipes and findings are looked up: `board.py knowledge list`, `find "<words>"` and `get <name>`.
+  recipes and findings go as a list, see [below](#the-list-a-session-is-given).
   - Claude Code, Codex and Antigravity get them from their SessionStart hook, and Claude Code and Codex again after a compaction. Bob gets them again with your first prompt after its PostCompact hook.
     For Antigravity no such event is known. A session in a folder without a board gets none.
   - A sub-agent gets them only when its session passes them on, as the board's skill says.
@@ -860,7 +860,33 @@ An entry is a folder with a file in the form of an [Agent Skill](https://agentsk
 `workspace` (the project's path), `tags`, `from-card`, `from-by`, `from-date` and `from-words`. `versions/` beside it holds every text you said yes to. `.approved.json` holds the hashes and
 `.drafts/` the drafts. Moving a project: open its entries under "Of other workspaces", press Change... and "This workspace". Drafts of a folder that is not there any more are shown in every drawer.
 
-API: `GET /api/knowledge` (the drawer; `?name=` one entry with its older versions; `?find=` those a session finds), `POST /api/knowledge {action: keep, draft, save, drop, ice, unice or delete}`. All but `draft` are taken from the page only.
+API: `GET /api/knowledge` (the drawer; `?name=` one entry with its older versions; `?find=` those a session finds; `?compare=1`), `POST /api/knowledge {action: keep, draft, save, drop, ice, unice, delete, get, used, word or right}`. All but `draft`, `get`
+and `used` are taken from the page only.
+
+### The list a session is given
+
+Every session of the workspace is given the list of your decisions, recipes and findings once, right after your rules: a line each, the one changed last first. It opens what it needs with `board.py knowledge get <name>`. The board does
+not guess which entry fits a card.
+
+- Up to 50 entries stand there with title and sentence, more than 50 by title only, and at most 200. All of it takes at most 9,000 characters. When that is not enough, every title comes first, then the
+  sentences of the newest. What does not fit is counted, and the text names a file with the whole list, `~/.river-board/knowledge/.lists/<workspace>.md`, and how to search. The drawer says how many of yours have room.
+- Claude Code gives a session at most 10,000 characters of what one hook prints, and each hook has room of its own (tried with 2.1.358). So the list has a SessionStart hook to itself there. Codex, Bob and Antigravity get it in one output with the rules and
+  the board's status. When it would be shortened there, it comes with your first prompt instead.
+- It comes again after the conversation was shortened, by the same ways as the rules, and not when a session is resumed. An entry that you keep, or give other words, meanwhile comes with the next wake or prompt, once, and only when its line fits whole.
+- In turns the board runs, Codex cannot reach the board. There the list says in which file an entry lies.
+
+### What became of an entry
+
+Each row of the drawer says how often an agent opened the entry, how often it helped or was wrong, and when it was last used. `knowledge get` counts as opened. `knowledge used <name> --helped`, or `--wrong --why "..."`, is the agent's word, and will be too kind
+at times. Both count for the card the session works on, or for `--card`.
+
+- **Your own word**, "Helped" or "Wrong" in the entry's dialog, stands apart and counts more. A second press takes it back.
+- **"Wrong" asks you** on the entry, by you or by an agent: "Change it", "Old" (it goes on ice) or "It is right". The drawer's line says how many are "said to be wrong". No card gets an ask for that. After "It is right" an agent's "wrong" about the same words is counted and does not ask again.
+- The counts lie in this board's own data (`.claude/board/data/knowledge_uses`), not in the entry, and leave this machine in no way: no snapshot, no phone page, no team. An entry that holds everywhere has counts of its own on each board. A deleted entry takes its counts on this board along.
+- Codex cannot say what it opened in turns the board runs. The drawer says so when that is missing.
+
+**A search that nobody sees.** When a card starts or gets a reply, the board notes up to three entries that a search by words would have offered, and shows them to nobody. `board.py knowledge compare` prints for the last two weeks what was offered and opened, offered and not opened, and
+opened and not offered, with card numbers and entries' names only. So you can judge whether such offers would be worth having. The notes go after four weeks.
 
 ## Recurring cards
 
@@ -2350,6 +2376,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_waits.py` | Cards blocked by a card or an ask of this board, cards a session finished, opening them again, and who may set a card to done |
 | `skills/board/board_notes.py` | The wait for an answer on the card a note was sent from, and the words of a tracking card: where each recipient stands, and how it ended |
 | `skills/board/board_passed.py` | What an agent sees of a teammate's words before and after you passed them on |
+| `skills/board/board_list.py`, `skills/board/board_uses.py` | The list of what the person kept, as a session is given it, and what became of each entry, with the search that runs unseen |
 | `skills/board/board_knowledge.py`, `skills/board/board_keep.py` | What the person keeps: the files, the yes for the exact words, the rules a session is given, and Keep this with the drawer (see Knowledge) |
 | `skills/board/board_items.py` | The readable id of an ask: its number, its letter, and finding an ask by it |
 | `skills/board/board.py` | The session's command line: reads, writes, the waiter, status, new cards, checks, snapshot, restore, the list of boards, join, and the board's sessions |
