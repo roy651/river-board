@@ -1922,7 +1922,7 @@ class TeamCards:
     def check_leads(self, member, card):
         """Refuses unless the member owns the card, or its owner left or gave no sign for OWNER_SILENT_SECONDS."""
         owner = card["owner"]
-        if owner is None or owner["id"] == member["id"] or not self.hub.is_current(owner["id"]):
+        if owner is None or owner["id"] == member["id"]:  # none once the owner left (settle)
             return
         last = parse_time(card["ownerAt"])
         if last and (datetime.now(timezone.utc) - last).total_seconds() < OWNER_SILENT_SECONDS:

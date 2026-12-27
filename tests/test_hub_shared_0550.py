@@ -209,6 +209,9 @@ class OwnerTest(SharedTest):
         self.ok("avery", "line", card=card, text="I am back")  # a sign
         self.refused(403, "blake", "summary", card=card, version=2, blocks=blocks("Mine again"))
         self.silent(card, 7.1)
+        self.ok("avery", "summary", card=card, version=2, blocks=blocks("Mine"))  # another sign
+        self.refused(403, "blake", "state", card=card, state="closed", outcome="A tab.")
+        self.silent(card, 7.1)
         self.ok("blake", "state", card=card, state="closed", outcome="A tab.")
 
     def test_a_line_of_the_owner_is_a_sign_after_a_restart_too(self):
@@ -414,6 +417,7 @@ class KnowledgeTest(SharedTest):
         self.assertEqual(self.answer(entry, version=1)["version"]["text"], ENTRY)
         self.assertEqual(self.answer(entry, version=25)["version"]["text"], "Version 25")
         self.assertNotIn("text", self.read(entry)["versions"][0])  # their texts one at a time
+        self.assertNotIn("presses", self.read(entry))
         for card_id, wrong in ((card, "4"), (entry, "26"), (entry, "0")):
             self.assertEqual(self.hub.call("GET", "/api/shared/card?id=" + card_id + "&version=" + wrong, token=self.tokens["blake"])[0], 404)
 
@@ -475,6 +479,8 @@ class LimitTest(SharedTest):
             self.ok("avery", "state", card=card, state="closed", outcome="Full.")
             self.ok("blake", "withdraw", card=card, line=1)  # makes room
             self.ok("blake", "line", card=card, text="x" * 4000)
+        with mock.patch.object(river_hub, "SHARED_BYTES_MAX", 100):
+            self.refused(413, "blake", "link", card=card, link="link-000001", state="idle", private=True)
         self.assertEqual(river_hub.SHARED_BYTES_MAX, 50 * 1024 * 1024)
 
 
