@@ -435,7 +435,7 @@ class BobTest(DriverTest):
         turn = session.now
         self.close()
         card = self.store.docs["streams"]["card"]
-        with mock.patch.dict(card["data"], {"state": "running"}):
+        with self.store.lock, mock.patch.dict(card["data"], {"state": "running"}):  # no thread of the board writes the card in this state, which would drop its doneAt
             self.assertTrue(board_close.is_closed(session, turn))
         self.over()
 
