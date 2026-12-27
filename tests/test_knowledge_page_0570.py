@@ -9,7 +9,7 @@ import json
 import unittest
 
 from test_board import CHROME
-from test_knowledge_0570 import FilesCase, words
+from test_knowledge_0570 import RULE, FilesCase, words
 from test_layout_0380 import card, probe_in_frame
 from test_notes_page_0550 import ALICE, AT
 from test_one_box_0560 import BoxCase
@@ -139,11 +139,11 @@ await click(id); const result = { closed: sessionStorage.getItem("closed"), type
 byId("knowFold").open = true; await wait(40); await click("know-""" + entry["name"] + """"); await click("knowEdit"); type(byId("knowSentence"), "Mine"); refuseKnow = new Error("Not kept: the sentence looks like it holds a GitHub token. Take it out first"); await click("knowSave");
 const result = { secret: [wrong(), val("knowSentence")], name = 0 } = {}; finish(result);
 """.replace("const result = { secret: [wrong(), val(\"knowSentence\")], name = 0 } = {};", """const result = { secret: [wrong(), val("knowSentence")] }, held = whole[""" + json.dumps(entry["name"]) + """];
-Object.assign(held.entry, { description: "Theirs", hash: "new" }); refuseKnow = new Error("This entry changed meanwhile, on another board or in its file. Your words are still here: look at the entry again"); await click("knowSave");
-result.changed = [wrong().slice(0, 28), inside().startsWith("The entry as it is nowTheirs"), val("knowSentence")]; answerKnow = () => held; await click("knowSave"); result.sent = sentKnow.map(b => [b.action, b.name, b.base, b.fields.description]);"""))
+Object.assign(held.entry, { description: "Theirs", text: "Their reason", hash: "new" }); refuseKnow = new Error("This entry changed meanwhile, on another board or in its file. Your words are still here: look at the entry again"); await click("knowSave");
+result.changed = [wrong().slice(0, 28), inside().startsWith("The entry as it is nowTheirs"), val("knowSentence"), val("knowText")]; answerKnow = () => held; await click("knowSave"); result.sent = sentKnow.map(b => [b.action, b.name, b.base, b.fields.description, b.fields.text]);"""))
         self.assertEqual(result["secret"], ["Not kept: the sentence looks like it holds a GitHub token. Take it out first.", "Mine"])
-        self.assertEqual(result["changed"], ["This entry changed meanwhile", True, "Mine"])
-        self.assertEqual(result["sent"], [["save", entry["name"], entry["hash"], "Mine"], ["save", entry["name"], entry["hash"], "Mine"], ["save", entry["name"], "new", "Mine"]])
+        self.assertEqual(result["changed"], ["This entry changed meanwhile", True, "Mine", "Their reason"])  # what the person did not write in takes the words of now
+        self.assertEqual(result["sent"], [["save", entry["name"], entry["hash"], "Mine", RULE["text"]]] * 2 + [["save", entry["name"], "new", "Mine", "Their reason"]])
 
 
 class DrawerTest(KnowledgeCase):

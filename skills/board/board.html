@@ -7955,13 +7955,14 @@ async function saveKnow() {
   let answer;
   try { answer = await knowCall(Object.assign({ action: "save", fields }, draft ? { draft: draft.id } : {}, name ? { name, base: f.base, elsewhere: f.scope === "other" } : {})); }
   catch (e) {
-    // Somebody else changed the entry: its words of now stand above the person's, and the next press takes the person's.
-    if (name && e && /changed meanwhile/.test(e.message)) { try { open.now = (await window.board.knowledge(name)).entry; f.base = open.now.hash; keepTyped(); drawForm(); document.getElementById("knowBody").scrollTop = 0; } catch (x) {} }
+    // Somebody else changed the entry: its words of now stand above the person's and in the fields the person did not write in. The next press keeps what stands there.
+    if (name && e && /changed meanwhile/.test(e.message)) { try { open.now = (await window.board.knowledge(name)).entry; takeUntouched(f, Object.assign(fieldsOf(open.now), f.scope === "other" ? { scope: "other" } : {})); f.base = open.now.hash; keepTyped(); drawForm(); document.getElementById("knowBody").scrollTop = 0; } catch (x) {} }
     throw e;
   }
   forgetTyped(); await readKnowledge();
   await showEntry(answer.entry.name, answer.entry.kind === "rule" ? "Kept. Sessions that work now are given it with their next wake, others at their start." : "Kept.");
 }
+function takeUntouched(f, fields) { for (const [field, value] of Object.entries(fields)) if (!f.touched[field]) f[field] = value; }
 // What came from the server while the dialog is open: an agent's draft goes into the fields the person did not write in.
 function knowFollows() {
   if (!knowOpen || !knowOpen.draft) return;
@@ -7969,7 +7970,7 @@ function knowFollows() {
   if (!fresh) { if (!sendingNow.has("knowledge")) wrongKnow("this draft was kept or thrown away on another page"); return; }
   if (JSON.stringify(fresh) === JSON.stringify(draft)) return;
   const at = document.activeElement, marks = at && at.id && knowDialog.contains(at) ? [at.id, at.selectionStart, at.selectionEnd] : null;
-  for (const [field, value] of Object.entries(fieldsOf(fresh.fields))) if (!f.touched[field]) f[field] = value;
+  takeUntouched(f, fieldsOf(fresh.fields));
   knowOpen.draft = fresh; drawForm();
   if (marks) { const box = document.getElementById(marks[0]); if (box) { box.focus(); try { box.setSelectionRange(marks[1], marks[2]); } catch (e) {} } }
 }
