@@ -559,6 +559,27 @@ finish(result);
         self.assertEqual(result["after"], [False, "Connect"])
         self.assertEqual(result["again"], [True, "Connecting"])
 
+    def test_a_pending_connect_stays_pending_through_a_new_drawing(self):
+        rows = [offer(ALPHA_ID, name="login"), offer(THIRD_ID, state="late", name="work"), offer(OTHER_ID, name="docs", tab="docs", found=True)]
+        result = self.look(rows, """
+const asked = []; let settle = {}; window.board.connect.answer = (body) => new Promise((done, failed) => { asked.push(body.sid); settle[body.sid] = { done: () => done({}), failed: () => failed(new Error("busy")) }; });
+const yes = () => byId("offerYes-""" + ALPHA_ID + """"), look = (b) => [b.disabled, b.textContent, b.querySelectorAll(".wheel").length], push = () => { offers = JSON.parse(JSON.stringify(offers)); drawOffers(); };
+const other = () => { offers = offers.map(o => o.name === "work" ? Object.assign({}, o, { doing: "busy " + asked.length }) : o); drawOffers(); };
+const result = { idle: look(yes()) };
+yes().click(); await wait(20); other(); result.pushed = look(yes()); yes().click(); key(byId("offerName-""" + ALPHA_ID + """"), "Enter"); await wait(20); result.once = asked.length;
+settle[""" + json.dumps(ALPHA_ID) + """].failed(); await wait(20); result.failed = [look(yes()), byId("offers").textContent.includes("Not done: busy")];
+yes().click(); await wait(20); push(); result.retry = look(yes()); settle[""" + json.dumps(ALPHA_ID) + """].done(); await wait(20); result.done = [look(yes()), byId("offers").textContent.includes("Not done")];
+const late = () => byId("offerAgain-""" + THIRD_ID + """"); late().click(); await wait(20); other(); result.late = look(late()); settle[""" + json.dumps(THIRD_ID) + """].done(); await wait(20); result.lateDone = look(late());
+// The same in the panel of a tab.
+openSessionInfo("docs"); await wait(20); const again = () => byId("tabconnect-docs"); again().click(); await wait(20); drawPlacePanel(); result.panel = [look(again())]; again().click(); settle[""" + json.dumps(OTHER_ID) + """].done(); await wait(20); result.panel.push(look(again()));
+result.asked = asked.length; finish(result);
+""")
+        busy, idle = [True, "Connecting", 1], [False, "Connect", 0]
+        self.assertEqual((result["idle"], result["pushed"], result["once"]), (idle, busy, 1))
+        self.assertEqual((result["failed"], result["retry"], result["done"]), ([idle, True], busy, [idle, False]))
+        self.assertEqual((result["late"], result["lateDone"], result["asked"]), (busy, [False, "Try again", 0], 4))
+        self.assertEqual(result["panel"], [busy, [False, "Connect again", 0]])
+
     def test_the_switch_and_the_search_for_running_sessions(self):
         result = self.look([offer(ALPHA_ID)], """
 const result = { on: [byId("offerSessions").checked, byId("offers").hidden, byId("findSessions").hidden] };

@@ -100,11 +100,11 @@ finish(result);
 """)
         [artifacts, files, others] = result["groups"]
         # The plan came up in Avery's note first. The words it had later, in the card's Summary, name it.
-        self.assertEqual(artifacts, ["Artifacts", [[OTHER_PLAN, "https://claude.ai/public/artifacts/9f8e7d6c-1111-4222-8333-444455556666", "Claude · 12-03 10:00 UTC · in W1-A1"],
+        self.assertEqual(artifacts, ["Artifacts", [[OTHER_PLAN, "https://claude.ai/public/artifacts/9f8e7d6c-1111-4222-8333-444455556666", '"Both" · Claude · 12-03 10:00 UTC · in W1-A1'],
                                                    [PLAN, "launch plan", "Avery · 12-02 10:00 UTC · in the chat"]]])
         self.assertEqual(files, ["Files and pictures", [["/api/attachments/b2.csv", "orders.csv3 KB", "You · 12-05 10:00 UTC · in the chat"],
                                                         ["/api/attachments/a1.png", "picture shop.png", "You · 12-04 10:00 UTC · in the chat"]]])
-        self.assertEqual([[link[0], link[2]] for link in others[1]], [
+        self.assertEqual([[link[0], link[2].split('" · ')[-1]] for link in others[1]], [
             [long, "Claude · 12-07 10:00 UTC · in Summary"], ["https://docs.example.com/start", "Claude · 12-06 10:00 UTC · in the chat"],
             ["https://shop.example.com/answer", "Claude · 12-04 11:00 UTC · in W1-A2"], ["https://shop.example.com/reply", "You · 12-04 10:00 UTC · in the chat"],
             ["https://shop.example.com/a", "Claude · 12-03 10:00 UTC · in W1-A1"]])
@@ -138,7 +138,7 @@ result.groups = groups("w1"); result.markup = document.querySelectorAll(".things
             "https://alone.example.com/in-code", "https://asked.example.com/c", "https://mine.example.com/whole", "https://avery.example.com/x", "https://cara.example.com/x", "https://inline.example.com/x",
             "https://claude.ai.example.com/artifact/" + PAGE_ID, "https://claude.ai@evil.example.com/artifact/" + PAGE_ID, "https://claude.ai/settings", "https://trap.example.com/", "https://html.example.com/"})
         self.assertEqual(heading, "Other links (11)")
-        self.assertEqual([shown["https://" + name + ".example.com/x"][1].split(" · ")[0] for name in ("avery", "cara")], ["Avery", "Cara"])
+        self.assertEqual([shown["https://" + name + ".example.com/x"][1].split(" · ")[:2] for name in ("avery", "cara")], [['"Mine"', "Avery"], ['"Mine"', "Cara"]])
         # Words that look like an address do not hide the one it opens, and words are never markup.
         self.assertEqual([shown["https://trap.example.com/"][0], shown["https://html.example.com/"][0], result["markup"]], ["https://trap.example.com/", "<b>bold</b>", 0])
 
@@ -184,6 +184,78 @@ finish(result);
         self.assertEqual(result["summary"], ["tab-updates-w1", "src-w1-b1", True])
         self.assertEqual(result["label"], "Go to its place in Summary")
 
+    def test_a_tab_that_went_away_does_not_come_back_by_itself(self):
+        streams = [card("w1", 1, "idle", blocks=[{"t": "p", "v": PLAN}], blocksAt=day(3))]
+        result = self.probe(self.board(streams), READ_TAB + """
+const result = {}, chosen = () => document.querySelector(".tabs.stick [aria-selected=true]").id, blocks = (v) => { Object.assign(state.streams[0], { blocks: [{ t: "p", v }] }); render(); };
+await openTab("w1", "artifacts"); byId("ask-w1").focus(); type(byId("ask-w1"), "Half a wo");
+blocks("No link"); result.gone = chosen(); blocks(PLAN_LINK); result.back = [chosen(), document.activeElement.id, byId("ask-w1").value, tabNames("w1").length];
+pinsOn = true; render(); byId("tab-pins-w1").click(); await wait(30); pinsOn = false; render(); pinsOn = true; render(); result.pins = chosen();
+finish(result);
+""".replace("PLAN_LINK", json.dumps(PLAN)))
+        self.assertEqual((result["gone"], result["pins"]), ("tab-updates-w1", "tab-updates-w1"))
+        self.assertEqual(result["back"], ["tab-updates-w1", "ask-w1", "Half a wo", 4])
+
+    def test_an_answers_link_has_the_time_and_the_place_of_the_answer(self):
+        def asked(n, **more):
+            return item("q%d" % n, "w1", n=n, status="closed", updatedAt=day(20), repliedAt=day(2), answer="See https://example.com/%d" % n, **more)
+
+        def answered(n, text, at, **more):
+            return said("a%d" % n, at, text, kind="answer", item="q%d" % n, **more)
+
+        items = [asked(1, answeredAt=day(5)), asked(2), asked(3), asked(4, answeredAt=day(5))]
+        talk = [answered(2, "It is done", day(6)), answered(3, "It is done: https://example.com/3", day(7)), answered(4, "It is done: https://example.com/4", day(8)), said("late", day(9), "Once more", kind="answer", item="q2")]
+        result = self.probe(self.board([card("w1", 1, "idle")], items + [asked(5)], talk=talk), READ_TAB + 'await openTab("w1", "artifacts"); finish({ groups: groups("w1") });')
+        self.assertEqual({link[0][-1]: link[2].split(" · ")[-2:] for link in result["groups"][0][1]}, {
+            "1": ["12-05 10:00 UTC", "in W1-A1"], "2": ["12-06 10:00 UTC", "in W1-A2"], "3": ["12-07 10:00 UTC", "in the chat"], "4": ["12-08 10:00 UTC", "in the chat"], "5": ["12-02 10:00 UTC", "in W1-A5"]})
+
+    def test_a_card_that_changed_sessions_names_who_wrote_it_or_nobody(self):
+        bob, claude = "b0000000-0000-4000-8000-000000000002", "c0000000-0000-4000-8000-000000000003"
+        records = {bob: {"agent": "bob", "agentName": "Bob", "shortName": "Bob", "names": {"bob": {"since": day(1), "heard": day(1), "listening": True}}},
+                   claude: {"agent": "claude", "agentName": "Claude Code", "shortName": "Claude", "names": {"home": {"since": day(1), "heard": day(1), "listening": True}}}}
+
+        def ask(n, card_id="w1"):
+            return item("q%s%d" % (card_id, n), card_id, n=n, status="closed", at=day(n), title="See https://example.com/%s/ask%d" % (card_id, n), repliedAt=day(n, "11:00"), answeredAt=day(n, "12:00"),
+                        answer="See https://example.com/%s/answer%d" % (card_id, n))
+
+        moved = {"id": "m1", "stream": "w1", "kind": "moved", "askedBy": "you", "title": "Moved to bob from home", "status": "closed", "repliedAt": day(5), "order": 9}
+        talk = [said("l1", day(2), "A question", kind="ask", item="qw12", sid=claude), said("l2", day(2, "12:00"), "Done", kind="answer", item="qw12", sid=claude), said("l3", day(6), "A question", kind="ask", item="qw16"),
+                # A card with no `moved` item, whose lines show that another agent wrote on it before.
+                said("l4", day(3), "An update", stream="w2", sid=claude)]
+        streams = [card("w1", 1, "idle", owner="bob"), card("w2", 2, "idle", owner="bob"), card("w3", 3, "idle", owner="bob")]
+        fixture = self.board(streams, [ask(1), ask(2), ask(6), moved, ask(1, "w2"), ask(6, "w2"), ask(1, "w3")], talk=talk)
+        fixture["listening"] = {"sessions": ["home", "bob"], "home": "home", "records": records}
+        result = self.probe(fixture, READ_TAB + """
+const result = {}; for (const id of ["w1", "w2", "w3"]) { await openTab(id, "artifacts"); for (const [, links] of groups(id)) for (const link of links) result[link[0].slice(20)] = link[2].replace(/^".*?" · /, "").split(" · ").length === 3 ? link[2].replace(/^".*?" · /, "").split(" · ")[0] : ""; }
+finish(result);
+""")
+        result.pop("calls")
+        self.assertEqual(result, {"w1/ask1": "", "w1/answer1": "", "w1/ask2": "Claude", "w1/answer2": "Claude", "w1/ask6": "Bob", "w1/answer6": "Bob",
+                                  "w2/ask1": "", "w2/answer1": "", "w2/ask6": "Bob", "w2/answer6": "Bob", "w3/ask1": "Bob", "w3/answer1": "Bob"})
+
+    def test_a_bare_address_shows_the_words_around_it(self):
+        texts = {"a": "All done. The page for Avery: https://example.com/a. Nothing else.", "b": "- one\n- The list: https://example.com/b\n- three", "c": "https://example.com/c", "d": "Here it is:\nhttps://example.com/d",
+                 "e": "First line\nhttps://example.com/e", "f": "See [the plan](https://example.com/f) first", "g": "Look at **the <b>bold</b> one** (https://example.com/g), please",
+                 "h": "The one-page checkout of the web shop that all visitors see from Monday on is https://example.com/h", "i": "Mine \u2192 https://example.com/i and https://example.com/j", "k": "```\nhttps://example.com/k\n```", "l": "Before it. **The bold: https://example.com/l**"}
+        talk = [said("t" + name, day(5), text, who="team" if name == "g" else "claude", by={"id": "avery", "name": "Avery"}) for name, text in texts.items()]
+        # The words are of the place it came up first, not of a later one.
+        talk.append(said("later", day(6), "Much later: https://example.com/c"))
+        result = self.probe(self.board([card("w1", 1, "idle")], talk=talk), READ_TAB + """
+await openTab("w1", "artifacts"); const rows = groups("w1")[0][1]; finish({ lines: Object.fromEntries(rows.map(r => [r[0].slice(-1), r[2].split(" · ").slice(0, -3).join(" · ")])), g: rows.find(r => r[0].endsWith("/g"))[2], markup: document.querySelectorAll(".things b").length });
+""")
+        long = result["lines"].pop("h")
+        self.assertEqual(result["lines"], {"a": '"The page for Avery"', "b": '"The list"', "c": "", "d": '"Here it is"', "e": "", "f": "", "g": '"Look at the <b>bold</b> one, please"', "i": '"Mine \u2192 and"', "j": '"Mine \u2192 and"', "k": "", "l": '"The bold"'})
+        self.assertEqual((result["g"], result["markup"]), ('"Look at the <b>bold</b> one, please" · Avery · 12-05 10:00 UTC · in the chat', 0))
+        self.assertTrue(long.startswith('"The one-page checkout of the web shop') and long.endswith('…"') and len(long) <= 62, long)
+
+    def test_a_link_ends_before_a_direction_mark_and_a_chinese_stop(self):
+        talk = [said("t%d" % n, day(5), "x https://example.com/%d" % n + end + "y") for n, end in enumerate(["\u200f", "\u200e", "\u3002", "\uff0c", "\u202c", "\u2069"])]
+        result = self.probe(self.board([card("w1", 1, "idle")], talk=talk), READ_TAB + """
+const result = {}; await openTab("w1", "artifacts"); result.tab = groups("w1")[0][1].map(r => r[0]).sort();
+byId("tab-talk-w1").click(); await wait(50); showLines("w1", "all"); result.chat = [...document.querySelectorAll(".talk a")].map(a => a.href).sort(); result.text = document.querySelector(".talk .txt").textContent; finish(result);
+""")
+        self.assertEqual((result["tab"], result["chat"]), (["https://example.com/%d" % n for n in range(6)],) * 2)
+
     # Who gets the text.
 
     def test_the_buttons_name_the_agent_and_the_teammates(self):
@@ -195,10 +267,14 @@ finish(result);
 const result = {}; for (const id of ["w1", "w2"]) { byId("head-" + id).click(); await wait(50); result[id] = [byId("notebar-" + id).querySelector(".noterow > button").textContent, buttons(byId("src-" + id + "-iq" + id[1])).filter(b => b.startsWith("Send"))]; }
 openPanel(state.streams[0], "send"); await wait(30); const form = () => byId("panel-w1"), send = () => buttons(form()).filter(b => b.startsWith("Send"))[0], tick = (name) => { button(form(), name).click(); return send(); };
 result.form = [send(), tick("Alice"), tick("Cara"), tick("Alice"), tick("Everyone")];
+// Someone ticked who has left the team since does not count, and gets nothing.
+sendingTo.w1.to = ["alice", "gone", "cara"]; sendingTo.w1.text = "Ready?"; render(); result.left = [send()]; sendingTo.w1.to = ["gone"]; render(); result.left.push(send(), button(form(), "Send").disabled);
+sendingTo.w1.to = ["gone", "cara"]; render(); result.left.push(send()); button(form(), send()).click(); await wait(30); result.sent = calls.filter(c => c[0] === "send").map(c => c[1].to);
 finish(result);
 """)
         self.assertEqual((result["w1"], result["w2"]), (["Send to Claude", ["Send to Claude"]], ["Send to Bob", ["Send to Bob"]]))
         self.assertEqual(result["form"], ["Send", "Send to Alice", "Send to 2 people", "Send to Cara", "Send to everyone"])
+        self.assertEqual((result["left"], result["sent"]), (["Send to 2 people", "Send", True, "Send to Cara"], [["cara"]]))
 
     def test_nothing_wraps_or_is_cut_from_400_to_1280(self):
         blocks = [{"t": "p", "v": "https://example.com/" + "a-long-path-without-a-space/" * 8}, {"t": "p", "v": "[" + "words" * 40 + "](" + PLAN + ")"}]

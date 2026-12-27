@@ -1897,7 +1897,8 @@ function copyButton(text) {
 // Web links and file paths inside plain text. Built from text nodes and DOM calls only, never from markup.
 const FILE_EXT = "md|py|html|jsonl|json|txt|sh|toml|yaml|yml|log|js|mjs|ts|tsx|jsx|css|scss|csv|tsv|sql|ini|cfg|conf|xml|ipynb|patch|diff";
 // The text is cut into words. A word is a web link when it starts with http:// or https:// in any letter case.
-const WORD = /https?:\/\/[^\s<>"'`]+|[^\s<>"'`()[\]{},;]+/gi;
+// A link ends before "。" and "，" and before a mark that only sets the direction of the text.
+const WORD = /https?:\/\/[^\s<>"'`。，\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+|[^\s<>"'`()[\]{},;]+/gi;
 const PATH_START = new RegExp("^(?:~|\\.{1,2})?\\/?(?:[\\w.@+-]+\\/)*[\\w@+-][\\w.@+-]*\\.(?:" + FILE_EXT + ")(?![\\w/-])", "i");
 // A word starts with a file path when it ends in a listed extension and either starts with "/", "./", "../" or "~",
 // or holds a "/" and its first part has no dot (so github.com/a/b.md stays text), or has no "/" and its name holds
@@ -2095,7 +2096,7 @@ function inlineText(line) {
     const start = m.index + m[1].length, end = m.index + m[0].length;
     codeStart.set(start, { end, text: m[2] }); inCode.fill(1, start, end);
   }
-  for (const m of line.matchAll(/https?:\/\/[^\s<>"'`]+/gi)) inUrl.fill(1, m.index, m.index + m[0].length);
+  for (const m of line.matchAll(WORD)) if (/^https?:\/\//i.test(m[0])) inUrl.fill(1, m.index, m.index + m[0].length);
   const edge = (ch) => ch === undefined || /[\s\p{P}\p{S}]/u.test(ch);  // the start or end, a space or punctuation
   const space = (ch) => ch === undefined || /\s/.test(ch);                // the start or end, or a space
   const opensAt = (at) => line.startsWith("**", at) && !inCode[at] && !inUrl[at] && edge(line[at - 1]) && !space(line[at + 2]);
@@ -4113,9 +4114,11 @@ function blockedByForm(s, d) {
   return form;
 }
 function sendForm(s) {
-  const f = sendingTo[s.id];
+  const f = sendingTo[s.id], people = team && team.members || [];
   const form = el("div", "teamform"); form.setAttribute("role", "group"); form.setAttribute("aria-label", "Send to the team");
   if (f.sending) { form.append(said("You, sending to " + namesOf(f.to), f.text.trim())); return form; }
+  // Someone ticked here who has left the team since is no receiver any more.
+  if (f.to !== "all" && people.length) f.to = f.to.filter(id => people.some(m => m.id === id));
   const ta = el("textarea"); ta.id = "sendtext-" + s.id; ta.value = f.text; ta.placeholder = "The note: what you need, or what they should know";
   ta.setAttribute("aria-label", "Note to the team");
   const choice = waitChoice(s.id, { waits: f.waits, changed: (on) => { f.waits = on; }, card: !f.about });
@@ -4771,25 +4774,48 @@ function artifactId(href) {
   const url = new URL(href), found = /\/artifacts?\/(?=[\w-]*\d)([\w-]{8,})/.exec(url.pathname);
   return found && !url.username && ["claude.ai", "www.claude.ai"].includes(url.hostname) ? found[1] : "";
 }
-// The web links in a text, as {href, words}: those the page draws as links, so the same rules hold (webLink). `words` is the text of a
-// written link, but not when it reads as an address itself. In code, a link counts only when nothing else stands there.
+// The words around a bare address: its sentence, or its line of a list, without the addresses in it, "" when no other words are there.
+// A line that ends in ":" goes on in the next one.
+const AROUND_MAX = 60;
+function wordsAround(a) {
+  const HERE = "\ufffc";
+  const read = (node) => node === a ? HERE : node.nodeType === 3 ? node.nodeValue : node.tagName === "BR" ? "\n" : node.tagName === "BUTTON" || node.classList.contains("codebox") || (node.tagName === "A" && !node.title) ? ""
+    : node.classList.contains("ztime") ? node.title : [...node.childNodes].map(read).join("");
+  const line = read(a.closest("li, p, td, th, h4, h5, div")).replace(/:[ \t]*\n/g, ": ").split("\n").find(text => text.includes(HERE)) || "";
+  let from = 0, end = line.length;
+  for (const m of line.matchAll(/[.!?](?=\s)|。/g)) {
+    if (m[0] !== "。" && !endsSentence(line.slice(from, m.index).trim())) continue;
+    if (m.index > line.indexOf(HERE)) { end = m.index; break; }
+    from = m.index + 1;
+  }
+  const words = line.slice(from, end).replace(HERE, "").replace(/\(\s*\)|\[\s*\]/g, "").replace(/\s+/g, " ").replace(/ ([.,;:!?])/g, "$1").replace(/^[\s.,;:–—-]+|[\s.,;:(–—-]+$/g, "");
+  if (!/[\p{L}\p{N}]/u.test(words)) return "";
+  if (words.length <= AROUND_MAX) return words;
+  const cut = words.slice(0, AROUND_MAX - 1), space = cut.lastIndexOf(" ");
+  return (space > 0 ? cut.slice(0, space) : cut) + "…";
+}
+// The web links in a text, as {href, words, around}: those the page draws as links, so the same rules hold (webLink). `words` is the text
+// of a written link, but not when it reads as an address itself; without them, `around` is wordsAround. In code, a link counts only when
+// nothing else stands there.
 function linksIn(text, isCode) {
   const box = el("div"), found = []; box.append(isCode ? codeBox({ t: "code", v: text }) : structured(text));
   const alone = (pre) => ![...pre.querySelectorAll("a")].reduce((rest, a) => rest.replace(a.textContent, ""), pre.textContent).trim();
   for (const a of box.querySelectorAll("a")) {
     const pre = a.closest("pre"), words = a.title ? a.textContent.trim() : "";
     if (a.textContent.endsWith("…") && !words) continue;  // a title cut in the middle of an address
-    if (!pre || alone(pre)) found.push({ href: a.href, words: /^https?:/i.test(words) ? "" : words });
+    if (pre && !alone(pre)) continue;
+    const own = /^https?:/i.test(words) ? "" : words;
+    found.push({ href: a.href, words: own, around: own || pre ? "" : wordsAround(a) });
   }
   for (const code of box.querySelectorAll("code.inline")) {
     const link = /^https?:\/\/[^\s<>"'`]+$/i.test(code.textContent.trim()) ? webLink(code.textContent.trim()) : null;
-    if (link && link.href) found.push({ href: link.href, words: "" });
+    if (link && link.href) found.push({ href: link.href, words: "", around: wordsAround(code) });
   }
   return found;
 }
 const linksRead = {};  // card id -> Map of each text with a link its last drawing read -> its links
-// The things on a card, each once, the newest first: {key, file} or {key, href, words, artifact}, and with it who brought it, when (`at`,
-// Infinity when no time is known) and where (`place`, as goToSource takes it), all three of the first time it came up.
+// The things on a card, each once, the newest first: {key, file} or {key, href, words, around, artifact}, and with it who brought it ("" when
+// nobody knows), when (`at`, Infinity when no time is known) and where (`place`, as goToSource takes it), all of the first time it came up.
 function cardThings(s, f) {
   const before = linksRead[s.id] || new Map(), read = linksRead[s.id] = new Map();
   const linksOf = (text, isCode) => {
@@ -4805,7 +4831,7 @@ function cardThings(s, f) {
     const texts = b.t === "table" ? [].concat(head || [], rows).flat() : [].concat(b.v || []);
     return texts.flatMap(text => linksOf(text, b.t === "code"));
   };
-  const sources = [], askedAt = new Map();
+  const sources = [], asks = new Map(), answers = new Map();  // of an item's id: its first line in the chat, and its first of kind "answer"
   const add = (who, at, place, links, files) => {
     const kept = (Array.isArray(files) ? files : []).filter(file => file && file.id), ms = logTime(at);
     if (links.length || kept.length) sources.push({ who, at: isFinite(ms) ? ms : Infinity, place, links, files: kept });
@@ -4813,22 +4839,30 @@ function cardThings(s, f) {
   // The chat's lines go first: of two places with the same time, the line in the chat is the one to jump to.
   for (const t of state.talk) {
     if (t.stream !== s.id) continue;
-    if (t.item && !(String(t.at) >= askedAt.get(t.item))) askedAt.set(t.item, String(t.at));
+    for (const first of t.item ? t.kind === "answer" ? [asks, answers] : [asks] : []) if (!first.has(t.item) || String(t.at) < String(first.get(t.item).at)) first.set(t.item, t);
     add(whoName(t), t.at, { talk: t.id }, linksOf(t.text), t.files);
   }
-  const agent = cardAgent(s.id);
+  // Who wrote for the card at a time: the agent of the conversation that its line in the chat carries, else the card's agent. A card that
+  // changed sessions had others before: of that time nobody is named.
+  const agent = cardAgent(s.id), agentOf = (t) => t && t.who === "claude" && (sessionRecords()[t.sid] || {}).shortName || "";
+  const changes = f.mine.filter(i => i.kind === "moved").map(i => i.repliedAt).concat(state.talk.filter(t => t.stream === s.id && agentOf(t) && agentOf(t) !== agent).map(t => t.at));
+  const changedAt = Math.max(...changes.map(logTime).filter(isFinite), changes.length ? 0 : -Infinity);
+  const writer = (line, at) => agentOf(line) || (changedAt === -Infinity || logTime(at) > changedAt ? agent : "");
   for (const item of f.mine) {
-    const place = { item: item.id }, at = item.at || askedAt.get(item.id) || item.updatedAt, blocks = Array.isArray(item.blocks) ? item.blocks : [];
+    const asked = asks.get(item.id), answer = answers.get(item.id), place = { item: item.id }, at = item.at || asked && asked.at || item.updatedAt, blocks = Array.isArray(item.blocks) ? item.blocks : [];
     // The title of the person's own note, and of a teammate's, is the start of its text, cut.
     if (item.askedBy === "team") for (const one of item.replies || [{ by: item.by, at }]) add(String(one.by && one.by.name || "Teammate"), one.at, place, item.replies ? linksOf(one.text) : blocks.flatMap(blockLinks));
     else if (item.askedBy !== "you") {
       const out = new Set(notesOf(item).filter(note => note.sent).map(note => note.at));
-      add(agent, at, place, linksOf(item.title).concat(blocks.filter((b, n) => b && (b.t !== "note" || out.has(n))).flatMap(blockLinks)));
+      add(writer(asked && asked.kind === "ask" ? asked : null, at), at, place, linksOf(item.title).concat(blocks.filter((b, n) => b && (b.t !== "note" || out.has(n))).flatMap(blockLinks)));
     }
     add("You", item.repliedAt || at, place, linksOf(item.reply), item.files);
-    add(agent, item.answeredAt || item.updatedAt || item.repliedAt || at, place, linksOf(item.answer));
+    // An answer's link that its line in the chat has too is there.
+    const answeredAt = item.answeredAt || answer && answer.at || item.repliedAt, inChat = new Set(answer ? linksOf(answer.text).map(link => link.href) : []);
+    add(writer(answer, answeredAt), answeredAt, place, linksOf(item.answer).filter(link => !inChat.has(link.href)));
+    if (answer) add(whoName(answer), answer.at, { talk: answer.id }, linksOf(item.answer).filter(link => inChat.has(link.href)));
   }
-  (Array.isArray(s.blocks) ? s.blocks : []).forEach((b, block) => { if (b && b.t !== "note") add(agent, s.blocksAt || s.updatedAt, { block }, blockLinks(b)); });
+  (Array.isArray(s.blocks) ? s.blocks : []).forEach((b, block) => { if (b && b.t !== "note") add(writer(null, s.blocksAt || s.updatedAt), s.blocksAt || s.updatedAt, { block }, blockLinks(b)); });
 
   const order = (a, b) => a < b ? -1 : a > b ? 1 : 0, things = new Map();
   for (const source of sources.sort((a, b) => order(a.at, b.at))) {
@@ -4836,7 +4870,7 @@ function cardThings(s, f) {
     for (const file of source.files) if (!things.has("file " + file.id)) things.set("file " + file.id, Object.assign({ key: "file " + file.id, file }, first));
     for (const link of source.links) {
       const id = artifactId(link.href), key = id ? "artifact " + id : link.href, known = things.get(key);
-      if (!known) things.set(key, Object.assign({ key, href: link.href, words: link.words, artifact: !!id }, first));
+      if (!known) things.set(key, Object.assign({ key, href: link.href, words: link.words, around: link.around, artifact: !!id }, first));
       else if (!known.words) known.words = link.words;
     }
   }
@@ -4848,11 +4882,13 @@ function shortAddress(href) { return href.length <= ADDRESS_SHOWN ? href : href.
 function artifactsFace(s, things) {
   const face = el("div", "face");
   const jump = (place) => place.item ? jumpToAsk(state.items.find(i => i.id === place.item)) : goToSource(s, place, "jumpmark");
-  const row = ({ key, file, href, words, who, at, place }) => {
+  const row = ({ key, file, href, words, around, who, at, place }) => {
     const li = el("li"), from = el("div", "wait"), where = place.talk ? "in the chat" : place.item ? "in " + (askId(state.items.find(i => i.id === place.item)) || "an ask") : "in Summary";
     const go = el("button", "linkbtn", where); go.id = "place-" + s.id + "-" + key; go.setAttribute("aria-label", "Go to its place " + where);
     go.addEventListener("click", () => jump(place));
-    from.append(who + (at === Infinity ? "" : " · " + showTime(at, "stamp") + " " + zoneLabel(at)) + " · ", go);
+    // Words in another writing direction stay apart from what follows them.
+    for (const part of [!words && around ? el("bdi", null, '"' + around + '"') : "", who, at === Infinity ? "" : showTime(at, "stamp") + " " + zoneLabel(at)]) if (part) from.append(part, " · ");
+    from.append(go);
     const open = !file ? webLink(href, words || shortAddress(href)) : window.board && window.board.attachmentUrl ? fileLink(file) : el("span", null, (file.name || file.id) + ", on the local board only");
     open.id = "thing-" + s.id + "-" + key;
     li.append(open, from);
@@ -5189,7 +5225,9 @@ function renderStream(s, inPane) {
   if (lead.children.length) card.append(lead);
 
   const things = cardThings(s, f), shownTabs = cardTabs(s, f, things);
-  const tab = shownTabs.some(t => t[0] === tabs[s.id]) ? tabs[s.id] : (f.open.length && !onlyRead(f) ? "needs" : "updates");
+  const there = shownTabs.some(t => t[0] === tabs[s.id]), tab = there ? tabs[s.id] : (f.open.length && !onlyRead(f) ? "needs" : "updates");
+  // The chosen tab went away: the one shown in its place is chosen now, so that the card does not go back when that tab returns.
+  if (tabs[s.id] && !there) tabs[s.id] = tab;
   drawnTab[s.id] = tab;
   const bar = el("div", "tabs stick"); bar.setAttribute("role", "tablist");
   const mk = (key, label, n, hot) => {
@@ -6175,7 +6213,7 @@ function connectAgain(name) {
   if (offer.hears === false && !offer.tab) words.append(" " + HEARS_LATER);
   if (offerErrors[offer.sid]) words.append(el("div", "err", offerErrors[offer.sid]));
   if (offer.type && (offer.state === "late" || !offer.reached)) act.append(el("label", null, "Type in it"), el("pre", null, offer.type), copyButton(offer.type));
-  if (offer.reached && offer.state !== "connecting") act.append(offerButton("tabconnect-" + name, "Connect again", () => answerOffer(offer.sid, { answer: "connect", name }), "small primary", "Connecting"));
+  if (offer.reached && offer.state !== "connecting") act.append(connectButton("tabconnect-" + name, "Connect again", offer.sid, () => name, "small primary"));
   box.append(words, act);
   return [box];
 }
@@ -7670,23 +7708,33 @@ function wheel() {
   const w = el("span", "wheel"); w.setAttribute("aria-hidden", "true"); w.style.animationDelay = "-" + (Date.now() % 800) + "ms";
   return w;
 }
-// `busy` is the word a button shows with the wheel from the press until the server answered it.
-function offerButton(id, label, press, look, busy) {
+function offerButton(id, label, press, look) {
   const b = el("button", look || "small", label); b.type = "button"; b.id = id;
-  b.addEventListener("click", async () => {
-    b.disabled = true;
-    if (busy) b.replaceChildren(wheel(), busy);
-    await press();
-    b.disabled = false;
-    if (busy) b.replaceChildren(label);
-  });
+  b.addEventListener("click", async () => { b.disabled = true; await press(); b.disabled = false; });
   return b;
 }
 const CONNECT_TAKES = "This takes up to 20 seconds.";
-async function answerOffer(sid, body) {
+const connecting = new Set();   // the sessions whose Connect was pressed and the server has not answered yet
+// A button that connects the session `sid` under `name()`. It is off and shows the wheel while that is at work, also when it is drawn
+// again meanwhile.
+function connectButton(id, label, sid, name, look) {
+  const b = el("button", look || "small", label); b.type = "button"; b.id = id;
+  const show = () => { b.disabled = connecting.has(sid); b.replaceChildren(...(b.disabled ? [wheel(), "Connecting"] : [label])); };
+  b.addEventListener("click", async () => {
+    if (connecting.has(sid)) return;
+    connecting.add(sid); show();
+    await answerOffer(sid, { answer: "connect", name: name() }, () => connecting.delete(sid));
+    show();
+  });
+  show();
+  return b;
+}
+// `answered` is called when the server answered or failed, before the lines are drawn again.
+async function answerOffer(sid, body, answered) {
   delete offerErrors[sid];
   try { const done = await window.board.connect.answer(Object.assign({ sid }, body)); if (done && done.said) findSaid = done.said; }
   catch (e) { offerErrors[sid] = "Not done: " + (e && e.message || "the board's server did not answer") + "."; }
+  if (answered) answered();
   drawOffers(); drawPlacePanel();
 }
 // What Connect does to the folder of a session elsewhere.
@@ -7728,14 +7776,14 @@ function offerLine(offer) {
   const no = offerButton("offerNo-" + sid, offer.state === "ended" ? "Keep the folder" : "Not this one", () => answerOffer(sid, { answer: "no" }));
   const waits = offer.state === "joining" || offer.state === "ended";   // its folder is joined, and it never heard of it
   if (offer.type && (offer.state === "late" || !offer.reached)) act.append(el("label", null, offer.terminal ? "Type in a terminal" : "Type in it"), el("pre", null, offer.type), copyButton(offer.type));
-  if (offer.state === "late") act.append(offerButton("offerAgain-" + sid, "Try again", () => answerOffer(sid, { answer: "connect", name: offer.name }), null, "Connecting"));
+  if (offer.state === "late") act.append(connectButton("offerAgain-" + sid, "Try again", sid, () => offer.name));
   if (waits) act.append(offerButton("offerCancel-" + sid, "Cancel", () => answerOffer(sid, { answer: "cancel" })));
   if (offer.state === "new" && (offer.reached || (offer.place === "elsewhere" && !offer.why))) {
     const name = el("input", "line"), label = el("label", null, "as");
     name.type = "text"; name.maxLength = 60; name.id = "offerName-" + sid; label.htmlFor = name.id; name.autocomplete = "off"; name.spellcheck = false;
     name.setAttribute("aria-label", "Its name on the board"); name.value = sid in offerNames ? offerNames[sid] : offer.name;
     name.addEventListener("input", () => { offerNames[sid] = name.value; });
-    const connect = offerButton("offerYes-" + sid, "Connect", () => answerOffer(sid, { answer: "connect", name: name.value }), "small primary", "Connecting");
+    const connect = connectButton("offerYes-" + sid, "Connect", sid, () => name.value, "small primary");
     name.addEventListener("keydown", (ev) => { if (ev.key === "Enter") connect.click(); });
     act.append(connect, label, name);
   }
@@ -7748,7 +7796,7 @@ function offerLine(offer) {
   return line;
 }
 function drawOffers() {
-  const shown = settingsDoc().offerSessions === false ? [] : offers.filter(o => !o.tab || o.found), now = JSON.stringify([shown, allOffers, findSaid, offerErrors]);
+  const shown = settingsDoc().offerSessions === false ? [] : offers.filter(o => !o.tab || o.found), now = JSON.stringify([shown, allOffers, findSaid, offerErrors, [...connecting]]);
   if (now === offersDrawn) return;   // a line with the person's cursor in it is drawn again only when something changed
   offersDrawn = now;
   const focused = offersBox.contains(document.activeElement) ? document.activeElement.id : "";

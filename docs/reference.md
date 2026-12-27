@@ -97,7 +97,7 @@ check off there.
 - **Artifacts**: what came up on a card that you can open, each thing once, the newest first: links to claude.ai artifacts, then files and
   pictures, then other links (folded when there are more than five). It reads the card's Summary, its asks with your replies and
   Claude's answers, and its chat, whoever wrote them, also on an archived card. Under each thing stands who brought it and when it
-  came up first. A press on "in the chat", "in W3-D2" or "in Summary" goes to that place. A link that stands in the Summary only
+  came up first, for a bare address after the words around it, in quotes. A press on "in the chat", "in W3-D2" or "in Summary" goes to that place. A link that stands in the Summary only
   has the time the Summary was last written. Left out are file paths, addresses inside commands, and notes that were not sent yet. The
   tab shows only on a card with something in it, and the page asks the web for nothing.
 - **Pins** ("Show pins" in the cog, off by default): pin a block, a chat line or any text you select on a card, and
