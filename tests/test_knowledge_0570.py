@@ -295,7 +295,7 @@ class FindTest(FilesCase):
         self.kept(title="Search of the shop", description="It reads the index.", kind="finding", tags="search")
         self.kept(title="The index", description="Built at night.", kind="finding", tags="", text="The search café reads it.")
         find = lambda text: [e["title"] for e in board_keep.asked_for(self.shop, {"find": text})["entries"]]
-        self.kept(title="The index of the other", kind="finding", scope="workspace", project=self.other)
+        self.kept(title="Search, the index of the other", kind="finding", scope="workspace", project=self.other)
         self.assertEqual((find("SEARCH index"), find("cafe"), find("night"), find("nothing index"), find("")), (["Search of the shop", "The index"], ["The index"], ["The index"], [], []))
 
 

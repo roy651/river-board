@@ -306,7 +306,7 @@ for (const s of state.streams.slice()) {
   if (!pick(s.id)) continue;
   bring(pick(s.id)); await drawn(); const places = whereAll(); list(s.id); await drawn();
   result[s.id + " with the list open"] = over(s.id).concat(moved(places), cut(s.id)); pick(s.id).click(); await drawn(); result[s.id + " with the list closed"] = moved(places);
-  for (const option of names(s.id)) { sayBelow("Sent to Alice at 10:42, and you wait for an answer."); if (option === "Several people...") continue; choose(s.id, option); type(box(s.id), "Words that are not sent yet"); render(); await drawn(); result[s.id + " to " + option] = over(s.id).concat(lineOver(s.id)); }
+  for (const option of names(s.id)) { sayBelow("Sent to Alice at 10:42, and you wait for an answer."); if (option === "Several people...") continue; choose(s.id, option); type(box(s.id), "Words that are not sent yet"); await wait(40); result[s.id + " to " + option] = over(s.id).concat(lineOver(s.id)); }
 }
 result.wide = document.documentElement.scrollWidth - innerWidth > 1 ? ["the page is wider than the window"] : []; finish(result);
 """ % (theme, size, view)
