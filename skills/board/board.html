@@ -1171,7 +1171,6 @@ function cardSession(s) { return s.owner && s.owner !== listening.home ? s.owner
 const NOT_LISTENING_AFTER_MS = 60000;
 const BUSY_AWAY_MS = 600000;
 const pageOpenedAt = Date.now();
-let offers = [];    // the sessions that are not connected (board_connect.py), which comes with onListening
 const leftAt = {};  // session name -> Date.now() when the page last saw its waiter leave
 function listeningChanged(now) {
   for (const name of listening.sessions) if (!now.sessions.includes(name)) leftAt[name] = Date.now();
@@ -1190,7 +1189,7 @@ function isBusy(session) {
 }
 function notListening(session) {
   if (!session || waits(session) || boardRuns(session)) return false;
-  if (offers.some(o => o.tab === session)) return true;  // it is open and lost its waiter, by the server's same rule, also without a card
+  if ((listening.offers || []).some(o => o.tab === session)) return true;  // it is open and lost its waiter, by the server's same rule, also without a card
   // A card that follows a teammate waits for the hub, not for its session.
   if (!state.streams.some(s => !s.archived && cardSession(s) === session && !(s.team && s.team.role !== "recipient"))) return false;
   const since = session in leftAt ? leftAt[session] : pageOpenedAt;
@@ -5983,7 +5982,7 @@ function drawPlacePanel() {
   who.append(el("span", stopOf(session) || notListening(session) ? "err" : null, word));
   const parts = { sessionTitle: [document.createTextNode(name)],
     placeFacts: [el("span", null, entry ? "Run by" : "Session"), who, el("span", null, "Cards"), el("span", null, cards.length + " open" + (need ? ", " + need + (need === 1 ? " needs" : " need") + " you" : ""))],
-    sessionBody: entry ? [] : [...connectAgain(session), ...sessionDetail(session)], placeDo: placeActions(place) };
+    sessionBody: entry ? [] : sessionDetail(session), placeDo: placeActions(place) };
   for (const [id, nodes] of Object.entries(parts)) {
     const box = document.getElementById(id), next = box.cloneNode(false); next.append(...nodes);
     if (!next.isEqualNode(box)) box.replaceChildren(...next.childNodes);
@@ -6059,7 +6058,7 @@ function connectAgain(name) {
   return [box];
 }
 function sessionDetail(name) {
-  const found = sessionRecord(name), about = driveAbout(name);
+  const found = sessionRecord(name), about = connectAgain(name).concat(driveAbout(name));
   if (!found) return [...about, el("div", "empty", "No conversation is recorded for this session yet.")];
   const { id, record, held } = found, parts = about;
   const line = (label, value) => { const r = el("div", "row"); r.append(el("span", "sub", label), el("span", null, value)); return r; };
@@ -7542,7 +7541,7 @@ document.getElementById("nsCancel").addEventListener("click", () => { newForm.hi
 // first what that means, and after it waits for the session's next turn, with Cancel.
 const OFFERS_SHOWN = 3, offersBox = document.getElementById("offers");
 const offerNames = {}, offerErrors = {};   // by session id: what the person typed as its name, and why the board refused
-let allOffers = false, findSaid = "", offersDrawn = "";
+let offers = [], allOffers = false, findSaid = "", offersDrawn = "";
 const HEARS_LATER = "It hears of it after its next turn. If it does nothing now: Write any message in that session once, then it joins.";
 function offerButton(id, label, press, look) {
   const b = el("button", look || "small", label); b.type = "button"; b.id = id;
@@ -7655,11 +7654,7 @@ if (window.board && window.board.connect) {   // not with a server of an older v
   offerRow.append(label, offerInfo, offerTip);
   document.getElementById("echoReplies").closest("label").after(offerRow);
   document.getElementById("addArea").after(findSessions);
-  window.board.onListening((now) => {
-    const lost = JSON.stringify(offers.map(o => o.tab || ""));
-    offers = now.offers || []; showOfferSetting(); drawPlacePanel();
-    if (lost !== JSON.stringify(offers.map(o => o.tab || ""))) setTimeout(render, 0);  // the mark on its tab, once the page has loaded
-  });
+  window.board.onListening((now) => { offers = now.offers || []; showOfferSetting(); drawPlacePanel(); });
 }
 
 // The form is drawn once, not by render(), so its files are drawn on their own.

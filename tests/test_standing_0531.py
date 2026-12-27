@@ -185,6 +185,7 @@ class FlowTest(NameBase):
         self.start_server()
         claude, hook = self.works_as(NAME)
         self.lists((ALPHA_ID, self.project, {"pid": claude.pid}))
+        time.sleep(1.1)   # the hook knows a press by its second
         self.close_tab(NAME)
         self.assertEqual((self.tabs(), self.rows()), ([], {}))
         row = self.find()[ALPHA_ID]
@@ -201,6 +202,7 @@ class FlowTest(NameBase):
         self.start_server()
         claude, hook = self.works_as(NAME)
         self.lists((ALPHA_ID, self.project, {"pid": claude.pid}))
+        time.sleep(1.1)   # the hook knows a press by its second
         self.close_tab(NAME)
         hook.kill()
         hook.wait()
@@ -230,6 +232,7 @@ class FlowTest(NameBase):
         with_tab = self.rows()[ALPHA_ID]
         self.assertEqual((with_tab["tab"], with_tab["state"], with_tab["name"], with_tab["reached"], with_tab["found"], self.tabs()), (NAME, "new", NAME, True, False, [NAME]))
         self.lists((ALPHA_ID, self.project, {"pid": claude.pid}))
+        time.sleep(1.1)   # the hook knows a press by its second
         self.assertEqual((self.find()[ALPHA_ID]["found"], self.answer["found"]), (True, 1))
         self.assertEqual(self.press(answer="no")[0], 200)   # its line goes, and its tab offers it still
         self.assertEqual(board_offers.answer_of(self.project, ALPHA_ID)["answer"], "connect")   # so its hook waits on
