@@ -868,25 +868,31 @@ and `used` are taken from the page only.
 Every session of the workspace is given the list of your decisions, recipes and findings once, right after your rules: a line each, the one changed last first. It opens what it needs with `board.py knowledge get <name>`. The board does
 not guess which entry fits a card.
 
-- Up to 50 entries stand there with title and sentence, more than 50 by title only, and at most 200. All of it takes at most 9,000 characters. When that is not enough, every title comes first, then the
-  sentences of the newest. What does not fit is counted, and the text names a file with the whole list, `~/.river-board/knowledge/.lists/<workspace>.md`, and how to search. The drawer says how many of yours have room.
+- Up to 50 entries stand there with title and sentence, more than 50 by title only, and at most 200. All of it takes at most 8,700 characters, counted as Claude Code counts them, an emoji as two. When that is not enough, every title comes first, then the
+  sentences of the newest. What does not fit is counted, and the text names a file with the whole list, `~/.river-board/knowledge/.lists/<workspace>.md`, and how to search. The drawer says how many of yours have room, and how many the session that was given the list last has, with their sentences and without.
 - Claude Code gives a session at most 10,000 characters of what one hook prints, and each hook has room of its own (tried with 2.1.358). So the list has a SessionStart hook to itself there. Codex, Bob and Antigravity get it in one output with the rules and
   the board's status. When it would be shortened there, it comes with your first prompt instead.
-- It comes again after the conversation was shortened, by the same ways as the rules, and not when a session is resumed. An entry that you keep, or give other words, meanwhile comes with the next wake or prompt, once, and only when its line fits whole.
+- It comes again after the conversation was shortened, by the same ways as the rules, and not when a session is resumed. What changes meanwhile comes with the next wake or prompt, once, and only what fits whole:
+  an entry you keep, or whose title or sentence reads otherwise now, also when it is back to earlier words; "Changed: <title>, read it again" when only the text below is another one; and "No longer kept: <title>" for one that
+  you put on ice, deleted or moved to another workspace. A sentence that had no room beside your rules or a long reply comes with a later prompt.
+- What a hook hands over counts as given once it is printed. When the board's server hangs, the same comes again the next time. For each conversation of the last 30 days the board keeps the titles it was told, also of entries that are deleted since, so that it can take them back.
 - In turns the board runs, Codex cannot reach the board. There the list says in which file an entry lies.
 
 ### What became of an entry
 
 Each row of the drawer says how often an agent opened the entry, how often it helped or was wrong, and when it was last used. `knowledge get` counts as opened. `knowledge used <name> --helped`, or `--wrong --why "..."`, is the agent's word, and will be too kind
-at times. Both count for the card the session works on, or for `--card`.
+at times. Both count for the card the session works on, or for `--card`. The command says so when it cannot tell which card that is. At most 20 calls of a kind are counted per entry, session and hour.
 
-- **Your own word**, "Helped" or "Wrong" in the entry's dialog, stands apart and counts more. A second press takes it back.
-- **"Wrong" asks you** on the entry, by you or by an agent: "Change it", "Old" (it goes on ice) or "It is right". The drawer's line says how many are "said to be wrong". No card gets an ask for that. After "It is right" an agent's "wrong" about the same words is counted and does not ask again.
-- The counts lie in this board's own data (`.claude/board/data/knowledge_uses`), not in the entry, and leave this machine in no way: no snapshot, no phone page, no team. An entry that holds everywhere has counts of its own on each board. A deleted entry takes its counts on this board along.
+- **Your own word**, "Helped" or "Wrong" in the entry's dialog, stands apart and counts more. A second press takes it back, and all is as it was before the first, also a question that "Helped" had answered.
+- **"Wrong" asks you** on the entry, by you or by an agent: "Change it", "Old" (it goes on ice) or "It is right". The drawer's line says how many are "said to be wrong". No card gets an ask for that. The question stays until you answer it or give the entry other words. Other tags do
+  not end it, and on ice it waits. After "It is right" an agent's "wrong" about the same words is counted and does not ask again.
+- The counts lie in this board's own data (`.claude/board/data/knowledge_uses`), not in the entry, and leave this machine in no way: no snapshot, no phone page, no team. An entry that holds everywhere has counts of its own on each board. A deleted entry takes its counts and the reasons
+  agents gave along, on the other boards when they next show the drawer or look at the entries.
+- What an agent says while an entry, a draft or a question stands open on the page shows as one line at the top of the dialog, with Show. Nothing else there moves or changes.
 - Codex cannot say what it opened in turns the board runs. The drawer says so when that is missing.
 
 **A search that nobody sees.** When a card starts or gets a reply, the board notes up to three entries that a search by words would have offered, and shows them to nobody. `board.py knowledge compare` prints for the last two weeks what was offered and opened, offered and not opened, and
-opened and not offered, with card numbers and entries' names only. So you can judge whether such offers would be worth having. The notes go after four weeks.
+opened and not offered, with card numbers and entries' names only. Rules and entries on ice, which it never offers, are left out. So you can judge whether such offers would be worth having. The notes go after four weeks.
 
 ## Recurring cards
 

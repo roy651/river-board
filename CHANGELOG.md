@@ -15,10 +15,12 @@ plugin.json has no heading here.
 - New lines show on discussions you started, wrote in, were named in or follow. Mute stops that.
 - What you write while the team's server is away goes out by itself later. Words you began on a discussion that somebody deletes stay in its place. When you leave the team, the page says what was not posted, and you can copy it.
 - **Your agent sees nothing of a discussion.**
-- **Every session is given the list of what you kept**: your decisions, recipes and findings, a line each, once, right after your rules, whatever agent it is. It opens what it needs. What you keep meanwhile comes with its next wake. The drawer says how
-  much of the list has room.
+- **Every session is given the list of what you kept**: your decisions, recipes and findings, a line each, once, right after your rules, whatever agent it is. It opens what it needs. What you keep or change meanwhile comes with its next wake, and an entry
+  that you put on ice or deleted is taken back. The drawer says how much of the list has room.
 - The drawer shows for each entry how often agents opened it, whether it helped or was wrong, and when it was last used. Your own word, "Helped" or "Wrong", stands apart. When an agent says that an entry is wrong, the entry asks you: "Change it", "Old"
-  or "It is right". No card gets an ask for it.
+  or "It is right". No card gets an ask for it, and the question stays until you answer it.
+- What an agent writes while you have an entry or a draft open shows as one line above it, with Show. Nothing moves under your finger any more.
+- An emoji in a rule or an entry counts as two characters, as Claude Code counts it. So nothing is cut there.
 - `board.py knowledge used <name> --helped` or `--wrong --why "..."` is the agent's word. `board.py knowledge compare` shows what a search by words would have offered in the last two weeks beside what agents opened. Nobody is shown the offers.
 - A menu or a panel of a card stays under the page's header in a low window, and scrolls when it is higher than the room.
 
