@@ -444,6 +444,30 @@ class HooksTest(test_board.BoardTest):
         self.assertNotIn("Never delete a file", second)
 
 
+DECIDED = {"kind": "decision", "askedBy": "claude", "status": "answered", "title": "Which page first?", "choice": "Card"}
+LINE = {"who": "you", "kind": "note", "text": "Never on a Friday."}
+# Where Keep this stands, [what stands there, whether it does], for the server (board_keep) and the page (board.html) alike, as sessions really write it. The skill knows the status
+# "closed", but real boards hold "done" and others on asks that were answered.
+PLACES = {
+    "decision": [[DECIDED, True], [dict(DECIDED, status="closed"), True], [dict(DECIDED, status="done"), True], [dict(DECIDED, status="resolved"), True], [dict(DECIDED, status=None), True], [dict(DECIDED, status="open"), False],
+                 [dict(DECIDED, status="done", choice="", reply="In my words"), True], [dict(DECIDED, choice="", reply=""), False], [dict(DECIDED, choice=None), False], [dict(DECIDED, askedBy="home"), True], [dict(DECIDED, askedBy=None), True],
+                 [dict(DECIDED, askedBy="you"), False], [dict(DECIDED, askedBy="team"), False], [dict(DECIDED, kind="question"), False], [dict(DECIDED, kind="action", choice="done"), False], [dict(DECIDED, kind=None), True]],
+    "card": [[{"state": "done"}, True], [{"state": "idle"}, False], [{"state": "you"}, False], [{}, False], [{"state": "idle", "archived": True}, True], [{"archived": True}, True], [{"state": "active", "archived": True}, True],
+             [{"state": "idle", "archived": True, "onIce": "2026-12-01T10:00:00Z"}, False], [{"state": "done", "archived": True, "onIce": None}, True], [{"state": "done", "archived": False}, True]],
+    "line": [[LINE, True], [dict(LINE, kind="reply"), True], [dict(LINE, kind=None), True], [dict(LINE, who="claude", kind="answer"), True], [dict(LINE, who="claude", kind="done"), True], [dict(LINE, who="someone"), True], [dict(LINE, kind="click"), False], [dict(LINE, who="board"), False],
+             [dict(LINE, text=""), False], [dict(LINE, text=None), False], [dict(LINE, who="team", passedOn=None), False], [dict(LINE, who="team", passedOn="2026-12-01T10:00:00Z"), True]],
+}
+
+
+class PlacesTest(unittest.TestCase):
+    def test_the_server_takes_what_the_page_offers(self):
+        """test_knowledge_page_0570 holds the page to the same cases."""
+        for name, rule in (("decision", board_keep.is_decided), ("card", board_keep.is_finished), ("line", board_keep.is_keepable)):
+            for what, stands in PLACES[name]:
+                with self.subTest(name, what=what):
+                    self.assertIs(rule(what), stands)
+
+
 class ServerTest(test_board.BoardTest):
     """Keep this and the drawer, through the board's server."""
 
@@ -482,6 +506,28 @@ class ServerTest(test_board.BoardTest):
         entry = self.ok("save", draft=draft["id"], version=draft["version"], fields=dict(draft["fields"], description="Card first, since most pay so."))["entry"]
         shown = self.drawer()
         self.assertEqual((shown["drafts"], [e["name"] for e in shown["entries"]], entry["fromCard"], entry["workspace"]), ([], ["which-page-first"], "W1", os.path.realpath(self.project)))
+
+    def test_every_place_the_rules_allow_gives_a_draft(self):
+        """Through the server, with the documents as they stand there. A document without a field is one from before it was written."""
+        made = 0
+        for n, (what, stands) in enumerate(PLACES["decision"]):
+            self.write({"op": "set", "collection": "items", "doc_id": "d%d" % n, "data": dict({key: value for key, value in what.items() if value is not None}, stream="w1", order=n)})
+            status, answer = self.act("keep", card="w1", item="d%d" % n)
+            self.assertEqual(status == 200, stands, (what, answer))
+            made += status == 200
+        for n, (what, stands) in enumerate(PLACES["line"]):
+            self.write({"op": "set", "collection": "talk", "doc_id": "t%d" % n, "data": dict({key: value for key, value in what.items() if value is not None}, stream="w1", at="2026-12-20T10:00:00Z", by={"id": "avery", "name": "Avery"})})
+            status, answer = self.act("keep", card="w1", line="t%d" % n)
+            self.assertEqual(status == 200, stands, (what, answer))
+        self.assertEqual(made, sum(stands for _, stands in PLACES["decision"]))
+
+    def test_a_card_is_kept_as_it_reads(self):
+        blocks = [{"t": "h", "v": "Result"}, {"t": "list", "v": ["one", "two"]}, {"t": "p", "v": "After the list."}, {"t": "table", "head": ["Page", "ms"], "rows": [["search", 900]]}, {"t": "table", "v": [["Old", "form"], ["a", "b"]]}, {"t": "code", "v": "make index", "label": "Run"},
+                  {"t": "note", "v": "Hello"}, {"t": "list", "v": "no list"}, "odd", None]
+        self.card("w2", no=2, title="Search " + "is slow " * 20, state="done", summary="It was the index.", news="It was the index.", blocks=blocks)
+        fields = self.ok("keep", card="w2")["draft"]["fields"]
+        self.assertEqual(fields["text"], "It was the index.\nResult\n- one\n- two\nAfter the list.\nPage | ms\nsearch | 900\nOld | form\na | b\nmake index\nHello\nno list")
+        self.assertLessEqual(len(fields["title"]), 90)
 
     def test_only_the_page_keeps_and_a_session_writes_a_draft(self):
         for action in ("keep", "save", "drop", "ice", "unice"):

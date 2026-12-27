@@ -723,6 +723,9 @@ details.fold > .stack { margin-top: 10px; }
 .keepicon svg { width: 13px; height: 13px; }
 .said:hover .keepicon, .keepicon:focus-visible, .keepicon.held { opacity: 1; }
 .keepicon.held { color: var(--accent); }
+@media (pointer: coarse) { .keepicon { padding: 11px 10px; margin: -9px -6px; } }
+.keepwrong { font-size: 13px; overflow-wrap: anywhere; }
+.who .keepwrong { display: block; text-transform: none; letter-spacing: normal; }
 .newbox { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; border-radius: 0 4px 4px 0; }
 .newbox ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; max-width: 76ch; }
 .newbox p { margin: 0; max-width: 76ch; }
@@ -3715,7 +3718,7 @@ function updatesFace(s, f) {
   if (owner !== listening.home) face.append(el("div", "wait", boardRuns(owner) ? "The board runs " + agentName(owner) + " here: what you write starts a turn." : "Session " + owner + (waits(owner) ? " is listening." : " reads replies at its next " + (noWaiter(owner) ? "prompt." : "turn."))));
   const read = onlyRead(f);
   if (read) { const row = readRow(read); row.append(rich("span", "wait", read.title || "")); face.append(row); }
-  if ((s.state === "done" || s.archived && !onIce(s)) && worksOn(s)) face.append(...keepLink(s.id, {}));
+  if (isFinished(s) && worksOn(s)) face.append(...keepLink(s.id, {}));
   return face;
 }
 
@@ -5068,7 +5071,7 @@ function talkFace(s) {
     if (item && t.who !== "claude") who.append(" on: ");
     if (item && t.who !== "claude") who.append(zoneTimes(item.title || ""));
     if (notPassed(s, t)) who.append(" ", passLink(s, t));
-    else if (t.who !== "board" && (t.who !== "team" || t.passedOn) && t.kind !== "click" && t.text && t.id) who.append(...keepLink(s.id, { line: t.id }));
+    else if (isKeepable(t)) who.append(...keepLink(s.id, { line: t.id }));
     const parts = t.who !== "claude" ? splitChoice(t.text || "", item) : { choice: "", reply: t.text || "" };
     const txt = replyText(parts.choice, parts.reply);
     d.append(who, txt);
@@ -7812,6 +7815,7 @@ function drawKnowledge() {
     const n = live.filter(e => !key || e.kind === key).length, b = el("button", "opt", key ? name + "s " + n : name + " " + n); b.type = "button"; b.id = "knowkind-" + key; b.setAttribute("aria-pressed", String(knowKind === key));
     b.addEventListener("click", () => { knowKind = key; render(); }); kinds.append(b);
   }
+  if (keepWrong && keepWrong.id.startsWith("know-")) { const wrong = el("div", "err keepwrong", keepWrong.words); wrong.setAttribute("role", "alert"); rows.push(wrong); }
   if (know.entries.length) rows.push(kinds);
   if (full.count) rows.push(el("div", "wait", "Rules: " + full.count + ", " + full.percent + " % of the room in what a session is given."));
   if (full.left.length) rows.push(el("div", "warnbox", "Not every rule fits in what a session is given. " + plural(full.left.length, "rule") + " left out here: " + andWords(full.left.map(name => called(know.entries.find(e => e.name === name) || { name }))) + ". Shorten one, or put one on ice."));
@@ -7844,7 +7848,11 @@ document.getElementById("knowNew").addEventListener("click", () => showForm("new
 
 // Keep this, beside an answered decision, on a finished card and at a line of the chat (`what`: {item}, {}, {line}). It says so when it is kept
 // already, and leads there. It is never an ask, and nothing on the card waits for it.
-function isDecided(item) { return item.kind === "decision" && !["you", "team"].includes(item.askedBy) && !!(item.choice || item.reply); }
+// The three rules are those of the server (is_decided, is_finished and is_keepable in board_keep.py). test_knowledge_0570.PLACES holds both to the same cases.
+function isDecided(item) { return (item.kind || "decision") === "decision" && !["you", "team"].includes(item.askedBy) && item.status !== "open" && !!(item.choice || item.reply); }
+function isFinished(card) { return card.state === "done" || !!card.archived && !onIce(card); }
+function isKeepable(line) { return line.who !== "board" && (line.who !== "team" || !!line.passedOn) && line.kind !== "click" && !!line.text; }
+let keepWrong = null;   // {id, words}: why the last press on Keep this kept nothing, at that button until the next press
 function keepLink(card, what) {
   if (!knowRoute() || !know) return [];
   const at = what.item || what.line || "", same = (from) => from.fromStream === card && (from.fromItem || "") === at;
@@ -7854,12 +7862,15 @@ function keepLink(card, what) {
   b.addEventListener("click", () => {
     if (entry) return showEntry(entry.name);
     if (draft) return showDraft(draft);
+    keepWrong = null;
     return sendOnce("keep:" + card + ":" + at, async () => {
       try { const answer = await knowCall(Object.assign({ action: "keep", card }, what)); showDraft(answer.draft); }
-      catch (e) { if (e instanceof TypeError || e && e.noAnswer) fail(e); else sayNotSaved(e && e.message || "the board's server refused"); }
+      catch (e) { keepWrong = { id: b.id, words: wrongWords(e) }; }
     });
   });
-  return [b];
+  if (!keepWrong || keepWrong.id !== b.id) return [b];
+  const wrong = el("span", "err keepwrong", keepWrong.words); wrong.setAttribute("role", "alert");
+  return [b, wrong];
 }
 
 // The dialog.
@@ -7887,7 +7898,9 @@ function knowButton(id, words, look, press) {
   });
   return b;
 }
-function wrongKnow(words) { const line = document.getElementById("knowWrong"); if (line) { line.textContent = words[0].toUpperCase() + words.slice(1) + (/[.!?]$/.test(words) ? "" : "."); line.hidden = false; } }
+function wrongWords(e) { return e instanceof TypeError ? SERVER_DOWN : e && e.noAnswer ? NO_ANSWER : sentence(e && e.message || "the board's server refused"); }
+function sentence(words) { return words[0].toUpperCase() + words.slice(1) + (/[.!?]$/.test(words) ? "" : "."); }
+function wrongKnow(words) { const line = document.getElementById("knowWrong"); if (line) { line.textContent = sentence(words); line.hidden = false; } }
 // Where an entry comes from, with a way to its card, and whose words it has to do with.
 function fromLine(from) {
   const line = el("div", "wait"), card = from.fromWorkspace === (know && know.workspace) && from.fromStream ? state.streams.find(s => s.id === from.fromStream) : null, by = from.fromBy === "you" || !from.fromBy ? "you" : from.fromBy;
@@ -7899,7 +7912,8 @@ function fromLine(from) {
 }
 async function showEntry(name, said = "") {
   let found;
-  try { found = await window.board.knowledge(name); } catch (e) { fail(e); return; }
+  keepWrong = null;
+  try { found = await window.board.knowledge(name); } catch (e) { keepWrong = { id: knowBack, words: wrongWords(e) }; await readKnowledge(); render(); return; }   // it was deleted on another board, for one
   const { entry, versions } = found, again = () => showEntry(name);
   knowOpen = { name, hash: entry.hash };
   openKnow(called(entry));

@@ -840,7 +840,7 @@ same for all your workspaces, and outside every project.
 
 - **Keep this** stands beside an answered decision, on the Summary of a finished card, and as a small mark at a line of the chat. A press makes a draft from what stands there. When a
   session works on the card, it is asked for a title, one sentence and tags, and writes them when it is through with what it does. Its words stand above the form until you take them or leave yours, and a yes counts for the words you see. Else you write them. "Not now"
-  leaves the draft in the drawer. "New entry..." in the drawer starts an empty one.
+  leaves the draft in the drawer. "New entry..." in the drawer starts an empty one. When something cannot be kept, the reason stands at the button.
 - **Nothing is kept without your yes**, the button "Keep it" or "Keep this rule". A session can write a draft too, for example after you corrected it.
 - An entry has a title, a sentence that says what it is and when it matters, more text if it helps, tags, and where it holds: this workspace or everywhere. Its dialog shows
   the card it came from and its older versions, each with "Take these words again". "Put on ice" lays an old one aside, and "Delete..." takes one away for good, with its versions, after a question.

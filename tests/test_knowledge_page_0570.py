@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 
 from test_board import CHROME
-from test_knowledge_0570 import RULE, FilesCase, words
+from test_knowledge_0570 import PLACES, RULE, FilesCase, words
 from test_layout_0380 import card, probe_in_frame
 from test_notes_page_0550 import ALICE, AT
 from test_one_box_0560 import BoxCase
@@ -59,6 +59,35 @@ const keeps = () => Object.fromEntries([...document.querySelectorAll('[id^="keep
 
 
 class PlacesTest(KnowledgeCase):
+    def test_the_page_offers_what_the_server_takes(self):
+        """The same cases as in test_knowledge_0570."""
+        result = self.look(self.cards(), "const places = " + json.dumps(PLACES) + ", rules = { decision: isDecided, card: isFinished, line: isKeepable }; finish(Object.fromEntries(Object.entries(places).map(([name, cases]) => [name, cases.map(([what]) => rules[name](what))])));")
+        for name, cases in PLACES.items():
+            for (what, stands), found in zip(cases, result[name]):
+                self.assertIs(found, stands, (name, what))
+
+    def test_an_answered_ask_that_a_session_set_to_done_can_be_kept(self):
+        result = self.look(self.board([card("w1", 1, "idle")], [item("d1", "w1", kind="decision", status="done", title="Which page first?", choice="Card")]), """
+await openAll(); byId("tab-needs-w1").click(); await wait(40); finish({ keeps: keeps() });
+""")
+        self.assertEqual(result["keeps"], {"keep-w1-d1": "Keep this"})
+
+    def test_a_refusal_stands_at_the_button_until_the_next_press(self):
+        """A line at the top of the page for four seconds is not seen on a card further down."""
+        talk = [said("t1")]
+        result = self.look(self.board([card("w1", 1, "idle"), card("w2", 2, "done")], [item("d1", "w1", kind="decision", status="closed", choice="Card")], talk=talk), """
+await openAll(); byId("tab-needs-w1").click(); await wait(40); const result = {}, at = (id) => { const line = byId(id).nextElementSibling; return line && line.getAttribute("role") === "alert" ? line.textContent : ""; };
+for (const id of ["keep-w1-d1", "keep-w2-", "keep-w1-t1"]) {
+  if (id.endsWith("t1")) { byId("tab-talk-w1").click(); await wait(40); }
+  refuseKnow = new Error("Not kept: the text looks like it holds a GitHub token. Take it out first"); await click(id); result[id] = [at(id), document.querySelectorAll('.keepwrong').length, byId("err").hidden];
+}
+await wait(5000); render(); result.stays = at("keep-w1-t1"); const away = new Error("no answer"); away.noAnswer = true; refuseKnow = away; await click("keep-w1-t1"); result.away = at("keep-w1-t1"); refuseKnow = new TypeError("Failed to fetch"); await click("keep-w1-t1"); result.down = at("keep-w1-t1") === SERVER_DOWN;
+answerKnow = () => ({ draft: { id: "x", version: "v", fields: { title: "", description: "a", text: "", tags: [], kind: "rule", scope: "me" }, source: {} } }); await click("keep-w1-t1"); result.gone = [dialog.open, document.querySelectorAll('.keepwrong').length]; finish(result);
+""")
+        words_ = "Not kept: the text looks like it holds a GitHub token. Take it out first."
+        self.assertEqual([result[key] for key in ("keep-w1-d1", "keep-w2-", "keep-w1-t1")], [[words_, 1, True]] * 3)
+        self.assertEqual((result["stays"], bool(result["away"]), result["down"], result["gone"]), (words_, True, True, [True, 0]))
+
     def cards(self):
         items = [item("d1", "w1", kind="decision", status="closed", title="Which page first?", choice="Card"), item("d2", "w1", kind="decision", status="answered", choice="Yes", n=2), item("d3", "w1", kind="decision", n=3, options=["A"]),
                  item("q1", "w1", kind="question", status="closed", reply="Yes", n=4)]
@@ -218,6 +247,14 @@ byId("knowFold").open = true; await wait(40); await click("know-private"); await
         self.assertIn("Delete \u201cPrivate\u201d for good, with its 1 older version? Nothing can bring it back.", result["asks"])
         self.assertEqual((result["focus"], result["sent"], result["back"], result["open"]), ("knowDeleteNo", 0, "Private", False))
         self.assertEqual(result["sent2"], [{"action": "delete", "name": "private", "base": now}])
+
+    def test_an_entry_that_is_gone_says_so_in_the_drawer(self):
+        self.save(title="Gone")
+        result = self.look(self.fixture(), """
+byId("knowFold").open = true; await wait(40); const real = window.board.knowledge; window.board.knowledge = async (name) => { if (name) throw new Error("no entry gone"); drawer.entries = []; return real(); }; await click("know-gone"); finish({ said: byId("knowRows").querySelector('[role="alert"]').textContent, open: dialog.open, row: !!byId("know-gone"), top: byId("err").hidden });
+""")
+        self.assertEqual(result["said"], "No entry gone.")
+        self.assertEqual((result["open"], result["row"], result["top"]), (False, False, True))
 
     def test_words_that_are_title_and_sentence_stand_once(self):
         self.save(title="Ask first.", description="Ask first.", text="")

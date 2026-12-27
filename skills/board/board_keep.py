@@ -19,7 +19,7 @@ import board_knowledge
 import board_notes
 import board_passed
 import board_waits
-from board_cards import Refused, label_of
+from board_cards import Refused, is_on_ice, label_of
 
 ONLY_THE_PERSON = "only the person keeps, changes or puts away their knowledge, on the board's page. A session writes a draft: board.py knowledge draft"
 KIND_OF = {"decision": "decision", "card": "finding", "line": "finding"}   # what a draft is proposed to be
@@ -243,21 +243,23 @@ def source_of(store, body):
     if body.get("item"):
         what, doc = "decision", store.get("items", body["item"])
         if doc is None or doc["data"].get("stream") != card["id"] or not is_decided(doc["data"]):
-            raise Refused(404, "no answered decision " + str(body["item"]) + " on this card")
+            raise Refused(404, "this is no answered decision of this card any more")
         seen, day = view.see("items", doc["id"], doc["data"]), doc["data"].get("repliedAt")
         title, text = seen.get("title"), decision_text(seen)
     elif body.get("line"):
         what, doc = "line", store.get("talk", body["line"])
-        if doc is None or doc["data"].get("stream") != card["id"] or not doc["data"].get("text"):
-            raise Refused(404, "no line " + str(body["line"]) + " on this card")
+        if doc is None or doc["data"].get("stream") != card["id"]:
+            raise Refused(404, "this line is not on the card any more")
         seen, day = view.see("talk", doc["id"], doc["data"]), doc["data"].get("at")
         if seen is not doc["data"]:
             raise Refused(409, "These words of " + board_passed.name_of(doc["data"].get("by")) + "'s are with you alone. Send them to your agent first, then keep them")
-        title, text = board_notes.first_line(seen["text"], board_knowledge.TITLE_MAX), seen["text"]
-        source["fromBy"] = {"you": "you", "team": board_passed.name_of(doc["data"].get("by"))}.get(doc["data"].get("who"), "a session")
+        if not is_keepable(doc["data"]):
+            raise Refused(409, "this line holds nothing to keep")
+        title, text = board_notes.first_line(str(seen["text"]), board_knowledge.TITLE_MAX), str(seen["text"])
+        source["fromBy"] = {"claude": "a session", "team": board_passed.name_of(doc["data"].get("by"))}.get(doc["data"].get("who"), "you")   # as the page names the writer of a line
         source["fromWords"] = source["fromBy"] if doc["data"].get("who") == "team" else ""
     else:
-        if card["data"].get("state") != "done" and not card["data"].get("archived"):
+        if not is_finished(card["data"]):
             raise Refused(409, "this card is not finished yet")
         what, doc, seen, day = "card", card, view.see("streams", card["id"], card["data"]), card["data"].get("updatedAt")
         title, text = seen.get("title"), card_text(seen)
@@ -266,13 +268,27 @@ def source_of(store, body):
     # One short line says it all: it is the sentence, and no text stands under it.
     short = what == "line" and "\n" not in text.strip() and len(text.strip()) <= board_knowledge.SENTENCE_MAX
     source["fromDate"] = str(day or board_knowledge.now_text())[:10]
-    kind = "rule" if what == "line" and doc["data"].get("who") == "you" else KIND_OF[what]
+    kind = "rule" if what == "line" and source["fromBy"] == "you" else KIND_OF[what]
     title = board_notes.first_line(str(title or ""), board_knowledge.TITLE_MAX)
     return {"title": "" if short and title == text.strip() else title, "description": text.strip() if short else "", "text": "" if short else text[:board_knowledge.TEXT_MAX].strip(), "tags": [], "kind": kind, "scope": "workspace"}, source
 
 
+# Where Keep this stands. The page has the same three rules (isDecided, isFinished, isKeepable in board.html), and test_knowledge_0570.PLACES holds both to the same
+# cases. They ask for what is not so, since a session may write other values than the skill names: many asks on real boards have the status "done".
+
 def is_decided(item):
-    return item.get("status") in ("answered", "closed") and item.get("askedBy") not in ("you", "team") and bool(item.get("choice") or item.get("reply")) and item.get("kind") == "decision"
+    """A decision that was asked of the person, with their choice or words, and is not open."""
+    return (item.get("kind") or "decision") == "decision" and item.get("askedBy") not in ("you", "team") and item.get("status") != "open" and bool(item.get("choice") or item.get("reply"))
+
+
+def is_finished(card):
+    """A card that is done or in the archive. One on ice only waits."""
+    return card.get("state") == "done" or (bool(card.get("archived")) and not is_on_ice(card))
+
+
+def is_keepable(line):
+    """A line of the chat with words of the person, a session, or a teammate whose words were passed on."""
+    return line.get("who") != "board" and (line.get("who") != "team" or bool(line.get("passedOn"))) and line.get("kind") != "click" and bool(line.get("text"))
 
 
 def decision_text(item):
@@ -284,11 +300,21 @@ def decision_text(item):
 
 
 def card_text(card):
-    """How it ended: the line under the title, the news and the texts of its Summary, without what stands there of a teammate's words."""
-    blocks = [str(block.get("v")) for block in card.get("blocks") or [] if isinstance(block, dict) and block.get("t") in ("p", "h", "code") and isinstance(block.get("v"), str)]
-    lists = ["- " + str(entry) for block in card.get("blocks") or [] if isinstance(block, dict) and block.get("t") == "list" and isinstance(block.get("v"), list) for entry in block["v"]]
-    parts = [str(card.get(field)) for field in ("summary", "news") if card.get(field)] + blocks + lists
+    """How it ended: the line under the title, the news and the texts of its Summary in their order, without what stands there of a teammate's words."""
+    parts = [str(card.get(field)) for field in ("summary", "news") if card.get(field)]
+    for block in card.get("blocks") if isinstance(card.get("blocks"), list) else []:
+        parts += block_lines(block) if isinstance(block, dict) else []
     return "\n".join(part for part in dict.fromkeys(parts) if board_passed.NOT_PASSED not in part)
+
+
+def block_lines(block):
+    words = block.get("v")
+    if block.get("t") == "table":
+        rows = [block.get("head")] + list(block.get("rows") or []) if block.get("rows") else words
+        return [" | ".join(map(str, row)) for row in rows or [] if isinstance(row, list)] if isinstance(rows, list) else []
+    if isinstance(words, list):
+        return ["- " + str(entry) for entry in words]
+    return [words] if isinstance(words, str) and words else []
 
 
 def teammates_on(store, card_id):
