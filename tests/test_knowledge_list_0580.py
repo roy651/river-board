@@ -13,8 +13,9 @@ import unittest
 from pathlib import Path
 
 import test_board
+import test_knowledge_0570
 from test_board import wait_until
-from test_knowledge_0570 import FilesCase, HooksTest
+from test_knowledge_0570 import FilesCase
 
 import board_hooks
 import board_knowledge
@@ -197,7 +198,7 @@ class OnceTest(ListCase):
 class AgentsTest(test_board.BoardTest):
     """Through the hooks that each agent runs, as programs."""
 
-    hook, text_of = HooksTest.hook, staticmethod(HooksTest.text_of)
+    hook, text_of = test_knowledge_0570.HooksTest.hook, staticmethod(test_knowledge_0570.HooksTest.text_of)
 
     def keep(self, **more):
         return board_knowledge.save(finding(**more), self.project)

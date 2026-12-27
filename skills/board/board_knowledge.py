@@ -66,7 +66,11 @@ def place():
 
 def now_text():
     """To the microsecond: the drawer and the rules go by the order in which entries were kept, and two can come within a millisecond."""
-    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    return iso(datetime.now(timezone.utc))
+
+
+def iso(moment):
+    return moment.isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
 def workspace_of(project):
