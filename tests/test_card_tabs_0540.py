@@ -264,17 +264,16 @@ byId("tab-talk-w1").click(); await wait(50); showLines("w1", "all"); result.chat
         fixture["listening"] = {"sessions": ["home"], "home": "home", "records": {"b0000000-0000-4000-8000-000000000002": {
             "agent": "bob", "agentName": "Bob", "shortName": "Bob", "repliesThroughHooks": True, "names": {"bob": {"since": day(1), "heard": day(1), "listening": True}}}}}
         result = self.probe(fixture, """
-const result = {}; for (const id of ["w1", "w2"]) { byId("head-" + id).click(); await wait(50); result[id] = [byId("notebar-" + id).querySelector(".noterow > button").textContent, buttons(byId("src-" + id + "-iq" + id[1])).filter(b => b.startsWith("Send"))]; }
-openPanel(state.streams[0], "send"); await wait(30); const form = () => byId("panel-w1"), send = () => buttons(form()).filter(b => b.startsWith("Send"))[0], tick = (name) => { button(form(), name).click(); return send(); };
-result.form = [send(), tick("Alice"), tick("Cara"), tick("Alice"), tick("Everyone")];
-// Someone ticked who has left the team since does not count, and gets nothing.
-sendingTo.w1.to = ["alice", "gone", "cara"]; sendingTo.w1.text = "Ready?"; render(); result.left = [send()]; sendingTo.w1.to = ["gone"]; render(); result.left.push(send(), button(form(), "Send").disabled);
-sendingTo.w1.to = ["gone", "cara"]; render(); result.left.push(send()); button(form(), send()).click(); await wait(30); result.sent = calls.filter(c => c[0] === "send").map(c => c[1].to);
+const result = {}; for (const id of ["w1", "w2"]) { byId("head-" + id).click(); await wait(50); result[id] = [nameOf(byId("send-" + id)), buttons(byId("src-" + id + "-iq" + id[1])).filter(b => b.startsWith("Send"))]; }
+const f = sendingTo.about = { to: [], text: "", waits: true, about: { member: "alice", card: "a12" } }, form = () => sendForm("about"), send = (to) => { if (to) f.to = to; return buttons(form())[0]; };
+result.form = [send(), send(["alice"]), send(["alice", "cara"]), send("all")];
+// Someone chosen who has left the team since does not count, and gets nothing.
+f.text = "Ready?"; result.left = [send(["alice", "gone", "cara"]), send(["gone"]), button(form(), "Send").disabled, send(["gone", "cara"])]; button(form(), send()).click(); await wait(30); result.sent = calls.filter(c => c[0] === "send").map(c => c[1].to);
 finish(result);
 """)
         self.assertEqual((result["w1"], result["w2"]), (["Send to Claude", ["Send to Claude"]], ["Send to Bob", ["Send to Bob"]]))
-        self.assertEqual(result["form"], ["Send", "Send to Alice", "Send to 2 people", "Send to Cara", "Send to everyone"])
-        self.assertEqual((result["left"], result["sent"]), (["Send to 2 people", "Send", True, "Send to Cara"], [["cara"]]))
+        self.assertEqual(result["form"], ["Send", "Send to Alice", "Send to Alice and Cara", "Send to everyone"])
+        self.assertEqual((result["left"], result["sent"]), (["Send to Alice and Cara", "Send", True, "Send to Cara"], [["cara"]]))
 
     def test_nothing_wraps_or_is_cut_from_400_to_1280(self):
         blocks = [{"t": "p", "v": "https://example.com/" + "a-long-path-without-a-space/" * 8}, {"t": "p", "v": "[" + "words" * 40 + "](" + PLAN + ")"}]
@@ -286,11 +285,12 @@ finish(result);
 const look = async (view) => {
   setView(view); await wait(100); if (splitShown()) { byId("splitList").querySelector("[data-stream=w1]").click(); await wait(100); }
   const stream = byId("ask-w1").closest(".stream"), inner = stream.getBoundingClientRect(), row = stream.querySelector(".noterow"), box = byId("ask-w1").getBoundingClientRect();
-  const oneLine = (b) => { const words = document.createRange(); words.selectNodeContents(b); return new Set([...words.getClientRects()].map(r => Math.round(r.bottom / 8))).size === 1 && b.scrollWidth <= b.clientWidth + 1; };
+  const oneLine = (b) => { const words = document.createRange(); words.selectNodeContents(b); const ends = [...words.getClientRects()].map(r => r.bottom); return Math.max(...ends) - Math.min(...ends) < 8 && b.scrollWidth <= b.clientWidth + 1; };
   const inside = (e) => { const r = e.getBoundingClientRect(); return r.left >= inner.left - 1 && r.right <= inner.right + 1; };
+  const middle = (e) => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
   const tabs = [...stream.querySelectorAll(".tabs.stick .tab")], two = [row.children[1], row.querySelector(".actionsbtn")], seen = {};
   seen.tabs = tabs.length === 4 && tabs.every(t => oneLine(t) && inside(t)) && new Set(tabs.map(t => t.offsetTop)).size === 1;
-  seen.buttons = two.every(b => oneLine(b) && inside(b)) && two[0].textContent === "Send to Antigravity" && Math.abs(two[0].getBoundingClientRect().bottom - two[1].getBoundingClientRect().bottom) < 2;
+  seen.buttons = [...two[0].children, two[1]].every(b => oneLine(b) && inside(b)) && nameOf(two[0].firstChild) === "Send to Antigravity" && Math.abs(middle(two[0]) - middle(two[1])) < 2;
   seen.box = box.width >= 160; seen.under = two[0].getBoundingClientRect().top >= box.bottom;
   two[1].click(); await wait(50); const menu = byId("actionsmenu-w1").getBoundingClientRect(); seen.menu = menu.left >= 0 && menu.right <= innerWidth; key(document.body, "Escape"); await wait(50);
   byId("tab-artifacts-w1").click(); await wait(50); const drawn = byId("ask-w1").closest(".stream"); for (const d of drawn.querySelectorAll("details")) d.open = true; await wait(50);
@@ -304,10 +304,8 @@ byId("head-w1").click(); await wait(50); finish({ board: await look("stacked"), 
             for view in ("board", "split"):
                 with self.subTest(width=width, view=view):
                     seen = result[view]
-                    # In a narrow card the box has a row of its own, and the two buttons stand under it.
-                    if width > 480:
-                        self.assertFalse(seen["under"])
-                    self.assertEqual([name for name, holds in seen.items() if not holds and name != "under"], [])
+                    # The box has a row of its own, and the two buttons stand under it.
+                    self.assertEqual([name for name, holds in seen.items() if not holds], [])
 
 
 if __name__ == "__main__":

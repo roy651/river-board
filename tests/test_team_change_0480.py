@@ -489,11 +489,11 @@ const says = (id, words) => ask(id).textContent.includes(words), CHANGED = "Clau
         named, open_to = self.held("named", to="alice", toTeam="team-a"), self.held("nobody", n=2)
         result = self.probe(self.fixture(named, open_to), self.LOOK + """
 const result = {};
-byId("to-named-cara").click(); type(byId("note-named"), "My own words"); byId("to-nobody-alice").click(); result.before = [box("named")[0], box("nobody")[0]];
+sendTo("draft-named", "Alice", "Cara"); type(byId("note-named"), "My own words"); sendTo("draft-nobody", "Alice"); result.before = [box("named")[0], box("nobody")[0]];
 keepDrafts(); for (const id of ["named", "nobody"]) delete drafts[id]; readDrafts(); render(); result.reload = [box("named")[0], box("nobody")[0]];
 await joins("team-bb", () => Object.assign(state.items.find(i => i.id === "named"), { to: null, toTeam: null, blocks: [{ t: "p", v: "This note was for Alice of Core, a team you have left." }, { t: "note", v: state.items[0].blocks[1].v }] }));
 result.after = [box("named"), box("nobody")]; result.words = byId("note-named").value; result.changed = [says("named", CHANGED), says("nobody", CHANGED)];
-byId("to-named-cara").click(); byId("noteboard-named").click(); await wait(50);
+sendTo("draft-named", "Cara"); byId("noteboard-named").click(); await wait(50);
 finish(Object.assign(result, { sends }));""")
         self.assertEqual((result["before"], result["reload"]), ([["Alice", "Cara"], ["Alice"]], [["Alice", "Cara"], ["Alice"]]))
         self.assertEqual((result["after"], result["words"], result["changed"]), ([[[], True, False], [[], True, False]], "My own words", [False, False]))
@@ -502,26 +502,26 @@ finish(Object.assign(result, { sends }));""")
 
     def test_ticks_kept_by_a_page_that_was_closed_during_the_change_go(self):
         result = self.probe(self.fixture(self.held("nobody")), self.LOOK + """
-byId("to-nobody-alice").click(); const before = box("nobody")[0]; keepDrafts(); delete drafts.nobody;
+sendTo("draft-nobody", "Alice"); const before = box("nobody")[0]; keepDrafts(); delete drafts.nobody;
 await joins("team-bb", () => {}); readDrafts(); render(); finish({ before, after: box("nobody") });""")
         self.assertEqual((result["before"], result["after"]), (["Alice"], [[], True, False]))
 
     def test_ticks_of_a_page_from_before_go_and_words_stay(self):
         """Kept by a page of 0.47.0, which kept no team with them, in the reload after the update. The board never changed its team."""
         result = self.probe(self.fixture(self.held("q"), self.held("mine", n=2, to="alice", toTeam="team-a")), self.LOOK + """
-byId("to-q-cara").click(); type(byId("note-q"), "My own words"); type(byId("note-mine"), "Mine too"); openPanel(state.streams[0], "send"); Object.assign(sendingTo.w1, { to: ["cara"], text: "For Cara" });
-keepDrafts(); const kept = JSON.parse(sessionStorage.getItem(KEPT_DRAFTS)); for (const id of ["q", "mine"]) { delete kept.typed[id].inTeam; delete drafts[id]; } delete kept.notes.w1.inTeam; delete sendingTo.w1;
+sendTo("draft-q", "Cara"); type(byId("note-q"), "My own words"); type(byId("note-mine"), "Mine too"); sendingTo.w1 = { to: ["cara"], text: "For Cara", waits: true };
+keepDrafts(); const kept = JSON.parse(sessionStorage.getItem(KEPT_DRAFTS)); for (const id of ["q", "mine"]) { delete kept.typed[id].inTeam; delete drafts[id]; } delete sendingTo.w1;
 sessionStorage.setItem(KEPT_DRAFTS, JSON.stringify(kept)); readDrafts(); await loadTeam();
-const look = (id) => [box(id), byId("note-" + id).value, says(id, CHANGED)], result = { q: look("q"), mine: look("mine"), form: [sendingTo.w1.to, sendingTo.w1.text] };
-byId("to-q-cara").click(); keepDrafts(); delete drafts.q; readDrafts(); render(); result.again = box("q")[0]; finish(result);""")
+const look = (id) => [box(id), byId("note-" + id).value, says(id, CHANGED)], result = { q: look("q"), mine: look("mine"), form: [byId("ask-w1").value, byId("send-w1").disabled, calls.length && drafts["ask:w1"].inTeam === undefined] };
+sendTo("draft-q", "Cara"); keepDrafts(); delete drafts.q; readDrafts(); render(); result.again = box("q")[0]; finish(result);""")
         self.assertEqual((result["q"], result["mine"]), ([[[], True, False], "My own words", False], [[["Alice"], False, False], "Mine too", False]))
-        self.assertEqual((result["form"], result["again"]), ([[], "For Cara"], ["Cara"]))
+        self.assertEqual((result["form"], result["again"]), (["For Cara", True, True], ["Cara"]))
 
     def test_the_page_tells_two_notes_with_the_same_words_apart(self):
         asks = [dict(RecordTest.ask(words, records), id="c" + str(n)) for n, (words, records, _) in enumerate(RecordTest.CASES)]
         same = self.held("same", options=["A", "B"], blocks=[{"t": "note", "v": "At 5"}, {"t": "note", "v": "At 5"}])
         result = self.probe(self.fixture(same), self.LOOK + "const cases = " + json.dumps(asks) + """;
-const result = { cases: cases.map(i => notesOf(i).map(note => !!note.sent)) }; byId("to-same/1-cara").click(); byId("noteboard-same/1").click(); await wait(50); finish(Object.assign(result, { sends }));""")
+const result = { cases: cases.map(i => notesOf(i).map(note => !!note.sent)) }; sendTo("draft-same/1", "Cara"); byId("noteboard-same/1").click(); await wait(50); finish(Object.assign(result, { sends }));""")
         self.assertEqual(result["cases"], [found for _, _, found in RecordTest.CASES])
         self.assertEqual((result["sends"][0]["draft"], result["sends"][0]["to"]), ({"n": 1, "v": "At 5", "to": None}, ["cara"]))
 
@@ -549,7 +549,7 @@ button(document.querySelector(".leftnote"), "Discard").click(); result.after = l
         result = self.probe(self.fixture(self.held("nobody"), {"id": "ask", "stream": "w1", "kind": "question", "askedBy": "claude", "title": "Which?", "status": "open", "order": 3, "n": 3}), self.LOOK + """
 await loadTeam(); await wait(1500); const out = {}, waits = () => { document.activeElement.blur(); typedBoxes.clear(); return reloadWaitsFor(); };
 out.free = waits();
-byId("to-nobody-alice").click(); out.ticks = waits();
+sendTo("draft-nobody", "Alice"); out.ticks = waits();
 sendingTo["about:alice:a12"] = { to: ["alice"], text: "Your release looks late", waits: true, inTeam: teamKey, name: "Alice", about: { member: "alice", card: "a12" } }; const ticks = drafts.nobody; delete drafts.nobody; out.about = waits(); drafts.nobody = ticks;
 // On the next team the ticks are gone, and the words of the note about Alice's card wait on the Team page, also over a reload.
 await joins("team-bb", () => {}); await wait(1500); out.after = [waits(), Object.values(sendingTo).filter(f => f.left).length];
@@ -569,7 +569,7 @@ finish(out);""")
 
     def test_a_session_that_changed_the_text_too_is_named(self):
         result = self.probe(self.fixture(self.held("q", to="alice", toTeam="team-a")), self.LOOK + """
-byId("to-q-cara").click(); await joins("team-bb", () => Object.assign(state.items[0], { to: "cara", toTeam: "team-bb", blocks: [{ t: "note", v: "Other words" }] }));
+sendTo("draft-q", "Cara"); await joins("team-bb", () => Object.assign(state.items[0], { to: "cara", toTeam: "team-bb", blocks: [{ t: "note", v: "Other words" }] }));
 finish({ box: box("q"), changed: says("q", CHANGED) });""")
         self.assertEqual((result["box"], result["changed"]), ([["Cara"], False, False], True))
 
@@ -578,9 +578,9 @@ finish({ box: box("q"), changed: says("q", CHANGED) });""")
         result = self.probe(self.fixture(*items), self.LOOK + """
 const result = { boxes: Object.fromEntries(state.items.map(i => [i.id, box(i.id)])) }, line = (id) => (ask(id).textContent.match(/This note was written for .*? here\\./) || [""])[0];
 result.lines = state.items.map(i => line(i.id)); result.strange = says("list", "is not on the team");
-byId("to-list-alice").click(); result.ticked = box("list")[0]; byId("noteboard-list").click(); await wait(50); finish(Object.assign(result, { sends }));""")
+sendTo("draft-list", "Alice"); result.ticked = box("list")[0]; byId("noteboard-list").click(); await wait(50); finish(Object.assign(result, { sends }));""")
         self.assertEqual(result["boxes"], {"list": [[], True, False], "all": [[], True, False], "here": [["Alice"], False, False], "old": [["Alice"], False, False]})
-        self.assertEqual(result["lines"], ["This note was written for alice, Mia, but not in this team. Tick who gets it here.", "This note was written for everyone, but not in this team. Tick who gets it here.", "", ""])
+        self.assertEqual(result["lines"], ["This note was written for alice, Mia, but not in this team. Choose who gets it here.", "This note was written for everyone, but not in this team. Choose who gets it here.", "", ""])
         self.assertEqual((result["strange"], result["ticked"], result["sends"][0]["to"], result["sends"][0]["inTeam"]), (False, ["Alice"], ["alice"], "team-a"))
 
 

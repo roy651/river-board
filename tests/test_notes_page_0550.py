@@ -68,7 +68,7 @@ const group = (id) => byId("head-" + id).closest(".stategroup").id, held = () =>
 byId("head-w1").click(); await wait(50); const root = () => byId("src-w1-ireply-n-w1"), result = { text: root().textContent, buttons: buttons(root()).slice(1) };
 button(root(), "That is all").click(); await wait(20);
 button(root(), "Send to Claude").click(); await wait(20); type(byId("ask-w1"), "Try it on the test shop"); byId("send-w1").click(); await wait(20);
-button(root(), "Write back").click(); await wait(20); result.focus = document.activeElement.id; result.form = [byId("send-w1").textContent, drafts["ask:w1"].whom];
+button(root(), "Write back").click(); await wait(20); result.focus = document.activeElement.id; result.form = [nameOf(byId("send-w1")), drafts["ask:w1"].whom];
 type(byId("ask-w1"), "Which version?"); refuse = held(); byId("send-w1").click(); await wait(30);
 const bar = byId("notebar-w1"); result.held = [bar.querySelector(".heldline").textContent, byId("ask-w1").value, state.error]; button(bar, "Send anyway").click(); await wait(30); result.gone = byId("ask-w1").value === "" && !drafts["ask:w1"].whom;
 byId("tab-talk-w1").click(); await wait(50); result.links = [...document.querySelectorAll('[id^="passline-"]')].map(b => b.id); byId("passline-hub-l-w1").click(); await wait(20);
@@ -115,8 +115,8 @@ finish(Object.assign(result, { kept: byId("ask-w3").value, said: byId("movedText
         taken, second = team_note("note-n2", "idle")
         draft = item("held", "w1", title="Tell Alice", to="alice", blocks=[{"t": "note", "v": NOTE}])
         result = self.probe(self.board([card("w1", 1, "you"), card("w2", 2, "idle"), note, taken], [draft, first, second]), self.HELPERS + """
-for (const s of state.streams) expanded[s.id] = true; render(); openPanel(state.streams.find(s => s.id === "w2"), "send"); button(byId("panel-w2"), "Alice").click(); await wait(20);
-const forms = { send: [() => byId("panel-w2"), "sendtext-w2", "Send to Alice"], draft: [() => byId("src-w1-iheld"), "note-held", "Send through the board"], inbox: [() => byId("src-note-n1-inote-n1"), "teamtext-note-n1", "Answer"], card: [() => byId("notebar-note-n2"), "ask-note-n2", "Answer Alice"] }; aimBox(state.streams.find(s => s.id === "note-n2"), "sender");
+for (const s of state.streams) expanded[s.id] = true; render(); sendTo("w2", "Alice"); await wait(20);
+const forms = { send: [() => byId("notebar-w2"), "ask-w2", "Send to Alice"], draft: [() => byId("src-w1-iheld"), "note-held", "Send to Alice"], inbox: [() => byId("src-note-n1-inote-n1"), "teamtext-note-n1", "Answer"], card: [() => byId("notebar-note-n2"), "ask-note-n2", "Send to Alice"] }; aimBox(state.streams.find(s => s.id === "note-n2"), "sender");
 const result = {};
 for (const [name, [root, id, label]] of Object.entries(forms)) {
   calls2.length = 0; type(byId(id), "The token is x"); refuse = held(); button(root(), label).click(); await wait(40);

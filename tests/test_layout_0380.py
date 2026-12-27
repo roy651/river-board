@@ -437,7 +437,7 @@ byId("archiveFold").open = true; byId("head-old").click(); await wait(50);
 const menuOf = (id) => byId("actionsmenu-" + id);
 const result = { rows: {}, entries: {} };
 for (const id of ["idle", "blk", "rep", "fin", "old"]) {
-  result.rows[id] = [...byId("notebar-" + id).querySelector(".noterow").children].map(n => n.tagName === "TEXTAREA" ? "box" : n.querySelector(".actionsbtn") ? "Actions" : n.textContent);
+  result.rows[id] = [...byId("notebar-" + id).querySelector(".noterow").children].map(n => n.tagName === "TEXTAREA" ? "box" : n.querySelector(".actionsbtn") ? "Actions" : nameOf(n.querySelector(".sendpart") || n));
   result.entries[id] = [buttons(menuOf(id)), menuOf(id).hidden, [...menuOf(id).querySelectorAll("button")].every(b => b.getAttribute("role") === "menuitem")];
 }
 const press = async (id, label) => { byId("actions-" + id).click(); await wait(30); const open = !menuOf(id).hidden; button(menuOf(id), label).click(); await wait(50); return [open, menuOf(id) ? menuOf(id).hidden : null]; };
@@ -456,10 +456,10 @@ finish(result);
         for id in ["idle", "blk", "rep", "fin", "old"]:
             self.assertEqual(rows[id], ["box", "Send to Claude", "Actions"], id)
             self.assertTrue(entries[id][1] and entries[id][2], id)
-        self.assertEqual(entries["idle"][0], ["Remind me", "Send to...", "Move under...", "Blocked by...", "Deadline..."])
-        self.assertEqual(entries["blk"][0], ["Remind me", "Send to...", "Move under...", "Unblock", "Deadline..."])
-        self.assertEqual(entries["rep"][0], ["Pause", "Run now", "Edit schedule", "Send to...", "Move under...", "Deadline..."])
-        self.assertEqual(entries["fin"][0], ["Send to...", "Move under...", "Deadline...", "Move to archive"])
+        self.assertEqual(entries["idle"][0], ["Remind me", "Move under...", "Blocked by...", "Deadline..."])
+        self.assertEqual(entries["blk"][0], ["Remind me", "Move under...", "Unblock", "Deadline..."])
+        self.assertEqual(entries["rep"][0], ["Pause", "Run now", "Edit schedule", "Move under...", "Deadline..."])
+        self.assertEqual(entries["fin"][0], ["Move under...", "Deadline...", "Move to archive"])
         self.assertEqual(entries["old"][0], ["Bring back to the board"])
         pressed = result["pressed"]
         # Each opens the menu, runs its own handler, and the menu closes.

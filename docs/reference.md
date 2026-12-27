@@ -718,7 +718,7 @@ Claude has it: "Waiting for Claude's next turn" (or "Claude's session is listeni
 then "Claude is working on this", and nothing once it is closed.
 
 **The Actions menu** beside the note box's Send button holds the card's other actions: Remind me, Pause or Resume, Run now and Edit schedule
-on a recurring card, Send to..., Move under..., Move to board..., Blocked by... or Unblock, Deadline...,
+on a recurring card, Move under..., Move to board..., Blocked by... or Unblock, Deadline...,
 Mark this card done, Put on ice or Take off ice, and Move to archive or Bring back to the board. The menu opens upward near the bottom of the window. Esc or a click
 outside closes it, and Arrow Up and Arrow Down move through it, Arrow Down also from the button.
 
@@ -1757,10 +1757,10 @@ team's page. The link may be `http` or `https`.
 
 ### Notes
 
-- Send to... on a card (or `board.py team send --to avery,iris --text ... [--fyi] [--card <id>] [--no-track] [--title
-  <title>] [--expects answer|done|read]`, which a session runs only when you told it to send that note)
+- "Send to" at the foot of a card, with a teammate chosen in it (see [One box](#one-box)), or `board.py team send --to avery,iris --text ... [--fyi] [--card <id>] [--no-track] [--title
+  <title>] [--expects answer|done|read]`, which a session runs only when you told it to send that note,
   sends a note to some members or to all.
-- **One choice wherever a note goes out**, in Send to..., in a note from the team's page and in a session's draft: "I wait for an
+- **One choice wherever a note goes out**, on a card, in a note from the team's page and in a session's draft: "I wait for an
   answer" (the default) or "Just so you know (FYI)". The line after sending says which it was: "Sent to Avery at 14:42, and
   you wait for an answer." or "Sent to Avery at 14:42 as an FYI: nothing waits."
 - **I wait for an answer** makes no second card. The card you sent it from shows the wait beside its state, whatever that is: "Waits on Avery: no answer yet",
@@ -1790,15 +1790,15 @@ team's page. The link may be `http` or `https`.
 - In the data the wait is an item on the card, `reply-<note id>`, `askedBy` "team", status `waiting`, with `note`: `ids` (the notes of this exchange), `to`, `status` per person, `expects`,
   `title`, `sentAt` and `lastSign`. An answer turns the same item to `open`.
 - **A draft a session wrote for somebody** comes to you as an ask with the text in a box, whatever the ask's kind, and the
-  teammates to tick, Everyone first. Those the draft names (`to`: a member's id, a list of them, or "all") are ticked at first;
-  without a name nobody is. Someone it names who is not on the team is said beside the box, with Copy. "Send through the board" sends it as
+  button "Send to" with who gets it in it. Those the draft names (`to`: a member's id, a list of them, or "all") are chosen at first;
+  without a name nobody is. Someone it names who is not on the team is said beside the box, with Copy. "Send to" sends it as
   you left it, once, also when the hub is down at the time, and the ask then says "Sent to Avery at 14:42, and you wait for an
   answer". The choice starts as the session's draft has it (`fyi`, `expects`), and yours at
   the press counts. One wait is for all receivers. "I send it myself" copies the text, also for somebody
   outside the team. Nothing a session writes on the ask sends it. On a board without a team a draft has only its Copy button.
   - The ask closes once its note is out. One with options to choose from stays open for your choice, and so does one while an answer
     you have begun stands below the note. An ask with several notes has a box for each, and closes with the last.
-  - When the session changes a draft you have worked on, your ticks go back to those of the new draft, your own words stay in the
+  - When the session changes a draft you have worked on, it goes to those of the new draft again, your own words stay in the
     box, and a line says so. A press on a draft that was changed a moment before sends nothing.
   - Somebody who left the team meanwhile does not hold up the others: they get the note, and the ask says who did not. With
     nobody left the ask is open again, and a card you marked done or archived meanwhile comes back with it.
@@ -1832,14 +1832,19 @@ team's page. The link may be `http` or `https`.
 
 ### One box
 
-A card has one text box, at its foot, and beside it stands who gets the words. "To" offers your agent, which is always the start, and the people this card has to do with: the sender of the note it was made
-from, everyone who got that note, whom the card waits on, and whose answer it holds. A card without any of them shows no choice.
+A card has one text box, at its foot, and one button: **Send to**, with a smaller button in it that says who gets the words, at the start your agent. A press on the outer part sends. A press on the name
+opens the list, and never sends. On a board without a team, or when you are alone on it, there is only "Send to Claude".
 
-- The button says who gets it: "Send to Claude", "Answer Avery", "Send to Avery and Blake". While a colleague is chosen, the box and the button have a colleague's colour.
+- The list holds your agent, the people this card has to do with (the sender of the note it was made from, everyone who got that note, whom the card waits on, and whose answer it holds), each alone and all of
+  them together, then under a line the others of the team, **Everyone**, and **Several people...** with a tick for each. It lies over the page and moves nothing: above the button, or below it where there is
+  more room. Escape, a press elsewhere and a choice close it.
+- **A note to anybody starts here.** Who is in no exchange on this card gets a new note from it. "I wait for an answer" or "Just so you know" stands above the box then.
+- While a colleague is chosen, the box and the button have a colleague's colour.
+- The same button sends the draft of a session, and a note about a teammate's card.
 - What you typed stays when you change the choice. After a send the choice is back at your agent.
 - **Write back** and **Write again** set the box to these people. "I wait for an answer" or "Just so you know" stands above it then.
 - Files go to your agent only.
-- What you typed belongs to the one you wrote it for, also over a reload. When that exchange ends meanwhile, the words stay and Send is off: "This exchange is over. Your words are kept. Choose who gets
+- What you typed belongs to the one you wrote it for, also over a reload. When that exchange ends meanwhile, or that person leaves the team, the words stay and Send is off: "This exchange is over. Your words are kept. Choose who gets
   them." While the page has not read the team yet, Send waits too.
 - Writing back to one person leaves the answers of the others as they are, unread.
 - A send that failed stands above the box with the name of the one it was for.

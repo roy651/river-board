@@ -140,8 +140,21 @@ const byId = (id) => document.getElementById(id);
 const shown = () => [...document.querySelectorAll("#streams .stream")].map(c => c.dataset.stream);
 const type = (box, text) => { box.value = text; box.dispatchEvent(new Event("input", { bubbles: true })); };
 const key = (target, name) => target.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
-const buttons = (root) => [...root.querySelectorAll("button")].map(b => b.textContent);
-const button = (root, label) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
+// A button that sends to a choice of people says "Send to" and has the name in the button beside it: here it goes by both.
+const nameOf = (b) => b.matches(".sendpart") ? b.getAttribute("aria-label") : b.textContent;
+const buttons = (root) => [...root.querySelectorAll("button")].map(nameOf);
+const button = (root, label) => [...root.querySelectorAll("button")].find(b => nameOf(b) === label);
+// Chooses who gets it in the list of the button `key`: one entry by its name, or several people, each with a tick.
+const sendTo = (key, ...names) => {
+  if (!byId("tolist-" + key)) byId("to-" + key).click();
+  const entry = (name) => [...byId("tolist-" + key).querySelectorAll('[role="option"]')].find(b => b.textContent === name);
+  if (names.length === 1) { entry(names[0]).click(); return; }
+  entry("Several people...").click();
+  for (const label of byId("tolist-" + key).querySelectorAll("label")) { const tick = label.querySelector("input"); if (tick.checked !== names.includes(label.textContent)) tick.click(); }
+  byId("totake-" + key).click();
+};
+// Whose names stand in that button.
+const chosenFor = (key) => { const names = byId("to-" + key).title; return names ? names.split(/, | and /) : []; };
 const headLines = (id) => [...byId("head-" + id).querySelectorAll(".stream-line")].map(l => l.textContent);
 const frame = (id) => document.querySelector('#streams .stream[data-stream="' + id + '"]').className;
 const finish = (result) => { byId("out").textContent = JSON.stringify(Object.assign(result, { calls })); };

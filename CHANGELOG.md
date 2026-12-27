@@ -6,6 +6,14 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## Unreleased
+
+- **One button at the foot of a card: "Send to", with who gets the words in it.** The outer part sends. The framed, tinted part with the name opens the list, which lies over the page and moves nothing. It takes the
+  place of "To" and the button beside it.
+- **A note to anybody on the team starts there.** The list holds your agent, the people of this card, alone and together, the others of the team, Everyone, and Several people. "Send to..." in the Actions menu is
+  gone, since the box does the same. A note you had begun there stands in the box.
+- A draft your agent wrote and a note about a teammate's card have the same button in place of the row of names.
+
 ## 0.56.0 (2026-12-27)
 
 - **The team has a tab of its own**, "Team: <its name>", right after All. Every note from a colleague lands in its **Inbox**, and on no session's tab any more. The number on the tab says how many wait for you.

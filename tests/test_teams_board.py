@@ -481,6 +481,9 @@ TEAMS = {"most": 20, "teams": [{"id": "first", "name": "Core", "members": 3, "by
                                {"id": "ab12cd34", "name": "Platform", "members": 2, "bytes": 90000, "lastUse": "2026-12-22T10:00:00Z", "owners": False}]}
 
 
+OTHER_TEAM = "These words were for Alice in another team. Your words are kept. Choose who gets them."
+
+
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
 class PageTest(unittest.TestCase):
     probe = test_team3_page.PageChromeTest.probe
@@ -597,20 +600,20 @@ let invites = [{ id: "i1", name: "Noa of team A", role: "member", admin: false, 
 window.board.team.invites = async () => ({ invites }); window.board.team.info = async () => info;
 window.board.team.invite = async (b) => ({ invite: { name: b.name, expiresAt: "2026-12-30T10:00:00Z" }, link: "http://hub:8790/join/LINK-OF-TEAM-A" });
 await loadInvites(); type(byId("teamInviteName"), "Noa of team A"); button(byId("teamBody"), "New link").click(); await wait(200);
-type(byId("teamRename"), "Half a name"); teamView.filter.people = ["alice"]; openPanel(state.streams[0], "send"); Object.assign(sendingTo.w1, { to: ["alice"], text: "For Alice of A" });
+type(byId("teamRename"), "Half a name"); teamView.filter.people = ["alice"]; Object.assign(boxOf(state.streams[0]), { whom: "new:alice", toName: "Alice", inTeam: teamKey, reply: "For Alice of A" });
 sendingTo["about:alice:a12"] = { to: ["alice"], text: "About hers", waits: true, inTeam: teamKey, about: { member: "alice", card: "a12" } };
 const seen = () => byId("teamBody").textContent, result = { before: [seen().includes("LINK-OF-TEAM-A"), seen().includes("Noa of team A"), !!overviewOf(overviewDoc(), "today")], wide: wide() };
 invites = []; info = Object.assign({}, info, { name: "Platform", server: { owner: false }, link: Object.assign({}, info.link, { team: "Platform", key: "team-b", joinedAt: "2026-12-23T10:00:00Z" }) });
 await loadTeam(); await wait(200);
 result.after = [seen().includes("LINK-OF-TEAM-A"), seen().includes("Noa of team A"), !!overviewOf(overviewDoc(), "today")]; result.name = byId("teamRename").value; result.people = teamView.filter.people;
-result.form = [sendingTo.w1.to, sendingTo.w1.text]; result.about = "about:alice:a12" in sendingTo; result.server = serverForm.teams;
+const held = (id) => { const s = state.streams.find(c => c.id === id), bar = noteBox(s); return [bar.querySelector("textarea").value, bar.querySelector(".sendpart").disabled, bar.querySelector("[role=alert]").textContent]; }; result.form = held("w1"); result.about = "about:alice:a12" in sendingTo; result.server = serverForm.teams;
 // A form kept over a reload of the window, from a page of team A.
-sendingTo.w2 = { to: ["alice"], text: "Kept", waits: true, inTeam: "team-a 2026-12-01T10:00:00Z bob" }; await loadTeam(); result.kept = [sendingTo.w2.to, sendingTo.w2.text];
+Object.assign(boxOf(state.streams[1]), { whom: "new:alice", toName: "Alice", inTeam: "team-a 2026-12-01T10:00:00Z bob", reply: "Kept" }); await loadTeam(); result.kept = held("w2");
 finish(result);
 """)
         self.assertEqual((result["before"], result["after"]), ([True] * 3, [False] * 3))
         self.assertEqual((result["name"], result["people"], result["server"], result["about"]), ("Platform", [], None, False))
-        self.assertEqual((result["form"], result["kept"]), ([[], "For Alice of A"], [[], "Kept"]))
+        self.assertEqual((result["form"], result["kept"]), (["For Alice of A", True, OTHER_TEAM], ["Kept", True, OTHER_TEAM]))
 
     def test_the_question_about_cards_ticked_before(self):
         fixture = {"team": self.team(server={"owner": False}), "docs": {"streams": [

@@ -911,7 +911,7 @@ class TeamPageTest(unittest.TestCase):
     def team_script(self):
         page = test_board.PAGE.read_text()
         names = ["whoName", "teamJoined", "teamCall", "underChoices", "underSelect", "teamItem", "answersHere", "heldLine", "heldBack", "isUnblockAsk", "teamControls", "takenNote",
-                 "cardTeamButtons", "sendForm", "sendLabel", "receiverTicks", "namesOf", "reaches", "waitChoice", "sentWords", "memberName", "isNoteAnswer", "replyKeys", "moveForm", "hasNumber", "cardLabel", "telling", "pressId", "openPanel", "closePanel", "focusFirst"]
+                 "cardTeamButtons", "sendForm", "receiversButton", "sendButton", "myId", "andWords", "namesOf", "reaches", "waitChoice", "sentWords", "memberName", "isNoteAnswer", "replyKeys", "moveForm", "hasNumber", "cardLabel", "telling", "pressId", "openPanel", "closePanel", "focusFirst"]
         return self.page_helpers(page) + "\n".join(test_board.page_function(name, page) for name in names) + """
 FakeNode.prototype.addEventListener = function (type, handler) { (this.on = this.on || {})[type] = handler; };
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
@@ -934,6 +934,8 @@ window.board = { team: {}, moveUnder: async (card, parent) => { calls.push(["mov
 for (const action of ["take", "reply", "done", "send"]) window.board.team[action] = async ({ clientId, ...body }) => { calls.push([action, body]); return {}; };
 const sendingTo = {}, movingUnder = {}, movingArea = {};
 panel = null;
+const pickers = {}, WAIT_NAMES_MAX = 4;
+let picking = null;
 document.getElementById = () => null;
 const repliedLine = () => null, showTaken = () => {};
 const find = (node, test) => { if (!(node instanceof FakeNode)) return []; return (test(node) ? [node] : []).concat(...node.children.map(c => find(c, test))); };
@@ -987,48 +989,40 @@ const item = (s, extra) => Object.assign({ id: s.id, stream: s.id, askedBy: "tea
         self.assertIn("Done, tell Alice...", result["taken"])  # asks what to tell her
         self.assertEqual(result["whoNames"], ["Alice", "Claude", "You", "Teammate"])
 
-    def test_send_and_move_forms(self):
+    def test_the_note_about_a_card_and_the_move_form(self):
         script = self.team_script() + """
-const card = { id: "w12", no: 12, title: "Release", state: "running" }, teamKey = "this team";
+const card = { id: "w12", no: 12, title: "Release", state: "running" }, pressOf = () => pickers["about:alice:a12"];
 const parent = { id: "w20", no: 20, title: "Parent", state: "idle" };
 state.streams = [card, parent];
 (async () => {
   const result = { offered: buttons(el("div", null)) };
   const row = el("div"); row.append(...cardTeamButtons(card)); result.offered = buttons(row);
-  await button(row, "Send to...").on.click();
-  let form = sendForm(card);
-  result.people = buttons(form);
-  result.disabledEmpty = button(form, "Send").disabled;
-  await button(form, "Alice").on.click(); await button(sendForm(card), "Cara").on.click();
+  // A note about a teammate's card, from the Team page.
+  const about = { member: "alice", card: "a12" }, key = "about:alice:a12", f = sendingTo[key] = { to: [], text: "", waits: true, about };
+  result.people = pressOf(sendForm(key)).choices.map(c => c.name); result.disabledEmpty = button(sendForm(key), "Send to").disabled;
+  pressOf(sendForm(key)).several.pick(["alice", "cara"]);
   // Typing in the box, with no new drawing, readies Send.
-  form = sendForm(card);
-  const box = find(form, n => n.tag === "textarea")[0];
-  box.value = "Can you check this?"; box.on.input();
-  result.readyAfterTyping = !button(form, "Send to 2 people").disabled;
-  result.pressed = find(form, n => n.tag === "button" && n["aria-pressed"] === "true").map(textOf);
-  await button(form, "Send to 2 people").on.click(); await tick();
-  sendingTo.w12 = { to: "all", text: "Heads up", waits: false };
-  await button(sendForm(card), "Send to everyone").on.click(); await tick();
+  const form = sendForm(key), box = find(form, n => n.tag === "textarea")[0];
+  box.value = "Can you check this?"; box.on.input(); result.readyAfterTyping = !button(form, "Send to").disabled; result.name = button(form, "Send to")["aria-label"];
+  await button(form, "Send to").on.click(); await tick();
+  sendingTo[key] = { to: "all", text: "Heads up", waits: false, about };
+  await button(sendForm(key), "Send to").on.click(); await tick();
   await button(row, "Move under...").on.click();
   movingUnder.w12.parent = "w20";
   await button(moveForm(card), "Move").on.click(); await tick();
-  // Not on a team: no Send to....
-  team = { link: { state: "not joined" } };
-  const alone = el("div"); alone.append(...cardTeamButtons(parent)); result.alone = buttons(alone);
   result.calls = calls;
   console.log(JSON.stringify(result));
 })();
 """
         result = self.run_page_code(script)
-        self.assertEqual(result["offered"], ["Send to...", "Move under..."])
-        self.assertEqual(result["people"], ["Everyone", "Alice", "Cara", "Send", "Cancel"])  # never yourself
+        self.assertEqual(result["offered"], ["Move under..."])
+        self.assertEqual(result["people"], ["Alice", "Cara", "Everyone"])  # never yourself
         self.assertTrue(result["disabledEmpty"])
         self.assertTrue(result["readyAfterTyping"])
-        self.assertEqual(result["pressed"], ["Alice", "Cara"])
-        self.assertEqual(result["calls"], [["send", {"card": "w12", "to": ["alice", "cara"], "text": "Can you check this?", "fyi": False, "track": True, "expects": "answer"}],
-                                           ["send", {"card": "w12", "to": "all", "text": "Heads up", "fyi": True, "track": False}],
+        self.assertEqual(result["name"], "Send to Alice and Cara")
+        self.assertEqual(result["calls"], [["send", {"about": {"member": "alice", "card": "a12"}, "to": ["alice", "cara"], "text": "Can you check this?", "fyi": False, "track": True, "expects": "answer"}],
+                                           ["send", {"about": {"member": "alice", "card": "a12"}, "to": "all", "text": "Heads up", "fyi": True, "track": False}],
                                            ["moveUnder", "w12", "w20"]])
-        self.assertEqual(result["alone"], ["Move under..."])
 
     def test_a_reply_on_a_tracking_card_and_an_empty_reply(self):
         """A reply that brought the tracking card back has Got it alone; a reply with an empty box says so."""

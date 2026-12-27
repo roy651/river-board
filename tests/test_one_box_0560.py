@@ -17,6 +17,7 @@ from test_notes_page_0550 import ALICE, AT, CARA, answer, wait
 from test_page_0430 import READ_ASK, item, team_note
 
 BOB, LONG = {"id": "bob", "name": "Bob"}, {"id": "long", "name": "Bartholomew Featherstonehaugh-Cholmondeley"}
+ALL = ["Everyone", "Several people..."]  # how each list ends on a team of more than two
 LINE = {"id": "hub-l-w1", "stream": "w1", "item": "", "who": "team", "kind": "reply", "by": ALICE, "text": "Yes, on both.", "at": AT, "passedOn": None}
 
 
@@ -34,10 +35,10 @@ class BoxCase(unittest.TestCase):
     board = test_page_0430.PageTest.board
 
     HELPERS = test_notes_page_0550.NotesPageTest.HELPERS + """
-const bar = (id) => byId("notebar-" + id), box = (id) => byId("ask-" + id), pick = (id) => byId("to-" + id), list = (id) => { if (!byId("tolist-" + id)) pick(id).click(); return [...byId("tolist-" + id).querySelectorAll("button")]; }, go = (id) => byId("send-" + id);
+const bar = (id) => byId("notebar-" + id), box = (id) => byId("ask-" + id), pick = (id) => byId("to-" + id), list = (id) => { if (!byId("tolist-" + id)) pick(id).click(); return [...byId("tolist-" + id).querySelectorAll('[role="option"]')]; }, go = (id) => byId("send-" + id);
 const names = (id) => { if (!pick(id)) return null; const found = list(id).map(b => b.textContent); pick(id).click(); return found; };
 const choose = (id, name) => list(id).find(b => b.textContent === name).click();
-const look = (id) => [pick(id) ? pick(id).querySelector(".toname").textContent : null, go(id).textContent, box(id).placeholder, box(id).value, bar(id).classList.contains("toperson")];
+const look = (id) => [pick(id) ? pick(id).querySelector(".toname").textContent : null, go(id).getAttribute("aria-label") || go(id).textContent, box(id).placeholder, box(id).value, bar(id).classList.contains("toperson")];
 const tick = (id) => bar(id).querySelector(".check input"), open = async (id) => { byId("head-" + id).click(); await wait(50); };
 const sent = () => calls2.map(([name, body]) => { const { clientId, ...rest } = body; return [name, rest]; });
 """
@@ -47,8 +48,9 @@ const sent = () => calls2.map(([name, body]) => { const { clientId, ...rest } = 
 
 
 class ChoiceTest(BoxCase):
-    def test_a_card_that_has_to_do_with_no_colleague_looks_as_before(self):
-        result = self.look(self.board([card("w1", 1, "idle")]), 'await open("w1"); finish({ look: look("w1"), row: [...bar("w1").querySelector(".noterow").children].map(n => n.tagName), shown: [...bar("w1").children].filter(n => n.getClientRects().length && n.textContent).length });')
+    def test_a_card_on_a_board_without_a_team_has_the_plain_button(self):
+        fixture = dict(self.board([card("w1", 1, "idle")]), team={"link": {"state": "not joined"}, "members": []})
+        result = self.look(fixture, 'await open("w1"); finish({ look: look("w1"), row: [...bar("w1").querySelector(".noterow").children].map(n => n.tagName), shown: [...bar("w1").children].filter(n => n.getClientRects().length && n.textContent).length });')
         self.assertEqual((result["look"], result["row"], result["shown"]), ([None, "Send to Claude", "Write to Claude about this stream: a question, a decision, a correction", "", False], ["TEXTAREA", "BUTTON", "SPAN"], 1))
 
     def test_a_card_made_from_a_note_has_one_box_for_the_agent_the_sender_and_all(self):
@@ -60,9 +62,9 @@ choose(id, "Alice"); go(id).click(); await wait(30); result.after = look(id); ty
 choose(id, "Alice"); go(id).click(); await wait(30); result.empty = [bar(id).textContent.includes("Write the answer first"), document.activeElement.id];
 byId("actions-" + id).click(); result.menu = buttons(byId("actionsmenu-" + id)); result.bar = buttons(bar(id)).filter(t => !result.menu.includes(t)); finish(Object.assign(result, { sent: sent() }));
 """)
-        self.assertEqual((result["names"], result["boxes"]), (["Claude", "Alice", "Alice and Cara"], 1))
+        self.assertEqual((result["names"], result["boxes"]), (["Claude", "Alice", "Cara", "Alice and Cara"] + ALL, 1))
         self.assertEqual(result["first"], ["Claude", "Send to Claude", "Write to Claude about this stream: a question, a decision, a correction", "", False])
-        self.assertEqual(result["alice"], ["Alice", "Answer Alice", "Your answer to Alice", "On it", True])
+        self.assertEqual(result["alice"], ["Alice", "Send to Alice", "Your answer to Alice", "On it", True])
         self.assertEqual(result["all"], ["Alice and Cara", "Send to Alice and Cara", "Your note to Alice and Cara", "On it", True])
         self.assertEqual((result["back"][3:], result["after"]), (["On it", False], result["first"]))  # the choice goes back to the agent
         self.assertEqual(result["sent"], [["reply", {"card": "note-n1", "text": "On it"}], ["reply", {"card": "note-n1", "text": "For both", "all": True}]])
@@ -91,7 +93,7 @@ bar("w1").querySelectorAll('.waitchoice [type="radio"]')[1].click(); await wait(
 button(ask(), "Send to Claude").click(); await wait(20); result.aimed = [tick("w1").checked, document.activeElement.id, calls2.length]; button(ask(), "Send to Claude").click(); await wait(30);
 choose("w1", "Cara"); type(box("w1"), "And you?"); go("w1").click(); await wait(30); finish(Object.assign(result, { sent: sent() }));
 """)
-        self.assertEqual((result["buttons"], result["boxes"], result["names"]), (["That is all", "Write back", "Send to Claude"], 0, ["Claude", "Alice", "Cara"]))
+        self.assertEqual((result["buttons"], result["boxes"], result["names"]), (["That is all", "Write back", "Send to Claude"], 0, ["Claude", "Alice", "Cara", "Alice and Cara"] + ALL))
         self.assertEqual((result["back"], result["focus"], result["choice"]), (["Alice", "Send to Alice", "Your note to Alice", "Which version?", True], "ask-w1", [True, False]))
         self.assertEqual((result["then"], result["aimed"]), (["Claude", False], [True, "ask-w1", 1]))
         seen, base = ["hub-l-w1"], {"card": "w1", "item": "reply-n-w1"}
@@ -105,7 +107,7 @@ choose("w1", "Cara"); type(box("w1"), "And you?"); go("w1").click(); await wait(
 await open("w1"); button(byId("head-w1"), "Write again").click(); await wait(20); type(box("w1"), "Did you see this?"); state.items = [""" + both + """]; render(); const result = { look: look("w1"), names: names("w1") };
 go("w1").click(); await wait(30); finish(Object.assign(result, { sent: sent() }));
 """)
-        self.assertEqual((result["look"][:2], result["names"]), (["Alice and Cara", "Send to Alice and Cara"], ["Claude", "Alice", "Cara", "Alice and Cara"]))
+        self.assertEqual((result["look"][:2], result["names"]), (["Alice and Cara", "Send to Alice and Cara"], ["Claude", "Alice", "Cara", "Alice and Cara"] + ALL))
         self.assertEqual([(body["to"], body["seen"]) for _, body in result["sent"]], [(["alice", "cara"], [])])  # the answer that came while she was written to stays unread
 
     def test_what_did_not_go_out_comes_back_for_the_one_it_was_for(self):
@@ -118,7 +120,7 @@ keepDrafts(); const kept = JSON.parse(sessionStorage.getItem("board-drafts")).ty
 type(box(id), ""); choose(id, "Alice"); drafts["ask:" + id].files = [{ id: "f", name: "a.txt" }]; type(box(id), "See this"); go(id).click(); await wait(20); result.files = bar(id).textContent.includes("Files do not go to a teammate");
 finish(Object.assign(result, { sent: calls2.map(([name, body]) => [name, body.text, body.sendAnyway || null]), presses: calls2.map(c => c[1].clientId) }));
 """)
-        self.assertEqual(result["held"], [["Alice", "Answer Alice", "Your answer to Alice", "The token is x", True], "Not sent: the text looks like it holds a GitHub token. Take it out, or send it as it is.Send anyway"])
+        self.assertEqual(result["held"], [["Alice", "Send to Alice", "Your answer to Alice", "The token is x", True], "Not sent: the text looks like it holds a GitHub token. Take it out, or send it as it is.Send anyway"])
         self.assertEqual((result["out"], result["apart"][:2]), ("Claude", ["Claude", "for the agent"]))
         self.assertTrue(result["apart"][2].startswith("You, not sent to AliceLost"), result["apart"])
         self.assertEqual((result["kept"], result["files"]), ({"reply": True, "name": "Alice"}, True))
@@ -132,7 +134,7 @@ drafts["team:note-n1"] = { reply: "Begun on the note", under: "" }; drafts["writ
 const result = { note: look("note-n1").slice(0, 4), answer: look("w1").slice(0, 4) }; forAgent("note-n1", "And the door?"); render(); result.apart = [look("note-n1")[3], bar("note-n1").querySelector('[id^="notsent-"] .txt').textContent];
 button(bar("note-n1"), "Send again").click(); await wait(30); result.went = calls.filter(c => c[0] === "batch").map(c => c[1][0].data.reply); finish(result);
 """)
-        self.assertEqual((result["note"], result["answer"]), (["Alice", "Answer Alice", "Your answer to Alice", "Begun on the note"], ["Alice", "Send to Alice", "Your note to Alice", "Begun under the answer"]))
+        self.assertEqual((result["note"], result["answer"]), (["Alice", "Send to Alice", "Your answer to Alice", "Begun on the note"], ["Alice", "Send to Alice", "Your note to Alice", "Begun under the answer"]))
         self.assertEqual((result["apart"], result["went"]), (["Begun on the note", "And the door?"], ["And the door?"]))  # a colleague never gets what was meant for the agent
 
     def test_done_tells_the_sender_from_a_form_of_the_menu(self):
@@ -144,7 +146,7 @@ const result = { form: [byId("panel-" + id).contains(byId("tell-" + id)), byId("
 await open("note-n2"); result.fyi = names("note-n2"); byId("actions-note-n2").click(); button(byId("actionsmenu-note-n2"), "Got it").click(); await wait(30); finish(Object.assign(result, { sent: sent() }));
 """)
         self.assertEqual((result["form"], result["after"]), ([True, "It is out", "telltext-note-n1"], [False, ""]))
-        self.assertEqual((result["fyi"], result["sent"]), (["Claude", "Alice"], [["done", {"card": "note-n1", "text": "It is out", "tell": True}], ["done", {"card": "note-n2"}]]))
+        self.assertEqual((result["fyi"], result["sent"]), (["Claude", "Alice", "Cara"] + ALL, [["done", {"card": "note-n1", "text": "It is out", "tell": True}], ["done", {"card": "note-n2"}]]))
 
 
 class KeptTest(BoxCase):
@@ -166,7 +168,7 @@ const result = { before: look(id), line: line(id), off: [go(id).disabled, go("w1
 team = shown; render(); result.after = [look(id), look("w1")]; go(id).click(); go("w1").click(); await wait(40); finish(Object.assign(result, { sent: sent() }));
 """
         result = self.look(fixture, script)
-        aimed = ["Alice", "Answer Alice", "Your answer to Alice", "for Alice only", True]
+        aimed = ["Alice", "Send to Alice", "Your answer to Alice", "for Alice only", True]
         self.assertEqual((result["before"], result["line"], result["off"], result["nothing"]), (aimed, "Reading the team. Your words wait for Alice.", [True, True], 0))
         self.assertEqual(result["after"], [aimed, ["Alice", "Send to Alice", "Your note to Alice", "and this", True]])
         self.assertEqual(result["sent"], [["reply", {"card": "note-n1", "text": "for Alice only"}], ["writeBack", {"card": "w1", "item": "reply-n-w1", "text": "and this", "waits": False, "to": ["alice"], "seen": ["hub-l-w1"]}]])
@@ -194,7 +196,7 @@ for (const [how, end] of Object.entries(ends)) {
 finish(result);
 """)
         for how, found in result["ends"].items():
-            self.assertEqual(found, [["Alice", "Send to Alice", "Your note to Alice", "Alice, just for you", True], True, self.OVER, ["Claude"], 0], how)
+            self.assertEqual(found, [["Alice", "Send to Alice", "Your note to Alice", "Alice, just for you", True], True, self.OVER, ["Claude", "Alice", "Cara"] + ALL, 0], how)
         self.assertEqual(result["chosen"][1], False)
         self.assertEqual((result["chosen"][0][1], result["empty"]), ("Send to Claude", "Send to Claude"))
 
@@ -251,6 +253,34 @@ const over = (id) => {
   for (const e of controls(bar(id))) if (e.getBoundingClientRect().right > edge + 1) found.push("beyond the edge: " + (e.id || e.textContent));
   return found;
 };
+// The browser of a test draws seldom, and only then tells the page how high its sticking parts are and that it was scrolled. This says it now.
+const drawn = async () => {
+  await wait(30);
+  for (const part of document.querySelectorAll(".stream-head.stick, .tabs.stick, .chatfind, .notebar:not(.intop)")) part.parentElement.style.setProperty(PART_HEIGHTS[part.classList[0]], part.getBoundingClientRect().height / pageZoom() + "px");
+  document.dispatchEvent(new Event("scroll"));
+};
+// Where everything on the page is, but for the list, each by its place in the document, since the page may be drawn again meanwhile.
+const whereAll = () => {
+  const found = new Map(), walk = (node, path) => [...node.children].forEach((e, n) => {
+    if (e.matches("#pickRoot, #out, script")) return;
+    const r = e.getBoundingClientRect(), here = path + " " + n + (e.id ? "#" + e.id : "." + (e.className.baseVal === undefined ? e.className : ""));
+    if (e.getClientRects().length) found.set(here, [r.left, r.top, r.width, r.height].join(" "));
+    walk(e, here);
+  });
+  walk(document.body, ""); return found;
+};
+const moved = (before) => { const now = whereAll(); return [...before].filter(([e, at]) => now.get(e) !== at).slice(0, 3).map(([e, at]) => "moved: " + e.split(" ").slice(-2).join(" ") + " from " + at + " to " + now.get(e)); };
+// What of the open list is cut: by the window, or by something that lies over it. The point of each choice's middle and of its corners is its own.
+const cut = (key) => {
+  const list = byId("tolist-" + key), all = list.getBoundingClientRect(), wrong = [];
+  if (all.left < 0 || all.top < 0 || all.right > innerWidth + 0.5 || all.bottom > innerHeight + 0.5) wrong.push("the list leaves the window");
+  for (const b of list.querySelectorAll("button")) {
+    const r = b.getBoundingClientRect();
+    if (list.scrollHeight <= list.clientHeight + 1) for (const [x, y] of [[r.left + 3, r.top + 3], [(r.left + r.right) / 2, (r.top + r.bottom) / 2], [r.right - 3, r.bottom - 3]]) if (!b.contains(document.elementFromPoint(x, y))) wrong.push("covered: " + b.textContent);
+    if (b.scrollWidth > b.clientWidth + 1) wrong.push("cut off: " + b.textContent);
+  }
+  return wrong;
+};
 """
 
     def cards(self):
@@ -269,7 +299,8 @@ for (const s of state.streams.slice()) {
   if (splitShown()) selectCard(s.id); else { for (const other of state.streams) expanded[other.id] = other.id === s.id; render(); }
   await wait(60); result[s.id] = over(s.id);
   if (!pick(s.id)) continue;
-  list(s.id); await wait(30); result[s.id + " with the list open"] = over(s.id); byId("tolist-" + s.id).getBoundingClientRect().right > innerWidth + 1 && result[s.id].push("the list leaves the window"); pick(s.id).click();
+  pick(s.id).scrollIntoView({ block: "center" }); await drawn(); const places = whereAll(); list(s.id); await drawn();
+  result[s.id + " with the list open"] = over(s.id).concat(moved(places), cut(s.id)); pick(s.id).click(); await drawn(); result[s.id + " with the list closed"] = moved(places);
   for (const option of names(s.id)) { choose(s.id, option); type(box(s.id), "Words that are not sent yet"); render(); await wait(40); result[s.id + " to " + option] = over(s.id); }
 }
 result.wide = document.documentElement.scrollWidth - innerWidth > 1 ? ["the page is wider than the window"] : []; finish(result);

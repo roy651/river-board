@@ -1373,14 +1373,14 @@ the card with the command in it, and wait for the answer. This holds also when y
 - A draft for other people goes to the person first, as an ask of any kind (action, decision, question): an open item with the
   draft in a `note` block and `to`: a member's id, a list of them, or `"all"`. For someone who is not on the team write their
   name in `to`: the page says so beside it, with Copy. Say what it is: `fyi: true` when nothing has to come back, `expects: "answer"` when you or the person
-  wait for an answer, `expects: "done"` when it takes them to finish something. The page shows the draft in a box with the
-  receivers to tick, those of `to` ticked, and that choice, "I wait for an answer" or "Just so you know (FYI)", which the person can change, "Send through the board" and "I
+  wait for an answer, `expects: "done"` when it takes them to finish something. The page shows the draft in a box with that
+  choice, "I wait for an answer" or "Just so you know (FYI)", which the person can change, the button "Send to" with the receivers of `to` in it, whom they can change too, and "I
   send it myself". The person's press sends the text as they left it and writes `sent` (`waits` says which
   of the two it was, `missed` who had left the team and did not get it, `unsure` that the person left the team before the server confirmed it, so never draft it again unasked); no session is
   needed, and nothing you write on the item sends it. The press closes the ask, but one with `options` stays open for the
   person's answer. An ask can hold several notes, each a `note` block with its own `to` on the block: each goes out alone, and
   the ask closes with the last. One wait on the ask's card is for all receivers, and `sent.to` names them. To send
-  another note from the same ask, open it again with the new draft (`sentNotes` is the server's: leave it). Without `to` nobody is ticked and the person has to choose:
+  another note from the same ask, open it again with the new draft (`sentNotes` is the server's: leave it). Without `to` nobody is chosen and the person has to choose:
   `check` names such an ask.
 - `board.py team send` sends at once, so run it only when the person said in words to send that note: `--to <id>,<id> |
   all --text <text> [--fyi] [--card <id>] [--no-track] [--title <short title>] [--expects answer|done|read]`. With `--card`

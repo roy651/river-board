@@ -97,20 +97,14 @@ const choice = (root) => { const box = root.querySelector(".waitchoice"); return
     WORDS = "I wait for an answer Just so you know (FYI)"
 
     def test_send_to_and_the_team_page_have_the_choice(self):
-        # Running cards stand above the first, so that its form opens upwards, over its own title and tabs.
         theirs = {"id": "a12", "label": "W12", "title": "Ship it", "state": "running", "updatedAt": LONG_AGO}
         fixture = dict(self.board([card("w1", 1, "idle")] + [card("r" + str(n), n, "running") for n in range(2, 14)]), cards={"alice": [theirs]}, card={"alice/a12": {"card": theirs}})
         script = self.CHOICE + """
 const sends = []; window.board.team.send = async (body) => { sends.push(body); return {}; };
 byId("head-w1").click(); await wait(50); window.scrollTo(0, document.documentElement.scrollHeight); await wait(50);
-byId("actions-w1").click(); button(byId("actionsmenu-w1"), "Send to...").click(); await wait(50);
-const form = () => byId("panel-w1"), result = { start: choice(form()) };
-// The card's sticky title and tabs lie where the form is, and must not cover it.
-const area = form().getBoundingClientRect(), bar = byId("tab-needs-w1").getBoundingClientRect(), y = bar.top + bar.height / 2;
-result.over = area.top < y && y < area.bottom && y < innerHeight; result.onTop = form().contains(document.elementFromPoint(area.left + area.width / 2, y));
-button(form(), "Alice").click(); type(byId("sendtext-w1"), "Ready?"); render(); button(form(), "Send to Alice").click(); await wait(50); result.waits = byId("movedText").textContent; result.closed = !byId("panel-w1");
-byId("actions-w1").click(); button(byId("actionsmenu-w1"), "Send to...").click(); await wait(50);
-button(form(), "Everyone").click(); byId("fyi-w1").click(); type(byId("sendtext-w1"), "It is out"); render(); result.fyi = choice(form()); button(form(), "Send to everyone").click(); await wait(50); result.told = byId("movedText").textContent;
+sendTo("w1", "Alice"); await wait(50); const form = () => byId("notebar-w1"), result = { start: choice(form()) };
+type(byId("ask-w1"), "Ready?"); render(); button(form(), "Send to Alice").click(); await wait(50); result.waits = byId("movedText").textContent; result.closed = !form().querySelector(".waitchoice");
+sendTo("w1", "Everyone"); byId("fyi-box-w1").click(); type(byId("ask-w1"), "It is out"); render(); result.fyi = choice(form()); button(form(), "Send to everyone").click(); await wait(50); result.told = byId("movedText").textContent;
 showTeamPage(true, "cards"); await wait(100); openTeamCard("alice", "a12"); await wait(100); byId("teamSendAbout").click(); await wait(50);
 result.about = choice(byId("teamPanel")); byId("fyi-about:alice:a12").click(); result.aboutHint = choice(byId("teamPanel")).hint; result.wide = document.documentElement.scrollWidth - innerWidth;
 type(byId("sendtext-about:alice:a12"), "Nice"); button(byId("teamPanel"), "Send to Alice").click(); await wait(50);
@@ -124,7 +118,6 @@ finish(Object.assign(result, { sends: sends.map(({ clientId, ...body }) => body)
         self.assertRegex(result["waits"], r"^Sent to Alice at \d\d:\d\d, and you wait for an answer\.$")
         self.assertRegex(result["told"], r"^Sent to everyone at \d\d:\d\d as an FYI: nothing waits\.$")
         self.assertTrue(result["closed"])
-        self.assertEqual((result["over"], result["onTop"]), (True, True))
         self.assertEqual(result["sends"], [{"card": "w1", "to": ["alice"], "text": "Ready?", "fyi": False, "track": True, "expects": "answer"},
                                            {"card": "w1", "to": "all", "text": "It is out", "fyi": True, "track": False},
                                            {"about": {"member": "alice", "card": "a12"}, "to": ["alice"], "text": "Nice", "fyi": True, "track": False}])
@@ -165,18 +158,21 @@ finish(Object.assign(result, { sends: sends.map(({ draft, keepOpen, ...body }) =
 sessionStorage.setItem("board-drafts", JSON.stringify(""" + json.dumps(kept) + """)); readDrafts(); render();
 const sends = []; window.board.team.send = async (body) => { sends.push(body); return { again: body.card === "w1" }; }; window.board.team.sendItem = record("sendItem", {});
 const result = {};
-for (const id of ["w1", "w2", "w3"]) { expanded[id] = true; openPanel(state.streams.find(s => s.id === id), "send"); await wait(50); result[id] = [byId("sendtext-" + id).value, choice(byId("panel-" + id)).picked[0]]; button(byId("panel-" + id), { w1: "Send to Alice", w2: "Send to everyone", w3: "Send to Cara" }[id]).click(); await wait(50); if (id === "w1") result.again = byId("movedText").textContent; }
+for (const s of state.streams) expanded[s.id] = true; render(); const bar = (id) => byId("notebar-" + id);
+// That page kept no team with the people, so nobody knows any more whose they were: the words wait.
+for (const id of ["w2", "w3"]) { result[id] = [byId("ask-" + id).value, byId("send-" + id).disabled]; sendTo(id, { w2: "Everyone", w3: "Cara" }[id]); button(bar(id), { w2: "Send to everyone", w3: "Send to Cara" }[id]).click(); await wait(50); }
+result.w1 = [bar("w1").querySelector('[id^="notsent-"] .txt').textContent, byId("ask-w1").value]; button(bar("w1"), "Send again").click(); await wait(50); result.again = byId("movedText").textContent;
 result.note = byId("note-ask").value;
 // And over a reload of the new page: the choice stays with the text.
-type(byId("note-ask"), "Changed"); byId("fyi-ask").click(); openPanel(state.streams[1], "send"); await wait(20); type(byId("sendtext-w2"), "Begun"); byId("fyi-w2").click(); keepDrafts();
-for (const key of Object.keys(drafts)) delete drafts[key]; for (const key of Object.keys(sendingTo)) delete sendingTo[key];
-readDrafts(); render(); result.reload = [drafts.ask.note, drafts.ask.waits, sendingTo.w2.text, sendingTo.w2.waits];
+type(byId("note-ask"), "Changed"); byId("fyi-ask").click(); sendTo("w2", "Alice"); type(byId("ask-w2"), "Begun"); byId("fyi-box-w2").click(); keepDrafts();
+for (const key of Object.keys(drafts)) delete drafts[key];
+readDrafts(); render(); result.reload = [drafts.ask.note, drafts.ask.waits, byId("ask-w2").value, drafts["ask:w2"].expect];
 finish(Object.assign(result, { sends }));
 """)
-        self.assertEqual([result[key] for key in ("w1", "w2", "w3")], [["Ready?", True], ["It is out", False], ["No card", True]])
-        self.assertEqual(result["sends"][0]["clientId"], "0123456789abcdef01234567")  # the same press, so it cannot go out twice
+        self.assertEqual([result[key] for key in ("w1", "w2", "w3")], [["Ready?", ""], ["It is out", True], ["No card", True]])
+        self.assertEqual(result["sends"][2]["clientId"], "0123456789abcdef01234567")  # the same press, so it cannot go out twice
         self.assertEqual(result["again"], "This had gone out already, so it was not sent again.")
-        self.assertEqual([(body["fyi"], body["track"]) for body in result["sends"]], [(False, True), (True, False), (False, True)])
+        self.assertEqual([(body["fyi"], body["track"]) for body in result["sends"]], [(True, False), (False, True), (False, True)])
         self.assertEqual(result["note"], "My own words")
         self.assertEqual(result["reload"], ["Changed", False, "Begun", False])
 

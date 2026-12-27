@@ -73,7 +73,7 @@ finish(result);
         result = self.probe(fixture, """
 let answer; window.board.team.done = (body) => { calls.push(["done", body]); return new Promise(done => { answer = done; }); };
 byId("head-note-n1").click(); await wait(50);
-const result = { before: buttons(byId("notebar-note-n1").querySelector(".noterow")).slice(1, 2) };
+const result = { before: buttons(byId("notebar-note-n1").querySelector(".noterow")).filter(b => b.startsWith("Send")) };
 byId("read-fin").click(); await wait(50);
 const form = byId("tell-note-n1"); result.panel = byId("panel-note-n1").contains(form);
 result.form = [form.firstChild.textContent, byId("telltext-note-n1").value, buttons(form).slice(1), document.activeElement.id];
@@ -144,7 +144,7 @@ const sends = []; let refuse = true;
 window.board.team.sendItem = (body) => { sends.push(body); return new Promise((done, no) => setTimeout(() => refuse ? no(new Error("busy")) : done({ sent: { at: "2026-12-22T14:42:00Z", to: "Alice", by: body.how, noteId: "n9" } }), 100)); };
 byId("head-w1").click(); await wait(50);
 const ask = () => byId("src-w1-iask"), strange = byId("src-w1-istranger");
-const answers = button(ask(), "Answer Claude"), result = { second: [answers.className, byId("reply-ask").placeholder, ask().querySelectorAll("button.primary").length], buttons: buttons(ask()).slice(1), stranger: [button(strange, "Send through the board").disabled, strange.querySelectorAll("textarea").length], text: byId("note-ask").value };
+const answers = button(ask(), "Answer Claude"), result = { second: [answers.className, byId("reply-ask").placeholder, ask().querySelectorAll(".primary").length], buttons: buttons(ask()).slice(1), stranger: [byId("noteboard-stranger").disabled, strange.querySelectorAll("textarea").length], text: byId("note-ask").value };
 type(byId("note-ask"), "Edited here"); render(); result.kept = byId("note-ask").value;
 const old = byId("noteboard-ask"); old.click(); await wait(20); render(); old.click();
 result.waiting = [!byId("noteboard-ask"), !byId("noteself-ask")]; await wait(200);  // the note stands there as being sent
@@ -155,7 +155,7 @@ const line = byId("src-w1-iold").querySelector(".wait"); result.line = line.text
 finish(Object.assign(result, { sends: sends.map(({ draft, keepOpen, ...body }) => body) }));
 """
         result = self.probe(fixture, script)
-        self.assertEqual(result["buttons"], ["Everyone", "Alice", "Cara", "Send through the board", "I send it myself", "Skip it", "Answer Claude", "Mark done"])
+        self.assertEqual(result["buttons"], ["Send to Alice", "Alice", "I send it myself", "Skip it", "Answer Claude", "Mark done"])
         self.assertEqual(result["second"], ["", "An answer to Claude about this. It does not go out with the note", 1])
         self.assertEqual((result["stranger"], result["text"], result["kept"]), ([True, 2], NOTE, "Edited here"))
         self.assertEqual((result["waiting"], result["after"]), ([True, True], ["Edited here", False]))
@@ -246,7 +246,7 @@ byId("head-w1").click(); await wait(30);
     def test_it_closes_on_a_click_outside_on_escape_and_when_the_card_changes_its_area(self):
         script = self.PRESS + """
 const result = { shut: [] };
-for (const [label, id] of [["Move to board...", "movearea-w1"], ["Move under...", "under-w1"], ["Send to...", "sendtext-w1"]]) {
+for (const [label, id] of [["Move to board...", "movearea-w1"], ["Move under...", "under-w1"]]) {
   await open("w1", label); const there = !!byId(id) && !!byId(id).closest(".popmenu.panel"), focused = document.activeElement.id;
   byId(id).click(); await wait(20); const stays = !!byId("panel-w1");
   outside(); await wait(20); const clicked = !byId("panel-w1");
@@ -260,21 +260,20 @@ result.wide = document.documentElement.scrollWidth;
 finish(result);
 """
         for result in (self.probe(self.fixture(), script), self.small(self.fixture(), script)):
-            self.assertEqual(result["shut"], [[True, True, True, True, True, "actions-w1"]] * 3)
+            self.assertEqual(result["shut"], [[True, True, True, True, True, "actions-w1"]] * 2)
             self.assertEqual((result["inside"], result["moved"]), (True, True))
         self.assertLessEqual(result["wide"], 390)
 
     def test_a_note_begun_and_left_is_still_there_and_goes_once(self):
         result = self.probe(self.fixture(), self.PRESS + """
 let answer; window.board.team.send = (body) => { calls.push(["send", body]); return new Promise(done => { answer = done; }); };
-await open("w1", "Send to..."); button(byId("panel-w1"), "Alice").click(); type(byId("sendtext-w1"), "Half a no"); outside(); await wait(20);
-byId("actions-w1").click(); await wait(20); const result = { entry: buttons(byId("actionsmenu-w1")).filter(t => t.startsWith("Send to")) }; byId("actions-w1").click(); await wait(20);
-await open("w1", "Send to... (begun)"); result.text = byId("sendtext-w1").value; type(byId("sendtext-w1"), "Half a note");
-const send = button(byId("panel-w1"), "Send to Alice"); send.click(); render(); result.waiting = !button(byId("panel-w1"), "Send to Alice"); send.click(); answer({}); await wait(30);
-result.gone = [!byId("panel-w1"), "w1" in sendingTo];
+sendTo("w1", "Alice"); type(byId("ask-w1"), "Half a no"); byId("head-w1").click(); await wait(20); byId("head-w1").click(); await wait(20);
+const result = { entry: nameOf(byId("send-w1")), text: byId("ask-w1").value }; type(byId("ask-w1"), "Half a note");
+const send = byId("send-w1"); send.click(); render(); result.waiting = byId("sending-ask:w1").textContent; send.click(); answer({}); await wait(30);
+result.gone = [byId("ask-w1").value, nameOf(byId("send-w1"))];
 finish(result);
 """)
-        self.assertEqual((result["entry"], result["text"], result["waiting"], result["gone"]), (["Send to... (begun)"], "Half a no", True, [True, False]))
+        self.assertEqual((result["entry"], result["text"], result["waiting"], result["gone"]), ("Send to Alice", "Half a no", "You, sending to AliceHalf a note", ["", "Send to Claude"]))
         sends = [body for name, body in result["calls"] if name == "send"]
         self.assertEqual([(body["card"], body["to"], body["text"]) for body in sends], [("w1", ["alice"], "Half a note")])
         self.assertRegex(sends[0]["clientId"], r"^[0-9a-f]{24}$")

@@ -264,12 +264,12 @@ const result = {}, said = (root) => [...root.querySelectorAll(".said")].map(l =>
 const forms = {
   reply: [() => byId("notebar-note-n2"), "ask-note-n2", () => { aimBox(state.streams.find(s => s.id === "note-n2"), "sender"); return byId("send-note-n2"); }],
   done: [() => byId("src-note-n1-inote-n1"), "teamtext-note-n1", (root) => button(root, "Answer")],
-  held: [() => byId("src-w1-iheld"), "note-held", (root) => button(root, "Send through the board")],
-  send: [() => byId("panel-w2"), "sendtext-w2", (root) => button(root, "Send to Alice")],
+  held: [() => byId("src-w1-iheld"), "note-held", (root) => button(root, "Send to Alice")],
+  send: [() => byId("notebar-w2"), "ask-w2", () => { sendTo("w2", "Alice"); return byId("send-w2"); }],
   tell: [() => byId("tell-note-n2"), "telltext-note-n2", (root) => button(root, "Send and done")],
   reopen: [() => byId("panel-w3"), "reopentext-w3", (root) => button(root, "Open again")],
 };
-const open = { send: () => { openPanel(state.streams.find(s => s.id === "w2"), "send"); button(byId("panel-w2"), "Alice").click(); }, tell: () => openTell(state.streams.find(s => s.id === "note-n2"), ""), reopen: () => openPanel(state.streams.find(s => s.id === "w3"), "reopen") };
+expanded.w2 = true; render(); const open = { tell: () => openTell(state.streams.find(s => s.id === "note-n2"), ""), reopen: () => openPanel(state.streams.find(s => s.id === "w3"), "reopen") };
 for (const [name, [root, id, press]] of Object.entries(forms)) {
   if (open[name]) { open[name](); await wait(20); }
   refuse = new Error("busy"); type(byId(id), "It is out"); const old = press(root()); old.click(); old.click(); await wait(20);

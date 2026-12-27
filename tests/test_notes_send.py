@@ -227,15 +227,14 @@ class PageTest(unittest.TestCase):
 
     LOOK = """
 const ask = (id) => byId("src-w1-i" + id), sends = []; window.board.team.sendItem = async (body) => { sends.push(body); return { sent: { at: "2026-12-22T14:42:00Z", to: "X", by: body.how, waits: body.waits } }; };
-const ticked = (root) => [...root.querySelectorAll('.opts[aria-label="Send to"] .opt')].filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.textContent);
-const box = (id) => { const send = byId("noteboard-" + id); return send ? [ticked(ask(id)), send.disabled, byId("noteself-" + id).disabled] : null; };
+const ticked = (id) => chosenFor("draft-" + id), box = (id) => { const send = byId("noteboard-" + id); return send ? [ticked(id), send.disabled, byId("noteself-" + id).disabled] : null; };
 byId("head-w1").click(); await wait(50);
 """
 
     def held(self, id, **more):
         return item(id, "w1", **dict({"blocks": [{"t": "p", "v": "Draft:"}, {"t": "note", "v": NOTE}]}, **more))
 
-    def test_every_kind_of_ask_shows_the_box_with_its_receivers_ticked(self):
+    def test_every_kind_of_ask_shows_the_box_with_its_receivers_chosen(self):
         drafts = [self.held("one", kind="action", to="alice"), self.held("some", kind="decision", options=["A", "B"], to=["alice", "cara"]), self.held("every", kind="question", to="all"),
                   self.held("none", kind="question"), self.held("strange", kind="decision", to=["Mia", "alice"]), self.held("mine", to="bob"),
                   self.held("read", options=["Read"], finish=True), self.held("answered", status="answered", choice="A", to="alice"), self.held("closed", status="closed", to="alice"),
@@ -253,12 +252,11 @@ result.wide = document.documentElement.scrollWidth - innerWidth; finish(result);
         small = probe_in_frame(self, 390, fixture, script, ["--virtual-time-budget=20000"])
         self.assertEqual((small["boxes"], small["wide"] <= 0), (result["boxes"], True))
 
-    def test_the_person_ticks_who_gets_it(self):
+    def test_the_person_chooses_who_gets_it(self):
         result = self.probe(self.board([card("w1", 1, "you")], [self.held("q", kind="question", to="alice"), self.held("none", n=2), self.held("strange", n=3, to="Mia")]), self.LOOK + """
-const result = {}, tick = (id, who) => { byId("to-" + id + "-" + who).focus(); byId("to-" + id + "-" + who).click(); };
-tick("q", "cara"); result.two = box("q")[0]; result.focus = document.activeElement.id; tick("q", "alice"); tick("q", "cara"); result.nobody = box("q");
-tick("q", "all"); result.all = box("q")[0]; tick("q", "cara"); tick("q", "alice"); type(byId("note-q"), "  "); result.empty = box("q"); type(byId("note-q"), "My words");
-// What was ticked stays over a reload, and someone who left the team is no receiver.
+const result = {};
+sendTo("draft-q", "Alice", "Cara"); result.two = box("q")[0]; result.focus = document.activeElement.id; sendTo("draft-q", "Everyone"); result.all = box("q")[0]; sendTo("draft-q", "Cara"); result.one = box("q")[0]; sendTo("draft-q", "Alice", "Cara"); type(byId("note-q"), "  "); result.empty = box("q"); type(byId("note-q"), "My words");
+// Who was chosen stays over a reload, and someone who left the team is no receiver.
 keepDrafts(); delete drafts.q; readDrafts(); render(); result.reload = box("q");
 const cara = team.members.pop(); render(); result.left = box("q")[0]; team.members.push(cara); render();
 byId("noteboard-q").click(); await wait(50); byId("noteboard-none").click(); await wait(30);
@@ -266,8 +264,8 @@ navigator.clipboard.writeText = async (text) => { calls.push(["copied", text]); 
 byId("notecopy-strange-Mia").click(); await wait(30); result.copy = byId("notecopy-strange-Mia").textContent; result.still = !!byId("noteself-strange"); byId("noteself-strange").click(); await wait(50);
 result.words = [sentWords({ to: "", by: "self", at: 0 }), sentWords({ to: "Alice, Cara", by: "board", at: 0, waits: true })];
 finish(Object.assign(result, { sends: sends.map(({ draft, keepOpen, ...body }) => body) }));""")
-        self.assertEqual((result["two"], result["focus"], result["nobody"], result["all"]), (["Alice", "Cara"], "to-q-cara", [[], True, False], ["Everyone"]))
-        self.assertEqual((result["empty"], result["reload"], result["left"]), ([["Alice", "Cara"], True, True], [["Alice", "Cara"], False, False], ["Alice"]))
+        self.assertEqual((result["two"], result["focus"], result["one"], result["all"]), (["Alice", "Cara"], "to-draft-q", ["Cara"], ["Everyone"]))
+        self.assertEqual((result["empty"], result["reload"], result["left"]), ([["Cara", "Alice"], True, True], [["Cara", "Alice"], False, False], ["Alice"]))
         self.assertEqual(result["sends"], [{"item": "q", "to": ["cara", "alice"], "text": "My words", "how": "board", "waits": True}, {"item": "strange", "to": [], "text": NOTE, "how": "self", "waits": True}])
         self.assertEqual((result["copy"], result["still"], [c[1] for c in result["calls"] if c[0] == "copied"]), ("Copied", True, [NOTE, NOTE]))
         self.assertEqual((result["words"][0].startswith("You send it yourself, since "), result["words"][1][:20]), (True, "Sent to Alice, Cara "))
@@ -290,7 +288,7 @@ finish(Object.assign(result, { keep: sends.map(s => s.keepOpen) }));""")
     def test_what_was_done_with_an_older_draft_does_not_hold_for_the_new_one(self):
         result = self.probe(self.board([card("w1", 1, "you")], [self.held("q", to="alice"), self.held("ticks", n=2, to="alice"), self.held("untouched", n=3, to="alice")]), self.LOOK + """
 const result = {}, change = (id, v, to) => { Object.assign(state.items.find(i => i.id === id), { blocks: [{ t: "note", v }], to }); render(); }, line = (id) => ask(id).textContent.includes("Claude changed this note, look at it again");
-byId("to-q-cara").click(); type(byId("note-q"), "My own words"); byId("fyi-q").click(); byId("to-ticks-cara").click(); result.before = [box("q")[0], line("q")];
+sendTo("draft-q", "Alice", "Cara"); type(byId("note-q"), "My own words"); byId("fyi-q").click(); sendTo("draft-ticks", "Alice", "Cara"); result.before = [box("q")[0], line("q")];
 change("q", "For Cara only", "cara"); change("ticks", "New words", "alice"); change("untouched", "Other words", "cara");
 const look = (id) => [box(id)[0], byId("note-" + id).value, byId("waits-" + id).checked, line(id)];
 result.after = { q: look("q"), ticks: look("ticks"), untouched: look("untouched") }; result.shows = ask("q").textContent.includes("For Cara only");
@@ -310,16 +308,16 @@ finish(Object.assign(result, { sends }));""")
         items = [self.held("two", to="alice", blocks=blocks), self.held("half", n=2, to="alice", blocks=blocks, sent=gone, sentNotes=[gone]),
                  self.held("done", n=3, to="alice", blocks=blocks, status="closed", sent=gone, sentNotes=[gone, dict(gone, to="Dan", missed=None)])]
         fixture, script = self.board([card("w1", 1, "you")], items), self.LOOK + """
-const result = {}, second = () => [ticked(byId("note-two/1").closest(".teamform")), byId("note-two/1").value];
+const result = {}, second = () => [ticked("two/1"), byId("note-two/1").value];
 result.order = [...ask("two").querySelectorAll("h4, .teamform")].map(e => e.tagName === "H4" ? e.textContent : e.querySelector("textarea").value); result.second = second(); result.mia = ask("two").textContent.split("Mia is not on the team").length;
-byId("to-two/1-alice").click(); type(byId("note-two/1"), "Second, mine"); render(); result.own = [second(), ticked(byId("note-two").closest(".teamform")), byId("note-two").value];
+sendTo("draft-two/1", "Alice", "Cara"); type(byId("note-two/1"), "Second, mine"); render(); result.own = [second(), ticked("two"), byId("note-two").value];
 keepDrafts(); delete drafts.two; readDrafts(); render(); result.reload = second();
 byId("noteboard-two/1").click(); await wait(50);
 result.half = [!!byId("note-half"), byId("note-half/1").value, ask("half").querySelector(".wait").textContent]; openFolds.add("closed-w1"); render(); result.done = [...ask("done").querySelectorAll(".wait")].map(l => l.textContent);
 result.wide = document.documentElement.scrollWidth - innerWidth; finish(Object.assign(result, { sends }));"""
         result = self.probe(fixture, script)
         self.assertEqual((result["order"], result["second"], result["mia"]), (["For Alice", "First", "For Cara and Mia", "Second"], [["Cara"], "Second"], 2))
-        self.assertEqual((result["own"], result["reload"]), ([[["Alice", "Cara"], "Second, mine"], ["Alice"], "First"], [["Alice", "Cara"], "Second, mine"]))
+        self.assertEqual((result["own"], result["reload"]), ([[["Cara", "Alice"], "Second, mine"], ["Alice"], "First"], [["Cara", "Alice"], "Second, mine"]))
         self.assertEqual([(s["to"], s["text"], s["draft"]) for s in result["sends"]], [(["cara", "alice"], "Second, mine", {"n": 1, "v": "Second", "to": ["cara", "Mia"]})])
         missed = "Sent to Alice at 14:05 as an FYI: nothing waits. Cara did not get it: no longer on the team."
         self.assertEqual((result["half"], result["done"]), ([False, "Second", missed], [missed, "Sent to Dan at 14:05 as an FYI: nothing waits."]))
@@ -329,8 +327,8 @@ result.wide = document.documentElement.scrollWidth - innerWidth; finish(Object.a
         fixture = self.board([card("w1", 1, "you")], [self.held("q", to="all")])
         fixture["team"]["members"] = [m for m in fixture["team"]["members"] if m["id"] == "bob"]
         result = self.probe(fixture, self.LOOK + """
-const result = { box: box("q") }; openPanel(state.streams[0], "send"); await wait(30); button(byId("panel-w1"), "Everyone").click(); type(byId("sendtext-w1"), "Hello"); render(); result.form = button(byId("panel-w1"), "Send to everyone").disabled; finish(result);""")
-        self.assertEqual((result["box"], result["form"]), ([["Everyone"], True, False], True))
+sendingTo["about:x"] = { to: "all", text: "Hello", waits: true, about: {} }; finish({ box: box("q"), form: button(sendForm("about:x"), "Send to everyone").disabled, choice: byId("to-draft-q").disabled });""")
+        self.assertEqual((result["box"], result["form"], result["choice"]), ([["Everyone"], True, False], True, True))
 
     def test_a_board_without_a_team_copies_it(self):
         fixture = self.board([card("w1", 1, "you")], [self.held("q", to="alice")])

@@ -333,7 +333,7 @@ result.closed = byId("deadline-w1") === null;
 finish(result);
 """
         result = self.probe({"team": self.team(areas=["Infra", "UI"]), "docs": {"streams": streams}}, script)
-        self.assertEqual(result["inMenu"], ["Send to...", "Move under...", "Blocked by...", "Deadline..."])
+        self.assertEqual(result["inMenu"], ["Move under...", "Blocked by...", "Deadline..."])
         self.assertEqual((result["closedBox"], result["form"], result["closed"], result["date"]), (True, "Deadline", True, PAST))
         writes = [c[1][0] for c in result["calls"] if c[0] == "batch"]
         self.assertEqual([(w["op"], w["collection"], w["doc_id"], w["data"]["deadline"]) for w in writes],
