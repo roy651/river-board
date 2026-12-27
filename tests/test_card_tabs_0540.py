@@ -203,11 +203,11 @@ finish(result);
         def answered(n, text, at, **more):
             return said("a%d" % n, at, text, kind="answer", item="q%d" % n, **more)
 
-        items = [asked(1, answeredAt=day(5)), asked(2), asked(3), asked(4, answeredAt=day(5))]
-        talk = [answered(2, "It is done", day(6)), answered(3, "It is done: https://example.com/3", day(7)), answered(4, "It is done: https://example.com/4", day(8)), said("late", day(9), "Once more", kind="answer", item="q2")]
+        items = [asked(1, answeredAt=day(5)), asked(2), asked(3), asked(4, answeredAt=day(5)), asked(6, answeredAt=day(5))]
+        talk = [answered(6, "It is done", day(8)), answered(2, "It is done", day(6)), answered(3, "It is done: https://example.com/3", day(7)), answered(4, "It is done: https://example.com/4", day(8)), said("late", day(9), "Once more", kind="answer", item="q2")]
         result = self.probe(self.board([card("w1", 1, "idle")], items + [asked(5)], talk=talk), READ_TAB + 'await openTab("w1", "artifacts"); finish({ groups: groups("w1") });')
         self.assertEqual({link[0][-1]: link[2].split(" · ")[-2:] for link in result["groups"][0][1]}, {
-            "1": ["12-05 10:00 UTC", "in W1-A1"], "2": ["12-06 10:00 UTC", "in W1-A2"], "3": ["12-07 10:00 UTC", "in the chat"], "4": ["12-08 10:00 UTC", "in the chat"], "5": ["12-02 10:00 UTC", "in W1-A5"]})
+            "6": ["12-05 10:00 UTC", "in W1-A6"], "1": ["12-05 10:00 UTC", "in W1-A1"], "2": ["12-06 10:00 UTC", "in W1-A2"], "3": ["12-07 10:00 UTC", "in the chat"], "4": ["12-08 10:00 UTC", "in the chat"], "5": ["12-02 10:00 UTC", "in W1-A5"]})
 
     def test_a_card_that_changed_sessions_names_who_wrote_it_or_nobody(self):
         bob, claude = "b0000000-0000-4000-8000-000000000002", "c0000000-0000-4000-8000-000000000003"
@@ -222,16 +222,16 @@ finish(result);
         talk = [said("l1", day(2), "A question", kind="ask", item="qw12", sid=claude), said("l2", day(2, "12:00"), "Done", kind="answer", item="qw12", sid=claude), said("l3", day(6), "A question", kind="ask", item="qw16"),
                 # A card with no `moved` item, whose lines show that another agent wrote on it before.
                 said("l4", day(3), "An update", stream="w2", sid=claude)]
-        streams = [card("w1", 1, "idle", owner="bob"), card("w2", 2, "idle", owner="bob"), card("w3", 3, "idle", owner="bob")]
-        fixture = self.board(streams, [ask(1), ask(2), ask(6), moved, ask(1, "w2"), ask(6, "w2"), ask(1, "w3")], talk=talk)
+        streams = [card("w1", 1, "idle", owner="bob"), card("w2", 2, "idle", owner="bob"), card("w3", 3, "idle", owner="bob"), card("w4", 4, "idle", owner="bob")]
+        fixture = self.board(streams, [ask(1), ask(2), ask(6), moved, ask(1, "w2"), ask(6, "w2"), ask(1, "w3"), ask(1, "w4"), ask(6, "w4"), dict(moved, id="m4", stream="w4")], talk=talk)
         fixture["listening"] = {"sessions": ["home", "bob"], "home": "home", "records": records}
         result = self.probe(fixture, READ_TAB + """
-const result = {}; for (const id of ["w1", "w2", "w3"]) { await openTab(id, "artifacts"); for (const [, links] of groups(id)) for (const link of links) result[link[0].slice(20)] = link[2].replace(/^".*?" · /, "").split(" · ").length === 3 ? link[2].replace(/^".*?" · /, "").split(" · ")[0] : ""; }
+const result = {}; for (const id of ["w1", "w2", "w3", "w4"]) { await openTab(id, "artifacts"); for (const [, links] of groups(id)) for (const link of links) result[link[0].slice(20)] = link[2].replace(/^".*?" · /, "").split(" · ").length === 3 ? link[2].replace(/^".*?" · /, "").split(" · ")[0] : ""; }
 finish(result);
 """)
         result.pop("calls")
         self.assertEqual(result, {"w1/ask1": "", "w1/answer1": "", "w1/ask2": "Claude", "w1/answer2": "Claude", "w1/ask6": "Bob", "w1/answer6": "Bob",
-                                  "w2/ask1": "", "w2/answer1": "", "w2/ask6": "Bob", "w2/answer6": "Bob", "w3/ask1": "Bob", "w3/answer1": "Bob"})
+                                  "w2/ask1": "", "w2/answer1": "", "w2/ask6": "Bob", "w2/answer6": "Bob", "w3/ask1": "Bob", "w3/answer1": "Bob", "w4/ask1": "", "w4/answer1": "", "w4/ask6": "Bob", "w4/answer6": "Bob"})
 
     def test_a_bare_address_shows_the_words_around_it(self):
         texts = {"a": "All done. The page for Avery: https://example.com/a. Nothing else.", "b": "- one\n- The list: https://example.com/b\n- three", "c": "https://example.com/c", "d": "Here it is:\nhttps://example.com/d",

@@ -4795,7 +4795,7 @@ function wordsAround(a) {
   return (space > 0 ? cut.slice(0, space) : cut) + "…";
 }
 // The web links in a text, as {href, words, around}: those the page draws as links, so the same rules hold (webLink). `words` is the text
-// of a written link, but not when it reads as an address itself; without them, `around` is wordsAround. In code, a link counts only when
+// of a written link, but not when it reads as an address itself, and `around` is wordsAround. In code, a link counts only when
 // nothing else stands there.
 function linksIn(text, isCode) {
   const box = el("div"), found = []; box.append(isCode ? codeBox({ t: "code", v: text }) : structured(text));
@@ -4804,8 +4804,7 @@ function linksIn(text, isCode) {
     const pre = a.closest("pre"), words = a.title ? a.textContent.trim() : "";
     if (a.textContent.endsWith("…") && !words) continue;  // a title cut in the middle of an address
     if (pre && !alone(pre)) continue;
-    const own = /^https?:/i.test(words) ? "" : words;
-    found.push({ href: a.href, words: own, around: own || pre ? "" : wordsAround(a) });
+    found.push({ href: a.href, words: /^https?:/i.test(words) ? "" : words, around: wordsAround(a) });
   }
   for (const code of box.querySelectorAll("code.inline")) {
     const link = /^https?:\/\/[^\s<>"'`]+$/i.test(code.textContent.trim()) ? webLink(code.textContent.trim()) : null;
@@ -7721,8 +7720,9 @@ function connectButton(id, label, sid, name, look) {
   const b = el("button", look || "small", label); b.type = "button"; b.id = id;
   const show = () => { b.disabled = connecting.has(sid); b.replaceChildren(...(b.disabled ? [wheel(), "Connecting"] : [label])); };
   b.addEventListener("click", async () => {
-    if (connecting.has(sid)) return;
     connecting.add(sid); show();
+    // The same session can have a button in the lines and one in its tab's panel: the other one shows it too.
+    if (b.closest("#offers")) drawPlacePanel(); else drawOffers();
     await answerOffer(sid, { answer: "connect", name: name() }, () => connecting.delete(sid));
     show();
   });

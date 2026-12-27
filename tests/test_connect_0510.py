@@ -571,14 +571,16 @@ settle[""" + json.dumps(ALPHA_ID) + """].failed(); await wait(20); result.failed
 yes().click(); await wait(20); push(); result.retry = look(yes()); settle[""" + json.dumps(ALPHA_ID) + """].done(); await wait(20); result.done = [look(yes()), byId("offers").textContent.includes("Not done")];
 const late = () => byId("offerAgain-""" + THIRD_ID + """"); late().click(); await wait(20); other(); result.late = look(late()); settle[""" + json.dumps(THIRD_ID) + """].done(); await wait(20); result.lateDone = look(late());
 // The same in the panel of a tab.
-openSessionInfo("docs"); await wait(20); const again = () => byId("tabconnect-docs"); again().click(); await wait(20); drawPlacePanel(); result.panel = [look(again())]; again().click(); settle[""" + json.dumps(OTHER_ID) + """].done(); await wait(20); result.panel.push(look(again()));
+openSessionInfo("docs"); await wait(20); const again = () => byId("tabconnect-docs"); again().click(); await wait(20); drawPlacePanel(); result.panel = [look(again())]; again().click(); result.line = [look(byId("offerYes-""" + OTHER_ID + """"))]; settle[""" + json.dumps(OTHER_ID) + """].done(); await wait(20); result.panel.push(look(again())); result.line.push(look(byId("offerYes-""" + OTHER_ID + """")));
+byId("offerYes-""" + OTHER_ID + """").click(); result.other = look(again()); again().click(); settle[""" + json.dumps(OTHER_ID) + """].done(); await wait(20); result.otherDone = look(again());
 result.asked = asked.length; finish(result);
 """)
         busy, idle = [True, "Connecting", 1], [False, "Connect", 0]
         self.assertEqual((result["idle"], result["pushed"], result["once"]), (idle, busy, 1))
         self.assertEqual((result["failed"], result["retry"], result["done"]), ([idle, True], busy, [idle, False]))
-        self.assertEqual((result["late"], result["lateDone"], result["asked"]), (busy, [False, "Try again", 0], 4))
+        self.assertEqual((result["late"], result["lateDone"], result["asked"]), (busy, [False, "Try again", 0], 5))
         self.assertEqual(result["panel"], [busy, [False, "Connect again", 0]])
+        self.assertEqual((result["line"], result["other"], result["otherDone"]), ([busy, idle], busy, [False, "Connect again", 0]))
 
     def test_the_switch_and_the_search_for_running_sessions(self):
         result = self.look([offer(ALPHA_ID)], """
