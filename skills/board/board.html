@@ -709,6 +709,7 @@ details.fold > .stack { margin-top: 10px; }
 .knowrow b { font-weight: 600; }
 .knowrow .wait { font-size: 13px; }
 .knowmark { font-family: var(--mono); font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); }
+.knowword { align-items: center; }
 .knowtext { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
 .knowfield { display: flex; flex-direction: column; gap: 4px; }
 .knowfield > label, .knowfield > .sub { font-size: 13px; color: var(--muted); }
@@ -7864,7 +7865,7 @@ function listLines() {
 function becameParts(entry, press) {
   const u = entry.uses, line = el("div", "wait", "On this board: " + (countWords(u) || "not opened yet") + "."), parts = [line]; line.id = "knowUses";
   if (entry.confirmed && !entry.onIce) {
-    const box = el("div", "opts"); box.setAttribute("role", "group"); box.setAttribute("aria-label", "Your word on it"); box.append(el("span", "wait", "Your word:"));
+    const box = el("div", "opts knowword"); box.setAttribute("role", "group"); box.setAttribute("aria-label", "Your word on it"); box.append(el("span", "wait", "Your word:"));
     for (const [id, said, words] of [["knowHelped", "helped", "Helped"], ["knowWrongWord", "wrong", "Wrong"]]) {
       const on = !!u.yours && u.yours.said === said, b = knowButton(id, words, "opt", press({ action: "word", said: on ? "" : said }, id)); b.setAttribute("aria-pressed", String(on)); box.append(b);
     }

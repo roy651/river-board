@@ -93,7 +93,7 @@ def uses_of(store, entry):
         found = held(store, entry)
         named = lambda one: dict({field: one[field] for field in ("said", "why", "by", "at")}, card=card_label(store, one["card"]))
         yours = found["yours"] if found["yours"] and found["yours"]["hash"] == entry["hash"] else None
-        asks = [named(one) for one in found["said"] if one.get("asks") == entry["hash"] and found["right"] != entry["hash"]] if not entry["onIce"] else []
+        asks = [named(one) for one in found["said"] if one["asks"] == entry["hash"]] if not entry["onIce"] else []
         return dict({field: found[field] for field in ("opened", "helped", "wrong", "last")}, yours=yours and {"said": yours["said"], "at": yours["at"]}, asks=asks, said=[named(one) for one in found["said"]])
 
 
@@ -154,12 +154,13 @@ def seen_by_the_person(body):
 
 
 def word(store, body):
-    """The person's press on Helped or Wrong. The same press again takes it back (`said` "")."""
+    """The person's press on Helped or Wrong. The same press again takes it back (`said` ""). Helped answers the open questions too, and after Wrong an agent's
+    "wrong" asks again."""
     entry, said = seen_by_the_person(body), body.get("said")
     if said not in ("helped", "wrong", ""):
         raise Refused(400, "said is helped, wrong or empty")
     with store.lock:
-        keep(store, entry, yours={"said": said, "at": board_knowledge.now_text(), "hash": entry["hash"]} if said else None, right=entry["hash"] if said == "helped" else "")
+        keep(store, entry, yours={"said": said, "at": board_knowledge.now_text(), "hash": entry["hash"]} if said else None, **{"helped": answered(store, entry), "wrong": {"right": ""}, "": {}}[said])
         return {"uses": uses_of(store, entry)}
 
 
@@ -168,8 +169,13 @@ def right(store, body):
     entry = seen_by_the_person(body)
     with store.lock:
         yours = held(store, entry)["yours"]
-        keep(store, entry, right=entry["hash"], yours=None if yours and yours["said"] == "wrong" else yours)
+        keep(store, entry, yours=None if yours and yours["said"] == "wrong" else yours, **answered(store, entry))
         return {"uses": uses_of(store, entry)}
+
+
+def answered(store, entry):
+    """The fields after the person said that these words are right: no question is open, and what the agents said stays."""
+    return {"right": entry["hash"], "said": [dict(one, asks="") for one in held(store, entry)["said"]]}
 
 
 def forget(store, name):
@@ -305,7 +311,7 @@ class Unseen:
             found = search(entries, words_of(self.store, card_id))
             today = self.store.get(COLLECTION, "day-" + datetime.now(timezone.utc).date().isoformat())
             last = next((offer["entries"] for offer in reversed(today["data"]["offers"] if today else []) if offer["card"] == card_id), None)
-            if found and found != last:
+            if found and [name for name, _ in found] != [name for name, _ in last or []]:
                 note_day(self.store, "offers", dict({"card": card_id, "entries": found, "at": board_knowledge.now_text()}, **({"silent": True} if is_silent(self.store, card["data"]) else {})))
 
 

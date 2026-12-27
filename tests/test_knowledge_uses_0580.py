@@ -101,6 +101,17 @@ class CountsTest(UsesCase):
         self.ok("ice", name="the-index", base=changed["hash"])
         self.assertEqual((self.drawer()["asks"], self.drawer()["wrong"]), ([], 2))
 
+    def test_an_answered_question_does_not_come_back_with_a_later_press(self):
+        entry = self.keep()
+        for answer in (lambda: self.ok("right", name="the-index", base=entry["hash"]), lambda: self.ok("word", name="the-index", said="helped", base=entry["hash"])):
+            self.ok("word", name="the-index", said="wrong", base=entry["hash"])   # from here an agent may ask again
+            self.run_ok("used", "the-index", "--wrong")
+            self.assertEqual(len(self.drawer()["asks"]), 1)
+            answer()
+            for said in ("helped", "", "wrong", ""):
+                self.ok("word", name="the-index", said=said, base=entry["hash"])
+                self.assertEqual(self.drawer()["asks"], [], said)
+
     def test_a_press_on_words_that_changed_meanwhile_counts_for_nothing(self):
         entry = self.keep()
         self.ok("save", name="the-index", base=entry["hash"], fields=finding(description="Built by day."))

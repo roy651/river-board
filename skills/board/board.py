@@ -3011,7 +3011,7 @@ def knowledge_command(server, args, session):
     if args.knowledge_command == "used":
         body = {"action": "used", "name": args.name, "said": args.said, "why": args.why, "card": args.card, "session": session, "agent": agent.current().SHORT_NAME}
         noted = checked(*request(server, "POST", "/api/knowledge", body))
-        print("Noted. " + ("The person is asked about it in their drawer." if noted["asks"] else "The person said that it is right: go by it." if noted["right"] else "").strip())
+        print("Noted." + (" The person is asked about it in their drawer." if noted["asks"] else " The person said that it is right: go by it." if noted["right"] else ""))
         return
     if args.knowledge_command == "compare":
         print_compared(checked(*request(server, "GET", "/api/knowledge?compare=1")))
