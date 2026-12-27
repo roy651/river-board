@@ -287,6 +287,31 @@ result.wide = document.documentElement.scrollWidth - innerWidth > 1 ? ["the page
             with self.subTest(width=width, height=height, view=view, size=size):
                 self.assertEqual(self.measure(width, height, view, size, theme), {})
 
+    def test_nothing_of_a_tab_stands_outside_its_tab(self):
+        """The chosen tab has a ground of its own: its name, its number, its marks and its i all stand on that, one beside the other."""
+        script = self.HELPERS + """
+const s = team.link; s.sharing = "asking"; teamUnreadSince = Date.now() - 61000; applySize(%d); setView("%s"); const result = { seen: [] };
+const inside = (p, q) => p.left >= q.left - 0.5 && p.right <= q.right + 0.5 && p.top >= q.top - 0.5 && p.bottom <= q.bottom + 0.5;
+for (const key of [...document.querySelectorAll("#boardTabs .tab")].map(t => t.id)) {
+  byId(key).click(); await wait(40); const wrong = [];
+  for (const t of document.querySelectorAll("#boardTabs .tab")) {
+    const ground = t.getBoundingClientRect(), info = t.parentElement.matches(".sessiontab") ? t.nextElementSibling : null, parts = [...t.children, ...(info ? [info] : [])];
+    parts.forEach((e, n) => { const r = e.getBoundingClientRect(); if (!inside(r, ground)) wrong.push(t.id + ": " + e.className + " stands outside"); if (n && r.left < parts[n - 1].getBoundingClientRect().right - 0.5) wrong.push(t.id + ": " + e.className + " lies over the part before it"); });
+    // The mark of a server that does not answer is drawn after the words, as part of the tab's own content.
+    if (info && info.getBoundingClientRect().left < ground.right - parseFloat(getComputedStyle(t).paddingRight) * pageZoom() - 0.5) wrong.push(t.id + ": the i lies over the words or the mark");
+    if (t.id === key) result.seen.push(parts.map(e => e.className));
+  }
+  result[key] = wrong;
+}
+finish(result);
+"""
+        for width, view, size in ((1440, "stacked", 100), (1440, "split", 100), (900, "stacked", 150), (400, "stacked", 100)):
+            with self.subTest(width=width, view=view, size=size):
+                found = probe_in_frame(self, width, self.board(*self.cards()), script % (size, view), ["--virtual-time-budget=30000"])
+                found.pop("calls")
+                self.assertIn(["teamname", "n", "askmark", "infobtn"], found.pop("seen"))
+                self.assertEqual({key: wrong for key, wrong in found.items() if wrong}, {})
+
 
 if __name__ == "__main__":
     unittest.main()

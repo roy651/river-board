@@ -211,7 +211,7 @@ const out = { all: all() }; chooseTab("a:lab"); render(); out.lab = all(); choos
         streams = [card("asks", 1, "idle", area="Lab"), card("own", 2, "idle"), card("other", 3, "idle", owner="docs"), KINDS[-2]]
         labels = {"id": "sessionLabels", "labels": {"docs": "Writing"}}
         result = self.probe(1280, script, streams, (), (AREAS, labels))
-        self.assertEqual(result["all"], {"asks": ["Lab"], "own": ["home"], "other": ["Writing"], "note-n1": ["Platform"]})
+        self.assertEqual(result["all"], {"asks": ["Lab"], "own": ["home"], "other": ["Writing"], "note-n1": ["from Alice's Platform"]})
         self.assertEqual((result["lab"], result["row"]), ({"asks": []}, ["Lab"]))
         alone = self.probe(1280, script, [card("asks", 1, "idle"), card("own", 2, "idle")], (), (), ("home",))
         self.assertEqual((alone["all"], alone["row"]), ({"asks": [], "own": []}, []))

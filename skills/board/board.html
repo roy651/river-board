@@ -602,7 +602,9 @@ button.pill:hover { text-decoration: underline; }
 /* A tab and its i, which opens the panel about it (see drawPlacePanel). The i shows while the tab is hovered or has the keyboard
    focus, always where there is no hover (touch screens), and keeps its room, so that nothing moves. */
 .sessiontab { position: relative; display: inline-flex; align-items: center; }
-.sessiontab .infobtn { margin: 0 8px 0 -10px; opacity: 0; }
+/* The tab holds the room of its i, so that the ground and the line of the chosen tab reach under it. */
+.sessiontab .tab { padding-right: 33px; }
+.sessiontab .infobtn { margin: 0 8px 0 -27px; opacity: 0; }
 .sessiontab:hover .infobtn, .sessiontab:has(:focus-visible) .infobtn, .sessiontab .infobtn[aria-expanded="true"] { opacity: 1; }
 @media (hover: none) { .sessiontab .infobtn { opacity: 1; } }
 /* The i on the team's tab is the only way to the team's page, so it always shows. */

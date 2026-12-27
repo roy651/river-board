@@ -173,10 +173,10 @@ searchBox.value = "nothing like it"; searchChanged(); await wait(50); result.sea
         note, first = team_note("note-n1", area="Design")
         result = self.look(self.fixture([note], [first], ("home", "beta")), """
 const seen = (key) => getComputedStyle(byId("info-" + key)).opacity, result = { all: byId("head-note-n1").querySelector(".areatag").textContent, team: seen("t:team"), other: seen("s:beta") };
-byId("tab-s:").click(); result.elsewhere = seen("t:team"); result.says = [byId("info-t:team").title, byId("info-t:team").getAttribute("aria-label")]; finish(result);
+byId("tab-s:").click(); result.elsewhere = seen("t:team"); result.touch = matchMedia("(hover: none)").matches; result.says = [byId("info-t:team").title, byId("info-t:team").getAttribute("aria-label")]; finish(result);
 """)
         self.assertEqual((result["all"], result["says"]), ("from Alice's Design", ["Members, insights and settings"] * 2))
-        self.assertEqual((result["team"], result["elsewhere"], result["other"]), ("1", "1", "0"))
+        self.assertEqual((result["team"], result["elsewhere"], result["other"]), ("1", "1", "1" if result["touch"] else "0"))  # where there is no hover, each i shows
 
 
 class WaysTest(TabCase):
