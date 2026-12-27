@@ -10,12 +10,14 @@ import os
 import re
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest import mock
 
 import test_board
 import test_knowledge_0570
 from test_board import wait_until
 from test_knowledge_list_0580 import finding
 
+import agent
 import board_knowledge
 import board_uses
 import snapshot
@@ -220,6 +222,35 @@ class UnseenTest(UsesCase):
         self.assertIn("  W5 holidays\n", said)
         self.assertIn("Opened for no card that is known: 1", said)
         self.assertNotIn("private matter", said)
+
+
+class LooksTest(unittest.TestCase):
+    """Which writes make the unseen search look, and whose cards are left out of the comparison."""
+
+    def test_a_start_and_a_reply_and_nothing_else(self):
+        doc = lambda **data: {"id": "x", "data": dict({"stream": "w1", "state": "idle"}, **data)}
+        look = board_uses.looks_for
+        answered = dict(status="answered", choice="Yes", repliedAt="2026-12-20T10:00:00Z")
+        self.assertEqual((look("streams", None, doc()), look("streams", doc(), doc(state="running")), look("items", doc(status="open"), doc(**answered)), look("items", None, doc(status="answered", askedBy="you", reply="Go on"))), ("x", "x", "w1", "w1"))
+        self.assertEqual(look("items", doc(status="open"), doc(**dict(answered, status="done"))), "w1")   # a session notes an answer it got in its window
+        for name, collection, before, now in (("done by the session", "items", doc(**answered), doc(**dict(answered, status="done", seenAt="x"))), ("an open ask", "items", None, doc(status="open")), ("a running card changes", "streams", doc(state="running"), doc(state="running", news="x")),
+                                              ("it ends", "streams", doc(state="running"), doc(state="done")), ("deleted", "streams", doc(), None), ("Keep this", "items", None, doc(status="answered", reply="Keep this", keep={"draft": "d"})), ("goes on by itself", "items", None, doc(status="answered", reply="x", waited={"blockedBy": {"label": "W2"}})),
+                                              ("archived", "streams", None, doc(archived=True)), ("a chat line", "talk", None, doc(text="x"))):
+            with self.subTest(name):
+                self.assertIsNone(look(collection, before, now))
+
+    def test_cards_of_an_agent_that_cannot_say_what_it_opened_are_left_out(self):
+        store = mock.MagicMock()
+        store.home_session.return_value = "home"
+        store.driver.driven_names.return_value = ["bob", "codex"]
+        store.driver.adapter_of.side_effect = lambda name: agent.AGENTS.get(name)
+        self.assertEqual((board_uses.silent(store), [board_uses.is_silent(store, {"owner": name}) for name in ("codex", "bob", "home")]), (["Codex"], [True, False, False]))
+        now = datetime(2026, 12, 28, tzinfo=timezone.utc)
+        store.get.return_value = None
+        store.listing.return_value = [{"id": "day-2026-12-27", "data": {"opened": [], "offers": [{"card": "w1", "entries": [["a", 3.0]], "at": "2026-12-27T10:00:00Z", "silent": True}, {"card": "w2", "entries": [["b", 3.0]], "at": "2026-12-27T10:00:00Z"}]}},
+                                      {"id": "day-2026-12-01", "data": {"opened": [], "offers": [{"card": "w3", "entries": [["c", 3.0]], "at": "2026-12-01T10:00:00Z"}]}}]
+        found = board_uses.compare(store, now)
+        self.assertEqual((found["offeredOnly"], found["silentCards"], found["silent"]), ([["w2", "b"]], 1, ["Codex"]))
 
 
 class DaysTest(unittest.TestCase):
