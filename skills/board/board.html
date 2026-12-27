@@ -702,6 +702,27 @@ code.inline { font-family: var(--mono); font-size: 12.5px; color: light-dark(#a3
 details.fold > summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 details.fold > .stack { margin-top: 10px; }
 #iceForm { margin-top: 10px; max-width: 76ch; }
+/* The drawer with what the person keeps, an entry and a draft of one. */
+.knowtools input.line { flex: 1 1 16ch; min-width: 0; max-width: 46ch; width: auto; }
+.knowrow { display: flex; flex-direction: column; gap: 3px; width: 100%; box-sizing: border-box; padding: 8px 12px; text-align: left; overflow-wrap: anywhere; }
+.knowrow .knowhead { display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: baseline; }
+.knowrow b { font-weight: 600; }
+.knowrow .wait { font-size: 13px; }
+.knowmark { font-family: var(--mono); font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); }
+.knowtext { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+.knowfield { display: flex; flex-direction: column; gap: 4px; }
+.knowfield > label, .knowfield > .sub { font-size: 13px; color: var(--muted); }
+.knowfield input.line, .knowfield textarea { width: 100%; box-sizing: border-box; }
+#knowDialog { width: min(720px, calc(94vw / var(--page-zoom, 1))); max-height: calc(92vh / var(--page-zoom, 1)); }
+#knowDialog h3 { overflow-wrap: anywhere; }
+#knowDo { flex: none; padding-top: 10px; border-top: 1px solid var(--line); }
+.linkbtn.keepbtn { color: var(--muted); font-size: 12px; }
+.linkbtn.keepbtn:hover, .linkbtn.keepbtn:focus-visible { color: var(--accent); }
+#knowBody { padding: 4px; margin: -4px; }
+.keepicon { display: inline-flex; vertical-align: -3px; border: 0; background: none; padding: 2px 4px; color: var(--muted); opacity: 0.45; }
+.keepicon svg { width: 13px; height: 13px; }
+.said:hover .keepicon, .keepicon:focus-visible, .keepicon.held { opacity: 1; }
+.keepicon.held { color: var(--accent); }
 .newbox { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; border-radius: 0 4px 4px 0; }
 .newbox ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; max-width: 76ch; }
 .newbox p { margin: 0; max-width: 76ch; }
@@ -1118,6 +1139,11 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
     <div class="warnbox" id="teamUnreached" role="status"></div>
     <div class="stack" id="teamBody"></div>
   </section>
+  <section id="knowSec" hidden>
+    <details class="fold" id="knowFold"><summary id="knowSum">Knowledge</summary>
+      <div class="stack" id="know"><div class="row knowtools"><input class="line" id="knowFind" type="search" autocomplete="off" placeholder="Find in what you keep" aria-label="Find in what you keep"><button type="button" class="small" id="knowNew">New entry...</button></div>
+        <div class="stack" id="knowRows"></div></div></details>
+  </section>
   <section id="iceSec" hidden>
     <details class="fold" id="iceFold"><summary id="iceSum">On ice</summary>
       <form id="iceForm"><input class="line" id="iceIdea" type="text" maxlength="2000" autocomplete="off" placeholder="An idea for later. Enter puts it on ice" aria-label="An idea for later"></form>
@@ -1148,6 +1174,11 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
     <div class="dialogbody stack sessiondetail" id="sessionBody"></div>
     <div class="placedo" id="placeDo"></div>
   </dialog>
+  <dialog class="explain" id="knowDialog" aria-labelledby="knowTitle">
+    <h3 id="knowTitle"></h3>
+    <div class="dialogbody stack" id="knowBody"></div>
+    <div class="stack" id="knowDo"></div>
+  </dialog>
   <dialog class="explain" id="doctorDialog" aria-labelledby="doctorTitle">
     <h3 id="doctorTitle">Connection check</h3>
     <div class="dialogbody stack" id="doctorBody"></div>
@@ -1159,6 +1190,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
 <button class="primary pinsel" id="pinSel" hidden>Pin selection</button>
 <button type="button" class="askbtn asksel" id="askSel" hidden aria-label="Explain the selection" title="Explain the selection">?</button>
 <template id="pinIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></template>
+<template id="keepIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></template>
 <template id="gripIcon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></template>
 <template id="talkIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></template>
 <template id="archiveIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg></template>
@@ -2819,6 +2851,7 @@ function renderItem(item) {
       const edit = el("button", "small", "Change"); edit.addEventListener("click", () => { editing.add(item.id); drafts[item.id] = { reply: item.reply || "", choice: item.choice || "", files: (item.files || []).slice() }; render(); });
       row.append(edit); card.append(row);
     }
+    if (isDecided(item)) card.append(...keepLink(item.stream, { item: item.id }));
     return card;
   }
   if (item.answer) card.append(said(cardAgent(item.stream), item.answer, "claude"));
@@ -3682,6 +3715,7 @@ function updatesFace(s, f) {
   if (owner !== listening.home) face.append(el("div", "wait", boardRuns(owner) ? "The board runs " + agentName(owner) + " here: what you write starts a turn." : "Session " + owner + (waits(owner) ? " is listening." : " reads replies at its next " + (noWaiter(owner) ? "prompt." : "turn."))));
   const read = onlyRead(f);
   if (read) { const row = readRow(read); row.append(rich("span", "wait", read.title || "")); face.append(row); }
+  if ((s.state === "done" || s.archived && !onIce(s)) && worksOn(s)) face.append(...keepLink(s.id, {}));
   return face;
 }
 
@@ -5024,6 +5058,7 @@ function talkFace(s) {
     if (item && t.who !== "claude") who.append(" on: ");
     if (item && t.who !== "claude") who.append(zoneTimes(item.title || ""));
     if (notPassed(s, t)) who.append(" ", passLink(s, t));
+    else if (t.who !== "board" && (t.who !== "team" || t.passedOn) && t.kind !== "click" && t.text && t.id) who.append(...keepLink(s.id, { line: t.id }));
     const parts = t.who !== "claude" ? splitChoice(t.text || "", item) : { choice: "", reply: t.text || "" };
     const txt = replyText(parts.choice, parts.reply);
     d.append(who, txt);
@@ -6091,6 +6126,7 @@ function render() {
     const anyLive = state.streams.some(x => !x.archived);
     if (!live.length && !state.error && !sb.children.length && (state.query || !isTeamKey(tab))) sb.append(!state.query && tab !== null ? noCardOnTab(tab) : el("div", "empty", state.query ? "No card matches the search." : anyLive ? "No work streams on this board." : noCardsYet()));
   }
+  drawKnowledge();
   drawFirstSteps();
   keepTitleHeights();
   watchCardParts();
@@ -7607,7 +7643,7 @@ function drawView() {
   // drawSplit puts the ice box and the Log at the end of the list; the stacked view has them around the archive, and empties the hidden
   // list, whose groups have the ids of the stacked view's.
   const archiveSec = document.getElementById("archiveSec"), logSec = document.getElementById("logSec");
-  if (!split && logSec.previousElementSibling !== archiveSec) { archiveSec.after(logSec); archiveSec.before(document.getElementById("iceSec")); document.getElementById("splitList").replaceChildren(); }
+  if (!split && logSec.previousElementSibling !== archiveSec) { archiveSec.after(logSec); archiveSec.before(document.getElementById("knowSec"), document.getElementById("iceSec")); document.getElementById("splitList").replaceChildren(); }
 }
 function setView(view) { viewChoice = view; keepChoice("board-view", view); render(); }
 document.getElementById("viewToggle").addEventListener("click", () => setView(viewChoice === "split" ? "stacked" : "split"));
@@ -7682,7 +7718,7 @@ function drawSplit(live, old, iced = []) {
   const scrolled = list.scrollTop;
   const rows = drawGroups(live, listRow);
   drawIce(iced, listRow);
-  rows.push(document.getElementById("iceSec"));
+  rows.push(document.getElementById("knowSec"), document.getElementById("iceSec"));
   if (old.length) {
     const fold = el("details", "fold"); fold.open = archiveFold.open;
     const stack = el("div", "stack"); stack.append(...old.map(listRow));
@@ -7729,6 +7765,214 @@ document.getElementById("iceForm").addEventListener("submit", (ev) => {
     } catch (e) { fail(e); }
   });
 });
+// What the person keeps (board_keep.py, board_knowledge.py): rules, decisions, recipes and findings, in a drawer above the one of the ice. An entry
+// opens in a dialog, and so does a draft. Nothing is kept before the person's yes, which is the press on the button in that dialog.
+const KNOW_KINDS = [["rule", "Rule"], ["decision", "Decision"], ["recipe", "Recipe"], ["finding", "Finding"]], KNOW_TYPED = "board-knowledge-typed";
+let know = null;       // the drawer as the server gave it last: {entries, drafts, tags, rules, workspace}
+let knowOpen = null;   // what the dialog shows: {name, entry, versions} for an entry, {form: its key} for a form
+let knowKind = "";     // the kind the drawer shows, "" for all
+const knowTyped = (() => { try { return JSON.parse(sessionStorage.getItem(KNOW_TYPED)) || {}; } catch (e) { return {}; } })();   // key of a form -> what stands in it, also over a reload
+function knowRoute() { return !!(window.board && window.board.knowledge && window.board.onKnowledge) && state.canWrite; }
+async function readKnowledge() {
+  if (!knowRoute()) return;
+  let found;
+  try { found = await window.board.knowledge(); } catch (e) { return; }   // the next change or the next look reads it again
+  if (JSON.stringify(found) === JSON.stringify(know)) return;
+  know = found; render(); if (document.getElementById("knowDialog").open) knowFollows();
+}
+// Another board of the person writes to the same folder and cannot tell this page: it looks again when the person comes back to it.
+window.addEventListener("focus", () => { if (know) readKnowledge(); });
+function knowCall(body) { return window.board.keepKnowledge(body).then(answer => { clearSendFailure(); return answer; }); }
+function kindName(kind) { return (KNOW_KINDS.find(([key]) => key === kind) || ["", "Entry"])[1]; }
+function scopeWords(entry) { return entry.scope === "me" ? "everywhere" : entry.here === false ? "another workspace" : "this workspace"; }
+
+// The drawer. Its rows are what is for this workspace. What lies on ice and what belongs to others stands folded under them.
+function drawKnowledge() {
+  const sec = document.getElementById("knowSec");
+  sec.hidden = teamOn || !!state.query || !knowRoute() || !know;
+  if (sec.hidden) return;
+  const live = know.entries.filter(e => !e.onIce && e.here), waiting = know.drafts.length, full = know.rules;
+  document.getElementById("knowSum").textContent = "Knowledge" + (live.length ? " " + live.length : "") + (waiting ? ", " + plural(waiting, "draft") + " to look at" : "");
+  if (!document.getElementById("knowFold").open) return;
+  const words = searchWords(document.getElementById("knowFind").value), fits = (e) => (!knowKind || e.kind === knowKind) && words.every(w => searchFold([e.title, e.description, e.name, ...e.tags].join(" ")).includes(w));
+  const rows = [], kinds = el("div", "opts");
+  for (const draft of words.length ? [] : know.drafts) rows.push(draftRow(draft));
+  for (const [key, name] of [["", "All"], ...KNOW_KINDS]) {
+    const n = live.filter(e => !key || e.kind === key).length, b = el("button", "opt", key ? name + "s " + n : name + " " + n); b.type = "button"; b.id = "knowkind-" + key; b.setAttribute("aria-pressed", String(knowKind === key));
+    b.addEventListener("click", () => { knowKind = key; render(); }); kinds.append(b);
+  }
+  if (know.entries.length) rows.push(kinds);
+  if (full.left.length) rows.push(el("div", "warnbox", "Not every rule fits in what a session is given (" + full.most + " rules, " + full.mostBytes / 1024 + " KB). " + plural(full.left.length, "rule") + " left out here: " + andWords(full.left.map(name => (know.entries.find(e => e.name === name) || { title: name }).title)) + ". Shorten one, or put one on ice."));
+  else if (full.count >= full.most || full.bytes > full.mostBytes * 0.9) rows.push(el("div", "wait", "Nearly full: " + full.count + " of " + full.most + " rules, " + (full.bytes / 1024).toFixed(1) + " of " + full.mostBytes / 1024 + " KB, are given to a session at its start."));
+  const shown = live.filter(fits), old = know.entries.filter(e => e.onIce && e.here && fits(e)), others = know.entries.filter(e => !e.here && fits(e));
+  rows.push(...shown.map(knowRow));
+  if (!shown.length) rows.push(el("div", "empty", know.entries.length ? "Nothing here fits." : "Nothing is kept yet. \u201cKeep this\u201d stands beside an answered decision, on a finished card and at a line of the chat."));
+  if (old.length) rows.push(fold("know-ice", "On ice " + old.length, old.map(knowRow)));
+  if (others.length) rows.push(fold("know-others", "Of other workspaces " + others.length, others.map(knowRow)));
+  document.getElementById("knowRows").replaceChildren(...rows);
+}
+function knowRow(entry) {
+  const b = el("button", "knowrow"), head = el("span", "knowhead"); b.type = "button"; b.id = "know-" + entry.name;
+  head.append(el("b", null, entry.title), el("span", "chip", kindName(entry.kind).toLowerCase()), el("span", "wait", scopeWords(entry)));
+  if (!entry.confirmed) head.append(el("span", "knowmark", "changed outside the board"));
+  b.append(head, el("span", "wait", entry.description)); b.addEventListener("click", () => showEntry(entry.name));
+  return b;
+}
+function draftRow(draft) {
+  const b = el("button", "knowrow"), head = el("span", "knowhead"), from = draft.source.fromCard ? "from " + draft.source.fromCard : ""; b.type = "button"; b.id = "knowdraft-" + draft.id;
+  head.append(el("span", "knowmark", "draft"), el("b", null, draft.fields.title || "No title yet"), el("span", "wait", from));
+  b.append(head, ...(draft.fields.description ? [el("span", "wait", draft.fields.description)] : [])); b.addEventListener("click", () => showDraft(draft));
+  return b;
+}
+document.getElementById("knowFold").addEventListener("toggle", () => { render(); readKnowledge(); });
+document.getElementById("knowFind").addEventListener("input", () => drawKnowledge());
+document.getElementById("knowNew").addEventListener("click", () => showForm("new", { title: "", description: "", text: "", tags: "", kind: knowKind || "rule", scope: "workspace" }, "New entry"));
+
+// Keep this, beside an answered decision, on a finished card and at a line of the chat (`what`: {item}, {}, {line}). It says so when it is kept
+// already, and leads there. It is never an ask, and nothing on the card waits for it.
+function isDecided(item) { return item.kind === "decision" && !["you", "team"].includes(item.askedBy) && !!(item.choice || item.reply); }
+function keepLink(card, what) {
+  if (!knowRoute() || !know) return [];
+  const at = what.item || what.line || "", same = (from) => from.fromStream === card && (from.fromItem || "") === at;
+  const entry = know.entries.find(e => e.fromWorkspace === know.workspace && same(e)), draft = know.drafts.find(d => same(d.source)), words = entry ? "Kept: " + entry.title : draft ? "Keep this (draft)" : "Keep this";
+  const b = el("button", what.line ? "keepicon" + (entry || draft ? " held" : "") : "linkbtn keepbtn", what.line ? null : words); b.type = "button"; b.id = "keep-" + card + "-" + at; b.title = entry ? "Open what you kept" : "Keep it for later: a rule, a decision, a recipe or a finding";
+  if (what.line) { b.setAttribute("aria-label", words); b.append(document.getElementById("keepIcon").content.cloneNode(true)); }
+  b.addEventListener("click", () => {
+    if (entry) return showEntry(entry.name);
+    if (draft) return showDraft(draft);
+    return sendOnce("keep:" + card + ":" + at, async () => {
+      try { const answer = await knowCall(Object.assign({ action: "keep", card }, what)); showDraft(answer.draft); }
+      catch (e) { if (e instanceof TypeError || e && e.noAnswer) fail(e); else sayNotSaved(e && e.message || "the board's server refused"); }
+    });
+  });
+  return [b];
+}
+
+// The dialog.
+const knowDialog = document.getElementById("knowDialog");
+let knowBack = "";   // the button that opened it, which gets the focus back. Not every browser gives a pressed button the focus.
+document.addEventListener("click", (ev) => { const b = ev.target.closest && ev.target.closest('[id^="keep-"], .knowrow, #knowNew'); if (b) knowBack = b.id; }, true);
+function openKnow(title) {
+  if (!knowDialog.open) knowDialog.showModal();
+  document.getElementById("knowTitle").textContent = title;
+}
+function closeKnow() { knowOpen = null; if (knowDialog.open) knowDialog.close(); render(); if (knowBack) focusFirst(knowBack); knowBack = ""; }
+knowDialog.addEventListener("cancel", (ev) => { ev.preventDefault(); closeKnow(); });   // Escape: what was typed stays for the next time
+function knowParts(body, buttons, wrong = "") {
+  document.getElementById("knowBody").replaceChildren(...body);
+  const row = el("div", "row"); row.append(...buttons);
+  const line = el("div", "err", wrong); line.setAttribute("role", "alert"); line.id = "knowWrong"; line.hidden = !wrong;
+  document.getElementById("knowDo").replaceChildren(line, row);
+}
+function knowButton(id, words, look, press) {
+  const b = el("button", look, words); b.type = "button"; b.id = id;
+  b.addEventListener("click", async () => {
+    if (sendingNow.has("knowledge")) return;
+    await sendOnce("knowledge", async () => { try { await press(); } catch (e) { wrongKnow(e && e.message || "the board's server did not answer"); } });
+  });
+  return b;
+}
+function wrongKnow(words) { const line = document.getElementById("knowWrong"); if (line) { line.textContent = words[0].toUpperCase() + words.slice(1) + (/[.!?]$/.test(words) ? "" : "."); line.hidden = false; } }
+// Where an entry comes from, with a way to its card, and whose words it has to do with.
+function fromLine(from) {
+  const line = el("div", "wait"), card = from.fromWorkspace === (know && know.workspace) && from.fromStream ? state.streams.find(s => s.id === from.fromStream) : null, by = from.fromBy === "you" || !from.fromBy ? "you" : from.fromBy;
+  line.append("From ");
+  if (card) { const b = el("button", "linkbtn", (hasNumber(card) ? cardLabel(card) + " " : "") + (card.title || card.id)); b.type = "button"; b.addEventListener("click", () => { knowBack = ""; closeKnow(); openCard(card); }); line.append(b, ", "); }
+  else if (from.fromCard) line.append(from.fromCard + ", ");
+  line.append(by + (from.fromDate ? ", " + from.fromDate : ""));
+  return [line].concat(from.fromWords ? [el("div", "wait", by === from.fromWords ? "These are words of " + from.fromWords + ", a teammate." : "There are words of " + from.fromWords + " on that card. Look that nothing of theirs is in here that should not be.")] : []);
+}
+async function showEntry(name, said = "") {
+  let found;
+  try { found = await window.board.knowledge(name); } catch (e) { fail(e); return; }
+  const { entry, versions } = found, again = () => showEntry(name);
+  knowOpen = { name, hash: entry.hash };
+  openKnow(entry.title);
+  const facts = el("div", "row"); facts.append(el("span", "chip", kindName(entry.kind).toLowerCase()), el("span", "wait", (entry.scope === "me" ? "For you, everywhere" : entry.here ? "For this workspace" : "For the workspace " + entry.workspace) + (entry.tags.length ? ", tags: " + entry.tags.join(", ") : "")));
+  const body = [facts, el("div", null, entry.description), ...(entry.text ? [el("div", "knowtext", entry.text)] : []), ...fromLine(entry)];
+  if (!entry.confirmed) body.unshift(el("div", "warnbox", "Somebody changed this file outside the board. " + (entry.kind === "rule" ? "No session is given it: a rule holds only in the words you said yes to." : "No session finds it before you say yes to these words.")));
+  if (entry.onIce) body.unshift(el("div", "wait", "On ice since " + entry.onIce.slice(0, 10) + ". No session finds it" + (entry.kind === "rule" ? ", and the rule does not hold." : ".")));
+  if (said) { const line = el("div", "wait", said); line.setAttribute("role", "status"); body.unshift(line); }
+  if (versions.length) body.push(fold("knowversions-" + name, "Older versions " + versions.length, versions.map(v => {
+    const box = el("div", "stack"), take = el("button", "small", "Take these words again"); take.type = "button"; take.id = "knowtake-" + v.n;
+    take.addEventListener("click", () => formOf(entry, v));
+    box.append(el("div", "sub", "Version " + v.n + ", " + v.updated.slice(0, 16).replace("T", " ") + " UTC, " + kindName(v.kind).toLowerCase()), el("div", null, v.description), ...(v.text ? [el("div", "knowtext", v.text)] : []), take);
+    return box;
+  })));
+  const change = (action) => async () => { await knowCall({ action, name, base: entry.hash }); await readKnowledge(); await again(); };
+  knowParts(body, [...(entry.confirmed ? [] : [knowButton("knowYes", "Yes, keep these words", "primary", async () => { await knowCall({ action: "save", name, base: entry.hash, fields: entry, elsewhere: !entry.here }); await readKnowledge(); await again(); })]),
+    knowButton("knowEdit", "Change...", null, () => formOf(entry, entry)), knowButton("knowIce", entry.onIce ? "Take off ice" : "Put on ice", null, change(entry.onIce ? "unice" : "ice")), knowButton("knowClose", "Close", null, closeKnow)]);
+  focusFirst("knowClose");
+}
+// An entry of another workspace stays there, unless the person says otherwise.
+function formOf(entry, words) {
+  const fields = Object.assign(fieldsOf(words), { base: entry.hash }), elsewhere = !entry.here && words.scope === "workspace";
+  showForm("entry:" + entry.name, Object.assign(fields, elsewhere ? { scope: "other" } : {}), "Change: " + entry.title, { name: entry.name, source: entry, fresh: words !== entry, elsewhere: entry.here ? "" : entry.workspace });
+}
+function fieldsOf(words) { return { title: words.title, description: words.description, text: words.text, tags: [].concat(words.tags || []).join(", "), kind: words.kind, scope: words.scope }; }
+function showDraft(draft) { showForm("draft:" + draft.id, Object.assign(fieldsOf(draft.fields), draft.base ? { base: draft.base } : {}), draft.entry ? "New words for an entry" : "Keep this", { draft, name: draft.entry || undefined, source: draft.source }); }
+// The form of a new entry, a draft and a change. `f` holds what stands in it; `touched`, the fields the person wrote in, which no agent changes any more.
+function showForm(key, fields, title, more = {}) {
+  const begun = more.fresh ? null : knowTyped[key], f = begun ? Object.assign({}, fields, Object.fromEntries(Object.keys(begun.touched).map(k => [k, begun[k]])), { touched: begun.touched, base: begun.base || fields.base }) : Object.assign(fields, { touched: {} });
+  if (more.fresh) for (const field of ["title", "description", "text", "tags", "kind", "scope"]) f.touched[field] = true;
+  knowOpen = Object.assign({ form: key, f, title }, more);
+  openKnow(title); drawForm();
+  focusFirst(f.title ? f.description ? "knowText" : "knowSentence" : "knowName");
+}
+function keepTyped() { const { form, f } = knowOpen; if (Object.keys(f.touched).length) knowTyped[form] = f; else delete knowTyped[form]; try { sessionStorage.setItem(KNOW_TYPED, JSON.stringify(knowTyped)); } catch (e) {} }
+function drawForm() {
+  const { f, draft, source, now } = knowOpen, wrong = document.getElementById("knowWrong");
+  const write = (field, value) => { f[field] = value; f.touched[field] = true; keepTyped(); ready(); };
+  const labelled = (id, words, box, hint) => { const field = el("div", "knowfield"), label = el("label", null, words); label.htmlFor = id; box.id = id; field.append(label, box, ...(hint ? [hint] : [])); return field; };
+  const line = (field, id, words, max) => { const box = el("input", "line"); box.type = "text"; box.maxLength = max; box.autocomplete = "off"; box.value = f[field]; box.addEventListener("input", () => write(field, box.value)); return labelled(id, words, box); };
+  const area = (field, id, words, max, rows) => { const box = el("textarea"); box.rows = rows; box.maxLength = max; box.value = f[field]; box.addEventListener("input", () => write(field, box.value)); return labelled(id, words, box); };
+  const choice = (field, words, options) => {
+    const box = el("div", "knowfield"), row = el("div", "opts"); row.setAttribute("role", "group"); row.setAttribute("aria-label", words);
+    for (const [value, name] of options) { const b = el("button", "opt", name); b.type = "button"; b.id = "know" + field + "-" + value; b.setAttribute("aria-pressed", String(f[field] === value)); b.addEventListener("click", () => { write(field, value); drawForm(); focusFirst(b.id); }); row.append(b); }
+    box.append(el("div", "sub", words), row); return box;
+  };
+  const tags = line("tags", "knowTags", "Tags, with commas between them", 400), used = f.tags.split(",").map(t => t.trim().toLowerCase()), more = (know && know.tags || []).filter(t => !used.includes(t)).slice(0, 10);
+  if (more.length) {
+    const row = el("div", "opts"); row.setAttribute("role", "group"); row.setAttribute("aria-label", "Tags in use");
+    for (const tag of more) { const b = el("button", "small", tag); b.type = "button"; b.addEventListener("click", () => { write("tags", [...f.tags.split(",").map(t => t.trim()).filter(Boolean), tag].join(", ")); drawForm(); focusFirst("knowTags"); }); row.append(b); }
+    tags.append(row);
+  }
+  const body = [choice("kind", "What it is", KNOW_KINDS), choice("scope", "Where it holds", [["workspace", "This workspace"], ["me", "Everywhere, for me"], ...(knowOpen.elsewhere ? [["other", "The workspace " + knowOpen.elsewhere.split(/[\\/]/).pop()]] : [])]), line("title", "knowName", "Title", 90),
+    area("description", "knowSentence", "One sentence: what it says, and when it matters", 400, 2), area("text", "knowText", "More, if it helps: why, an example, the steps", 8000, 7), tags];
+  if (f.kind === "rule") body.unshift(el("div", "wait", "Every session " + (f.scope === "me" ? "of yours" : f.scope === "other" ? "of that workspace" : "of this workspace") + " is given a rule at its start, whatever agent it is. A rule holds in exactly these words."));
+  if (draft && draft.asked && !draft.written) { const line = el("div", "wait", draft.asked + " was asked for a title, a sentence and tags, which come in here. You can write them yourself meanwhile."); line.id = "knowAsked"; line.setAttribute("role", "status"); body.unshift(line); }
+  if (source) body.push(...fromLine(source));
+  if (now) { const box = el("div", "stack"); box.append(el("div", "sub", "The entry as it is now"), el("div", null, now.description), ...(now.text ? [el("div", "knowtext", now.text)] : [])); body.unshift(box); }
+  const save = knowButton("knowSave", knowOpen.name ? "Keep these words" : f.kind === "rule" ? "Keep this rule" : "Keep it", "primary", saveKnow), again = knowButton("knowLater", "Not now", null, closeKnow);
+  const away = draft ? [knowButton("knowDrop", "Throw away", null, async () => { await knowCall({ action: "drop", draft: draft.id }); forgetTyped(); await readKnowledge(); closeKnow(); })] : Object.keys(f.touched).length ? [knowButton("knowDrop", "Throw away", null, () => { forgetTyped(); closeKnow(); })] : [];
+  const ready = () => { save.disabled = !f.title.trim() || !f.description.trim(); };
+  ready();
+  knowParts(body, [save, again, ...away], wrong && !wrong.hidden ? wrong.textContent : "");
+}
+function forgetTyped() { delete knowTyped[knowOpen.form]; try { sessionStorage.setItem(KNOW_TYPED, JSON.stringify(knowTyped)); } catch (e) {} }
+async function saveKnow() {
+  const open = knowOpen, { f, draft, name } = open, fields = { title: f.title, description: f.description, text: f.text, tags: f.tags, kind: f.kind, scope: f.scope === "other" ? "workspace" : f.scope };
+  let answer;
+  try { answer = await knowCall(Object.assign({ action: "save", fields }, draft ? { draft: draft.id } : {}, name ? { name, base: f.base, elsewhere: f.scope === "other" } : {})); }
+  catch (e) {
+    // Somebody else changed the entry: its words of now stand above the person's, and the next press takes the person's.
+    if (name && e && /changed meanwhile/.test(e.message)) { try { open.now = (await window.board.knowledge(name)).entry; f.base = open.now.hash; keepTyped(); drawForm(); document.getElementById("knowBody").scrollTop = 0; } catch (x) {} }
+    throw e;
+  }
+  forgetTyped(); await readKnowledge();
+  await showEntry(answer.entry.name, answer.entry.kind === "rule" ? "Kept. Sessions that work now are given it with their next wake, others at their start." : "Kept.");
+}
+// What came from the server while the dialog is open: an agent's draft goes into the fields the person did not write in.
+function knowFollows() {
+  if (!knowOpen || !knowOpen.draft) return;
+  const { f, draft } = knowOpen, fresh = know.drafts.find(d => d.id === draft.id);
+  if (!fresh) { if (!sendingNow.has("knowledge")) wrongKnow("this draft was kept or thrown away on another page"); return; }
+  if (JSON.stringify(fresh) === JSON.stringify(draft)) return;
+  const at = document.activeElement, marks = at && at.id && knowDialog.contains(at) ? [at.id, at.selectionStart, at.selectionEnd] : null;
+  for (const [field, value] of Object.entries(fieldsOf(fresh.fields))) if (!f.touched[field]) f[field] = value;
+  knowOpen.draft = fresh; drawForm();
+  if (marks) { const box = document.getElementById(marks[0]); if (box) { box.focus(); try { box.setSelectionRange(marks[1], marks[2]); } catch (e) {} } }
+}
 // Put on ice is offered on an idle or a parked card without an open ask, not on a recurring one, which has Pause. The board's
 // server decides, and says why not.
 function canGoOnIce(s) {
@@ -9859,6 +10103,7 @@ readDrafts();
   if (window.board) window.board.onListening(listeningChanged);
   if (window.board && window.board.onTurn) window.board.onTurn(turnsChanged);
   if (window.board && window.board.onWork) window.board.onWork(workChanged);
+  if (knowRoute()) { window.board.onKnowledge(readKnowledge); readKnowledge(); }
   if (hashTab() && window.board && window.board.team) openTeamAddress(hashTab());
   else loadTeam();
 })();
