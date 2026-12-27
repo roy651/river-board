@@ -227,6 +227,10 @@ shows a line for it, three at most until you unfold the rest. The line goes when
 - **The name is that session's** from the moment you press Connect, also over a restart of the server. While it has the name, a waiter
   of any other session is refused under it, also of one that had the name before and was resumed. After `/clear` the new conversation in
   the same window keeps the name.
+- **Where an open session is**: connected, it has a tab, also without a card. After Connect it has a line until it listens. Else Find running
+  sessions lists it, with Connect and the name it had last while that is free. One whose tab you removed is listed there only. One
+  that stopped listening keeps its tab, marked "not listening", and the i on the tab has **Connect again**, or what to type in it. When
+  the line says "Write any message in that session once", the session hears of Connect after that turn.
 - **Not this one** is kept by the conversation's id, also when you resume it.
 - **After that** the hook looks after the session: when a reply or a due card waits and its waiter has been gone for a minute, the
   hook wakes it. It says the same thing twice at most, ten minutes apart, and leaves 30 seconds between two wakes.

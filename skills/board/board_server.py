@@ -825,7 +825,8 @@ class Store:
         """The batch with meta/tabs, when it or `sessions` give a session a tab that has none yet."""
         given = [doc for collection, doc_id, doc in planned if collection == "meta" and doc_id == board_tabs.DOCUMENT]  # a restore's
         kept = board_tabs.sessions_of(given[0]) if given else self.tabs()
-        after = sorted((set(kept) | board_tabs.sessions_in(planned) | set(sessions)) - {self.home_session()})
+        connected = self.connect.connected_names() if self.connect else []
+        after = sorted((set(kept) | board_tabs.sessions_in(planned) | set(sessions) | set(connected)) - {self.home_session()})
         if after == sorted(kept):
             return planned
         return [entry for entry in planned if entry[:2] != ("meta", board_tabs.DOCUMENT)] + [self.tabs_doc(after)]

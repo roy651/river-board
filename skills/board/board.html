@@ -1171,6 +1171,7 @@ function cardSession(s) { return s.owner && s.owner !== listening.home ? s.owner
 const NOT_LISTENING_AFTER_MS = 60000;
 const BUSY_AWAY_MS = 600000;
 const pageOpenedAt = Date.now();
+let offers = [];    // the sessions that are not connected (board_connect.py), which comes with onListening
 const leftAt = {};  // session name -> Date.now() when the page last saw its waiter leave
 function listeningChanged(now) {
   for (const name of listening.sessions) if (!now.sessions.includes(name)) leftAt[name] = Date.now();
@@ -1189,6 +1190,7 @@ function isBusy(session) {
 }
 function notListening(session) {
   if (!session || waits(session) || boardRuns(session)) return false;
+  if (offers.some(o => o.tab === session)) return true;  // it is open and lost its waiter, by the server's same rule, also without a card
   // A card that follows a teammate waits for the hub, not for its session.
   if (!state.streams.some(s => !s.archived && cardSession(s) === session && !(s.team && s.team.role !== "recipient"))) return false;
   const since = session in leftAt ? leftAt[session] : pageOpenedAt;
@@ -5981,7 +5983,7 @@ function drawPlacePanel() {
   who.append(el("span", stopOf(session) || notListening(session) ? "err" : null, word));
   const parts = { sessionTitle: [document.createTextNode(name)],
     placeFacts: [el("span", null, entry ? "Run by" : "Session"), who, el("span", null, "Cards"), el("span", null, cards.length + " open" + (need ? ", " + need + (need === 1 ? " needs" : " need") + " you" : ""))],
-    sessionBody: entry ? [] : sessionDetail(session), placeDo: placeActions(place) };
+    sessionBody: entry ? [] : [...connectAgain(session), ...sessionDetail(session)], placeDo: placeActions(place) };
   for (const [id, nodes] of Object.entries(parts)) {
     const box = document.getElementById(id), next = box.cloneNode(false); next.append(...nodes);
     if (!next.isEqualNode(box)) box.replaceChildren(...next.childNodes);
@@ -6042,6 +6044,19 @@ function driveAbout(name) {
   const lines = [problem ? drive.name + " reads your cards at its next prompt. " + sentence(problem) : problem === "" ? "The board runs it. " + about : ""].filter(Boolean).map(text => el("p", "hint", text));
   if (problem === "" && lines.length && driveKnown(drive).optOutUrl) lines[0].append(" ", googleLink(driveKnown(drive).optOutUrl));
   return lines.concat(problem === "" ? watchLink(name) : []);
+}
+// For a session that is open and lost its waiter (`tab` of its offer): Connect again, or what to type in it. And how far that is.
+function connectAgain(name) {
+  const offer = offers.find(o => o.tab === name) || offers.find(o => o.name === name && (o.state === "connecting" || o.state === "late"));
+  if (!offer) return [];
+  const box = el("div", "offer"), words = el("span", "offerwords"), act = el("div", "offerdo");
+  words.append(offer.tab ? "Its session is open and does not listen." : offer.state === "late" ? "It does not listen yet." : "Connecting it.");
+  if (offer.hears === false && !offer.tab) words.append(" " + HEARS_LATER);
+  if (offerErrors[offer.sid]) words.append(el("div", "err", offerErrors[offer.sid]));
+  if (offer.type && (offer.state === "late" || !offer.reached)) act.append(el("label", null, "Type in it"), el("pre", null, offer.type), copyButton(offer.type));
+  if (offer.reached && offer.state !== "connecting") act.append(offerButton("tabconnect-" + name, "Connect again", () => answerOffer(offer.sid, { answer: "connect", name }), "small primary"));
+  box.append(words, act);
+  return [box];
 }
 function sessionDetail(name) {
   const found = sessionRecord(name), about = driveAbout(name);
@@ -7522,11 +7537,13 @@ document.getElementById("nsCancel").addEventListener("click", () => { newForm.hi
 // The sessions that are not on the board (board_connect.py), above the cards: `offers`, which comes with onListening. Each is a line
 // with Connect, under the name in its box, and "Not this one". After Connect the line says how far it is, and it goes when the session
 // listens. More than OFFERS_SHOWN are folded. "Find running sessions" adds those that began before the board could know of them, on the
-// whole machine: `place` says where a session stands (board_found.py). Connect for one "elsewhere" joins its folder, so the line says
+// whole machine: `place` says where a session stands (board_found.py). One with a `tab` is on the board and lost its waiter: its tab's
+// panel offers Connect again (connectAgain), and a line shows only when it was found. Connect for one "elsewhere" joins its folder, so the line says
 // first what that means, and after it waits for the session's next turn, with Cancel.
 const OFFERS_SHOWN = 3, offersBox = document.getElementById("offers");
 const offerNames = {}, offerErrors = {};   // by session id: what the person typed as its name, and why the board refused
-let offers = [], allOffers = false, findSaid = "", offersDrawn = "";
+let allOffers = false, findSaid = "", offersDrawn = "";
+const HEARS_LATER = "It hears of it after its next turn. If it does nothing now: Write any message in that session once, then it joins.";
 function offerButton(id, label, press, look) {
   const b = el("button", look || "small", label); b.type = "button"; b.id = id;
   b.addEventListener("click", async () => { b.disabled = true; await press(); b.disabled = false; });
@@ -7536,7 +7553,7 @@ async function answerOffer(sid, body) {
   delete offerErrors[sid];
   try { const done = await window.board.connect.answer(Object.assign({ sid }, body)); if (done && done.said) findSaid = done.said; }
   catch (e) { offerErrors[sid] = "Not done: " + (e && e.message || "the board's server did not answer") + "."; }
-  drawOffers();
+  drawOffers(); drawPlacePanel();
 }
 // What Connect does to the folder of a session elsewhere.
 function joinWords(offer, how) {
@@ -7560,13 +7577,15 @@ function offerWords(offer) {
   else if (offer.state === "ended") words.append(who, " ended before it joined as " + offer.name + ".");
   else if (offer.state === "connecting") words.append("Connecting ", who, " as " + offer.name + ". It shows here until it listens.");
   else if (late) words.append(who, " does not listen as " + offer.name + " yet. It may be in the middle of a turn, or wait for you in its window.");
-  else if (!offer.reached) words.append(offer.place && offer.place !== "here" ? "Running, on no board: " : "Running, not on this board: ", who);
+  else if (offer.tab) words.append(who, " is open and does not listen as " + offer.tab + " any more.");
+  else if (!offer.reached || offer.found) words.append(offer.place && offer.place !== "here" ? "Running, on no board: " : "Running, not on this board: ", who);
   else words.append("New session in this folder: ", who);
   const about = [offer.title ? offer.agent : "", offer.folder && "in " + offer.folder, offer.at && "since " + showTime(offer.at, Date.now() - logTime(offer.at) < 43200000 ? "time" : "stamp"), offer.doing].filter(Boolean).join(", ");
   words.append(" ", el("span", "offermeta", about));
   if (offer.place && offer.place !== "here") { const text = offerPlaceWords(offer); if (text) words.append(el("div", "offermeta", text)); }
   else if (offer.type && !offer.reached) words.append(el("div", "offermeta", offer.type === "/reload-plugins" ? "The board cannot reach it yet. After this and any message, it shows here with Connect." : "It was sent away here before."));
   if (!offer.wakes && offer.reached) words.append(el("div", "offermeta", offer.agent + " reads what you write at its next turn. Connect gives it its name on the board."));
+  if (offer.hears === false && offer.place !== "elsewhere" && (late || offer.state === "connecting")) words.append(el("div", "offermeta", HEARS_LATER));
   if (offerErrors[offer.sid]) words.append(el("div", "err", offerErrors[offer.sid]));
   return words;
 }
@@ -7595,7 +7614,7 @@ function offerLine(offer) {
   return line;
 }
 function drawOffers() {
-  const shown = settingsDoc().offerSessions === false ? [] : offers, now = JSON.stringify([shown, allOffers, findSaid, offerErrors]);
+  const shown = settingsDoc().offerSessions === false ? [] : offers.filter(o => !o.tab || o.found), now = JSON.stringify([shown, allOffers, findSaid, offerErrors]);
   if (now === offersDrawn) return;   // a line with the person's cursor in it is drawn again only when something changed
   offersDrawn = now;
   const focused = offersBox.contains(document.activeElement) ? document.activeElement.id : "";
@@ -7636,7 +7655,11 @@ if (window.board && window.board.connect) {   // not with a server of an older v
   offerRow.append(label, offerInfo, offerTip);
   document.getElementById("echoReplies").closest("label").after(offerRow);
   document.getElementById("addArea").after(findSessions);
-  window.board.onListening((now) => { offers = now.offers || []; showOfferSetting(); });
+  window.board.onListening((now) => {
+    const lost = JSON.stringify(offers.map(o => o.tab || ""));
+    offers = now.offers || []; showOfferSetting(); drawPlacePanel();
+    if (lost !== JSON.stringify(offers.map(o => o.tab || ""))) setTimeout(render, 0);  // the mark on its tab, once the page has loaded
+  });
 }
 
 // The form is drawn once, not by render(), so its files are drawn on their own.

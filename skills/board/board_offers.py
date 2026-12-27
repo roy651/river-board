@@ -8,7 +8,7 @@ In .claude/board/connect/:
   hook, `told` the press that hook handed to the session last, and `woke` what it woke the session for, each with how
   often and when.
 - answers.json, what the person said of each: {"<session id>": {"answer": "connect" or "no", "name", "at"}}. The server writes it,
-  and nobody else. `joins` is there when that Connect also joined the session's folder to this board, {folder, name, at, pid} of the
+  and nobody else. "removed" is the answer of a session whose tab the person removed: its hook waits on, and only Find lists it. `joins` is there when that Connect also joined the session's folder to this board, {folder, name, at, pid} of the
   session as it was found, `made`: whether the folder had no .claude before, and `joined`: whether its pointer was there
   already. It is null once the session listened by itself. `over` is there on one that joined a folder and whose name the person gave to
   another session since: it only keeps the line with Cancel. The newest answer with a name says which conversation the name was given to.

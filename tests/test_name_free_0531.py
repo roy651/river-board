@@ -225,8 +225,10 @@ class MarkTest(NameBase):
         self.assertEqual(self.waiter_gets("web-shop", ALPHA_ID), 409)   # between two waiters of the new one
         self.assertEqual(self.has_the_name("web-shop"), OTHER_ID)
         self.assertEqual(self.waiter_gets("web-shop", OTHER_ID), "event: presence")
-        # The page offers the old session as one that is not on the board, under another name.
-        row = self.rows()[ALPHA_ID]
+        # The old session, whose tab was removed, is not offered by itself. Find lists it, under another name.
+        self.assertNotIn(ALPHA_ID, self.rows())
+        self.lists((ALPHA_ID, self.project, {}))
+        row = self.find()[ALPHA_ID]
         self.assertEqual((row["state"], row["name"] == "web-shop"), ("new", False))
 
     def test_without_another_session_the_old_one_ends_once_and_then_comes_back(self):
@@ -402,7 +404,7 @@ class GivenTest(NameBase):
         self.new_session()
         self.press(OTHER_ID, name="web-shop")
         self.close_tab("web-shop")
-        self.assertEqual(board_offers.answer_of(self.project, OTHER_ID), {})
+        self.assertEqual((board_offers.connected_name(self.project, OTHER_ID), self.rows()), (None, {}))
         self.assertEqual(self.waiter_gets("web-shop", OTHER_ID), "event: tabclosed")   # its hook had told it already
         self.assertEqual(self.waiter_gets("web-shop", ALPHA_ID), "event: presence")
 
