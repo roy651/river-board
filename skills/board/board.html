@@ -7954,9 +7954,9 @@ function knowButton(id, words, look, press) {
   });
   return b;
 }
-function wrongWords(e) { return e instanceof TypeError ? SERVER_DOWN : e && e.noAnswer ? NO_ANSWER : sentence(e && e.message || "the board's server refused"); }
-function sentence(words) { return words[0].toUpperCase() + words.slice(1) + (/[.!?]$/.test(words) ? "" : "."); }
-function wrongKnow(words) { const line = document.getElementById("knowWrong"); if (line) { line.textContent = sentence(words); line.hidden = false; } }
+function wrongWords(e) { return e instanceof TypeError ? SERVER_DOWN : e && e.noAnswer ? NO_ANSWER : capitalSentence(e && e.message || "the board's server refused"); }
+function capitalSentence(words) { return words[0].toUpperCase() + words.slice(1) + (/[.!?]$/.test(words) ? "" : "."); }
+function wrongKnow(words) { const line = document.getElementById("knowWrong"); if (line) { line.textContent = capitalSentence(words); line.hidden = false; } }
 // Where an entry comes from, with a way to its card, and whose words it has to do with.
 function fromLine(from) {
   const line = el("div", "wait"), card = from.fromWorkspace === (know && know.workspace) && from.fromStream ? state.streams.find(s => s.id === from.fromStream) : null, by = from.fromBy === "you" || !from.fromBy ? "you" : from.fromBy;

@@ -859,6 +859,11 @@ const sources = {};
 globalThis.EventSource = class { constructor() { sources.last = this; } addEventListener(name, handler) { this["on" + name + "Event"] = handler; } };
 """
 
+    def test_no_function_of_the_page_is_defined_twice(self):
+        """The later one takes the place of the first everywhere, without an error."""
+        names = re.findall(r"^(?:async )?function (\w+)\(", PAGE.read_text(encoding="utf-8"), re.MULTILINE)
+        self.assertEqual(sorted({name for name in names if names.count(name) > 1}), [])
+
     def test_page_unseen_compares_times(self):
         self.start_server()
         script = self.NODE_PRELUDE + page_function("logTime") + "\n" + page_function("unseen") + """

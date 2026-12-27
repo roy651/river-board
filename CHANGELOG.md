@@ -6,6 +6,17 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.58.0 (2026-12-28)
+
+- **Discussions.** The team's tab has a group for cards that belong to the whole team, on any topic. Everybody writes in the chat, whoever opened one keeps its summary and closes it with one sentence, and anybody opens it again. New discussion is in the
+  menu of the plus button. Your team's server needs 0.55.0 or newer.
+- Type "@" to name somebody, also somebody who has just joined. They see it on the team's tab, and on their phone when they are away: who named them, and no word of it. The board says when a name fits nobody, and when a person's board is too old to show
+  it (this needs a 0.58.0 team server).
+- New lines show on discussions you started, wrote in, were named in or follow. Mute stops that.
+- What you write while the team's server is away goes out by itself later. Words you began on a discussion that somebody deletes stay in its place. When you leave the team, the page says what was not posted, and you can copy it.
+- **Your agent sees nothing of a discussion.**
+- A menu or a panel of a card stays under the page's header in a low window, and scrolls when it is higher than the room.
+
 ## 0.57.0 (2026-12-27)
 
 - **Your own rules, for every agent.** A rule you keep is given to each session at its start, for Claude Code, Codex, Bob and Antigravity alike, for this workspace or everywhere, and again after its conversation
