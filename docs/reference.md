@@ -796,7 +796,7 @@ Bob in its next prompt. A turn of a session you run yourself is not ended, nor o
 can open the card again by itself. When you write on it, it may. A question of the board's that holds Bob back for other cards too, such as "Bob could
 not finish", moves to the next of them.
 
-The button is not on every card. A card its session finished has Read. A teammate's note has Done..., which asks what to tell them, or
+The button is not on every card. A card its session finished has Read. A teammate's note has "Done, tell Avery...", which asks what to tell them, or
 its buttons on Needs you while nobody took it. A card that follows a teammate's card ends with Stop tracking, or by itself.
 A card that waits for the answers to a note you sent ends with Stop waiting, or by itself: it is done, the others are told nothing, and an
 answer that still comes brings it back to you. A done or archived card has
@@ -1810,15 +1810,15 @@ team's page. The link may be `http` or `https`.
   - **Answer** sends the box's text. It ends the wait of the one who asked, and the note leaves your inbox.
   - **Make it a card** puts it on your board, under one of your cards (it is numbered under that card and goes to
     that card's session), else on the board of your card it is about, or the board you choose. The page opens the card and says where it is, and the one who asked sees
-    that you work on it. The card keeps Answer, which leaves the card where it is, and Done... "Reply to all", for a note to several people, is in its Actions menu and sends what stands in the answer box.
+    that you work on it. You answer from the card's own box then (see [One box](#one-box)), which leaves the card where it is.
   - A note for information has **Read** alone, and its sender hears nothing.
-- An answer empties the box at the press and goes once; a refused one brings the text back. An empty box says "Write the answer first".
+- A send empties the box at the press and goes once; a refused one brings the text back. An empty box says "Write the answer first".
 - **A note that looks like it holds a secret is held**, wherever it is on its way to a teammate, by the rules of a shared card. All that goes out is read, also the first line of an earlier note and the area's name: the page says what it looks like, and
   "Send anyway" sends it. The board's own token, its token of the team and an invite link never go out.
 - Move under... lists every open numbered card but the one the card is under already; a move the board refuses says
   why in the form.
 - A reply, take or done the hub refuses for good adds the line "Not delivered: <why>" on the note card.
-- A note you took is finished by you alone. Done..., or Read when a session finished the work, asks "Tell Avery it is done?" with
+- A note you took is finished by you alone. "Done, tell Avery..." in the Actions menu, or Read when a session finished the work, asks "Tell Avery it is done?" with
   a text box: Send and done, or Done without a word. Nothing else goes to the sender, whatever a session wrote on the card.
 - The same words of one person on one note within a minute count as one reply: a board of 0.42.0 or older can send a
   reply once more for each press. The line in the Chat says how often it came. When your own press finds that its note or
@@ -1830,12 +1830,27 @@ team's page. The link may be `http` or `https`.
 - The hub stamps each recipient's status in `notes/<id>.json` with `takenAt` and `doneAt` (ISO UTC), the first time
   only. A done without a take sets both. Notes from before 0.37.0 have none.
 
+### One box
+
+A card has one text box, at its foot, and beside it stands who gets the words. "To" offers your agent, which is always the start, and the people this card has to do with: the sender of the note it was made
+from, everyone who got that note, whom the card waits on, and whose answer it holds. A card without any of them shows no choice.
+
+- The button says who gets it: "Send to Claude", "Answer Avery", "Send to Avery and Blake". While a colleague is chosen, the box and the button have a colleague's colour.
+- What you typed stays when you change the choice. After a send the choice is back at your agent.
+- **Write back** and **Write again** set the box to these people. "I wait for an answer" or "Just so you know" stands above it then.
+- Files go to your agent only.
+- When the exchange ends while you write to somebody, the words stay, and a line says that they go to your agent now.
+- A send that failed stands above the box with the name of the one it was for.
+
+A note in the inbox that is no card yet has a box to its sender, and an ask of your agent keeps its own answer field.
+
 ### What your agent sees of a teammate's words
 
 **Only you hand a teammate's words to your agent.** A note, an answer and a line in the chat land on the card for you. They start no turn, for Claude Code, Codex, Bob
 and Antigravity alike. For the push to your phone alone the home session's waiter wakes, and hears who wrote and the card's number. Until you pass them on, the board's commands and the prompts it makes say in their place: "Avery answered. Not passed on to you."
 
-- **Send to Claude** (your agent's name) stands under an answer, with a box for what the agent should do with it, on a card made from a note ("Send the note to Claude"), and beside each line of a teammate
+- On the card's box the line **With Avery's note**, or "With Avery's answer", has a tick, off at first. With the tick the words go along with yours, and the box may stay empty. **Send to Claude** (your agent's name) under an
+  answer sets that tick, and pressed again sends. It also stands beside each line of a teammate
   in the chat. The agent gets the words with yours, in one note on the card, and sees them on the card from then on. The answer counts as read. The same words go on once.
 - This covers `get`, `list`, `query`, `status`, `check`, `digest`, `overview-input`, `snapshot` (`open.md` and `archived.md`), `mirror`, `push-text` and `wait`, the hooks, the replies handed to Bob, Antigravity and
   Codex, and the rest of the card around what you press Explain on. It covers copies of the words too: the title and the Summary of a card made from a note, the title of a teammate's card you follow or wait on,
@@ -1843,7 +1858,7 @@ and Antigravity alike. For the push to your phone alone the home session's waite
 - A session that writes such a card whole gives back what it was shown, and the board puts the words back in their place. A write that would show them, or that sets `passedOn`, is refused, and so is one that closes, changes or deletes a wait or an answer you have not read.
 - **What you ask for reads teammates' texts**: "Write overview" (and your tick "Overview in the morning digest") gives the cards the team shares to the agent that writes it, and Explain gives the very text you pressed it on
   to a call that has no tools.
-- Texts from before 0.55.0 count as not passed on. On a card you took over before, press "Send the note to Claude" once.
+- Texts from before 0.55.0 count as not passed on. On a card you took over before, send the note on with that tick once.
 - **It is a rule of the board's commands, not a wall.** The files in `.claude/board/data` and `snapshot.json` hold the words as they came, and an agent that reads files or asks the board's
   server for whole documents (`?whole=1`, as the page does) finds them. The skill tells it not to.
 

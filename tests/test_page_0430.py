@@ -73,22 +73,22 @@ finish(result);
         result = self.probe(fixture, """
 let answer; window.board.team.done = (body) => { calls.push(["done", body]); return new Promise(done => { answer = done; }); };
 byId("head-note-n1").click(); await wait(50);
-const result = { before: buttons(byId("notebar-note-n1").querySelector(".teamform")) };
+const result = { before: buttons(byId("notebar-note-n1").querySelector(".noterow")).slice(0, 1) };
 byId("read-fin").click(); await wait(50);
-const form = byId("tell-note-n1");
+const form = byId("tell-note-n1"); result.panel = byId("panel-note-n1").contains(form);
 result.form = [form.firstChild.textContent, byId("telltext-note-n1").value, buttons(form), document.activeElement.id];
 type(byId("telltext-note-n1"), "  "); result.empty = button(form, "Send and done").disabled;
 type(byId("telltext-note-n1"), "It is out"); render();
-button(byId("tell-note-n1"), "Cancel").click(); await wait(20); result.back = byId("teamtext-note-n1").value; byId("read-fin").click(); await wait(20); result.again = byId("telltext-note-n1").value;
+button(byId("tell-note-n1"), "Cancel").click(); await wait(20); result.back = [byId("ask-note-n1").value, byId("to-note-n1").value]; byId("read-fin").click(); await wait(20); result.again = byId("telltext-note-n1").value;
 const send = button(byId("tell-note-n1"), "Send and done"); send.click(); await wait(30);
 result.waiting = [buttons(byId("tell-note-n1")), byId("tell-note-n1").textContent];
 send.click(); answer({}); await wait(30);
 result.gone = !byId("tell-note-n1");
 finish(result);
 """)
-        self.assertEqual(result["before"], ["Send the note to Claude", "Answer", "Done..."])
+        self.assertEqual((result["before"], result["panel"]), (["Send to Claude"], True))
         self.assertEqual(result["form"], ["Tell Alice it is done?", "Released, all green", ["Send and done", "Done without a word", "Cancel"], "telltext-note-n1"])
-        self.assertEqual((result["back"], result["again"]), ("It is out", "It is out"))
+        self.assertEqual((result["back"], result["again"]), (["It is out", "sender"], "It is out"))
         self.assertEqual((result["empty"], result["waiting"], result["gone"]), (True, [[], "You, sending to AliceIt is out"], True))
         self.assertEqual([call for call in result["calls"] if call[0] in ("done", "batch")], [["done", {"card": "note-n1", "text": "It is out", "tell": True}]])
 
@@ -170,12 +170,12 @@ finish(Object.assign(result, { sends: sends.map(({ draft, keepOpen, ...body }) =
 const sends = []; let answer, refuse;
 window.board.team.reply = (body) => { sends.push(body); return new Promise((done, no) => { answer = done; refuse = no; }); };
 byId("head-note-n1").click(); await wait(50);
-const box = () => byId("teamtext-note-n1"), press = () => button(byId("notebar-note-n1"), "Answer").click();
+const box = () => byId("ask-note-n1"), press = () => { byId("to-note-n1").value = "sender"; byId("to-note-n1").dispatchEvent(new Event("change")); byId("send-note-n1").click(); };
 type(box(), "It is"); press();
 // The board's event draws the card again before the answer is here: on 12-22 the text and an enabled button came back so.
 state.talk = [""" + str(line).replace("'", '"') + """]; render();
-const result = { pressed: [box().value, button(byId("notebar-note-n1"), "Answer").disabled] };
-press(); press(); answer({}); await wait(30); result.after = [box().value, document.querySelector(".replied").textContent]; press(); result.asked = byId("notebar-note-n1").textContent.includes("Write the answer first");
+const result = { pressed: [box().value, sends.length] };
+press(); press(); answer({}); await wait(30); result.after = [box().value]; press(); result.after.push(document.querySelector(".replied").textContent); result.asked = byId("notebar-note-n1").textContent.includes("Write the answer first");
 // A lost answer: the text comes back, and the same text goes again under the same id. With words typed since it stands above them.
 type(box(), "And the lab"); press(); refuse(new Error("lost")); await wait(30); result.back = box().value; press(); answer({}); await wait(30);
 type(box(), "One"); press(); type(box(), "two"); refuse(new Error("lost")); await wait(30); result.both = [box().value, document.querySelector('[id^="notsent-"] .txt').textContent];
@@ -183,7 +183,7 @@ type(box(), "One"); press(); type(box(), "two"); refuse(new Error("lost")); awai
 type(box(), "Any news?"); press(); answer({}); await wait(30); type(box(), "Any news?"); press(); answer({ again: true }); await wait(30); result.again = byId("movedText").textContent;
 finish(Object.assign(result, { sends }));
 """)
-        self.assertEqual((result["pressed"], result["after"][0], result["asked"], result["back"], result["both"]), (["", True], "", True, "And the lab", ["two", "One"]))
+        self.assertEqual((result["pressed"], result["after"][0], result["asked"], result["back"], result["both"]), (["", 1], "", True, "And the lab", ["two", "One"]))
         self.assertIn("16:44: It is", result["after"][1])
         self.assertEqual([send["text"] for send in result["sends"]], ["It is", "And the lab", "And the lab", "One", "Any news?", "Any news?"])
         ids = [send["clientId"] for send in result["sends"]]

@@ -3221,7 +3221,7 @@ class TeamLink:
         return next((str(entry["title"]) for entry in self.fyis_sent() if entry.get("id") == note_id and entry.get("title")), first)
 
     def pass_on(self, body):
-        """Send to <agent>, on a teammate's words: the only way by which an agent gets to see them (board_passed.py). {card, item or line, seen, text}: the
+        """Send to <agent>, on a teammate's words: the only way by which an agent gets to see them (board_passed.py). {card, item or line, seen, text, files}: the
         words of an ask (those the page showed, `seen`) or of one line in the chat, with what the person says of them. The card's session gets
         both in a note of the person's, each word once: `there` says that it has them already, and `again` that this press (`clientId`) came before. The ask of an answer is read with that."""
         text = body["text"].strip() if isinstance(body.get("text"), str) else ""
@@ -3250,7 +3250,11 @@ class TeamLink:
             passed = [{"by": (line["data"].get("by") or {}).get("name"), "at": line["data"].get("at"), "text": line["data"].get("text")} for line in sorted(lines, key=lambda line: str(line["data"].get("at")))]
             reply = {"stream": card["id"], "kind": "question", "askedBy": "you", "title": (text or said)[:90], "reply": text or said, "status": "answered", "order": board_waits.order_now(),
                      "repliedAt": at, "passed": passed}
-            self.store.write(writes + [{"op": "add", "collection": "items", "data": reply}, talk(card["id"], "you", "note", (text + "\n\n" if text else "") + said, at, doc_id=press)])
+            files = [file for file in body["files"] if isinstance(file, dict)] if isinstance(body.get("files"), list) else []
+            told = talk(card["id"], "you", "note", (text + "\n\n" if text else "") + said, at, doc_id=press)
+            if files:  # what the person attached to their own words, as on any note
+                reply["files"] = told["data"]["files"] = files
+            self.store.write(writes + [{"op": "add", "collection": "items", "data": reply}, told])
             waiting = self.note_answers(card["id"], item["id"]) if item and board_waits.is_ordinary(card) else []
             left = self.read_answers(card, waiting, body.get("seen"), "Sent to the agent", say=False)["left"] if waiting else 0
         return {"card": card["id"], "passed": len(lines), "left": left}

@@ -85,6 +85,17 @@ class AskCardTest(NotesCase):
         self.until(lambda: "reply-" + first in self.docs(self.asker, "streams"))
         self.assertEqual(self.asker.card("reply-" + first)["team"]["sentFrom"], "w12")
 
+    def test_a_file_goes_along_with_the_words_the_person_passes_on(self):
+        """The card's one box takes files for the agent also when a colleague's note goes along."""
+        blake, files = self.joined("Blake"), [{"id": "f1", "name": "plan.txt", "type": "text/plain", "size": 3}]
+        note = self.team(blake, "send", to=["alice"], text="Look at the plan")["note"]
+        self.arrived(self.asker, note)
+        self.team(self.asker, "take", card="note-" + note)
+        self.team(self.asker, "passon", card="note-" + note, item="note-" + note, text="Compare it with mine", files=files + ["no file"], clientId="press-0123456789")
+        [reply] = [item for item in self.docs(self.asker, "items").values() if item.get("passed")]
+        line = self.docs(self.asker, "talk")["pass-press-0123456789"]
+        self.assertEqual((reply["reply"], [one["text"] for one in reply["passed"]], reply["files"], line["files"]), ("Compare it with mine", ["Look at the plan"], files, files))
+
     def test_an_fyi_from_no_card_makes_none(self):
         self.joined("Blake")
         for body in ({"fyi": True}, {"fyi": True, "track": True}, {"expects": "read"}, {"expects": "read", "track": True}):  # the page, and board.py with each of its options

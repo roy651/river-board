@@ -619,7 +619,7 @@ finish(out);
         self.assertNotIn("used up", result["old"])
 
     def test_a_short_row_keeps_the_fullest_agent_then_an_icon(self):
-        for width, more, agent, icon in ((1400, True, True, False), (650, False, True, False), (330, False, False, True)):
+        for width, more, agent, icon in ((1400, True, True, False), (500, False, True, False), (330, False, False, True)):
             result = self.probe(self.usage(self.TIGHT), """
 finish({ more: [...strip().querySelectorAll(".more")].some(seen), agent: seen(strip().querySelector(".usage-bad")), icon: seen(strip().querySelector(".useicon")), wide: document.documentElement.scrollWidth > innerWidth, label: strip().getAttribute("aria-label") });
 """, width)

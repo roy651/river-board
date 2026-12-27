@@ -386,7 +386,7 @@ finish(out);
             for case, look in result.items():
                 with self.subTest(width=width, case=case):
                     self.assertEqual(look["team"][:3], look["board"][:3])
-                    self.assertEqual((look["back"], look["team"][3]), (look["board"], "teamSec"))
+                    self.assertEqual((look["back"], look["team"][3]), (look["board"], "teamSec" if "no tabs" in case else "boardTabs"))  # the tabs stay on the team's page
                     self.assertNotEqual(look["board"][3], "teamSec")
                     # 0.51.1 had 28 px or more above the title.
                     self.assertLessEqual(look["board"][0], 18)

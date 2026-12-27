@@ -147,18 +147,6 @@ line.querySelector("button").click(); await wait(50); finish(Object.assign(resul
 """)
         self.assertEqual((result["line"], result["none"], result["chosen"], result["open"]), ("To your note from W9 Card w9", None, "tab-s:", True))
 
-    def test_reply_to_all_is_in_the_menu_of_a_note_made_a_card(self):
-        note, first = team_note("note-n1", "idle", to=[{"id": "bob", "name": "Bob"}, {"id": "cara", "name": "Cara"}])
-        first["reply"] = "Taken"
-        result = self.look(self.fixture([note, card("w1", 1, "idle")], [first]), """
-byId("tab-s:").click(); await wait(30); byId("head-note-n1").click(); await wait(50); const entry = () => { byId("actions-note-n1").click(); return button(byId("actionsmenu-note-n1"), "Reply to all"); };
-const result = { buttons: buttons(byId("notebar-note-n1")).filter(t => t === "Reply to all").length }; entry().click(); await wait(30); result.empty = byId("notebar-note-n1").textContent.includes("Write the answer first");
-type(byId("teamtext-note-n1"), "On it"); entry().click(); await wait(30); finish(result);
-""")
-        self.assertEqual((result["buttons"], result["empty"]), (1, True))
-        self.assertEqual([(body["text"], body["all"]) for name, body in result["calls"] if name == "reply"], [("On it", True)])
-
-
     def test_the_card_of_what_the_person_asked_works_as_any_card(self):
         asked = card("ask-n6", 86, "idle", title="Ask Alice: which version?", private=True, team={"role": "asked", "noteId": "n6", "sentFrom": "w9"})
         result = self.look(self.fixture([asked, card("w9", 9, "done")], [answer("ask-n6", ALICE, ALICE)]), """

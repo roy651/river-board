@@ -910,7 +910,7 @@ class TeamPageTest(unittest.TestCase):
 
     def team_script(self):
         page = test_board.PAGE.read_text()
-        names = ["whoName", "teamJoined", "teamCall", "underChoices", "underSelect", "teamItem", "answersHere", "heldLine", "heldBack", "isUnblockAsk", "teamControls", "replyToNote", "sendNoteReply", "takenNote",
+        names = ["whoName", "teamJoined", "teamCall", "underChoices", "underSelect", "teamItem", "answersHere", "heldLine", "heldBack", "isUnblockAsk", "teamControls", "takenNote",
                  "cardTeamButtons", "sendForm", "sendLabel", "receiverTicks", "namesOf", "reaches", "waitChoice", "sentWords", "memberName", "isNoteAnswer", "replyKeys", "moveForm", "hasNumber", "cardLabel", "telling", "pressId", "openPanel", "closePanel", "focusFirst"]
         return self.page_helpers(page) + "\n".join(test_board.page_function(name, page) for name in names) + """
 FakeNode.prototype.addEventListener = function (type, handler) { (this.on = this.on || {})[type] = handler; };
@@ -968,16 +968,10 @@ const item = (s, extra) => Object.assign({ id: s.id, stream: s.id, askedBy: "tea
   // An answer with an empty box sends nothing.
   drafts["team:note-n1"] = { reply: "  ", under: "" };
   await button(teamItem(item(group)), "Answer").on.click(); await tick();
-  // The card made from it keeps Answer in the note box, with Done, and Reply to all in its Actions menu, and hands the note to the agent.
+  // The card made from it has its Done in the menu, and its answers in the card's one box (test_one_box_0560).
   const taken = Object.assign({}, group, { state: "idle" });
   state.items = [item(group, { status: "closed" })];
-  result.taken = buttons(teamControls(taken, takenNote(taken)));
-  drafts["team:note-n1"] = { reply: "Not this week", under: "" };
-  await button(menuOf(taken), "Reply to all").on.click(); await tick();
-  drafts["team:note-n1"] = { reply: "On it", under: "" };
-  await button(teamControls(taken, takenNote(taken)), "Answer").on.click(); await tick();
-  await button(teamControls(taken, takenNote(taken)), "Send the note to Claude").on.click();
-  result.passed = buttons(teamControls(Object.assign({}, taken, { team: Object.assign({}, taken.team, { passedOn: "2026-12-27T10:00:00Z" }) }), takenNote(taken)));
+  result.taken = buttons(menuOf(taken));
   result.whoNames = [whoName({ who: "team", by: { name: "Alice" } }), whoName({ who: "claude" }), whoName({ who: "you" }), whoName({ who: "team" })];
   result.calls = calls;
   console.log(JSON.stringify(result));
@@ -989,10 +983,8 @@ const item = (s, extra) => Object.assign({ id: s.id, stream: s.id, askedBy: "tea
         # Under: not under a card, or one of the person's open numbered cards; never the note itself, a done card or another note.
         self.assertEqual(result["under"], ["", "w3"])
         self.assertEqual((result["fyi"], result["answers"], result["closed"]), (["Read"], ["Got it"], []))
-        self.assertEqual(result["calls"], [["take", {"card": "note-n1", "under": "w3"}], ["done", {"card": "note-n1", "text": "Reviewed"}], ["done", {"card": "note-n2"}],
-                                           ["reply", {"card": "note-n1", "text": "Not this week", "all": True}], ["reply", {"card": "note-n1", "text": "On it"}], ["passOn", "note-n1", {"item": "note-n1"}]])
-        self.assertEqual(result["taken"], ["Send the note to Claude", "Answer", "Done..."])  # Done asks what to tell Alice
-        self.assertEqual(result["passed"], ["Answer", "Done..."])
+        self.assertEqual(result["calls"], [["take", {"card": "note-n1", "under": "w3"}], ["done", {"card": "note-n1", "text": "Reviewed"}], ["done", {"card": "note-n2"}]])
+        self.assertIn("Done, tell Alice...", result["taken"])  # asks what to tell her
         self.assertEqual(result["whoNames"], ["Alice", "Claude", "You", "Teammate"])
 
     def test_send_and_move_forms(self):
@@ -1054,17 +1046,13 @@ const hint = (node) => find(node, n => n.tag === "span" && textOf(n) === "Write 
   drafts["team:note-n1"] = { reply: "  ", under: "" };
   await button(teamItem(item(group)), "Answer").on.click(); await tick();
   result.afterReply = hint(teamItem(item(group)));
-  drafts["team:note-n1"] = { reply: "", under: "" };
-  const taken = Object.assign({}, group, { state: "idle" });
-  await button(menuOf(taken), "Reply to all").on.click(); await tick();
-  result.afterAll = hint(teamControls(taken, takenNote(taken)));
   result.calls = calls;
   console.log(JSON.stringify(result));
 })();
 """
         result = self.run_page_code(script)
         self.assertEqual((result["track"], result["line"]), (["Got it"], "From Bob, on your note."))
-        self.assertEqual((result["before"], result["afterReply"], result["afterAll"]), (0, 1, 1))
+        self.assertEqual((result["before"], result["afterReply"]), (0, 1))
         self.assertEqual(result["calls"], [["done", {"card": "track-n4", "seen": ["undefined bob"]}]])  # the empty replies sent nothing
 
     def test_move_under_leaves_out_the_current_parent_and_says_why_a_move_is_refused(self):

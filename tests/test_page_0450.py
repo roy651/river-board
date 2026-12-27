@@ -120,7 +120,7 @@ finish(Object.assign(result, { sends: sends.map(({ clientId, ...body }) => body)
         self.assertEqual(result["start"], {"words": self.WORDS, "picked": [True, False], "types": "radio,radio", "ticks": 0, "hint": "This card shows whom it waits on, and the answer comes to it. You can go on with it meanwhile."})
         self.assertEqual((result["fyi"]["picked"], result["fyi"]["hint"]), ([False, True], "Nothing waits on your board. An answer still comes to this card."))
         self.assertEqual((result["about"]["words"], result["about"]["picked"]), (self.WORDS, [True, False]))
-        self.assertEqual(result["aboutHint"], "Nothing waits on your board. An answer still comes to your board, as a card of its own.")
+        self.assertEqual(result["aboutHint"], "Nothing waits on your board. An answer still comes to the team's tab, as a card of its own.")
         self.assertRegex(result["waits"], r"^Sent to Alice at \d\d:\d\d, and you wait for an answer\.$")
         self.assertRegex(result["told"], r"^Sent to everyone at \d\d:\d\d as an FYI: nothing waits\.$")
         self.assertTrue(result["closed"])
@@ -329,11 +329,11 @@ leftAt.beta = leftAt.gamma = 0; render(); finish({ beta: notListening("beta"), g
         result = self.probe(fixture, """
 byId("head-track-n1").click(); await wait(50);
 const text = (id) => byId(id).textContent, result = { two: text("src-track-n1-itrack-n1"), buttons: buttons(byId("src-track-n1-itrack-n1")).slice(1) };
-window.board.team.done = async (body) => { calls.push(["done", body]); result.seen = result.seen || body.seen; return { left: 1 }; };
+window.board.team.passOn = record("passOn", {}); window.board.team.done = async (body) => { calls.push(["done", body]); result.seen = result.seen || body.seen; return { left: 1 }; };
 button(byId("src-track-n1-itrack-n1"), "Got it").click(); await wait(50); result.said = byId("movedText").textContent; calls.pop();
-byId("head-note-n5").click(); await wait(50); type(byId("teamtext-note-n5"), "Begun to Alice");
+byId("head-note-n5").click(); await wait(50); type(byId("ask-note-n5"), "Begun to Alice"); byId("to-note-n5").value = "sender"; byId("to-note-n5").dispatchEvent(new Event("change"));
 const answer = byId("src-note-n5-ireply-n2"); result.answer = [text("src-note-n5-ireply-n2"), buttons(answer).slice(1)];
-button(answer, "That is all").click(); await wait(50); result.box = byId("teamtext-note-n5").value;
+button(answer, "That is all").click(); await wait(50); result.box = [byId("ask-note-n5").value, byId("to-note-n5").value];
 finish(result);
 """)
         for words in ("From Alice, Cara, on your note.", "Alice, 12-23 09:10 UTC", "test", "dfdffd"):
@@ -344,7 +344,7 @@ finish(result);
         self.assertEqual(result["said"], "One more reply came meanwhile. It is still here.")
         self.assertEqual([body for name, body in result["calls"] if name == "done"], [{"card": "note-n5", "seen": ["2026-12-23T09:12:00Z cara"], "item": "reply-n2"}])
         self.assertEqual(result["seen"], ["hub-Alice", "hub-Cara"])
-        self.assertEqual(result["box"], "Begun to Alice")  # the reply to the note's sender is still there
+        self.assertEqual(result["box"], ["Begun to Alice", "sender"])  # the reply to the note's sender is still there
 
     def test_a_card_being_renamed_keeps_its_date_inside(self):
         fixture = self.board([card("w1", 1, "you", title="A title that is long enough to fill the row of a card"), card("w2", 2, "idle")], [item("q", "w1")])

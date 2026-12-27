@@ -307,7 +307,7 @@ byId("nsTitle").value = "Lab work"; byId("nsText").value = "Set up the lab"; byI
 chooseTab(null); render(); await press("newStream"); await press("addCard"); result.onAll = byId("nsArea").value;
 finish(result);
 """)
-        self.assertEqual((result["menu"], result["first"], result["second"]), (["New card", "New board", "Add"], "addCard", "addArea"))
+        self.assertEqual((result["menu"], result["first"], result["second"]), (["New card", "New board", "Join a team", "Open a new team", "Add"], "addCard", "addArea"))
         # The tab's session first, only sessions the board knows; the names on cards without an area, and the team's.
         self.assertEqual(result["form"], ["areaName", "beta", ["home", "beta"], ["Infra", "Old tag"]])
         self.assertEqual(result["hint"], "2 cards with this name go in it, 1 of them done or archived. 2 of another session become beta's, which wakes once.")

@@ -67,16 +67,15 @@ const group = (id) => byId("head-" + id).closest(".stategroup").id, held = () =>
         result = self.probe(fixture, self.HELPERS + """
 byId("head-w1").click(); await wait(50); const root = () => byId("src-w1-ireply-n-w1"), result = { text: root().textContent, buttons: buttons(root()).slice(1) };
 button(root(), "That is all").click(); await wait(20);
-type(byId("passtext-reply-n-w1"), "Try it on the test shop"); button(root(), "Send to Claude").click(); await wait(20);
-button(root(), "Write back").click(); await wait(20); result.focus = document.activeElement.id; result.form = buttons(root()).slice(-2);
-type(byId("writetext-reply-n-w1"), "Which version?"); refuse = held(); button(root(), "Send to Alice").click(); await wait(30);
-result.held = [root().querySelector(".heldline").textContent, byId("writetext-reply-n-w1").value, state.error]; button(root(), "Send anyway").click(); await wait(30); result.gone = !byId("writetext-reply-n-w1");
+button(root(), "Send to Claude").click(); await wait(20); type(byId("ask-w1"), "Try it on the test shop"); byId("send-w1").click(); await wait(20);
+button(root(), "Write back").click(); await wait(20); result.focus = document.activeElement.id; result.form = [byId("send-w1").textContent, byId("to-w1").value];
+type(byId("ask-w1"), "Which version?"); refuse = held(); byId("send-w1").click(); await wait(30);
+const bar = byId("notebar-w1"); result.held = [bar.querySelector(".heldline").textContent, byId("ask-w1").value, state.error]; button(bar, "Send anyway").click(); await wait(30); result.gone = byId("ask-w1").value === "" && byId("to-w1").value === "";
 byId("tab-talk-w1").click(); await wait(50); result.links = [...document.querySelectorAll('[id^="passline-"]')].map(b => b.id); byId("passline-hub-l-w1").click(); await wait(20);
 finish(Object.assign(result, { sent: calls2.map(([name, body]) => { const { clientId, ...rest } = body; return [name, rest]; }), presses: calls2.filter(c => c[0] === "writeBack").map(c => c[1].clientId) }));
 """)
         self.assertIn("You asked: Does it work on your fork?", result["text"])
-        self.assertIn("Claude does not see this answer before you send it on.", result["text"])
-        self.assertEqual((result["buttons"][-3:], result["form"], result["focus"]), (["That is all", "Write back", "Send to Claude"], ["Send to Alice", "Cancel"], "writetext-reply-n-w1"))
+        self.assertEqual((result["buttons"][-3:], result["form"], result["focus"]), (["That is all", "Write back", "Send to Claude"], ["Send to Alice", "write:reply-n-w1:alice"], "ask-w1"))
         self.assertEqual(result["held"], ["Not sent: the text looks like it holds a GitHub token. Take it out, or send it as it is.Send anyway", "Which version?", ""])
         seen, item_id = ["hub-l-w1"], "reply-n-w1"
         back = {"card": "w1", "item": item_id, "text": "Which version?", "waits": True, "to": ["alice"], "seen": seen}
@@ -90,7 +89,7 @@ finish(Object.assign(result, { sent: calls2.map(([name, body]) => { const { clie
 for (const id of ["w1", "w2", "w3"]) byId("head-" + id).click(); await wait(50); const ask = byId("src-w1-ireply-n-w1"), result = { ask: buttons(ask).filter(t => t.length > 1).slice(-3), refused: buttons(byId("src-w3-ireply-n-w3")).slice(-2), line: buttons(byId("head-w2")).filter(t => t.includes("a")), closed: expanded.w2 };
 button(ask, "Keep waiting").click(); await wait(20); button(byId("src-w1-ireply-n-w1"), "Stop waiting").click(); await wait(20);
 button(byId("head-w2"), "Stop waiting").click(); await wait(20); button(byId("head-w2"), "Write again").click(); await wait(30); result.open = expanded.w2;
-type(byId("writetext-reply-n-w2"), "Did you see this?"); byId("writesend-reply-n-w2").click(); await wait(30);
+type(byId("ask-w2"), "Did you see this?"); byId("send-w2").click(); await wait(30);
 finish(Object.assign(result, { sent: calls2.map(([name, body]) => [name, body.item, body.waits, body.to, body.seen].filter(x => x !== undefined)) }));
 """)
         self.assertEqual((result["ask"], result["refused"], result["line"]), (["Write again", "Keep waiting", "Stop waiting"], ["Write again", "Stop waiting"], ["Write again", "Stop waiting"]))
@@ -105,11 +104,11 @@ finish(Object.assign(result, { sent: calls2.map(([name, body]) => [name, body.it
 openedStates.add("done"); for (const s of state.streams) expanded[s.id] = true; foldedStates.clear(); render(); await wait(50);
 const result = { done: buttons(byId("head-w1")).filter(t => t.includes("wait") || t.includes("Write")), passed: buttons(byId("src-w2-ireply-n-w2")).slice(-2), links: document.querySelectorAll('[id^="passline-"]').length };
 // It went on from the chat of another page a moment before: the words typed here stay.
-window.board.team.passOn = async () => ({ there: true }); type(byId("passtext-reply-n-w3"), "Try it"); byId("pass-reply-n-w3").click(); await wait(30);
-finish(Object.assign(result, { kept: byId("passtext-reply-n-w3").value, said: byId("movedText").textContent }));
+window.board.team.passOn = async () => ({ there: true }); byId("pass-reply-n-w3").click(); await wait(20); type(byId("ask-w3"), "Try it"); byId("send-w3").click(); await wait(30);
+finish(Object.assign(result, { kept: byId("ask-w3").value, said: byId("movedText").textContent }));
 """)
         self.assertEqual((result["done"], result["passed"], result["links"]), (["Stop waiting"], ["That is all", "Write back"], 0))
-        self.assertEqual((result["kept"], result["said"]), ("Try it", "Claude has it already. Your words did not go out: write them in the box at the bottom of the card."))
+        self.assertEqual((result["kept"], result["said"]), ("Try it", "Claude has it already. Your words did not go out: they are in the box again."))
 
     def test_a_secret_holds_a_note_from_every_form_until_send_anyway(self):
         note, first = team_note("note-n1")
@@ -117,7 +116,7 @@ finish(Object.assign(result, { kept: byId("passtext-reply-n-w3").value, said: by
         draft = item("held", "w1", title="Tell Alice", to="alice", blocks=[{"t": "note", "v": NOTE}])
         result = self.probe(self.board([card("w1", 1, "you"), card("w2", 2, "idle"), note, taken], [draft, first, second]), self.HELPERS + """
 for (const s of state.streams) expanded[s.id] = true; render(); openPanel(state.streams.find(s => s.id === "w2"), "send"); button(byId("panel-w2"), "Alice").click(); await wait(20);
-const forms = { send: [() => byId("panel-w2"), "sendtext-w2", "Send to Alice"], draft: [() => byId("src-w1-iheld"), "note-held", "Send through the board"], inbox: [() => byId("src-note-n1-inote-n1"), "teamtext-note-n1", "Answer"], card: [() => byId("notebar-note-n2"), "teamtext-note-n2", "Answer"] };
+const forms = { send: [() => byId("panel-w2"), "sendtext-w2", "Send to Alice"], draft: [() => byId("src-w1-iheld"), "note-held", "Send through the board"], inbox: [() => byId("src-note-n1-inote-n1"), "teamtext-note-n1", "Answer"], card: [() => byId("notebar-note-n2"), "ask-note-n2", "Answer Alice"] }; aimBox(state.streams.find(s => s.id === "note-n2"), "sender");
 const result = {};
 for (const [name, [root, id, label]] of Object.entries(forms)) {
   calls2.length = 0; type(byId(id), "The token is x"); refuse = held(); button(root(), label).click(); await wait(40);

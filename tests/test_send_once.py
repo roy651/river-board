@@ -113,11 +113,11 @@ finish(result);
     def test_a_reply_to_a_teammate_without_an_answer_is_not_joined_to_the_next(self):
         note, first = team_note("note-n1", "idle")
         result = self.probe(self.board([note], [first]), self.SLOW + """
-const box = () => byId("teamtext-note-n1"), root = () => byId("notebar-note-n1"), press = (label) => button(root(), label).click(), lines = () => [...root().querySelectorAll('[id^="notsent-"]')], result = {};
-refuse = Object.assign(new Error("no answer"), { noAnswer: true }); type(box(), "It is out"); press("Answer"); type(box(), "And the lab"); await wait(600); result.apart = [box().value, lines().map(l => l.querySelector(".txt").textContent)];
+const box = () => byId("ask-note-n1"), root = () => byId("notebar-note-n1"), press = () => { aimBox(state.streams[0], "sender"); byId("send-note-n1").click(); }, lines = () => [...root().querySelectorAll('[id^="notsent-"]')], result = {};
+refuse = Object.assign(new Error("no answer"), { noAnswer: true }); type(box(), "It is out"); press(); type(box(), "And the lab"); await wait(600); result.apart = [box().value, lines().map(l => l.querySelector(".txt").textContent)];
 // Done would end the note with that reply not sent.
-press("Done..."); await wait(20); result.done = root().textContent.includes("A reply above is not sent yet"); refuse = null;
-press("Answer"); await wait(600); button(lines()[0], "Send again").click(); await wait(600); result.left = [box().value, lines().length];
+openTell(state.streams[0], ""); await wait(20); result.done = !byId("tell-note-n1") && document.body.textContent.includes("A reply on this card is not sent yet: send it again"); refuse = null;
+press(); await wait(600); button(lines()[0], "Send again").click(); await wait(600); result.left = [box().value, lines().length];
 finish(Object.assign(result, { sent: taken().map(([what, body]) => [what, body.text, body.clientId]) }));
 """)
         self.assertEqual((result["apart"], result["done"], result["left"]), (["And the lab", ["It is out"]], True, ["", 0]))
@@ -128,11 +128,11 @@ finish(Object.assign(result, { sent: taken().map(([what, body]) => [what, body.t
     def test_the_words_of_a_done_that_failed_are_not_shown_for_the_next_reply(self):
         note, first = team_note("note-n1", "idle")
         result = self.probe(self.board([note], [first]), self.SLOW + """
-const box = () => byId("telltext-note-n1") || byId("teamtext-note-n1"), root = () => byId("notebar-note-n1"), onTheirWay = () => [...root().querySelectorAll(".said")].map(l => l.textContent).filter(t => t.startsWith("You, sending"));
-refuse = new Error("busy"); button(root(), "Done...").click(); await wait(20); type(box(), "All done"); button(root(), "Send and done").click(); await wait(600); const back = box().value; refuse = null;
-button(root(), "Cancel").click(); await wait(20); type(box(), "Not yet"); button(root(), "Answer").click(); await wait(20); finish({ back, going: onTheirWay() });
+const box = () => byId("telltext-note-n1") || byId("ask-note-n1"), root = () => byId("notebar-note-n1"), onTheirWay = () => [...root().querySelectorAll(".said")].map(l => l.textContent).filter(t => t.startsWith("You, sending"));
+refuse = new Error("busy"); openTell(state.streams[0], ""); await wait(20); type(box(), "All done"); button(root(), "Send and done").click(); await wait(600); const back = box().value; refuse = null;
+button(root(), "Cancel").click(); await wait(20); type(box(), "Not yet"); byId("send-note-n1").click(); await wait(20); finish({ back, going: onTheirWay() });
 """)
-        self.assertEqual((result["back"], result["going"]), ("All done", ["You, sendingNot yet"]))
+        self.assertEqual((result["back"], result["going"]), ("All done", ["You, sending to AliceNot yet"]))
 
     def test_a_file_whose_upload_ends_after_the_note_failed_stays(self):
         for ends in ("before", "after"):
@@ -262,7 +262,7 @@ finish(result);
 const result = {}, said = (root) => [...root.querySelectorAll(".said")].map(l => l.textContent).filter(t => t.startsWith("You, sending"));
 // Each: where it stands, the words are typed, the press, and the box of the words, there again after a refusal.
 const forms = {
-  reply: [() => byId("notebar-note-n2"), "teamtext-note-n2", (root) => button(root, "Answer")],
+  reply: [() => byId("notebar-note-n2"), "ask-note-n2", () => { aimBox(state.streams.find(s => s.id === "note-n2"), "sender"); return byId("send-note-n2"); }],
   done: [() => byId("src-note-n1-inote-n1"), "teamtext-note-n1", (root) => button(root, "Answer")],
   held: [() => byId("src-w1-iheld"), "note-held", (root) => button(root, "Send through the board")],
   send: [() => byId("panel-w2"), "sendtext-w2", (root) => button(root, "Send to Alice")],
@@ -280,7 +280,7 @@ for (const [name, [root, id, press]] of Object.entries(forms)) {
 }
 finish(result);
 """)
-        for name, (call, who) in {"reply": ("reply", ""), "done": ("done", " to Alice"), "held": ("sendItem", ""), "send": ("send", " to Alice"), "tell": ("done", " to Alice"), "reopen": ("reopen", "")}.items():
+        for name, (call, who) in {"reply": ("reply", " to Alice"), "done": ("done", " to Alice"), "held": ("sendItem", ""), "send": ("send", " to Alice"), "tell": ("done", " to Alice"), "reopen": ("reopen", "")}.items():
             with self.subTest(name):
                 self.assertEqual(result[name], ["", ["You, sending" + who + "It is out"], ["It is out", True, []], [[call, "It is out"]] * 2])
 

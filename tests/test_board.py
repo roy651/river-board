@@ -70,7 +70,7 @@ SESSION_FUNCTIONS = ["cardSession", "worksOn", "sessionsAtWork", "sessionNames",
 AREA_FUNCTIONS = ["areaEntries", "cardArea", "areaOf", "ownKey", "tabOf", "inTab", "places", "boardTabs", "allTabs", "isTeamKey", "groupOf", "placeShown", "workerChip", "keptHere", "keepHere", "chosenTab", "chooseTab", "sessionChoiceLabel", "canMoveArea"]
 # The rows of a card's head and of its row in the split view's list (0.52.0).
 HEAD_FUNCTIONS = ["cardPills", "numberedParts", "relationsRow", "relationLine", "sentFromLine", "areaChip", "areaName", "dragsHere"]
-ASK_FUNCTIONS = ["hasNumber", "cardLabel", "askId", "askChip", "isFinishAsk", "isReadAsk", "isSettled"]
+ASK_FUNCTIONS = ["boxOf", "emptyBox", "settleBox", "boxLines", "toWhom", "hasNumber", "cardLabel", "askId", "askChip", "isFinishAsk", "isReadAsk", "isSettled"]
 PAGE_CONSTS = ("const AREA_MAX", "const TEAM_TAB", "const ALL_TABS", "let windowTab", "const ASK_LETTERS", "let shownTab")
 # What the drawings ask of the sessions the board runs, for page code that runs by function: none here. The whole page in
 # Chrome shows them (test_driver_page_0420.py).
@@ -83,7 +83,7 @@ for (const [name, plain] of Object.entries({ explainCosts: () => "", drawExplain
   movedUp: () => false, placeKey: (s) => stateKey(s), doingPill: () => [], panelKey: null, drawPlacePanel() {}, holdPlaces() {}, cardsInView: () => [], letGo: () => false, leftFor: null, liveCardOf: () => "" }))
   if (!(name in globalThis)) globalThis[name] = plain;
 // Nor of a team, whose tab test_team_tab_0560.py shows, nor of finished and waiting cards, notes to teammates, and where the person was (test_page_0430.py shows them).
-Object.assign(globalThis, { teamTab: () => null, onTeamTab: () => false, followsQuietly: () => false, teamOn: false, finishedUnread: () => false, blockerOf: () => null, waitLines: () => [], waitsOf: () => [], notPassed: () => false, waitersLines: () => [], noteArea: () => [], heldNotes: () => null, noteBegun: (d) => d.note !== undefined, canReopen: () => false, panel: null, checkPanel() {},
+Object.assign(globalThis, { teamTab: () => null, onTeamTab: () => false, boxPeople: () => [], unseenWords: () => [], exchangesOf: () => [], heldLine: () => [], takenNote: () => null, followsQuietly: () => false, teamOn: false, finishedUnread: () => false, blockerOf: () => null, waitLines: () => [], waitsOf: () => [], notPassed: () => false, waitersLines: () => [], noteArea: () => [], heldNotes: () => null, noteBegun: (d) => d.note !== undefined, canReopen: () => false, panel: null, checkPanel() {},
   onlyRead: () => null, comeBack() {}, settlePlace() {}, keepPlaceSoon() {}, goToTab: (key) => { chooseTab(key); render(); }, drawnTab: {}, listed: [],
   onIce: () => false, icedCards: () => [], canGoOnIce: () => false, canClose: () => false, drawIce() {}, openDrawer() { document.getElementById("archiveFold").open = true; }, sessionStorage: { getItem: () => null, setItem() {} } });
 """

@@ -479,7 +479,7 @@ const press = async (id) => { if (!expanded[id] && !splitShown()) { byId("head-"
         result = self.probe(self.board(cards, [item("q", "you"), READ_ASK]), """
 byId("archiveFold").open = byId("iceFold").open = true; for (const s of state.streams) expanded[s.id] = true; render();
 const has = {}, others = {}; for (const s of state.streams) { const found = menu(s.id) ? buttons(menu(s.id)) : []; has[s.id] = found.includes(LABEL); others[s.id] = found; }
-window.board.closeCard = undefined; render(); finish({ has, others, older: buttons(menu("idle")).includes(LABEL), note: buttons(byId("notebar-note-n2")).includes("Done...") });""")
+window.board.closeCard = undefined; render(); finish({ has, others, older: buttons(menu("idle")).includes(LABEL), note: buttons(byId("notebar-note-n2")).some(t => t.startsWith("Done, tell ")) });""")
         self.assertEqual(sorted(card_id for card_id, found in result["has"].items() if found), ["blk", "idle", "park", "rep", "run", "you"])
         offered = {"done": "Open again...", "arch": "Open again...", "ice": "Take off ice", "track-card-a": "Stop tracking", "track-n3": "Stop waiting"}
         self.assertEqual({card_id: label in result["others"][card_id] for card_id, label in offered.items()}, dict.fromkeys(offered, True))
