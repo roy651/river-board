@@ -8,6 +8,8 @@ Run from the plugin folder:
 import json
 import os
 import re
+import shutil
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
@@ -110,9 +112,118 @@ class CountsTest(UsesCase):
             self.run_ok("used", "the-index", "--wrong")
             self.assertEqual(len(self.drawer()["asks"]), 1)
             answer()
-            for said in ("helped", "", "wrong", ""):
+            for said in ("helped", "", "wrong", "", "helped"):
                 self.ok("word", name="the-index", said=said, base=entry["hash"])
                 self.assertEqual(self.drawer()["asks"], [], said)
+            self.ok("right", name="the-index", base=entry["hash"])
+
+    def test_helped_taken_back_leaves_all_as_it_was(self):
+        entry = self.keep()
+        self.run_ok("used", "the-index", "--wrong", "--why", "By day now")
+        press = lambda said: self.ok("word", name="the-index", said=said, base=entry["hash"])["uses"]
+        self.assertEqual([len(press("helped")["asks"]), [ask["why"] for ask in press("")["asks"]]], [0, ["By day now"]])
+        press("helped")
+        press("wrong")   # another word in its place, and then none
+        self.assertEqual([ask["why"] for ask in press("")["asks"]], ["By day now"])
+        self.assertIn("The person is asked", self.run_ok("used", "the-index", "--wrong", "--why", "Again"))
+
+    def test_a_question_stays_until_the_person_answers_it(self):
+        entry = self.keep()
+        self.run_ok("used", "the-index", "--wrong", "--why", "By day now")
+        for n in range(3):
+            for session in "abcdefgh":
+                self.call("POST", "/api/knowledge", {"action": "used", "name": "the-index", "said": "helped", "why": str(n), "session": session})
+        uses = self.drawer()
+        self.assertEqual(([ask["why"] for ask in uses["asks"]], uses["helped"], len(uses["said"]), any(said["said"] == "wrong" for said in uses["said"])), (["By day now"], 24, 20, False))
+        for n in range(70):
+            self.call("POST", "/api/knowledge", {"action": "used", "name": "the-index", "said": "wrong", "why": "Reason " + str(n), "session": "s" + str(n)})
+        self.assertEqual((len(self.drawer()["asks"]), self.drawer()["asks"][0]["why"]), (50, "By day now"))
+        self.ok("right", name="the-index", base=entry["hash"])
+        self.assertEqual(self.drawer()["asks"], [])
+
+    def test_other_tags_and_the_ice_leave_the_question_and_the_persons_word(self):
+        entry = self.keep()
+        self.run_ok("used", "the-index", "--wrong", "--why", "By day now")
+        self.ok("word", name="the-index", said="wrong", base=entry["hash"])
+        entry = self.ok("save", name="the-index", base=entry["hash"], fields=finding(tags="search, night"))["entry"]
+        self.assertEqual((len(self.drawer()["asks"]), self.drawer()["yours"]["said"]), (1, "wrong"))
+        entry = self.ok("ice", name="the-index", base=entry["hash"])["entry"]
+        self.assertEqual(self.drawer()["asks"], [])
+        entry = self.ok("unice", name="the-index", base=entry["hash"])["entry"]
+        self.assertEqual(len(self.drawer()["asks"]), 1)
+        self.ok("right", name="the-index", base=entry["hash"])
+        self.ok("save", name="the-index", base=entry["hash"], fields=finding(tags="other"))
+        self.assertIn("The person said that it is right", self.run_ok("used", "the-index", "--wrong"))
+
+    def test_other_words_answer_the_question_also_when_the_first_ones_come_back(self):
+        entry = self.keep()
+        self.run_ok("used", "the-index", "--wrong", "--why", "By day now")
+        entry = self.ok("save", name="the-index", base=entry["hash"], fields=finding(text="Other steps."))["entry"]
+        self.ok("save", name="the-index", base=entry["hash"], fields=finding())
+        self.assertEqual(self.drawer()["asks"], [])
+
+    def test_a_wrong_on_an_entry_on_ice_asks_nothing(self):
+        entry = self.keep()
+        entry = self.ok("ice", name="the-index", base=entry["hash"])["entry"]
+        self.assertNotIn("The person is asked", self.run_ok("used", "the-index", "--wrong"))
+        self.ok("unice", name="the-index", base=entry["hash"])
+        self.assertEqual((self.drawer()["asks"], self.drawer()["wrong"]), ([], 1))
+
+    def test_a_loop_counts_twenty_an_hour_for_each_session(self):
+        self.keep()
+        get = lambda session: self.call("POST", "/api/knowledge", {"action": "get", "name": "the-index", "session": session})[1]
+        answers = [get("a") for _ in range(25)]
+        self.assertEqual(([answer["counted"] for answer in answers].count(""), answers[-1]["entry"]["text"], self.drawer()["opened"]), (20, "Steps of the night job.", 20))
+        self.assertIn("more than 20 times in an hour", answers[-1]["counted"])
+        get("b")
+        for _ in range(25):
+            self.call("POST", "/api/knowledge", {"action": "used", "name": "the-index", "said": "helped", "session": "a"})
+        self.assertEqual((self.drawer()["opened"], self.drawer()["helped"]), (21, 20))
+        self.assertIn("The person is asked", self.run_ok("used", "the-index", "--wrong"))   # the first of its kind
+        with mock.patch.dict(board_uses.CALLS, {("opened", "x", "a"): [time.monotonic() - 3700] * 20}):
+            self.assertTrue(board_uses.still_counts("opened", {"name": "x"}, {"session": "a"}))
+
+    def test_an_entry_is_shown_also_when_it_cannot_be_counted(self):
+        self.keep()
+        folder = self.project / ".claude" / "board" / "data" / board_uses.COLLECTION
+        os.chmod(folder, 0o500)
+        self.addCleanup(os.chmod, folder, 0o700)
+        if os.name == "nt" or os.access(folder, os.W_OK):
+            self.skipTest("this account writes everywhere")
+        done = self.cli("knowledge", "get", "the-index")
+        self.assertEqual((done.returncode, "Steps of the night job." in done.stdout, "Not counted as opened" in done.stderr), (0, True, True))
+
+    def test_get_says_when_it_counts_for_no_card(self):
+        self.keep()
+        self.assertNotIn("Counted for no card", self.cli("knowledge", "get", "the-index").stderr)
+        self.card("w2", no=2, title="Search is slow", state="running")
+        self.assertIn("--card", self.cli("knowledge", "get", "the-index").stderr)
+        self.card("w2", no=2, title="Search is slow", state="running", owner="other")   # another session's card is no card of this one
+        self.assertEqual(self.cli("knowledge", "get", "the-index").stderr, "")
+
+    def test_an_entry_deleted_on_another_board_leaves_this_one_at_the_next_look(self):
+        entry = self.keep()
+        self.keep(title="Stays")
+        self.run_ok("get", "the-index")
+        self.run_ok("used", "the-index", "--helped", "--why", "Private words")
+        board_knowledge.delete("the-index", entry["hash"])   # as another board does it
+        self.call("GET", "/api/knowledge")
+        held = [str(path) for path in self.project.rglob("*") if path.is_file() and (b"the-index" in path.read_bytes() or b"Private words" in path.read_bytes())]
+        self.assertEqual(held, [])
+        self.run_ok("get", "stays")
+        os.rename(self.board_home / "knowledge", self.board_home / "away")   # a folder that is not there says nothing of its entries
+        self.call("GET", "/api/knowledge")
+        self.call("GET", "/api/knowledge")
+        shutil.rmtree(self.board_home / "knowledge", ignore_errors=True)   # the board made an empty one
+        os.rename(self.board_home / "away", self.board_home / "knowledge")
+        self.assertEqual(self.drawer("stays")["opened"], 1)
+
+    def test_an_entry_made_anew_under_an_old_name_starts_from_nothing(self):
+        entry = self.keep()
+        self.run_ok("get", "the-index")
+        board_knowledge.delete("the-index", entry["hash"])   # on another board, and made anew there before this one looked
+        board_knowledge.save(finding(), self.project)
+        self.assertEqual(self.drawer()["opened"], 0)
 
     def test_a_press_on_words_that_changed_meanwhile_counts_for_nothing(self):
         entry = self.keep()
@@ -157,7 +268,10 @@ class CountsTest(UsesCase):
         for n in range(3):
             self.keep(title="Entry " + str(n))
         self.ok("save", fields=test_knowledge_0570.RULE)
-        self.assertEqual(self.call("GET", "/api/knowledge")[1]["list"], {"count": 3, "sentences": 3, "titles": 0})
+        self.assertEqual(self.call("GET", "/api/knowledge")[1]["list"], {"count": 3, "sentences": 3, "titles": 0, "last": None})
+        import board_hooks
+        board_hooks.listed(self.project, "0123abcd-0000-4000-8000-000000000001", 9000, True)
+        self.assertEqual(self.call("GET", "/api/knowledge")[1]["list"]["last"], {"of": 3, "in": 3, "sentences": 3})
 
 
 class UnseenTest(UsesCase):
@@ -224,6 +338,28 @@ class UnseenTest(UsesCase):
         self.assertNotIn("private matter", said)
 
 
+    def test_what_the_search_never_offers_is_not_compared(self):
+        entry = self.keep(kind="rule")
+        self.keep(title="Stays")
+        self.run_ok("get", entry["name"], "--card", "W1")
+        self.run_ok("get", "stays", "--card", "W1")
+        self.assertIn("Opened and not offered: 1\n  W1 stays\n", self.run_ok("compare"))
+        self.assertEqual(self.drawer(entry["name"])["opened"], 1)
+
+    def test_an_error_does_not_end_the_search(self):
+        unseen, looked = board_uses.Unseen(mock.Mock(), self.project), []
+
+        def note(card_id):
+            looked.append(card_id)
+            if card_id == "bad":
+                raise ValueError("a test")
+        with mock.patch.object(unseen, "note", note), mock.patch("sys.stderr"):
+            unseen.start()
+            unseen.cards.put("bad")
+            unseen.cards.put("good")
+            self.assertTrue(wait_until(lambda: looked == ["bad", "good"], 5))
+
+
 class LooksTest(unittest.TestCase):
     """Which writes make the unseen search look, and whose cards are left out of the comparison."""
 
@@ -248,9 +384,9 @@ class LooksTest(unittest.TestCase):
         now = datetime(2026, 12, 28, tzinfo=timezone.utc)
         store.get.return_value = None
         store.listing.return_value = [{"id": "day-2026-12-27", "data": {"opened": [], "offers": [{"card": "w1", "entries": [["a", 3.0]], "at": "2026-12-27T10:00:00Z", "silent": True}, {"card": "w2", "entries": [["b", 3.0]], "at": "2026-12-27T10:00:00Z"}]}},
-                                      {"id": "day-2026-12-01", "data": {"opened": [], "offers": [{"card": "w3", "entries": [["c", 3.0]], "at": "2026-12-01T10:00:00Z"}]}}]
+                                      {"id": "day-2026-12-01", "data": {"opened": [{"card": "w3", "entry": "d", "at": "2026-12-01T10:00:00Z"}], "offers": [{"card": "w3", "entries": [["c", 3.0]], "at": "2026-12-01T10:00:00Z"}]}}]
         found = board_uses.compare(store, now)
-        self.assertEqual((found["offeredOnly"], found["silentCards"], found["silent"]), ([["w2", "b"]], 1, ["Codex"]))
+        self.assertEqual((found["offeredOnly"], found["openedOnly"], found["silentCards"], found["silent"]), ([["w2", "b"]], [], 1, ["Codex"]))
 
 
 class DaysTest(unittest.TestCase):
@@ -263,6 +399,13 @@ class DaysTest(unittest.TestCase):
         now = datetime(2026, 12, 28, tzinfo=timezone.utc)
         names = ["day-" + (now - timedelta(days=n)).date().isoformat() for n in (0, 13, 27, 28, 40)]
         self.assertEqual(board_uses.old_days(names + ["use-day-2020"], now), names[3:])
+
+    def test_a_new_day_deletes_the_old_ones(self):
+        store = mock.MagicMock()
+        store.get.return_value = None
+        store.docs = {board_uses.COLLECTION: {"day-2020-01-01": {}, "use-x": {}}}
+        board_uses.note_day(store, "opened", {"entry": "x"})
+        self.assertEqual([(write["op"], write["doc_id"]) for write in store.write.call_args[0][0]][1:], [("delete", "day-2020-01-01")])
 
 
 if __name__ == "__main__":

@@ -7,10 +7,12 @@ Run from the plugin folder:
 
 import json
 import os
+import socket
 import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import test_board
 import test_knowledge_0570
@@ -20,6 +22,7 @@ from test_knowledge_0570 import FilesCase
 import board_hooks
 import board_knowledge
 import board_list
+from board_cards import Refused
 
 PLUGIN = Path(__file__).resolve().parent.parent
 AGENTS = ("claude", "codex", "bob", "antigravity")
@@ -82,6 +85,18 @@ class TextTest(ListCase):
         self.assertEqual((text.count("Short."), len([line for line in text.splitlines() if line.startswith("- ")])), (0, 51))
         self.assertIn('knowledge find "<words>"', text)
 
+    def test_the_room_is_measured_as_claude_code_measures_it(self):
+        self.assertEqual([board_knowledge.size_of(text) for text in ("ab", "\u05e9", "\U0001f600", 'a"\n')], [2, 1, 2, 5])
+        self.many(30, description="\U0001f600" * 150)
+        self.assertLessEqual(len(self.text().encode("utf-16-le")) // 2, 9000)
+        for n in range(20):
+            try:
+                board_knowledge.save(finding(title="Rule " + str(n), kind="rule", text="\U0001f600" * 400), self.shop)
+            except Refused:
+                break
+        self.assertLessEqual(len(board_knowledge.rules_at_start(self.shop)[0].encode("utf-16-le")) // 2, 9000)
+        self.assertLess(n, 15)
+
     def test_what_does_not_fit_stands_by_title_then_in_the_file_and_the_room_is_kept(self):
         self.many(40, description="A sentence %n of the most that fits. " * 9 + "ש\"")
         text, shown = board_list.whole(self.shop, board_list.ROOM)
@@ -90,8 +105,8 @@ class TextTest(ListCase):
         self.assertTrue(5 < len(whole) < 40, len(whole))
         self.assertEqual((len(lines), lines[:len(whole)], len(shown)), (40, whole, 40))
         self.assertIn("Of these only the title fits:", text)
-        self.assertLessEqual(board_knowledge.size_of(text), 9000)
-        self.assertGreater(board_knowledge.size_of(text), 8500)
+        self.assertLessEqual(board_knowledge.size_of(text), board_list.ROOM)
+        self.assertGreater(board_knowledge.size_of(text), board_list.ROOM - 500)
 
     def test_two_hundred_titles_at_most_and_one_line_for_the_others(self):
         self.many(230, title="T", description="S")
@@ -110,7 +125,7 @@ class TextTest(ListCase):
     def test_with_hardly_any_room_one_line_names_the_file_and_with_none_it_waits(self):
         self.many(30)
         text, shown = board_list.whole(self.shop, 900)
-        self.assertEqual((len(text.splitlines()), shown), (1, []))
+        self.assertEqual((len(text.splitlines()), shown), (1, {}))
         self.assertIn("kept 30 decisions, recipes and findings", text)
         self.assertIn(".lists", text)
         self.assertEqual(board_list.whole(self.shop, 100), ("", None))
@@ -155,7 +170,7 @@ class OnceTest(ListCase):
         self.assertEqual(("The index" in self.given(), self.given()), (True, ""))
         entry = self.kept(title="Card first", kind="decision")
         news = self.given()
-        self.assertEqual(("Card first" in news, "The index" in news, "since" in news, self.given()), (True, False, True, ""))
+        self.assertEqual(("Card first" in news, "The index" in news, "news of what the person" in news, self.given()), (True, False, True, ""))
         self.kept(name=entry["name"], base=entry["hash"], title="Card first", description="Not any more.")
         self.assertIn("Not any more.", self.given())
         self.assertIn("The index", self.given(again=True))
@@ -176,6 +191,69 @@ class OnceTest(ListCase):
         titles = [[str(n) for n in range(4) if "New " + str(n) in text] for text in (first, second)]
         self.assertTrue(titles[0] and titles[1], titles)
         self.assertEqual((sorted(titles[0] + titles[1]), first.count("x" * 390), self.given()), (["0", "1", "2", "3"], len(titles[0]), ""))
+
+    def change(self, entry, **more):
+        return self.kept(name=entry["name"], base=entry["hash"], **more)
+
+    def test_words_that_come_back_are_told_since_the_last_ones_said_something_else(self):
+        entry = self.kept()
+        self.given()
+        entry = self.change(entry, description="Built by day.")
+        self.assertIn("Built by day.", self.given())
+        self.change(entry)
+        self.assertIn("built at night", self.given())
+        self.assertEqual(self.given(), "")
+
+    def test_what_is_not_kept_any_more_is_taken_back_once(self):
+        gone = {"on ice": lambda entry: board_knowledge.lay_on_ice(entry["name"], entry["hash"], True, self.shop), "deleted": lambda entry: board_knowledge.delete(entry["name"], entry["hash"]),
+                "moved": lambda entry: board_knowledge.save(finding(title=entry["title"], scope="workspace"), self.other, name=entry["name"], base=entry["hash"])}
+        entries = {how: self.kept(title="Entry " + how) for how in gone}
+        self.kept(title="Stays")
+        self.given()
+        for how, act in gone.items():
+            with self.subTest(how):
+                act(entries[how])
+                said = self.given()
+                self.assertIn("No longer kept: Entry " + how, said)
+                self.assertEqual((said.count("No longer kept"), "Stays" in said, self.given()), (1, False, ""))
+
+    def test_an_entry_that_became_a_rule_is_not_called_gone(self):
+        entry = self.kept()
+        self.given()
+        self.change(entry, kind="rule")
+        self.assertEqual(self.given(), "")
+
+    def test_other_text_below_the_same_sentence_is_said_and_read_again(self):
+        entry = self.kept()
+        self.given()
+        self.change(entry, text="Other steps.")
+        self.assertIn("Changed: The index, read it again (the-index)", self.given())
+        self.assertEqual(self.given(), "")
+
+    def test_a_sentence_that_had_no_room_beside_other_things_comes_later(self):
+        for n in range(12):
+            self.kept(title="Entry " + str(n), description="Sentence number %d. " % n + "x" * 100)
+        first = self.given(room=2600)
+        with_sentence = first.count("Sentence number")
+        self.assertTrue(0 < with_sentence < 12, with_sentence)
+        self.assertEqual(board_hooks.last_list(self.shop / ".claude" / "board"), {"of": 12, "in": 12, "sentences": with_sentence})
+        second = self.given()
+        self.assertEqual((second.count("Sentence number"), "by title only, or not at all" in second, self.given()), (12 - with_sentence, True, ""))
+        self.assertEqual(board_hooks.last_list(self.shop / ".claude" / "board"), {"of": 12, "in": 12, "sentences": 12})
+
+    def test_titles_alone_owe_nothing_when_more_do_not_fit_anyway(self):
+        self.many(60)
+        self.given()
+        self.assertEqual(self.given(), "")
+
+    def test_what_a_first_list_only_counts_is_told_when_it_changes_and_dropped_without_a_word(self):
+        self.many(210)
+        self.given()   # the oldest are not in it
+        entry = board_knowledge.read("entry-000")
+        entry = self.change(entry, title="Entry 000", text="Only the text", description=entry["description"])
+        self.assertEqual(self.given(), "")
+        board_knowledge.delete("entry-000", entry["hash"])
+        self.assertEqual(self.given(), "")
 
     def test_a_list_without_room_waits_for_the_next_time(self):
         self.kept()
@@ -260,6 +338,78 @@ class AgentsTest(test_board.BoardTest):
                 self.assertEqual([n for n in range(45) if sum("- entry-" + str(n) + " |" in text for text in texts) != 1], [])   # each stands once, if only by its title
                 self.assertTrue(sum(text.count("What it says") for text in texts) > 10)
                 self.assertEqual(self.hook("prompt", name), "")
+
+    def test_a_shortened_list_waits_for_the_prompt_and_nothing_comes_twice(self):
+        self.start_server()
+        for n in range(8):
+            board_knowledge.save(finding(title="Rule " + str(n), kind="rule", text="x" * 500), self.project)
+        for n in range(40):
+            self.keep(title="Entry " + str(n), description="Sentence number %d. " % n + "y" * 60)
+        for name in ("codex", "bob", "antigravity"):
+            with self.subTest(name):
+                first, second, third = self.hook("start", name, source="startup"), self.hook("prompt", name), self.hook("prompt", name)
+                self.assertEqual((first.count("- entry-"), second.count("Sentence number"), third), (0, 40, ""))
+
+    def test_after_a_compaction_with_many_rules_the_sentences_come_with_the_prompt_after(self):
+        self.start_server()
+        for n in range(9):
+            board_knowledge.save(finding(title="Rule " + str(n), kind="rule", text="x" * 600), self.project)
+        for n in range(25):
+            self.keep(title="Entry " + str(n), description="Sentence number %d. " % n + "y" * 90)
+        self.begin("bob")
+        self.hook("prompt", "bob")
+        self.hook("compacted", "bob")
+        parts = [self.hook("prompt", "bob") for _ in range(4)]
+        self.assertTrue(all(len(part) <= 9000 for part in parts))
+        self.assertLess(parts[0].count("Sentence number"), 25)
+        self.assertEqual((sum(part.count("Sentence number") for part in parts), parts[-1]), (25, ""))
+
+    def test_a_short_reply_keeps_its_place_in_the_start_whatever_the_list_takes(self):
+        self.start_server()
+        for n in range(40):
+            self.write({"op": "set", "collection": "streams", "doc_id": "w" + str(n), "data": {"no": n + 1, "title": "A card with a title that says a lot about its work " * 2, "state": "idle", "owner": "bob"}})
+        self.write({"op": "set", "collection": "items", "doc_id": "r1", "data": {"stream": "w1", "kind": "question", "askedBy": "you", "title": "do it now", "reply": "do it now", "status": "answered", "repliedAt": test_board.utc_in(0)}})
+        for count in (0, 16, 40):
+            for n in range(len(board_knowledge.listing()), count):
+                self.keep(title="Entry " + str(n), description="Sentence number %d. " % n + "y" * 60)
+            with self.subTest(count):
+                said = self.hook("start", "bob", source="startup")
+                self.assertEqual(('"reply": "do it now"' in said, "They come with the person's next prompt" in said), (True, False))
+
+    def test_a_turn_the_board_runs_for_nothing_is_given_nothing(self):
+        self.keep()
+        self.start_server()
+        with mock.patch.dict(os.environ, {"RIVER_BOARD_DRIVEN": str(self.project), "RIVER_BOARD_SESSION": "bob"}):
+            self.assertEqual(self.hook("prompt", "bob"), "")
+        self.assertIn("The index", self.hook("prompt", "bob"))
+
+    def test_nothing_counts_as_given_when_the_hook_is_cut_off(self):
+        """A server that takes a connection and never answers: once for the sighting alone, once for the replies too."""
+        self.start_server()
+        self.keep()
+        board_knowledge.save(finding(title="A rule", kind="rule"), self.project)
+        real = (self.project / ".claude" / "board" / "server.json").read_text()
+        silent = socket.socket()
+        silent.bind(("127.0.0.1", 0))
+        silent.listen(20)
+        self.addCleanup(silent.close)
+        for name in ("claude", "bob"):
+            with self.subTest(name):
+                sid = "0123abcd-0000-4000-8000-0000000007" + str(len(name)).zfill(2)
+                (self.project / ".claude" / "board" / "server.json").write_text(json.dumps(dict(json.loads(real), port=silent.getsockname()[1])))
+                first = self.hook("prompt", name, sid=sid)
+                (self.project / ".claude" / "board" / "server.json").write_text(real)
+                second = self.hook("prompt", name, sid=sid)
+                self.assertEqual([("The index" in first) + ("The index" in second), ("A rule" in first) + ("A rule" in second)], [1, 1])
+
+    def test_what_a_failing_hook_would_have_said_is_not_noted(self):
+        self.keep()
+        self.start_server()
+        code = ("import sys, io, json; sys.path.insert(0, sys.argv[1]); import board_hooks as h\n"
+                "def broken(hook): h.listed(h.Path(hook['cwd']), hook['session_id'], 9000, True); raise ValueError\n"
+                "h.prompt = broken; sys.argv = ['x', 'prompt', '--agent', 'bob']; h.main()")
+        subprocess.run([sys.executable, "-c", code, str(test_board.SKILL)], input=json.dumps({"session_id": SID, "cwd": str(self.project), "prompt": "x"}), text=True, timeout=30, check=True)
+        self.assertIn("The index", self.hook("prompt", "bob", sid=SID))
 
     def test_codex_run_by_the_board_is_told_where_the_files_lie(self):
         self.keep()

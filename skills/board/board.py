@@ -3030,15 +3030,22 @@ def knowledge_command(server, args, session):
         print("Draft " + held["id"] + ": " + (held["fields"]["title"] or held["fields"]["description"]).rstrip(".") + ". It is kept once the person says yes to it on the page.")
         return
     if args.knowledge_command == "get":
-        entry = checked(*request(server, "POST", "/api/knowledge", {"action": "get", "name": args.name, "card": args.card, "session": session}))["entry"]
+        found = checked(*request(server, "POST", "/api/knowledge", {"action": "get", "name": args.name, "card": args.card, "session": session}))
+        entry = found["entry"]
         print("\n".join([entry_line(entry), "From: " + ", ".join(part for part in (entry["fromCard"], entry["fromBy"], entry["fromDate"]) if part)]
                         + (["It has to do with words of " + entry["fromWords"] + ", a teammate."] if entry["fromWords"] else []) + (["On ice since " + entry["onIce"][:10] + ": old, do not go by it."] if entry["onIce"] else [])
                         + PERSONS_WORD.get((entry["uses"]["yours"] or {}).get("said"), []) + (["", entry["text"]] if entry["text"] else [])))
+        if found["counted"]:
+            print("(Not counted as opened: " + found["counted"] + ".)", file=sys.stderr)
+        elif not found["card"]:
+            print(NO_CARD, file=sys.stderr)
         return
     if args.knowledge_command == "used":
         body = {"action": "used", "name": args.name, "said": args.said, "why": args.why, "card": args.card, "session": session, "agent": agent.current().SHORT_NAME}
         noted = checked(*request(server, "POST", "/api/knowledge", body))
         print("Noted." + (" The person is asked about it in their drawer." if noted["asks"] else " The person said that it is right: go by it." if noted["right"] else ""))
+        if not noted["card"]:
+            print(NO_CARD, file=sys.stderr)
         return
     if args.knowledge_command == "compare":
         print_compared(checked(*request(server, "GET", "/api/knowledge?compare=1")))
@@ -3050,6 +3057,7 @@ def knowledge_command(server, args, session):
     print("\n".join(entry_line(entry) + (" (more: knowledge get)" if entry["hasText"] else "") for entry in found) or "Nothing is kept" + (" with these words" if words else "") + ".")
 
 
+NO_CARD = "(Counted for no card, since it is not clear which one this is for. Say it with --card <card>.)"
 PERSONS_WORD = {"wrong": ["The person says that this is wrong, and has not changed it yet: do not go by it."], "helped": ["The person says that this helped."]}
 
 

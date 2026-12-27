@@ -26,7 +26,7 @@ KIND_OF = {"decision": "decision", "card": "finding", "line": "finding"}   # wha
 ASKED = "keep-"                      # before a draft's id: the item that asks a session for its words
 HEARD_WITHIN = timedelta(days=1)
 A_SESSION = "a session"              # `fromItem` of a draft that a session wrote on its own, so that it is not taken for the card's
-SHORT = ("name", "title", "description", "tags", "kind", "scope", "workspace", "confirmed", "why", "broken", "onIce", "updated", "kept", "hash", "fromStream", "fromItem", "fromWorkspace")
+SHORT = ("name", "title", "description", "tags", "kind", "scope", "workspace", "confirmed", "why", "broken", "onIce", "updated", "kept", "hash", "words", "fromStream", "fromItem", "fromWorkspace")
 TODO = ("The person wants to keep this. Write a title, one sentence (what it says, and when it matters) and tags for it, and shorten the text to what helps the next time. "
         "Kind: rule (what you must always or never do), decision, recipe (steps) or finding (what is true). Then run: {command} . "
         "It is a draft: the person reads it on the page and says yes there. Do not tell them about it, and close this item without a line on the card.")

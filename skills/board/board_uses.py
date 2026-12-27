@@ -5,9 +5,13 @@ All of it lies in a private collection of this board (COLLECTION), never in the 
 was opened and what would have been offered on that day, for DAYS_KEPT days. An entry that holds everywhere has counts on each board.
 
 - `board.py knowledge get` counts as opened, on the card its session works on. `knowledge used --helped` and `--wrong` are the agent's word.
-- The person's word, a press on the entry, stands apart and counts more: what they called right is not asked about again for an agent's "wrong".
-- "Wrong" asks the person on the entry in the drawer, about exactly these words: with other words, or on ice, the question is over. No card gets an ask.
+- A loop does not count: CALLS_AN_HOUR of each kind, per entry and session.
+- The person's word, a press on the entry, stands apart and counts more: what they called right is not asked about again for an agent's "wrong". A second press takes it
+  back, and all is as it was before the first.
+- "Wrong" asks the person on the entry in the drawer. The question stays until they answer it or give the entry other words (`words` of an entry: title, sentence and text, not the
+  tags). On ice it waits. No card gets an ask.
 - An agent whose commands do not reach the board (Codex, when the board runs it) can say nothing of this: `silent` names it, and the page says so.
+- An entry that the person deleted on another board leaves this one at the next look (`drop_gone`).
 - `Unseen` looks after each write for a card that starts and for a reply, and notes up to OFFERED entries. Nobody is shown them. It searches with what
   an agent may see of the card (board_passed.py). `compare` gives card numbers and entries' names, no words of a card.
 """
@@ -17,10 +21,12 @@ import queue
 import re
 import sys
 import threading
+import time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 import board_areas
+import board_hooks
 import board_keep
 import board_knowledge
 import board_list
@@ -33,6 +39,8 @@ DAYS_KEPT, COMPARED_DAYS = 28, 14
 OFFERED = 3
 WORDS_IN_COMMON = 2        # one is chance: "start", "build" and a name stand in every second entry
 SAID_KEPT, WHY_MAX = 20, 300
+ASKS_KEPT = 50             # open questions of one entry. The oldest stay
+CALLS_AN_HOUR = 20
 CHANGES = ("save", "ice", "unice", "delete")   # after which the files with the whole list are written again
 
 
@@ -41,14 +49,16 @@ CHANGES = ("save", "ice", "unice", "delete")   # after which the files with the 
 def asked_for(server, query):
     store, project = server.store, server.project
     if query.get("compare"):
+        drop_gone(store)
         return compare(store, datetime.now(timezone.utc))
     found = board_keep.asked_for(project, query)
     if query.get("name"):
         found["entry"]["uses"] = uses_of(store, found["entry"])
     elif query.get("find") is None:
+        drop_gone(store)
         for entry in found["entries"]:
             entry["uses"] = uses_of(store, entry)
-        found.update(list=board_list.numbers(project, found["entries"]), silent=silent(store))
+        found.update(list=dict(board_list.numbers(project, found["entries"]), last=board_hooks.last_list(store.data_dir.parent)), silent=silent(store))
     return found
 
 
@@ -56,7 +66,7 @@ def act(server, body, person):
     """`person`: the request comes from the page."""
     action, store = body.get("action"), server.store
     if action in ("get", "used"):
-        answer = {"get": opened, "used": used}[action](store, body, server.team.own_tokens)
+        answer = {"get": opened, "used": used}[action](server, body)
     elif action in ("word", "right"):
         if not person:
             raise Refused(403, board_keep.ONLY_THE_PERSON)
@@ -66,7 +76,9 @@ def act(server, body, person):
         if action in CHANGES:
             board_list.renew_files()
         if action == "delete":
-            forget(store, body["name"])
+            forget(store, [body["name"]])
+        if action == "save":
+            settle(store, answer["entry"])
         return answer
     store.tell_pages("knowledge", {})
     return answer
@@ -90,10 +102,10 @@ def keep(store, entry, **fields):
 def uses_of(store, entry):
     """What the page shows. The person's word and the questions are about the words of now."""
     with store.lock:
-        found = held(store, entry)
+        found, words = held(store, entry), entry["words"]
         named = lambda one: dict({field: one[field] for field in ("said", "why", "by", "at")}, card=card_label(store, one["card"]))
-        yours = found["yours"] if found["yours"] and found["yours"]["hash"] == entry["hash"] else None
-        asks = [named(one) for one in found["said"] if one["asks"] == entry["hash"]] if not entry["onIce"] else []
+        yours = found["yours"] if found["yours"] and found["yours"]["words"] == words else None
+        asks = [named(one) for one in found["asks"] if one["words"] == words] if not entry["onIce"] else []
         return dict({field: found[field] for field in ("opened", "helped", "wrong", "last")}, yours=yours and {"said": yours["said"], "at": yours["at"]}, asks=asks, said=[named(one) for one in found["said"]])
 
 
@@ -119,30 +131,60 @@ def card_of(store, body):
     return running[0] if len(running) == 1 else ""
 
 
-def opened(store, body, own_tokens):
-    entry = entry_for(body)
+CALLS = {}   # (what, entry, session): when it was counted in the last hour
+
+
+def still_counts(what, entry, body):
+    now, key = time.monotonic(), (what, entry["name"], str(body.get("session")))
+    for other in [other for other, times in CALLS.items() if times[-1] < now - 3600]:
+        del CALLS[other]
+    CALLS[key] = [moment for moment in CALLS.get(key, []) if moment > now - 3600]
+    if len(CALLS[key]) < CALLS_AN_HOUR:
+        CALLS[key].append(now)
+        return True
+    return False
+
+
+def opened(server, body):
+    """The entry whole. It is shown also when it could not be counted: `counted` says why, "" when it was."""
+    store, entry, counted = server.store, entry_for(body), ""
     with store.lock:
         card, now = card_of(store, body), board_knowledge.now_text()
-        keep(store, entry, opened=held(store, entry)["opened"] + 1, last=now)
-        note_day(store, "opened", {"card": card, "entry": entry["name"], "at": now})
-        return {"entry": dict(entry, uses=uses_of(store, entry))}
+        if still_counts("opened", entry, body):
+            try:
+                keep(store, entry, opened=held(store, entry)["opened"] + 1, last=now)
+                if entry["name"] in [one["name"] for one in board_list.listed(server.project, [entry])]:   # the search never offers another, so nothing is to compare
+                    note_day(store, "opened", {"card": card, "entry": entry["name"], "at": now})
+            except (OSError, Refused):
+                counted = "the board could not write"
+        else:
+            counted = "more than " + str(CALLS_AN_HOUR) + " times in an hour"
+        return {"entry": dict(entry, uses=uses_of(store, entry)), "card": card, "counted": counted}
 
 
-def used(store, body, own_tokens):
+def used(server, body):
     """The agent's word: it helped, or it was wrong, and then the person is asked, unless they said of these words that they are right."""
-    said, why = body.get("said"), " ".join(str(body.get("why") or "").split())
+    store, said, why = server.store, body.get("said"), " ".join(str(body.get("why") or "").split())
     if said not in ("helped", "wrong"):
         raise Refused(400, "say --helped or --wrong")
     if len(why) > WHY_MAX:
         raise Refused(400, "the reason has at most " + str(WHY_MAX) + " characters")
-    board_knowledge.refuse_secret({"text": why}, own_tokens)
+    board_knowledge.refuse_secret({"text": why}, server.team.own_tokens)
     entry = entry_for(body)
     with store.lock:
-        found, now = held(store, entry), board_knowledge.now_text()
-        asks = said == "wrong" and found["right"] != entry["hash"] and not entry["onIce"]
-        one = {"said": said, "why": why, "by": str(body.get("agent") or "a session")[:40], "card": card_of(store, body), "at": now, "asks": entry["hash"] if asks else ""}
-        keep(store, entry, last=now, said=(found["said"] + [one])[-SAID_KEPT:], **{said: found[said] + 1})
-        return {"entry": entry["name"], "asks": asks, "right": said == "wrong" and found["right"] == entry["hash"]}
+        found, now, words = held(store, entry), board_knowledge.now_text(), entry["words"]
+        card, is_right = card_of(store, body), found["right"] == words
+        asks = said == "wrong" and not is_right and not entry["onIce"]
+        if still_counts(said, entry, body):
+            one = {"said": said, "why": why, "by": str(body.get("agent") or "a session")[:40], "card": card, "at": now}
+            keep(store, entry, last=now, said=(found["said"] + [one])[-SAID_KEPT:], asks=with_question(found["asks"], dict(one, words=words)) if asks else found["asks"], **{said: found[said] + 1})
+        return {"entry": entry["name"], "asks": asks, "right": said == "wrong" and is_right, "card": card}
+
+
+def with_question(asks, one):
+    """The open questions and this one, unless the same agent asked the same on the same card already."""
+    same = lambda other: all(other[field] == one[field] for field in ("why", "by", "card", "words"))
+    return asks if any(map(same, asks)) or len(asks) >= ASKS_KEPT else asks + [one]
 
 
 def seen_by_the_person(body):
@@ -154,13 +196,18 @@ def seen_by_the_person(body):
 
 
 def word(store, body):
-    """The person's press on Helped or Wrong. The same press again takes it back (`said` ""). Helped answers the open questions too, and after Wrong an agent's
-    "wrong" asks again."""
+    """The person's press on Helped or Wrong. Helped answers the open questions too, and after Wrong an agent's "wrong" asks again. The same press once more (`said` "") takes it
+    back: the questions of before are open again."""
     entry, said = seen_by_the_person(body), body.get("said")
     if said not in ("helped", "wrong", ""):
         raise Refused(400, "said is helped, wrong or empty")
     with store.lock:
-        keep(store, entry, yours={"said": said, "at": board_knowledge.now_text(), "hash": entry["hash"]} if said else None, **{"helped": answered(store, entry), "wrong": {"right": ""}, "": {}}[said])
+        found, words = held(store, entry), entry["words"]
+        yours = found["yours"] if found["yours"] and found["yours"]["words"] == words else None
+        before = yours["before"] if yours else {"right": found["right"], "asks": found["asks"]}
+        right_now = {"helped": words, "wrong": "", "": before["right"]}[said]
+        asks = [] if right_now == words else before["asks"] + [one for one in found["asks"] if one not in before["asks"]]
+        keep(store, entry, right=right_now, asks=asks, yours={"said": said, "at": board_knowledge.now_text(), "words": words, "before": before} if said else None)
         return {"uses": uses_of(store, entry)}
 
 
@@ -168,26 +215,48 @@ def right(store, body):
     """It is right: the questions about these words are over, and so is the person's own "wrong"."""
     entry = seen_by_the_person(body)
     with store.lock:
-        yours = held(store, entry)["yours"]
-        keep(store, entry, yours=None if yours and yours["said"] == "wrong" else yours, **answered(store, entry))
+        yours, over = held(store, entry)["yours"], {"right": entry["words"], "asks": []}
+        keep(store, entry, yours=dict(yours, before=over) if yours and yours["said"] == "helped" else None, **over)
         return {"uses": uses_of(store, entry)}
 
 
-def answered(store, entry):
-    """The fields after the person said that these words are right: no question is open, and what the agents said stays."""
-    return {"right": entry["hash"], "said": [dict(one, asks="") for one in held(store, entry)["said"]]}
-
-
-def forget(store, name):
-    """A deleted entry leaves nothing here, not even its name."""
+def settle(store, entry):
+    """The person gave the entry other words, which answers what was open about the ones before."""
     with store.lock:
-        writes = [{"op": "delete", "collection": COLLECTION, "doc_id": "use-" + name}] if store.get(COLLECTION, "use-" + name) else []
+        found, words = held(store, entry), entry["words"]
+        now = {"asks": [one for one in found["asks"] if one["words"] == words], "right": found["right"] if found["right"] == words else "", "yours": found["yours"] if found["yours"] and found["yours"]["words"] == words else None}
+        if any(found[field] != value for field, value in now.items()):
+            keep(store, entry, **now)
+
+
+def forget(store, names):
+    """Deleted entries leave nothing here, not even their names."""
+    with store.lock:
+        writes = [{"op": "delete", "collection": COLLECTION, "doc_id": "use-" + name} for name in names if store.get(COLLECTION, "use-" + name)]
         for doc in store.listing(COLLECTION):
             if doc["id"].startswith("day-"):
-                left = dict(doc["data"], opened=[one for one in doc["data"].get("opened") or [] if one["entry"] != name],
-                            offers=[dict(one, entries=[pair for pair in one["entries"] if pair[0] != name]) for one in doc["data"].get("offers") or []])
+                left = dict(doc["data"], opened=[one for one in doc["data"].get("opened") or [] if one["entry"] not in names],
+                            offers=[dict(one, entries=[pair for pair in one["entries"] if pair[0] not in names]) for one in doc["data"].get("offers") or []])
                 writes += [{"op": "set", "collection": COLLECTION, "doc_id": doc["id"], "data": left}] if left != doc["data"] else []
-        store.write(writes)
+        if writes:
+            store.write(writes)
+
+
+def drop_gone(store):
+    """Entries that the person deleted on another board. Nothing goes while the folder of all entries is away, or was just made anew: its file of yeses is missing then."""
+    place = board_knowledge.place()
+    if not (place / board_knowledge.APPROVED).is_file():
+        return
+    with store.lock:
+        names = {doc["id"][len("use-"):] for doc in store.listing(COLLECTION) if doc["id"].startswith("use-")}
+        days = [doc["data"] for doc in store.listing(COLLECTION) if doc["id"].startswith("day-")]
+    names |= {one["entry"] for day in days for one in day.get("opened") or []} | {name for day in days for offer in day.get("offers") or [] for name, _ in offer["entries"]}
+    gone = [name for name in names if not (place / name).exists()]
+    if gone:
+        try:
+            forget(store, gone)
+        except (OSError, Refused):
+            pass   # the next look tries again
 
 
 def silent(store):
@@ -303,6 +372,7 @@ class Unseen:
                 print("The search that runs unseen failed: " + repr(error), file=sys.stderr, flush=True)
 
     def note(self, card_id):
+        drop_gone(self.store)
         entries = board_list.listed(self.project)
         with self.store.lock:
             card = self.store.get("streams", card_id)

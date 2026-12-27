@@ -73,6 +73,7 @@ from pathlib import Path
 import board_offers
 
 HOOK_SECONDS = 5
+SEEN_SECONDS = 2.5        # a server that hangs leaves time for the hook to print what it has from the disk
 TURN_TEXT_MAX = 20000
 CUT_NOTE_MAX = 100        # characters the note on a cut text may add
 NO_TURNS_VARIABLE = "RIVER_BOARD_NO_TURNS"
@@ -199,7 +200,7 @@ def session_line(adapter, session):
     return "You work on this board as the session " + str(session) + "."
 
 
-def seen(server, sid, event, hook_folder, session, timeout=HOOK_SECONDS):
+def seen(server, sid, event, hook_folder, session, timeout=SEEN_SECONDS):
     import agent
     import board
     body = {"sid": sid, "event": event, "agent": agent.current().NAME, "folder": str(hook_folder), "session": session}
@@ -212,6 +213,23 @@ def captured(function, *args):
     with contextlib.redirect_stdout(printed):
         function(*args)
     return printed.getvalue().strip()
+
+
+# What a hook hands over counts as given once it is printed: a hook that is cut off, or fails, has given nothing. In a hook's own process `main` sets a list here, and
+# writes the notes after the output. Elsewhere (a waiter) they are written at once.
+LATER = None
+
+
+def when_printed(note, *args):
+    if LATER is None:
+        note(*args)
+    else:
+        LATER.append((note, args))
+
+
+def nothing_printed():
+    if LATER:
+        LATER.clear()
 
 
 def reply_key(item):
@@ -295,7 +313,7 @@ def rules_given(folder, sid):
 def note_rules(folder, sid, rules):
     """[]: it holds none, or does not know them any more since its agent shortened the conversation."""
     import board
-    note_given(board.board_dir(folder) / GIVEN_FOLDER, sid + ".json", rules)
+    when_printed(note_given, board.board_dir(folder) / GIVEN_FOLDER, sid + ".json", rules)
 
 
 def note_given(given, name, what):
@@ -320,22 +338,23 @@ def note_given(given, name, what):
 # The list of what else the person kept (board_list.py), once per conversation. What a conversation was told of stands beside its rules.
 
 def listed(folder, sid, room, again=False):
-    """The list for a conversation that has none yet, or does not know it any more (`again`: its agent began it anew or shortened it), else what the person
-    kept since, or "". An entry whose words went out is noted, and at the first time also those that the text only counts."""
+    """The list for a conversation that has none yet, or does not know it any more (`again`: its agent began it anew or shortened it), else what is new in it, or "".
+    What went out is noted, per entry (board_list.mark)."""
     import board
+    import board_knowledge
     import board_list
     if not (folder and sid and SESSION_ID.match(sid)) or not (again or board.board_dir(folder).is_dir()):
         return ""   # a board that never ran has no folder to note it in: the start gives it, and no prompt does
     commands = not os.environ.get(DRIVEN_VARIABLE) or shell_reaches_board()
     known = None if again else list_given(folder, sid)
     if known is None:
-        text, shown = board_list.whole(folder, room, commands)
-        now = [board_list.told(entry) for entry in board_list.listed(folder)] if text else []
+        text, stands = board_list.whole(folder, room, commands)
+        record = {"at": board_knowledge.now_text(), "entries": board_list.first_record(folder, stands)} if text else None
     else:
-        text, shown = board_list.news(folder, known, room, commands)
-        now = known + [board_list.told(entry) for entry in shown]
-    if text:
-        note_given(board.board_dir(folder) / GIVEN_FOLDER, sid + LIST_ENDING, now)
+        text, entries = board_list.news(folder, known["entries"], room, commands)
+        record = dict(known, entries=entries) if entries != known["entries"] else None
+    if record:
+        when_printed(note_given, board.board_dir(folder) / GIVEN_FOLDER, sid + LIST_ENDING, record)
     return text
 
 
@@ -343,7 +362,7 @@ LIST_ENDING = ".list.json"
 
 
 def list_given(folder, sid):
-    """The entries this conversation was told of, as board_list.told names them, or None when it was given no list."""
+    """What this conversation was told of the list, {at: when it was given it, entries: {name: board_list.mark}}, or None when it was given none."""
     import board
     path = board.board_dir(folder) / GIVEN_FOLDER / (sid + LIST_ENDING)
     try:
@@ -351,7 +370,24 @@ def list_given(folder, sid):
         os.utime(path)   # it was heard of now
     except (OSError, ValueError):
         return None
-    return found if isinstance(found, list) else None
+    return found if isinstance(found, dict) and isinstance(found.get("entries"), dict) else None
+
+
+def last_list(board_dir):
+    """What the session that was given its list last has of it now, for the drawer: {of: the entries it was told of, in: those that stand in its list, sentences: those with
+    their sentence}, or None."""
+    newest = None
+    for path in (board_dir / GIVEN_FOLDER).glob("*" + LIST_ENDING):
+        try:
+            found = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(found, dict) and isinstance(found.get("entries"), dict) and (newest is None or found["at"] > newest["at"]):
+            newest = found
+    if newest is None or not newest["entries"]:
+        return None
+    how = [entry["stands"] for entry in newest["entries"].values()]
+    return {"of": len(how), "in": len([one for one in how if one]), "sentences": how.count("sentence")}
 
 
 def forget_list(folder, sid):
@@ -369,11 +405,11 @@ def list_beside(folder, sid, hook, *parts):
     """The list for an agent whose start hook also prints the rules, the board's status and what waits (`parts`), when it is there as long as in a message of its
     own. Else it comes with the first prompt."""
     import board_list
-    from board_knowledge import ROOM, size_of
+    from board_knowledge import size_of
     if not folder:
         return ""
     rules, status, waiting = parts
-    room = ROOM - 300 - size_of(rules) - size_of(waiting) - min(size_of(status), STATUS_BESIDE)
+    room = board_list.ROOM - size_of(rules) - size_of(waiting) - min(size_of(status), STATUS_BESIDE)
     if len(board_list.whole(folder, room)[0]) < len(board_list.whole(folder)[0]):
         if begins_anew(hook):
             forget_list(folder, sid)
@@ -423,9 +459,9 @@ def in_room(rules, status, waiting):
     from board_knowledge import ROOM, size_of
     if not rules:
         return joined(status, waiting)
-    if waiting and size_of(joined(rules, status, waiting)) > ROOM - 200:
-        waiting = WAITING_LATER
     lines, cut = status.split("\n"), "(More: board.py status)"
+    if waiting and size_of(joined(rules, waiting)) + min(size_of(status), STATUS_BESIDE) > ROOM - 200:   # the status gets shorter first
+        waiting = WAITING_LATER
     if size_of(joined(rules, status, waiting)) > ROOM - 200:
         while lines and size_of(joined(rules, "\n".join(lines + [cut]), waiting)) > ROOM - 200:
             lines.pop()
@@ -467,7 +503,7 @@ def replies_text(server, folder, session, sid, only_new=False):
     keys, handed = wake_keys(woken), read_handed(board.board_dir(folder))
     if only_new and set(keys) <= set(handed.get(sid) or []):
         return ""
-    note_handed(board.board_dir(folder), sid, keys)
+    when_printed(note_handed, board.board_dir(folder), sid, keys)
     waiting = captured(board.print_wake, board.meta_board(woken[0]), *woken[1:], board.board_dir(folder) / "attachments")
     if os.environ.get(DRIVEN_VARIABLE) and not shell_reaches_board():
         import board_handover
@@ -619,11 +655,12 @@ def start_list(hook):
 
 def prompt(hook):
     import board_knowledge
+    import board_list
     adapter, sid, server, folder, session, hook_folder = server_of(hook)
     note_session(adapter, folder, hook)
     if not adapter.REPLIES_THROUGH_HOOKS:
         rules = changed_rules(folder, sid)
-        said = adapter.context("prompt", joined(rules, listed(folder, sid, board_knowledge.ROOM - board_knowledge.size_of(rules) - 10)))
+        said = adapter.context("prompt", joined(rules, listed(folder, sid, board_list.ROOM - board_knowledge.size_of(rules))))
         if server:
             with contextlib.suppress(OSError):
                 seen(server, sid, "prompt", hook_folder, session)
@@ -646,9 +683,10 @@ def prompt(hook):
 
 def kept_since(folder, sid, beside="", room=None):
     """What the person keeps, for a session in the middle of its work: the rules when they changed, and then what else is new to it."""
-    from board_knowledge import ROOM, size_of
+    from board_knowledge import size_of
+    from board_list import ROOM
     rules = changed_rules(folder, sid, beside, room)
-    return joined(rules, listed(folder, sid, ROOM - 300 - (size_of(joined(beside, rules)) if room else size_of(rules))))
+    return joined(rules, listed(folder, sid, ROOM - (size_of(joined(beside, rules)) if room else size_of(rules))))
 
 
 def compacted(hook):
@@ -794,7 +832,7 @@ def run(event, hook, said):
         try:
             said[0] = start_list(hook)
         except BaseException:
-            pass  # the same
+            nothing_printed()  # the same
         return
     try:
         if event == "failed":
@@ -818,7 +856,7 @@ def run(event, hook, said):
     try:
         said[0] = {"stop": stop, "start": start, "prompt": prompt}[event](hook) or ""
     except BaseException:
-        pass  # a hook never disturbs the session: any failure, a server that does not answer included, writes nothing
+        nothing_printed()  # a hook never disturbs the session: any failure, a server that does not answer included, writes nothing
     try:
         sight_recorded_boards(event, hook)
     except BaseException:
@@ -826,7 +864,9 @@ def run(event, hook, said):
 
 
 def main():
+    global LATER
     import board_platform
+    LATER = []
     board_platform.utf8_console()   # a rule can be in any language
     output = sys.stdout
     sys.stdout = sys.stderr = open(os.devnull, "w")
@@ -848,7 +888,11 @@ def main():
             output.write(said[0] + "\n")
             output.flush()
         except OSError:
-            pass
+            os._exit(0)
+    if said[0] or not worker.is_alive():
+        for note, args in list(LATER):
+            with contextlib.suppress(Exception):   # it is handed over once more then
+                note(*args)
     os._exit(0)
 
 

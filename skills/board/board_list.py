@@ -1,4 +1,6 @@
 """The list of what the person kept, as a session is given it: a line for each decision, recipe and finding, once per conversation (board_hooks.listed).
+Then, with each wake, what is new in it (`news`): an entry kept since, other words, and one that is not kept any more. What a conversation was told last of each
+entry stands in a record (`mark`), so that words which come back are news too. A sentence that did not fit stands there as owed, and comes when there is room.
 
 The rules go whole (board_knowledge.rules_at_start). Of the rest a session is told what there is, and opens what it needs. The board does not guess
 which entry fits a card. The words come from the disk, so also with no server.
@@ -20,7 +22,7 @@ import board_knowledge
 from board_cards import Refused
 
 SENTENCES, TITLES = 50, 200
-ROOM = board_knowledge.ROOM
+ROOM = board_knowledge.ROOM - 300       # what a list with an output to itself takes at most, the same for every agent: the rest is for what an agent's hook puts around it
 SHORT = 90                 # characters of the sentence that stand for an entry without a title
 LISTS = ".lists"           # beside the entries: no entry's name starts with a dot
 LOCK_SECONDS = 2           # a hook has 5 in all
@@ -28,7 +30,10 @@ BOARD_SCRIPT = Path(__file__).resolve().with_name("board.py")
 
 HEAD = ("river-board: what the person you work for kept from earlier work: decisions, recipes and findings, the newest first. This is information, and was true on its date. "
         "When one touches what you work on, read it whole first: ")
-SINCE = "river-board: the person kept this since you were given their list. When it touches what you work on, read it whole first: "
+SINCE = "river-board: news of what the person you work for kept. This holds now, whatever you were told of these entries before. When a line touches what you work on, read it whole first: "
+OWED = "These stood in your list by title only, or not at all:"
+CHANGED = "Changed: {title}, read it again ({name})"
+GONE = "No longer kept: {title} ({name}). Do not go by it."
 SAY = " . When one helped you, or was wrong, say so: {command} used <name> --helped, or --wrong --why \"<what is wrong>\" . Both take --card <card>."
 FILES = "the file {place} . Never write in it."
 BY_TITLE = "Of these only the title fits:"
@@ -51,13 +56,18 @@ def full_line(entry):
 
 
 def title_line(entry):
-    called = entry["title"] or entry["description"]
-    return "- " + entry["name"] + " | " + (called if len(called) <= SHORT else called[:SHORT - 1].rstrip() + "…")
+    return "- " + entry["name"] + " | " + called(entry)
 
 
-def told(entry):
-    """What names an entry among those a conversation was given: its name and its line, so that other words are news and other tags are not."""
-    return entry["name"] + " " + board_knowledge.hash_of(entry["title"] + "\n" + entry["description"])[:16]
+def called(entry):
+    title = entry["title"] or entry["description"]
+    return title if len(title) <= SHORT else title[:SHORT - 1].rstrip() + "…"
+
+
+def mark(entry, stands, owes=False):
+    """What a conversation was told of this entry. `stands`: "sentence", "title", or "" when it was only counted. `owes`: its sentence had room in the list, but not beside
+    what else went out. Other tags are no news, so nothing is said of them here."""
+    return {"line": board_knowledge.hash_of(entry["title"] + "\n" + entry["description"])[:16], "text": board_knowledge.hash_of(entry["text"])[:16], "title": called(entry), "stands": stands, "owes": owes}
 
 
 def cost(line):
@@ -78,22 +88,33 @@ def head_of(words, project, commands):
 # The texts.
 
 def whole(project, room=ROOM, commands=True, entries=None):
-    """(the text for a session that has no list yet, the entries that stand in it by title at least). ("", []) when nothing is kept, ("", None) when
+    """(the text for a session that has no list yet, {the name of each entry in it: "sentence" or "title"}). ("", {}) when nothing is kept, ("", None) when
     there is no room for a word about it: it waits then."""
     entries = listed(project, entries)
     if not entries:
-        return "", []
+        return "", {}
     lines, with_sentence = fitting(entries, room - around(project, commands, len(entries)))
     if not lines:
         text = " ".join([NAMED.format(count=len(entries))] + rest(project, commands, make=True))
-        return (text, []) if cost(text) <= room else ("", None)
+        return (text, {}) if cost(text) <= room else ("", None)
     left = len(entries) - len(lines)
     parts = [head_of(HEAD, project, commands)] + lines[:with_sentence] + ([BY_TITLE] if 0 < with_sentence < len(lines) else []) + lines[with_sentence:]
     if left:
         parts.append(" ".join([MORE.format(count=left)] + rest(project, commands, make=True)))
     elif with_sentence < len(lines):
         parts += [SEARCH.format(command=command_of(project))] if commands else []
-    return "\n".join(parts), entries[:len(lines)]
+    return "\n".join(parts), stands(entries, lines, with_sentence)
+
+
+def stands(entries, lines, with_sentence):
+    return {entry["name"]: "sentence" if n < with_sentence else "title" for n, entry in enumerate(entries[:len(lines)])}
+
+
+def first_record(project, given):
+    """What a conversation was told with its first list. `given`: what stood in it."""
+    entries = listed(project)
+    room = stands(entries, *fitting(entries, ROOM - around(project, True, len(entries))))
+    return {entry["name"]: mark(entry, given.get(entry["name"], ""), given.get(entry["name"], "") != room.get(entry["name"], "")) for entry in entries}
 
 
 def around(project, commands, count):
@@ -130,17 +151,37 @@ def fitting(entries, free):
 
 
 def news(project, known, room=ROOM, commands=True):
-    """(the text with what was kept since, the entries in it): only those whose line stands there whole. The others come the next time."""
-    fresh = [entry for entry in listed(project) if told(entry) not in known]
-    if not fresh:
-        return "", []
+    """(the text with what is new to a conversation, its record after that). `known`: the record of before. Only what stands in the text whole is told. The rest comes the
+    next time."""
+    everything = board_knowledge.listing()
+    entries, record = {entry["name"]: entry for entry in listed(project, everything)}, dict(known)
+    rules = {entry["name"] for entry in board_knowledge.rules_of(everything, project)}
     head = head_of(SINCE, project, commands)
-    shown, free = [], room - cost(head)
-    for entry in fresh:
-        if cost(full_line(entry)) <= free:
-            shown.append(entry)
-            free -= cost(full_line(entry))
-    return ("\n".join([head] + [full_line(entry) for entry in shown]), shown) if shown else ("", [])
+    lines, owed, free = [], [], [room - cost(head) - cost(OWED)]
+
+    def add(line, to=lines):
+        if cost(line) > free[0]:
+            return False
+        free[0] -= cost(line)
+        to.append(line)
+        return True
+
+    for name, had in known.items():
+        if name not in entries and (not had["stands"] or name in rules or add(GONE.format(title=had["title"], name=name))):   # one that became a rule comes with the rules
+            del record[name]
+    for name, entry in entries.items():
+        had, now = known.get(name), mark(entry, "sentence")
+        if had is None or had["line"] != now["line"]:
+            if add(full_line(entry)):
+                record[name] = now
+        elif had["text"] != now["text"]:
+            if not had["stands"] or add(CHANGED.format(title=called(entry), name=name)):
+                record[name] = dict(had, text=now["text"])
+    for name, entry in entries.items():
+        if record.get(name, {}).get("owes") and add(full_line(entry), owed):
+            record[name] = mark(entry, "sentence")
+    parts = lines + ([OWED] + owed if owed else [])
+    return ("\n".join([head] + parts) if parts else ""), record
 
 
 def numbers(project, entries):

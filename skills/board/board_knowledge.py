@@ -230,13 +230,13 @@ def text_of(name):
 
 
 def entry_of(name, text, yes):
-    """The entry with what the board knows of it: `hash` of the file, and `confirmed`, whether these are the words the person said yes to. When they are not, `why`: the
+    """The entry with what the board knows of it: `hash` of the file, `words` of what it says (title, sentence and text), and `confirmed`, whether these are the words the person said yes to. When they are not, `why`: the
     file is no text (unreadable), the board lost the yes to these words (lost), or somebody else wrote in the file (changed)."""
     now, entry = hash_of(text), parsed(name, text)
     confirmed = yes.get(name) == now
     newest = None if confirmed else next(iter(versions(name)), None)
     why = "" if confirmed else "unreadable" if readable(text) != text else "lost" if newest and name not in yes and damaged() and same_words(newest, entry) else "changed"
-    return dict(entry, hash=now, confirmed=confirmed, why=why)
+    return dict(entry, hash=now, confirmed=confirmed, why=why, words=hash_of(json.dumps([entry["title"], entry["description"], entry["text"]]))[:16])
 
 
 def same_words(one, other):
@@ -431,8 +431,8 @@ def rule_line(entry):
 
 
 def size_of(text):
-    """Its characters as a hook prints them: in JSON a line's end and a quote are two."""
-    return len(json.dumps(text, ensure_ascii=False)) - 2
+    """Its characters as a hook prints them, counted as Claude Code counts: in JSON a line's end and a quote are two, and so is an emoji (UTF-16)."""
+    return len(json.dumps(text, ensure_ascii=False).encode("utf-16-le", "surrogatepass")) // 2 - 2
 
 
 def rules_of(entries, project):
