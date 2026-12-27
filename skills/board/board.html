@@ -142,6 +142,9 @@ header.top.signs .sessionchip:not(.notlistening) .statedot, header.top.nousage .
 .updatedot.pulse::before { animation: updatepulse 2s ease-in-out infinite; }
 @keyframes updatepulse { 50% { opacity: 0.3; transform: scale(0.7); } }
 @media (prefers-reduced-motion: reduce) { .updatedot.pulse::before { animation: none; } }
+.wheel { display: inline-block; width: 14px; height: 14px; box-sizing: border-box; vertical-align: -2px; margin-right: 6px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: wheelturn 0.8s linear infinite; }
+@keyframes wheelturn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .wheel { animation: none; } }
 .updatetip { display: none; position: absolute; top: calc(100% + 6px); right: 0; z-index: 11; width: max-content; max-width: min(340px, calc(80vw / var(--page-zoom, 1)));
   padding: 8px 10px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
   font-size: 13px; line-height: 1.4; white-space: normal; }
@@ -1345,8 +1348,7 @@ function stopWords(stop) { return stopTime(stop) + ": " + stop.why + ". " + stop
 // The marks shown without hovering, like "not listening", each { text, tip }. "stopped at 07:09": see stopOf. "two names": the
 // conversation
 // behind this name also listened under another name, the two waiters heard within ten minutes of each other.
-// "changed": the conversation behind this name changed less than ten minutes ago, less than ten minutes after the
-// one before it was heard. "no hooks": its waiter has listened for more than ten minutes and none of the
+// "no hooks": its waiter has listened for more than ten minutes and none of the
 // conversation's hooks reached the server (doctor's "not seen for this session"), so its turns never show; an agent
 // without a waiter is never marked.
 function sessionMarks(name) {
@@ -1356,12 +1358,6 @@ function sessionMarks(name) {
   if (stop) marks.push({ text: stopTime(stop), tip: "It " + stopWords(stop) });
   const others = Object.keys(record.names).filter(n => n !== name && Math.abs(nameHeard(record.names[n]) - at) < BUSY_AWAY_MS);
   if (others.length) marks.push({ text: "two names", tip: "Conversation " + short + " also listens as " + others.join(", ") + ": one conversation under two names. Each card's replies reach it under either name." });
-  const before = held.previous ? sessionRecords()[held.previous] : null, changed = logTime(held.changedAt);
-  const beforeHeard = before && before.names && before.names[name] ? nameHeard(before.names[name]) : NaN;
-  if (Date.now() - changed < BUSY_AWAY_MS && Math.abs(changed - beforeHeard) < BUSY_AWAY_MS) {
-    marks.push({ text: "changed", tip: "The conversation behind " + name + " changed from " + held.previous.slice(0, 8) + " to " + short + " at " + showTime(changed)
-      + ", while " + held.previous.slice(0, 8) + " was heard at " + showTime(beforeHeard) + "." });
-  }
   if (held.listening && !record.repliesThroughHooks && !isFinite(hooksSeen(record)) && Date.now() - logTime(held.since) > BUSY_AWAY_MS) {
     marks.push({ text: "no hooks", tip: "No hook of conversation " + short + " has reached the board since its waiter started at " + showTime(held.since)
       + ", so its turns do not show. A conversation already running when the plugin was installed or updated needs it: type /reload-plugins in that conversation." });
@@ -6049,11 +6045,12 @@ function connectAgain(name) {
   const offer = offers.find(o => o.tab === name) || offers.find(o => o.name === name && (o.state === "connecting" || o.state === "late"));
   if (!offer) return [];
   const box = el("div", "offer"), words = el("span", "offerwords"), act = el("div", "offerdo");
-  words.append(offer.tab ? "Its session is open and does not listen." : offer.state === "late" ? "It does not listen yet." : "Connecting it.");
+  if (!offer.tab && offer.state === "connecting") words.append(wheel());
+  words.append(offer.tab ? "Its session is open and does not listen." : offer.state === "late" ? "It does not listen yet." : "Connecting it. " + CONNECT_TAKES);
   if (offer.hears === false && !offer.tab) words.append(" " + HEARS_LATER);
   if (offerErrors[offer.sid]) words.append(el("div", "err", offerErrors[offer.sid]));
   if (offer.type && (offer.state === "late" || !offer.reached)) act.append(el("label", null, "Type in it"), el("pre", null, offer.type), copyButton(offer.type));
-  if (offer.reached && offer.state !== "connecting") act.append(offerButton("tabconnect-" + name, "Connect again", () => answerOffer(offer.sid, { answer: "connect", name }), "small primary"));
+  if (offer.reached && offer.state !== "connecting") act.append(offerButton("tabconnect-" + name, "Connect again", () => answerOffer(offer.sid, { answer: "connect", name }), "small primary", "Connecting"));
   box.append(words, act);
   return [box];
 }
@@ -7543,11 +7540,24 @@ const OFFERS_SHOWN = 3, offersBox = document.getElementById("offers");
 const offerNames = {}, offerErrors = {};   // by session id: what the person typed as its name, and why the board refused
 let offers = [], allOffers = false, findSaid = "", offersDrawn = "";
 const HEARS_LATER = "It hears of it after its next turn. If it does nothing now: Write any message in that session once, then it joins.";
-function offerButton(id, label, press, look) {
+// The turning wheel of a Connect at work. Its start is set from the clock, so one drawn again while it turns goes on from where it was.
+function wheel() {
+  const w = el("span", "wheel"); w.setAttribute("aria-hidden", "true"); w.style.animationDelay = "-" + (Date.now() % 800) + "ms";
+  return w;
+}
+// `busy` is the word a button shows with the wheel from the press until the server answered it.
+function offerButton(id, label, press, look, busy) {
   const b = el("button", look || "small", label); b.type = "button"; b.id = id;
-  b.addEventListener("click", async () => { b.disabled = true; await press(); b.disabled = false; });
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    if (busy) b.replaceChildren(wheel(), busy);
+    await press();
+    b.disabled = false;
+    if (busy) b.replaceChildren(label);
+  });
   return b;
 }
+const CONNECT_TAKES = "This takes up to 20 seconds.";
 async function answerOffer(sid, body) {
   delete offerErrors[sid];
   try { const done = await window.board.connect.answer(Object.assign({ sid }, body)); if (done && done.said) findSaid = done.said; }
@@ -7574,7 +7584,7 @@ function offerWords(offer) {
   const who = el("b", null, offer.title || offer.agent + " session"), words = el("span", "offerwords"), late = offer.state === "late";
   if (offer.state === "joining") words.append("Waiting for ", who, " to join as " + offer.name + ". Write any message in that session once, then it joins.");
   else if (offer.state === "ended") words.append(who, " ended before it joined as " + offer.name + ".");
-  else if (offer.state === "connecting") words.append("Connecting ", who, " as " + offer.name + ". It shows here until it listens.");
+  else if (offer.state === "connecting") words.append(wheel(), "Connecting ", who, " as " + offer.name + ". " + CONNECT_TAKES + " It shows here until it listens.");
   else if (late) words.append(who, " does not listen as " + offer.name + " yet. It may be in the middle of a turn, or wait for you in its window.");
   else if (offer.tab) words.append(who, " is open and does not listen as " + offer.tab + " any more.");
   else if (!offer.reached || offer.found) words.append(offer.place && offer.place !== "here" ? "Running, on no board: " : "Running, not on this board: ", who);
@@ -7593,14 +7603,14 @@ function offerLine(offer) {
   const no = offerButton("offerNo-" + sid, offer.state === "ended" ? "Keep the folder" : "Not this one", () => answerOffer(sid, { answer: "no" }));
   const waits = offer.state === "joining" || offer.state === "ended";   // its folder is joined, and it never heard of it
   if (offer.type && (offer.state === "late" || !offer.reached)) act.append(el("label", null, offer.terminal ? "Type in a terminal" : "Type in it"), el("pre", null, offer.type), copyButton(offer.type));
-  if (offer.state === "late") act.append(offerButton("offerAgain-" + sid, "Try again", () => answerOffer(sid, { answer: "connect", name: offer.name })));
+  if (offer.state === "late") act.append(offerButton("offerAgain-" + sid, "Try again", () => answerOffer(sid, { answer: "connect", name: offer.name }), null, "Connecting"));
   if (waits) act.append(offerButton("offerCancel-" + sid, "Cancel", () => answerOffer(sid, { answer: "cancel" })));
   if (offer.state === "new" && (offer.reached || (offer.place === "elsewhere" && !offer.why))) {
     const name = el("input", "line"), label = el("label", null, "as");
     name.type = "text"; name.maxLength = 60; name.id = "offerName-" + sid; label.htmlFor = name.id; name.autocomplete = "off"; name.spellcheck = false;
     name.setAttribute("aria-label", "Its name on the board"); name.value = sid in offerNames ? offerNames[sid] : offer.name;
     name.addEventListener("input", () => { offerNames[sid] = name.value; });
-    const connect = offerButton("offerYes-" + sid, "Connect", () => answerOffer(sid, { answer: "connect", name: name.value }), "small primary");
+    const connect = offerButton("offerYes-" + sid, "Connect", () => answerOffer(sid, { answer: "connect", name: name.value }), "small primary", "Connecting");
     name.addEventListener("keydown", (ev) => { if (ev.key === "Enter") connect.click(); });
     act.append(connect, label, name);
   }

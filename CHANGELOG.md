@@ -6,6 +6,12 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## Unreleased
+
+- **A Connect at work shows a turning wheel.** From the press until the board answered, the button is off and says "Connecting". The line of a
+  session being connected, and the box under its i, show the wheel and "This takes up to 20 seconds." until it listens. Not shown with reduced motion.
+- The "changed" mark is gone from the session chips and tabs. It showed at every normal Connect of a new session. "Before it" under the i stays.
+
 ## 0.53.1 (2026-12-27)
 
 - **A session's name is free as soon as the session is gone.** Close its tab or end the session, and Connect proposes and takes the same name for a new

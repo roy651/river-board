@@ -533,6 +533,32 @@ finish(result);
                          [{"sid": ALPHA_ID, "answer": "connect", "name": "taken"}, {"sid": ALPHA_ID, "answer": "connect", "name": "login"},
                           {"sid": THIRD_ID, "answer": "no"}, {"sid": OTHER_ID, "answer": "connect", "name": "docs"}])
 
+    def test_a_connect_at_work_shows_a_wheel(self):
+        rows = [offer(ALPHA_ID, name="login"), offer(OTHER_ID, state="connecting", name="docs"), offer(THIRD_ID, state="late", name="work"),
+                offer(CODEX_ID, state="joining", name="codex")]
+        result = self.look(rows, """
+const wheels = (id) => byId(id).querySelectorAll(".wheel").length, line = (i) => byId("offers").children[i];
+let release; window.board.connect.answer = (body) => new Promise(done => { release = () => done({}); });
+const result = { connecting: [wheels("offers") , line(1).querySelectorAll(".wheel").length, line(1).textContent.includes("This takes up to 20 seconds.")],
+  late: [line(2).querySelectorAll(".wheel").length, line(2).textContent.includes("up to 20")], joining: line(3).querySelectorAll(".wheel").length,
+  hidden: [...byId("offers").querySelectorAll(".wheel")].every(w => w.getAttribute("aria-hidden") === "true" && w.textContent === "") };
+const connect = byId("offerYes-""" + ALPHA_ID + """"); connect.click(); await wait(20);
+result.pressed = [connect.disabled, connect.textContent, connect.querySelectorAll(".wheel").length];
+const turning = connect.querySelector(".wheel"); result.turns = getComputedStyle(turning).animationName; result.size = getComputedStyle(turning).width;
+release(); await wait(50);
+result.after = [connect.disabled, connect.textContent];
+const again = byId("offerAgain-""" + THIRD_ID + """"); again.click(); await wait(20); result.again = [again.disabled, again.textContent]; release(); await wait(50);
+finish(result);
+""")
+        self.assertEqual(result["connecting"], [1, 1, True])
+        self.assertEqual(result["late"], [0, False])
+        self.assertEqual(result["joining"], 0)
+        self.assertTrue(result["hidden"])
+        self.assertEqual(result["pressed"], [True, "Connecting", 1])
+        self.assertEqual((result["turns"], result["size"]), ("wheelturn", "14px"))
+        self.assertEqual(result["after"], [False, "Connect"])
+        self.assertEqual(result["again"], [True, "Connecting"])
+
     def test_the_switch_and_the_search_for_running_sessions(self):
         result = self.look([offer(ALPHA_ID)], """
 const result = { on: [byId("offerSessions").checked, byId("offers").hidden, byId("findSessions").hidden] };

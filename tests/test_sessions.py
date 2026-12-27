@@ -395,8 +395,8 @@ console.log(JSON.stringify({
                                            "bbbbbbbb · Claude Code · last heard 13:40",
                                            "bbbbbbbb · Claude Code · last heard 13:20",
                                            "019b2a6e · Codex · hooks seen 14:02 · started in proj", ""])
-        self.assertEqual(result["marks"], [["two names"], ["two names", "changed"], [], [], [], []])
-        self.assertEqual(result["chip"], ["chip owner", "river-board-mgmt two names changed",
+        self.assertEqual(result["marks"], [["two names"], ["two names"], [], [], [], []])
+        self.assertEqual(result["chip"], ["chip owner", "river-board-mgmt two names",
                                           "d159aa24 · Claude Code · last heard 14:00 · started in island-platform"])
 
     def run_page_code(self, script):

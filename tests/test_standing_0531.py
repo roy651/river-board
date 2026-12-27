@@ -347,6 +347,7 @@ finish(result);
         self.assertIn("Write any message in that session once, then it joins.", result["after"])
         self.assertIn("Write any message in that session once, then it joins.", result["connecting"])
         self.assertIn("Type in it/reload-plugins", result["types"])
+        self.assertIn("This takes up to 20 seconds.", result["after"])
 
     def test_a_removed_session_that_find_lists_is_not_called_new(self):
         result = self.look([offer("s1", title="Shop front", name=NAME, tab="", found=True, hears=True)], 'finish({ line: byId("offers").firstChild.textContent, buttons: buttons(byId("offers")) });')

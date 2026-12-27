@@ -285,9 +285,8 @@ the folder they ran in, that folder's session name and the time of each start, p
 adds the name it listens under, its folder, since when and when it was last heard, and, when another conversation held
 that name before, which one and when it changed. `claude_ids.json` beside it is still written as before, for older
 versions. The page shows the record on the header's session chip and each session tab: a
-one-line hover, an i that opens the conversation with the command that resumes it, and three marks styled like
-"not listening", which its cards have too: "two names" (one conversation listens under two names within ten minutes), "changed" (the
-conversation behind a name changed in the last ten minutes, less than ten minutes after the one before it was heard)
+one-line hover, an i that opens the conversation with the command that resumes it, and two marks styled like
+"not listening", which its cards have too: "two names" (one conversation listens under two names within ten minutes)
 and "no hooks" (its waiter has listened for more than ten minutes and none of the conversation's hooks reached the
 board: type `/reload-plugins` in it). How a stopped session shows is in the next part. `board.py sessions` prints one line per name, the home session first, with the
 conversation behind it, its resume command and "no hooks" when it is marked so.
