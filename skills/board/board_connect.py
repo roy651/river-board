@@ -20,6 +20,7 @@ import board_found
 import board_hooks
 import board_offers
 import board_platform
+import board_waker
 from board_cards import Refused
 from board_doctor import BUSY_AWAY, NOT_LISTENING_AFTER, last_active, parse_time, stamp, write_records
 
@@ -27,7 +28,7 @@ LATE_AFTER = timedelta(minutes=2)   # a session that listens by then is connecte
 
 
 class NameGiven(Refused):
-    """The refusal of a waiter whose name the person gave to another conversation. The waiter ends, since asking again changes nothing."""
+    """The refusal of a waiter by the names the person gave with Connect. The waiter ends, since asking again changes nothing."""
 
 
 class Connect:
@@ -339,8 +340,12 @@ class Connect:
         return given if given and self.had_last(name) == given and self.runs(given) and not self.held(name, given).get("closed") else None
 
     def refuse_another(self, name, sid, process):
-        """Refuses a waiter of another conversation than the one the name was given to. One without an id is let in as before."""
+        """Refuses a waiter of another conversation than the one the name was given to, and one that comes under another name than Connect
+        gave its conversation, while that is its name still. One without an id is let in as before."""
         self.open_offers()
+        own = board_offers.connected_name(self.project, sid) if name and sid else None
+        if own and own != name and self.had_last(own) == sid:
+            raise NameGiven(409, "The person connected this session as " + own + ". Run this in the background instead: " + board_waker.waiter_command(self.project, own))
         holder = self.holder(name) if name and sid else None
         if holder and holder != sid and not self.follows(sid, holder, process):
             raise NameGiven(409, "The person gave the name " + name + " to another session with Connect on the board, so this session cannot listen under it. "

@@ -68,18 +68,19 @@ def waiter_command(project, name):
 
 
 def connect_text(project, name):
-    """What the session hears after Connect. It says what happened and what there is; the person did not type it, and it says so. The
-    skill comes first: a session that only starts the waiter answers in its own window, and the person's note stays open on the board."""
+    """What the session hears after Connect. Its name and its waiter's command come first, since the skill alone made sessions listen as the
+    home session. It says what happened and what there is; the person did not type it, and it says so. A session that only starts the
+    waiter answers in its own window, and the person's note stays open on the board: so the skill comes next."""
     title, home = board_words(project)
     part = "its home session" if name == home else "one of its sessions, beside the home session " + str(home) if home else "a session"
-    return ("river-board: the person pressed Connect for this session on their board " + title + " (" + str(project) + ").\n"
+    return ("river-board: this session works as " + name + ". The person pressed Connect for this session on their board " + title + " (" + str(project) + ").\n"
+            "Start its waiter first, in the background, with exactly this command:\n  " + waiter_command(project, name) + "\n"
+            "The board shows this session as connected once that runs.\n"
             "River Board is a page on this machine that shows the person's work as cards, where they answer what an agent asks and leave "
             "notes for it. This session is on that board now as " + name + ", " + part + ".\n"
-            "How a session works on it is in the skill river-board:board, which this session needs before anything else: \"Resume a board\" joins it, \"Wake-up\" "
+            "How a session works on it is in the skill river-board:board, which this session needs next: \"Resume a board\" joins it, \"Wake-up\" "
             "is how it hears of a note, and \"Reading replies\" how it answers on the card. The person reads the board, not this window, and a "
             "note stays open there until it is answered as the skill says.\n"
-            "The command of its waiter, which that skill has it run in the background:\n  " + waiter_command(project, name) + "\n"
-            "The board shows this session as connected once that runs.\n"
             "The river-board plugin wrote this message after the button was pressed. The person did not type it.")
 
 

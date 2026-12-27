@@ -395,27 +395,20 @@ class ConnectElsewhereTest(FindBase):
         self.assertEqual((self.press(answer="cancel")[0], self.pointer().exists()), (200, False))
         self.close(waiter, "own")
 
-    def test_a_name_is_free_again_when_its_session_ended_or_came_by_itself(self):
+    def test_a_name_is_free_again_when_its_session_ended(self):
         other = self.home / "tools"
         other.mkdir()
-        for sid, how in ((ALPHA_ID, "ended"), (THIRD_ID, "came by itself")):
-            with self.subTest(how):
-                one, two = self.session(), self.session()
-                self.lists((sid, self.private, {"pid": one.pid}), (OTHER_ID, other, {"pid": two.pid}))
-                if how == "ended":
-                    self.start_server()
-                self.find()
-                self.assertEqual(self.press(sid, name="docs")[0], 200)
-                self.assertEqual(self.press(OTHER_ID, name="docs")[0], 409)
-                if how == "ended":
-                    one.kill()
-                    one.wait()
-                else:
-                    self.close(self.waiter_stream("mine", sid)[1], "mine")
-                self.assertEqual(self.press(OTHER_ID, name="docs")[0], 200)
-                self.assertEqual(self.press(OTHER_ID, answer="cancel")[0], 200)
-                if how == "ended":
-                    self.assertEqual(self.press(sid, answer="cancel")[0], 200)
+        one, two = self.session(), self.session()
+        self.lists((ALPHA_ID, self.private, {"pid": one.pid}), (OTHER_ID, other, {"pid": two.pid}))
+        self.start_server()
+        self.find()
+        self.assertEqual(self.press(name="docs")[0], 200)
+        self.assertEqual(self.press(OTHER_ID, name="docs")[0], 409)
+        one.kill()
+        one.wait()
+        self.assertEqual(self.press(OTHER_ID, name="docs")[0], 200)
+        self.assertEqual(self.press(OTHER_ID, answer="cancel")[0], 200)
+        self.assertEqual(self.press(answer="cancel")[0], 200)
 
     def test_a_folder_that_moved_keeps_its_line_and_cancel_says_why(self):
         self.found_in_private()

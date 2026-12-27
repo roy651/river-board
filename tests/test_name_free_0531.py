@@ -11,6 +11,7 @@ import http.client
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -286,6 +287,36 @@ class GivenTest(NameBase):
         self.assertEqual(self.has_the_name("web-shop"), OTHER_ID)
         self.assertNotEqual(self.rows()[ALPHA_ID]["name"], "web-shop")
         self.assertEqual(self.rows()[ALPHA_ID]["state"], "new")
+
+    def test_a_connected_session_listens_under_no_other_name_than_the_one_it_was_given(self):
+        self.start_server()
+        self.assertEqual(self.waiter_gets("notes", ALPHA_ID), "event: presence")   # one without a Connect is free to choose
+        self.new_session()
+        self.assertEqual(self.press(OTHER_ID, name="web-shop")[0], 200)
+        wrong = self.run_cli(["wait", "--session", "home"], self.project, OTHER_ID)
+        self.assertEqual((wrong.returncode, "home" in json.loads((self.project / ".claude" / "board" / "claude_ids.json").read_text())), (3, False))
+        said, command = wrong.stdout.strip().split(" instead: ")
+        self.assertEqual(said, "The person connected this session as web-shop. Run this in the background")
+        self.assertEqual(command, "python3 " + str(SKILL / "board.py") + " --project " + str(self.project.resolve()) + " wait --session web-shop")
+        right = self.popen(shlex.split(command)[2:], self.project, OTHER_ID)
+        self.assertTrue(wait_until(lambda: self.call("GET", "/api/ping")[1]["sessions"] == ["web-shop"], 15))
+        self.assertEqual(self.waiter_gets("home", OTHER_ID), 409)   # also while it listens
+        self.end(right)
+        # The newest name counts.
+        self.assertTrue(wait_until(lambda: not self.call("GET", "/api/ping")[1]["sessions"], 15))
+        self.close_tab("web-shop")
+        self.assertEqual(self.press(OTHER_ID, name="docs")[0], 200)
+        self.assertEqual((self.waiter_gets("web-shop", OTHER_ID), self.waiter_gets("docs", OTHER_ID)), (409, "event: presence"))
+
+    def test_a_session_whose_given_name_another_one_has_since_is_free_to_choose(self):
+        self.start_server()
+        self.works_as("web-shop")
+
+        def taken(records):
+            records[OTHER_ID] = {"agent": "claude", "names": {"web-shop": {"since": ago(seconds=-5), "heard": ago(seconds=-5)}}}
+            self.set_file("claude_ids.json", {"web-shop": OTHER_ID})
+        self.restarted(taken)
+        self.assertEqual(self.waiter_gets("notes", ALPHA_ID), "event: presence")
 
     def test_the_refused_waiter_says_why_and_ends_at_once(self):
         self.start_server()

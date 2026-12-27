@@ -1129,7 +1129,7 @@ class NameTaken(Exception):
 
 
 class NameGiven(Exception):
-    """The server refused the stream: the person gave the name to another session. The text says so."""
+    """The server refused the stream by the names the person gave with Connect. The text says which name is whose."""
 
 
 class TabClosed(Exception):

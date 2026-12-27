@@ -143,7 +143,8 @@ icon shows the number of items that need them, and it says how to start the serv
 
 On `/board` in a session that has not used the board yet, or when the person says "open the board":
 
-1. Read `.claude/board.json`. If it has no `session`, write one: the project folder's name, unless the person gives
+1. A session connected on the page works under the name in the hook's message, whatever the pointer says: skip to 2. Any other:
+   read `.claude/board.json`. If it has no `session`, write one: the project folder's name, unless the person gives
    another. This session is then the home session. If it has one, this session is that home session, unless the
    person started it as another session (see "Several sessions on one board"). If its `mode` is `joined`, this
    session is the session it names, on the board of the folder in `board`: every `board.py` command run here works
@@ -249,7 +250,8 @@ folder as a background command (the Bash tool with `run_in_background`). `<name>
   minutes while none of its hooks reached the board, so its turns do not show on its cards. `board.py sessions` says
   "no hooks" on its line too. The fix is to type `/reload-plugins` in that conversation: tell the person.
 - It ends with exit code 3 when another session's waiter already listens under the same name, or when the person gave
-  the name to another session with Connect on the page. Its line says which. Say so in the chat,
+  the name to another session with Connect on the page. Its line says which. When the line gives a command to run instead, this
+  session has another name: run that one. Otherwise say so in the chat,
   do not start the waiter again under that name, and ask the person for this session's name.
 - It ends with exit code 4 and the line "The person closed this session's tab on the board: stop listening." when
   the person closed this session's tab on the page. Stop waiting on the board: do not start the waiter again, and
@@ -272,9 +274,9 @@ folder as a background command (the Bash tool with `run_in_background`). `<name>
 A new session in a folder with a board shows on the page by itself, and the person presses Connect there and gives it a
 name. The plugin's hook then wakes the session, with no command typed:
 
-- `river-board: the person pressed Connect for this session on their board <title> (<folder>). ...` names the session.
-  Follow "Resume a board" as that session, also when it is not the home session (then "Several sessions on one board"
-  holds too), and start the waiter with the command in the message. Then end the turn with one line. The page shows the
+- `river-board: this session works as <name>. The person pressed Connect ...` names the session. It works under that name,
+  whatever the pointer says. Start the waiter with the command in the message first, then follow
+  "Resume a board" as that session, and end the turn with one line. The page shows the
   session as connected once its waiter runs; after two minutes without one it tells the person what to type.
   The message can come after an ordinary turn of yours: the person pressed Connect for a session in a folder without a board. The
   page then wrote this folder's `.claude/board.json`, as `board.py join` does, so do not run `join` and ask for no name.
@@ -1300,8 +1302,8 @@ Several sessions may work behind one board, each on its own cards.
 - The pointer's `session` names the home session. "Resume a board" writes it when it is missing (the project
   folder's name by default), and the session that writes it is the home session.
 - A second session on the same project is started by the person with a name of its own ("work on the board as
-  <name>"). That name must differ from the home session's. A second session is never the home session. A session
-  started with no such name is the home session.
+  <name>"), or got its name with Connect on the page. That name must differ from the home session's. A second session is
+  never the home session. A session with no such name is the home session.
 - Every `board.py` command, the waiter included, works on the board of the nearest folder from the current one up
   that has `.claude/board.json` (see "Resume a board"). Run it from that folder or below it.
 - A second session can also work from another folder: it joined the board from there (see "Open a board"), and

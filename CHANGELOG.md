@@ -10,6 +10,7 @@ plugin.json has no heading here.
 
 - **A session's name is free as soon as the session is gone.** Close its tab or end the session, and Connect proposes and takes the same name for a new
   one at once, which then has the cards. The new session is never ended for the tab you closed, and the old one cannot take the name back from it.
+- A connected session listens under the name you gave it. One that tries another name, such as the home session's, is told the right command.
 - An open session keeps its name, however long it is silent, until you close it or remove it from the board. Where the board cannot know whether
   a session still runs, the name stays taken for a while after it was heard, and the board says for how long.
 - **An open session is always somewhere**: in its tab, in a line that says it connects, or under Find running sessions, also after you removed its tab.
