@@ -10354,7 +10354,7 @@ function discBox(s, inTop) {
     emptyBox(d); text.value = ""; closeAt(); showSending(dk, row);
     if (one) postDisc(s, one, anyway);
   };
-  text.addEventListener("input", () => { d.reply = text.value; });
+  text.addEventListener("input", () => { d.reply = text.value; d.toName = s.title; });  // the title is for leaveDiscs
   watchAt(text); noFilesHere(text);
   post.id = "post-" + s.id; post.addEventListener("click", () => press());
   enterSends(text, () => press());
@@ -10403,7 +10403,7 @@ function discCloseForm(s) {
   form.setAttribute("role", "group"); form.setAttribute("aria-label", "Close the discussion");
   box.id = "discclose-" + s.id; box.rows = 2; box.maxLength = 500; box.value = d.reply; box.placeholder = "What came out, in one sentence"; box.setAttribute("aria-label", "What came out, in one sentence");
   const ready = () => { yes.disabled = sendingNow.has(key) || !box.value.trim(); };
-  box.addEventListener("input", () => { d.reply = box.value; ready(); }); noFilesHere(box);
+  box.addEventListener("input", () => { d.reply = box.value; d.toName = s.title; ready(); }); noFilesHere(box);
   const go = (anyway) => sendOnce(key, async () => {
     d.wrong = "";
     try {
@@ -10585,9 +10585,9 @@ function discsHead(count) {
 function leaveDiscs(key) {
   for (const [id, d] of Object.entries(drafts)) {
     if (!/^(ask|sum|out):disc-/.test(id) && id !== NEW_DISC) continue;
-    const s = discs.cards.find(one => id.endsWith(":" + one.id)), words = [d.reply].concat((d.notSent || []).map(one => one.shown.reply)).filter(text => String(text || "").trim());
+    const title = d.toName || d.title, words = [d.reply].concat((d.notSent || []).map(one => one.shown.reply)).filter(text => String(text || "").trim());
     delete drafts[id];
-    if (words.length) sendingTo["left:" + key + ":" + id] = { text: words.join("\n\n"), to: [], waits: true, left: s ? "the discussion “" + s.title + "”" : "a discussion" };
+    if (words.length) sendingTo["left:" + key + ":" + id] = { text: words.join("\n\n"), to: [], waits: true, left: title ? "the discussion “" + title + "”" : "a discussion" };
   }
   Object.assign(discs, { can: false, cards: [], refused: [], read: false }); discKnownNames = null;
   for (const held of [discWhole, discFrom, discMarked, discAsk]) for (const id of Object.keys(held)) delete held[id];
