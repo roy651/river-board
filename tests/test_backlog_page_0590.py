@@ -67,6 +67,7 @@ class BacklogPageTest(BacklogCase, PeopleCase):
                     page.type("Go on with it.")
                     page.press("I take it")
                     seen.until('discCard("disc-%s") && %s.includes("taken by %s")' % (card, HEAD % card, name) if view == "stacked" else 'discCard("disc-%s").disc.taker && discCard("disc-%s").disc.taker.name === "%s"' % (card, card, name))
+                    self.until(lambda: self.work(member, card))  # the team hears of it before the work card is made
                     work = self.work(member, card)
                     member.cli("update", "streams", work, "--data", '{"state": "running"}')
                     seen.until('(discCard("disc-%s").disc.work || {}).state === "running"' % card)
@@ -283,7 +284,7 @@ class BacklogPageTest(BacklogCase, PeopleCase):
                 work = self.take(self.alice, card)["work"]
                 self.stands(self.blake, card, "taken", "idle")
                 self.open(card, a), self.open(card, b)
-                self.assertFalse(a.run("return !!" + TEAM_TAB + '.querySelector(".n")'))
+                a.until("!" + TEAM_TAB + '.querySelector(".n")')
                 if how == "deleted":
                     self.alice.call("POST", "/api/write", {"writes": [{"op": "delete", "collection": "streams", "doc_id": work}], "page": True})
                 else:
@@ -296,7 +297,7 @@ class BacklogPageTest(BacklogCase, PeopleCase):
                 if state == "taken":
                     a.press("Make the work card")
                     a.until('!document.querySelector("#taken-disc-%s.asks")' % card)
-                    self.assertNotEqual(self.work(self.alice, card), None)
+                    self.until(lambda: self.work(self.alice, card))  # the page asks nothing from the press on
                 self.stands(self.blake, card, state)
                 a.until("!" + TEAM_TAB + '.querySelector(".n")')
 
