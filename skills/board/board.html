@@ -2835,6 +2835,7 @@ async function sendOnce(key, send) {
   try { await send(); } finally { sendingNow.delete(key); render(); }
 }
 // Takes away the draft of a form that was sent, and says whether it did: with words typed since the press it stays, for another one. `sent`: draftHolds at the press.
+const TYPED_SINCE = " What you typed since is still in the form.";
 function draftHolds(d) { return JSON.stringify([d.title, d.reply]); }
 function dropSent(key, d, sent) {
   if (drafts[key] === d && draftHolds(d) !== sent) { d.sentAs = null; return false; }
@@ -11697,10 +11698,15 @@ function discCloseForm(s) {
   const ready = () => { yes.disabled = sendingNow.has(key) || !box.value.trim(); };
   box.addEventListener("input", () => { d.reply = box.value; d.toName = s.title; ready(); }); noFilesHere(box);
   const go = (anyway) => sendOnce(key, async () => {
-    d.wrong = "";
+    const sent = d.reply; d.wrong = "";
     try {
       await window.board.shared("close", Object.assign({ card: s.disc.id, outcome: d.reply, press: pressId(d, d.reply) }, anyway ? { sendAnyway: anyway } : {}));
-      delete drafts[key]; clearSendFailure(); await readDiscs(); closePanel(true);
+      delete drafts[key];
+      if (d.reply !== sent) {  // typed on meanwhile: a closed discussion has no such form, but everybody goes on writing in its chat
+        const box = boxOf(s); box.reply = [box.reply, d.reply.startsWith(sent) ? d.reply.slice(sent.length).trim() : d.reply].filter(Boolean).join("\n");
+        sayBelow("The discussion is closed with the sentence as you sent it. What you typed since is in the box of its chat.");
+      }
+      clearSendFailure(); await readDiscs(); closePanel(true);
     } catch (e) { if (!heldBack(d, e)) discWrong(d, e); }
   });
   yes.id = "discclosed-" + s.id; no.id = "discopen-" + s.id; yes.addEventListener("click", () => go()); no.addEventListener("click", () => closePanel(true)); enterSends(box, () => go()); ready();
@@ -11899,7 +11905,7 @@ function postNewDisc(anyway) {
       if (backlog) body.state = d.choiceOfState || "idea"; else body.names = await namesToPost(body.text);
       const made = await window.board.shared(backlog ? "put" : "create", Object.assign({ press: pressId(d, NEW_DISC) }, body, anyway ? { sendAnyway: anyway } : {}));  // one id for the form, also when its words changed after an answer that was lost
       const done = dropSent(NEW_DISC, d, sent); clearSendFailure(); await readDiscs(); showDisc(DISC + made.card, backlog ? "updates" : "talk");
-      if (!done) sayBelow("“" + body.title + "” is made as you sent it. What you typed since is still in the form.");
+      if (!done) sayBelow("“" + body.title + "” is made as you sent it." + TYPED_SINCE);
       if (!backlog && !told && strangers(body.text).length) sayBelow("Posted. " + nobodyWords(body.text));
     } catch (e) { if (!heldBack(d, e)) discWrong(d, e); }
   });
@@ -12011,12 +12017,13 @@ function askedLine(s, one) {
   const row = el("div", "row"), h = discAskDraft(s, one.id), off = sendingNow.has(key), button = (id, label, look, press) => { const b = el("button", look, label); b.id = id + "-" + one.id; b.disabled = off; b.addEventListener("click", press); row.append(b); return b; };
   if (one.posts) {
     const post = (anyway) => sendOnce(key, async () => {
-      const words = (drafts[key] ? drafts[key].reply : one.text).trim(); if (!words) return;
+      const mine = drafts[key], sent = mine && draftHolds(mine), words = (mine ? mine.reply : one.text).trim(); if (!words) return;
       h.wrong = ""; render();
       try {
         const names = await namesToPost(words);
         await window.board.shared("line", Object.assign({ card: s.disc.id, text: words, names, asked: one.asked.id, press: pressId(h, words) }, anyway ? { sendAnyway: anyway } : {}));
-        delete drafts[key]; clearSendFailure(); await readDiscs(); const now = discCard(s.id); if (now) await readDisc(now); render(); focusFirst("ask-" + s.id);
+        const done = !mine || dropSent(key, mine, sent); clearSendFailure(); await readDiscs(); const now = discCard(s.id); if (now) await readDisc(now); render();
+        if (done) focusFirst("ask-" + s.id); else sayBelow("The answer is posted as you sent it." + TYPED_SINCE);
       } catch (e) { if (!heldBack(h, e)) discWrong(h, e); }
     });
     button("post", "Post to the team", "primary", () => post());
@@ -12205,7 +12212,7 @@ function discWorkForm(s) {
     d.wrong = ""; render();
     if (!discs.hubOk) { d.wrong = "The team's server does not answer. Your text is kept."; return; }
     if (toBacklog) return putInBacklog(s, d, key, anyway);
-    const note = d.reply.trim(), name = d.title.trim(), press = pressId(d, JSON.stringify([name, note, d.place, isPrivate])), at = new Date().toISOString();
+    const sent = draftHolds(d), note = d.reply.trim(), name = d.title.trim(), press = pressId(d, JSON.stringify([name, note, d.place, isPrivate])), at = new Date().toISOString();
     try {
       // The press before got no answer, and its card is there all the same: with other words now it would be a second one, or these would be lost.
       const before = d.unanswered && d.unanswered !== press && (await state.db.doc("streams/" + d.unanswered).get()).exists ? d.unanswered : "";
@@ -12216,8 +12223,8 @@ function discWorkForm(s) {
         { op: "add", collection: "items", press, data: { stream: press, kind: "question", askedBy: "you", title: note.slice(0, 90), reply: note, status: "answered", order: Date.now(), repliedAt: at } },
         { op: "add", collection: "talk", press, data: { stream: press, item: "", who: "you", kind: "note", text: note, at } }]);
     } catch (e) { if (e && e.noAnswer || e instanceof TypeError) d.unanswered = press; discWrong(d, e); return; }
-    delete drafts[key]; clearSendFailure(); closePanel(true); tabs[s.id] = "updates";
-    try { await linkCard(s, press, {}); await readDiscs(); sayBelow(agent + " has the card. It stands under the summary."); }
+    const done = dropSent(key, d, sent); clearSendFailure(); if (done) { closePanel(true); tabs[s.id] = "updates"; }
+    try { await linkCard(s, press, {}); await readDiscs(); sayBelow(agent + " has the card" + (done ? ". It stands under the summary." : " as you sent it." + TYPED_SINCE)); }
     catch (e) { sayBelow("The card is made, but it is not linked here: " + (e && e.message || "the server did not answer") + ". Link it with “Link a card of mine” in the Actions menu."); }
   });
   yes.id = "workgo-" + s.id; no.id = "workno-" + s.id; yes.addEventListener("click", () => go()); no.addEventListener("click", () => { delete drafts[key]; closePanel(true); }); ready();
@@ -12332,11 +12339,11 @@ function readyPick(s, d) {
   return pick;
 }
 async function putInBacklog(s, d, key, anyway) {
-  const body = { title: d.title.trim(), text: d.reply.trim(), state: d.choiceOfState || "idea", from: s.disc.id };
+  const body = { title: d.title.trim(), text: d.reply.trim(), state: d.choiceOfState || "idea", from: s.disc.id }, sent = draftHolds(d);
   try {
     const made = await window.board.shared("put", Object.assign({ press: pressId(d, "put") }, body, anyway ? { sendAnyway: anyway } : {}));  // one id for the form, also when its words changed after an answer that was lost
-    delete drafts[key]; clearSendFailure(); closePanel(true); tabs[s.id] = "updates"; await readDiscs();
-    sayBelow(made.linked ? "It is in the team backlog, and stands under the summary here." : "It is in the team backlog, but this discussion does not list it: the server did not answer.");
+    const done = dropSent(key, d, sent); clearSendFailure(); if (done) { closePanel(true); tabs[s.id] = "updates"; } await readDiscs();
+    sayBelow((made.linked ? "It is in the team backlog, and stands under the summary here." : "It is in the team backlog, but this discussion does not list it: the server did not answer.") + (done ? "" : TYPED_SINCE));
   } catch (e) { if (!heldBack(d, e)) discWrong(d, e); }
 }
 // "Move to my board": an ordinary card, and what the person's agent gets of it. The text of the backlog card is a colleague's, so it stands here whole, and goes to the agent only with the tick.

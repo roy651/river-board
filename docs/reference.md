@@ -365,7 +365,9 @@ nothing uploaded can run as a page on the board's address. A file's address hold
 shows in the browser's history and in a downloaded file's "where from" details. Snapshots do not include the files.
 
 Open is a link to `/file/open`, with the path and a key that only this server can make for that path. It works from the board's own page only, looks the file up again and
-leads to an address `/file/<ticket>`, which is the one the tab keeps. The ticket stands for that one
+leads to an address `/file/<ticket>`, which is the one the tab keeps. The link does not run out: it is good as long as the board's token, also after a restart of the server. Chrome
+notes the link, with the path and the key, in its history file, and it stays in the address of a tab that was refused, for instance when the file is gone. It opens only
+what the page may open at that moment. The ticket stands for that one
 file for an hour, in the server's memory, and is not the board's token. Each use of the address looks the file up again. The file's text
 is in a frame with a sandbox policy, so nothing in it can reach the board. `POST /api/files/look` says which of a card's paths are there
 and may be opened, with their links, without reading them, and `POST /api/files/show` shows a file in its folder.
