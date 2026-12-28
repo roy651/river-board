@@ -571,7 +571,7 @@ def read_draft(draft_id):
     try:
         found = json.loads(board_platform.read_text(draft_file(draft_id)))
     except (OSError, ValueError):
-        raise Refused(404, "This draft is not there any more: the person kept it or threw it away. Nothing is left to do for it")
+        raise Refused(404, "This is not there any more: the person saved it, cancelled it or deleted it. Nothing is left to do for it")
     return found
 
 

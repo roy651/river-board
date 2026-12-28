@@ -86,7 +86,7 @@ await click("knowHelped"); result.back = pressed("knowHelped"); await click("kno
         result = self.look("""
 answerKnow = (body) => { became.doubted = Object.assign({}, became.doubted, { asks: [] }); setUses(); return {}; }; await click("know-doubted");
 const result = { asks: byId("knowAsk").innerText, first: byId("knowBody").firstChild === byId("knowAsk"), buttons: buttons(byId("knowAsk")), said: byId("knowBody").textContent.includes("What was said of it 1") };
-await click("knowChangeIt"); result.change = [byId("knowTitle").textContent, sentKnow.length]; await click("knowLater"); await click("know-doubted"); await click("knowRight"); result.after = [!!byId("knowAsk"), dialog.open];
+await click("knowChangeIt"); result.change = [byId("knowTitle").textContent, sentKnow.length]; await cancel(); await click("know-doubted"); await click("knowRight"); result.after = [!!byId("knowAsk"), dialog.open];
 became.doubted.asks = """ + json.dumps([WRONG]) + """; setUses(); await click("knowClose"); await click("know-doubted"); await click("knowOld"); finish(Object.assign(result, { sent: sentKnow }));
 """, doubted=uses(wrong=1, asks=[WRONG], said=[WRONG], last="2026-12-20T10:00:00Z"))
         self.assertIn("Codex says that this is wrong (W12, 2026-12-20): It is built by day now", result["asks"])
@@ -108,13 +108,13 @@ const news = () => byId("knowNews").querySelector("span") && byId("knowNews").qu
 const result = {}, still = async (name, act) => { const before = places(); await act(); result[name] = [places() === before, news()]; }, none = """ + json.dumps(uses()) + """;
 const reset = async () => { became.doubted = none; setUses(); await readKnowledge(); };
 await click("know-doubted"); await still("entry", ask); await click("knowShow"); result.shown = [!!byId("knowAsk"), news()]; await click("knowClose"); await reset();
-await click("know-doubted"); await click("knowEdit"); type(byId("knowSentence"), "Mine"); await still("form", ask); await click("knowShow"); result.fromForm = [byId("knowTitle").textContent, !!byId("knowAsk")]; await click("knowEdit"); result.typed = val("knowSentence"); await click("knowDrop"); await reset();
+await click("know-doubted"); await click("knowEdit"); type(byId("knowSentence"), "Mine"); await still("form", ask); await click("knowShow"); result.fromForm = [byId("knowTitle").textContent, !!byId("knowAsk")]; await click("knowEdit"); result.typed = val("knowSentence"); await cancel(); await reset();
 await click("know-doubted"); await click("knowDelete"); await still("delete", ask); result.asks = !!byId("knowAskDelete"); await click("knowDeleteNo"); await click("knowClose"); await reset();
-await click("knowdraft-""" + draft["id"] + """"); await still("draft", async () => { drawer.drafts = [""" + json.dumps(written) + """]; await readKnowledge(); await wait(60); }); await click("knowShow"); result.other = byId("knowOther").textContent.includes("Other words."); await click("knowLater");
+await click("knowdraft-""" + draft["id"] + """"); await still("draft", async () => { drawer.drafts = [""" + json.dumps(written) + """]; await readKnowledge(); await wait(60); }); await click("knowShow"); result.other = byId("knowOther").textContent.includes("Other words."); await cancel();
 await still("closed", ask); result.closed = dialog.open; finish(result);
 """, doubted=uses())
         says = "Codex says that this is wrong: It is built by day now"
-        self.assertEqual([result[name] for name in ("entry", "form", "delete", "draft")], [[True, says], [True, says], [True, says], [True, "Claude wrote other words for this draft."]])
+        self.assertEqual([result[name] for name in ("entry", "form", "delete", "draft")], [[True, says], [True, says], [True, says], [True, "Claude wrote other words for this."]])
         self.assertEqual((result["shown"], result["fromForm"], result["typed"], result["asks"], result["other"], result["closed"]), ([True, None], ["Doubted", True], "Mine", True, True, False))
 
     def test_a_call_that_only_opened_the_entry_says_nothing(self):
@@ -128,7 +128,7 @@ await still("closed", ask); result.closed = dialog.open; finish(result);
 const quick = window.board.knowledge, slow = async (name) => { if (name) await wait(150); return quick(name); }, result = {};
 await click("know-doubted"); await ask(); window.board.knowledge = slow; await click("knowShow"); await click("knowClose"); await wait(250); result.closed = dialog.open;
 window.board.knowledge = quick; await click("know-doubted"); await ask({ said: [""" + json.dumps(WRONG) + """, Object.assign(""" + json.dumps(WRONG) + """, { why: "Again" })] }); window.board.knowledge = slow; await click("knowShow"); await click("knowEdit"); type(byId("knowSentence"), "Mine"); await wait(250); result.form = byId("knowSentence") && val("knowSentence");
-await click("knowLater"); window.board.knowledge = quick; await click("know-doubted"); await ask({ said: [Object.assign(""" + json.dumps(WRONG) + """, { why: "Third" })] }); window.board.knowledge = slow; await click("knowShow"); await click("knowDelete"); await wait(250); result.asks = !!byId("knowAskDelete"); finish(result);
+await cancel(); window.board.knowledge = quick; await click("know-doubted"); await ask({ said: [Object.assign(""" + json.dumps(WRONG) + """, { why: "Third" })] }); window.board.knowledge = slow; await click("knowShow"); await click("knowDelete"); await wait(250); result.asks = !!byId("knowAskDelete"); finish(result);
 """, doubted=uses())
         self.assertEqual((result["closed"], result["form"], result["asks"]), (False, "Mine", True))
 

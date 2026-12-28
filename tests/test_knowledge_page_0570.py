@@ -38,6 +38,11 @@ window.board.keepKnowledge = async (body) => { sentKnow.push(body); if (refuseKn
 await readKnowledge();
 const dialog = byId("knowDialog"), inside = () => byId("knowBody").textContent, val = (id) => byId(id).value, click = async (id) => { byId(id).click(); await wait(40); };
 const escape_ = async () => { dialog.dispatchEvent(new Event("cancel", { cancelable: true })); await wait(30); }, wrong = () => byId("knowWrong").hidden ? "" : byId("knowWrong").textContent;
+// Cancel, also through the question about what was typed, and Save on the second screen: both take no press just after the screen came.
+const cancel = async () => { byId("knowCancel").click(); await wait(20); if (byId("knowDropYes")) { await wait(750); byId("knowDropYes").click(); } await wait(40); }, saves = async () => { await wait(750); await click("knowSave"); };
+// What the server answers to Next, and the way of a new entry to the second screen.
+const begun = (body, more = {}) => ({ id: "b1", begun: true, asked: "", written: false, at: "2026-12-28T10:00:00Z", entry: "", source: { fromBy: "you", fromDate: "2026-12-28", fromCard: "", fromStream: "", fromItem: "", fromWords: "" }, ...more, fields: Object.assign({ title: body.fields.title, description: body.fields.description, text: "", tags: [], kind: body.kind || "finding", scope: "workspace" }, more.fields) });
+const toRest = async (sentence, more) => { const was = answerKnow; answerKnow = (body) => body.action === "begin" ? { draft: begun(body, more) } : was(body); type(byId("knowSentence"), sentence); await click("knowNext"); };
 const keeps = () => Object.fromEntries([...document.querySelectorAll('[id^="keep-"]')].map(b => [b.id, b.getAttribute("aria-label") || b.textContent])), openAll = async () => { for (const s of state.streams) expanded[s.id] = true; openedStates.add("done"); openFolds.add("closed-w1"); render(); await wait(30); };
 """
 
@@ -82,7 +87,7 @@ for (const id of ["keep-w1-d1", "keep-w2-", "keep-w1-t1"]) {
   refuseKnow = new Error("Not kept: the text looks like it holds a GitHub token. Take it out first"); await click(id); result[id] = [at(id), document.querySelectorAll('.keepwrong').length, byId("err").hidden];
 }
 await wait(5000); render(); result.stays = at("keep-w1-t1"); const away = new Error("no answer"); away.noAnswer = true; refuseKnow = away; await click("keep-w1-t1"); result.away = at("keep-w1-t1"); refuseKnow = new TypeError("Failed to fetch"); await click("keep-w1-t1"); result.down = at("keep-w1-t1") === SERVER_DOWN;
-answerKnow = () => ({ draft: { id: "x", version: "v", fields: { title: "", description: "a", text: "", tags: [], kind: "rule", scope: "me" }, source: {} } }); await click("keep-w1-t1"); result.gone = [dialog.open, document.querySelectorAll('.keepwrong').length]; finish(result);
+answerKnow = () => ({ start: { title: "", description: "a", source: {} } }); await click("keep-w1-t1"); result.gone = [dialog.open, document.querySelectorAll('.keepwrong').length]; finish(result);
 """)
         words_ = "Not kept: the text looks like it holds a GitHub token. Take it out first."
         self.assertEqual([result[key] for key in ("keep-w1-d1", "keep-w2-", "keep-w1-t1")], [[words_, 1, True]] * 3)
@@ -101,18 +106,13 @@ await openAll(); byId("tab-needs-w1").click(); await wait(40); const result = { 
         self.assertEqual(result["needs"], {"keep-w1-d1": "Keep this", "keep-w1-d2": "Keep this", "keep-w2-": "Keep this"})
         self.assertEqual(result["talk"], {"keep-w1-t1": "Keep this", "keep-w1-t2": "Keep this", "keep-w1-t4": "Keep this", "keep-w2-": "Keep this"})  # no words a teammate has not passed on
 
-    def test_what_is_kept_already_or_begun_leads_there(self):
+    def test_what_is_kept_already_leads_there(self):
         self.save(title="Card first")
-        self.draft()
-        drafted = board_knowledge.drafts()[0]
-        with board_knowledge.locked():
-            board_knowledge.write_draft(dict(drafted, source=dict(drafted["source"], fromItem="d2")))
         result = self.look(self.cards(), """
-await openAll(); byId("tab-needs-w1").click(); await wait(40); const result = { keeps: keeps() }; await click("keep-w1-d1"); result.entry = [dialog.open, byId("knowTitle").textContent]; await click("knowClose"); result.focus = [dialog.open, document.activeElement.id];
-await click("keep-w1-d2"); result.draft = [byId("knowTitle").textContent, val("knowName"), sentKnow.length]; finish(result);
+await openAll(); byId("tab-needs-w1").click(); await wait(40); const result = { keeps: keeps() }; await click("keep-w1-d1"); result.entry = [dialog.open, byId("knowTitle").textContent]; await click("knowClose"); result.focus = [dialog.open, document.activeElement.id]; finish(result);
 """)
-        self.assertEqual((result["keeps"]["keep-w1-d1"], result["keeps"]["keep-w1-d2"]), ("Kept: Card first", "Keep this (draft)"))
-        self.assertEqual((result["entry"], result["focus"], result["draft"]), ([True, "Card first"], [False, "keep-w1-d1"], ["Keep this", "Which page first?", 0]))
+        self.assertEqual((result["keeps"]["keep-w1-d1"], result["keeps"]["keep-w1-d2"]), ("Kept: Card first", "Keep this"))
+        self.assertEqual((result["entry"], result["focus"]), ([True, "Card first"], [False, "keep-w1-d1"]))
 
     def test_an_older_server_and_a_viewer_see_nothing_of_it(self):
         result = self.look(self.cards(), """
@@ -124,46 +124,6 @@ window.board.knowledge = route; state.canWrite = false; render(); result.viewer 
 
 class FormTest(KnowledgeCase):
     ONE = property(lambda self: self.board([card("w1", 1, "you")], [item("d1", "w1", kind="decision", status="closed", title="Which page first?", choice="Card")]))
-
-    def test_a_press_makes_the_draft_and_the_yes_keeps_it(self):
-        draft = self.draft()
-        board_knowledge.drop_draft(draft["id"])
-        entry = self.save(title="Card first", kind="decision")
-        board = board_keep.listing(self.shop)
-        empty = dict(board, entries=[])
-        result = self.look(self.ONE, "drawer = " + json.dumps(empty) + "; await readKnowledge(); const draft = " + json.dumps(draft) + "; answerKnow = (body) => body.action === 'keep' ? { draft } : { entry: whole['" + entry["name"] + """'].entry };
-await openAll(); byId("tab-needs-w1").click(); await wait(40); await click("keep-w1-d1"); const result = { title: byId("knowTitle").textContent, fields: ["knowName", "knowSentence", "knowText", "knowTags"].map(val), focus: document.activeElement.id, off: byId("knowSave").disabled, words: byId("knowSave").textContent, asked: !!byId("knowAsked") };
-type(byId("knowSentence"), "The card page first, since most pay so."); result.on = byId("knowSave").disabled; type(byId("knowTags"), "Payment, shop"); await click("knowkind-rule") ; result.rule = [byId("knowSave").textContent, inside().includes("is given a rule at its start")]; await click("knowscope-me");
-drawer = """ + json.dumps(board) + """; await click("knowSave"); result.after = [byId("knowTitle").textContent, inside().startsWith("Kept."), sessionStorage.getItem(KNOW_TYPED)]; finish(Object.assign(result, { sent: sentKnow }));
-""")
-        self.assertEqual((result["title"], result["fields"], result["focus"]), ("Keep this", ["Which page first?", "", "Decided: Card", ""], "knowSentence"))
-        self.assertEqual((result["off"], result["on"], result["words"], result["asked"], result["rule"]), (True, False, "Keep it", False, ["Keep this rule", True]))
-        self.assertEqual(result["sent"], [{"action": "keep", "card": "w1", "item": "d1"}, {"action": "save", "draft": draft["id"], "version": draft["version"], "fields": {"title": "Which page first?", "description": "The card page first, since most pay so.", "text": "Decided: Card", "tags": "Payment, shop", "kind": "rule", "scope": "me"}}])
-        self.assertEqual(result["after"], ["Card first", True, "{}"])
-
-    def test_other_words_of_the_agent_stand_beside_the_form_until_the_person_takes_them(self):
-        """The person has read a rule for this workspace, and a moment before the press the session writes another one, for everywhere."""
-        draft = self.draft(asked="Claude", title="", description="Never deploy on a Friday.", text="", kind="rule")
-        with board_knowledge.locked():
-            written = board_knowledge.write_draft(dict(draft, written=True, fields=dict(draft["fields"], description="Deploy on a Friday when the tests are green.", scope="me", tags=["deploy"])))
-        with board_knowledge.locked():
-            board_knowledge.write_draft(draft)
-        result = self.look(self.ONE, """
-await openAll(); byId("knowFold").open = true; await wait(40); await click("knowdraft-""" + draft["id"] + """"); const pressed = (id) => byId(id).getAttribute("aria-pressed"), form = () => [val("knowName"), val("knowSentence"), pressed("knowscope-me"), val("knowTags")], result = { asked: byId("knowAsked").textContent, first: form() }; byId("knowText").focus();
-drawer.drafts = [""" + json.dumps(written) + """]; await readKnowledge(); await wait(30); result.form = form(); result.focus = document.activeElement.id; result.news = [byId("knowNews").querySelector("span").textContent, !!byId("knowOther")]; await click("knowShow"); result.said = byId("knowOther").textContent; answerKnow = () => { throw new Error("stop"); }; await click("knowSave");
-await click("knowTake"); result.taken = form(); result.before = byId("knowOther").textContent; await click("knowTake"); result.back = form(); await click("knowLeave"); result.left = !!byId("knowOther"); await click("knowSave");
-drawer.drafts = []; await readKnowledge(); await wait(30); result.gone = byId("knowNews").textContent; finish(Object.assign(result, { sent: sentKnow.map(b => [b.version, b.fields.description, b.fields.scope]) }));
-""")
-        seen = ["", "Never deploy on a Friday.", "false", ""]
-        self.assertEqual(result["news"], ["Claude wrote other words for this draft.", False])
-        self.assertIn("Claude was asked for a title, a sentence and tags, and writes them when it is through with what it does.", result["asked"])
-        self.assertEqual((result["first"], result["form"], result["focus"]), (seen, seen, "knowText"))
-        for part in ("Claude wrote other words for this draft.", "Where it holdsEverywhere, for me", "SentenceDeploy on a Friday when the tests are green.", "Tagsdeploy"):
-            self.assertIn(part, result["said"])
-        self.assertEqual((result["taken"], result["back"], result["left"]), (["", "Deploy on a Friday when the tests are green.", "true", "deploy"], seen, False))
-        self.assertIn("SentenceNever deploy on a Friday.", result["before"])
-        self.assertEqual(result["sent"], [[written["version"], "Never deploy on a Friday.", "workspace"]] * 2)
-        self.assertEqual(result["gone"], "This draft was kept or thrown away on another page.")
 
     def test_a_proposal_keeps_its_words_when_the_entry_changed_meanwhile(self):
         entry = self.save(title="Ask first")
@@ -179,20 +139,10 @@ answerKnow = () => held; await click("knowSave"); finish(Object.assign(result, {
     def test_escape_while_the_server_answers_leaves_the_dialog_and_no_words(self):
         entry = self.save(title="Titled")
         result = self.look(self.ONE, """
-byId("knowFold").open = true; await wait(40); await click("knowNew"); type(byId("knowSentence"), "Titled one"); let free; answerKnow = () => new Promise(done => { free = () => done(whole["titled"]); }); byId("knowSave").click(); await wait(20); await escape_(); const result = { open: dialog.open };
+byId("knowFold").open = true; await wait(40); await click("know-titled"); await click("knowEdit"); type(byId("knowSentence"), "Titled one"); let free; answerKnow = () => new Promise(done => { free = () => done(whole["titled"]); }); byId("knowSave").click(); await wait(20); await escape_(); const result = { open: dialog.open };
 free(); await wait(60); result.after = byId("knowTitle").textContent; await click("knowClose"); await click("knowNew"); result.fresh = val("knowSentence"); finish(result);
 """)
         self.assertEqual((result["open"], result["after"], result["fresh"]), (True, "Titled", ""))
-
-    def test_what_was_typed_stays_after_escape_and_over_a_reload_until_it_is_thrown_away(self):
-        draft = self.draft()
-        result = self.look(self.ONE, """
-const id = "knowdraft-""" + draft["id"] + """", phase = sessionStorage.getItem("phase"); await openAll(); byId("knowFold").open = true; await wait(40);
-if (!phase) { await click(id); type(byId("knowSentence"), "Half a sen"); await escape_(); sessionStorage.setItem("closed", String(dialog.open)); sessionStorage.setItem("phase", "1"); location.reload(); await wait(9000); return; }
-await click(id); const result = { closed: sessionStorage.getItem("closed"), typed: val("knowSentence"), title: val("knowName") }; await click("knowDrop"); result.dropped = [dialog.open, sessionStorage.getItem(KNOW_TYPED)]; finish(Object.assign(result, { sent: sentKnow }));
-""")
-        self.assertEqual((result["closed"], result["typed"], result["title"], result["dropped"]), ("false", "Half a sen", "Which page first?", [False, "{}"]))
-        self.assertEqual(result["sent"], [{"action": "drop", "draft": draft["id"]}])
 
     def test_a_refusal_is_said_and_a_change_of_somebody_else_is_shown_before_the_next_press(self):
         entry = self.save()
@@ -222,7 +172,7 @@ result.again = [byId("knowTitle").textContent, val("knowSentence"), byId("knowSa
         now = board_knowledge.read(first["name"])["hash"]
         for part in ("Ask twice before a release.", "Why: the pictures have no copy.", "For you, everywhere, tags: files, web shop", "From W1", "There are words of Avery on that card", "Older versions 1", "Version 1, "):
             self.assertIn(part, result["text"])
-        self.assertEqual((result["buttons"], result["again"]), (["Change...", "Put on ice", "Delete...", "Close"], ["Change: Ask first", "Ask before a release.", "Keep these words"]))
+        self.assertEqual((result["buttons"], result["again"]), (["Change...", "Put on ice", "Delete...", "Close"], ["Change: Ask first", "Ask before a release.", "Save"]))
         self.assertEqual((result["sent"], result["card"]), ([["save", now], ["ice", now]], [False, True]))
 
     def test_words_changed_outside_the_board_need_a_new_yes(self):
@@ -289,13 +239,13 @@ byId("knowFold").open = true; await wait(40); const result = { lost: byId("know-
         self.save(title="Of the other", kind="finding", scope="workspace", project=self.other)
         self.draft()
         result = self.look(self.fixture(), """
-const rows = () => [...byId("knowRows").children].filter(e => e.className === "knowrow").map(e => e.querySelector("b").textContent), result = { closed: byId("knowSum").textContent }; byId("knowFold").open = true; await wait(40);
-result.all = [rows(), [...byId("knowRows").querySelectorAll("summary")].map(s => s.textContent), [...byId("knowRows").querySelectorAll(".opt")].map(b => b.textContent)]; await click("knowkind-finding"); result.findings = rows(); await click("knowkind-");
+const rows = () => [...byId("knowRows").children].filter(e => e.classList.contains("knowrow")).map(e => e.querySelector("b").textContent), result = { closed: byId("knowSum").textContent }; byId("knowFold").open = true; await wait(40);
+result.all = [rows(), [...byId("knowRows").querySelectorAll("summary")].map(s => s.textContent), [...byId("knowRows").querySelectorAll(".opt")].map(b => b.textContent)]; await click("knowfilter-finding"); result.findings = rows(); await click("knowfilter-");
 type(byId("knowFind"), "CAFE speed"); result.found = rows(); type(byId("knowFind"), "zebra"); result.none = byId("knowRows").querySelector(".empty").textContent; type(byId("knowFind"), "");
-await click("knowNew"); result.fresh = [byId("knowTitle").textContent, val("knowName"), document.activeElement.id]; await click("knowLater"); teamOn = true; render(); result.team = byId("knowSec").hidden; teamOn = false; setView("split"); await wait(50); result.split = [byId("splitList").contains(byId("knowSec")), byId("knowSec").nextElementSibling.id];
+await click("knowNew"); result.fresh = [byId("knowTitle").textContent, val("knowName"), document.activeElement.id]; await cancel(); teamOn = true; render(); result.team = byId("knowSec").hidden; teamOn = false; setView("split"); await wait(50); result.split = [byId("splitList").contains(byId("knowSec")), byId("knowSec").nextElementSibling.id];
 setView("stacked"); await wait(50); result.back = byId("knowSec").nextElementSibling.id; finish(result);
 """)
-        self.assertEqual(result["closed"], "Knowledge 2, 1 draft to look at")
+        self.assertEqual(result["closed"], "Knowledge 2, 1 proposal to look at")
         self.assertEqual(result["all"], [["Which page first?", "Index at night", "A rule"], ["On ice 1", "Of other workspaces 1"], ["All 2", "Rules 1", "Decisions 0", "Recipes 0", "Findings 1"]])
         self.assertEqual((result["findings"], result["found"], result["none"]), (["Which page first?", "Index at night"], ["Index at night"], "Nothing here fits."))
         self.assertEqual((result["fresh"], result["team"], result["split"], result["back"]), (["New entry", "", "knowName"], True, [True, "iceSec"], "iceSec"))
@@ -332,7 +282,7 @@ const hit = (id) => { const b = byId(id), r = b.getBoundingClientRect(); return 
 const wrongs = (ids) => { const r = dialog.getBoundingClientRect(), found = []; if (r.left < 0 || r.top < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) found.push("the dialog leaves the window"); if (byId("knowBody").scrollWidth > byId("knowBody").clientWidth + 1) found.push("too wide inside");
   for (const id of ids) if (!hit(id)) found.push("covered: " + id); if (byId("knowBody").clientHeight < 60) found.push("no room for the words"); return found; };
 result.drawer = byId("know").scrollWidth > byId("know").clientWidth + 1 ? ["the drawer is too wide"] : []; result.page = document.documentElement.scrollWidth > innerWidth + 1 ? ["the page is too wide"] : [];
-await click("know-%s"); result.entry = wrongs(["knowEdit", "knowIce", "knowClose"]); await click("knowEdit"); wrongKnow("Not kept: the text looks like it holds a GitHub token. Take it out first"); result.form = wrongs(["knowSave", "knowLater"]);
+await click("know-%s"); result.entry = wrongs(["knowEdit", "knowIce", "knowClose"]); await click("knowEdit"); wrongKnow("Not kept: the text looks like it holds a GitHub token. Take it out first"); result.form = wrongs(["knowSave", "knowCancel"]);
 // At another size the header can need one more row. The browser says so and tells the page a frame later (test_slim_0511 has the same).
 for (let n = calls.length; n--;) if (/ResizeObserver loop completed/.test(calls[n][1])) calls.splice(n, 1);
 finish(result);

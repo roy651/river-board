@@ -925,6 +925,8 @@ def waiting_replies(board, session, home):
     (`drive`, see board_driver.py) goes to that agent, not to a session."""
     cards = {card["id"]: card for card in board["streams"] if owns(card, session, home)}
     found = [(cards[item["stream"]], item) for item in board["items"] if item.get("stream") in cards and unseen(item) and not item.get("drive")]
+    if session == home:   # a new entry of the person's knowledge belongs to no card (board_keep.ask_the_agent)
+        found += [({"id": "", "title": "the person's knowledge"}, item) for item in board["items"] if item.get("keep") and not item.get("stream") and unseen(item)]
     return sorted(found, key=lambda pair: str(pair[1].get("repliedAt") or ""))
 
 
@@ -1411,7 +1413,7 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
             fields["files"] = files
         if item.get("passed"):  # a teammate's words, which the person hands over with this reply (board_team.pass_on)
             fields["passed"] = item["passed"]
-        if isinstance(item.get("keep"), dict):  # Keep this: the person asks for a title, a sentence and tags
+        if isinstance(item.get("keep"), dict):  # Keep this: the person wrote title and sentence, and the session fills in the rest
             fields.update(board_keep.wake_fields(item["keep"], "python3 " + shlex.join([str(Path(__file__).resolve()), "--project", str(attachments.parents[2])])))
         if isinstance(item.get("waited"), dict):  # a card that goes on, by itself or because the person said so
             by = (item.get("waited") or {}).get("blockedBy") or {}
@@ -3029,6 +3031,9 @@ def knowledge_command(server, args, session):
         fields = {"title": args.title, "description": args.sentence, "tags": args.tags, "text": args.text, "kind": args.kind, "scope": args.scope}
         body = {"action": "draft", "draft": args.draft, "entry": args.entry, "card": args.card, "agent": agent.current().SHORT_NAME, "fields": fields}
         held = checked(*request(server, "POST", "/api/knowledge", body))["draft"]
+        if held.get("begun"):
+            print("Filled in: " + ", ".join(held["filled"]) + ". The person sees it now, and saves it or not. Nothing is left to do for it.")
+            return
         print("Draft " + held["id"] + ": " + (held["fields"]["title"] or held["fields"]["description"]).rstrip(".") + ". It is kept once the person says yes to it on the page.")
         return
     if args.knowledge_command == "get":
