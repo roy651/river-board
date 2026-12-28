@@ -90,6 +90,14 @@
   --ok: #82e6b0; --ok-soft: #0f2c1e; --warn: #ffcb70; --warn-soft: #33260a;
   --bad: #ffa59c; --bad-soft: #3a1512; --idle: #d0d0d0; --idle-soft: #222222; --parked: #e08fe0; --phone: #a3cfff; --phone-soft: #0f2b49; color-scheme: dark }
 
+/* What a plain button stands on, mixed from the palette's own colours: a slight tint; a stronger one while it is hovered, and for a button inside a
+   button; a third while it is held down, and the deepest for the inner button then. A button in the accent goes towards the text's colour instead. Its line is at least 3:1 on the page, and text on each tint at least 4.5:1. */
+:root {
+  --button: color-mix(in srgb, var(--accent) 9%, var(--bg)); --button-strong: color-mix(in srgb, var(--accent) 17%, var(--bg)); --button-held: color-mix(in srgb, var(--accent) 22%, var(--bg));
+  --button-deep: color-mix(in srgb, var(--accent) 27%, var(--bg)); --accent-over: color-mix(in srgb, var(--accent) 80%, var(--fg)); --accent-held: color-mix(in srgb, var(--accent) 60%, var(--fg));
+  --button-line: color-mix(in srgb, var(--muted) 75%, var(--bg));
+}
+
 /* Size, a viewer's choice in the settings menu: the whole page zooms as one, so every fixed pixel size follows. */
 :root { zoom: var(--page-zoom, 1); }
 /* One window pixel in the page's own pixels: a card's 1px border stays one window pixel wide at any Size, so the parts
@@ -204,6 +212,7 @@ header.top.nonames .agentbox { display: inline-block; min-width: 20px; box-sizin
 .usage-ok { --mc: var(--ok); } .usage-warn { --mc: var(--warn); } .usage-bad { --mc: var(--bad); } .usage-stale { --mc: var(--muted); }
 .usagestrip .usage-warn b, .usagestrip .usage-bad b, .usagestrip .usage-stale b { color: var(--mc); }
 .usebar { position: relative; display: inline-block; width: 40px; height: 8px; border-radius: 4px; background: var(--surface); }
+.usagestrip .usebar { background: var(--bg); }  /* the strip has a button's tint, which is near --surface */
 .usebar i { position: absolute; left: 0; top: 0; bottom: 0; max-width: 100%; border-radius: 4px; background: var(--mc); }
 /* Where an even pace would stand now. */
 .usebar u { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--fg); }
@@ -241,7 +250,7 @@ header.top.nousage .usagestrip > span { display: none; } header.top.nousage .usa
 .usagepanel td.right, .usagepanel th.right { text-align: right; white-space: nowrap; } .usagepanel td .usebar { width: 90px; margin-right: 6px; } .usagepanel td.context { white-space: nowrap; }
 /* The compact menu of the home session: neutral below 40 percent of its context, warn from 40, bad from 70. */
 .compact { position: relative; display: inline-flex; }
-.compact .popmenu { width: 300px; padding: 10px 12px; gap: 8px; white-space: normal; text-align: left; } .compact .popmenu > button { border: 1px solid var(--line); }
+.compact .popmenu { width: 300px; padding: 10px 12px; gap: 8px; white-space: normal; text-align: left; } .compact .popmenu > button { border: 1px solid var(--button-line); background: var(--button); }
 button.compactbtn { white-space: nowrap; }
 button.compactbtn.warn { color: var(--warn); border-color: var(--warn); }
 button.compactbtn.bad { color: var(--bad); border-color: var(--bad); }
@@ -651,12 +660,26 @@ table { border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; padding: 5px 12px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
 
-button { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
+button { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 4px; border: 1px solid var(--button-line); background: var(--button); color: var(--fg); cursor: pointer; }
 button:hover { border-color: var(--fg); }
+/* :where, so that a button with a ground of its own, or with none, keeps it. */
+button:where(:hover:not(:disabled, [aria-disabled])) { background: var(--button-strong); }
+button:where(:active:not(:disabled, [aria-disabled])) { background: var(--button-held); }
+/* A row that holds a whole card or entry is no button to look at: it has the page's ground. */
+.splitrow, .knowrow { background: var(--bg); border-color: var(--line); }
+/* On a ground that is tinted itself the buttons are mixed from that one, else they would melt into it. */
+.said.mine, .said.resume, .newbox, .updatedone {
+  --button: color-mix(in srgb, var(--accent) 9%, var(--accent-soft)); --button-strong: color-mix(in srgb, var(--accent) 17%, var(--accent-soft)); --button-held: color-mix(in srgb, var(--accent) 22%, var(--accent-soft));
+}
 button:disabled, .signin button[aria-disabled] { opacity: 0.5; cursor: default; }
 button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 500; }
-button.opt[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
+button.primary:hover:not(:disabled, [aria-disabled]) { background: var(--accent-over); border-color: var(--accent-over); }
+button.primary:active:not(:disabled, [aria-disabled]) { background: var(--accent-held); border-color: var(--accent-held); }
+/* The chosen option: its ground is near a plain button's in the light palettes, so its line is twice as thick. */
+button.opt[aria-pressed="true"] { --ink: var(--accent); background: var(--accent-soft); border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); color: var(--ink); font-weight: 500; }
+button.opt[aria-pressed="true"]:hover:not(:disabled) { --ink: var(--accent-over); background: color-mix(in srgb, var(--accent) 9%, var(--accent-soft)); }
+button.opt[aria-pressed="true"]:active:not(:disabled) { --ink: var(--accent-held); background: color-mix(in srgb, var(--accent) 18%, var(--accent-soft)); }
 button.small { font-size: 12px; padding: 2px 8px; }
 .opts { display: flex; flex-wrap: wrap; gap: 8px; }
 .rec { font-size: 13px; color: var(--muted); }
@@ -720,6 +743,19 @@ details.fold > .stack { margin-top: 10px; }
 .knowfield input.line, .knowfield textarea { width: 100%; box-sizing: border-box; }
 #knowDialog { width: min(720px, calc(94vw / var(--page-zoom, 1))); max-height: calc(92vh / var(--page-zoom, 1)); }
 #knowDialog h3 { overflow-wrap: anywhere; }
+/* The second screen of Keep this keeps its size, whatever a session fills in. */
+#knowDialog.rest { height: min(700px, calc(92vh / var(--page-zoom, 1))); }
+#knowDialog.rest #knowBody { flex: 1 1 auto; }
+#knowDialog.rest .opt { font-weight: 500; }
+.knownews.says { color: var(--muted); }
+.knowfirst { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; overflow-wrap: anywhere; }
+.knowfirst > div { min-width: 0; outline: none; }
+.knowfirst > button { flex: none; }
+.knowby { font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--accent); }
+.knowalways, .knowdropask > span { align-self: center; font-size: 13px; }
+.knowalways { display: grid; }
+.knowalways > span { grid-area: 1 / 1; }
+.knowrow.proposal { border: 1px solid var(--line); border-radius: 4px; }
 #knowDo { flex: none; padding-top: 10px; border-top: 1px solid var(--line); }
 .linkbtn.keepbtn { color: var(--muted); font-size: 12px; }
 .linkbtn.keepbtn:hover, .linkbtn.keepbtn:focus-visible { color: var(--accent); }
@@ -770,7 +806,7 @@ button.logtxt:hover { color: var(--accent); }
    card's note box when that sticks too (--notebar-h, set by watchCardParts). */
 .actions { position: sticky; bottom: var(--notebar-h, 0px); z-index: 2; background: var(--bg); padding-block: 6px max(6px, env(safe-area-inset-bottom, 0px)); }
 /* Where a box or options stand above the row, it stands right under them, and never over them. */
-.teamform .actions, .item :is(textarea, .opts) ~ .actions { position: static; }
+.teamform .actions, .item :is(textarea, .opts) ~ .actions, .actions.boxrow { position: static; }
 /* The card's note box, at its bottom on every tab: the box, Send and the archive button in one bar, which stays in
    view at the bottom edge while the card is on screen. It lies over the card's border (margins of -1px, padding one
    more) as a square of the page's colour, and its ::before draws the card's bottom border and corners on it, so the
@@ -788,19 +824,40 @@ button.logtxt:hover { color: var(--accent); }
 /* With a choice of who gets the words the box has a line of its own, and under it stand the button and the menu. */
 .noterow.choice textarea { flex: 1 1 100%; }
 .noterow.choice { align-items: center; }
+/* The paper clip that attaches files (see attachButton) stands beside its box, at the box's foot, and what sends it after them. All of it goes by the
+   row's own width: under 480px the box and the clip fill a line, and where the box would have less than 160px the clip goes down to the buttons. */
+.attachbtn { box-sizing: border-box; min-width: var(--clip); min-height: var(--clip); justify-content: center; align-self: flex-end; }
+.noterow, .boxrow { --clip: 32px; }
+@media (pointer: coarse), (max-width: 520px) { .noterow, .boxrow { --clip: 40px; } }
+.boxrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.noterow:has(.attachbtn) textarea:not([style*="width"]) { flex: 1 1 min(100% - var(--clip) - 9px, max(12em, (480px - 100%) * 999)); min-width: min(160px, 100%); }
+:is(.noterow.choice, .boxrow):has(.attachbtn) textarea:not([style*="width"]) { flex: 1 1 calc(100% - var(--clip) - 9px); min-width: min(160px, 100%); }
+.boxrow textarea[style*="width"] { flex: 0 1 auto; }
+.boxrow > .pending { flex: 1 0 100%; }
+.boxrow > .pending:empty { display: none; }
 /* The button that sends, with who gets the words in a smaller button inside it (see sendButton): one frame, two buttons beside each other. */
-.sendinto { display: inline-flex; align-items: stretch; flex: 0 1 auto; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 3px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); cursor: pointer; }
-.sendinto:hover { border-color: var(--fg); }
+.sendinto { display: inline-flex; align-items: stretch; flex: 0 1 auto; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 3px; border: 1px solid var(--button-line); border-radius: 6px; cursor: pointer;
+  --rest: var(--button); --over: var(--button-strong); --held: var(--button-held); --deep: var(--button-deep); --ground: var(--rest); --inner: var(--over); background: var(--ground); }
+/* The mouse is on the outer part, or on the inner one: each goes a step deeper on its own, and the inner one along with the outer. */
+.sendinto:hover:not(:has(.tobtn:hover, .sendpart:disabled)) { --ground: var(--over); --inner: var(--held); border-color: var(--fg); }
+.sendinto:active:not(:has(.tobtn:is(:hover, :active), .sendpart:disabled)) { --ground: var(--held); --inner: var(--deep); }
+.sendinto:has(.tobtn:hover:not(:disabled)) { --inner: var(--held); }
+.sendinto:has(.tobtn:active:not(:disabled)) { --inner: var(--deep); }
 .sendinto > button { min-height: 32px; box-sizing: border-box; }
 .sendinto .sendpart { flex: none; border: 0; background: none; color: inherit; font-weight: inherit; padding: 0 10px; white-space: nowrap; }
-.tobtn { display: inline-flex; align-items: center; gap: 6px; min-width: 44px; padding: 0 9px; background: color-mix(in srgb, var(--accent) 9%, var(--bg)); }
+.tobtn { display: inline-flex; align-items: center; gap: 6px; min-width: 44px; padding: 0 9px; background: var(--inner); }
 .tobtn .toname { min-width: 0; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tobtn::after { content: "\25BE"; color: var(--muted); }
 .sendinto.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 500; }
+.sendinto.primary:hover:not(:has(.tobtn:hover, .sendpart:disabled)) { background: var(--accent-over); border-color: var(--accent-over); }
+.sendinto.primary:active:not(:has(.tobtn:is(:hover, :active), .sendpart:disabled)) { background: var(--accent-held); border-color: var(--accent-held); }
 /* Words for a colleague look like it: the box and the button take a colleague's colour. */
-.notebar.toperson textarea, .notebar.toperson .sendinto { border-color: var(--pink); background-color: color-mix(in srgb, var(--pink) 12%, var(--bg)); }
-.notebar.toperson .sendinto { color: var(--fg); font-weight: 600; }
-.notebar.toperson .tobtn { border-color: var(--pink); background-color: color-mix(in srgb, var(--pink) 24%, var(--bg)); }
+.notebar.toperson textarea { border-color: var(--pink); background-color: color-mix(in srgb, var(--pink) 12%, var(--bg)); }
+.notebar.toperson .sendinto { --rest: color-mix(in srgb, var(--pink) 12%, var(--bg)); --over: color-mix(in srgb, var(--pink) 24%, var(--bg)); --held: color-mix(in srgb, var(--pink) 32%, var(--bg)); --deep: color-mix(in srgb, var(--pink) 40%, var(--bg));
+  background: var(--ground); border-color: var(--pink); color: var(--fg); font-weight: 600; }
+.notebar.toperson .tobtn { border-color: var(--pink); }
+/* The entries of a list or a menu have no line and no ground of their own. */
+:where(.picklist, .popmenu) > button { background: none; }
 /* Its list lies over the page, outside the card, so nothing cuts it and nothing moves (see placePickList). */
 .picklist { position: fixed; z-index: 22; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; width: max-content; min-width: 11em; max-width: 320px; overflow: auto; padding: 4px;
   background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); }
@@ -948,6 +1005,14 @@ a { color: var(--accent); overflow-wrap: anywhere; }
 .pathchip code { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
 .pathchip button { font-size: 11px; padding: 0 6px; border: 0; background: none; color: var(--muted); }
 .pathchip button:hover { color: var(--fg); }
+.pathchip:has(.pathpair) { flex-wrap: wrap; }
+.pathpair { display: inline-flex; gap: 4px; white-space: nowrap; }
+.pathchip button[id] { color: var(--accent); }
+.folderask { display: flex; flex-direction: column; gap: 8px; width: fit-content; max-width: 100%; margin: 4px 0; padding: 10px 12px; border: 1px solid var(--warn); border-radius: 4px; background: var(--warn-soft); font-size: 13px; }
+.folderask code { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.openrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.openfolder { min-width: 0; font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+.pathchip .err { font-size: 12px; }
 .ztime { border-bottom: 1px dotted var(--muted); }
 .pinrow { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; gap: 6px; align-items: start; border-radius: 4px; }
 .pinbtn { display: inline-flex; border: 0; background: none; padding: 2px 4px; color: var(--muted); opacity: 0.45; }
@@ -1007,7 +1072,7 @@ dialog.explain dd { margin: 0 0 8px; }
 dialog.explain .explainq { font-weight: 600; }
 .explainask input.line { flex: 1 1 24ch; width: auto; }
 /* The ? beside a selection inside one block of a card (see placeSelectionAsk). */
-.asksel { position: fixed; z-index: 20; width: 22px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--bg); color: var(--accent); opacity: 1; line-height: 20px; user-select: none; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
+.asksel { position: fixed; z-index: 20; width: 22px; height: 22px; padding: 0; border: 1px solid var(--button-line); border-radius: 50%; background: var(--button); color: var(--accent); opacity: 1; line-height: 20px; user-select: none; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
 .pinsel { position: fixed; z-index: 20; right: max(16px, env(safe-area-inset-right, 0px)); bottom: max(16px, env(safe-area-inset-bottom, 0px)); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15); }
 .pin { border-left: 3px solid var(--accent); padding: 2px 0 2px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .pin .txt { white-space: pre-wrap; max-width: 72ch; }
@@ -1142,6 +1207,10 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
             <label class="check"><input type="checkbox" id="logShow"> Show the log</label>
             <label class="check"><input type="checkbox" id="stickyShow"> Keep the header in view</label>
           </section>
+          <section class="menugroup" id="menuFilesGroup" aria-labelledby="menuFiles" hidden><h3 id="menuFiles">Files from other folders</h3>
+            <div class="hint">Open also shows files from these folders of your sessions.</div>
+            <div class="stack" id="openFolders"></div>
+          </section>
           </div>
           </div>
           <div class="hint" id="metersHint" hidden></div>
@@ -1177,7 +1246,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
       <select class="line" id="nsArea"></select>
     </div>
     <label class="check"><input type="checkbox" id="nsRepeat"> <span id="nsRepeatWords">New recurring card, run on a schedule</span></label>
-    <textarea id="nsText" placeholder="What you want done, what you already know, and what you want back"></textarea>
+    <div class="boxrow"><textarea id="nsText" placeholder="What you want done, what you already know, and what you want back"></textarea></div>
     <div class="stack" id="nsRepeatFields" hidden></div>
     <div id="nsFiles"></div>
     <div class="row"><button class="primary" type="submit" id="nsSend">Send</button><button type="button" id="nsCancel">Cancel</button></div>
@@ -1260,6 +1329,8 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
 <div class="movednote" id="movedNote" role="status" hidden><span id="movedText"></span><button type="button" class="small" id="movedUndo">Undo</button></div>
 <button class="primary pinsel" id="pinSel" hidden>Pin selection</button>
 <button type="button" class="askbtn asksel" id="askSel" hidden aria-label="Explain the selection" title="Explain the selection">?</button>
+<input type="file" id="fileChooser" multiple hidden>
+<template id="clipIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></template>
 <template id="pinIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></template>
 <template id="keepIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></template>
 <template id="gripIcon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></template>
@@ -2103,7 +2174,7 @@ function copyButton(text) {
   return b;
 }
 // Web links and file paths inside plain text. Built from text nodes and DOM calls only, never from markup.
-const FILE_EXT = "md|py|html|jsonl|json|txt|sh|toml|yaml|yml|log|js|mjs|ts|tsx|jsx|css|scss|csv|tsv|sql|ini|cfg|conf|xml|ipynb|patch|diff";
+const FILE_EXT = "md|py|html|jsonl|json|txt|sh|toml|yaml|yml|log|js|mjs|ts|tsx|jsx|css|scss|csv|tsv|sql|ini|cfg|conf|xml|ipynb|patch|diff|pdf|png|jpg|jpeg|gif|webp|svg|docx|xlsx|pptx";
 // The text is cut into words. A word is a web link when it starts with http:// or https:// in any letter case.
 // A link ends before "。" and "，" and before a mark that only sets the direction of the text.
 const WORD = /https?:\/\/[^\s<>"'`。，\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+|[^\s<>"'`()[\]{},;]+/gi;
@@ -2138,7 +2209,7 @@ function webLink(text, shown) {
   if (shown != null) a.title = url.href;
   return a;
 }
-// The page cannot open a file on the operator's disk, so a path is shown as a chip that copies it.
+// A path is shown as a chip that copies it. offerFiles puts Open beside that where the board may open the file.
 function pathChip(path) {
   const chip = el("span", "pathchip"); const code = el("code", null, path); const b = el("button", null, "Copy path");
   b.addEventListener("click", async () => {
@@ -2164,6 +2235,132 @@ function richText(text, withChips, withTimes) {
 function rich(tag, cls, text) { const e = el(tag, cls); e.append(richText(text, true, true)); return e; }
 // An element holding text with its times shown in the chosen zone, for text shown without links or chips.
 function timed(tag, cls, text) { const e = el(tag, cls); e.append(zoneTimes(text)); return e; }
+
+// Open and Show in Finder on the paths of a card (board_files.py on the server). The page asks once per card shown which of its paths
+// name a file that may be opened, all in one request, and again when the card changed. Nothing is read before a press.
+const filesOf = {};  // card id -> { key: what was asked last, found: Map of a path -> { path: the real one, kind }, { why } or { folder, kind }, show: the button's words }
+let filesInPane = "";
+let folderAsk = null;   // the open question whether files of a session's folder may be opened: { card, id: of the button }
+let fileSaid = null;    // why the last press opened nothing: { id: of the button, words }
+function filesHere(s) { return !!(window.board && window.board.files) && !s.disc && !s.run && !(s.repeat && s.repeat.by === "server"); }  // the digest quotes the team
+// Whose words may name a file: the person's own and their agents'. What the board writes of a press can hold the title of a teammate's card,
+// and so can the note that a card taken from the team's backlog starts with.
+function isOwnLine(t) { return !!t && (t.who === "claude" || (t.who === "you" && t.kind !== "click" && !holdsTheirs(state.items.find(i => i.id === t.item)))); }
+function isOwnItem(i) { return !!i && i.askedBy !== "team" && i.kind !== "team" && !i.by && !i.goOn && !holdsTheirs(i); }
+function holdsTheirs(i) { return !!i && !!(i.titleBy || i.passed); }
+function isOwnBlock(s, b) { return !!b && typeof b === "object" && !b.overview && !s.team; }
+// Whether a chip stands in such words, by the place it is drawn in. In any other place it is not.
+const FILE_PLACES = ".pinrow, .item, .turn, .newbox";
+function isInOwnWords(s, chip) {
+  const place = chip.closest(FILE_PLACES);
+  if (!place) return false;
+  if (!place.matches(".pinrow, .item")) return true;  // an agent's turn, and its lines that are new
+  const from = place.matches(".item") ? { item: place.id.slice(("src-" + s.id + "-i").length) } : JSON.parse(place.dataset.source);
+  if (from.talk) return isOwnLine(state.talk.find(t => t.id === from.talk));
+  return from.item ? isOwnItem(state.items.find(i => i.id === from.item)) : isOwnBlock(s, (s.blocks || [])[from.block]);
+}
+// Whether the whole text between backticks is one path that ends in a listed ending: "path", "" for anything else, and "maybe" where only the
+// file itself tells: a text with spaces can be a command (cat out/report.md), and a bare name can be code (console.log).
+const CODE_PATH = new RegExp("^(?![-\\s])(?=[^\\x00-\\x1f*?<>|\"`$;&=:{}\\\\]*$).*[^/\\s]\\.(?:" + FILE_EXT + ")$", "i");
+function pathInCode(text) {
+  if (!CODE_PATH.test(text)) return "";
+  const isPlain = text.includes("/") && !/[\s,]/.test(text) && (/^[~./]/.test(text) || !text.split("/")[0].includes("."));
+  return isPlain || pathAtStart(text) === text ? "path" : "maybe";
+}
+// Puts the button on each chip under `node` that may have one, and gives back the paths there. A path between backticks becomes a chip here, so
+// that it stays code in a teammate's words. A button is named by its place and its path, so that the focus stays with the file when lines come.
+function offerFiles(s, node) {
+  if (!filesHere(s)) return [];
+  const paths = [], known = filesOf[s.id], times = {};
+  for (const code of [...node.querySelectorAll("code.inline")].filter(code => isInOwnWords(s, code))) {
+    const path = code.textContent, kind = pathInCode(path), file = known && known.found.get(path);
+    if (kind) paths.push(path);
+    if (kind === "path" || (kind && file && file.path)) code.replaceWith(pathChip(path));
+  }
+  for (const chip of [...node.querySelectorAll(".pathchip")].filter(chip => isInOwnWords(s, chip))) {
+    const path = chip.firstChild.textContent, id = "open-" + (chip.closest(FILE_PLACES).id || "new-" + s.id) + "-" + path;
+    times[id] = (times[id] || 0) + 1;
+    fileButton(s, chip, id + "-" + times[id]);
+    paths.push(path);
+  }
+  return paths;
+}
+function fileButton(s, chip, id) {
+  const path = chip.firstChild.textContent, known = filesOf[s.id], file = known && known.found.get(path);
+  if (fileSaid && fileSaid.id === id) { const said = el("span", "err", fileSaid.words); said.setAttribute("role", "status"); chip.append(said); }
+  if (!file) return;
+  if (file.why) { chip.title = file.why; return; }
+  const words = file.kind !== "other" ? "Open" : known.show, b = el("button", null, words + (file.folder ? "..." : "")), pair = el("span", "pathpair");
+  b.type = "button"; b.id = id; b.title = words + ": " + (file.path || path);
+  b.addEventListener("click", () => {
+    if (!file.folder) { openFile(id, path, file); return; }
+    folderAsk = folderAsk && folderAsk.id === id ? null : { card: s.id, id }; render(); if (folderAsk) focusFirst("folderno");
+  });
+  pair.append(b, chip.querySelector("button")); chip.firstChild.after(pair);
+  if (file.folder && folderAsk && folderAsk.id === id) chip.after(folderQuestion(id, path, file));
+}
+// Asked once for a folder, before the first file from it: the whole path, as the server says it. The file opens with the yes.
+function folderQuestion(id, path, file) {
+  const box = el("span", "folderask"), words = el("span", null, "Also open files from "), yes = el("button", "small", "Yes, this folder"), no = el("button", "small", "Cancel"), row = el("span", "row");
+  const close = () => { folderAsk = null; render(); focusFirst(id); };
+  words.id = "folderwords"; words.append(el("code", null, file.folder), "?"); box.setAttribute("role", "alertdialog"); box.setAttribute("aria-labelledby", "folderwords");
+  yes.type = no.type = "button"; yes.id = "folderyes"; no.id = "folderno";
+  yes.addEventListener("click", () => { folderAsk = null; openFile(id, path, file); });
+  no.addEventListener("click", close);
+  box.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); close(); } });
+  row.append(yes, no); box.append(words, row); return box;
+}
+// Opens a file, or shows it in its folder. With `file.folder` the person has just said yes to that folder.
+async function openFile(id, path, file) {
+  // The tab is opened within the press, or the browser holds it back, and gets its address with the server's answer.
+  const opens = file.kind !== "other", tab = opens ? window.open("", "_blank") : null;
+  if (tab) tab.opener = null;
+  fileSaid = null;
+  try {
+    if (file.folder) { await window.board.files.allow(path, file.folder); forgetAllAsked(); }
+    if (!opens) await window.board.files.show(path);
+    else if (!tab) throw new Error("The browser held back the new tab. Allow pop-ups for the board's page.");
+    else tab.location.replace(location.origin + (await window.board.files.open(path)).address);
+  } catch (e) {
+    if (tab) tab.close();
+    fileSaid = { id, words: e instanceof TypeError ? "The board's server does not answer." : e && e.message || "Not opened." };
+  }
+  render();
+}
+// Asks for the files of an open card: `named` are the paths that cardThings read, `shown` those of its chips, `changed` when the card last changed.
+function askForFiles(s, changed, named, shown, inPane) {
+  if (!filesHere(s)) return;
+  const paths = [...new Set(named.concat(shown))];
+  if (!paths.length) return;
+  if (inPane && filesInPane !== s.id) { filesInPane = s.id; forgetAsked(s.id); }
+  const known = filesOf[s.id] || (filesOf[s.id] = { key: "", found: new Map(), show: "" }), key = JSON.stringify([changed, paths]);
+  if (known.key === key) return;
+  known.key = key;
+  window.board.files.look(paths).then(({ files, show }) => {
+    const found = new Map(Object.entries(files)), words = (map) => JSON.stringify([...map]), isNew = words(found) !== words(known.found);
+    known.found = found; known.show = show;
+    if (isNew) renderSoon();
+  }, () => {});  // the chips keep Copy path, and the card asks again when it is opened again
+}
+// A card that is opened again asks again, and its question is gone.
+function forgetAsked(id) { if (filesOf[id]) filesOf[id].key = ""; if (folderAsk && folderAsk.card === id) folderAsk = null; }
+function forgetAllAsked() { for (const id of Object.keys(filesOf)) filesOf[id].key = ""; }
+
+// The settings menu: the folders of sessions that the person said yes to, each with a way back. Without one the group is not shown.
+async function loadOpenFolders(action) {
+  if (!(window.board && window.board.files)) return;
+  const box = document.getElementById("openFolders"), err = el("div", "err");
+  try {
+    const { folders } = await (action || window.board.files.folders)();
+    document.getElementById("menuFilesGroup").hidden = !folders.length;
+    box.replaceChildren(...folders.map(({ folder, stands }) => {
+      const row = el("div", "openrow"), words = el("span", "openfolder", folder), off = el("button", null, "Take away"); off.type = "button"; off.setAttribute("aria-label", "Take away " + folder);
+      if (!stands) words.append(el("span", "hint", " is not there any more, or is another folder now: its files do not open"));
+      off.addEventListener("click", async () => { off.disabled = true; await loadOpenFolders(() => window.board.files.takeAway(folder)); forgetAllAsked(); render(); });
+      row.append(words, off); return row;
+    }));
+  } catch (e) { err.textContent = "The folders could not be read."; box.append(err); }
+}
 
 // A table may come as head and rows, or as v: [[header cells], [row cells], ...] with no head or rows.
 function tableParts(b) { const fromV = !b.head && !b.rows && Array.isArray(b.v); return { head: fromV ? b.v[0] : b.head, rows: (fromV ? b.v.slice(1) : b.rows) || [] }; }
@@ -2455,29 +2652,47 @@ function pinnable(node, stream, source, text) {
 const FILE_MAX_BYTES = 25 * 1024 * 1024;
 function isImageFile(f) { return /\.(png|jpg|gif|webp)$/.test(String(f.id)); }
 function fileSize(bytes) { return bytes < 1024 ? bytes + " B" : bytes < 1048576 ? Math.round(bytes / 1024) + " KB" : (bytes / 1048576).toFixed(1) + " MB"; }
-// Listens for files pasted or dropped into the box. A paste or drop without files keeps its usual effect, and so does
+// Listens for files pasted or dropped into the box, and gives what takes files for it (see attachButton), or undefined
+// where nothing can. A paste or drop without files keeps its usual effect, and so does
 // a paste that also holds text: copying from Word, Pages or Excel puts a picture of the selection beside the text.
-// A refused file leaves its reason in the draft's `fileNote`, shown under the box. `uploading` counts the files still
+// Each refused file leaves its reason in the draft's `fileNote`, a line each under the box, until the next choice or send. `closed` says
+// whether the box is gone meanwhile, for an ask that was answered elsewhere: the line at the page's foot names its files. `uploading` counts the files still
 // on their way, and the box's Send waits until it is 0, so no file arrives after its reply was sent.
-function acceptFiles(box, draft, redraw) {
+function acceptFiles(box, draft, redraw, closed = () => false) {
   if (!window.board || !window.board.attach) return;
   const take = async (files) => {
-    draft.uploading = (draft.uploading || 0) + files.length; redraw();
+    const refused = (file, why) => { draft.fileNote = (draft.fileNote ? draft.fileNote + "\n" : "") + file.name + " was not attached: " + why + "."; };
+    draft.uploading = (draft.uploading || 0) + files.length; draft.fileNote = ""; redraw();
     for (const file of files) {
-      if (file.size > FILE_MAX_BYTES) draft.fileNote = file.name + " was not attached: a file may be at most 25 MB.";
-      else {
+      if (file.size > FILE_MAX_BYTES) refused(file, "a file may be at most 25 MB");
+      else if (!closed()) {
         // The list is looked up after the upload: a press or a failed send can have given the draft another one meanwhile.
-        try { const made = await window.board.attach(file); draft.files.push(made); draft.fileNote = ""; }
-        catch (e) { draft.fileNote = file.name + " was not attached: " + (e && e.message || "unknown error") + "."; }
+        try { const made = await window.board.attach(file); draft.files.push(made); }
+        catch (e) { refused(file, e && e.message || "unknown error"); }
       }
       draft.uploading--; redraw();
     }
+    if (closed()) sayBelow("This ask is closed, " + andWords(files.map(file => file.name)) + (files.length === 1 ? " was" : " were") + " not attached.");
   };
   const filesOf = (transfer) => Array.from(transfer && transfer.files || []);
   const hasText = (transfer) => !!(transfer && transfer.getData && transfer.getData("text/plain"));
   box.addEventListener("paste", (ev) => { const files = filesOf(ev.clipboardData); if (files.length && !hasText(ev.clipboardData)) { ev.preventDefault(); return take(files); } });
   box.addEventListener("dragover", (ev) => { if (ev.dataTransfer && Array.from(ev.dataTransfer.types || []).includes("Files")) ev.preventDefault(); });
   box.addEventListener("drop", (ev) => { const files = filesOf(ev.dataTransfer); if (files.length) { ev.preventDefault(); return take(files); } });
+  return take;
+}
+// The button that opens the system's choice of files for a text box. `take` is what acceptFiles gave for that box. All boxes share
+// the page's one file input, since a card can be drawn anew while the choice is open.
+function attachButton(boxId, take) {
+  const b = el("button", "iconbtn attachbtn"); b.type = "button"; b.id = "attach-" + boxId; b.title = "Attach files"; b.setAttribute("aria-label", "Attach files");
+  b.append(document.getElementById("clipIcon").content.firstElementChild.cloneNode(true));
+  b.addEventListener("click", () => {
+    const chooser = document.getElementById("fileChooser");
+    chooser.value = "";  // else the same file chosen again is no change
+    chooser.onchange = () => take(Array.from(chooser.files));
+    chooser.click();
+  });
+  return b;
 }
 // One file: an image as a thumbnail that opens the full image in a new tab, any other file as a chip that downloads
 // it under its original name.
@@ -2505,7 +2720,7 @@ function pendingFiles(draft, redraw) {
     one.append(fileLink(f), x); wrap.append(one);
   }
   if (draft.uploading) wrap.append(el("div", "wait", "Uploading " + draft.uploading + (draft.uploading === 1 ? " file…" : " files…")));
-  if (draft.fileNote) wrap.append(el("div", "err", draft.fileNote));
+  if (draft.fileNote) wrap.append(...draft.fileNote.split("\n").map(line => el("div", "err", line)));
   return wrap;
 }
 function said(who, text, cls, choice, files) {
@@ -2583,7 +2798,7 @@ function takeOut(key, d, said, shown) {
     lastPressAt = Math.max(Date.now(), lastPressAt + 1);
     list.push({ said, press, at: d.back && d.back.press === press ? d.back.at : lastPressAt, shown, fromBox });
   }
-  Object.assign(d, { reply: "", choice: "", files: [], sentAs: null, sentBefore: undefined, back: undefined });
+  Object.assign(d, { reply: "", choice: "", files: [], fileNote: "", sentAs: null, sentBefore: undefined, back: undefined });
   return again ? null : list[list.length - 1];
 }
 function noLongerOnTheWay(key, one) {
@@ -2996,9 +3211,11 @@ function renderItem(item) {
   ta.setAttribute("aria-label", "Reply to: " + (item.title || ""));
   ta.addEventListener("input", () => { d.reply = ta.value; });
   // An ask of an agent the board runs takes no files, and no words but on a question (board_items.takes_a_button_only).
-  if (!item.drive) { acceptFiles(ta, d, render); card.append(ta, pendingFiles(d, render)); }
+  const row = el("div", "row actions"), answeredElsewhere = () => { const now = state.items.find(i => i.id === item.id); return !now || isSettled(now) || now.status === "answered" && !editing.has(item.id); };
+  const takeFiles = item.drive ? undefined : acceptFiles(ta, d, render, answeredElsewhere);
+  if (takeFiles) { row.className = "boxrow actions"; row.append(ta, attachButton(ta.id, takeFiles), pendingFiles(d, render)); }
+  else if (!item.drive) card.append(ta, pendingFiles(d, render));
   else if (item.kind === "question") card.append(ta);
-  const row = el("div", "row actions");
   const s = el("button", unsentNote || (signIn && !d.choice) ? null : "primary", (notes ? "Answer " : "Send to ") + cardAgent(item.stream)); s.disabled = d.uploading > 0 || sendingNow.has(item.id);
   s.addEventListener("click", () => {
     if (!d.uploading && (d.choice || d.reply.trim() || d.files.length)) return sendItem(item, replyPatch(d, item), s);
@@ -3799,7 +4016,7 @@ function keptAnswers(s, f) {
     const drawText = () => { const said = el("div", "said claude"); said.append(structuredBox(text)); d.append(pinnable(said, s.id, { from: "talk", talk: t.id }, text)); };
     line.append(el("time", null, showTime(t.at, showTime(t.at, "day") === today ? "time" : "stamp")), " ", el("span", "keptq", answerTitle(t)));
     // The click and not the toggle event, which also comes when the page itself opens the line.
-    line.addEventListener("click", () => { keepAnswer(t.id, !d.open); if (d.children.length === 1) drawText(); });
+    line.addEventListener("click", () => { keepAnswer(t.id, !d.open); if (d.children.length === 1) { drawText(); offerFiles(s, d); } });
     d.append(line);
     d.open = t.id in answersOpen ? answersOpen[t.id] : n === 0 && !inFindings && long();
     if (d.open) drawText();
@@ -4169,7 +4386,7 @@ function noteBox(s, inTop) {
     const ask = el("textarea"); ask.id = "ask-" + s.id; ask.setAttribute("aria-label", person ? person.asks : "Note on " + (s.title || s.id));
     ask.placeholder = person ? person.asks : withNote ? "What " + agent + " should do with it (optional)" : "Write to " + agent + " about this stream: a question, a decision, a correction";
     ask.value = draft.reply; ask.addEventListener("input", () => { draft.reply = ask.value; draft.empty = false; });
-    acceptFiles(ask, draft, render);
+    const takeFiles = acceptFiles(ask, draft, render);
     const choice = people.length > 0 || !!person || rosterUnread(), off = draft.uploading > 0 || !!(person && person.held);
     const press = (anyway) => {
       const text = ask.value.trim(), files = draft.files; if (draft.uploading || person && person.held) return;
@@ -4192,7 +4409,9 @@ function noteBox(s, inTop) {
     if (choice) ({ send: b, box: button } = sendButton(s.id, { id: "send-" + s.id, name: person ? boxName(person) : agent, label: "Send to " + (person ? person.name : agent), off, press: () => press(), ...boxChoices(s, draft, people) }));
     else { b = button = el("button", null, "Send to " + agent); b.id = "send-" + s.id; b.disabled = off; b.addEventListener("click", () => press()); }
     enterSends(ask, () => b.click(), () => !!withNote);
-    row.append(ask, button);
+    row.append(ask);
+    if (takeFiles && !person) row.append(attachButton(ask.id, takeFiles));  // files do not go to a teammate
+    row.append(button);
     if (choice) row.classList.add("choice");
     if (person) bar.className += " toperson";
     bar.append(...boxLines(s, draft, person, unseen), ...heldLine(draft, (held) => press(held)));
@@ -5419,7 +5638,7 @@ function pinsFace(s) {
   return face;
 }
 
-// The Artifacts tab: what came up on a card that one can open. The page reads it from what it has; nothing is stored or asked for.
+// The Artifacts tab: what came up on a card that one can open. The page reads it from what it has, and asks the board's server which files are there.
 // The id in the address of a claude.ai artifact, "" for any other address. The same artifact has several forms of address.
 function artifactId(href) {
   const url = new URL(href), found = /\/artifacts?\/(?=[\w-]*\d)([\w-]{8,})/.exec(url.pathname);
@@ -5463,16 +5682,22 @@ function linksIn(text, isCode) {
   }
   return found;
 }
-const linksRead = {};  // card id -> Map of each text with a link its last drawing read -> its links
-// The things on a card, each once, the newest first: {key, file} or {key, href, words, around, artifact}, and with it who brought it ("" when
+// The file paths in a text: those the page draws as chips, and those between backticks (offerFiles).
+function pathsIn(text) {
+  const found = [...structuredBox(text).querySelectorAll(".pathchip, code.inline")];
+  return found.map(node => node.matches(".pathchip") ? node.firstChild.textContent : pathInCode(node.textContent) && node.textContent).filter(Boolean);
+}
+const NAMES_A_FILE = new RegExp("\\.(?:" + FILE_EXT + ")(?![\\w/-])", "i");
+const linksRead = {};  // card id -> Map of each text with a link or a path its last drawing read -> its links or paths
+// The things on a card, each once, the newest first: {key, file}, {key, path, found} or {key, href, words, around, artifact}, and with it who brought it ("" when
 // nobody knows), when (`at`, Infinity when no time is known) and where (`place`, as goToSource takes it), all of the first time it came up.
 function cardThings(s, f) {
-  const { linksOf, blockLinks, add, sources } = thingReader(s.id), asks = new Map(), answers = new Map();  // of an item's id: its first line in the chat, and its first of kind "answer"
+  const { linksOf, pathsOf, blockLinks, blockPaths, add, sources } = thingReader(s.id, filesHere(s)), asks = new Map(), answers = new Map();  // of an item's id: its first line in the chat, and its first of kind "answer"
   // The chat's lines go first: of two places with the same time, the line in the chat is the one to jump to.
   for (const t of state.talk) {
     if (t.stream !== s.id) continue;
     for (const first of t.item ? t.kind === "answer" ? [asks, answers] : [asks] : []) if (!first.has(t.item) || String(t.at) < String(first.get(t.item).at)) first.set(t.item, t);
-    add(whoName(t), t.at, { talk: t.id }, linksOf(t.text), t.files);
+    add(whoName(t), t.at, { talk: t.id }, linksOf(t.text), t.files, isOwnLine(t) ? pathsOf(t.text) : []);
   }
   // Who wrote for the card at a time: the agent of the conversation that its line in the chat carries, else the card's agent. A card that
   // changed sessions had others before: of that time nobody is named.
@@ -5486,19 +5711,21 @@ function cardThings(s, f) {
     if (item.askedBy === "team") for (const one of item.replies || [{ by: item.by, at }]) add(String(one.by && one.by.name || "Teammate"), one.at, place, item.replies ? linksOf(one.text) : blocks.flatMap(blockLinks));
     else if (item.askedBy !== "you") {
       const out = new Set(notesOf(item).filter(note => note.sent).map(note => note.at));
-      add(writer(asked && asked.kind === "ask" ? asked : null, at), at, place, linksOf(item.title).concat(blocks.filter((b, n) => b && (b.t !== "note" || out.has(n))).flatMap(blockLinks)));
+      add(writer(asked && asked.kind === "ask" ? asked : null, at), at, place, linksOf(item.title).concat(blocks.filter((b, n) => b && (b.t !== "note" || out.has(n))).flatMap(blockLinks)), null,
+        isOwnItem(item) ? pathsOf(item.title).concat(blocks.flatMap(blockPaths)) : []);
     }
-    add("You", item.repliedAt || at, place, linksOf(item.reply), item.files);
+    add("You", item.repliedAt || at, place, linksOf(item.reply), item.files, isOwnItem(item) ? pathsOf(item.reply) : []);
     // An answer's link that its line in the chat has too is there.
     const answeredAt = item.answeredAt || answer && answer.at || item.repliedAt, inChat = new Set(answer ? linksOf(answer.text).map(link => link.href) : []);
-    add(writer(answer, answeredAt), answeredAt, place, linksOf(item.answer).filter(link => !inChat.has(link.href)));
+    add(writer(answer, answeredAt), answeredAt, place, linksOf(item.answer).filter(link => !inChat.has(link.href)), null, isOwnItem(item) ? pathsOf(item.answer) : []);
     if (answer) add(whoName(answer), answer.at, { talk: answer.id }, linksOf(item.answer).filter(link => inChat.has(link.href)));
   }
-  (Array.isArray(s.blocks) ? s.blocks : []).forEach((b, block) => { if (b && b.t !== "note") add(writer(null, s.blocksAt || s.updatedAt), s.blocksAt || s.updatedAt, { block }, blockLinks(b)); });
-  return thingsOf(sources);
+  (Array.isArray(s.blocks) ? s.blocks : []).forEach((b, block) => { if (b && b.t !== "note") add(writer(null, s.blocksAt || s.updatedAt), s.blocksAt || s.updatedAt, { block }, blockLinks(b), null, isOwnBlock(s, b) ? blockPaths(b) : []); });
+  const things = thingsOf(sources, filesOf[s.id]);
+  return Object.assign(things, { named: sources.flatMap(source => source.paths).reverse() });  // what askForFiles asks for, the newest first
 }
-// What reads the texts of one card: `add` notes what came up at one place, in `sources`.
-function thingReader(id) {
+// What reads the texts of one card: `add` notes what came up at one place, in `sources`. `withPaths`: also the file paths.
+function thingReader(id, withPaths) {
   const before = linksRead[id] || new Map(), read = linksRead[id] = new Map(), sources = [];
   const linksOf = (text, isCode) => {
     text = String(text == null ? "" : text);
@@ -5507,24 +5734,35 @@ function thingReader(id) {
     if (!read.has(key)) read.set(key, before.get(key) || linksIn(text, isCode));
     return read.get(key);
   };
-  const blockLinks = (b) => {
+  const pathsOf = (text) => {
+    text = String(text == null ? "" : text);
+    if (!withPaths || !NAMES_A_FILE.test(text)) return [];
+    if (!read.has("paths " + text)) read.set("paths " + text, before.get("paths " + text) || pathsIn(text));
+    return read.get("paths " + text);
+  };
+  const textsOf = (b) => {
     if (!b || typeof b !== "object") return [];
     const { head, rows } = b.t === "table" ? tableParts(b) : {};
-    const texts = b.t === "table" ? [].concat(head || [], rows).flat() : [].concat(b.v || []);
-    return texts.flatMap(text => linksOf(text, b.t === "code"));
+    return b.t === "table" ? [].concat(head || [], rows).flat() : [].concat(b.v || []);
   };
-  const add = (who, at, place, links, files) => {
+  const blockLinks = (b) => textsOf(b).flatMap(text => linksOf(text, b.t === "code"));
+  const blockPaths = (b) => b && ["code", "note"].includes(b.t) ? [] : textsOf(b).flatMap(pathsOf);  // drawn as they are, without chips
+  const add = (who, at, place, links, files, paths = []) => {
     const kept = (Array.isArray(files) ? files : []).filter(file => file && file.id), ms = logTime(at);
-    if (links.length || kept.length) sources.push({ who, at: isFinite(ms) ? ms : Infinity, place, links, files: kept });
+    if (links.length || kept.length || paths.length) sources.push({ who, at: isFinite(ms) ? ms : Infinity, place, links, files: kept, paths });
   };
-  return { linksOf, blockLinks, add, sources };
+  return { linksOf, pathsOf, blockLinks, blockPaths, add, sources };
 }
-// Each thing once, the newest first, with who, when and where it came up first.
-function thingsOf(sources) {
+// Each thing once, the newest first, with who, when and where it came up first. Of the paths, those of `files` that may be opened.
+function thingsOf(sources, files) {
   const order = (a, b) => a < b ? -1 : a > b ? 1 : 0, things = new Map();
   for (const source of sources.sort((a, b) => order(a.at, b.at))) {
     const first = { who: source.who, at: source.at, place: source.place };
     for (const file of source.files) if (!things.has("file " + file.id)) things.set("file " + file.id, Object.assign({ key: "file " + file.id, file }, first));
+    for (const path of files ? source.paths : []) {
+      const found = files.found.get(path);
+      if (found && found.path && !things.has("path " + found.path)) things.set("path " + found.path, Object.assign({ key: "path " + found.path, path, found }, first));
+    }
     for (const link of source.links) {
       const id = artifactId(link.href), key = id ? "artifact " + id : link.href, known = things.get(key);
       if (!known) things.set(key, Object.assign({ key, href: link.href, words: link.words, around: link.around, artifact: !!id }, first));
@@ -5534,27 +5772,31 @@ function thingsOf(sources) {
   const newness = (thing) => thing.at === Infinity ? -Infinity : thing.at;
   return [...things.values()].sort((a, b) => order(newness(b), newness(a)));
 }
-const ADDRESS_SHOWN = 80, OTHER_LINKS_OPEN = 5;  // an artifact's address is shown whole
+const ADDRESS_SHOWN = 80, OTHER_LINKS_OPEN = 5, PATHS_OPEN = 10;  // an artifact's address is shown whole
 function shortAddress(href) { return href.length <= ADDRESS_SHOWN ? href : href.slice(0, 44) + "…" + href.slice(45 - ADDRESS_SHOWN); }
 function artifactsFace(s, things) {
   const face = el("div", "face");
   const jump = (place) => s.disc ? goToDiscSource(s, place) : place.item ? jumpToAsk(state.items.find(i => i.id === place.item)) : goToSource(s, place, "jumpmark");
-  const row = ({ key, file, href, words, around, who, at, place }) => {
+  const pathThing = (path, key) => { const chip = pathChip(path); fileButton(s, chip, "openthing-" + s.id + "-" + key); return chip; };
+  const row = ({ key, file, path, href, words, around, who, at, place }) => {
     const li = el("li"), from = el("div", "wait"), where = place.talk ? "in the chat" : place.item ? "in " + (askId(state.items.find(i => i.id === place.item)) || "an ask") : "in Summary";
     const go = el("button", "linkbtn", where); go.id = "place-" + s.id + "-" + key; go.setAttribute("aria-label", "Go to its place " + where);
     go.addEventListener("click", () => jump(place));
     // Words in another writing direction stay apart from what follows them.
     for (const part of [!words && around ? el("bdi", null, '"' + around + '"') : "", who, at === Infinity ? "" : showTime(at, "stamp") + " " + zoneLabel(at)]) if (part) from.append(part, " · ");
     from.append(go);
-    const open = !file ? webLink(href, words || shortAddress(href)) : window.board && window.board.attachmentUrl ? fileLink(file) : el("span", null, (file.name || file.id) + ", on the local board only");
+    const open = path ? pathThing(path, key) : !file ? webLink(href, words || shortAddress(href)) : window.board && window.board.attachmentUrl ? fileLink(file) : el("span", null, (file.name || file.id) + ", on the local board only");
     open.id = "thing-" + s.id + "-" + key;
     li.append(open, from);
     return li;
   };
   const list = (shown, look) => { const ul = el("ul", "things" + look); ul.append(...shown.map(row)); return ul; };
-  const files = things.filter(t => t.file), artifacts = things.filter(t => t.artifact), others = things.filter(t => t.href && !t.artifact);
+  // A card can name many files of a repository: the newest are shown, the rest is folded. The person's own files are all there.
+  const paths = things.filter(t => t.path), folded = new Set(paths.slice(PATHS_OPEN));
+  const files = things.filter(t => (t.file || t.path) && !folded.has(t)), artifacts = things.filter(t => t.artifact), others = things.filter(t => t.href && !t.artifact);
   if (artifacts.length) face.append(el("div", "sub", "Artifacts"), list(artifacts, ""));
   if (files.length) face.append(el("div", "sub", "Files and pictures"), list(files, " sidebyside"));
+  if (folded.size) face.append(fold("morefiles-" + s.id, "More files (" + folded.size + ")", [list([...folded], " sidebyside")]));
   if (others.length > OTHER_LINKS_OPEN) face.append(fold("otherlinks-" + s.id, "Other links (" + others.length + ")", [list(others, "")]));
   else if (others.length) face.append(el("div", "sub", "Other links"), list(others, ""));
   return face;
@@ -5870,7 +6112,7 @@ function renderStream(s, inPane) {
   if (children && !isOpen) head.append(children);
   if (!editingTitle && !inPane) head.addEventListener("click", (ev) => { if (ev.target.closest("button.pill, .wno, .titlepen, .grip, .parkline, .waitline button, .famlink, .workline, .searchjump, .searchmore")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
   card.append(head);
-  if (!isOpen) return card;
+  if (!isOpen) { forgetAsked(s.id); return card; }
   head.className += " stick";
   const lead = el("div", "lead");
   if (f.unread && s.news) lead.append(timed("div", "stream-news", s.news));
@@ -5897,6 +6139,7 @@ function renderStream(s, inPane) {
   if (note && inTop) card.append(note);
   card.append(scene);
   if (note && !inTop) card.append(note);
+  askForFiles(s, f.newest, things.named, offerFiles(s, face), inPane);
   return card;
 }
 // The row of an open card's tabs, each [key, label, count, whether it needs the person], with `tab` chosen.
@@ -6433,7 +6676,7 @@ function showMenuTip(button) { for (const b of menu.querySelectorAll(".infobtn")
 menu.addEventListener("click", (ev) => { const b = ev.target.closest(".infobtn"); showMenuTip(b && b.getAttribute("aria-expanded") !== "true" ? b : null); });
 function showMenu(open) {
   menu.hidden = !open; cog.setAttribute("aria-expanded", String(open));
-  if (open) { fitMenu(); showVersion(); showBobAlone(); showAntigravityAlone(); showCodexAlone(); }
+  if (open) { fitMenu(); showVersion(); showBobAlone(); showAntigravityAlone(); showCodexAlone(); loadOpenFolders(); }
   if (!open) { titleForm.hidden = true; clocksForm.hidden = true; askBobAlone(false); askAntigravityAlone(false); askCodexAlone(false); showMenuTip(null); }
   // A closed menu forgets a time zone name that was typed but not applied.
   if (!open) { menuHint.textContent = ""; showTzChoice(); }
@@ -7966,13 +8209,13 @@ function drawKnowledge() {
   sec.hidden = teamOn || !!state.query || !knowRoute() || !know;
   if (sec.hidden) return;
   const live = know.entries.filter(e => !e.onIce && e.here), waiting = know.drafts.length, full = know.rules, doubted = live.filter(isDoubted).length, old = live.filter(e => e.old).length;
-  document.getElementById("knowSum").textContent = "Knowledge" + (live.length ? " " + live.length : "") + (waiting ? ", " + plural(waiting, "draft") + " to look at" : "") + (doubted ? ", " + doubted + " said to be wrong" : "") + (old ? ", " + old + " to confirm" : "") + teamSum(live);
+  document.getElementById("knowSum").textContent = "Knowledge" + (live.length ? " " + live.length : "") + (waiting ? ", " + plural(waiting, "proposal") + " to look at" : "") + (doubted ? ", " + doubted + " said to be wrong" : "") + (old ? ", " + old + " to confirm" : "") + teamSum(live);
   if (!document.getElementById("knowFold").open) return;
   const words = searchWords(document.getElementById("knowFind").value), fits = (e) => (!knowKind || e.kind === knowKind) && words.every(w => searchFold([e.title, e.description, e.name, ...e.tags].join(" ")).includes(w));
   const rows = [], kinds = el("div", "opts");
   for (const draft of words.length ? [] : know.drafts) rows.push(draftRow(draft));
   for (const [key, name] of [["", "All"], ...KNOW_KINDS]) {
-    const n = live.filter(e => !key || e.kind === key).length, b = el("button", "opt", key ? name + "s " + n : name + " " + n); b.type = "button"; b.id = "knowkind-" + key; b.setAttribute("aria-pressed", String(knowKind === key));
+    const n = live.filter(e => !key || e.kind === key).length, b = el("button", "opt", key ? name + "s " + n : name + " " + n); b.type = "button"; b.id = "knowfilter-" + key; b.setAttribute("aria-pressed", String(knowKind === key));
     b.addEventListener("click", () => { knowKind = key; render(); }); kinds.append(b);
   }
   if (keepWrong && keepWrong.id.startsWith("know-")) { const wrong = el("div", "err keepwrong", keepWrong.words); wrong.setAttribute("role", "alert"); rows.push(wrong); }
@@ -8002,11 +8245,19 @@ function knowRow(entry) {
   b.append(head, ...(entry.title ? [el("span", "wait", entry.description)] : []), ...becameLine(entry)); b.addEventListener("click", () => showEntry(entry.name));
   return b;
 }
+// What a session proposes to keep, or to change. It lies there until the person saves or deletes it.
 function draftRow(draft) {
-  const b = el("button", "knowrow"), head = el("span", "knowhead"), from = [draft.source.fromCard ? "from " + draft.source.fromCard : "", draft.gone ? "of the folder " + draft.gone + ", which is not there any more" : ""].filter(Boolean).join(", "); b.type = "button"; b.id = "knowdraft-" + draft.id;
-  head.append(el("span", "knowmark", "draft"), el("b", null, called(draft.fields)), el("span", "wait", from));
-  b.append(head, ...(draft.fields.title && draft.fields.description ? [el("span", "wait", draft.fields.description)] : [])); b.addEventListener("click", () => showDraft(draft));
-  return b;
+  const box = el("div", "knowrow proposal"), head = el("span", "knowhead"), row = el("div", "row"), from = [draft.source.fromCard ? "from " + draft.source.fromCard : "", draft.gone ? "of the folder " + draft.gone + ", which is not there any more" : ""].filter(Boolean).join(", "); box.id = "knowproposal-" + draft.id;
+  head.append(el("span", "knowmark", "proposal"), el("b", null, called(draft.fields)), el("span", "wait", from));
+  const button = (id, words, press) => { const b = el("button", "small", words); b.type = "button"; b.id = id + draft.id; b.setAttribute("aria-label", words + ": " + called(draft.fields)); b.addEventListener("click", press); row.append(b); };
+  button("knowdraft-", "Look at it", () => showDraft(draft));
+  button("knowdelete-", "Delete", () => sendOnce("knowledge", async () => {
+    keepWrong = null;
+    try { await knowCall({ action: "drop", draft: draft.id }); forgetTyped("draft:" + draft.id); } catch (e) { keepWrong = { id: "know-" + draft.id, words: wrongWords(e) }; }
+    await readKnowledge(); render(); focusFirst("knowNew");
+  }));
+  box.append(head, ...(draft.fields.title && draft.fields.description ? [el("span", "wait", draft.fields.description)] : []), row);
+  return box;
 }
 // What became of an entry on this board (board_uses.py): the agents' counts, the person's word apart from them, and the question after a "wrong", which
 // stands on the entry and never on a card.
@@ -8095,7 +8346,7 @@ function copyParts(entry) {
 }
 function skillField(f, write) {
   const box = el("div", "knowfield"), label = el("label", "check"), tick = el("input"), at = f.scope === "me" ? know.skills.me : know.skills.workspace, entry = know.entries.find(e => e.name === knowOpen.name) || {}, inOther = f.scope === "other";
-  tick.type = "checkbox"; tick.id = "knowSkillTick"; tick.checked = !!f.skill; tick.addEventListener("change", () => { write("skill", tick.checked); drawForm(); focusFirst("knowSkillTick"); });
+  tick.type = "checkbox"; tick.id = "knowSkillTick"; tick.checked = !!f.skill; tick.addEventListener("change", () => { write("skill", tick.checked); if (!knowOpen.screen) drawForm(); focusFirst("knowSkillTick"); });
   label.append(tick, " All my agents get it as a skill"); box.append(label);
   const lines = [], taken = inOther ? [] : at.filter(one => ((entry.taken || {})[f.scope] || []).includes(one.folder)), goes = entry.command ? [] : at.filter(one => !one.why && !taken.includes(one));
   if (!f.skill) lines.push("Without the tick a session finds it in its list." + ((entry.copies || []).length ? " The skills that are there now go with your yes." : ""));
@@ -8113,7 +8364,7 @@ function skillField(f, write) {
 }
 document.getElementById("knowFold").addEventListener("toggle", () => { render(); readKnowledge(); });
 document.getElementById("knowFind").addEventListener("input", () => drawKnowledge());
-document.getElementById("knowNew").addEventListener("click", () => showForm("new", { title: "", description: "", text: "", tags: "", kind: knowKind || "rule", scope: "workspace" }, "New entry"));
+document.getElementById("knowNew").addEventListener("click", () => beginKeep("new", { title: "", description: "" }, "New entry", knowKind ? { kind: knowKind } : {}));
 
 // Keep this, beside an answered decision, on a finished card and at a line of the chat (`what`: {item}, {}, {line}). It says so when it is kept
 // already, and leads there. It is never an ask, and nothing on the card waits for it.
@@ -8125,15 +8376,14 @@ let keepWrong = null;   // {id, words}: why the last press on Keep this kept not
 function keepLink(card, what) {
   if (!knowRoute() || !know) return [];
   const at = what.item || what.line || "", same = (from) => from.fromStream === card && (from.fromItem || "") === at;
-  const entry = know.entries.find(e => e.fromWorkspace === know.workspace && same(e)), draft = know.drafts.find(d => same(d.source)), words = entry ? "Kept: " + called(entry) : draft ? "Keep this (draft)" : "Keep this";
-  const b = el("button", what.line ? "keepicon" + (entry || draft ? " held" : "") : "linkbtn keepbtn", what.line ? null : words); b.type = "button"; b.id = "keep-" + card + "-" + at; b.title = entry ? "Open what you kept" : "Keep it for later: a rule, a decision, a recipe or a finding";
+  const entry = know.entries.find(e => e.fromWorkspace === know.workspace && same(e)), words = entry ? "Kept: " + called(entry) : "Keep this";
+  const b = el("button", what.line ? "keepicon" + (entry ? " held" : "") : "linkbtn keepbtn", what.line ? null : words); b.type = "button"; b.id = "keep-" + card + "-" + at; b.title = entry ? "Open what you kept" : "Keep it for later: a rule, a decision, a recipe or a finding";
   if (what.line) { b.setAttribute("aria-label", words); b.append(document.getElementById("keepIcon").content.cloneNode(true)); }
   b.addEventListener("click", () => {
     if (entry) return showEntry(entry.name);
-    if (draft) return showDraft(draft);
     keepWrong = null;
     return sendOnce("keep:" + card + ":" + at, async () => {
-      try { const answer = await knowCall(Object.assign({ action: "keep", card }, what)); showDraft(answer.draft); }
+      try { const { start } = await knowCall(Object.assign({ action: "keep", card }, what)); beginKeep("keep:" + card + ":" + at, start, "Keep this", Object.assign({ card }, what)); }
       catch (e) { keepWrong = { id: b.id, words: wrongWords(e) }; }
     });
   });
@@ -8146,14 +8396,35 @@ function keepLink(card, what) {
 const knowDialog = document.getElementById("knowDialog");
 let knowLook = 0;    // counts what the person opened, closed or began here: an entry that comes from the server after that is not shown any more
 let knowBack = "";   // the button that opened it, which gets the focus back. Not every browser gives a pressed button the focus.
-document.addEventListener("click", (ev) => { const b = ev.target.closest && ev.target.closest('[id^="keep-"], .knowrow, #knowNew'); if (b) knowBack = b.id; }, true);
+document.addEventListener("click", (ev) => { const b = ev.target.closest && ev.target.closest('[id^="keep-"], button.knowrow, [id^="knowdraft-"], #knowNew'); if (b) knowBack = b.id; }, true);
 function openKnow(title) {
   if (!knowDialog.open) knowDialog.showModal();
-  document.getElementById("knowTitle").textContent = title; knowNews("");
+  knowDialog.classList.remove("rest"); document.getElementById("knowTitle").textContent = title; knowNews("");
 }
-function closeKnow() { knowLook++; knowOpen = null; if (knowDialog.open) knowDialog.close(); render(); if (knowBack) focusFirst(knowBack); knowBack = ""; }
-// Escape: what was typed stays for the next time. While the server answers, the dialog stays until it has.
-knowDialog.addEventListener("cancel", (ev) => { ev.preventDefault(); if (!sendingNow.has("knowledge")) closeKnow(); });
+function closeKnow() { knowLook++; knowOpen = null; if (knowDialog.open) knowDialog.close(); render(); if (knowBack) focusFirst(knowBack, "knowNew"); knowBack = ""; }
+// Escape is Cancel. While the server answers, the dialog stays until it has. The key is taken before the browser hears of it: Chromium lets a page refuse the closing of a dialog only
+// when another key or a press came before, so the second Escape in a row would close it. What closes it all the same finds it open again, as long as there is something to ask.
+function escapeKnow() { if (sendingNow.has("knowledge")) return; if (knowOpen && knowOpen.form) cancelKnow(); else closeKnow(); }
+knowDialog.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !ev.isComposing) { ev.preventDefault(); if (!ev.repeat) escapeKnow(); } });
+knowDialog.addEventListener("cancel", (ev) => { ev.preventDefault(); escapeKnow(); });
+knowDialog.addEventListener("close", () => { if (!knowOpen || knowDialog.open) return; if (knowOpen.form || sendingNow.has("knowledge")) knowDialog.showModal(); else closeKnow(); });
+// Cancel keeps nothing: what was typed, what was begun on the server and the question to a session go. Words of the person's own are asked about once, in the place of the buttons.
+function cancelKnow() {
+  const open = knowOpen, row = document.getElementById("knowDo").lastElementChild;
+  if (open.asks) { open.asks(); return; }
+  if (!["title", "description", "text", "tags"].some(field => open.f.touched[field])) { dropBegun(); return; }
+  const ask = el("div", "row knowdropask"), yes = el("button", "primary", "Drop it"), no = el("button", null, "Go on writing"); yes.type = no.type = "button"; yes.id = "knowDropYes"; no.id = "knowDropNo"; ask.setAttribute("role", "alertdialog"); ask.setAttribute("aria-label", "Drop what you typed?");
+  open.asks = () => { open.asks = null; ask.replaceWith(row); focusFirst("knowCancel"); };
+  const since = Date.now(); yes.addEventListener("click", () => { if (Date.now() - since >= KNOW_PAUSE) dropBegun(); });   // not the second half of a double press on Cancel
+  no.addEventListener("click", open.asks);
+  ask.append(el("span", null, "Drop what you typed?"), no, yes); row.replaceWith(ask); focusFirst("knowDropNo");
+}
+function dropBegun() {
+  const { form, draft, f } = knowOpen, id = draft ? draft.begun && draft.id : f.draft; forgetTyped(form); closeKnow();   // on the first screen after a reload only the form knows of it
+  if (id) dropOnServer(id);
+}
+// A Cancel that does not get through is told again until it does. When the window goes before that, the server drops it after a day (board_keep.drop_forgotten).
+function dropOnServer(id) { knowCall({ action: "drop", draft: id }).catch(e => { if (e instanceof TypeError || e && e.noAnswer) setTimeout(() => dropOnServer(id), 5000); }); }
 function knowParts(body, buttons, wrong = "") {
   document.getElementById("knowBody").replaceChildren(...body);
   const row = el("div", "row"); row.append(...buttons);
@@ -8165,10 +8436,16 @@ function knowButton(id, words, look, press) {
   b.addEventListener("click", async () => {
     if (sendingNow.has("knowledge")) return;
     let refused = false;
-    await sendOnce("knowledge", async () => { try { await press(); } catch (e) { refused = true; wrongKnow(e && e.message || "the board's server did not answer"); } });
+    await sendOnce("knowledge", async () => { const free = holdFields(); try { await press(); } catch (e) { refused = true; wrongKnow(e && e.message || "the board's server did not answer"); } finally { free(); } });
     if (refused) { await readKnowledge(); knowFollows(); }
   });
   return b;
+}
+// Until the server has answered nobody writes in the fields, since the words would not go along.
+function holdFields() {
+  const held = [...document.querySelectorAll("#knowBody input, #knowBody textarea, #knowBody button")].map(e => { const how = e.matches("textarea, input:not([type=checkbox])") ? "readOnly" : "disabled"; return e[how] ? null : [e, how]; }).filter(Boolean);
+  for (const [e, how] of held) e[how] = true;
+  return () => { for (const [e, how] of held) e[how] = false; };
 }
 function wrongWords(e) { return e instanceof TypeError ? SERVER_DOWN : e && e.noAnswer ? NO_ANSWER : capitalSentence(e && e.message || "the board's server refused"); }
 function capitalSentence(words) { return words[0].toUpperCase() + words.slice(1) + (/[.!?]$/.test(words) ? "" : "."); }
@@ -8226,9 +8503,92 @@ function formOf(entry, words) {
   showForm("entry:" + entry.name, Object.assign(fields, elsewhere ? { scope: "other" } : {}), "Change: " + called(entry), { name: entry.name, source: entry, skill: entry.kind !== "recipe" || !!entry.skill, fresh: words !== entry, elsewhere: entry.here ? "" : entry.workspace });
 }
 function fieldsOf(words) { return { title: words.title, description: words.description, text: words.text, tags: [].concat(words.tags || []).join(", "), kind: words.kind, scope: words.scope }; }
-function showDraft(draft) { const entry = know.entries.find(e => e.name === draft.entry); showForm("draft:" + draft.id, Object.assign(fieldsOf(draft.fields), draft.base ? { base: draft.base } : {}), draft.entry ? "New words for an entry" : "Keep this", { draft, name: draft.entry || undefined, source: draft.source, skill: !entry || entry.kind !== "recipe" || !!entry.skill }); }
-// The form of a new entry, a draft and a change. `f` holds what stands in it, and `touched` the fields the person wrote in. Nobody but the person
-// changes what stands in the form of a draft: other words of the agent stand above it, as `other`, until the person takes or leaves them.
+// A session's proposal: a new entry shows the second screen, where everything stands, and other words for an entry the form of a change.
+function showDraft(draft) {
+  const entry = know.entries.find(e => e.name === draft.entry), form = "draft:" + draft.id;
+  if (draft.entry) { showForm(form, Object.assign(fieldsOf(draft.fields), draft.base ? { base: draft.base } : {}), "New words for an entry", { draft, name: draft.entry, source: draft.source, skill: !entry || entry.kind !== "recipe" || !!entry.skill }); return; }
+  const begun = knowTyped[form];
+  knowLook++; knowOpen = { form, title: "Keep this", draft, source: draft.source, f: begun ? Object.assign({ skill: true }, begun) : Object.assign(fieldsOf(draft.fields), { skill: true, touched: {}, version: draft.version }), by: {}, screen: 2 };
+  openKnow("Keep this"); drawRest();
+  if (begun && begun.version !== draft.version) { const other = otherWords(knowOpen.f, draft); knowOpen.f.version = draft.version; if (other) otherNews(other); }
+}
+
+// Keep this in two screens. The first has the title and one sentence. The second has the rest: the board guesses it (board_keep.guesses), a session is asked for it at the same moment,
+// and its answer goes into the fields the person has not touched. Nothing is kept before Save. `what`: {card, item or line} as the server takes it, or {kind} from the drawer.
+const KNOW_REST = ["kind", "scope", "text", "tags"], KNOW_PAUSE = 700;   // so long after the screen came or a session filled in, a press on Save is none
+function beginKeep(form, start, title, what) {
+  const f = knowTyped[form] ? Object.assign({ skill: true }, knowTyped[form]) : { title: start.title, description: start.description, text: "", tags: "", kind: "", scope: "workspace", skill: true, touched: {} };
+  knowLook++; knowOpen = { form, title, what, source: start.source, f, by: {}, screen: 1, draft: null };
+  openKnow(title); drawFirst();
+}
+function drawFirst(focus = "") {
+  const open = knowOpen, { f } = open; open.screen = 1; open.asks = null; knowDialog.classList.remove("rest");
+  const write = (field, value) => { f[field] = value; f.touched[field] = true; keepTyped(); ready(); };
+  const { line, area } = knowFields(f, write), next = knowButton("knowNext", "Next", "primary", nextKnow), title = line("title", "knowName", "Title", 90), ready = () => { next.disabled = !f.description.trim(); };
+  title.querySelector("input").placeholder = "Short name, or empty";
+  title.querySelector("input").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); if (next.disabled) focusFirst("knowSentence"); else next.click(); } });
+  knowParts([title, area("description", "knowSentence", "What should be remembered, in one sentence", 400, 3)], [next, knowButton("knowCancel", "Cancel", null, cancelKnow)]);
+  ready(); knowSays("What you keep, your agents know in later sessions."); focusFirst(focus || (f.title && !f.description ? "knowSentence" : "knowName"));
+}
+async function nextKnow() {
+  const open = knowOpen, { f, draft } = open, ask = (more) => knowCall(Object.assign({ action: "begin", fields: { title: f.title, description: f.description } }, open.what, more));
+  const before = draft ? draft.id : f.draft, rest = draft && !draft.begun ? { kind: f.kind, scope: f.scope, text: f.text, tags: f.tags } : null;   // of a proposal: what stands in the form is the start
+  let answer = await ask(before ? { draft: before } : {});
+  if (answer.gone) answer = await ask(rest ? { rest } : {});   // begun before a reload, or a proposal that another window deleted
+  if (knowOpen !== open) { if (answer.draft.begun) dropOnServer(answer.draft.id); return; }
+  open.draft = answer.draft;
+  if (answer.draft.begun) { if (f.draft !== answer.draft.id) open.by = {}; f.draft = answer.draft.id; takeRest(answer.draft); keepTyped(); }
+  drawRest(); knowFollows(true);   // what a session answered while this press was under way
+}
+// What the draft has, into the fields the person has not touched. Those a session filled in carry its name.
+function takeRest(draft) {
+  const { f, by } = knowOpen, fields = fieldsOf(draft.fields); let took = 0;
+  for (const field of KNOW_REST) if (!f.touched[field]) { f[field] = fields[field]; if ((draft.filled || []).includes(field)) { by[field] = writerOf(draft); took++; } }
+  return took;
+}
+function drawRest() {
+  const open = knowOpen, { f, draft, source } = open; open.screen = 2; open.asks = null; open.since = Date.now(); knowDialog.classList.add("rest");
+  const write = (field, value) => { f[field] = value; f.touched[field] = true; delete open.by[field]; keepTyped(); open.fill(); };
+  const { area, choice, tags } = knowFields(f, write), words = el("div", "knowfirst"), change = el("button", "small", "Change"), skill = el("div"), always = el("span", "knowalways"), everySession = el("span", null, "Every session is given this."), everyAgent = el("span", null, "All your agents get this as a skill."); let drawn = "";
+  always.append(everySession, everyAgent);   // both lie in one place, so that nothing moves when one comes
+  change.type = "button"; change.id = "knowChange"; change.setAttribute("aria-label", "Change the title and the sentence"); change.addEventListener("click", () => { if (!sendingNow.has("knowledge")) drawFirst("knowName"); });
+  const said = el("div"); said.append(...(f.title ? [el("b", null, f.title)] : []), el("div", null, f.description)); said.id = "knowWords"; said.tabIndex = -1; words.append(said, change);
+  const text = area("text", "knowText", "More: why, an example, the steps", 8000, 6), note = el("div", "wait", "Claude Code replaces $1 and $ARGUMENTS in a skill."); note.id = "knowReplaces";
+  const fields = { kind: choice("kind", "What it is", KNOW_KINDS), scope: choice("scope", "Where it holds", [["workspace", "This workspace"], ["me", "Everywhere, for me"]]), text, tags: tags() };
+  for (const [field, box] of Object.entries(fields)) { const by = el("span", "knowby"); by.id = "knowby-" + field; box.firstElementChild.append(" ", by); }
+  // Everything keeps its place when a field is filled in: only the values change, and a recipe's own part stands last.
+  open.fill = () => {
+    for (const field of ["kind", "scope"]) for (const b of fields[field].querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.id === "know" + field + "-" + f[field]));
+    for (const [id, field] of [["knowText", "text"], ["knowTags", "tags"]]) { const box = document.getElementById(id); if (box && box.value !== f[field]) box.value = f[field]; }
+    for (const field of KNOW_REST) document.getElementById("knowby-" + field).textContent = open.by[field] ? "by " + open.by[field] : "";
+    const used = f.tags.split(",").map(t => t.trim().toLowerCase()); for (const b of fields.tags.querySelectorAll("button")) b.disabled = used.includes(b.textContent);
+    const isSkill = f.kind === "recipe" && !!know.skills, now = JSON.stringify([isSkill, f.scope, f.skill]);
+    if (now !== drawn) {   // not at each answer: a press on the tick can be half done
+      const focus = document.activeElement && document.activeElement.id;
+      skill.replaceChildren(...(isSkill ? [skillField(f, write), note] : [])); if (focus === "knowSkillTick") focusFirst(focus);
+      drawn = now;
+    }
+    note.hidden = !(f.skill && /\$(?:ARGUMENTS|\d)/.test(f.text));
+    everySession.style.visibility = f.kind === "rule" ? "visible" : "hidden"; everyAgent.style.visibility = isSkill && f.skill ? "visible" : "hidden";
+  };
+  knowParts([words, fields.kind, fields.scope, text, fields.tags, skill, ...(source ? fromLine(source) : [])],
+    [knowButton("knowSave", "Save", "primary", saveKnow), knowButton("knowBackTo", "Back", null, () => drawFirst("knowName")), knowButton("knowCancel", "Cancel", null, cancelKnow), always]);
+  open.fill(); document.getElementById("knowBody").scrollTop = 0; sayRest(); said.focus();   // what stands on top is read first, and no key presses anything yet
+}
+// The line of a fixed height above: who fills in the rest.
+function sayRest() {
+  const { draft } = knowOpen, filled = draft.written && (draft.filled || []).length;
+  if (!draft.begun) knowSays((draft.written ? "A session proposes this." : "You began this earlier.") + " Change what you like.");
+  else if (filled) knowSays(Object.keys(knowOpen.by).length ? "Filled in by " + writerOf(draft) + "." : capitalSentence(writerOf(draft) + " answered. What you wrote yourself stays."));
+  else if (draft.own) knowSays("The proposal is gone: this is a new entry");
+  else if (draft.asked && draft.listens) knowSays(draft.asked + " is filling in the rest");
+  else knowSays(draft.asked ? "The board\u2019s guesses, until " + draft.asked + " is back" : "No session listens: these are the board\u2019s guesses");
+}
+function writerOf(draft) { return draft.by || draft.asked || "a session"; }
+function knowSays(words) { knowNews(words); document.getElementById("knowNews").classList.add("says"); }
+
+// The form of a change, and of a session's other words for an entry: everything on one screen. `f` holds what stands in it, and `touched` the fields the person wrote in. Nobody but
+// the person changes what stands there: other words of the agent stand above it, as `other`, until the person takes or leaves them.
 function showForm(key, fields, title, more = {}) {
   const begun = more.fresh ? null : knowTyped[key], own = begun && more.draft, f = own ? Object.assign({}, begun) : begun ? Object.assign({}, fields, Object.fromEntries(Object.keys(begun.touched).map(k => [k, begun[k]])), { touched: begun.touched, base: begun.base || fields.base }) : Object.assign(fields, { touched: {} });
   if (more.fresh) for (const field of ["title", "description", "text", "tags", "kind", "scope"]) f.touched[field] = true;
@@ -8239,7 +8599,7 @@ function showForm(key, fields, title, more = {}) {
   focusFirst(f.description ? "knowText" : f.title ? "knowSentence" : "knowName");
 }
 function keepAllTyped() { try { sessionStorage.setItem(KNOW_TYPED, JSON.stringify(knowTyped)); } catch (e) {} }
-function keepTyped() { const { form, f } = knowOpen; if (Object.keys(f.touched).length) knowTyped[form] = f; else delete knowTyped[form]; keepAllTyped(); }
+function keepTyped() { const { form, f } = knowOpen; if (Object.keys(f.touched).length || f.draft) knowTyped[form] = f; else delete knowTyped[form]; keepAllTyped(); }
 // The words of the draft as the agent has them now, where they are not those of the form.
 function otherWords(f, draft) { const fields = fieldsOf(draft.fields); return Object.keys(fields).some(field => fields[field] !== f[field]) ? { fields, draft: true } : null; }
 const KNOW_FIELDS = { kind: "What it is", scope: "Where it holds", title: "Title", description: "Sentence", text: "More", tags: "Tags" };
@@ -8251,54 +8611,62 @@ function otherBox() {
   button("knowTake", other.draft ? "Take these words" : "Take them back", () => {
     const before = Object.fromEntries(Object.keys(KNOW_FIELDS).map(field => [field, f[field]]));
     for (const field of Object.keys(KNOW_FIELDS)) { f[field] = other.fields[field]; f.touched[field] = true; }
-    knowOpen.other = { fields: before, draft: !other.draft }; keepTyped(); drawForm(); focusFirst("knowSave", "knowName");
+    knowOpen.other = { fields: before, draft: !other.draft }; keepTyped(); drawAgain(); focusFirst("knowTake", "knowSave");
   });
-  button("knowLeave", other.draft ? "Leave mine" : "OK", () => { knowOpen.other = null; drawForm(); focusFirst("knowName"); });
-  box.id = "knowOther"; box.setAttribute("role", "status"); box.append(el("div", null, other.draft ? who + " wrote other words for this draft. The form below still has the ones before:" : "The form has the words of " + (draft.asked || "the session") + " now. Before stood there:"), list, row);
+  button("knowLeave", other.draft ? "Leave mine" : "OK", () => { knowOpen.other = null; drawAgain(); focusFirst("knowName", "knowChange"); });
+  box.id = "knowOther"; box.setAttribute("role", "status"); box.append(el("div", null, other.draft ? who + " wrote other words for this. The form below still has the ones before:" : "The form has the words of " + (draft.asked || "the session") + " now. Before stood there:"), list, row);
   return box;
 }
-function drawForm() {
-  const { f, draft, source, now } = knowOpen, wrong = document.getElementById("knowWrong");
-  const write = (field, value) => { f[field] = value; f.touched[field] = true; keepTyped(); ready(); };
+function drawAgain() { if (knowOpen.screen) { const words = knowOpen.other; drawRest(); if (words) document.getElementById("knowBody").prepend(otherBox()); } else drawForm(); }
+// What makes the fields of all three screens. `write` is told of each change by the person, and `pressed` of a choice that needs the screen drawn again.
+function knowFields(f, write, pressed = () => {}) {
   const labelled = (id, words, box, hint) => { const field = el("div", "knowfield"), label = el("label", null, words); label.htmlFor = id; box.id = id; field.append(label, box, ...(hint ? [hint] : [])); return field; };
   const line = (field, id, words, max) => { const box = el("input", "line"); box.type = "text"; box.maxLength = max; box.autocomplete = "off"; box.value = f[field]; box.addEventListener("input", () => write(field, box.value)); return labelled(id, words, box); };
   const area = (field, id, words, max, rows) => { const box = el("textarea"); box.rows = rows; box.maxLength = max; box.value = f[field]; box.addEventListener("input", () => write(field, box.value)); return labelled(id, words, box); };
   const choice = (field, words, options) => {
     const box = el("div", "knowfield"), row = el("div", "opts"); row.setAttribute("role", "group"); row.setAttribute("aria-label", words);
-    for (const [value, name] of options) { const b = el("button", "opt", name); b.type = "button"; b.id = "know" + field + "-" + value; b.setAttribute("aria-pressed", String(f[field] === value)); b.addEventListener("click", () => { write(field, value); drawForm(); focusFirst(b.id); }); row.append(b); }
+    for (const [value, name] of options) { const b = el("button", "opt", name); b.type = "button"; b.id = "know" + field + "-" + value; b.setAttribute("aria-pressed", String(f[field] === value)); b.addEventListener("click", () => { write(field, value); pressed(); focusFirst(b.id); }); row.append(b); }
     box.append(el("div", "sub", words), row); return box;
   };
-  const tags = line("tags", "knowTags", "Tags, with commas between them", 400), used = f.tags.split(",").map(t => t.trim().toLowerCase()), more = (know && know.tags || []).filter(t => !used.includes(t)).slice(0, 10);
-  if (more.length) {
-    const row = el("div", "opts"); row.setAttribute("role", "group"); row.setAttribute("aria-label", "Tags in use");
-    for (const tag of more) { const b = el("button", "small", tag); b.type = "button"; b.addEventListener("click", () => { write("tags", [...f.tags.split(",").map(t => t.trim()).filter(Boolean), tag].join(", ")); drawForm(); focusFirst("knowTags"); }); row.append(b); }
-    tags.append(row);
-  }
+  const tags = () => {
+    const box = line("tags", "knowTags", "Tags, with commas between them", 400), used = f.tags.split(",").map(t => t.trim().toLowerCase()), more = (know && know.tags || []).slice(0, 10);
+    if (more.length) {
+      const row = el("div", "opts"); row.setAttribute("role", "group"); row.setAttribute("aria-label", "Tags in use");
+      for (const tag of more) { const b = el("button", "small", tag); b.type = "button"; b.disabled = used.includes(tag); b.addEventListener("click", () => { write("tags", [...f.tags.split(",").map(t => t.trim()).filter(Boolean), tag].join(", ")); pressed(); focusFirst("knowTags"); }); row.append(b); }
+      box.append(row);
+    }
+    return box;
+  };
+  return { line, area, choice, tags };
+}
+function drawForm() {
+  const { f, draft, source, now } = knowOpen, wrong = document.getElementById("knowWrong"); knowOpen.asks = null;
+  const write = (field, value) => { f[field] = value; f.touched[field] = true; keepTyped(); ready(); }, { line, area, choice, tags } = knowFields(f, write, drawForm);
   const titled = line("title", "knowName", "Title", 90); titled.querySelector("input").placeholder = "Short name, or empty";
   const text = area("text", "knowText", "More, if it helps: why, an example, the steps", 8000, 7), changes = el("div", "wait", "Claude Code replaces $1 and $ARGUMENTS in a skill."); changes.id = "knowReplaces"; text.append(changes);
   const body = [choice("kind", "What it is", KNOW_KINDS), choice("scope", "Where it holds", [["workspace", "This workspace"], ["me", "Everywhere, for me"], ...(knowOpen.elsewhere ? [["other", "The workspace " + knowOpen.elsewhere.split(/[\\/]/).pop()]] : [])]), ...(f.kind === "recipe" && know.skills ? [skillField(f, write)] : []), titled,
-    area("description", "knowSentence", "One sentence: what it says, and when it matters", 400, 2), text, tags];
+    area("description", "knowSentence", "One sentence: what it says, and when it matters", 400, 2), text, tags()];
   if (f.kind === "rule") body.unshift(el("div", "wait", "Every session " + (f.scope === "me" ? "of yours" : f.scope === "other" ? "of that workspace" : "of this workspace") + " is given a rule at its start, whatever agent it is. A rule holds in exactly these words."));
-  if (draft && draft.asked && !draft.written) { const line = el("div", "wait", draft.asked + " was asked for a title, a sentence and tags, and writes them when it is through with what it does. You can write them yourself meanwhile."); line.id = "knowAsked"; line.setAttribute("role", "status"); body.unshift(line); }
   if (source) body.push(...fromLine(source));
   if (knowOpen.other) body.unshift(otherBox());
   if (now) { const box = el("div", "stack"); box.append(el("div", "sub", "The entry as it is now"), el("div", null, now.description), ...(now.text ? [el("div", "knowtext", now.text)] : [])); body.unshift(box); }
-  const save = knowButton("knowSave", knowOpen.name ? "Keep these words" : f.kind === "rule" ? "Keep this rule" : "Keep it", "primary", saveKnow), again = knowButton("knowLater", "Not now", null, closeKnow);
-  const away = draft ? [knowButton("knowDrop", "Throw away", null, async () => { await knowCall({ action: "drop", draft: draft.id }); forgetTyped(knowOpen.form); await readKnowledge(); closeKnow(); })] : Object.keys(f.touched).length ? [knowButton("knowDrop", "Throw away", null, () => { forgetTyped(knowOpen.form); closeKnow(); })] : [];
+  const save = knowButton("knowSave", "Save", "primary", saveKnow);
   const ready = () => { save.disabled = !f.description.trim(); changes.hidden = !(f.kind === "recipe" && f.skill && /\$(?:ARGUMENTS|\d)/.test(f.text)); };
   ready();
-  knowParts(body, [save, again, ...away], wrong && !wrong.hidden ? wrong.textContent : "");
+  knowParts(body, [save, knowButton("knowCancel", "Cancel", null, cancelKnow)], wrong && !wrong.hidden ? wrong.textContent : "");
 }
 function forgetTyped(form) { delete knowTyped[form]; keepAllTyped(); }
 async function saveKnow() {
+  if (knowOpen.screen && Date.now() - knowOpen.since < KNOW_PAUSE) return;   // a second press on Next, or one that was on its way when a session filled in
   const open = knowOpen, { f, draft, name } = open, fields = { title: f.title, description: f.description, text: f.text, tags: f.tags, kind: f.kind, scope: f.scope === "other" ? "workspace" : f.scope, ...(f.kind === "recipe" ? { skill: !!f.skill } : {}) };
   let answer;
-  try { answer = await knowCall(Object.assign({ action: "save", fields }, draft ? { draft: draft.id, version: f.version } : {}, name ? { name, base: f.base, elsewhere: f.scope === "other" } : {})); }
+  try { answer = await knowCall(Object.assign({ action: "save", fields }, draft ? Object.assign({ draft: draft.id }, draft.begun ? Object.assign({ begun: true }, open.what) : { version: f.version }) : {}, name ? { name, base: f.base, elsewhere: f.scope === "other" } : {})); }
   catch (e) {
     // Somebody else changed the entry: its words of now stand above the person's. In a change of their own they also stand in the fields the person did not write in, but
     // a draft keeps its words. The next press keeps what stands there.
     if (name && e && /changed meanwhile/.test(e.message)) { try { open.now = (await window.board.knowledge(name)).entry; if (!draft) takeUntouched(f, Object.assign(fieldsOf(open.now), f.scope === "other" ? { scope: "other" } : {})); f.base = open.hash = open.now.hash; keepTyped(); drawForm(); document.getElementById("knowBody").scrollTop = 0; } catch (x) {} }
     if (draft && e && /changed a moment ago/.test(e.message)) await readKnowledge();   // knowFollows shows the other words
+    if (draft && e && /in another window$/.test(e.message)) throw new Error(e.message + (name ? ". Change the entry itself, in the drawer" : ". To keep it as a new entry, press Back and Next"));
     throw e;
   }
   forgetTyped(open.form); await readKnowledge();
@@ -8310,18 +8678,28 @@ function takeUntouched(f, fields) { for (const [field, value] of Object.entries(
 function knowNews(words, show = null) {
   const line = el("span", null, words), shows = el("button", "small", "Show"); line.title = words; shows.type = "button"; shows.id = "knowShow";
   if (show) shows.addEventListener("click", () => { if (sendingNow.has("knowledge")) return; knowNews(""); show(); });
-  document.getElementById("knowNews").replaceChildren(...(words ? show ? [line, shows] : [line] : []));
+  document.getElementById("knowNews").classList.remove("says"); document.getElementById("knowNews").replaceChildren(...(words ? show ? [line, shows] : [line] : []));
 }
-function knowFollows() {
-  const open = knowOpen, busy = sendingNow.has("knowledge");   // a press of the person's own shows what came of it by itself
+function otherNews(other) { const open = knowOpen; knowNews((open.draft.asked || "A session") + " wrote other words for this.", () => { open.other = other; drawAgain(); document.getElementById("knowBody").scrollTop = 0; focusFirst("knowTake"); }); }
+function knowFollows(own = false) {
+  const open = knowOpen, busy = !own && sendingNow.has("knowledge");   // a press of the person's own shows what came of it by itself
   if (!open) return;
+  if (open.draft && open.draft.begun) {
+    const fresh = (know.begun || []).find(d => d.id === open.draft.id);
+    if (!fresh || busy || open.draft.written && !fresh.written || JSON.stringify(fresh) === JSON.stringify(open.draft)) return;
+    const news = fresh.written && JSON.stringify([fresh.fields, fresh.filled]) !== JSON.stringify([open.draft.fields, open.draft.filled]); open.draft = fresh;
+    if (news && takeRest(fresh)) open.since = Date.now();
+    keepTyped();
+    if (open.screen === 2) { open.fill(); sayRest(); }
+    return;
+  }
   if (open.draft) {
     const fresh = know.drafts.find(d => d.id === open.draft.id);
-    if (!fresh) { if (!busy) knowNews("This draft was kept or thrown away on another page."); return; }
+    if (!fresh) { if (!busy) knowNews("This proposal was saved or deleted on another page."); return; }
     if (JSON.stringify(fresh) === JSON.stringify(open.draft)) return;
     open.draft = fresh; open.f.version = fresh.version;
     const other = otherWords(open.f, fresh);
-    if (other) knowNews((fresh.asked || "A session") + " wrote other words for this draft.", () => { open.other = other; drawForm(); document.getElementById("knowBody").scrollTop = 0; focusFirst("knowTake"); });
+    if (other) otherNews(other);
     return;
   }
   if (!open.name || busy) return;
@@ -8964,7 +9342,8 @@ function drawNewStreamFiles() {
   document.getElementById("nsFiles").replaceChildren(pendingFiles(newStreamDraft, drawNewStreamFiles));
   document.getElementById("nsSend").disabled = newStreamDraft.uploading > 0 || sendingNow.has("new");
 }
-acceptFiles(document.getElementById("nsText"), newStreamDraft, drawNewStreamFiles);
+const takeNewStreamFiles = acceptFiles(document.getElementById("nsText"), newStreamDraft, drawNewStreamFiles);
+if (takeNewStreamFiles) document.getElementById("nsText").after(attachButton("nsText", takeNewStreamFiles));
 enterSends(document.getElementById("nsText"), () => document.getElementById("nsSend").click());
 // "New recurring card" turns the form's text into the run's standing instructions and adds a line on what is worth
 // the person's attention and the schedule's fields.

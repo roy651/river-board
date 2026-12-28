@@ -71,9 +71,9 @@ class Join:
         return False, "The board did not join the team: " + reason + ". Your board works without it. " + AGAIN
 
 
-def read_link():
-    """The link from the standard input, and why it is none ("" when it is one). The words never repeat it."""
-    link = sys.stdin.readline().strip()
+def read_link(given=None):
+    """The link `given`, or from the standard input, and why it is none ("" when it is one). The words never repeat it."""
+    link = (sys.stdin.readline() if given is None else given).strip()
     if urlparse(link).path.endswith(board_team.PASS_END):
         return link, "Nothing was changed: that link opens a new team. Open your board without --join, and paste the link there: the plus button, Open a new team."
     if not LINK.fullmatch(link):

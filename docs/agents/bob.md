@@ -65,6 +65,8 @@ Known limits:
 | The hooks file has the Codex shape: `{"hooks": {"<Event>": [{"hooks": [{"type": "command", "command", "timeout"}]}]}}`, timeout in seconds. | B, R |
 | Plugin skills load only from real `skills/<name>/` folders, named `<plugin>:<name>`, so the skill is a copy and its name is `river-board:board`. | B (`readSkillsContents`) |
 | Plugin hooks run only in trusted folders, and only while `disableGlobalHooks` is off. | B (`getHooks`) |
+| A hook's command runs through Node's `exec`: `sh -c`, and `cmd /c` on Windows, with the input as UTF-8 on stdin. So on Windows the command names Python's own path, not `python3`. | B (2.2.0, `QBo`), IBM's page on lifecycle hooks |
+| On Windows npm installs the command as `bob.cmd`, and Bob runs its own shell commands with `powershell.exe`, or with `$BOB_BASH_PATH`. Read, never seen on a Windows machine. | B (2.2.0, `r9e`), IBM's `bobshell.ps1` |
 | Hooks can also come from the user's `~/.bob/settings/settings.json` or a workspace's `<ws>/.bob/settings.json` (the recorded session used the workspace file). river-board writes neither. | B, R |
 
 ## Hook inputs and outputs

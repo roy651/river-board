@@ -6,6 +6,11 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## Unreleased
+
+- **What you make private leaves the team, also while the board asks what to share.** A card that was just on its way to the team when a restored snapshot opened that question could stay in view until you answered. Now the board takes it away
+  first. After a restart of the team's server your teammates see it go at once and not up to a minute later (this needs the new team server).
+
 ## 0.58.0 (2026-12-28)
 
 - **Discussions.** The team's tab has a group for cards that belong to the whole team, on any topic. Everybody writes in the chat, whoever opened one keeps its summary and closes it with one sentence, and anybody opens it again. New discussion is in the

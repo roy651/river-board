@@ -84,6 +84,8 @@ for (const [name, plain] of Object.entries({ explainCosts: () => "", drawExplain
   if (!(name in globalThis)) globalThis[name] = plain;
 // Nor of the team's discussions, which test_discussions_page_0580.py shows.
 Object.assign(globalThis, { discCard: () => undefined, discCards: () => [], shownDiscs: () => [], withDiscs: (live) => live, discsDrawn() {}, showNewDisc() {}, drawAt() {}, unpostedWords: () => "", usedLines: () => [], discs: { can: false, refused: [], left: [] } });
+// Nor of the files a card names, which test_open_file_0590.py shows.
+Object.assign(globalThis, { offerFiles: () => [], askForFiles() {}, forgetAsked() {}, loadOpenFolders() {} });
 // Nor of a team, whose tab test_team_tab_0560.py shows, nor of finished and waiting cards, notes to teammates, and where the person was (test_page_0430.py shows them).
 Object.assign(globalThis, { teamTab: () => null, onTeamTab: () => false, boxPeople: () => [], knowsPeople: () => false, rosterUnread: () => false, placePickList() {}, drawPickList() {}, placeMoved() {}, unseenWords: () => [], exchangesOf: () => [], heldLine: () => [], takenNote: () => null, followsQuietly: () => false, teamOn: false, finishedUnread: () => false, blockerOf: () => null, waitLines: () => [], waitsOf: () => [], notPassed: () => false, waitersLines: () => [], noteArea: () => [], heldNotes: () => null, noteBegun: (d) => d.note !== undefined, canReopen: () => false, panel: null, checkPanel() {},
   onlyRead: () => null, comeBack() {}, settlePlace() {}, keepPlaceSoon() {}, goToTab: (key) => { chooseTab(key); render(); }, drawnTab: {}, listed: [],
@@ -106,6 +108,14 @@ def wake_lines(output):
     lines = output.splitlines()
     assert lines and lines[0].startswith("Listening on "), lines[:1]
     return lines[1:]
+
+
+def stand_in(command, script):
+    """The command of a stand-in agent, as npm installs one: a shell script, and on Windows a .cmd beside it."""
+    command.write_text("#!/bin/sh\nexec '" + sys.executable + "' '" + str(script) + "' \"$@\"\n")
+    command.chmod(0o755)
+    if os.name == "nt":
+        command.with_suffix(".cmd").write_bytes(('@"' + sys.executable + '" "' + str(script) + '" %*\r\n').encode("utf-8"))
 
 
 def wait_until(condition, seconds, step=0.1):
@@ -3860,7 +3870,7 @@ const fill = (id) => { openReminder(card(id)); if (!reminding[id].edit) press(id
         self.write({"op": "set", "collection": "items", "doc_id": "i1", "data": {"stream": "s1", "status": "open", "kind": "decision", "title": "Pick"}})
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
-        names = ["timed", "unseen", "sendItem", "talkLine", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
+        names = ["timed", "unseen", "sendItem", "talkLine", "replyPatch", "acceptFiles", "isSettled", "isImageFile", "fileSize", "fileLink",
                  "fileLinks", "pendingFiles", "askedFold", "renderItem", "enterSends", "talkFace", "lineItem", "chatStatus", "cardSession", "whoName"]
         script = self.NODE_PRELUDE + """
 const token = process.argv[4];
@@ -3874,6 +3884,7 @@ document.createTextNode = (text) => String(text);
 applyZone("UTC");
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
 const state = { streams: [], db: null, items: [], talk: [] };
+const attachButton = () => el("button", null, "Attach files");
 let fullOn = false;
 const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
 const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
@@ -3885,6 +3896,7 @@ const read = async (path) => (await realFetch(base + path, { headers: { "X-Board
 (async () => {
   state.db = await window.claude.use("db");
   const item = { id: "i1", stream: "s1", status: "open", kind: "decision", title: "Pick" };
+  state.items = [item];
   const box = all(renderItem(item)).find(n => n.tag === "textarea");
   let prevented = 0; const event = (files, key) => ({ [key]: { files }, preventDefault: () => prevented++ });
   // A pasted image, a second pasted image, a dropped PDF, a plain text paste and a file over 25 MB.
@@ -4269,7 +4281,7 @@ document.getElementById("out").textContent = JSON.stringify(out);
     def test_page_send_waits_for_uploads_and_text_paste_stays_text(self):
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
-        names = ["timed", "unseen", "sendItem", "talkLine", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
+        names = ["timed", "unseen", "sendItem", "talkLine", "replyPatch", "acceptFiles", "isSettled", "isImageFile", "fileSize", "fileLink",
                  "fileLinks", "pendingFiles", "renderItem", "noteBox", "actionsMenu", "menuKeys", "remindOffered", "whyNoReminder", "isRecurring", "enterSends"]
         script = self.structure_script() + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 let actionsOpen = "";
@@ -4278,6 +4290,7 @@ FakeNode.prototype.addEventListener = function (name, fn) { (this.handlers = thi
 document.createTextNode = (text) => String(text);
 applyZone("UTC");
 globalThis.window = globalThis;
+const attachButton = () => el("button", null, "Attach files");
 // Each upload waits until the test releases it.
 const release = [];
 window.board = { attach: (f) => new Promise(done => release.push(() => done({ id: "abcdefghij0123456789.png", name: f.name, type: f.type, size: f.size }))),
@@ -4292,6 +4305,7 @@ const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c
 const button = (node, label) => all(node).find(n => n.tag === "button" && textOf(n) === label);
 (async () => {
   const item = { id: "i1", stream: "s1", status: "open", kind: "decision", title: "Pick" };
+  state.items = [item];
   const box = all(renderItem(item)).find(n => n.tag === "textarea");
   const png = new File([Uint8Array.from([1, 2, 3])], "shot.png", { type: "image/png" });
   let prevented = 0;

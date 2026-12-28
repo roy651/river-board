@@ -24,6 +24,7 @@ import tempfile
 from pathlib import Path
 
 import agent
+import board_platform
 
 NAME = "river-board"
 FROM_ICON = "RIVER_BOARD_FROM_ICON"
@@ -54,11 +55,28 @@ if [ $# -eq 0 ]; then exec python3 -I -c "$start" "$copy/{skill}/board_start.py"
 exec python3 -I -c "$start" "$copy/{skill}/board.py" "$@"
 """
 # What `python3 -I -c` gets to run a script of River Board, whose own folder -I leaves out too.
+# cmd reads the first line alone: the goto to nowhere ends the file for it, and what Python gives back is what the command gives back.
+WINDOWS_SCRIPT = """@goto #_nowhere_# 2>NUL || "{python}" -I -x "%~f0" %*
+# river-board: opens River Board's start page. With a command behind it, runs that command of River Board's board.py.
+# River Board's installer made this file and writes it again at each update. Its --uninstall takes it away.
+# cmd runs the first line, which starts Python on this file. Python leaves that line out (-x).
+import os, runpy, subprocess, sys
+
+copy = {copy}
+if not os.path.isfile(copy + "/{skill}/board_start.py"):  # with Claude Code alone, River Board is where Claude Code keeps it
+    copy = subprocess.run([sys.executable, "-I", "-c", {newest_copy}], capture_output=True, text=True).stdout.strip()
+if not os.path.isfile(copy + "/{skill}/board_start.py"):
+    sys.exit("River Board's files are not on this machine any more. Install it again, in Git Bash: {install}")
+script = copy + "/{skill}/" + ("board.py" if sys.argv[1:] else "board_start.py")
+sys.argv[0] = script
+sys.path.insert(0, os.path.dirname(script))
+runpy.run_path(script, run_name="__main__")
+"""
 START = "import os, runpy, sys; del sys.argv[0]; sys.path.insert(0, os.path.dirname(sys.argv[0])); runpy.run_path(sys.argv[0], run_name='__main__')"
 
 
 def script_path():
-    return Path.home() / ".river-board" / "bin" / NAME
+    return Path.home() / ".river-board" / "bin" / (NAME + ".cmd" if board_platform.windows() else NAME)
 
 
 def link_path():
@@ -77,13 +95,25 @@ def is_ours(link):
 
 
 def links():
-    """Whether the command gets a link in ~/.local/bin: that folder is there or on PATH, and has nothing else of that name."""
+    """Whether the command gets a link in ~/.local/bin: that folder is there or on PATH, and has nothing else of that name. Never on
+    Windows, where a link needs rights that a person does not have."""
+    if board_platform.windows():
+        return False
     link = link_path()
     return is_ours(link) or ((os.path.isdir(link.parent) or on_path(link.parent)) and not os.path.lexists(link))
 
 
+def windows_script(plugin):
+    """cmd reads its line in the machine's old code page, so the home folder, whose name can have any letters, is not written out there."""
+    import board_updates
+    python = re.sub("^" + re.escape(str(Path.home())), lambda _: "%USERPROFILE%", sys.executable)
+    return WINDOWS_SCRIPT.format(python=python, copy=repr(str(plugin)), skill=SKILL, newest_copy=repr(agent.AGENTS["claude"].NEWEST_COPY), install=board_updates.INSTALL_LINE)
+
+
 def script_text(plugin):
     import board_updates
+    if board_platform.windows():
+        return windows_script(plugin)
     try:
         before = shlex.split(re.search(r"^folders=(.*)$", script_path().read_text(encoding="utf-8"), re.M).group(1))[0].split(os.pathsep)
     except (OSError, ValueError, AttributeError, IndexError):
@@ -115,7 +145,7 @@ def make_command(plugin):
         beside = path.with_name(NAME + "." + str(os.getpid()))
         beside.write_text(script_text(plugin), encoding="utf-8")
         beside.chmod(0o755)
-        beside.replace(path)
+        board_platform.replace(beside, path)
     except OSError:
         return
     if links() and not is_ours(link):
@@ -128,6 +158,8 @@ def how_to_start():
     """What the person types for the start page, and the line for the shell's file where the command is not found yet."""
     if not script_path().is_file():
         return "The command " + NAME + " could not be made in " + tilde(script_path().parent) + "."
+    if board_platform.windows():
+        return "For the page with all your boards, run " + tilde(script_path()) + " in Git Bash or PowerShell."
     found = shutil.which(NAME)
     if found and Path(found).resolve() == script_path().resolve():
         return "For the page with all your boards, type " + NAME + "."
@@ -234,7 +266,7 @@ def made(plugin):
         text = script_path().read_text(encoding="utf-8")
     except OSError:
         return []
-    if "copy=" + shlex.quote(str(plugin)) + "\n" not in text:
+    if ("copy = " + repr(str(plugin)) if board_platform.windows() else "copy=" + shlex.quote(str(plugin))) + "\n" not in text:
         return []
     place = icon_place()
     return ["the command " + NAME] + (["the icon in " + tilde(place.parent)] if place and icon_is_ours(place) else [])
@@ -243,9 +275,9 @@ def made(plugin):
 def take_away(path):
     """Removes a file, a folder, or a link. What a link leads to stays."""
     if path.is_dir() and not path.is_symlink():
-        shutil.rmtree(path)
+        board_platform.remove_tree(path)
     else:
-        path.unlink(missing_ok=True)
+        board_platform.patiently(path.unlink, missing_ok=True)   # on Windows the start page's server, which just ended, can hold its files a moment longer
 
 
 def remove():

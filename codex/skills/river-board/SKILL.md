@@ -1148,7 +1148,8 @@ and do nothing else about it.
   choice, "I wait for an answer" or "Just so you know (FYI)", which the person can change, the button "Send to" with the receivers of `to` in it, whom they can change too, and "I
   send it myself". The person's press sends the text as they left it and writes `sent` (`waits` says which
   of the two it was, `missed` who had left the team and did not get it, `unsure` that the person left the team before the server confirmed it, so never draft it again unasked); no session is
-  needed, and nothing you write on the item sends it. The press closes the ask, but one with `options` stays open for the
+  needed, and nothing you write on the item sends it. An ask that only holds a note gets no `options`, no "Sent" and no "Change it": sending
+  it is the answer, and the person writes in the box when they want it changed. The press closes the ask, but a decision or question with `options`, and an action with a `code` block, stay open for the
   person's answer. An ask can hold several notes, each a `note` block with its own `to` on the block: each goes out alone, and
   the ask closes with the last. One wait on the ask's card is for all receivers, and `sent.to` names them. To send
   another note from the same ask, open it again with the new draft (`sentNotes` is the server's: leave it). Without `to` nobody is chosen and the person has to choose:

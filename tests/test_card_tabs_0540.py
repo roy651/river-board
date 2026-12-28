@@ -288,7 +288,7 @@ const look = async (view) => {
   const oneLine = (b) => { const words = document.createRange(); words.selectNodeContents(b); const ends = [...words.getClientRects()].map(r => r.bottom); return Math.max(...ends) - Math.min(...ends) < 8 && b.scrollWidth <= b.clientWidth + 1; };
   const inside = (e) => { const r = e.getBoundingClientRect(); return r.left >= inner.left - 1 && r.right <= inner.right + 1; };
   const middle = (e) => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
-  const tabs = [...stream.querySelectorAll(".tabs.stick .tab")], two = [row.children[1], row.querySelector(".actionsbtn")], seen = {};
+  const tabs = [...stream.querySelectorAll(".tabs.stick .tab")], two = [row.querySelector(".sendinto"), row.querySelector(".actionsbtn")], seen = {};
   seen.tabs = tabs.length === 4 && tabs.every(t => oneLine(t) && inside(t)) && new Set(tabs.map(t => t.offsetTop)).size === 1;
   seen.buttons = [...two[0].children, two[1]].every(b => oneLine(b) && inside(b)) && nameOf(two[0].firstChild) === "Send to Antigravity" && Math.abs(middle(two[0]) - middle(two[1])) < 2;
   seen.box = box.width >= 160; seen.under = two[0].getBoundingClientRect().top >= box.bottom;

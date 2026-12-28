@@ -1,6 +1,6 @@
 """Tests for board_platform.py and the Windows paths of board.py, on any system. Standard library only.
 
-There is no Windows machine behind these tests. Each Windows test sets os.name to "nt" for the call under test only,
+These tests need no Windows machine (tests/windows does). Each Windows test sets os.name to "nt" for the call under test only,
 and puts small stand-ins where the module reaches Windows: a fake msvcrt in sys.modules, and fakes for its
 kernel32() and last_error() functions.
 
@@ -17,12 +17,14 @@ import sys
 import tempfile
 import types
 import unittest
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest import mock
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "board"
 sys.path.insert(0, str(SKILL))
+import agent_bob  # noqa: E402
 import board  # noqa: E402
+import board_init  # noqa: E402
 import board_platform  # noqa: E402
 import board_server  # noqa: E402
 
@@ -196,9 +198,10 @@ class WindowsTest(unittest.TestCase):
         run.assert_not_called()
 
     def test_utf8_console(self):
-        streams = mock.Mock(), mock.Mock()
-        with on_windows(), mock.patch.object(sys, "stdout", streams[0]), mock.patch.object(sys, "stderr", streams[1]):
+        streams, given = (mock.Mock(), mock.Mock()), mock.Mock()
+        with on_windows(), mock.patch.object(sys, "stdout", streams[0]), mock.patch.object(sys, "stderr", streams[1]), mock.patch.object(sys, "stdin", given):
             board_platform.utf8_console()
+        given.reconfigure.assert_called_once_with(encoding="utf-8", errors="replace")
         for stream in streams:
             stream.reconfigure.assert_called_once_with(encoding="utf-8")
         with mock.patch.object(os, "name", "posix"), mock.patch.object(sys, "stdout", streams[0]):
@@ -292,32 +295,110 @@ class PosixTest(unittest.TestCase):
         self.assertFalse(board_platform.process_alive(ended.pid))
 
 
-# Imports the three modules with fcntl unavailable, as on Windows, where `import fcntl` fails.
-NO_FCNTL = """
-import sys
+# Imports every module of River Board without those that Python has on POSIX only, as on Windows.
+WITHOUT_POSIX = """
+import importlib, pathlib, sys
 
-class NoFcntl:
+MISSING = {"fcntl", "termios", "tty", "pty", "pwd", "grp", "resource"}
+
+class Without:
     def find_spec(self, name, path=None, target=None):
-        if name == "fcntl":
-            raise ImportError("No module named 'fcntl'")
+        if name in MISSING:
+            raise ModuleNotFoundError("No module named '" + name + "'")
         return None
 
-sys.modules.pop("fcntl", None)
-sys.meta_path.insert(0, NoFcntl())
+for name in MISSING:
+    sys.modules.pop(name, None)
+sys.meta_path.insert(0, Without())
 sys.path.insert(0, sys.argv[1])
-import board, board_server, board_platform
-try:
-    import fcntl
-except ImportError:
-    print("imported without fcntl")
+names = sorted(path.stem for path in pathlib.Path(sys.argv[1]).glob("*.py"))
+for name in names:
+    importlib.import_module(name)
+print(len(names), "imported", *(MISSING & set(sys.modules)))
 """
 
 
 class ImportTest(unittest.TestCase):
-    def test_modules_import_without_fcntl(self):
-        result = subprocess.run([sys.executable, "-c", NO_FCNTL, str(SKILL)], capture_output=True, text=True, timeout=60)
+    def test_every_module_imports_without_what_only_posix_has(self):
+        result = subprocess.run([sys.executable, "-c", WITHOUT_POSIX, str(SKILL)], capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "imported without fcntl")
+        self.assertEqual(result.stdout.strip(), str(len(list(SKILL.glob("*.py")))) + " imported")
+
+
+class HeldTest(unittest.TestCase):
+    """A rename or a removal while another program has a file open."""
+
+    def refused(self, times, winerror=32):
+        def step():
+            self.tries += 1
+            if self.tries <= times:
+                error = PermissionError(13, "in use")
+                error.winerror = winerror
+                raise error
+            return "done"
+        self.tries = 0
+        return step
+
+    def test_it_is_tried_again_on_windows_only_and_with_an_end(self):
+        with on_windows(), mock.patch.object(board_platform.time, "sleep"):
+            self.assertEqual(board_platform.patiently(self.refused(3)), "done")
+            with self.assertRaises(PermissionError):
+                board_platform.patiently(self.refused(3, winerror=1))
+            self.assertEqual(self.tries, 1)
+            with mock.patch.object(board_platform, "HELD_SECONDS", 0), self.assertRaises(PermissionError):
+                board_platform.patiently(self.refused(1000000))
+        with mock.patch.object(os, "name", "posix"), self.assertRaises(PermissionError):
+            board_platform.patiently(self.refused(1))
+        self.assertEqual(self.tries, 1)
+
+
+class CommandsTest(unittest.TestCase):
+    """The commands River Board writes into Bob's hooks and tells people, on Windows."""
+
+    PYTHON = "C:\\Program Files\\Python\\python.exe"
+    HOOKS = "C:\\Users\\Avery Smith\\app\\skills\\board\\board_hooks.py"
+
+    def setUp(self):
+        running = mock.patch.object(sys, "executable", self.PYTHON)
+        running.start()
+        self.addCleanup(running.stop)
+
+    def test_bobs_hook_names_the_python_that_runs(self):
+        with on_windows():
+            command = agent_bob.hook_command(self.HOOKS, "stop")
+        self.assertEqual(command, '"C:/Program Files/Python/python.exe" "C:/Users/Avery Smith/app/skills/board/board_hooks.py" stop --agent bob')
+        self.assertEqual(board_init.COPY_NAMED.search(command).group(1), "C:/Users/Avery Smith/app")
+
+    def test_another_python_that_is_there_will_do(self):
+        there = Path(__file__).as_posix()
+        with on_windows():
+            other = agent_bob.hook_command(self.HOOKS, "stop").replace("C:/Program Files/Python/python.exe", there)
+            self.assertTrue(agent_bob.runs_copy(other, self.HOOKS, "stop"))
+            self.assertFalse(agent_bob.runs_copy(other.replace("test_platform", "gone"), self.HOOKS, "stop"))
+            self.assertFalse(agent_bob.runs_copy(other, self.HOOKS, "start"))
+            self.assertFalse(agent_bob.runs_copy(None, self.HOOKS, "stop"))
+        with mock.patch.object(os, "name", "posix"):
+            self.assertTrue(agent_bob.runs_copy('python3 "/a/board_hooks.py" stop --agent bob', "/a/board_hooks.py", "stop"))
+            self.assertFalse(agent_bob.runs_copy('python "/a/board_hooks.py" stop --agent bob', "/a/board_hooks.py", "stop"))
+
+    def test_what_starts_python_in_the_shell(self):
+        here, elsewhere = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
+        for places, name in (({"python3": elsewhere, "python": here}, "python"), ({"python": elsewhere, "py": elsewhere}, "py"), ({"python": elsewhere}, "python"), ({}, "python")):
+            which = lambda name: str(places[name] / (name + ".exe")) if name in places else None
+            with self.subTest(name), mock.patch.object(sys, "executable", str(here / "python.exe")), mock.patch.object(board_platform.shutil, "which", which), on_windows():
+                self.assertEqual(board_platform.python_name(), name)
+
+    def test_words_are_quoted_for_powershell_and_git_bash(self):
+        words = {"--project": "--project", "a b": '"a b"', "Avery O'Brien": '"Avery O\'Brien"', "$HOME x": "'$HOME x'", "C:\\x": '"C:\\x"'}
+        with on_windows():
+            self.assertEqual({word: board_platform.typed(word) for word in words}, words)
+            self.assertEqual(board_platform.typed(PureWindowsPath("C:\\Users\\Avery O'Brien\\board.py")), '"C:/Users/Avery O\'Brien/board.py"')
+        with mock.patch.object(os, "name", "posix"):
+            self.assertEqual(board_platform.typed("Avery O'Brien"), "'Avery O'\"'\"'Brien'")
+
+    def test_a_hook_that_an_earlier_version_wrote_names_its_copy(self):
+        found = board_init.COPY_NAMED.search('python3 "' + self.HOOKS.replace("\\", "\\\\") + '" stop --agent bob')
+        self.assertEqual(board_platform.path_in_hook(found.group(1)), "C:\\Users\\Avery Smith\\app")
 
 
 if __name__ == "__main__":

@@ -15,10 +15,10 @@ which entry fits a card. The words come from the disk, so also with no server.
 
 import hashlib
 import json
-import shlex
 from pathlib import Path
 
 import board_knowledge
+import board_platform
 from board_cards import Refused
 
 SENTENCES, TITLES = 50, 200
@@ -77,7 +77,7 @@ def cost(line):
 
 
 def command_of(project):
-    return "python3 " + shlex.join([str(BOARD_SCRIPT), "--project", board_knowledge.workspace_of(project), "knowledge"])
+    return board_platform.command_line(BOARD_SCRIPT, "--project", Path(board_knowledge.workspace_of(project)), "knowledge")
 
 
 def head_of(words, project, commands):

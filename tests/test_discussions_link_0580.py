@@ -442,8 +442,9 @@ class MarkTest(DiscussionCase):
     def test_lines_are_new_on_a_card_one_started_wrote_on_or_was_named_in(self):
         cara, blake = self.joined("Cara"), self.joined("Blake")
         card = self.opened(self.alice)
+        self.reaches(blake, card)
         self.says(blake, card, "The calm one. @Cara?", names=["cara"])
-        for member in (self.alice, cara):
+        for member in (self.alice, blake, cara):
             self.reaches(member, card, 2)
         self.assertEqual([(row["follows"], row["new"], row["named"]) for row in (self.rows(one)[card] for one in (self.alice, blake, cara))], [(True, 1, []), (True, 0, []), (True, 1, [2])])
         # Read up to the second line. What comes after it is new again, and one's own line never is.
@@ -482,9 +483,11 @@ class MarkTest(DiscussionCase):
     def test_a_line_taken_back_is_not_new(self):
         blake = self.joined("Blake")
         card = self.opened(self.alice)
+        self.reaches(blake, card)
         self.says(blake, card, "@Alice, one.", names=["alice"])
         self.reaches(self.alice, card, 2)
         self.assertEqual((self.rows(self.alice)[card]["new"], self.rows(self.alice)[card]["named"]), (1, [2]))
+        self.reaches(blake, card, 2)  # the page offers it on a line that its own board has
         self.ask_board(blake, "withdraw", card=card, line=2, press=press())
         self.until(lambda: self.rows(self.alice)[card]["new"] == 0)
         self.assertEqual(self.rows(self.alice)[card]["named"], [])
@@ -492,6 +495,7 @@ class MarkTest(DiscussionCase):
     def test_mute_stops_the_marks_but_not_a_line_that_names_one(self):
         blake = self.joined("Blake")
         card = self.opened(self.alice)
+        self.reaches(blake, card)
         self.ask_board(self.alice, "mark", card=card, mute=True)
         self.says(blake, card, "One.")
         self.reaches(self.alice, card, 2)
@@ -525,6 +529,7 @@ class PhoneTest(DiscussionCase):
     def test_a_line_that_names_one_goes_to_the_phone_without_a_word_of_it(self):
         blake = self.joined("Blake")
         card = self.opened(self.alice, text=WORD)
+        self.reaches(blake, card)
         self.says(blake, card, WORD)
         self.reaches(self.alice, card, 2)
         self.assertEqual(self.named(self.alice), [])  # a new line alone does not
@@ -559,6 +564,7 @@ class PhoneTest(DiscussionCase):
     def test_a_muted_card_still_tells_the_one_named(self):
         blake = self.joined("Blake")
         card = self.opened(self.alice)
+        self.reaches(blake, card)
         self.ask_board(self.alice, "mark", card=card, mute=True)
         self.says(blake, card, "@Alice?", names=["alice"])
         self.until(lambda: self.named(self.alice))
@@ -580,6 +586,7 @@ class PhoneTest(DiscussionCase):
         blake = self.joined("Blake")
         waiter = self.waiter(self.alice)
         card = self.opened(self.alice, title=WORD, text=WORD)
+        self.reaches(blake, card)
         self.says(blake, card, "@Alice " + WORD, names=["alice"])
         said = waiter.communicate(timeout=30)[0]
         self.assertIn("The person was named in a discussion of the team.", said)

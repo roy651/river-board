@@ -98,11 +98,25 @@ check off there.
   pictures, then other links (folded when there are more than five). It reads the card's Summary, its asks with your replies and
   Claude's answers, and its chat, whoever wrote them, also on an archived card. Under each thing stands who brought it and when it
   came up first, for a bare address after the words around it, in quotes. A press on "in the chat", "in W3-D2" or "in Summary" goes to that place. A link that stands in the Summary only
-  has the time the Summary was last written. Left out are file paths, addresses inside commands, and notes that were not sent yet. The
-  tab shows only on a card with something in it, and the page asks the web for nothing.
+  has the time the Summary was last written. The files that you or your agent named by their path stand there too when the board may open
+  them (see Open below): the ten newest, the rest folded under "More files". Left out are addresses inside commands, and notes that were
+  not sent yet. The tab shows only on a card with something in it, and the page asks the web for nothing.
 - **Pins** ("Show pins" in the cog, off by default): pin a block, a chat line or any text you select on a card, and
   find it again from the Pins side.
 - **Links and paths**: web addresses open in a new tab, and file paths show as chips with a "Copy path" button.
+- **Open**: a path of a file that is there has Open beside Copy path. It shows the file in a new tab, to read only: text (the first
+  2 MB), Markdown, pictures and PDF (up to 25 MB). HTML, SVG and scripts show as text and do not run. A PDF opens in the browser's own
+  viewer. Any other file has Show in Finder (Show in Explorer on Windows, Show its folder on Linux), and so has the page of an opened file. The
+  board itself starts no file.
+  It opens files in the project's folder, with links followed to where they lead. For a file in the folder of a session of this board the
+  button says "Open...": the first press asks "Also open files from" that folder, and it counts from your yes on. The settings menu lists
+  these folders, each with Take away. It does not open anything of `.git` or of a board's own folder except attachments, files of
+  another user, and files whose name says that they may hold a secret (`.env`, `*.pem`, `*.key`, `id_rsa`, `api_key.txt`,
+  `credentials.json` and the like): there the chip's title says why. A hard link counts as a file of the folder it stands in. A
+  path in a teammate's words, in a pin, in a discussion or in the morning digest has Copy path alone.
+- **Paths between backticks**: in your and your agent's words, a text between backticks that is one path shows as such a chip too. A path with
+  spaces and a bare name such as `report.md` do so when the file is there, since they could also be a command or code (`cat out/a.md`,
+  `console.log`). In a code box, in a teammate's words and in the digest they stay code.
 - **Items that need you**: a decision with its options and Claude's recommendation, or an action with the exact
   command and a Copy button. Every item has a reply box and a button that names who gets it ("Send to Claude"), and an id (see
   [The id of an ask](#the-id-of-an-ask)).
@@ -135,8 +149,8 @@ check off there.
   closes it, and clearing removes the date. "Move to board..." sets the board (see [Tabs and boards](#tabs-and-boards)). `board.py check`, and every write command, flags a deadline that is not
   a date and a board over 40 characters. Such a value is not shared with teammates.
 - **Checks on every write**: `board.py set`, `update` and `batch` print the check's findings for the cards they wrote.
-- **Files in replies**: paste or drop any file into a reply box, a note on a card or the New work stream form, up to
-  25 MB each. It uploads at once and shows under the box with a cross to take it off. Images (PNG, JPEG, GIF, WebP)
+- **Files in replies**: paste or drop any file into a reply box, a note on a card or the New work stream form, or choose
+  files with the paper clip beside the box, up to 25 MB each. A file uploads at once and shows under the box with a cross to take it off. Images (PNG, JPEG, GIF, WebP)
   show as thumbnails, other files as a chip with name and size. Claude opens each file before acting on the reply.
 - **Structure in replies**: Claude's transcript lines and answers, and your own replies, show paragraphs, bullet
   and numbered lists, `inline code`, **bold**, `#` headings, `|` tables, `[text](https://...)` links, and fenced
@@ -350,6 +364,14 @@ every other route. Only PNG, JPEG, GIF and WebP are served inline; every other f
 nothing uploaded can run as a page on the board's address. A file's address holds the board's token, so it
 shows in the browser's history and in a downloaded file's "where from" details. Snapshots do not include the files.
 
+Open asks with `POST /api/files/open`, from the board's own page only, and gets an address `/file/<ticket>`. The ticket stands for that one
+file for an hour, in the server's memory, and is not the board's token. Each use of the address looks the file up again. The file's text
+is in a frame with a sandbox policy, so nothing in it can reach the board. `POST /api/files/look` says which of a card's paths are there
+and may be opened, without reading them, and `POST /api/files/show` shows a file in its folder.
+
+The folders you said yes to are kept outside the project, in `~/.river-board/trust`, for this board alone. A folder counts while it is the same one at
+the same path. Another user of the same computer who can reach the board's port can do what you can do on the page, opening files included.
+
 ## Requirements
 
 - Claude Code, OpenAI's Codex CLI, IBM Bob (Bob Shell 2.0 or later), or Google's Antigravity (`agy` 1.6 or later).
@@ -418,6 +440,20 @@ a team already stays on it. On the team's page, under Settings, an invite shows 
 
 `RIVER_BOARD_SOURCE` names another repository, such as a fork. The page for agents, [INSTALL.md](../INSTALL.md), has the same steps with
 `--dry-run` first and your yes before `--yes`.
+
+### On Windows
+
+Tried on a Windows machine with a stand-in for IBM Bob, not with Bob itself. The other agents were not tried there.
+
+- Install first: [Git for Windows](https://git-scm.com/download/win), Python 3.9 or later from [python.org](https://www.python.org/downloads) with "Add python.exe to PATH" ticked,
+  and Bob's shell, whose `bob` command has to answer in a new terminal. For recurring cards and the time of the morning digest also `py -m pip install tzdata`.
+- Paste the one line in Git Bash, in your project's folder (`cd /c/Users/...`), and end it with `sh -s -- --agent bob`: Codex's part needs a link, which
+  Windows lets few people make. PowerShell and cmd have no `sh`. After the install you can use any of them.
+- Bob's hooks start with the Python that ran the installer, since `python3` is often missing there. After you changed Python, run the line again.
+- The command is `~/.river-board/bin/river-board.cmd`, in Git Bash or PowerShell. There is no icon and no link in `~/.local/bin`.
+- The invite link of `--join` goes from `install.sh` to the installer in the environment, not over the standard input, which is the terminal there.
+- A name between two percent signs that is also a variable, such as `%OS%`, in the path of your home folder: Bob's hooks do not run there, since `cmd` puts the variable's value in its place.
+- Session meters are not available. The morning digest goes by UTC, since the board does not read Windows' own time zone.
 
 ### First steps
 
@@ -838,10 +874,18 @@ as any archived card.
 What should not get lost when a card is done: your **rules**, **decisions**, **recipes** and **findings**. They lie in the drawer "Knowledge" at the bottom of the board, the
 same for all your workspaces, and outside every project.
 
-- **Keep this** stands beside an answered decision, on the Summary of a finished card, and as a small mark at a line of the chat. A press makes a draft from what stands there. When a
-  session works on the card, it is asked for a title, one sentence and tags, and writes them when it is through with what it does. Its words stand above the form until you take them or leave yours, and a yes counts for the words you see. Else you write them. "Not now"
-  leaves the draft in the drawer. "New entry..." in the drawer starts an empty one. When something cannot be kept, the reason stands at the button.
-- **Nothing is kept without your yes**, the button "Keep it" or "Keep this rule". A session can write a draft too, for example after you corrected it.
+- **Keep this** stands beside an answered decision, on the Summary of a finished card, and as a small mark at a line of the chat. "New entry..." in the drawer starts an empty one. When something cannot be kept, the reason stands at the button.
+  1. **The first screen** has a title and one sentence: what should be remembered. From a decision, a card or a line it is filled in as far as something stands there. **Next** looks for a secret in the two.
+  2. **The second screen** has the rest: what it is, where it holds, more (why, an example, the steps), tags, and for a recipe the skill's tick. The board guesses it at once, without a model: the kind by the first words (always and never make a rule, "how to" a recipe) or by where it comes from,
+     this workspace, and tags in use whose words occur. At the same moment the session of the card is asked for the rest, from the drawer the home session. Its answer fills the fields you have not touched, each with "by Claude" beside it, and nothing moves. You can save before it comes.
+     The line above says so while the session listens or the board runs it. One that was heard of within a day is asked too, and until it is back the line names the board's guesses. When none was, or its commands do not reach the board, the guesses stay. From the drawer a home session that the board runs is not asked, since the board starts a turn for a card only.
+     After Back, other words in the title or the sentence begin anew: what a session wrote for the words before goes, and what you wrote stays.
+     Beside Save stands "Every session is given this." for a rule, and "All your agents get this as a skill." while a recipe has the tick.
+  - **Save** is your yes to exactly these words. A press within a moment after the screen came, or after a session filled something in, keeps nothing.
+  - **Cancel**, and Escape, keep nothing: no draft, and no question to a session. An answer that comes later finds nothing. When you typed something it asks once, "Drop what you typed?". What you typed outlives a reload of the page. What was begun in a window that was closed goes after a day, and Save in a window that stood open longer keeps the words all the same.
+  - Of the same decision, card or line one entry is kept, also when two windows save it.
+- **A proposal**: a session can write one on its own, for example after you corrected it. It lies in the drawer with "Look at it" and "Delete", and nothing is kept before you press Save there.
+- **Changing** an entry shows everything on one screen, with Save and Cancel.
 - An entry has a title, a sentence that says what it is and when it matters, more text if it helps, tags, and where it holds: this workspace or everywhere. Its dialog shows
   the card it came from and its older versions, each with "Take these words again". "Put on ice" lays an old one aside, and "Delete..." takes one away for good, with its versions, after a question.
 - **Your rules are given to every session** of the workspace, whatever agent it is: at its start, again after its conversation was shortened, and with the next wake or prompt when one changed. The
@@ -857,10 +901,10 @@ same for all your workspaces, and outside every project.
 - When the same entry is changed on two boards, the second one is refused, and shows how the entry reads now above your words.
 
 An entry is a folder with a file in the form of an [Agent Skill](https://agentskills.io/specification): `~/.river-board/knowledge/<name>/SKILL.md`, with `name`, `description` and, as `metadata`, `title`, `kind`, `scope`,
-`workspace` (the project's path), `tags`, `from-card`, `from-by`, `from-date` and `from-words`. `versions/` beside it holds every text you said yes to. `.approved.json` holds the hashes and
-`.drafts/` the drafts. Moving a project: open its entries under "Of other workspaces", press Change... and "This workspace". Drafts of a folder that is not there any more are shown in every drawer.
+`workspace` (the project's path), `tags`, `from-card`, `from-by`, `from-date`, `from-words` and `from-draft` (so that a Save whose answer was lost is not kept twice). `versions/` beside it holds every text you said yes to. `.approved.json` holds the hashes and
+`.drafts/` the proposals, and what was begun and is not saved yet. Moving a project: open its entries under "Of other workspaces", press Change... and "This workspace". Proposals of a folder that is not there any more are shown in every drawer.
 
-API: `GET /api/knowledge` (the drawer; `?name=` one entry with its older versions; `?find=` those a session finds; `?compare=1`), `POST /api/knowledge {action: keep, draft, save, drop, ice, unice, delete, true, putback, takeover, get, used, word or right}`. All but `draft`, `get`
+API: `GET /api/knowledge` (the drawer; `?name=` one entry with its older versions; `?find=` those a session finds; `?compare=1`), `POST /api/knowledge {action: keep, begin, draft, save, drop, ice, unice, delete, true, putback, takeover, get, used, word or right}`. All but `draft`, `get`
 and `used` are taken from the page only.
 
 ### A recipe as a skill of your agents
@@ -932,7 +976,7 @@ at times. Both count for the card the session works on, or for `--card`. The com
   not end it, and on ice it waits. After "It is right" an agent's "wrong" about the same words is counted and does not ask again.
 - The counts lie in this board's own data (`.claude/board/data/knowledge_uses`), not in the entry, and leave this machine in no way: no snapshot, no phone page, no team. An entry that holds everywhere has counts of its own on each board. A deleted entry takes its counts and the reasons
   agents gave along, on the other boards when they next show the drawer or look at the entries.
-- What an agent says while an entry, a draft or a question stands open on the page shows as one line at the top of the dialog, with Show. Nothing else there moves or changes.
+- What an agent says while an entry, a proposal or a question stands open on the page shows as one line at the top of the dialog, with Show. Nothing else there moves or changes.
 - Codex cannot say what it opened in turns the board runs. The drawer says so when that is missing.
 
 **A search that nobody sees.** When a card starts or gets a reply, the board notes up to three entries that a search by words would have offered, and shows them to nobody. `board.py knowledge compare` prints for the last two weeks what was offered and opened, offered and not opened, and
@@ -1915,8 +1959,8 @@ team's page. The link may be `http` or `https`.
   answer". The choice starts as the session's draft has it (`fyi`, `expects`), and yours at
   the press counts. One wait is for all receivers. "I send it myself" copies the text, also for somebody
   outside the team. Nothing a session writes on the ask sends it. On a board without a team a draft has only its Copy button.
-  - The ask closes once its note is out. One with options to choose from stays open for your choice, and so does one while an answer
-    you have begun stands below the note. An ask with several notes has a box for each, and closes with the last.
+  - The ask closes once its note is out, also when your agent added an answer such as "Sent" to it. A decision or a question with options
+    stays open for your choice, an action with a command to run stays open for that, and so does an ask while an answer you have begun stands below the note. An ask with several notes has a box for each, and closes with the last.
   - When the session changes a draft you have worked on, it goes to those of the new draft again, your own words stay in the
     box, and a line says so. A press on a draft that was changed a moment before sends nothing.
   - Somebody who left the team meanwhile does not hold up the others: they get the note, and the ask says who did not. With
@@ -2044,7 +2088,8 @@ card. A digest result stays home even when it is moved out of the digest card. D
   a put as a seed when its body has `reconciled: true`, or when the member has not reconciled since the hub started.
 - The board's server sends cards by state: a card's latest form, 5 s after the last change (30 s at most), and only
   when it changed. On every (re)connect it asks the hub what it holds and sends the difference, so a lost ledger, a
-  hub restored from an old copy, or cards deleted while the hub was away all settle. Teammates' cards are kept on
+  hub restored from an old copy, or cards deleted while the hub was away all settle. While the sharing question is open it
+  only takes away what may not be there. Teammates' cards are kept on
   your board, in `.claude/board/data/team_cache.json` (see "The team's page"). The files: `.claude/board/team_shared.json` (what the hub holds) and
   `team_removals.json` (removals not yet confirmed); the server does not exit idle while one is pending.
 - The hub keeps only the latest version of each card, and serves only cards that say they are not private and were
@@ -2559,6 +2604,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_home.py` | Whether a board's home session was always Codex's |
 | `skills/board/board_allow.py` | The board's own Allow, while Antigravity or Codex works without asking |
 | `skills/board/board_watch.py`, `skills/board/watch.html` | "Watch Bob": the conversation of an agent the board runs, kept in memory, and the window that shows it |
+| `skills/board/board_files.py`, `skills/board/file.html`, `skills/board/file_text.html` | Open and Show in Finder: which files may be opened, and the pages that show one |
 | `skills/board/board_explain.py` | Explain: the prompt, who explains, the `claude -p` call and the kept answers |
 | `skills/board/board_closed.py` | A turn of an agent the board can run in which it can only answer, for Explain and the overview |
 | `skills/board/board_overview_turn.py` | The written overview of a board whose home session the board runs |

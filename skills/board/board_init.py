@@ -97,7 +97,8 @@ def chosen(found, given):
     return found if answer == "all" else [answer] if answer in found else []
 
 
-COPY_NAMED = re.compile(r'(?:"((?:[^"\\]|\\.)*)|\s(/\S*))/skills/board/board_hooks\.py')   # river-board's folder in a hook's command
+SLASH = r"(?:/|\\\\)"   # earlier versions wrote a path of Windows with its backslashes, each twice
+COPY_NAMED = re.compile(r'(?:"((?:[^"\\]|\\.)*)|\s(/\S*))' + SLASH + "skills" + SLASH + "board" + SLASH + r"board_hooks\.py")   # river-board's folder in a hook's command
 
 
 def copy_in_use(name):
@@ -328,9 +329,9 @@ def put_plugin_folder(folder, wanted):
         (building / name).write_bytes(data)
     plugins.mkdir(exist_ok=True)
     if folder.exists():
-        folder.rename(old)
-    building.rename(folder)
-    shutil.rmtree(old, ignore_errors=True)
+        board_platform.patiently(folder.rename, old)
+    board_platform.patiently(building.rename, folder)
+    board_platform.remove_tree(old, ignore_errors=True)
 
 
 def remove_empty(folder):
@@ -356,7 +357,7 @@ def undo_bob(yes):
         made = []
     names = list(agent_bob.plugin_files(board_doctor.HOOKS_SCRIPT)) + [UNDO_FILE]
     for name in names:
-        (folder / name).unlink(missing_ok=True)
+        board_platform.patiently((folder / name).unlink, missing_ok=True)
     for inner in ("skills/board", "skills", "hooks"):
         remove_empty(folder / inner)
     if not remove_empty(folder):

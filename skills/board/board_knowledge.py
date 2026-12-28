@@ -54,7 +54,7 @@ RULES_LEFT = "({count} more of the person's rules did not fit here. Read them wi
 
 # The fields of the head's metadata, in this order, and the entry's own name for each.
 METADATA = (("title", "title"), ("kind", "kind"), ("scope", "scope"), ("workspace", "workspace"), ("tags", "tags"), ("from-card", "fromCard"), ("from-stream", "fromStream"),
-            ("from-item", "fromItem"), ("from-workspace", "fromWorkspace"), ("from-by", "fromBy"), ("from-date", "fromDate"), ("from-words", "fromWords"), ("kept", "kept"), ("updated", "updated"), ("version", "version"),
+            ("from-item", "fromItem"), ("from-workspace", "fromWorkspace"), ("from-by", "fromBy"), ("from-date", "fromDate"), ("from-words", "fromWords"), ("from-draft", "fromDraft"), ("kept", "kept"), ("updated", "updated"), ("version", "version"),
             ("on-ice", "onIce"), ("still-true", "trueOn"), ("skill", "skill"),
             # An entry that the person shared with their team, or took from it (board_team_knowledge.py): the card of the team and the team, the version there whose words the person
             # said yes to, the mark of these words, and whose they are, "" for the person's own.
@@ -602,7 +602,7 @@ def read_draft(draft_id):
     try:
         found = json.loads(board_platform.read_text(draft_file(draft_id)))
     except (OSError, ValueError):
-        raise Refused(404, "This draft is not there any more: the person kept it or threw it away. Nothing is left to do for it")
+        raise Refused(404, "This is not there any more: the person saved it, cancelled it or deleted it. Nothing is left to do for it")
     return found
 
 

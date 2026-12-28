@@ -393,6 +393,12 @@ def ignore_team_files(board_dir):
         path.write_text("\n".join(lines + missing) + "\n", encoding="utf-8")
 
 
+def only_to_send(item):
+    """Whether the ask is there only for its notes: an action without a command to run. Options such as "Sent" and "Change it" on it are no
+    choice that is left once the note is out, so they do not keep it open."""
+    return item.get("kind") == "action" and not any(isinstance(block, dict) and block.get("t") == "code" for block in item.get("blocks") or [])
+
+
 class TeamLink:
     @property
     def state(self):
@@ -431,6 +437,7 @@ class TeamLink:
         self.dirty = {}                      # card id -> when it was first marked (time.monotonic())
         self.last_dirty = 0.0
         self.reconcile_due = False           # compare every card with what the hub holds, then say reconciled
+        self.perhaps_on_hub = set()          # cards the hub has or may get while the ledger holds no hash of them; under the store's lock
         self.over_before = set()             # the cards left out for the 2,000 cap at the last compare
         self.findings = {}                   # card id -> the secret check's open findings at its last judging
         self.hub_fields = set()              # the optional form keys the hub takes, from its hello at each full compare
@@ -1375,9 +1382,10 @@ class TeamLink:
             (self.board_dir / RESTORED_FILE).unlink(missing_ok=True)
 
     def queue_removals(self, card_ids):
-        """Adds to the removals each of these cards the hub holds that is no longer shared as it stands."""
+        """Adds to the removals each of these cards the hub holds, or may get by a put on its way, that is no longer shared as
+        it stands. Called with the store's lock."""
         ledger = self.ledger()
-        on_hub = [card_id for card_id in card_ids if (ledger.get(card_id) or {}).get("hash")]
+        on_hub = [card_id for card_id in card_ids if (ledger.get(card_id) or {}).get("hash") or card_id in self.perhaps_on_hub]
         if not on_hub:
             return
         view = self.view()
@@ -1387,7 +1395,7 @@ class TeamLink:
             if status != "shared":
                 going.append(card_id)
                 if status != "excluded":
-                    ledger[card_id] = dict(ledger[card_id], status=status, reason=reason)
+                    ledger[card_id] = dict(ledger.get(card_id) or {"hash": None}, status=status, reason=reason)
         if going:
             private_write(self.board_dir / SHARED_FILE, ledger)
             private_write(self.board_dir / REMOVALS_FILE, list(dict.fromkeys(self.removals() + going)))
@@ -1553,9 +1561,11 @@ class TeamLink:
                 raise
         if not self.sharing_on():
             # Nothing is due before the person answers the sharing question. The answer asks for a full compare (share), as do a
-            # switch of the team and the next connect.
+            # switch of the team and the next connect. Taking away does not wait for it: a compare that is due does that part.
             with self.share_lock:
                 self.dirty = {}
+            if full:
+                self.take_away(team)
             return
         if not full and not self.cards_due():
             return
@@ -1576,6 +1586,44 @@ class TeamLink:
                 if full and not reconciled:
                     self.reconcile_due = True
 
+    def take_away(self, team):
+        """The part of a full compare that shares nothing: the removal of each card the hub holds and that may not be there."""
+        with self.link_lock:
+            if self.team() != team:
+                return
+            try:
+                held = self.read_held(team)
+                if held:
+                    files_tried(lambda: self.judge_removals(held))
+                    self.wake.set()  # the removals go out first in the next cycle
+            except Exception:
+                self.reconcile_due = True
+                raise
+
+    def read_held(self, team):
+        """What the hub holds of this board's cards, {card id: hash, or None for one put before the last switch of the team}, and the
+        ledger follows it. None when the hub cannot say."""
+        status, answer = hub_request(team["hub"], team["token"], "GET", "/api/cards/mine")
+        if status == 401:
+            self.mark_removed(401)
+            return None
+        if status == 404:
+            self.error = "the hub does not take shared cards yet: update river_hub.py on the hub"
+            return None
+        if status != 200:
+            raise OSError("the hub did not list this board's cards (" + str(status) + ")")
+        held = answer.get("cards") or {}
+
+        def follow_hub():
+            with self.store.lock, self.share_lock:
+                old = self.ledger()
+                ledger = {card_id: dict(old.get(card_id) or {}, hash=value, status=(old.get(card_id) or {}).get("status") or "shared") for card_id, value in held.items()}
+                ledger.update({card_id: dict(entry, hash=None) for card_id, entry in old.items() if card_id not in held and entry.get("status") != "shared"})
+                private_write(self.board_dir / SHARED_FILE, ledger)
+                self.perhaps_on_hub = {card_id for card_id, value in held.items() if not value}
+        files_tried(follow_hub)
+        return held
+
     def read_hub_fields(self, team):
         """The optional form keys the hub takes, from its hello, read before the full compare of every (re)connect. A
         hub before 0.37.0 lists none and refuses a card with an unknown key, so the puts leave them out. A hub updated
@@ -1589,25 +1637,10 @@ class TeamLink:
         """Sends the marked cards, or compares every card (`full`). True when the hub took a full compare as complete."""
         on_hub = set()  # on a full compare: every card the hub holds, also one it lists with no hash (see river_hub)
         if full:
-            status, answer = hub_request(team["hub"], team["token"], "GET", "/api/cards/mine")
-            if status == 401:
-                self.mark_removed(401)
+            held = self.read_held(team)
+            if held is None:
                 return
-            if status == 404:
-                self.error = "the hub does not take shared cards yet: update river_hub.py on the hub"
-                return
-            if status != 200:
-                raise OSError("the hub did not list this board's cards (" + str(status) + ")")
-            held = answer.get("cards") or {}
             on_hub = set(held)
-
-            def follow_hub():
-                with self.share_lock:
-                    old = self.ledger()
-                    ledger = {card_id: dict(old.get(card_id) or {}, hash=value, status=(old.get(card_id) or {}).get("status") or "shared") for card_id, value in held.items()}
-                    ledger.update({card_id: dict(entry, hash=None) for card_id, entry in old.items() if card_id not in held and entry.get("status") != "shared"})
-                    private_write(self.board_dir / SHARED_FILE, ledger)
-            files_tried(follow_hub)
         view = self.view()
         ledger = files_tried(self.ledger)
         candidates = set(view["cards"]) | set(ledger) if full else set(marked) | set(view["over"]) | self.over_before
@@ -1687,6 +1720,7 @@ class TeamLink:
                     else:
                         current.pop(card_id, None)
                 private_write(self.board_dir / SHARED_FILE, current)
+                self.perhaps_on_hub -= {card_id for card_id, _ in puts}  # the ledger says it now
                 self.queue_removals([card_id for card_id, _ in puts if card_id in self.dirty])
         files_tried(merge)
         return full and not left_here and self.post_cards(team, {"reconciled": True}) is not None
@@ -1694,7 +1728,8 @@ class TeamLink:
     def still_shared(self, batch):
         """The cards of a batch that may go out at this moment, as they stand now. Since they were judged the person may have
         made one private, or a restore may have opened the sharing question. The store's lock is held for the whole look, as it
-        is for every write and its hook, so a card is never judged by half of a change."""
+        is for every write and its hook, so a card is never judged by half of a change. From here on the hub may get them, so a write
+        that ends the sharing of one queues its removal."""
         if not batch:
             return []
         with self.store.lock:
@@ -1702,7 +1737,9 @@ class TeamLink:
                 return []
             view = self.view()
             judged = [(card_id, *self.judge(card_id, view)) for card_id, _ in batch if card_id in view["cards"]]
-        return [(card_id, form) for card_id, status, _, form in judged if status == "shared"]
+            going = [(card_id, form) for card_id, status, _, form in judged if status == "shared"]
+            self.perhaps_on_hub |= {card_id for card_id, _ in going}
+        return going
 
     # The sharing question and the team's default.
 
@@ -2262,7 +2299,7 @@ class TeamLink:
         its ticks may be from a team the board has left. `waits` is the choice the page showed: the person waits for an answer, or it is an FYI. A page from before
         0.45.0 sends none, so the draft's own `fyi` and `expects` say it. "board" sends the note from the ask's card, once: a
         second press finds it sent, and changes nothing. "self" only notes that the person sends it another way, to
-        teammates or to anyone else. The ask then closes, unless it has options to choose from, another note, or an answer the
+        teammates or to anyone else. The ask then closes, unless it has options to choose from (only_to_send), another note, or an answer the
         person has begun (`keepOpen`). The page alone calls this, at the person's press."""
         how = body.get("how")
         if how not in ("board", "self"):
@@ -2314,7 +2351,7 @@ class TeamLink:
 
             present = {"n": draft["n"], "v": draft["v"], "to": draft["to"]}
             others = [one for one in drafts if not one["sent"] and one["n"] != draft["n"]]
-            stays = bool(item.get("options")) or bool(others) or body.get("keepOpen") is True
+            stays = (bool(item.get("options")) and not only_to_send(item)) or bool(others) or body.get("keepOpen") is True
 
             def noted(note_id, at):
                 sent = {"at": at, "to": who, "by": how, "noteId": note_id}
