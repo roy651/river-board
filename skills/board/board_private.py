@@ -41,7 +41,7 @@ def read(path):
         texts = lambda found: isinstance(found, list) and all(isinstance(name, str) for name in found)
         if set(held) == set(NONE) and isinstance(held["areas"], dict) and all(texts(found) for found in [*held["areas"].values(), held["sessions"], held["home"]]):
             return held, ""
-        return copy.deepcopy(NONE), "it is not {areas, sessions, home}"
+        return copy.deepcopy(NONE), "it does not hold what it should"
     except (OSError, ValueError, TypeError) as error:
         return copy.deepcopy(NONE), str(error)
 
@@ -187,7 +187,7 @@ def place_of(store, body):
             raise Refused(404, "no such board")
         return {"area": body["area"]}
     if not isinstance(body.get("session"), str) or not body["session"].strip():
-        raise Refused(400, "name the board: area, its id, or session, for a session's own board")
+        raise Refused(400, "say which board: its id, or a session for its own board")
     return {"session": body["session"]}
 
 
