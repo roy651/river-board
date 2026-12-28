@@ -10770,11 +10770,9 @@ function removeCell(m) {
     return cell(why);
   }
   const b = el("button", "small", "Remove..."); b.id = "remove-" + m.id; b.setAttribute("aria-label", "Remove " + m.name + " from the team");
-  b.addEventListener("click", () => { Object.assign(teamForm, NOTHING_ENDS, { removing: m.id }); render(); showForm("memberRemove", "memberRemoveNo"); });
+  b.addEventListener("click", () => { Object.assign(teamForm, NOTHING_ENDS, { removing: m.id }); render(); focusFirst("memberRemoveNo"); });
   return cell(b);
 }
-// Brings an opened question into view, with the keyboard on the button or box in it.
-function showForm(id, first) { const form = document.getElementById(id); if (form) { form.scrollIntoView({ block: "nearest" }); focusFirst(first); } }
 function removeParts(members) {
   const f = teamForm, m = members.find(one => one.id === f.removing);
   if (!m) {
@@ -10820,7 +10818,7 @@ function closeParts(link) {
     open.disabled = true;
     return [head, row, hint((owner === myId() ? "You own this server" : (memberName(owner) + " owns this server")) + ", and the owner's team stays open. The members can leave it. Or a member of another team is made the owner first, on the server's machine (river_hub.py owner).")];
   }
-  open.addEventListener("click", () => { Object.assign(f, NOTHING_ENDS, { closing: true }); render(); showForm("teamCloseForm", "teamCloseName"); });
+  open.addEventListener("click", () => { Object.assign(f, NOTHING_ENDS, { closing: true }); render(); focusFirst("teamCloseName"); });
   if (!f.closing) return [head, row];
   const form = el("div", "teamform"), list = el("ul"), buttons = el("div", "row"), go = el("button", "primary", "Close the team"), cancel = el("button", null, "Cancel"), count = (team.members || []).length;
   const box = typedBox("teamCloseName", f, "closeName", name, "The name of the team to close"), ready = () => { go.disabled = f.closeName.trim() !== name || sendingNow.has("team-end"); };

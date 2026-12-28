@@ -121,9 +121,16 @@ class BlockTest(WaitsTest):
         self.assertIn("W2 is not blocked", self.refused("unblock", "w2"))
         self.ok("block", "w2", "--by", "w1")
         self.put("w2", "update", state="you")
-        self.assertIsNone(self.card("w2").get("blockedBy"))
+        self.assertEqual(self.card("w2")["blockedBy"]["card"], "w1")  # it asks something, and goes back to the wait after (test_members_0591)
         self.ok("finish", "w1", "--text", "Built")
         self.assertEqual((self.card("w2")["state"], self.on("items", "w2")), ("you", []))
+        self.put("w3", no=3, title="Later", state="idle")
+        self.put("w5", no=5, title="Next", state="running")
+        for moved in ("running", "idle", "done"):
+            self.put("w5", "update", state="idle")
+            self.ok("block", "w5", "--by", "w3")
+            self.put("w5", "update", state=moved)
+            self.assertIsNone(self.card("w5").get("blockedBy"), moved)
 
     def test_opened_again_before_the_waiting_card_started_it_is_blocked_again(self):
         self.ok("block", "w2", "--by", "w1", "--note", "Needs the build")

@@ -39,7 +39,7 @@ class HubTest(ServerTest):
     def setUp(self):
         self.server = self.serve()
         self.owner = self.hub.member("Alice", "admin")[1]
-        self.id, self.mia = self.new_team(self.owner, "Platform", "Mia")
+        self.team_id, self.mia = self.new_team(self.owner, "Platform", "Mia")
         self.dan, self.eve = self.person(self.mia, "Dan", "admin"), self.person(self.mia, "Eve")
 
     def remove(self, token, member):
@@ -54,7 +54,7 @@ class HubTest(ServerTest):
         return answer.get("gone")
 
     def folder(self):
-        return self.hub.root / "teams" / self.id
+        return self.hub.root / "teams" / self.team_id
 
 
 class RemoveTest(HubTest):
@@ -80,13 +80,13 @@ class RemoveTest(HubTest):
         self.assertTrue(gone["at"].startswith(TODAY()[:7]))
         for method, path in (("GET", "/events"), ("POST", "/api/send"), ("POST", "/api/leave"), ("GET", "/api/shared")):
             self.assertEqual(self.call(method, path, {} if method == "POST" else None, self.eve)[1]["gone"]["why"], "removed", path)
-        self.assertEqual(self.hub.command("remove", "dan", "--team", self.id).returncode, 0)  # at the server's machine nobody is named
+        self.assertEqual(self.hub.command("remove", "dan", "--team", self.team_id).returncode, 0)  # at the server's machine nobody is named
         self.assertEqual((self.gone(self.dan)["why"], self.gone(self.dan)["by"]), ("removed", None))
 
     def test_a_stranger_is_told_nothing(self):
         self.remove(self.mia, "eve")
         secret = self.eve.split(".")[0]
-        for token in (secret, secret + ".first", secret + ".*", secret + "..", secret + ".nowhere", "x" * 43 + "." + self.id, "." + self.id, "." + self.id + ".", secret[:-1] + "." + self.id):
+        for token in (secret, secret + ".first", secret + ".*", secret + "..", secret + ".nowhere", "x" * 43 + "." + self.team_id, "." + self.team_id, "." + self.team_id + ".", secret[:-1] + "." + self.team_id):
             self.assertIsNone(self.gone(token), token.replace(secret, "<secret>"))
 
     def test_one_who_left_was_not_removed(self):
@@ -119,7 +119,7 @@ class RemoveTest(HubTest):
     def test_a_link_stops_working_with_the_admin_who_made_it(self):
         """Dan keeps a link for himself. Without this he came back as an admin, removed Mia and closed the team."""
         why = {"error": "whoever made this invite is no admin of the team any more: ask an admin for a new link"}
-        kept, of_mia, by_command = self.link(self.dan, "Dan", "admin"), self.link(self.mia), self.hub.command("invite", "--name", "Hal", "--team", self.id, "--url", "http://127.0.0.1:" + str(self.hub.port)).stdout.strip()
+        kept, of_mia, by_command = self.link(self.dan, "Dan", "admin"), self.link(self.mia), self.hub.command("invite", "--name", "Hal", "--team", self.team_id, "--url", "http://127.0.0.1:" + str(self.hub.port)).stdout.strip()
         river_hub.set_permissions(self.folder(), "dan", admin=False)  # his permission is taken
         self.assertEqual(self.hub.join(kept), (410, why))
         river_hub.set_permissions(self.folder(), "dan", admin=True)
@@ -161,7 +161,7 @@ class RemoveTest(HubTest):
         def body(handler):
             found = real(handler)
             river_hub.remove_member(self.folder(), "dan", {"id": "mia", "name": "Mia"})
-            self.server.teams.hubs[self.id].settle_removed()
+            self.server.teams.hubs[self.team_id].settle_removed()
             after.append(tree(self.folder()))
             return found
         for number, (path, said) in enumerate(sorted(bodies.items())):
@@ -172,11 +172,11 @@ class RemoveTest(HubTest):
                 status, answer = self.call("POST", path, dict({"clientId": "late-press-" + str(number)}, **said), self.dan)
                 self.assertEqual((status, (answer.get("gone") or {}).get("why")), (401, "removed"), answer)
                 self.assertEqual(tree(self.folder()), after[-1])
-        self.assertNotIn("dan", self.server.teams.hubs[self.id].seen)
+        self.assertNotIn("dan", self.server.teams.hubs[self.team_id].seen)
 
     def test_an_owner_who_left_meanwhile_opens_and_closes_nothing(self):
         real = river_hub.Handler.body
-        for number, (path, said) in enumerate((("/api/passes", {}), ("/api/teams", {"team": "Mine", "name": "Alice"}), ("/api/teams/close", {"team": self.id, "name": "Platform"}))):
+        for number, (path, said) in enumerate((("/api/passes", {}), ("/api/teams", {"team": "Mine", "name": "Alice"}), ("/api/teams/close", {"team": self.team_id, "name": "Platform"}))):
             owner = self.hub.member("Olga", "admin")[1]
             who = self.ok("GET", "/api/me", token=owner)["id"]
             for left, wanted in ((False, 403), (True, 401)):
@@ -191,7 +191,7 @@ class RemoveTest(HubTest):
                     return found
                 with self.subTest(path=path, left=left), mock.patch.object(river_hub.Handler, "body", body):
                     self.assertEqual(self.call("POST", path, said, owner)[0], wanted)
-        self.assertEqual({path.name for path in (self.hub.root / "teams").iterdir()}, {"first", self.id})
+        self.assertEqual({path.name for path in (self.hub.root / "teams").iterdir()}, {"first", self.team_id})
         self.assertFalse(list((self.hub.root / "passes").glob("*.json"))[1:])  # the one that opened Platform
 
     def test_an_admin_who_is_none_any_more_removes_nobody(self):
@@ -236,11 +236,11 @@ class CloseTest(HubTest):
         self.assertEqual(self.close(None)[0], 401)
         other, nora = self.new_team(self.owner, "Other", "Nora")
         # Naming another team, by its id or its name, closes neither.
-        self.assertEqual(self.close(nora, team=self.id), (409, {"error": "that is not the team's name: nothing was closed"}))
+        self.assertEqual(self.close(nora, team=self.team_id), (409, {"error": "that is not the team's name: nothing was closed"}))
         for name in ("platform", "Plat", "", None, 5, ["Platform"]):
             self.assertEqual(self.close(self.mia, name)[0], 409, name)
-        self.assertEqual({path.name for path in (self.hub.root / "teams").iterdir()}, {"first", self.id, other})
-        self.assertEqual(self.close(self.mia, " Platform "), (200, {"closed": self.id, "keptDays": 30}))
+        self.assertEqual({path.name for path in (self.hub.root / "teams").iterdir()}, {"first", self.team_id, other})
+        self.assertEqual(self.close(self.mia, " Platform "), (200, {"closed": self.team_id, "keptDays": 30}))
         self.assertEqual({path.name for path in (self.hub.root / "teams").iterdir()}, {"first", other})
         self.assertEqual(self.ok("GET", "/api/me", token=nora)["id"], "nora")
 
@@ -251,11 +251,11 @@ class CloseTest(HubTest):
             gone = self.gone(token)
             self.assertEqual((gone["why"], gone["by"], gone["until"]), ("closed", {"id": "dan", "name": "Dan"}, IN_30_DAYS()))
         self.assertEqual(self.gone(self.eve)["why"], "removed")  # she was out before
-        self.assertIsNone(self.gone("x" * 43 + "." + self.id))
+        self.assertIsNone(self.gone("x" * 43 + "." + self.team_id))
         self.assertIsNone(self.gone(self.mia.split(".")[0]))
 
     def test_the_owner_of_the_server_is_not_named_to_another_team(self):
-        self.ok("POST", "/api/teams/close", {"team": self.id, "name": "Platform"}, self.owner)
+        self.ok("POST", "/api/teams/close", {"team": self.team_id, "name": "Platform"}, self.owner)
         self.assertEqual((self.gone(self.mia)["why"], self.gone(self.mia)["by"]), ("closed", None))
 
     def test_the_team_of_the_servers_owner_stays(self):
@@ -265,7 +265,7 @@ class CloseTest(HubTest):
             self.assertEqual(status, 409)
             self.assertIn("the owner of this server is on this team", answer["error"])
             self.assertIn("made the owner first", answer["error"])
-        self.assertEqual(self.hub.command("owner", "--name", "Mia", "--team", self.id).returncode, 0)
+        self.assertEqual(self.hub.command("owner", "--name", "Mia", "--team", self.team_id).returncode, 0)
         self.assertEqual(self.close(bea, "Team")[0], 200)
         self.assertEqual(self.close(self.mia)[0], 409)
 
@@ -280,7 +280,7 @@ class CloseTest(HubTest):
         self.ok("POST", "/api/shared/create", {"clientId": "a-card-here", "kind": "discussion", "title": "Prices", "blocks": []}, self.mia)
         before = tree(self.folder(), leave_out=("clients", "events", "features"))
         self.close(self.dan)
-        kept = self.hub.root / "closed" / (self.id + "." + TODAY())
+        kept = self.hub.root / "closed" / (self.team_id + "." + TODAY())
         after = tree(kept, leave_out=("clients", "events", "features"))
         self.assertEqual(set(after) - set(before), {"closing.json"})
         self.assertEqual({path: after[path] for path in before}, before)
@@ -292,7 +292,7 @@ class CloseTest(HubTest):
 
     def test_a_folder_that_cannot_be_moved_leaves_the_team_open(self):
         with mock.patch.object(river_hub.os, "replace", side_effect=OSError(13, "Permission denied")), self.assertRaises(OSError):
-            self.server.teams.close(self.id, "Platform")
+            self.server.teams.close(self.team_id, "Platform")
         real = river_hub.os.replace
 
         def stuck(old, new):
@@ -300,7 +300,7 @@ class CloseTest(HubTest):
                 raise OSError(13, "Permission denied")
             return real(old, new)
         with mock.patch.object(river_hub.os, "replace", stuck), self.assertRaises(OSError):
-            self.server.teams.close(self.id, "Platform")
+            self.server.teams.close(self.team_id, "Platform")
         self.assertFalse((self.folder() / "closing.json").exists())
         self.assertEqual(self.ok("GET", "/api/me", token=self.eve)["id"], "eve")
 
@@ -316,8 +316,8 @@ class CloseTest(HubTest):
             fresh = self.hub.join(self.hub.invite("Gil"))
             self.assertEqual(fresh[0], 200)
             for _ in range(3):  # guesses count as before
-                self.call("GET", "/api/me", token="made-up." + self.id)
-            self.assertEqual(self.call("GET", "/api/me", token="made-up." + self.id)[0], 429)
+                self.call("GET", "/api/me", token="made-up." + self.team_id)
+            self.assertEqual(self.call("GET", "/api/me", token="made-up." + self.team_id)[0], 429)
 
 
 class PersonsBoard(DiscussionCase):
@@ -568,6 +568,11 @@ class LinkWordsTest(unittest.TestCase):
         with mock.patch.object(board_team, "hub_request", lambda *args, **more: (401, {"error": "unknown"})):
             self.link.finish_leave(first)
         self.assertEqual(self.link.team()["team"], "Next")
+
+    def test_an_open_page_is_told_also_on_a_team_without_a_discussion(self):
+        with mock.patch.object(self.store, "tell_pages") as told:
+            self.link.mark_removed(401, {"error": "unknown"}, self.link.team())
+        told.assert_called_once_with("shared", {})
 
     def test_the_digest_of_a_removed_board_has_no_team(self):
         """Also with an older hub, whose 401 says nothing."""
