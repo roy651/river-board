@@ -567,6 +567,7 @@ class TeamLink:
         """The hub refused the token: the member was removed. Nothing more is sent or queued until a new join."""
         self.update_state(removed=True)
         self.state, self.error = REMOVED, "the hub refused this board's token (" + str(status) + "): leave, then join with a new invite"
+        self.shared.wake.set()  # its copy goes
 
     def require_link(self):
         if self.team() is None:

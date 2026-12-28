@@ -15,10 +15,9 @@ Sharing sends the words of an entry of one's own, once and for that entry alone:
 import functools
 import hashlib
 import json
-import re
+import os
 import sys
 import threading
-import unicodedata
 
 import board_keep
 import board_knowledge
@@ -33,18 +32,9 @@ NOT_HERE = ("ask", "link", "close", "open")    # what a discussion has and an en
 NO_TIE = {field: "" for field in board_knowledge.TEAM}
 NAME_MOST = 60
 TRIES = 20                                      # ids of one entry: each time its card was deleted, it is shared under the next
-# Characters without a shape. Persian, Hebrew, Arabic and emoji need the JOINERS and the VARIANTS, one at a place. The others are left out, with all that Unicode calls a control, a format or a private character.
-JOINERS, VARIANTS = "\u200c\u200d\u200e\u200f", "\ufe00-\ufe0f"
-NO_SHAPE = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\uffa0\U000e0000-\U000e0fff]|(?<=[" + JOINERS + "])[" + JOINERS + "]|(?<=[" + VARIANTS + "])[" + VARIANTS + "]")
 
 
 # The words.
-
-def seen(text):
-    """The text without what a page does not show: a person could not have seen it, and an agent would read it."""
-    shows = lambda letter: letter in "\n\t" + JOINERS or unicodedata.category(letter) not in ("Cc", "Cf", "Co", "Cs", "Zl", "Zp")
-    return NO_SHAPE.sub("", "".join(filter(shows, str(text or "").replace("\r\n", "\n").replace("\r", "\n"))))
-
 
 def mark_of(fields):
     """Names the words of an entry, with its tags."""
@@ -60,7 +50,11 @@ def shared_text(fields):
 @functools.lru_cache(maxsize=4096)
 def read_text(text, title, sort):
     """(title, sentence, text, tags, why an agent cannot be given it) of what the hub holds, just as the page shows it and as `use` writes it."""
-    found = board_knowledge.parsed("entry", seen(text))
+    fields = {"title": title, "description": "", "text": board_knowledge.seen(text), "tags": [], "kind": sort, "scope": "workspace"}
+    try:
+        found = board_knowledge.parsed("entry", text)
+    except Exception:   # another program may put anything there
+        return board_knowledge.seen(title), "", fields["text"], (), "it cannot be read"
     fields = {"title": found["title"], "description": found["description"], "text": found["text"], "tags": found["tags"], "kind": sort, "scope": "workspace"}
     try:
         fields = board_knowledge.in_order(fields)
@@ -68,7 +62,7 @@ def read_text(text, title, sort):
         problem = ""
     except Refused as error:
         problem = str(error)
-        fields.update(title=fields["title"] or seen(title))
+        fields.update(title=fields["title"] or board_knowledge.seen(title))
     return fields["title"], fields["description"], fields["text"], tuple(fields["tags"]), problem
 
 
@@ -78,7 +72,17 @@ def words_of(card, summary):
         return None
     title, description, text, tags, problem = read_text(summary["text"], str(summary.get("title") or card.get("title") or ""), card["sort"])
     fields = {"title": title, "description": description, "text": text, "tags": list(tags), "kind": card["sort"]}
-    return dict(fields, words=mark_of(fields), problem=problem, version=summary.get("version"), by=summary["by"], at=summary["at"], yes=summary.get("yes"))
+    return dict(fields, words=mark_of(fields), problem=problem, version=summary.get("version"), by=dict(summary["by"], name=name_of(summary["by"])), at=summary["at"], yes=summary.get("yes"))
+
+
+def name_of(person):
+    """A teammate's name in one line, as the page shows it and as an entry has it."""
+    return " ".join(board_knowledge.seen(person.get("name")).split())[:NAME_MOST].strip() or "a teammate"
+
+
+def made(entry):
+    """Names an entry of the person's for good: another one of its name was kept at another time."""
+    return entry["name"] + " " + entry["kept"]
 
 
 def called(fields):
@@ -121,31 +125,45 @@ class TeamKnowledge:
     # What the person has of it.
 
     def entries(self):
-        """The person's entries that belong to a card of some team and hold in this workspace: what they use in another one, the agents here have not."""
-        return [entry for entry in board_knowledge.listing() if entry["teamCard"] and board_knowledge.holds_in(entry, self.project)]
+        """All the person's entries that have to do with a card of some team, those of other workspaces too."""
+        return [entry for entry in board_knowledge.listing() if entry["teamCard"] or entry["teamKept"]]
 
-    def tied(self, entries):
-        """{card id: the person's entry of it}, for this team. The one kept last, when an older board made two of it."""
+    def looked_at(self):
+        """The same for the page's list, with those tied again whose tie an older board dropped."""
+        everything = board_knowledge.listing()
+        if self.tie_again(everything):
+            return self.entries()
+        return [entry for entry in everything if entry["teamCard"] or entry["teamKept"]]
+
+    def of_card(self, entries, card_id, here=True):
+        """The ones tied to this card, or of every workspace. What the person uses in another one alone, the agents here have not."""
         key = self.link.team_key()
-        return {entry["teamCard"]: entry for entry in sorted(entries, key=lambda entry: entry["kept"]) if entry["teamKey"] == key}
+        return [entry for entry in entries if entry["teamCard"] == card_id and entry["teamKey"] == key and (not here or board_knowledge.holds_in(entry, self.project))]
 
-    def entry_for(self, card_id):
-        return self.tied(self.entries()).get(card_id)
-
-    def stands(self, held, entry, mark):
-        """{status, aside} of the card for this person. used: their agents have these words. changed: they have earlier ones. open: the person has not decided. aside: not for them. none: there is
-        nothing to use now. ended: their agents have words that the team took back, and there are no others (`ended`)."""
-        card, offer = held["card"], self.offered(held)
-        if entry:
-            if offer is None and self.ended(entry):
-                return {"status": "ended", "aside": False}
-            has = lambda words: entry["teamVersion"] == str(words["version"]) and (not entry["teamFrom"] or entry["teamWords"] == words["words"])   # another text stands under the number after the hub went back to a backup
-            if offer is None or has(offer) or has(words_of(card, card["summary"])):
-                return {"status": "used", "aside": False}
-            return {"status": "changed", "aside": bool(entry["onIce"]) or (mark.get("aside") or 0) >= offer["version"]}
+    def stands(self, held, entries, mark):
+        """{status, aside, entry} of the card for this person. used: their agents have these words. changed: they have earlier ones. open: the person has not decided. aside: not for them. kept: they
+        kept its words as their own entry. none: there is nothing to use now. ended: their agents have words that the team took back, and there are no others (`ended`). `entry`: theirs."""
+        card, offer, present = held["card"], self.offered(held), words_of(held["card"], held["card"]["summary"])
+        mine = self.of_card(entries, card["id"])
+        mine = [entry for entry in mine if not entry["onIce"]] or mine[:1]
+        # Another text stands under the number after the hub went back to a backup.
+        has = lambda entry, words: entry["teamVersion"] == str(words["version"]) and (not entry["teamFrom"] or entry["teamWords"] == words["words"])
+        older = [entry for entry in mine if offer and present and not has(entry, offer) and not has(entry, present)]
+        if older:
+            return {"status": "changed", "aside": bool(older[0]["onIce"]) or (mark.get("aside") or 0) >= offer["version"], "entry": older[0]}
+        if mine:
+            return {"status": "ended" if offer is None and self.ended(mine[0]) else "used", "aside": False, "entry": mine[0]}
+        kept = next((entry for entry in entries if entry["teamKept"] == card["id"] and board_knowledge.holds_in(entry, self.project)), None)
+        if kept:
+            return {"status": "kept", "aside": False, "entry": kept}
         if offer is None:
-            return {"status": "none", "aside": False}
-        return {"status": "aside" if mark.get("aside") or mark.get("used") else "open", "aside": False}   # one that they had and took out of their knowledge is not for them either
+            return {"status": "none", "aside": False, "entry": None}
+        return {"status": "aside" if mark.get("aside") or mark.get("used") else "open", "aside": False, "entry": None}   # one that they had and took out of their knowledge is not for them either
+
+    def is_own(self, card, entries):
+        """Whether the version that waits is what this person shared, also from another board of theirs, or before they left the team and came back. By the entries on this machine: it stops a mistake,
+        and nobody who means it."""
+        return any(not entry["teamFrom"] and entry["teamVersion"] == str(card["summary"]["version"]) for entry in self.of_card(entries, card["id"], here=False))
 
     def ended(self, entry):
         """Why a colleague's words that the person uses are the team's no more: {why, by}, or None while they are, or while nobody can tell. The person is asked then whether to keep them."""
@@ -166,26 +184,30 @@ class TeamKnowledge:
             return {"why": "erased", "by": erased["by"]["name"]}
         return {"why": "old", "by": ""} if card["state"] == OLD else None
 
-    def row(self, held, mark, me, entry):
+    def row(self, held, mark, me, entries):
         """What the list has of an entry beside the fields of every card. `fresh`: the person has not looked at it. `inbox`: a rule that waits for their word."""
         card, offer, present = held["card"], self.offered(held), words_of(held["card"], held["card"]["summary"])
-        shown, stands = offer or present, self.stands(held, entry, mark)
+        shown, stands = offer or present, self.stands(held, entries, mark)
+        entry = stands["entry"]
         by_me = lambda words: board_shared.person_id(words["by"]) == me
         asks = stands["status"] in ("open", "changed") and not stands["aside"] and not by_me(offer)
-        may_yes, looked = card["state"] == WAITING and not by_me(present), mark.get("seen") or 0
+        own = by_me(present) or self.is_own(card, entries)
+        may_yes, looked = card["state"] == WAITING and not own, mark.get("seen") or 0
         fresh = asks and looked < offer["version"] or may_yes and looked < present["version"]
         return dict(stands, sort=card["sort"], title=called(shown) or str(card.get("title") or ""), sentence=shown["description"] if shown["title"] else "", tags=shown["tags"], by=shown["by"],
-                    version=present["version"], entry=entry["name"] if entry else "", own=bool(entry) and not entry["teamFrom"], onIce=bool(entry and entry["onIce"]), mayYes=may_yes, fresh=bool(fresh),
-                    inbox=bool(asks and card["sort"] == "rule"), byMe=by_me(present))
+                    version=present["version"], entry=entry["name"] if entry else "", own=bool(entry) and not entry["teamFrom"] and stands["status"] != "kept", onIce=bool(entry and entry["onIce"]), mayYes=may_yes, fresh=bool(fresh),
+                    inbox=bool(asks and card["sort"] == "rule"), byMe=own, has=entry["teamVersion"] if entry else "")
 
     def whole(self, held):
         """What the page shows of an entry when it is open, beside the card and its chat."""
-        card, entry = held["card"], self.entry_for(held["card"]["id"])
-        offer = self.offered(held)
+        card, entries, offer = held["card"], self.entries(), self.offered(held)
+        stands = self.stands(held, entries, self.shared.marks()["cards"].get(card["id"]) or {})
+        entry = stands["entry"] if stands["status"] != "kept" else None
+        elsewhere = [os.path.basename(one["workspace"]) for one in self.of_card(entries, card["id"], here=False)] if not entry else []
         mine = dict({field: entry[field] for field in ("name", "hash", "title", "description", "text", "tags", "scope", "onIce", "teamVersion")}, here=board_knowledge.holds_in(entry, self.project),
                     changed=mark_of(entry) != entry["teamWords"]) if entry else None
         suggested = {one["id"]: words_of(card, dict(one, title=one["title"] or card["summary"]["title"])) for one in card.get("suggestions") or []}
-        return {"present": words_of(card, card["summary"]), "inUse": offer if offer and offer["version"] != card["summary"]["version"] else None, "mine": mine, "suggestions": suggested,
+        return {"present": words_of(card, card["summary"]), "inUse": offer if offer and offer["version"] != card["summary"]["version"] else None, "mine": mine, "elsewhere": elsewhere, "suggestions": suggested,
                 "skills": board_skills.places("workspace", board_knowledge.workspace_of(self.project)) if card["sort"] == "recipe" else [], "everywhere": board_skills.places("me", "") if card["sort"] == "recipe" else []}
 
     def kept(self, entries, marks):
@@ -193,11 +215,16 @@ class TeamKnowledge:
         open ones on which an agent read words of a colleague's that are others now. None of this goes to an agent."""
         found, key, on = {}, self.link.team_key(), self.shared.on_team()
         for entry in entries:
+            if not entry["teamCard"] or not board_knowledge.holds_in(entry, self.project):
+                continue
             held = self.shared.cards.get(entry["teamCard"]) if on and entry["teamKey"] == key else None
-            stands = self.stands(held, entry, marks.get(entry["teamCard"]) or {}) if held else {"status": "", "aside": False}
-            offer = self.offered(held) if held else None
-            found[entry["name"]] = dict(stands, card=entry["teamCard"] if held else "", by=offer["by"]["name"] if offer else "", changed=mark_of(entry) != entry["teamWords"], ended=None if entry["onIce"] else self.ended(entry),
-                                        cards=self.cards_with_other_words(entry, stands))
+            try:
+                stands = self.stands(held, [entry], marks.get(entry["teamCard"]) or {}) if held else {"status": "", "aside": False}
+                offer = self.offered(held) if held else None
+            except Exception:   # a card that cannot be read says so in its own row
+                held, stands, offer = None, {"status": "", "aside": False}, None
+            found[entry["name"]] = {"status": stands["status"], "aside": stands["aside"], "card": entry["teamCard"] if held else "", "by": offer["by"]["name"] if offer else "", "changed": mark_of(entry) != entry["teamWords"],
+                                    "ended": None if entry["onIce"] else self.ended(entry), "cards": self.cards_with_other_words(entry, stands)}
         return found
 
     def cards_with_other_words(self, entry, stands):
@@ -237,7 +264,10 @@ class TeamKnowledge:
         if not self.shared.on_team():
             raise Refused(409, "this board is not on a team")
         press, entry = self.shared.press_of(body), self.own(body)
-        if entry["teamCard"] in self.shared.cards and entry["teamKey"] == self.link.team_key():
+        held = self.shared.cards.get(entry["teamCard"]) if entry["teamKey"] == self.link.team_key() else None
+        if held and not entry["teamFrom"] and held["card"]["summary"].get("text") == shared_text(entry):
+            return {"card": entry["teamCard"], "again": True}   # the press before did it, and its answer was lost
+        if held:
             raise Refused(409, "Your team has this entry already")
         if entry["teamFrom"]:
             raise Refused(409, "These are words of " + entry["teamFrom"] + "'s. Keep the entry as your own first")
@@ -287,8 +317,33 @@ class TeamKnowledge:
         with self.sharing:
             self.find_shared_now()
 
+    def tie_again(self, entries):
+        """Whether an entry was tied again. An older board on this machine drops the tie when it changes an entry. The mark of the card names the entry that the person made of it (`entry`), so it is tied as it was."""
+        marks = {card_id: mark for card_id, mark in self.shared.marks()["cards"].items() if mark.get("entry") and card_id in self.shared.cards}
+        lost = [(entry, card_id, mark) for entry in entries if not entry["teamCard"] and not entry["teamKept"] for card_id, mark in marks.items() if mark["entry"] == made(entry)]
+        try:
+            for entry, card_id, mark in lost:
+                board_knowledge.tie(entry["name"], dict(NO_TIE, teamCard=card_id, teamKey=self.link.team_key(), teamVersion=mark["used"], teamWords=mark["words"], teamFrom=entry["fromWords"]), base=entry["hash"])
+        except (OSError, Refused) as error:
+            print("An entry of the team's knowledge is not tied again yet: " + str(error), file=sys.stderr, flush=True)
+        return bool(lost)
+
+    def forget_erased(self):
+        """The older versions of the person's entries that have words which were erased for the team go with them. What their agents have now stays until they answered (`ended`)."""
+        erased = {card_id: {str(version["version"]) for version in held["card"].get("versions") or [] if "erased" in version} for card_id, held in list(self.shared.cards.items())}
+        key, erased = self.link.team_key(), {card_id: numbers for card_id, numbers in erased.items() if numbers}
+        for entry in self.entries() if erased else []:
+            gone = erased.get(entry["teamCard"], set()) if entry["teamKey"] == key else set()
+            left = [path for number, path in board_knowledge.version_files(entry["name"]).items() for version in [board_knowledge.parsed(entry["name"], board_knowledge.read_words(path)) if gone else {}]
+                    if gone and version["teamFrom"] and version["teamCard"] == entry["teamCard"] and version["teamVersion"] in gone - {entry["teamVersion"]}]
+            if left:
+                with board_knowledge.locked():
+                    for path in left:
+                        path.unlink(missing_ok=True)
+
     def find_shared_now(self):
         me, entries = self.shared.me(), None
+        self.forget_erased()
         for card_id, held in list(self.shared.cards.items()):
             card = held["card"]
             if card.get("kind") != KIND or not card_id.startswith("know-") or board_shared.person_id(card["createdBy"]) != me:
@@ -357,6 +412,8 @@ class TeamKnowledge:
         if held["card"]["state"] != WAITING:
             raise Refused(409, "it does not wait for a yes any more")
         words = self.same(words_of(held["card"], held["card"]["summary"]), body)
+        if self.is_own(held["card"], self.entries()):
+            raise Refused(403, "it is a rule of your own: the second yes comes from somebody else")
         if words["problem"]:
             raise Refused(409, words["problem"])
         self.shared.change("state", body, state=IN_USE, version=words["version"])
@@ -364,30 +421,43 @@ class TeamKnowledge:
         return {}
 
     def use(self, body):
-        """{card, version, words, scope, skill, base}: the words that the page showed become an entry of the person's own, or take the place of the ones they had (`base`)."""
+        """{card, version, words, scope, skill, base}: the words that the page showed become an entry of the person's own, or take the place of the ones they had (`base`). Every entry of this card that
+        holds in this workspace gets them, so that no session has two versions. One for everywhere takes the place of the one that the person has in another workspace."""
         with self.writing:
             held = self.held(body)
             card_id, offer = held["card"]["id"], self.same(self.offered(held), body)
             if offer["problem"]:
                 raise Refused(409, offer["problem"])
-            entry = self.entry_for(card_id)
-            as_chosen = entry and (body.get("base") == entry["hash"] or (entry["scope"], bool(entry["skill"])) == (body.get("scope"), body.get("skill") is True))
-            if as_chosen and entry["confirmed"] and not entry["onIce"] and (entry["teamVersion"], entry["teamWords"], mark_of(entry)) == (str(offer["version"]), offer["words"], offer["words"]):
+            entries = self.entries()
+            here, everywhere = self.of_card(entries, card_id), self.of_card(entries, card_id, here=False)
+            entry = self.stands(held, here, {})["entry"] if here else None
+            live = [one for one in here if not one["onIce"]]
+            as_shown = entry and (body.get("base") == entry["hash"] or (entry["scope"], bool(entry["skill"])) == (body.get("scope"), body.get("skill") is True))
+            if as_shown and live and all(one["confirmed"] and (one["teamVersion"], one["teamWords"], mark_of(one)) == (str(offer["version"]), offer["words"], offer["words"]) for one in live):
                 return {"entry": entry["name"], "again": True, "problems": []}
             if entry and entry["hash"] != body.get("base"):
                 raise Refused(409, "Your own entry changed meanwhile. Look at it again")
-            saved = self.write(entry, offer, body, card_id)
-            self.shared.note(card_id, seen=offer["version"], used=offer["version"], aside=None)
-        problems = board_keep.settled(saved["name"])
+            if entry:
+                saved = [self.write(one, offer, body, card_id) for one in [entry] + [one for one in live if one is not entry]]
+            else:
+                before = [one for one in everywhere if not one["onIce"]] if body.get("scope") == "me" else []
+                saved = [self.write(before[0] if before else None, offer, body, card_id)]
+                for one in before[1:]:   # it has these words now from the one for everywhere
+                    board_knowledge.lay_on_ice(one["name"], one["hash"], True, self.project)
+                    board_keep.settled(one["name"])
+            self.shared.note(card_id, seen=offer["version"], used=offer["version"], words=offer["words"], entry=made(saved[0]), aside=None)
+        problems = [problem for one in saved for problem in board_keep.settled(one["name"])]
+        self.forget_erased()
         board_list.renew_files()
-        board_uses.settle(self.link.store, saved)
+        for one in saved:
+            board_uses.settle(self.link.store, one)
         self.told()
-        return {"entry": saved["name"], "problems": problems}
+        return {"entry": saved[0]["name"], "problems": problems}
 
     def write(self, entry, offer, body, card_id):
-        author, workspace = " ".join(str(offer["by"]["name"]).split())[:NAME_MOST], board_knowledge.workspace_of(self.project)
+        author, workspace = offer["by"]["name"], board_knowledge.workspace_of(self.project)
         by_me = board_shared.person_id(offer["by"]) == self.shared.me()
-        fields = dict({field: offer[field] for field in ("title", "description", "text", "tags", "kind")}, scope=entry["scope"] if entry else body.get("scope"))
+        fields = dict({field: offer[field] for field in ("title", "description", "text", "tags", "kind")}, scope=entry["scope"] if entry and board_knowledge.holds_in(entry, self.project) else body.get("scope"))
         if offer["kind"] == "recipe" and isinstance(body.get("skill"), bool):
             fields["skill"] = body["skill"]
         source = {"fromBy": "you" if by_me else author, "fromWords": "" if by_me else author, "fromDate": str(offer["at"])[:10]}
@@ -407,11 +477,15 @@ class TeamKnowledge:
         return {}
 
     def keep_as_own(self, body):
-        """{name, base}: the entry belongs to no card of a team any more. Its words stay, and who wrote them."""
+        """{name, base}: the entry belongs to no card of a team any more. Its words stay, and who wrote them, and the card says that the person kept them."""
+        name = body.get("name")
+        card_id = board_knowledge.read(name)["teamCard"]
         try:
-            entry = board_knowledge.tie(body.get("name"), NO_TIE, base=body.get("base") or "-")
+            entry = board_knowledge.tie(name, dict(NO_TIE, teamKept=card_id), base=body.get("base") or "-")
         except OSError as error:
             raise Refused(500, "your knowledge could not be written: " + (error.strerror or type(error).__name__))
+        if card_id in self.shared.cards:
+            self.shared.note(card_id, used=None, words=None, entry=None, aside=self.shared.cards[card_id]["card"]["summary"]["version"])
         board_list.renew_files()
         self.told()
         return {"entry": entry["name"]}

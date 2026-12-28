@@ -57,8 +57,13 @@ METADATA = (("title", "title"), ("kind", "kind"), ("scope", "scope"), ("workspac
             ("from-item", "fromItem"), ("from-workspace", "fromWorkspace"), ("from-by", "fromBy"), ("from-date", "fromDate"), ("from-words", "fromWords"), ("from-draft", "fromDraft"), ("kept", "kept"), ("updated", "updated"), ("version", "version"),
             ("on-ice", "onIce"), ("still-true", "trueOn"), ("skill", "skill"),
             # An entry that the person shared with their team, or took from it (board_team_knowledge.py): the card of the team and the team, the version there whose words the person
-            # said yes to, the mark of these words, and whose they are, "" for the person's own.
-            ("team-card", "teamCard"), ("team", "teamKey"), ("team-version", "teamVersion"), ("team-words", "teamWords"), ("team-from", "teamFrom"))
+            # said yes to, the mark of these words, and whose they are, "" for the person's own. `teamKept`: the card of which they kept the words as their own.
+            ("team-card", "teamCard"), ("team", "teamKey"), ("team-version", "teamVersion"), ("team-words", "teamWords"), ("team-from", "teamFrom"), ("team-kept", "teamKept"))
+# Characters without a shape. Persian, Hebrew, Arabic and emoji need the JOINERS and the VARIANTS, one at a place. The others are left out, with all that Unicode calls a control, a format or a private character.
+JOINERS, VARIANTS = "\u200c\u200d\u200e\u200f", "\ufe00-\ufe0f"
+NO_SHAPE = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\uffa0\U000e0000-\U000e0fff]|(?<=[" + JOINERS + "])[" + JOINERS + "]|(?<=[" + VARIANTS + "])[" + VARIANTS + "]")
+NOT_ASCII = re.compile("[^\x00-\x7f]+")
+NO_LETTER = re.compile("[\x00-\x08\x0b-\x1f\x7f]")
 FROM = tuple(field for _, field in METADATA if field.startswith("from"))
 TEAM = tuple(field for _, field in METADATA if field.startswith("team"))
 TIES = tuple("  " + key for key, field in METADATA if field in TEAM)
@@ -165,6 +170,13 @@ def composed(entry):
     return "\n".join(head) + "\n---\n" + ("\n" + entry["text"] + "\n" if entry["text"] else "")
 
 
+def seen(text):
+    """The text without what a page does not show: a person could not see it, and an agent would read it. Every entry is read through this, and nothing is written but through it."""
+    shows = lambda letter: letter in JOINERS + "\ufe00\ufe01\ufe02\ufe03\ufe04\ufe05\ufe06\ufe07\ufe08\ufe09\ufe0a\ufe0b\ufe0c\ufe0d\ufe0e\ufe0f" or unicodedata.category(letter) not in ("Cc", "Cf", "Co", "Cs")
+    text = NO_LETTER.sub("", str(text or "").replace("\r\n", "\n").replace("\r", "\n"))
+    return text if text.isascii() else NO_SHAPE.sub("", NOT_ASCII.sub(lambda part: "".join(filter(shows, part.group())), text))
+
+
 def plain(value):
     """A value of the head: in quotes as `composed` writes it, or as a person wrote it in an editor."""
     value = value.strip()
@@ -193,8 +205,8 @@ def parsed(name, text):
                 found[key.strip()] = plain(value)
             elif inside:
                 metadata[key.strip()] = plain(value)
-    entry = {field: metadata.get(key, "") for key, field in METADATA}
-    entry.update(name=name, description=found.get("description", ""), text=body.strip("\n"), tags=[tag.strip() for tag in entry["tags"].split(",") if tag.strip()])
+    entry = {field: seen(metadata.get(key, "")) for key, field in METADATA}
+    entry.update(name=name, description=seen(found.get("description", "")), text=seen(body).strip("\n"), tags=[tag.strip() for tag in entry["tags"].split(",") if tag.strip()])
     entry["broken"] = not (entry["description"] and entry["kind"] in KINDS and entry["scope"] in SCOPES)
     entry["title"] = "" if entry["title"] == entry["description"] else entry["title"]
     return entry
@@ -345,10 +357,13 @@ def tags_of(value):
 def checked(fields, own_tokens=()):
     """What was written, put in order, or Refused with what is wrong with it. A secret is looked for in the words as they were written."""
     refuse_secret(fields, own_tokens)
-    return in_order(fields)
+    found = in_order(fields)
+    refuse_secret(found, own_tokens)   # letters without a shape may have stood in the middle of one
+    return found
 
 
 def in_order(fields):
+    fields = dict(fields, **{field: seen(fields.get(field)) for field in ("title", "description", "text")}, tags=[seen(tag) for tag in fields["tags"]] if isinstance(fields.get("tags"), list) else seen(fields.get("tags")))
     text = str(fields.get("text") or "").replace("\r\n", "\n").replace("\r", "\n").strip()
     if len(text) > TEXT_MAX:
         raise Refused(400, "the text has " + str(len(text)) + " characters, and at most " + str(TEXT_MAX) + " fit: keep what helps the next time")
@@ -503,7 +518,17 @@ def size_of(text):
 def rules_of(entries, project):
     """The rules that hold for the sessions of this workspace, the oldest first, so that a new one never takes the place of another."""
     held = [entry for entry in entries if entry["kind"] == "rule" and entry["confirmed"] and not entry["broken"] and not entry["onIce"] and holds_in(entry, project)]
-    return sorted(held, key=lambda entry: (entry["kept"], entry["name"]))
+    return sorted(newest_of_each(held), key=lambda entry: (entry["kept"], entry["name"]))
+
+
+def newest_of_each(entries):
+    """Without an entry of the team in older words beside one in newer ones, as when the person took it in two workspaces: a session never has two versions of one card."""
+    best = {}
+    for entry in entries:
+        if entry["teamCard"]:
+            card, stands = (entry["teamKey"], entry["teamCard"]), (int(entry["teamVersion"]) if entry["teamVersion"].isdigit() else 0, entry["updated"])
+            best[card] = max(best.get(card, (stands, entry["name"])), (stands, entry["name"]))
+    return [entry for entry in entries if not entry["teamCard"] or best[(entry["teamKey"], entry["teamCard"])][1] == entry["name"]]
 
 
 def size_beside(rules_left=99):

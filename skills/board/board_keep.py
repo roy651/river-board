@@ -36,7 +36,7 @@ MONTHS = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?
 # A version (1.4, v3, version 12) or a date (2026-12-28, 12/28, 28 December, December 28, Dec 2026) in the words of an entry.
 SOON_WRONG = re.compile(r"\d+\.\d+|(?<![a-z])v\d|(?<![a-z])versions? \d|\d{4}-\d\d|\d{1,2}/\d{1,2}(?!\d)|\d{1,2}(?:st|nd|rd|th)?\.? (?:" + MONTHS + r")(?![a-z])|(?<![a-z])(?:" + MONTHS + r")\.? \d", re.I)
 A_SESSION = "a session"              # `fromItem` of a draft that a session wrote on its own, so that it is not taken for the card's
-SHORT = ("name", "title", "description", "tags", "kind", "scope", "workspace", "confirmed", "why", "broken", "onIce", "updated", "kept", "hash", "words", "skill", "trueOn", "fromStream", "fromItem", "fromWorkspace", "teamCard", "teamFrom")
+SHORT = ("name", "title", "description", "tags", "kind", "scope", "workspace", "confirmed", "why", "broken", "onIce", "updated", "kept", "hash", "words", "skill", "trueOn", "fromStream", "fromItem", "fromWorkspace", "teamCard", "teamKey", "teamVersion", "teamFrom")
 TODO = ("The person keeps this for later sessions. The title and the sentence are theirs, so leave them. Fill in the rest: the kind, which is rule (what you must always or never do), decision, recipe (steps) or finding (what is true), "
         "the scope, which is workspace (this project) or me (everywhere), tags, those in use first, and the text: what helps the next time, such as why, an example or the steps, short, and nothing that `sentence` says already. "
         "Run at once, since they may be looking at it: {command} . The command closes this item. What they filled in themselves stays theirs. Do not tell them about it, and write no line on a card.")

@@ -11,11 +11,11 @@ Files, all readable by the owner only:
                                    `inUse`, the version before
   data/team_cards.json             {can, declines, fetchedAt, gone}: whether the hub keeps discussions, whether it knows "No, thanks" to a suggestion,
                                    when it last answered, and who deleted which discussion ({<card id>: name})
-  team_marks.json                  the person's own: {cards: {<card id>: {read, line, names, follow, mute, seen, used, aside}}, refused: [...], left: [...]}. `read` is
+  team_marks.json                  the person's own: {cards: {<card id>: {read, line, names, follow, mute, seen, used, words, entry, aside}}, refused: [...], left: [...]}. `read` is
                                    the number of the last chat line they saw and `line` its id, `names` the ids of the lines naming them
                                    that they saw, `refused` holds their lines that the hub did not take, with why, and what they had asked their agent on a
                                    discussion that is gone, with whose answer it is (`agent`), and `left` those from a team the board has left since. `seen`, `used` and `aside`
-                                   are versions of an entry of knowledge
+                                   are versions of an entry of knowledge, `words` the mark of the used ones and `entry` the person's own that was made of it
 
 The copy follows the hub by each card's `stamp`: the list is compared at each connect and on `resync`, and one card is read at an event
 `shared`. A chat line goes out through the outbox of the link, with the page's press as its id, so it also waits for a hub that is away.
@@ -183,6 +183,8 @@ class SharedCards:
             self.wake.wait(timeout=pause if self.all_due else None)
             self.wake.clear()
             try:
+                if self.link.removed() is True:
+                    self.clear_copy()
                 self.look_at_own()
                 if self.link.state != "connected" or self.link.team() is None:
                     time.sleep(0.2)
@@ -213,7 +215,10 @@ class SharedCards:
                     held = self.cards.get(card_id)
                 if not held or held["card"].get("stamp") != stamp:  # else a press has read it meanwhile
                     self.fetch(card_id, membership)
-        self.knowledge.find_shared()
+        try:
+            self.knowledge.find_shared()
+        except (OSError, Refused) as error:  # another board writes there: the next pass looks again
+            print("The person's entries were not looked at: " + str(error), file=sys.stderr, flush=True)
         self.said_changed()
         self.work.follow()
 
@@ -246,7 +251,7 @@ class SharedCards:
 
     def on_the_same_team(self, membership):
         """Called with the lock before the copy changes: what was read of a team the board left meanwhile is not kept."""
-        if self.link.cache_generation != membership:
+        if self.link.cache_generation != membership or self.link.removed() is True:
             raise Refused(409, "the board left the team meanwhile")
 
     def fetch(self, card_id, membership):
@@ -348,6 +353,17 @@ class SharedCards:
                 marks["refused"] += new
                 self.keep_marks(marks)
 
+    def clear_copy(self):
+        """An admin took the member out, or the team was closed: this board hears of nothing any more that is erased or taken back there, so what it has of the team's words goes. The person's marks
+        stay until they leave, for a hub that knows them again."""
+        with self.lock:
+            if not self.cards and not (self.data() / FOLDER).exists():
+                return
+            self.cards, self.changed, self.landed, self.fetched_at, self.all_due, self.gone = {}, {}, {}, None, True, {}
+            self.keep_state()
+            shutil.rmtree(self.data() / FOLDER, ignore_errors=True)
+        self.said_changed()
+
     def forget(self):
         """The board left the team: its copy goes, and the marks, whose cards are gone with it. The person's lines that were never posted stay,
         to be copied."""
@@ -422,12 +438,11 @@ class SharedCards:
     def list(self, body):
         """Every discussion as the page lists it, whether the hub can and answers, the person's lines it did not take, those
         of a team the board has left (`left`), who deleted which (`gone`), and how the person's own entries stand with the team (`kept`, by name)."""
-        on, entries = self.on_team(), self.knowledge.entries()
+        on, entries = self.on_team(), self.knowledge.looked_at()
         pending = self.pending() if on else {}
         with self.lock:
             marks, me, admin = self.marks(), self.me(), on and self.link.permissions()["admin"]
-            tied = self.knowledge.tied(entries)
-            cards = [self.row(held, marks["cards"].get(card_id) or {}, pending.get(card_id, []), me, admin, tied.get(card_id)) for card_id, held in self.cards.items()] if on and self.can else []
+            cards = [self.readable_row(held, marks["cards"].get(card_id) or {}, pending.get(card_id, []), me, admin, entries) for card_id, held in self.cards.items()] if on and self.can else []
             return {"can": on and self.can, "declines": self.declines, "cards": sorted(cards, key=lambda card: card["updatedAt"], reverse=True), "hubOk": self.link.state == "connected",
                     "fetchedAt": self.fetched_at, "refused": marks["refused"] if on else [], "left": marks["left"] + ([] if on else marks["refused"]), "gone": self.gone if on else {},
                     "kept": self.knowledge.kept(entries, marks["cards"])}
@@ -435,14 +450,27 @@ class SharedCards:
     def on_team(self):
         return self.link.team() is not None and not self.link.removed() and not self.link.leaving()
 
-    def row(self, held, mark, pending, me, admin, entry=None):
-        """A discussion in the list. `key` is another one whenever `one` would give something else. `entry`: the person's own of a card of knowledge."""
+    def readable_row(self, held, mark, pending, me, admin, entries):
+        """The row of one card. One that cannot be read, since another program put something odd there, costs its own row and not the list: `broken`, with no word of it."""
+        try:
+            row = self.row(held, mark, pending, me, admin, entries)
+            json.dumps(row, ensure_ascii=False).encode("utf-8")
+            return row
+        except Exception:
+            traceback.print_exc()
+            card = held["card"]
+            return {"id": card["id"], "kind": card.get("kind") or "discussion", "broken": True, "title": "", "state": "", "owner": None, "createdAt": "", "updatedAt": str(card.get("updatedAt") or "").encode("ascii", "replace").decode(), "taker": None, "work": None, "outcome": None,
+                    "key": "broken " + str(card.get("stamp")).encode("ascii", "replace").decode(), "summary": False, "lines": 0, "writers": [], "pending": 0, "follows": False, "muted": False, "new": 0, "named": [], "read": 0, "leads": False, "suggested": 0,
+                    "mayDelete": bool(admin) or person_id(card.get("owner")) == me}
+
+    def row(self, held, mark, pending, me, admin, entries=()):
+        """A discussion in the list. `key` is another one whenever `one` would give something else. `entries`: the person's own that have to do with the team's knowledge."""
         card, lines, leads = held["card"], held["lines"], self.leads(held["card"], me)
-        know = self.knowledge.row(held, mark, me, entry) if card.get("kind") == board_team_knowledge.KIND else None
+        know = self.knowledge.row(held, mark, me, entries) if card.get("kind") == board_team_knowledge.KIND else None
         follows, new, named = self.news(held, mark, me)
         return dict({key: card.get(key) for key in ("id", "title", "state", "owner", "createdBy", "createdAt", "updatedAt", "outcome")},
                     kind=card.get("kind") or "discussion", taker=card.get("taker"), work=self.stands(card),
-                    key=" ".join([str(card.get("stamp"))] + [line["id"] for line in pending] + ([entry["hash"], entry["teamVersion"]] if entry else [])), summary=bool(know or card["summary"]["blocks"]),
+                    key=" ".join([str(card.get("stamp"))] + [line["id"] for line in pending] + [entry["hash"] + entry["teamVersion"] for entry in entries if know and card["id"] in (entry["teamCard"], entry["teamKept"])]), summary=bool(know or card["summary"]["blocks"]),
                     lines=len(lines), writers=sorted({line["by"]["name"] for line in lines}, key=str.casefold), pending=len(pending), follows=follows, muted=mark.get("mute") is True,
                     new=len(new), named=[line["n"] for line in named], read=mark.get("read") or 0, leads=leads,
                     suggested=sum("declined" not in one and person_id(one["by"]) != me for one in card.get("suggestions") or []) if leads else 0, mayDelete=bool(admin) or person_id(card["owner"]) == me, **({"know": know, "title": know["title"]} if know else {}))

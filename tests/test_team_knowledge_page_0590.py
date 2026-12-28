@@ -175,6 +175,80 @@ for (let n = 0; n < 120 && at.isConnected && at.disabled; n++) { (pane || window
         b.press("Show it")
         b.until('document.querySelector("#entryuse-disc-%s")' % card)
 
+    # The page's own calls: the act reaches the board, and its answer does not come back.
+    LOSE = "const real = window.board.shared; window.board.shared = async (act, body) => { const answer = await real(act, body); if (act === '%s') { window.board.shared = real; throw new TypeError('Failed to fetch'); } return answer; };"
+
+    def test_a_press_whose_answer_was_lost_is_the_persons_own(self):
+        card = self.shares()
+        b = self.page(self.blake, "blake")
+        self.open(card, b)
+        for act, button, words, then in (("secondyes", "entryyes", "Yes, offer it to the team", "#entryuse-disc-" + card), ("use", "entryuse", "Use it", "#entryown-disc-" + card)):
+            with self.subTest(act):
+                self.reads(b, card, button)
+                b.run(self.LOSE % act)
+                b.press(words)
+                b.until('document.querySelector("%s")' % then)
+                b.run("await new Promise(done => setTimeout(done, 500));")
+                said = self.text(b, '[data-stream="disc-%s"]' % card)
+                self.assertNotIn("somebody pressed something", said)
+                self.assertIsNone(b.run('return document.querySelector("#entryshow-disc-%s, [data-stream=\'disc-%s\'] .notechanged")' % (card, card)))
+        self.assertEqual(len(self.own(self.blake)), 1)
+
+    def test_the_focus_stays_on_the_card_after_not_for_me(self):
+        for view, how in (("stacked", "mouse"), ("split", "Enter")):
+            with self.subTest(view):
+                card = self.shares(**dict(FINDING, title="In the " + view + " view"))
+                b = self.page(self.blake, "blake")
+                self.open(card, b, view)
+                self.reads(b, card, "entryuse")
+                if how == "mouse":
+                    b.press("Not for me")
+                else:
+                    b.run('document.querySelector("#entrynot-disc-%s").focus()' % card)
+                    b.key("Enter")
+                b.until('discCard("disc-%s").disc.know.status === "aside" && !sendingNow.size' % card)
+                b.run("await new Promise(done => setTimeout(done, 300));")
+                self.assertEqual(b.run("return document.activeElement.id"), "actions-disc-" + card)
+                b.browser.send("Page.navigate", b.page, url="about:blank")
+
+    def test_a_card_that_cannot_be_read_says_so_and_can_be_deleted_there(self):
+        card, other = self.shares(**FINDING), self.shares(**dict(FINDING, title="Prices"))
+        self.alice.stop()
+        file = self.alice.board_dir / "data" / "team_cards" / (card + ".json")
+        file.write_text(json.dumps(dict(json.loads(file.read_text()), card=dict(json.loads(file.read_text())["card"], updatedAt="\ud83d"))))
+        self.alice.start()
+        for view in ("stacked", "split"):
+            a = self.page(self.alice, "alice")
+            self.tab(a, view)
+            a.click('[data-stream="disc-%s"].splitrow, #head-disc-%s' % (card, card))
+            a.until('document.querySelector("#brokendelete-disc-%s")' % card)
+            self.assertIn("Prices", self.text(a, "#group-teamknow"))
+            self.assertIn("cannot be read", self.text(a, "#group-teamknow"))
+            if view == "stacked":
+                a.browser.send("Page.navigate", a.page, url="about:blank")
+        a.click("#brokendelete-disc-" + card)
+        a.press("Yes, delete it for everybody")
+        self.until(lambda: set(self.rows(self.blake)) == {other})
+        a.until('!discCard("disc-%s")' % card)
+
+    def test_words_kept_as_ones_own_and_an_entry_of_another_workspace_are_named(self):
+        card = self.shares(**FINDING)
+        name = self.uses(self.blake, card)["entry"]
+        second = self.second_board(self.blake, "Blake at home")
+        self.until(lambda: card in self.rows(second))
+        b = self.page(second, "blake at home")
+        self.open(card, b)
+        b.until('document.querySelector("#entryscope-me-disc-%s")' % card)
+        self.assertIn("Your entry in the workspace “" + self.blake.project.name + "” stays as it is.", self.text(b, ".entrydo"))
+        b.click("#entryscope-me-disc-" + card)
+        self.assertIn("It takes the place of your entry in the workspace “" + self.blake.project.name + "”.", self.text(b, ".entrydo"))
+        b.browser.send("Page.navigate", b.page, url="about:blank")
+        self.ask_board(self.blake, "own", name=name, base=self.entry(self.blake, name)["hash"])
+        b = self.page(self.blake, "blake")
+        self.open(card, b)
+        self.assertIn("You kept its words as your own entry. Your agents have them from there", self.text(b, "#entrystate-disc-" + card))
+        self.assertNotIn("do not know it", self.text(b, "#entrystate-disc-" + card))
+
     def test_a_double_press_on_yes_is_no_use_it(self):
         card = self.shares()
         b = self.page(self.blake, "blake")

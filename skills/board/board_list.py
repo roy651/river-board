@@ -47,7 +47,7 @@ SEARCH = "To search: {command} find \"<words>\" ."
 def listed(project, entries=None):
     """What the list is about: all that the person said yes to for this workspace and that is not on ice, but for the rules. The one changed last first."""
     entries = board_knowledge.listing() if entries is None else entries
-    return [entry for entry in entries if entry["kind"] != "rule" and entry["confirmed"] and not entry["broken"] and not entry["onIce"] and board_knowledge.holds_in(entry, project)]
+    return board_knowledge.newest_of_each([entry for entry in entries if entry["kind"] != "rule" and entry["confirmed"] and not entry["broken"] and not entry["onIce"] and board_knowledge.holds_in(entry, project)])
 
 
 # The lines.

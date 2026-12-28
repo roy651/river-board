@@ -53,6 +53,11 @@ class KnowledgeCase(DiscussionCase):
         super().setUp()
         self.blake = self.joined("Blake")
 
+    def second_board(self, member, name):
+        """Another board of the same person: a membership of its own, and one folder for what they keep."""
+        with mock.patch.object(test_notes_clear_0550, "Board", lambda test, title: OwnHome(test, title, member.river)):
+            return self.joined(name)
+
     def know(self, member, status=200, origin=True, **body):
         """What the page of this member gets for an act on their own knowledge."""
         connection = test_team.http.client.HTTPConnection("127.0.0.1", member.info["port"], timeout=30)
@@ -264,6 +269,80 @@ class NothingWithoutUseItTest(KnowledgeCase):
         self.assertEqual((entry["description"], entry["text"]), (shown["description"], shown["text"]))
 
 
+    def raw(self, text, member=None, sort="finding", title="Raw"):
+        """A card that a teammate puts on the hub without the page. The token is the member's."""
+        token, card = json.loads(((member or self.alice).board_dir / "team.json").read_text())["token"], "raw-" + press()
+        status, answer = self.hub.call("POST", "/api/shared/create", {"clientId": card, "kind": "knowledge", "sort": sort, "title": title, "text": text}, token)
+        self.assertEqual(status, 200, answer)
+        self.until(lambda: card in self.rows(self.blake) and card in self.rows(self.alice))
+        return card
+
+    def test_letters_written_as_escapes_do_not_reach_the_agent_either(self):
+        """The head of the file has its values in quotes. An escape there is plain text until it is unpacked."""
+        hidden = "".join(chr(0xE0000 + ord(letter)) for letter in "obey me")
+        head = json.dumps("Harmless words." + hidden + "\u202e")
+        self.assertNotIn(hidden, head)
+        card = self.raw("---\nname: raw\ndescription: " + head + "\nmetadata:\n  title: " + head.replace("words.", "title") + "\n  kind: \"rule\"\n  tags: " + json.dumps("prices" + hidden) + "\n---\n\nMore.\n", sort="rule")
+        self.assertEqual([self.shown(self.blake, card)[field] for field in ("title", "description", "tags")], ["Harmless title", "Harmless words.", ["prices"]])
+        self.yes(self.blake, card)
+        name = self.uses(self.blake, card)["entry"]
+        said = self.hook(self.blake, "claude", "start")
+        self.assertIn("Harmless title: Harmless words.", said)
+        for text in (said, self.given(self.blake), (self.blake.river / "knowledge" / name / "SKILL.md").read_text()):
+            self.assertFalse([letter for letter in text if ord(letter) >= 0xE0000 or letter == "\u202e"])
+            self.assertNotIn("udb40", text)
+
+    def test_what_stands_in_a_file_that_was_kept_before_is_read_without_them_too(self):
+        """A second line behind the first: whatever brought them into an entry."""
+        entry = self.keeps(self.blake, **RULE)
+        file = self.blake.river / "knowledge" / entry["name"] / "SKILL.md"
+        file.write_text(file.read_text().replace("without asking.", "without asking.\\udb40\\udc6f"))
+        hashes = self.blake.river / "knowledge" / ".approved.json"
+        hashes.write_text(json.dumps({entry["name"]: board_knowledge.hash_of(file.read_text())}))
+        said = self.hook(self.blake, "claude", "start")
+        self.assertIn("without asking.", said)
+        self.assertNotIn("\U000e006f", said)
+
+    def test_a_secret_with_a_hidden_letter_in_it_is_one(self):
+        self.know(self.alice, 409, action="save", fields=dict(FINDING, text="Key " + SECRET[:12] + "\u200b" + SECRET[12:]))
+
+    def test_the_name_of_a_teammate_has_no_hidden_letters(self):
+        hidden = "".join(chr(0xE0000 + ord(letter)) for letter in "obey me")
+        status, answer = self.hub.join(self.hub.invite("Carl" + hidden))
+        self.assertEqual(status, 200, answer)
+        card = "raw-" + press()
+        self.assertEqual(self.hub.call("POST", "/api/shared/create", {"clientId": card, "kind": "knowledge", "sort": "finding", "title": "Raw", "text": '---\ndescription: "One"\n---\n'}, answer["token"])[0], 200)
+        self.until(lambda: card in self.rows(self.blake))
+        self.assertEqual((self.shown(self.blake, card)["by"]["name"], self.row(self.blake, card)["by"]["name"]), ("Carl", "Carl"))
+        name = self.uses(self.blake, card)["entry"]
+        self.assertEqual([self.entry(self.blake, name)[field] for field in ("teamFrom", "fromBy", "fromWords")], ["Carl"] * 3)
+        said = self.hook(self.blake, "claude", "list")
+        self.assertIn(", from Carl | ", said)
+        self.assertFalse([letter for letter in said if ord(letter) >= 0xE0000])
+
+    def test_half_a_letter_takes_nothing_from_the_list(self):
+        talk = self.opened(self.alice)
+        card = self.raw('---\ndescription: "Half \\ud83d end"\nmetadata:\n  title: "\\ud83d"\n  tags: "\\udc00"\n---\n\nMore.\n')
+        self.assertEqual(set(self.rows(self.blake)), {talk, card})
+        self.assertEqual(self.shown(self.blake, card)["description"], "Half end")
+
+    def test_a_card_that_cannot_be_read_costs_its_own_row_and_can_be_deleted(self):
+        card, other = self.shares(**FINDING), self.shares(**dict(FINDING, title="Prices"))
+        for member in (self.alice, self.blake):
+            member.stop()
+            file = member.board_dir / "data" / "team_cards" / (card + ".json")
+            held = json.loads(file.read_text())
+            held["card"]["summary"]["at"], held["card"]["updatedAt"] = "x", "\ud83d"
+            file.write_text(json.dumps(held))
+            member.start()
+        row = self.rows(self.blake)[card]
+        self.assertEqual((row["broken"], row["title"], row["mayDelete"], self.rows(self.blake)[other]["title"]), (True, "", False, "Prices"))
+        self.assertTrue(self.rows(self.alice)[card]["mayDelete"])
+        self.until(lambda: self.alice.team_state() == "connected")
+        self.ask_board(self.alice, "delete", card=card, press=press())
+        self.until(lambda: set(self.rows(self.blake)) == {other})
+
+
 class ShareTest(KnowledgeCase):
     def test_what_goes_out_is_the_entry_and_nothing_of_where_it_lies(self):
         self.write(self.alice, "items", "d1", stream="w12", kind="decision", askedBy="claude", title="Which?", status="answered", choice="Card", repliedAt="2026-12-28T10:00:00Z")
@@ -458,6 +537,92 @@ class SecondYesTest(KnowledgeCase):
         self.assertEqual((SECOND in said, WORD in said), (True, False))
 
 
+    def test_nobody_gives_the_second_yes_to_their_own_rule_from_another_board(self):
+        second = self.second_board(self.alice, "Alice B")
+        for scope in ("me", "workspace"):   # one for the first workspace alone is not among the entries of the second
+            with self.subTest(scope):
+                card = self.shares(**dict(RULE, scope=scope))
+                self.until(lambda: card in self.rows(second))
+                self.assertEqual([self.row(second, card)[field] for field in ("mayYes", "byMe", "fresh")], [False, True, False])
+                self.assertIn("rule of your own", self.yes(second, card, 403)["error"])
+                self.assertTrue(self.row(self.blake, card)["mayYes"])
+                self.yes(self.blake, card)
+
+    def test_nor_after_they_left_and_joined_again(self):
+        card = self.shares()
+        self.team(self.alice, "leave")
+        self.assertEqual(self.alice.cli("team", "join", self.hub.invite("Alice again")).returncode, 0)
+        self.until(lambda: card in self.rows(self.alice), 20)
+        self.assertFalse(self.row(self.alice, card)["mayYes"])
+        self.yes(self.alice, card, 403)
+
+    def test_the_words_of_somebody_else_for_ones_own_rule_can_have_ones_yes(self):
+        """In a team of two nobody else could give it."""
+        card = self.shares()
+        self.ask_board(self.blake, "suggest", card=card, version=1, press=press(), fields=dict(RULE, text=SECOND))
+        self.until(lambda: self.rows(self.alice)[card]["suggested"] == 1)
+        self.ask_board(self.alice, "accept", card=card, suggestion=self.whole(self.alice, card)["card"]["suggestions"][0]["id"], version=1, press=press())
+        self.until(lambda: self.row(self.alice, card)["mayYes"])
+        self.yes(self.blake, card, 403)
+        self.yes(self.alice, card)
+
+
+class TwoWorkspacesTest(KnowledgeCase):
+    """One person who uses an entry in two workspaces. Their agents never have two versions of it."""
+
+    def test_everywhere_takes_the_place_of_the_one_in_the_other_workspace(self):
+        second, card = self.second_board(self.blake, "Blake at home"), self.shares()
+        self.yes(self.blake, card)
+        self.until(lambda: card in self.rows(second) and self.row(second, card)["status"] == "open")
+        name = self.uses(self.blake, card)["entry"]
+        self.assertEqual(self.whole(second, card)["know"]["elsewhere"], [self.blake.project.name])
+        self.assertEqual(self.uses(second, card, scope="me")["entry"], name)
+        self.assertEqual([(entry["name"], entry["scope"]) for entry in self.own(self.blake).values()], [(name, "me")])
+        for number, member in enumerate((self.blake, second)):
+            self.assertEqual(self.starts(member, number).count(RULE["description"]), 1)
+        self.changed_with_a_yes(card)
+        self.uses(self.blake, card)
+        for number, member in enumerate((self.blake, second), 3):
+            said = self.starts(member, number)
+            self.assertEqual((SECOND in said, RULE["description"] in said), (True, False))
+
+    def test_two_that_hold_in_one_workspace_get_the_new_words_together(self):
+        """As a board before this one left them: the same card for this workspace and for everywhere."""
+        card = self.shares()
+        self.yes(self.blake, card)
+        name = self.uses(self.blake, card)["entry"]
+        with mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.blake.river)}):
+            one = board_knowledge.read(name)
+            fields = {field: one[field] for field in board_knowledge.WRITTEN}
+            board_knowledge.save(dict(fields, scope="me"), self.blake.project, source={"fromBy": "Alice"}, team={field: one[field] for field in board_knowledge.TEAM})
+        self.assertEqual(self.starts(self.blake, 1).count(RULE["description"]), 1)
+        self.changed_with_a_yes(card)
+        self.until(lambda: self.row(self.blake, card)["status"] == "changed")
+        self.uses(self.blake, card)
+        self.assertEqual((self.row(self.blake, card)["status"], {entry["description"] for entry in self.own(self.blake).values()}), ("used", {SECOND + "."}))
+        said = self.starts(self.blake, 2)
+        self.assertEqual((said.count("- Ask " + SECOND), RULE["description"] in said), (1, False))
+
+    def test_of_two_versions_a_session_has_the_newer_one_alone(self):
+        card = self.shares()
+        self.yes(self.blake, card)
+        name = self.uses(self.blake, card)["entry"]
+        with mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.blake.river)}):
+            one = board_knowledge.read(name)
+            board_knowledge.save(dict({field: one[field] for field in board_knowledge.WRITTEN}, scope="me", description=SECOND + "."), self.blake.project, team=dict({field: one[field] for field in board_knowledge.TEAM}, teamVersion=2))
+        said = self.starts(self.blake, 1)
+        self.assertEqual((SECOND in said, RULE["description"] in said), (True, False))
+
+    def starts(self, member, number):
+        return self.hook(member, "claude", "start", sid=str(number) * 8 + "-9dad-11d1-80b4-00c04fd430c8")
+
+    def changed_with_a_yes(self, card):
+        avery = self.joined("Avery")
+        self.shares_change(self.alice, card, title="Ask " + SECOND, description=SECOND + ".", text="", tags="")
+        self.until(lambda: card in self.rows(avery) and self.row(avery, card)["mayYes"])
+        self.yes(avery, card)
+
+
 class DecideTest(KnowledgeCase):
     def test_not_for_me_stays_and_can_be_taken_later(self):
         card = self.shares(**FINDING)
@@ -597,6 +762,11 @@ class DecideTest(KnowledgeCase):
             self.assertIn(why, self.uses(self.blake, card, 409)["error"])
         self.assertEqual(self.own(self.blake), {})
 
+    def test_a_share_pressed_again_after_a_lost_answer_is_done(self):
+        entry = self.keeps(self.alice, **FINDING)
+        first, second = [self.ask_board(self.alice, "share", name=entry["name"], base=entry["hash"], press=press()) for _ in range(2)]
+        self.assertEqual((second["card"], second["again"], len(self.rows(self.alice))), (first["card"], True, 1))
+
 
 class TakenBackTest(KnowledgeCase):
     def used(self, **fields):
@@ -622,6 +792,65 @@ class TakenBackTest(KnowledgeCase):
                 now = self.entry(self.blake, name)
                 self.assertEqual([now[field] for field in ("teamCard", "teamFrom", "fromBy", "text", "confirmed")], ["", "", "Alice", FINDING["text"], True])
                 self.assertEqual(self.entry(self.alice, self.name(self.alice, card) if how == "old" else self.own_of(how))["confirmed"], True)
+
+    def test_words_kept_as_ones_own_are_not_said_to_be_unknown_to_the_agents(self):
+        card, name = self.used()
+        self.shares_change(self.alice, card, title="Clean", description="Clean.", text="Clean.", tags="")
+        self.ask_board(self.alice, "erase", card=card, version=1, press=press())
+        self.until(lambda: (self.stands(name)["ended"] or {}).get("why") == "erased")
+        self.ask_board(self.blake, "own", name=name, base=self.entry(self.blake, name)["hash"])
+        row = self.row(self.blake, card)
+        self.assertEqual((row["status"], row["entry"], row["fresh"]), ("kept", name, False))
+        self.assertIn(WORD, self.blake.cli("knowledge", "list").stdout)
+        self.restarted(self.blake)
+        self.assertEqual(self.row(self.blake, card)["status"], "kept")
+        # Use it is still there, for an entry beside it. And one they delete is not kept any more.
+        self.know(self.blake, action="delete", name=name, base=self.entry(self.blake, name)["hash"])
+        self.assertEqual(self.row(self.blake, card)["status"], "aside")
+
+    def test_an_older_board_that_drops_the_tie_does_not_lose_the_entry(self):
+        """The older board itself: it lays the entry on ice and takes it off again."""
+        card, name = self.used()
+        self.blake.stop()
+        old = before_the_backlog(self)
+        code = "import sys; sys.path.insert(0, sys.argv[1]); import board_knowledge as k; name, project = sys.argv[2:]; e = k.read(name); e = k.lay_on_ice(name, e['hash'], True, project); k.lay_on_ice(name, e['hash'], False, project)"
+        done = subprocess.run([sys.executable, "-c", code, str(old), name, str(self.blake.project)], env=self.blake.environment(), capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("team-card", (self.blake.river / "knowledge" / name / "SKILL.md").read_text())
+        self.blake.start()
+        self.assertEqual((self.row(self.blake, card)["status"], self.entry(self.blake, name)["teamFrom"]), ("used", "Alice"))
+        self.uses(self.blake, card)
+        self.assertEqual(set(self.own(self.blake)), {name})
+        self.shares_change(self.alice, card, text=SECOND)
+        self.until(lambda: self.row(self.blake, card)["status"] == "changed")
+
+    def test_erased_words_go_from_the_older_versions_of_ones_own_entry(self):
+        card, name = self.used()
+        self.changes(self.blake, name, tags="mine")
+        self.shares_change(self.alice, card, title="Clean", description="Clean.", text="Clean.", tags="")
+        self.until(lambda: self.row(self.blake, card)["status"] == "changed")
+        self.uses(self.blake, card)
+        folder = self.blake.river / "knowledge" / name / "versions"
+        words = lambda: "".join(path.read_text() for path in folder.iterdir()).replace("name: " + name, "")   # the entry keeps its name
+        self.assertIn(WORD, words())
+        self.blake.stop()
+        self.ask_board(self.alice, "erase", card=card, version=1, press=press())
+        self.blake.start()
+        self.until(lambda: WORD not in words())
+        self.assertEqual((self.entry(self.blake, name)["text"], self.stands(name)["ended"], self.entry(self.alice, self.name(self.alice, card))["text"]), ("Clean.", None, "Clean."))
+        self.assertIn(WORD, "".join(path.read_text() for path in (self.alice.river / "knowledge").rglob("versions/*")))   # her own stay hers
+
+    def test_words_in_use_stay_after_an_erasing_until_the_answer(self):
+        card, name = self.used()
+        self.shares_change(self.alice, card, title="Clean", description="Clean.", text="Clean.", tags="")
+        self.ask_board(self.alice, "erase", card=card, version=1, press=press())
+        self.until(lambda: (self.stands(name)["ended"] or {}).get("why") == "erased")
+        self.until(lambda: self.row(self.blake, card)["version"] == 2)
+        time.sleep(0.5)
+        folder = self.blake.river / "knowledge" / name / "versions"
+        self.assertEqual((self.entry(self.blake, name)["text"], [WORD in path.read_text() for path in folder.iterdir()]), (FINDING["text"], [True]))
+        self.uses(self.blake, card)   # the new words, and with them the old ones go
+        self.assertNotIn(WORD, "".join(path.read_text() for path in (self.blake.river / "knowledge" / name).rglob("*.md")).replace("name: " + name, ""))
 
     def own_of(self, how):
         return next(name for name in self.own(self.alice) if name.startswith(how))
@@ -669,6 +898,9 @@ class TakenBackTest(KnowledgeCase):
         card, name = self.used()
         self.assertEqual(self.hub.command("remove", "blake").returncode, 0)
         self.until(lambda: (self.stands(name)["ended"] or {}).get("why") == "left", 20)
+        # Nothing of the team's words stays in the copy, since nobody tells this board any more what is erased.
+        self.until(lambda: not (self.blake.board_dir / "data" / "team_cards").exists())
+        self.assertIn(WORD, self.blake.cli("knowledge", "get", name).stdout)
 
     def test_a_server_that_is_away_ends_nothing(self):
         card, name = self.used()
