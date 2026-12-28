@@ -204,5 +204,58 @@ class NamesTest(LinkCase):
         self.assertEqual((self.card("w4")["news"], self.card("w3")["private"]), ("W3 is done", True))
 
 
+class GivenTest(LinkCase):
+    """"Share anyway" and a public tick are given for one team."""
+
+    SECRET = "ghp_" + "a1B2" * 9   # made up
+
+    def status(self, card_id):
+        return self.link.judge(card_id, self.link.view())[0]
+
+    def next_team(self, visibility="public"):
+        self.link.leave()
+        self.joins("http://127.0.0.1:8", "another.first")
+        self.link.update_state(visibility=visibility)
+
+    def given(self):
+        self.store.write([{"op": "set", "collection": "streams", "doc_id": "held", "data": {"no": 1, "title": "One", "summary": self.SECRET}}, {"op": "set", "collection": "streams", "doc_id": "ticked", "data": {"no": 2, "title": "Two", "private": False}}], by_page=True)
+        self.assertEqual(self.status("held"), "held")
+        findings = [found["id"] for found in self.link.findings["held"]]
+        self.store.write([{"op": "update", "collection": "streams", "doc_id": "held", "data": {"shareAnyway": {"at": "x", "findings": findings}}}], by_page=True)
+        self.assertEqual((self.status("held"), self.status("ticked")), ("shared", "shared"))
+        return findings
+
+    def test_neither_counts_in_the_next_team(self):
+        self.given()
+        self.next_team("private")
+        self.assertEqual((self.status("ticked"), self.link.ticked_public()), ("excluded", []))
+        self.link.update_state(visibility="public")
+        self.assertEqual((self.status("held"), self.card("held")["summary"], self.status("ticked")), ("held", self.SECRET, "shared"))
+
+    def test_only_the_page_says_share_anyway(self):
+        findings = self.given()
+        self.next_team()
+        for restore in (False, True):   # a snapshot does not say for which team it was
+            self.store.write([{"op": "update", "collection": "streams", "doc_id": "held", "data": {"shareAnyway": {"at": "x", "findings": findings}, "title": "Again"}}], restore=restore)
+            self.assertEqual((self.status("held"), self.card("held")["title"]), ("held", "Again"))
+
+    def test_a_join_ends_what_an_older_version_left(self):
+        self.given()
+        self.waits_on_blake("w1")
+        (self.board_dir / "team.json").unlink()   # 0.59.1 left the team
+        answer = {"member": {"id": "alice", "name": "Alice", "role": "member"}, "token": "another.first", "team": {"name": "Next", "visibility": "private"}}
+        with mock.patch.object(board_team, "hub_request", lambda *given, **more: (200, answer)), mock.patch.object(self.link, "start"):
+            self.link.join("http://127.0.0.1:8/join/secret")
+        self.assertEqual((self.link.read_state()["ask"], self.link.ticked_public()), ("ticked", ["ticked"]))   # the person is asked about that one
+        self.link.update_state(visibility="public")
+        self.assertEqual((self.status("held"), "shareAnyway" in self.card("held"), "news" in self.card("w1")), ("held", False, False))
+
+    def test_on_one_team_both_go_on(self):
+        self.given()
+        self.put("held", "update", title="Another title")
+        self.put("ticked", "update", title="Another title")
+        self.assertEqual((self.status("held"), self.status("ticked"), self.card("ticked")["private"]), ("shared", "shared", False))
+
+
 if __name__ == "__main__":
     unittest.main()

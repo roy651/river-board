@@ -812,6 +812,8 @@ class TeamLink:
                     "token": answer["token"], "team": answer.get("team", {}).get("name"), "joinedAt": now_text()}
             visibility = "private" if answer.get("team", {}).get("visibility") == "private" else "public"
             ignore_team_files(self.board_dir)
+            if self.store is not None:
+                self.only_for_this_team(ticks=False)
             private_write(self.board_dir / TEAM_FILE, team)
             ask = "join" if visibility == "public" else "ticked" if self.ticked_public() else None
             with self.state_lock:
@@ -984,10 +986,11 @@ class TeamLink:
                     self.store.write([{"op": "update", "collection": "streams", "doc_id": card_id, "data": dict(fields, **touched(at))},
                                       talk(card_id, "you", "click", line, at)])
 
-    def only_for_this_team(self):
-        """Takes off every card what the next team must not read, or was not given: the board's words of a teammate's card (without_words)."""
+    def only_for_this_team(self, ticks=True):
+        """Takes off every card what the next team must not read, or was not given: the board's words of a teammate's card (without_words), "Share anyway" and a public tick. A join does it once more, for a
+        board that left a team in an older version, but leaves the public ticks (`ticks`), which the sharing question is about then."""
         with self.store.lock:
-            changed = [(doc["id"], doc["data"], self.without_words(doc["data"])) for doc in self.store.docs["streams"].values() if doc["data"].get("team") is None]
+            changed = [(doc["id"], doc["data"], board_share.without_given(self.without_words(doc["data"]), ticks)) for doc in self.store.docs["streams"].values() if doc["data"].get("team") is None]
             writes = [{"op": "set", "collection": "streams", "doc_id": card_id, "data": after} for card_id, before, after in changed if after != before]
             if writes:
                 self.store.write(writes, by_page=True)
