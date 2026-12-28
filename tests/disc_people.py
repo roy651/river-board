@@ -16,9 +16,11 @@ PLACE = """const e = typeof SEL === "string" ? document.querySelector(SEL) : SEL
 if (e.closest(".face")) await Promise.allSettled(e.closest(".face").getAnimations().map(turn => turn.finished));  // a tab that turns
 if (!e.isConnected) return "drawn anew";
 let r = e.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) { e.scrollIntoView({ block: "center" }); await new Promise(done => setTimeout(done, 60)); r = e.getBoundingClientRect(); }
-const at = () => { r = e.getBoundingClientRect(); return [r.left + Math.min(r.width / 2, 200), r.top + r.height / 2]; }, free = (on) => on && (e.contains(on) || on.contains(e));
+const at = () => { r = e.getBoundingClientRect(); return [r.left + Math.min(r.width / 2, 200), r.top + r.height / 2]; }, free = (on) => on && on !== document.body && on !== document.documentElement && (e.contains(on) || on.contains(e));
 let [x, y] = at(), on = document.elementFromPoint(x, y);
 if (!free(on)) { e.scrollIntoView({ block: "center" }); await new Promise(done => setTimeout(done, 60)); [x, y] = at(); on = document.elementFromPoint(x, y); }  // as a person scrolls to it
+// A person presses what stands still: not while the page scrolls or draws.
+const was = [x, y].join(); await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); if (!e.isConnected) return "drawn anew"; [x, y] = at(); on = document.elementFromPoint(x, y); if ([x, y].join() !== was) return "moving";
 return free(on) ? [x, y] : "under " + (on && (on.id || on.className || on.tagName)) + " at " + [x, y, innerHeight];"""
 
 
@@ -41,7 +43,11 @@ class Person:
 
     def go(self, hash=""):
         self.browser.send("Page.navigate", self.page, url="http://127.0.0.1:" + str(self.member.info["port"]) + "/" + hash)
-        self.until("state.loaded >= 7 && teamJoined()")
+        self.until("state.loaded >= 7 && teamJoined()", 40)  # a page waits for its font from the web, and a busy machine for everything
+        # What the last presses hit, for a failure that shows only on another machine.
+        self.run("""window.pressed = []; const at = () => Math.round(performance.now());
+for (const name of ["pointerdown", "pointerup", "click", "contextmenu"]) document.addEventListener(name, ev => pressed.push([at(), name, ev.target.id || String(ev.target.className) || ev.target.tagName, Math.round(ev.clientX), Math.round(ev.clientY), ev.isTrusted].join(" ")), true);
+document.addEventListener("scroll", ev => { const last = "scroll " + (ev.target.id || ev.target.className || "page"); if (!String(pressed[pressed.length - 1]).endsWith(last)) pressed.push(at() + " " + last); }, true);""")
 
     def dark(self, on=True):
         self.browser.send("Emulation.setEmulatedMedia", self.page, features=[{"name": "prefers-color-scheme", "value": "dark" if on else "light"}])
@@ -51,7 +57,7 @@ class Person:
 
     def until(self, script, seconds=15):
         said = lambda: self.run("try { return !!(" + script + "); } catch (e) { return false; }")
-        self.case.assertTrue(wait_until(said, seconds), (self.name, script, self.run("return document.body.innerText")[-1500:]))
+        self.case.assertTrue(wait_until(said, seconds), (self.name, script, self.run("return (window.pressed || []).slice(-14)"), self.run("return typeof state === 'undefined' || !document.body ? 'the page is not there yet' : [state.pressing, state.drawLater, [...sendingNow], !!panel, state.error, document.body.innerText.slice(-1500)]")))
 
     def click(self, selector, during=lambda: None):
         """A press with the mouse in the middle of the element, as soon as it is there and nothing lies over it. `during` runs while the button is down."""

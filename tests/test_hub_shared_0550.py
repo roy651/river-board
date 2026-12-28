@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_hub  # noqa: E402
 from test_hub import HUB, HubFixture, iso, river_hub, wait_until  # noqa: E402
 
+BEFORE_DECLINE = "dcaf0fa"  # river-board 0.58.0, whose hub knows no "No, thanks"
 OLD_HUB = "e1691b3"  # river-board 0.54.0, whose hub knows no team cards
 ENTRY = "---\nname: closed-names-are-free\ndescription: The name of a closed session can be used again.\nmetadata:\n  tags: sessions, names\n---\nBecause it is gone.\n"
 NEW_BOARD = "cards,shared,thread,ended"
@@ -269,6 +270,38 @@ class OwnerTest(SharedTest):
                          ("New title", 2, blocks("Better"), "blake", "avery"))
         self.assertEqual([one["by"]["id"] for one in now["suggestions"]], ["casey"])
         self.assertEqual(now["owner"]["id"], "avery")
+
+    def test_no_thanks_leaves_the_suggestion_to_its_writer(self):
+        card = self.discussion()
+        first = self.ok("blake", "suggest", card=card, version=1, blocks=blocks("Draft"))["suggestion"]
+        self.refused(403, "blake", "decline", card=card, suggestion=first)
+        self.refused(403, "casey", "decline", card=card, suggestion=first)
+        self.refused(404, "avery", "decline", card=card, suggestion="nobody-s")
+        self.ok("avery", "decline", card=card, suggestion=first)
+        now = self.read(card)
+        self.assertEqual([(one["blocks"], one["declined"]["by"]) for one in now["suggestions"]], [(blocks("Draft"), {"id": "avery", "name": "Avery"})])
+        self.assertEqual(now["summary"]["version"], 1)
+        # It is decided: nobody takes it over any more, and a second no changes nothing.
+        self.assertEqual(self.refused(409, "avery", "accept", card=card, version=1, suggestion=first)["error"], "Avery said no to it already")
+        self.refused(409, "avery", "decline", card=card, suggestion=first)
+        # Its writer suggests again, and that one waits. Or they withdraw it.
+        second = self.ok("blake", "suggest", card=card, version=1, blocks=blocks("Better"))["suggestion"]
+        self.assertEqual([(one["id"], "declined" in one) for one in self.read(card)["suggestions"]], [(second, False)])
+        self.ok("avery", "decline", card=card, suggestion=second)
+        self.ok("blake", "withdraw", card=card, suggestion=second)
+        self.assertEqual(self.read(card)["suggestions"], [])
+
+    def test_a_declined_suggestion_outlives_a_restart_and_an_older_hub_reads_it(self):
+        card = self.discussion()
+        wanted = self.ok("blake", "suggest", card=card, version=1, blocks=blocks("Draft"))["suggestion"]
+        self.ok("avery", "decline", card=card, suggestion=wanted)
+        self.assertTrue(river_hub.is_record(json.loads((self.hub.data / "shared" / (card + ".json")).read_text())))
+        older = subprocess.run(["git", "show", BEFORE_DECLINE + ":skills/board/river_hub.py"], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(older.returncode, 0, older.stderr)
+        namespace = {"__name__": "river_hub_0580"}
+        exec(compile(older.stdout, "river_hub_0580.py", "exec"), namespace)
+        self.assertTrue(namespace["is_record"](json.loads((self.hub.data / "shared" / (card + ".json")).read_text())))
+        self.assertNotIn("decline", older.stdout)
 
     def test_a_suggestion_is_withdrawn_by_its_writer_or_an_admin(self):
         card = self.discussion("blake")
@@ -894,7 +927,7 @@ class ApartTest(SharedTest):
         self.ok("blake", "line", card=self.cards[0], text="Ours")
         self.suggestion = self.ok("blake", "suggest", card=self.cards[0], version=1, blocks=[])["suggestion"]
 
-    ACTS = {"line": {"text": "Hi"}, "withdraw": {"line": 1}, "summary": {"version": 1, "blocks": []}, "suggest": {"version": 1, "blocks": []}, "accept": {"version": 1}, "state": {"state": "old"}, "erase": {"version": 1}, "unlink": {"link": "link-000001"}, "delete": {},
+    ACTS = {"line": {"text": "Hi"}, "withdraw": {"line": 1}, "summary": {"version": 1, "blocks": []}, "suggest": {"version": 1, "blocks": []}, "accept": {"version": 1}, "decline": {}, "state": {"state": "old"}, "erase": {"version": 1}, "unlink": {"link": "link-000001"}, "delete": {},
             "take": {}, "giveback": {}, "done": {}, "link": {"link": "link-000001", "state": "idle", "private": True}, "owner": {"to": "avery"}}
 
     def test_every_act_is_tried_here(self):
@@ -1006,7 +1039,7 @@ class EventTest(SharedTest):
 
     def test_hello_says_what_the_hub_can(self):
         answer = self.hub.call("GET", "/api/hello")[1]
-        self.assertEqual(answer["can"], ["shared", "thread", "ended"])
+        self.assertEqual(answer["can"], ["shared", "thread", "ended", "decline"])
         self.assertEqual(answer["fields"], ["deadline", "area", "blockedBy", "work", "decisionIds"])
 
 

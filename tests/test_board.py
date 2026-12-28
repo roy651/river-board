@@ -4052,7 +4052,8 @@ const entries = () => nodes.explainBody.children.map(e => e.children.map(c => c.
         base = {"stream": "a", "text": "The canary veto trips on one flake.", "by": "claude"}  # whom the dialog named
         self.assertEqual(result["sent"], [base, dict(base, question="Why one flake?"), dict(base, question="Why one flake?"), dict(base, question="A third?"),
                                           {"stream": "a", "text": "one flake", "block": "The canary veto trips on one flake.", "by": "claude"}])
-        self.assertNotIn("Ask again", page)
+        dialog = page[page.index('<dialog class="explain" id="explainDialog"'):]
+        self.assertNotIn("Ask again", dialog[:dialog.index("</dialog>")] + "".join(page_function(name, page) for name in names))  # a failed question has Try again
         self.assertIn('placeholder="Or ask your question about this"', page)
         self.assertIn('id="explainQuestion" type="text" maxlength="300"', page)
         # The Explain this button, the box with Ask, and Cancel, in that order after the quote.
@@ -4330,8 +4331,8 @@ const button = (node, label) => all(node).find(n => n.tag === "button" && textOf
 
     def test_page_send_banner_clears_after_the_server_comes_back(self):
         page = PAGE.read_text()
-        consts = [line for line in page.splitlines() if line.startswith(("const FILE_MAX_BYTES", "const SERVER_DOWN", "const COLLECTIONS"))]
-        names = ["timed", "unseen", "fail", "clearSendFailure", "sendItem", "talkLine", "replyPatch", "acceptFiles", "isImageFile", "fileSize",
+        consts = [line for line in page.splitlines() if line.startswith(("const FILE_MAX_BYTES", "const SERVER_DOWN", "const COLLECTIONS", "const ASKED"))]
+        names = ["apartFromAsked", "timed", "unseen", "fail", "clearSendFailure", "sendItem", "talkLine", "replyPatch", "acceptFiles", "isImageFile", "fileSize",
                  "fileLink", "fileLinks", "pendingFiles", "noteBox", "actionsMenu", "menuKeys", "remindOffered", "whyNoReminder", "isRecurring", "enterSends", "draftInReach", "dropSettledChoices", "start", "jumpToHash", "askNamed"]
         script = self.structure_script() + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 let actionsOpen = "";
@@ -4351,7 +4352,7 @@ const write = async () => {
 // The store's snapshot and error callbacks. The test calls them as the stand-in's event stream does: the error when
 // the connection drops (and on each failed retry), the snapshot once the server is back.
 const snapshots = [], streamErrors = [];
-const state = { canWrite: true, error: "", loaded: 0, items: [], talk: [], db: {
+const state = { canWrite: true, error: "", loaded: 0, items: [], talk: [], asked: { streams: [], items: [], talk: [] }, db: {
   batch: write,
   collection: () => ({ onSnapshot: (callback, onError) => { snapshots.push(callback); streamErrors.push(onError); } }) } };
 const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
