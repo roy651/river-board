@@ -12389,7 +12389,7 @@ function toTeamForm(s) {
   const d = drafts[key] || (drafts[key] = { reply: first, title: s.title || "", files: [], open: true }), form = el("div", "teamform foragent"), title = el("input", "line"), text = el("textarea"), row = el("div", "row"), yes = el("button", "primary", "Move to the team backlog"), no = el("button", null, "Cancel"), secret = privateBy(s), why = whyNotToTeam(s);
   form.setAttribute("role", "group"); form.setAttribute("aria-label", "Move to the team backlog");
   title.id = "toteamtitle-" + s.id; title.type = "text"; title.maxLength = 200; title.value = d.title; title.setAttribute("aria-label", "Title"); title.addEventListener("input", () => { d.title = title.value; ready(); });
-  text.id = "toteamtext-" + s.id; text.rows = 8; text.value = d.reply; text.placeholder = "What it is about, for whoever does it"; text.setAttribute("aria-label", text.placeholder); text.addEventListener("input", () => { d.reply = text.value; }); noFilesHere(text);
+  text.id = "toteamtext-" + s.id; text.rows = 5; text.value = d.reply; text.placeholder = "What it is about, for whoever does it"; text.setAttribute("aria-label", text.placeholder); text.addEventListener("input", () => { d.reply = text.value; }); noFilesHere(text);
   const ready = () => { yes.disabled = sendingNow.has(key) || !title.value.trim() || !!why; };
   const go = (anyway) => sendOnce(key, async () => {
     d.wrong = ""; render();
@@ -12402,8 +12402,9 @@ function toTeamForm(s) {
     } catch (e) { if (!heldBack(d, e)) discWrong(d, e); }
   });
   yes.id = "toteamgo-" + s.id; yes.addEventListener("click", () => go()); no.addEventListener("click", () => { delete drafts[key]; closePanel(true); }); ready(); row.append(yes, no);
-  form.append(el("div", "sub", "Move to the team backlog"), title, text, readyPick(s, d), el("div", "hint", "Everybody on the team sees this title and this text. The card itself goes to your archive, with its chat and files, which nobody else sees."));
-  if (secret) { const line = el("div", "notechanged", "This card is " + secret + ". What stands above is not private any more once you move it."); line.id = "toteamprivate-" + s.id; form.append(line); }
+  form.append(el("div", "sub", "Move to the team backlog"));
+  if (secret) { const line = el("div", "notechanged", "This card is " + secret + ". The title and the text below are not private any more once you move it."); line.id = "toteamprivate-" + s.id; form.append(line); }
+  form.append(title, text, readyPick(s, d), el("div", "hint", "Everybody on the team sees this title and this text. The card itself goes to your archive, with its chat and files, which nobody else sees."));
   if (why) form.append(el("div", "notechanged", why + "."));
   form.append(...heldLine(d, go, "Post anyway"), ...wrongLine(d), row);
   return form;

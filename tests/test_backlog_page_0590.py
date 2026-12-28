@@ -358,7 +358,7 @@ class BacklogPageTest(BacklogCase, PeopleCase):
         self.write(self.alice, "streams", "photos", no=30, title="Photos", state="idle", summary="Long. " * 300, private=True)
         whole = """await new Promise(done => setTimeout(done, 100)); const p = document.getElementById("panel-%s"), r = p.getBoundingClientRect(), pane = cardPane();
 return [r.top >= (pane ? pane.getBoundingClientRect().top : headerBottom()) - 1, r.bottom <= innerHeight + 1, r.left >= 0 && r.right <= innerWidth, p.scrollWidth <= p.clientWidth, (() => { const b = p.querySelector("[id^=%s]").getBoundingClientRect(); return b.top >= r.top && b.bottom <= r.bottom; })()];"""
-        for view, width, height in (("stacked", 1280, 480), ("split", 1280, 480), ("stacked", 400, 480), ("stacked", 1280, 420)):
+        for view, width, height in (("stacked", 1280, 480), ("split", 1280, 480), ("stacked", 400, 480), ("stacked", 1280, 420), ("stacked", 400, 860)):
             with self.subTest(view=view, width=width, height=height):
                 a = self.page(self.alice, "alice", width=width, height=height)
                 self.open(card, a, view)
@@ -367,7 +367,9 @@ return [r.top >= (pane ? pane.getBoundingClientRect().top : headerBottom()) - 1,
                 self.assertTrue(a.run('const p = document.getElementById("panel-disc-%s"); p.scrollTop = 0; const e = p.querySelector("[id^=workprivate-]"), t = e.getBoundingClientRect(); return document.elementFromPoint(t.left + 5, t.top + 5) === e;' % card))
                 a.press("Cancel")
                 a.until("!panel")
-                a.run("const s = state.streams.find(c => c.id === 'photos'); openCard(s); openPanel(s, 'toteam')")  # its menu entry may lie below the edge of so low a menu
+                a.run("openCard(state.streams.find(c => c.id === 'photos'))")
+                a.click("#actions-photos")
+                a.run("document.getElementById('action-photos-Move to the team backlog...').click()")  # which may lie below the edge of so low a menu
                 self.assertEqual(a.run(whole % ("photos", "toteamgo-")), [True] * 5)
                 self.close(a)
 
