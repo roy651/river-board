@@ -493,7 +493,7 @@ class ServerTest(test_board.BoardTest):
         return answer
 
     def drawer(self):
-        return self.call("GET", "/api/knowledge")[1]
+        return self.call("GET", "/api/knowledge?page=1")[1]
 
     def next(self, sentence="What it says.", **what):
         """The first screen of Keep this, and Next. `sentence`: what the person writes where nothing stands."""
@@ -508,9 +508,9 @@ class ServerTest(test_board.BoardTest):
         self.assertEqual((draft["fields"]["title"], draft["fields"]["kind"], draft["fields"]["description"]), ("Which page first?", "decision", "What it says."))
         self.assertEqual(draft["fields"]["text"], "Question: Which page first?\nOptions: Card; Bank\nDecided: Card\nWhy, in the person's words: Most people pay so")
         self.assertEqual({key: draft["source"][key] for key in ("fromCard", "fromItem", "fromBy", "fromDate", "fromWords")}, {"fromCard": "W1", "fromItem": "d1", "fromBy": "you", "fromDate": "2026-12-20", "fromWords": ""})
-        self.assertEqual(self.ok("begin", draft=draft["id"], fields={"title": "Which page first?", "description": "Card."})["draft"]["id"], draft["id"])  # Back and Next begins nothing new
+        self.assertEqual(self.ok("begin", draft=draft["id"], fields={"title": "Which page first?", "description": "What it says."})["draft"]["id"], draft["id"])  # Back and Next begins nothing new
         self.assertEqual((self.drawer()["entries"], self.drawer()["drafts"], draft["asked"]), ([], [], ""))  # nothing is kept yet, and nobody was there to ask
-        entry = self.ok("save", draft=draft["id"], fields=dict(draft["fields"], description="Card first, since most pay so."))["entry"]
+        entry = self.ok("save", begun=True, card="w1", item="d1", draft=draft["id"], fields=dict(draft["fields"], description="Card first, since most pay so."))["entry"]
         shown = self.drawer()
         self.assertEqual((shown["drafts"] + shown["begun"], [e["name"] for e in shown["entries"]], entry["fromCard"], entry["workspace"]), ([], ["which-page-first"], "W1", os.path.realpath(self.project)))
 
@@ -582,7 +582,7 @@ class ServerTest(test_board.BoardTest):
         draft = self.next(card="w1", item="d2")
         asked = lambda: self.call("GET", "/api/docs/items/keep-" + draft["id"])
         self.assertEqual((draft["asked"], asked()[1]["data"]["status"], asked()[1]["data"]["keep"]["draft"]), ("Claude", "answered", draft["id"]))
-        self.ok("save", draft=draft["id"], fields=dict(draft["fields"], description="Bank."))
+        self.ok("save", begun=True, card="w1", item="d2", draft=draft["id"], fields=dict(draft["fields"], description="Bank."))
         self.assertEqual(asked()[0], 404)
 
     def test_an_agent_whose_commands_do_not_reach_the_board_is_not_asked(self):
@@ -591,11 +591,11 @@ class ServerTest(test_board.BoardTest):
         store.waiting_sessions.return_value, store.heard.return_value, store.heard_times.return_value = [], {}, [test_board.utc_in(-5)]
         store.driver.newest_record.return_value, store.driver.driven_names.return_value = ("sid", {"agent": "codex"}), ["codex"]
         store.driver.adapter_of.return_value = agent.AGENTS["codex"]
-        self.assertEqual(board_keep.agent_there(store, "w1"), "")
+        self.assertEqual(board_keep.agent_there(store, "w1"), ("", False))
         store.driver.newest_record.return_value, store.driver.adapter_of.return_value = ("sid", {"agent": "bob"}), agent.AGENTS["bob"]
-        self.assertEqual(board_keep.agent_there(store, "w1"), "Bob")
+        self.assertEqual(board_keep.agent_there(store, "w1"), ("Bob", True))       # the board runs it, so it hears
         store.driver.driven_names.return_value, store.heard_times.return_value = [], [test_board.utc_in(-90000)]
-        self.assertEqual(board_keep.agent_there(store, "w1"), "")   # not heard of for a day: nobody is there
+        self.assertEqual(board_keep.agent_there(store, "w1"), ("", False))   # not heard of for a day: nobody is there
 
     def test_a_sessions_own_draft_leaves_the_card_its_keep_this(self):
         self.card("w2", no=2, title="Search is slow", state="done", summary="It was the index.")
@@ -644,7 +644,7 @@ class ServerTest(test_board.BoardTest):
         self.write({"op": "update", "collection": "talk", "doc_id": "hub-1", "data": {"passedOn": "2026-12-20T11:00:00Z"}})
         line = self.next(card="note-n1", line="hub-1")
         self.assertEqual((line["fields"]["description"], line["fields"]["text"], line["source"]["fromBy"], line["source"]["fromWords"]), ("The door code is on the wall", "", "Avery", "Avery"))
-        entry = self.ok("save", draft=line["id"], fields=dict(line["fields"], description="Where the code is."))["entry"]
+        entry = self.ok("save", begun=True, card="note-n1", line="hub-1", draft=line["id"], fields=dict(line["fields"], description="Where the code is."))["entry"]
         self.assertEqual(entry["fromWords"], "Avery")
 
     def test_the_commands_of_a_session(self):
