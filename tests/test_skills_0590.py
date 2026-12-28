@@ -446,5 +446,51 @@ class ServerTest(test_board.BoardTest):
         self.assertEqual((self.claude.exists(), self.agents.exists()), (True, False))
 
 
+@unittest.skipIf(os.name == "nt", "the installer is a shell script")
+class UninstallTest(unittest.TestCase):
+    def machine(self, agents=("bob",)):
+        machine = test_install_0460.Machine(self, agents=agents)
+        code, said = machine.run("--yes")
+        self.assertEqual(code, 0, said)
+        return machine
+
+    def keep(self, machine, copy=None):
+        """The person keeps a recipe on this machine, with the copy of River Board there."""
+        code = "import json, sys; import board_knowledge, board_skills; board_knowledge.save(json.loads(sys.argv[1]), sys.argv[2]); print(board_skills.settle(sys.argv[3]))"
+        done = subprocess.run([sys.executable, "-c", code, json.dumps(RECIPE), str(machine.project), NAME], cwd=(copy or machine.copy) / "skills" / "board", env=machine.environment(), capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stdout), (0, "[]\n"), done.stderr)
+        return [machine.home / folder / "skills" / NAME / "SKILL.md" for folder in (".claude", ".agents")]
+
+    def test_an_uninstall_names_the_skills_before_the_question_and_takes_out_the_boards_own(self):
+        machine = self.machine()
+        claude, agents = self.keep(machine)
+        code, said = machine.run("--uninstall", "--dry-run")
+        self.assertEqual((code, "the skills it wrote from your recipes, ~/.agents/skills/" + NAME + " and ~/.claude/skills/" + NAME in said, claude.is_file()), (0, True, True), said)
+        claude.write_text(claude.read_text() + "And mine.\n")
+        code, said = machine.run("--uninstall", "--yes")
+        self.assertEqual((code, claude.is_file(), agents.exists()), (0, True, False), said)
+        self.assertIn("Left: ~/.claude/skills/" + NAME + ". Somebody changed", said)
+        self.assertTrue((machine.home / ".river-board" / "knowledge" / NAME / "SKILL.md").is_file())   # the recipe itself stays
+
+    def test_where_claude_code_keeps_river_board_the_skills_stay_with_a_word(self):
+        machine = self.machine()
+        copies = self.keep(machine)
+        with mock.patch.dict(os.environ, {"HOME": str(machine.home), "CLAUDE_CONFIG_DIR": ""}):
+            self.assertIn("Your recipes stay as skills of your agents (2 copies)", board_skills.stay_line())
+        plugins = machine.home / ".claude" / "plugins"
+        plugins.mkdir(parents=True)
+        (plugins / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"river-board@roy651": [{"scope": "user", "installPath": str(machine.github), "version": "9.0.0"}]}}))
+        code, said = machine.run("--uninstall", "--yes")
+        self.assertEqual((code, [path.is_file() for path in copies]), (0, [True, True]), said)
+        self.assertIn("board.py knowledge skills --remove. Do that before the plugin goes.", said)
+
+    def test_undo_for_one_agent_leaves_them_with_a_word(self):
+        machine = self.machine()
+        copies = self.keep(machine)
+        done = subprocess.run([sys.executable, str(machine.copy / "skills" / "board" / "board.py"), "init", "--undo", "--agent", "bob", "--yes"], cwd=machine.project, env=machine.environment(), capture_output=True, text=True)
+        self.assertIn("Your recipes stay as skills of your agents (2 copies)", done.stdout, done.stderr)
+        self.assertEqual([path.is_file() for path in copies], [True, True])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -614,7 +614,8 @@ def uninstall(args):
     projects = [project for project in listed_boards() if copy_in_use("antigravity", project) == plugin]
     claude = agent.AGENTS["claude"].installs(Path.cwd())
     launchers = board_launcher.made(plugin)
-    skills = [] if claude else board_skills.written_now()
+    stays = claude or any(board_init.copy_in_use(name) not in (None, plugin) for name in ("codex", "bob"))   # River Board, for another agent: then the recipes stay skills
+    skills = [] if stays else board_skills.written_now()
     if not record and not connected and not projects and not launchers and not skills:
         print("River Board is not in " + tilde(app) + ": there is nothing to take out.")
     else:
@@ -631,7 +632,7 @@ def uninstall(args):
         if answer not in ("y", "yes"):
             raise Stop(LATER)
         let_turns_end([project for project, _ in running_boards(plugin)], asks=not args.yes)
-        changed = [] if claude else board_skills.remove_all()[1]
+        changed = [] if stays else board_skills.remove_all()[1]
         for name in connected:
             run_board(HERE.parents[1], Path.cwd(), "init", "--undo", "--agent", name, "--yes")
         for project in projects:
@@ -656,8 +657,8 @@ def uninstall(args):
         print("River Board is taken out" + (", but for " + listed(stuck) + ", which could not be removed. Take it away yourself" if stuck else "") + ".")
         if changed:
             print("Left: " + listed(changed) + ". Somebody changed what River Board wrote there, or it could not be removed. Your agents go on reading it as a skill until you take it away.")
-    if claude and board_skills.stay_line():
-        print(board_skills.stay_line() + ". Do that before the plugin goes.")
+    if stays and board_skills.stay_line():
+        print(board_skills.stay_line() + (". Do that before the plugin goes." if claude else ""))
     if claude:
         print("Claude Code's plugin stays. To take it out: claude plugin uninstall river-board@" + claude[0][0])
     return 0

@@ -118,7 +118,11 @@ def record():
 
 
 def write_record(copies):
-    board_knowledge.write_files([(board_knowledge.place() / RECORD, json.dumps({name: held for name, held in copies.items() if held}, indent=1, sort_keys=True) + "\n")])
+    left = {name: held for name, held in copies.items() if held}
+    if left:
+        board_knowledge.write_files([(board_knowledge.place() / RECORD, json.dumps(left, indent=1, sort_keys=True) + "\n")])
+    else:
+        (board_knowledge.place() / RECORD).unlink(missing_ok=True)
 
 
 def look(entry_name, path, written, mine=None, also=()):
@@ -289,6 +293,8 @@ def put_back(body):
 def remove_all():
     """Every copy that the board wrote and nobody changed. Returns (the folders it took out, those it left)."""
     out, left = [], []
+    if not record():
+        return out, left   # and nothing is made that was not there
     with board_knowledge.locked():
         held = record()
         for name, written in held.items():
