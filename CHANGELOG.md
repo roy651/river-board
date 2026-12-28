@@ -6,6 +6,21 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.59.1 (2026-12-28)
+
+- **The Chat has a switch: Short, Full, Session.** Short shows what stands on the card, Full adds all that the agent said, as the tick "Full text" did. Your choice is kept. A new browser starts with Short. One you used before keeps Full, or Short if you had taken off the tick.
+- **Session shows the conversation nearly as the terminal does**, live: your words, the agent's text and a line for each command or file, only the turns on this card. The newest is at the bottom, where the text box is then.
+- **You keep your place.** Changing the position leaves the turn you read in view, and new text does not pull you down: "New below" takes you there.
+- **Session stays on your computer.** It leaves out the output of commands, lines that look like a password or a key, and commands that could hold one. For IBM Bob and Antigravity it shows the turns the board ran since its start. Where there is nothing to show it is grey and says why.
+- **Full keeps other cards apart.** In a turn on several cards the text on another card no longer runs into this one. It stands under "Rest of this message".
+- **An admin removes somebody from the team** under Team > Settings: "Remove..." beside the name. It says first what goes and what stays.
+- **An admin closes their team** there, with its name typed. The server keeps it for 30 days.
+- **Your board says who removed you or closed the team.** What waited for the team ends with a line, and nothing of your colleagues' cards stays on it.
+- **An invite link works as long as the admin who made it is one.** Links made before the server's update go on until they expire.
+- **A card goes back to its wait.** One that waits for another card or a date is blocked or parked again after its last question, not idle, also when its session blocked it.
+- **Fixed: a second window** no longer asks "Give it back?" for a moment after "I take it".
+- **Your team's server needs 0.59.1 for**: closing a team, the name of the one who removed you, and invite links that end with their admin.
+
 ## 0.59.0 (2026-12-28)
 
 - **Ask Claude on a discussion** (Ask Bob, Ask Codex). Your question goes to your own agent, with the summary and the newest lines of the chat, and the page says what goes along before you press. The answer is a draft that only you see. You can change it,

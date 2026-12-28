@@ -628,10 +628,14 @@ The plugin's `Stop` hook keeps the full text of a turn for the person, with noth
 `sidAt`, the time of the write. When a turn ends, the hook sends the text Bob wrote in that turn (not tool calls or
 thinking) to the board's server, which keeps it only if this session wrote at least one line in the turn, as one
 `turns` document: `sid`, `start`, `end`, `text` (cut at 20 000 characters) and `lines`, the ids of those lines. The
-newest 300 are kept. The page's "Full text" on the Chat tab shows it in place of that turn's lines. `turns` and
+newest 300 are kept. The position "Full" of the Chat tab's switch shows it in place of that turn's lines. `turns` and
 `explains` (the page's Explain answers) are written by the server only: `board.py` cannot write or read them. `work`
 (see "Work on a card") is written through `board.py work` only. Never
 write `sid` or `sidAt` yourself.
+
+The switch's position "Session" shows the person your conversation, only the turns that belong to the card: those with a line of yours on it, or
+with a reply you stamped `seenAt`. In a turn on several cards it shows the parts that name the card. So stamp a reply by its id in the command,
+and open each card's part of a message with the card's label. It stays on the person's computer.
 
 ## Writing a card
 
@@ -870,6 +874,8 @@ Parked waits on time and the clock wakes it; blocked waits on another card and a
 - An event wakes a card the person blocked, or one that follows a teammate's card: a tracked change, or the card it is blocked by done. The server sets it to
   `you` with a talk line and one open item (`askedBy` "team"). Unblock (the page, or `POST /api/team/unblock`)
   puts it back to `idle`, clears `blocked`, `blockedBy` and `due`, and adds a `resume` line "Unblocked.".
+- A card with a wait of its own (`blockedBy`, or `due` with `waitingOn` and `atDue`) keeps it while it is `you`, and goes back to it when its
+  last ask closes with a note sent, Got it or That is all. So take these fields off when the wait is over.
 - A blocked card carries no open ask: the ask is the person's move, so the card is `you`. `board.py check` names a
   blocked card without `blocked`, with an open ask, blocked by a card that is archived or gone, or with no change for 7 days (nudge or unblock). The 24-hour
   stale rule does not apply to blocked cards.
@@ -1203,8 +1209,9 @@ Several teams on one server:
 
 - One server can hold several teams, and a board is on one of them. On no team, the plus button offers "Join a team" and
   "Open a new team". The second needs a link from the owner of the server. Joining, opening, renaming, closing and leaving
-  a team are the person's, on the page.
-- An invite link and a link that opens a team (both `/join/...`, the second ends in `.open`) work once, for whoever has them. Never write one on a
+  a team and removing a member are the person's, on the page. When the board says that the person was removed or the team was closed, notes and
+  tracks to it are over: send nothing, and do not join or leave by yourself.
+- An invite link and a link that opens a team (both `/join/...`, the second ends in `.open`) work once, for whoever has them. An invite link ends with the admin who made it. Never write one on a
   card, in a note or in a file.
 - When the person leaves a team, the server ends the cards that followed it with a line, "You left Platform. ...". A card that was
   blocked by a teammate's card comes to `you` with an item (`reply-left-...`) that says whom it waited on. `team.teamLeft` on a note's card says that its people are of a team the
