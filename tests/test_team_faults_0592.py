@@ -249,7 +249,7 @@ class GivenTest(LinkCase):
             self.link.join("http://127.0.0.1:8/join/secret")
         self.assertEqual((self.link.read_state()["ask"], self.link.ticked_public()), ("ticked", ["ticked"]))   # the person is asked about that one
         self.link.update_state(visibility="public")
-        self.assertEqual((self.status("held"), "shareAnyway" in self.card("held"), "news" in self.card("w1")), ("held", False, False))
+        self.assertEqual((self.status("held"), self.card("held").get("shareAnyway"), self.card("w1").get("news")), ("held", None, None))
 
     def test_on_one_team_both_go_on(self):
         self.given()
@@ -265,7 +265,7 @@ class StoppedLeaveTest(LinkCase):
 
     def leaves_nothing(self):
         cards = {doc["id"]: doc["data"] for doc in self.store.docs["streams"].values()}
-        self.assertEqual((set(cards), cards["w1"].get("teamCard"), "trackedBy" in cards["w1"], cards["w2"]["state"], self.store.docs["items"].get("asked")), ({"w1", "w2"}, None, False, "you", None))
+        self.assertEqual((set(cards), cards["w1"].get("teamCard"), cards["w1"].get("trackedBy"), cards["w2"]["state"], self.store.docs["items"].get("asked")), ({"w1", "w2"}, None, None, "you", None))
         files = {path.name for path in self.board_dir.rglob("*") if path.is_file() and path.name.startswith(("team", "outbox"))}
         self.assertEqual(files - {"team_marks.json"}, set())
         self.assertEqual([line["text"] for line in self.link.shared.marks()["left"]], ["Which one?"])   # the question nobody answered, for the person to copy
@@ -314,7 +314,7 @@ class StoppedLeaveTest(LinkCase):
         (self.board_dir / "team.json").unlink()
         self.starts_again()
         cards = {doc["id"]: doc["data"] for doc in self.store.docs["streams"].values()}
-        self.assertEqual((set(cards), cards["w1"].get("teamCard"), "trackedBy" in cards["w1"]), ({"w1", "w2"}, None, False))
+        self.assertEqual((set(cards), cards["w1"].get("teamCard"), cards["w1"].get("trackedBy")), ({"w1", "w2"}, None, None))
         self.assertFalse((self.board_dir / "team_state.json").exists())
 
     def test_a_board_on_a_team_keeps_everything(self):
@@ -323,6 +323,18 @@ class StoppedLeaveTest(LinkCase):
         with mock.patch.object(threading.Thread, "start"):
             self.link.start()
         self.assertEqual((self.card("w1")["teamCard"], self.link.team()["memberId"], (self.board_dir / "team_state.json").exists()), (self.TIE, "alice", True))
+
+
+class OddCardsTest(LinkCase):
+    def test_no_card_holds_up_the_leave_or_the_join(self):
+        """A write of a whole card is refused when it is parked until a day that is past, or blocked and does not say by what."""
+        for card_id, no, fields in (("late", 1, {"state": "parked", "waitingOn": "a run", "due": "2026-01-01T08:00:00Z", "atDue": "check"}), ("old", 2, {"state": "blocked", "blocked": "Waiting on Cara's W7"})):
+            self.store.write([{"op": "set", "collection": "streams", "doc_id": card_id, "data": dict(fields, no=no, title="Odd", trackedBy=["Blake"], private=False)}], restore=True)
+            self.store.write([{"op": "update", "collection": "streams", "doc_id": card_id, "data": {"private": False, "blocks": [{"t": "p", "v": "x"}]}}], by_page=True)
+        stamps = [self.card(card_id).get("blocksAt") for card_id in ("late", "old")]
+        self.link.leave()
+        self.assertEqual((self.link.team(), [self.card(card_id).get(field) for card_id in ("late", "old") for field in ("trackedBy", "private")], self.card("old")["blocked"]), (None, [None] * 4, "Waiting on a teammate"))
+        self.assertEqual([self.card(card_id).get("blocksAt") for card_id in ("late", "old")], stamps)
 
 
 class ServerChangedTest(LinkCase):
