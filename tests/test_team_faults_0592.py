@@ -7,6 +7,7 @@ Run from the plugin folder:
 import http.client
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -255,6 +256,73 @@ class GivenTest(LinkCase):
         self.put("held", "update", title="Another title")
         self.put("ticked", "update", title="Another title")
         self.assertEqual((self.status("held"), self.status("ticked"), self.card("ticked")["private"]), ("shared", "shared", False))
+
+
+class StoppedLeaveTest(LinkCase):
+    """The server is stopped at each step of a leave: the next start brings it to its end."""
+
+    TIE = {"id": "t1", "link": "work-1"}
+
+    def leaves_nothing(self):
+        cards = {doc["id"]: doc["data"] for doc in self.store.docs["streams"].values()}
+        self.assertEqual((set(cards), cards["w1"].get("teamCard"), "trackedBy" in cards["w1"], cards["w2"]["state"], self.store.docs["items"].get("asked")), ({"w1", "w2"}, None, False, "you", None))
+        files = {path.name for path in self.board_dir.rglob("*") if path.is_file() and path.name.startswith(("team", "outbox"))}
+        self.assertEqual(files - {"team_marks.json"}, set())
+        self.assertEqual([line["text"] for line in self.link.shared.marks()["left"]], ["Which one?"])   # the question nobody answered, for the person to copy
+
+    def full(self):
+        self.put("w1", no=1, title="Work", teamCard=self.TIE, trackedBy=["Blake"])
+        self.waits_on_blake("w2", woken=False)
+        self.store.write([{"op": "set", "collection": "streams", "doc_id": "discask-1", "data": {"title": "Asked", "team": {"role": "shared", "card": "t1"}}},
+                          {"op": "set", "collection": "items", "doc_id": "asked", "data": {"stream": "discask-1", "askedBy": "you", "status": "answered", "reply": "Which one?", "passed": [{"what": "title"}]}}])
+        for name in ("team_sent.json", "team_shared.json", "outbox.json"):
+            (self.board_dir / name).write_text("[]" if name != "team_shared.json" else "{}")
+        self.link.cache.update(teamName="Platform", members=[])
+        self.link.cache_path().write_text(json.dumps(self.link.cache))
+
+    def starts_again(self):
+        self.starts()
+        with mock.patch.object(threading.Thread, "start"):
+            self.link.start()
+        if self.link.team() is not None:
+            self.assertTrue(self.link.leaving())
+            self.link.finish_leave(self.link.team())
+
+    def test_at_every_step(self):
+        steps = [(self.link_part, name) for name in ("not_sent", "end_followers", "untie", "nobody_tracks", "forget_files", "read_cache")] + [(lambda: self.link.shared, name) for name in ("settle_removal", "forget", "said_changed")]
+        for whose, name in steps:
+            for when in ("before", "after"):
+                with self.subTest(name, when=when):
+                    self.setUp()
+                    self.full()
+                    real = getattr(whose(), name)
+
+                    def stopped(*given):
+                        if when == "after":
+                            real(*given)
+                        raise SystemExit
+                    with mock.patch.object(whose(), name, stopped), self.assertRaises(SystemExit):
+                        self.link.leave()
+                    self.starts_again()
+                    self.leaves_nothing()
+
+    def link_part(self):
+        return self.link
+
+    def test_one_that_0_59_1_was_stopped_in(self):
+        self.full()
+        (self.board_dir / "team.json").unlink()
+        self.starts_again()
+        cards = {doc["id"]: doc["data"] for doc in self.store.docs["streams"].values()}
+        self.assertEqual((set(cards), cards["w1"].get("teamCard"), "trackedBy" in cards["w1"]), ({"w1", "w2"}, None, False))
+        self.assertFalse((self.board_dir / "team_state.json").exists())
+
+    def test_a_board_on_a_team_keeps_everything(self):
+        self.full()
+        self.starts()
+        with mock.patch.object(threading.Thread, "start"):
+            self.link.start()
+        self.assertEqual((self.card("w1")["teamCard"], self.link.team()["memberId"], (self.board_dir / "team_state.json").exists()), (self.TIE, "alice", True))
 
 
 if __name__ == "__main__":

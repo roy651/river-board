@@ -472,9 +472,10 @@ class TeamLink:
         """Starts the receiver and the sender, once, and only when the board is on a team."""
         if not joined:
             try:
+                self.finish_forgetting()
                 self.settle_drafts()
             except LocalFile as error:
-                print("The drafts for teammates wait for the next start: " + str(error), file=sys.stderr, flush=True)
+                print("What is left of a team, and the drafts for teammates, wait for the next start: " + str(error), file=sys.stderr, flush=True)
         with self.outbox_lock:
             if self.started:
                 return
@@ -864,9 +865,8 @@ class TeamLink:
         return {"left": team.get("team") or team["hub"], "hubTold": False, "pending": "Leaving, waiting for the hub"}
 
     def forget(self):
-        """Deletes the team's files (the quarantine file stays for reading), and ends the cards that followed the team
-        (end_followers), first: when the server stops in between, the board is still on the team, and leaving again does the
-        rest. Called with link_lock held."""
+        """Ends what followed the team on the cards, first: when the server stops in between, the board is still leaving the team, and the next start does it
+        again. Then the files go (forget_files). Called with link_lock held."""
         if self.store is not None:
             if self.gone() is None:
                 self.update_state(leaving=True)  # nothing more is taken for this team
@@ -874,8 +874,19 @@ class TeamLink:
             self.end_followers(self.team_name())
             with self.store.lock:
                 self.perhaps_on_hub = set()  # of this team's hub: the next one gets no removal for them
+            self.untie()
+        self.forget_files()
+
+    def untie(self):
+        """The person's agent answers no more about a discussion, their work cards are like any other, and nobody tracks their cards."""
+        self.shared.settle_removal("You left the team.")
+        self.nobody_tracks()
+
+    def forget_files(self):
+        """Deletes the team's files (the quarantine file stays for reading): team.json first, since with it the board would be on the team, and team_state.json last, since it says to the next start that a
+        stop came in between (finish_forgetting)."""
         with self.outbox_lock, self.state_lock, self.share_lock:
-            for name in (TEAM_FILE, STATE_FILE, OUTBOX_FILE, SHARED_FILE, REMOVALS_FILE, SENT_FILE, RESTORED_FILE):
+            for name in (TEAM_FILE, OUTBOX_FILE, SHARED_FILE, REMOVALS_FILE, SENT_FILE, RESTORED_FILE):
                 (self.board_dir / name).unlink(missing_ok=True)
             self.dirty, self.reconcile_due, self.compare_later = {}, False, None
             self.restore_unasked, self.unjudged, self.untracks, self.unwoken = False, set(), [], None
@@ -886,7 +897,16 @@ class TeamLink:
         self.shared.forget()
         self.names = {}  # the next team may have others with these ids
         self.insights_read_at = float("-inf")
-        self.nobody_tracks()
+        with self.state_lock:
+            (self.board_dir / STATE_FILE).unlink(missing_ok=True)
+
+    def finish_forgetting(self):
+        """At a start: the server was stopped while the board left a team, and team.json is gone. A version before 0.59.2 deleted the files before it was done with the cards."""
+        with self.link_lock:
+            if self.team() is None and not (self.board_dir / TEAM_FILE).exists() and (self.board_dir / STATE_FILE).exists():
+                if self.store is not None:
+                    self.untie()
+                self.forget_files()
 
     def nobody_tracks(self):
         """Who tracked the person's cards was of the team that the board is off."""
