@@ -406,7 +406,7 @@ const pane = cardPane(); return [r.top >= (pane ? pane.getBoundingClientRect().t
         b = self.page(self.blake, "blake")
         b.click('[id^="tab-t:"]')
         b.until("discCards().length === 2")
-        self.assertEqual(b.run("return [...document.querySelectorAll('#streams > .stategroup')].map(g => [g.id, g.querySelector('.groupband').textContent])"), [["group-talks", "Disc1"], ["group-closed", "Closed discussions1"], ["group-backlog", "Back0"]])
+        self.assertEqual(b.run("return [...document.querySelectorAll('#streams > .stategroup')].map(g => [g.id, g.querySelector('.groupband').textContent])"), [["group-talks", "Disc1"], ["group-closed", "Closed discussions1"], ["group-backlog", "Back0"], ["group-teamknow", "Know0"]])
         b.click("#band-closed")
         self.assertEqual(b.run("return [%s, %s]" % (GROUP % "talks", GROUP % "closed")), [[second], [first]])
         self.discussion(self.blake, first, b)

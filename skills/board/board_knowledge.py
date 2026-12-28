@@ -55,8 +55,18 @@ RULES_LEFT = "({count} more of the person's rules did not fit here. Read them wi
 # The fields of the head's metadata, in this order, and the entry's own name for each.
 METADATA = (("title", "title"), ("kind", "kind"), ("scope", "scope"), ("workspace", "workspace"), ("tags", "tags"), ("from-card", "fromCard"), ("from-stream", "fromStream"),
             ("from-item", "fromItem"), ("from-workspace", "fromWorkspace"), ("from-by", "fromBy"), ("from-date", "fromDate"), ("from-words", "fromWords"), ("from-draft", "fromDraft"), ("kept", "kept"), ("updated", "updated"), ("version", "version"),
-            ("on-ice", "onIce"), ("still-true", "trueOn"), ("skill", "skill"))
+            ("on-ice", "onIce"), ("still-true", "trueOn"), ("skill", "skill"),
+            # An entry that the person shared with their team, or took from it (board_team_knowledge.py): the card of the team and the team, the version there whose words the person
+            # said yes to, the mark of these words, and whose they are, "" for the person's own. `teamKept`: the card of which they kept the words as their own.
+            ("team-card", "teamCard"), ("team", "teamKey"), ("team-version", "teamVersion"), ("team-words", "teamWords"), ("team-from", "teamFrom"), ("team-kept", "teamKept"))
+# Characters without a shape. Persian, Hebrew, Arabic and emoji need the JOINERS and the VARIANTS, one at a place. The others are left out, with all that Unicode calls a control, a format or a private character.
+JOINERS, VARIANTS = "\u200c\u200d\u200e\u200f", "\ufe00-\ufe0f"
+NO_SHAPE = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\uffa0\U000e0000-\U000e0fff]|(?<=[" + JOINERS + "])[" + JOINERS + "]|(?<=[" + VARIANTS + "])[" + VARIANTS + "]")
+NOT_ASCII = re.compile("[^\x00-\x7f]+")
+NO_LETTER = re.compile("[\x00-\x08\x0b-\x1f\x7f]")
 FROM = tuple(field for _, field in METADATA if field.startswith("from"))
+TEAM = tuple(field for _, field in METADATA if field.startswith("team"))
+TIES = tuple("  " + key for key, field in METADATA if field in TEAM)
 WRITTEN = ("title", "description", "text", "tags", "kind", "scope")   # what the person or their agent writes
 
 
@@ -79,6 +89,14 @@ def workspace_of(project):
 
 def hash_of(text):
     return hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()
+
+
+def seen_as(text):
+    """Names the entry as a page has it before the person: the hash of its file without the lines that tie it to the team (TEAM). The board writes those by itself, also while a page shows the
+    entry, and that takes nothing from under the person's hand. The yes to the words is for the file as it is (`hash_of`)."""
+    end = text.find("\n---", 1)
+    head, rest = (text[:end], text[end:]) if text.startswith("---") and end > 0 else ("", text)
+    return hash_of("\n".join(line for line in head.split("\n") if line.partition(":")[0] not in TIES) + rest)
 
 
 def read_words(path):
@@ -152,6 +170,13 @@ def composed(entry):
     return "\n".join(head) + "\n---\n" + ("\n" + entry["text"] + "\n" if entry["text"] else "")
 
 
+def seen(text):
+    """The text without what a page does not show: a person could not see it, and an agent would read it. Every entry is read through this, and nothing is written but through it."""
+    shows = lambda letter: letter in JOINERS + "\ufe00\ufe01\ufe02\ufe03\ufe04\ufe05\ufe06\ufe07\ufe08\ufe09\ufe0a\ufe0b\ufe0c\ufe0d\ufe0e\ufe0f" or unicodedata.category(letter) not in ("Cc", "Cf", "Co", "Cs")
+    text = NO_LETTER.sub("", str(text or "").replace("\r\n", "\n").replace("\r", "\n"))
+    return text if text.isascii() else NO_SHAPE.sub("", NOT_ASCII.sub(lambda part: "".join(filter(shows, part.group())), text))
+
+
 def plain(value):
     """A value of the head: in quotes as `composed` writes it, or as a person wrote it in an editor."""
     value = value.strip()
@@ -180,8 +205,8 @@ def parsed(name, text):
                 found[key.strip()] = plain(value)
             elif inside:
                 metadata[key.strip()] = plain(value)
-    entry = {field: metadata.get(key, "") for key, field in METADATA}
-    entry.update(name=name, description=found.get("description", ""), text=body.strip("\n"), tags=[tag.strip() for tag in entry["tags"].split(",") if tag.strip()])
+    entry = {field: seen(metadata.get(key, "")) for key, field in METADATA}
+    entry.update(name=name, description=seen(found.get("description", "")), text=seen(body).strip("\n"), tags=[tag.strip() for tag in entry["tags"].split(",") if tag.strip()])
     entry["broken"] = not (entry["description"] and entry["kind"] in KINDS and entry["scope"] in SCOPES)
     entry["title"] = "" if entry["title"] == entry["description"] else entry["title"]
     return entry
@@ -232,7 +257,7 @@ def text_of(name):
 
 
 def entry_of(name, text, yes):
-    """The entry with what the board knows of it: `hash` of the file, `words` of what it says (title, sentence and text), and `confirmed`, whether these are the words the person said yes to. When they are not, `why`: the
+    """The entry with what the board knows of it: `hash`, which a press names as its `base` (seen_as), `words` of what it says (title, sentence and text), and `confirmed`, whether these are the words the person said yes to. When they are not, `why`: the
     file is no text (unreadable), the board lost the yes to these words (lost), or somebody else wrote in the file (changed)."""
     now, entry = hash_of(text), parsed(name, text)
     confirmed = yes.get(name) == now
@@ -240,7 +265,7 @@ def entry_of(name, text, yes):
     why = "" if confirmed else "unreadable" if readable(text) != text else "lost" if newest and name not in yes and damaged() and same_words(newest, entry) else "changed"
     if not confirmed:
         entry["skill"] = ticked(name)
-    return dict(entry, hash=now, confirmed=confirmed, why=why, words=words_of(entry))
+    return dict(entry, hash=seen_as(text), confirmed=confirmed, why=why, words=words_of(entry))
 
 
 def words_of(entry):
@@ -332,6 +357,13 @@ def tags_of(value):
 def checked(fields, own_tokens=()):
     """What was written, put in order, or Refused with what is wrong with it. A secret is looked for in the words as they were written."""
     refuse_secret(fields, own_tokens)
+    found = in_order(fields)
+    refuse_secret(found, own_tokens)   # letters without a shape may have stood in the middle of one
+    return found
+
+
+def in_order(fields):
+    fields = dict(fields, **{field: seen(fields.get(field)) for field in ("title", "description", "text")}, tags=[seen(tag) for tag in fields["tags"]] if isinstance(fields.get("tags"), list) else seen(fields.get("tags")))
     text = str(fields.get("text") or "").replace("\r\n", "\n").replace("\r", "\n").strip()
     if len(text) > TEXT_MAX:
         raise Refused(400, "the text has " + str(len(text)) + " characters, and at most " + str(TEXT_MAX) + " fit: keep what helps the next time")
@@ -352,13 +384,17 @@ def refuse_secret(fields, own_tokens=()):
             raise Refused(409, "Not kept: " + where + (" look like they hold " if where == "the tags" else " looks like it holds ") + kind + ". Take it out first")
 
 
-def new_name(title, avoid=(), never=()):
-    """A name from the title, with a number when another entry has it, or it is one of `avoid`, and with "-recipe" when it is one of `never`. A title without a Latin letter gets the day."""
+def plain_name(title):
     letters = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().lower()
     parts = re.findall(r"[a-z0-9]+", letters)
     while len(parts) > 1 and len("-".join(parts)) > NAME_MAX - 4:
         parts.pop()
-    name = "-".join(parts)[:NAME_MAX - 4] or "entry-" + now_text()[:10]
+    return "-".join(parts)[:NAME_MAX - 4]
+
+
+def new_name(title, avoid=(), never=()):
+    """A name from the title, with a number when another entry has it, or it is one of `avoid`, and with "-recipe" when it is one of `never`. A title without a Latin letter gets the day."""
+    name = plain_name(title) or "entry-" + now_text()[:10]
     name += "-recipe" if name in never else ""
     taken, number = {path.name for path in place().iterdir()} | set(avoid), 1
     while (name if number == 1 else name + "-" + str(number)) in taken:
@@ -371,20 +407,20 @@ def new_name(title, avoid=(), never=()):
 def unchanged(name, base):
     """The entry's words now, when they are those the person had before them. The caller holds the lock."""
     text = text_of(name)
-    if hash_of(text) != base:
+    if seen_as(text) != base:
         raise Refused(409, "This entry changed meanwhile, on another board or in its file. Your words are still here: look at the entry again")
     return text
 
 
-def put(name, entry, before=None, yes=True, new_words=True):
-    """Writes the entry, and with `new_words` as a version too. `yes`: the person said yes to these words. The caller holds the lock."""
+def put(name, entry, before=None, yes=True, new_words=True, updated=None):
+    """Writes the entry, and with `new_words` as a version too. `updated`: its last change, when this is none. `yes`: the person said yes to these words. The caller holds the lock."""
     set_aside_damaged()
     hashes, number, files = approved(), max(version_files(name), default=0), []
     if before is not None and hash_of(before) != hashes.get(name) and hash_of(before) not in [version["hash"] for version in versions(name)]:
         number += 1
         files.append((version_file(name, number), before))   # somebody wrote these in the file, and nothing of theirs is lost
     number += 1 if new_words else 0
-    text = composed(dict(entry, name=name, updated=now_text(), version=number))
+    text = composed(dict(entry, name=name, updated=updated or now_text(), version=number))
     if new_words:
         files.append((version_file(name, number), text))
     hashes.pop(name, None)
@@ -411,10 +447,10 @@ def delete(name, base):
                 draft_file(draft["id"]).unlink(missing_ok=True)
 
 
-def save(fields, project, name=None, base=None, source=None, own_tokens=(), elsewhere=False, avoid=(), never=(), check=None):
+def save(fields, project, name=None, base=None, source=None, own_tokens=(), elsewhere=False, avoid=(), never=(), check=None, team=None):
     """The person's yes to these words: a new entry, or those of `name` in place of the ones with the hash `base`. `source`: where a new one comes from (FROM).
     `elsewhere`: an entry of another workspace stays there. `avoid`, `never`: see new_name. `check`: may refuse the entry as it is about to be kept. The field `skill` is the
-    tick of a recipe (board_skills.py): without a word about it, it stays as the person said it last."""
+    tick of a recipe (board_skills.py): without a word about it, it stays as the person said it last. `team`: more of its fields, when the words come from the person's team."""
     tick, fields = fields.get("skill"), checked(fields, own_tokens)
     with locked():
         before = unchanged(name, base) if name else None
@@ -422,7 +458,8 @@ def save(fields, project, name=None, base=None, source=None, own_tokens=(), else
         entry = dict({field: (kept if name else source or {}).get(field) or "" for field in FROM}, **fields)
         project = kept["workspace"] if elsewhere and kept.get("workspace") else project
         entry["workspace"] = workspace_of(project) if entry["scope"] == "workspace" else ""
-        entry.update(onIce=kept.get("onIce", ""), kept=kept.get("kept") or now_text(), trueOn=now_text())
+        entry.update(onIce=kept.get("onIce", ""), kept=kept.get("kept") or now_text(), trueOn=now_text(), **{field: kept.get(field) or "" for field in TEAM})
+        entry.update(team or {})
         entry["skill"] = "yes" if entry["kind"] == "recipe" and (kept.get("skill") if tick is None else tick) else ""
         entry["name"] = name or new_name(fields["title"] or fields["description"], avoid, never)
         if check:
@@ -444,6 +481,15 @@ def still_true(name, base):
         if approved().get(name) != hash_of(before):
             raise Refused(409, "The words of this entry are not those you said yes to: look at them first")
         return put(name, dict(parsed(name, before), trueOn=now_text()), before, new_words=False)
+
+
+def tie(name, team, base=None):
+    """The entry says to which card of the team it belongs (`team`: the fields of TEAM), or with empty ones to none. That is no change of the entry: its words, its times and what a page holds of it
+    (seen_as) stay. `base`: refused when the entry is another one by now."""
+    with locked():
+        before = unchanged(name, base) if base else text_of(name)
+        entry = parsed(name, before)
+        return put(name, dict(entry, **team), before, approved().get(name) == hash_of(before), new_words=False, updated=entry["updated"])
 
 
 def lay_on_ice(name, base, on, project):
@@ -472,7 +518,17 @@ def size_of(text):
 def rules_of(entries, project):
     """The rules that hold for the sessions of this workspace, the oldest first, so that a new one never takes the place of another."""
     held = [entry for entry in entries if entry["kind"] == "rule" and entry["confirmed"] and not entry["broken"] and not entry["onIce"] and holds_in(entry, project)]
-    return sorted(held, key=lambda entry: (entry["kept"], entry["name"]))
+    return sorted(newest_of_each(held), key=lambda entry: (entry["kept"], entry["name"]))
+
+
+def newest_of_each(entries):
+    """Without an entry of the team in older words beside one in newer ones, as when the person took it in two workspaces: a session never has two versions of one card."""
+    best = {}
+    for entry in entries:
+        if entry["teamCard"]:
+            card, stands = (entry["teamKey"], entry["teamCard"]), (int(entry["teamVersion"]) if entry["teamVersion"].isdigit() else 0, entry["updated"])
+            best[card] = max(best.get(card, (stands, entry["name"])), (stands, entry["name"]))
+    return [entry for entry in entries if not entry["teamCard"] or best[(entry["teamKey"], entry["teamCard"])][1] == entry["name"]]
 
 
 def size_beside(rules_left=99):

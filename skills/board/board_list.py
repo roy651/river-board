@@ -47,14 +47,14 @@ SEARCH = "To search: {command} find \"<words>\" ."
 def listed(project, entries=None):
     """What the list is about: all that the person said yes to for this workspace and that is not on ice, but for the rules. The one changed last first."""
     entries = board_knowledge.listing() if entries is None else entries
-    return [entry for entry in entries if entry["kind"] != "rule" and entry["confirmed"] and not entry["broken"] and not entry["onIce"] and board_knowledge.holds_in(entry, project)]
+    return board_knowledge.newest_of_each([entry for entry in entries if entry["kind"] != "rule" and entry["confirmed"] and not entry["broken"] and not entry["onIce"] and board_knowledge.holds_in(entry, project)])
 
 
 # The lines.
 
 def full_line(entry):
-    """With the day on which the person last said that it is right."""
-    return "- " + entry["name"] + " | " + entry["kind"] + ", " + board_knowledge.last_yes(entry)[:10] + " | " + (entry["title"] + ": " if entry["title"] else "") + entry["description"]
+    """With the day on which the person last said that it is right, and with the name of the teammate whose words they took."""
+    return "- " + entry["name"] + " | " + entry["kind"] + ", " + board_knowledge.last_yes(entry)[:10] + (", from " + entry["teamFrom"] if entry["teamFrom"] else "") + " | " + (entry["title"] + ": " if entry["title"] else "") + entry["description"]
 
 
 def title_line(entry):

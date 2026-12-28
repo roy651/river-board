@@ -83,7 +83,7 @@ for (const [name, plain] of Object.entries({ explainCosts: () => "", drawExplain
   movedUp: () => false, placeKey: (s) => stateKey(s), doingPill: () => [], panelKey: null, drawPlacePanel() {}, holdPlaces() {}, cardsInView: () => [], letGo: () => false, leftFor: null, liveCardOf: () => "" }))
   if (!(name in globalThis)) globalThis[name] = plain;
 // Nor of the team's discussions, which test_discussions_page_0580.py shows.
-Object.assign(globalThis, { discCard: () => undefined, discCards: () => [], shownDiscs: () => [], withDiscs: (live) => live, discsDrawn() {}, showNewDisc() {}, drawAt() {}, unpostedWords: () => "", discs: { can: false, refused: [], left: [] } });
+Object.assign(globalThis, { discCard: () => undefined, discCards: () => [], shownDiscs: () => [], withDiscs: (live) => live, discsDrawn() {}, showNewDisc() {}, drawAt() {}, unpostedWords: () => "", usedLines: () => [], discs: { can: false, refused: [], left: [] } });
 // Nor of the files a card names, which test_open_file_0590.py shows.
 Object.assign(globalThis, { offerFiles: () => [], askForFiles() {}, forgetAsked() {}, loadOpenFolders() {} });
 // Nor of a team, whose tab test_team_tab_0560.py shows, nor of finished and waiting cards, notes to teammates, and where the person was (test_page_0430.py shows them).

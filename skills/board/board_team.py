@@ -97,7 +97,7 @@ SENT_KEPT = 500            # FYI notes remembered, the newest
 RESTORED_FILE = "team_restored"  # there while a restore's sharing question is not in team_state.json yet
 CACHE_FILE = "team_cache.json"  # in data/; its name in .gitignore matches it there
 TEAM_FILES = (TEAM_FILE, STATE_FILE, OUTBOX_FILE, QUARANTINE_FILE, SHARED_FILE, REMOVALS_FILE, SENT_FILE, RESTORED_FILE, CACHE_FILE, "team_cards/", "team_cards.json", "team_marks.json")  # the last three: board_shared.py
-FEATURES = "cards,shared,backlog"  # announced on the event stream, so the hub sends this board the team event, and those of discussions
+FEATURES = "cards,shared,backlog,knowledge"  # announced on the event stream, so the hub sends this board the team event, and those of discussions
 QUIET_SECONDS = float(os.environ.get("RIVER_BOARD_TEAM_QUIET_SECONDS", 5))  # cards go out after this long without a change ...
 COMPARE_LATER_SECONDS = 300  # after a put whose answer was lost: its bytes may reach the hub after a removal of the same card
 MOST_SECONDS = 30          # ... or this long after the first change, whichever comes first
@@ -578,6 +578,7 @@ class TeamLink:
         """The hub refused the token: the member was removed. Nothing more is sent or queued until a new join."""
         self.update_state(removed=True)
         self.state, self.error = REMOVED, "the hub refused this board's token (" + str(status) + "): leave, then join with a new invite"
+        self.shared.wake.set()  # its copy goes
 
     def require_link(self):
         if self.team() is None:
