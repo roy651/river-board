@@ -12,7 +12,6 @@ Each comes as {sid, agent, folder, name, at, doing, pid, place, board, why, belo
 `joined` is the session name that a joined folder has."""
 
 import os
-import shlex
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -163,12 +162,12 @@ def install_line(folder, adapter):
 
 def in_folder(copy, folder):
     """The start of a line that runs that copy's board.py for the folder."""
-    return "python3 " + shlex.join([str(copy / "skills" / "board" / "board.py"), "--project", str(folder)])
+    return board_platform.command_line(copy / "skills" / "board" / "board.py", "--project", folder)
 
 
 def join_line(folder, project, name):
     """What joins the folder to this board, as the person types it."""
-    return in_folder(PLUGIN, folder) + " join " + shlex.join([str(project), "--session", name])
+    return in_folder(PLUGIN, folder) + " join " + board_platform.typed(project) + " --session " + board_platform.typed(name)
 
 
 def setup_for(adapter, folder):

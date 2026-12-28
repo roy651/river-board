@@ -110,6 +110,14 @@ def wake_lines(output):
     return lines[1:]
 
 
+def stand_in(command, script):
+    """The command of a stand-in agent, as npm installs one: a shell script, and on Windows a .cmd beside it."""
+    command.write_text("#!/bin/sh\nexec '" + sys.executable + "' '" + str(script) + "' \"$@\"\n")
+    command.chmod(0o755)
+    if os.name == "nt":
+        command.with_suffix(".cmd").write_bytes(('@"' + sys.executable + '" "' + str(script) + '" %*\r\n').encode("utf-8"))
+
+
 def wait_until(condition, seconds, step=0.1):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:

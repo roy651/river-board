@@ -1105,7 +1105,7 @@ def init_command(adapter, folder):
     script = Path(__file__).with_name("board.py")
     if hasattr(adapter, "init_command"):
         return adapter.init_command(folder, script)
-    return "python3 " + board_platform.quoted_for_hooks(script) + " init --agent " + adapter.NAME + " --yes"
+    return board_platform.python_name() + " " + board_platform.quoted_for_hooks(script) + " init --agent " + adapter.NAME + " --yes"
 
 
 def tokens_in(result):

@@ -441,6 +441,20 @@ a team already stays on it. On the team's page, under Settings, an invite shows 
 `RIVER_BOARD_SOURCE` names another repository, such as a fork. The page for agents, [INSTALL.md](../INSTALL.md), has the same steps with
 `--dry-run` first and your yes before `--yes`.
 
+### On Windows
+
+Tried on a Windows machine with a stand-in for IBM Bob, not with Bob itself. The other agents were not tried there.
+
+- Install first: [Git for Windows](https://git-scm.com/download/win), Python 3.9 or later from [python.org](https://www.python.org/downloads) with "Add python.exe to PATH" ticked,
+  and Bob's shell, whose `bob` command has to answer in a new terminal. For recurring cards and the time of the morning digest also `py -m pip install tzdata`.
+- Paste the one line in Git Bash, in your project's folder (`cd /c/Users/...`), and end it with `sh -s -- --agent bob`: Codex's part needs a link, which
+  Windows lets few people make. PowerShell and cmd have no `sh`. After the install you can use any of them.
+- Bob's hooks start with the Python that ran the installer, since `python3` is often missing there. After you changed Python, run the line again.
+- The command is `~/.river-board/bin/river-board.cmd`, in Git Bash or PowerShell. There is no icon and no link in `~/.local/bin`.
+- The invite link of `--join` goes from `install.sh` to the installer in the environment, not over the standard input, which is the terminal there.
+- A name between two percent signs that is also a variable, such as `%OS%`, in the path of your home folder: Bob's hooks do not run there, since `cmd` puts the variable's value in its place.
+- Session meters are not available. The morning digest goes by UTC, since the board does not read Windows' own time zone.
+
 ### First steps
 
 On a board without a card the page shows the first steps with the agent the board is for (`board_steps.py`), each with its command to copy.

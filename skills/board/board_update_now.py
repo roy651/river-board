@@ -17,8 +17,10 @@ update that failed leaves the old one at work.
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from datetime import datetime, timezone
@@ -103,7 +105,7 @@ def agents_of_app(project):
     """(the agents to update, those left out): the ones whose hooks run from this copy, or the board's own when there are none.
     The installer stops at an agent whose command it does not find, so one that was removed from the machine is left out."""
     import board_init
-    import board_install  # needs a terminal's module, which Windows does not have; there is no such folder there either
+    import board_install
     names = [name for name in agent.AGENTS if name != "claude" and board_install.copy_in_use(name, project) == PLUGIN_ROOT] or [agent.current().NAME]
     here = board_init.installed()
     return [name for name in names if name in here], [name for name in names if name not in here]
@@ -111,7 +113,7 @@ def agents_of_app(project):
 
 def app_command(project, names):
     asked = [word for name in names for word in ("--agent", name)]
-    return ["sh", str(PLUGIN_ROOT / "install.sh"), "--yes", "--no-open", "--by-board", "--folder", str(project), "--app", str(app_folder()), *asked]
+    return [board_platform.git_sh(), str(PLUGIN_ROOT / "install.sh"), "--yes", "--no-open", "--by-board", "--folder", str(project), "--app", str(app_folder()), *asked]
 
 
 def offer(project, install, published, clone, working):
@@ -217,7 +219,14 @@ def start_board(project, plugin):
 
 
 def update_app(project, version):
-    run(app_command(project, agents_of_app(project)[0]), project, dict(os.environ, RIVER_BOARD_SOURCE=source()))
+    command = app_command(project, agents_of_app(project)[0])
+    folder = tempfile.mkdtemp(prefix="river-board-update-")
+    try:
+        if board_platform.windows():  # it moves no folder in which a file is open, and sh has the script open to the end
+            command[1] = shutil.copy(command[1], folder)
+        run(command, project, dict(os.environ, RIVER_BOARD_SOURCE=source()))
+    finally:
+        board_platform.remove_tree(folder, ignore_errors=True)
     return manifest_version(PLUGIN_ROOT)
 
 

@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
-from test_board import BoardTest, wait_until  # puts the skill's folder on the path
+from test_board import BoardTest, stand_in, wait_until  # puts the skill's folder on the path
 import board
 import agent_claude
 import board_doctor
@@ -55,8 +55,7 @@ class DriverTest(BoardTest):
         self.bob = Path(tempfile.mkdtemp(prefix="board-fakebob-"))
         command = self.bob / "bin" / "bob"
         command.parent.mkdir()
-        command.write_text("#!/bin/sh\nexec '" + sys.executable + "' '" + str(TESTS / "fake_bob.py") + "' \"$@\"\n")
-        command.chmod(0o755)
+        stand_in(command, TESTS / "fake_bob.py")
         for name in OUTSIDE:
             os.environ.pop(name, None)  # setUp of BoardTest patched os.environ, which puts them back
         os.environ.update(FAKE_BOB=str(self.bob), PATH=str(command.parent) + os.pathsep + os.environ["PATH"], PYTHONDONTWRITEBYTECODE="1")
@@ -828,8 +827,7 @@ class KilledServerTest(BoardTest):
     def test_a_killed_server(self):
         bob = Path(tempfile.mkdtemp(prefix="board-fakebob-"))
         (bob / "bin").mkdir()
-        (bob / "bin" / "bob").write_text("#!/bin/sh\nexec '" + sys.executable + "' '" + str(TESTS / "fake_bob.py") + "' \"$@\"\n")
-        (bob / "bin" / "bob").chmod(0o755)
+        stand_in(bob / "bin" / "bob", TESTS / "fake_bob.py")
         (bob / "plan.json").write_text(json.dumps({"turns": [[{"permit": "date -u"}], [{"say": "After the kill."}]]}))
         for name in OUTSIDE:
             os.environ.pop(name, None)

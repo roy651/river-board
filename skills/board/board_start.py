@@ -583,8 +583,9 @@ def serve(idle_seconds):
     except OSError:
         server = StartServer(0, token)  # the old port is taken: any free one
     board_server.write_server_file(place / STATE, server.server_port, token)
-    for name in ("SIGTERM", "SIGINT", "SIGHUP"):
-        signal.signal(getattr(signal, name), lambda number, frame: server.end())
+    for name in ("SIGTERM", "SIGINT", "SIGHUP"):  # Windows has no SIGHUP
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda number, frame: server.end())
     threading.Thread(target=server.end_when_idle, args=(idle_seconds,), daemon=True).start()
     server.serve_forever()
 
