@@ -42,7 +42,7 @@ OLDER = (409, {"error": "This page is older than the board. Reload it, then send
 class TeamChangeTest(test_teams_board.BoardsTest):
     """Alice, Dan and Cara on the first team. The next team is Mia's, with another Dan."""
 
-    next_team, got = test_teams_board.LeaveTest.next_team, test_teams_board.LeaveTest.got
+    next_team, between, got = test_teams_board.LeaveTest.next_team, test_teams_board.LeaveTest.between, test_teams_board.LeaveTest.got
 
     def setUp(self):
         super().setUp()
