@@ -842,9 +842,11 @@ same for all your workspaces, and outside every project.
   1. **The first screen** has a title and one sentence: what should be remembered. From a decision, a card or a line it is filled in as far as something stands there. **Next** looks for a secret in the two.
   2. **The second screen** has the rest: what it is, where it holds, more (why, an example, the steps), tags, and for a recipe the skill's tick. The board guesses it at once, without a model: the kind by the first words (always and never make a rule, "how to" a recipe) or by where it comes from,
      this workspace, and tags in use whose words occur. At the same moment the session of the card is asked for the rest, from the drawer the home session. Its answer fills the fields you have not touched, each with "by Claude" beside it, and nothing moves. You can save before it comes.
-     When no session was heard of for a day, or its commands do not reach the board, the guesses stay. From the drawer a home session that the board runs is not asked, since the board starts a turn for a card only.
+     The line above says so while the session listens or the board runs it. One that was heard of within a day is asked too, and until it is back the line names the board's guesses. When none was, or its commands do not reach the board, the guesses stay. From the drawer a home session that the board runs is not asked, since the board starts a turn for a card only.
+     After Back, other words in the title or the sentence begin anew: what a session wrote for the words before goes, and what you wrote stays.
+     Beside Save stands "Every session is given this." for a rule, and "All your agents get this as a skill." while a recipe has the tick.
   - **Save** is your yes to exactly these words. A press within a moment after the screen came, or after a session filled something in, keeps nothing.
-  - **Cancel**, and Escape, keep nothing: no draft, and no question to a session. An answer that comes later finds nothing. When you typed something it asks once, "Drop what you typed?". What you typed outlives a reload of the page. What was begun in a window that was closed goes after a day.
+  - **Cancel**, and Escape, keep nothing: no draft, and no question to a session. An answer that comes later finds nothing. When you typed something it asks once, "Drop what you typed?". What you typed outlives a reload of the page. What was begun in a window that was closed goes after a day, and Save in a window that stood open longer keeps the words all the same.
   - Of the same decision, card or line one entry is kept, also when two windows save it.
 - **A proposal**: a session can write one on its own, for example after you corrected it. It lies in the drawer with "Look at it" and "Delete", and nothing is kept before you press Save there.
 - **Changing** an entry shows everything on one screen, with Save and Cancel.
@@ -863,7 +865,7 @@ same for all your workspaces, and outside every project.
 - When the same entry is changed on two boards, the second one is refused, and shows how the entry reads now above your words.
 
 An entry is a folder with a file in the form of an [Agent Skill](https://agentskills.io/specification): `~/.river-board/knowledge/<name>/SKILL.md`, with `name`, `description` and, as `metadata`, `title`, `kind`, `scope`,
-`workspace` (the project's path), `tags`, `from-card`, `from-by`, `from-date` and `from-words`. `versions/` beside it holds every text you said yes to. `.approved.json` holds the hashes and
+`workspace` (the project's path), `tags`, `from-card`, `from-by`, `from-date`, `from-words` and `from-draft` (so that a Save whose answer was lost is not kept twice). `versions/` beside it holds every text you said yes to. `.approved.json` holds the hashes and
 `.drafts/` the proposals, and what was begun and is not saved yet. Moving a project: open its entries under "Of other workspaces", press Change... and "This workspace". Proposals of a folder that is not there any more are shown in every drawer.
 
 API: `GET /api/knowledge` (the drawer; `?name=` one entry with its older versions; `?find=` those a session finds; `?compare=1`), `POST /api/knowledge {action: keep, begin, draft, save, drop, ice, unice, delete, true, putback, takeover, get, used, word or right}`. All but `draft`, `get`

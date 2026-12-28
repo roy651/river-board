@@ -54,7 +54,7 @@ RULES_LEFT = "({count} more of the person's rules did not fit here. Read them wi
 
 # The fields of the head's metadata, in this order, and the entry's own name for each.
 METADATA = (("title", "title"), ("kind", "kind"), ("scope", "scope"), ("workspace", "workspace"), ("tags", "tags"), ("from-card", "fromCard"), ("from-stream", "fromStream"),
-            ("from-item", "fromItem"), ("from-workspace", "fromWorkspace"), ("from-by", "fromBy"), ("from-date", "fromDate"), ("from-words", "fromWords"), ("kept", "kept"), ("updated", "updated"), ("version", "version"),
+            ("from-item", "fromItem"), ("from-workspace", "fromWorkspace"), ("from-by", "fromBy"), ("from-date", "fromDate"), ("from-words", "fromWords"), ("from-draft", "fromDraft"), ("kept", "kept"), ("updated", "updated"), ("version", "version"),
             ("on-ice", "onIce"), ("still-true", "trueOn"), ("skill", "skill"))
 FROM = tuple(field for _, field in METADATA if field.startswith("from"))
 WRITTEN = ("title", "description", "text", "tags", "kind", "scope")   # what the person or their agent writes

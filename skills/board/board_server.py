@@ -343,7 +343,7 @@ STAND_IN = """
     shared: (act, body) => call("POST", "/api/shared/" + act, Object.assign({ page: true }, body)),
     onShared(callback) { sharedListeners.push(callback); },
     // What the person keeps (board_keep.py): the drawer, or one entry whole by its name, and {action: keep, draft, save, drop, ice, unice}.
-    knowledge: (name) => call("GET", "/api/knowledge" + (name ? "?name=" + encodeURIComponent(name) : "")),
+    knowledge: (name) => call("GET", "/api/knowledge" + (name ? "?name=" + encodeURIComponent(name) : "?page=1")),
     keepKnowledge: (body) => call("POST", "/api/knowledge", Object.assign({ page: true }, body)),
     onKnowledge(callback) { knowledgeListeners.push(callback); },
     // Uploads a pasted or dropped file as it is, and gives back {id, name, type, size}. The server checks its size.

@@ -165,18 +165,29 @@ def done(server, body, person):
 
 
 def save(store, project, body, tokens):
-    """The yes. The draft it was made from goes, once the entry is there. `version` names the draft that the page showed: a yes to another one counts for nothing."""
-    held = board_knowledge.read_draft(body["draft"]) if body.get("draft") else {}
-    if held.get("begun"):
-        refuse_twice(held["source"])     # the words are those that stood on the page, whatever a session wrote meanwhile
+    """The yes. The draft it was made from goes, once the entry is there. `begun`: the page began it (`begin`), and the words are those that stood there, whatever a session wrote
+    meanwhile, also when the draft is gone. Pressed again for the same draft, it answers with the entry that is there. `version` names the proposal that the page showed: a yes to
+    another one counts for nothing."""
+    held, begun, fields = held_draft(body["draft"]) if body.get("draft") else {}, body.get("begun") is True, body.get("fields") or {}
+    if begun:
+        kept = saved_from(body.get("draft"))
+        if kept:
+            if not board_knowledge.same_words(kept, board_knowledge.checked(fields, tokens)):
+                raise Refused(409, already(kept) + ", with other words. Change them there")
+            return {"entry": kept, "problems": []}
+        source = dict(held["source"] if held else start_of(store, project, body)[1], fromDraft=body.get("draft") or "")
+        refuse_twice(source)
+        held = dict(held or {"id": body.get("draft")}, source=source, entry="")
+    elif held is None:
+        raise Refused(409, "This proposal was saved or deleted in another window")
     elif held and body.get("version") != held.get("version"):
         raise Refused(409, "This proposal changed a moment ago. Look at it again")
-    name, fields = body.get("name") or held.get("entry"), body.get("fields") or {}
+    name = None if begun else body.get("name") or held.get("entry")
     avoid = board_skills.names_taken(fields.get("scope"), board_knowledge.workspace_of(project)) if fields.get("skill") and not name else ()
     entry = board_knowledge.save(fields, project, name=name, base=body.get("base"), source=held.get("source") or {"fromBy": "you", "fromDate": board_knowledge.now_text()[:10], "fromWorkspace": board_knowledge.workspace_of(project)}, own_tokens=tokens,
                                  elsewhere=body.get("elsewhere") is True, avoid=avoid, never=board_skills.COMMANDS if fields.get("kind") == "recipe" else (), check=board_skills.refuse_commands)
     problems = settled(entry["name"], also=(held.get("copy"),) if held.get("copy") else ())
-    if held:
+    if held.get("id"):
         drop(store, held["id"])
     return {"entry": entry, "problems": problems}
 
@@ -225,38 +236,58 @@ def start_of(store, project, body):
 
 
 def begin(store, project, body, tokens):
-    """Next: the person wrote title and sentence. What they wrote is checked, the board guesses the rest, and a session is asked for it. `draft`: they went back and pressed Next again,
-    and nobody is asked twice."""
+    """Next: the person wrote title and sentence. What they wrote is checked, the board guesses the rest, and a session is asked for it. `draft`: they went back and pressed Next again.
+    With the same words nobody is asked twice. With others it begins anew, since what a session wrote was for the words before, and its late answer finds nothing. {gone} when that draft
+    is not there any more. `rest`: what stands on the second screen already, from a proposal that is gone. Then there is nothing to ask."""
     given = body.get("fields") or {}
     title, sentence = str(given.get("title") or "").strip(), given.get("description")
     words = {"title": board_knowledge.one_line(title, "the title", board_knowledge.TITLE_MAX) if title else "", "description": board_knowledge.one_line(sentence, "the sentence", board_knowledge.SENTENCE_MAX)}
     board_knowledge.refuse_secret(words, tokens)
-    if body.get("draft"):
-        with board_knowledge.locked():
-            draft = board_knowledge.read_draft(body["draft"])
-            if not draft.get("begun"):
-                return {"draft": draft}      # a session's proposal stays as it wrote it until the person saves
-            fields = dict(draft["fields"], **words)
-            if not draft["written"]:
-                fields.update(guesses(fields, draft["guess"], body.get("kind")))
-            draft = board_knowledge.write_draft(dict(draft, fields=fields), tokens)
-        ask_again(store, draft)
-        return {"draft": draft}
+    before = held_draft(body["draft"]) if body.get("draft") else None
+    if body.get("draft") and before is None:
+        refuse_saved(body["draft"])
+        return {"gone": True}
+    if before and (not before.get("begun") or all(before["fields"][field] == value for field, value in words.items())):
+        return {"draft": before}      # a session's proposal stays as it wrote it until the person saves
     fields, source = start_of(store, project, body)
     refuse_twice(source)
     drop_forgotten(store, project)
-    asked = agent_there(store, source["fromStream"])
-    guess = fields["kind"] if source["fromStream"] else ""
+    rest = {field: value for field, value in (body.get("rest") or {}).items() if field in BY_A_SESSION}
+    asked, listens = ("", False) if rest else agent_there(store, source["fromStream"])
     fields = dict(fields, **words)
-    fields.update(guesses(fields, guess, body.get("kind")))
-    if fields["text"] == fields["description"]:
-        fields["text"] = ""
-    draft = {"id": board_knowledge.new_id(), "workspace": source["fromWorkspace"], "at": board_knowledge.now_text(), "fields": fields, "source": source, "entry": "", "asked": asked, "written": False, "begun": True, "guess": guess}
+    fields.update(rest or guesses(fields, fields["kind"] if source["fromStream"] else "", body.get("kind")))
+    fields["text"] = "" if fields["text"] == fields["description"] else fields["text"]
+    draft = {"id": board_knowledge.new_id(), "workspace": source["fromWorkspace"], "at": board_knowledge.now_text(), "fields": board_knowledge.checked(fields, tokens), "source": source, "entry": "", "asked": asked, "listens": listens, "own": bool(rest), "written": False, "begun": True}
     with board_knowledge.locked():
         draft = board_knowledge.write_draft(draft, tokens)
+    if before:
+        drop(store, before["id"])
     if asked:
         ask_the_agent(store, draft)
     return {"draft": draft}
+
+
+def held_draft(draft_id):
+    """The draft, or None when it is gone."""
+    try:
+        return board_knowledge.read_draft(draft_id)
+    except Refused:
+        return None
+
+
+def saved_from(draft_id):
+    """The entry that a Save made of this draft: its answer may not have reached the page, or another window with the same draft was first."""
+    return next((entry for entry in board_knowledge.listing() if entry["fromDraft"] == draft_id), None)
+
+
+def refuse_saved(draft_id):
+    kept = saved_from(draft_id)
+    if kept:
+        raise Refused(409, already(kept))
+
+
+def already(entry):
+    return "This is kept already, as \u201c" + (entry["title"] or entry["description"]) + "\u201d. You find it in the drawer"
 
 
 def guesses(fields, kind, chosen=None):
@@ -274,10 +305,11 @@ def refuse_twice(source):
     same = lambda entry: (entry["fromWorkspace"], entry["fromStream"], entry["fromItem"]) == (source["fromWorkspace"], source["fromStream"], source["fromItem"])
     kept = next((entry for entry in board_knowledge.listing() if same(entry)), None) if source.get("fromStream") and source.get("fromItem") != A_SESSION else None
     if kept:
-        raise Refused(409, "This is kept already, as \u201c" + (kept["title"] or kept["description"]) + "\u201d. You find it in the drawer")
+        raise Refused(409, already(kept))
 
 
 def drop_forgotten(store, project):
+    """What was begun in a window that is gone, or whose Cancel did not get here."""
     oldest = board_knowledge.iso(datetime.now(timezone.utc) - BEGUN_FOR)
     for draft in board_knowledge.drafts(project):
         if draft.get("begun") and str(draft.get("at")) < oldest:
@@ -291,20 +323,23 @@ def drop(store, draft_id):
 
 
 def agent_there(store, card_id):
-    """The name of the agent whose session has this card, else of the home session, when it can be asked, else "". It is asked as with any other reply of the person: a session that works now, or
+    """(the name of the agent whose session has this card, else of the home session, when it can be asked, else "", whether it hears of it now). It is asked as with any other reply of the person: a session that works now, or
     one without a waiter, reads it with its next wake or prompt. Nobody is there when the session was not heard of for a day, or when its commands cannot reach
     the board."""
     session = store.get("streams", card_id)["data"].get("owner") or store.home_session() if card_id else store.home_session()
     if not card_id and session in store.driver.driven_names():
-        return ""   # the board starts a turn for a card only
+        return "", False   # the board starts a turn for a card only
     sid, record = store.driver.newest_record(session)
     if session in store.waiting_sessions() or is_heard(store, session, sid, record):
         adapter = agent.AGENTS.get(record.get("agent")) or agent.current()
     else:
         adapter = None
-    if session in store.driver.driven_names():
+    driven = session in store.driver.driven_names()
+    if driven:
         adapter = store.driver.adapter_of(session) or adapter
-    return adapter.SHORT_NAME if adapter and getattr(adapter, "SHELL_REACHES_BOARD", True) else ""
+    if not adapter or not getattr(adapter, "SHELL_REACHES_BOARD", True):
+        return "", False
+    return adapter.SHORT_NAME, driven or session in store.waiting_sessions()
 
 
 def is_heard(store, session, sid, record):
@@ -329,15 +364,6 @@ def ask_the_agent(store, draft):
     store.write([{"op": "set", "collection": "items", "doc_id": ASKED + draft["id"], "data": item}])
 
 
-def ask_again(store, draft):
-    """Other words after Back, while the session has not read the question."""
-    with store.lock:
-        asked = store.get("items", ASKED + draft["id"])
-        words = {"title": draft["fields"]["title"], "sentence": draft["fields"]["description"]}
-        if asked and asked["data"].get("status") == "answered" and not asked["data"].get("seenAt") and any(asked["data"]["keep"][field] != value for field, value in words.items()):
-            ask_the_agent(store, draft)
-
-
 def answered(store, draft_id):
     with store.lock:
         if store.get("items", ASKED + draft_id):
@@ -359,7 +385,9 @@ def draft(store, project, body, person, tokens):
             held = board_knowledge.read_draft(body["draft"])
             if held.get("begun"):
                 given = {field: value for field, value in given.items() if field in BY_A_SESSION}
-                held["filled"] = sorted(set(held.get("filled") or []) | set(given))
+                if body.get("entry") or not given:
+                    raise Refused(400, "Title and sentence are the person's, and it is a new entry of theirs. Give only --kind, --scope, --tags and --text")
+                held.update(filled=sorted(set(held.get("filled") or []) | set(given)), by=body.get("agent") if isinstance(body.get("agent"), str) else "")
         else:
             held = {"id": board_knowledge.new_id(), "workspace": board_knowledge.workspace_of(project), "at": board_knowledge.now_text(), "entry": "", "asked": "",
                     "fields": {"title": "", "description": "", "text": "", "tags": [], "kind": "finding", "scope": "workspace"}, "source": session_source(store, project, body)}

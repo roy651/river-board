@@ -744,6 +744,8 @@ details.fold > .stack { margin-top: 10px; }
 .knowfirst > button { flex: none; }
 .knowby { font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--accent); }
 .knowalways, .knowdropask > span { align-self: center; font-size: 13px; }
+.knowalways { display: grid; }
+.knowalways > span { grid-area: 1 / 1; }
 .knowrow.proposal { border: 1px solid var(--line); border-radius: 4px; }
 #knowDo { flex: none; padding-top: 10px; border-top: 1px solid var(--line); }
 .linkbtn.keepbtn { color: var(--muted); font-size: 12px; }
@@ -8206,8 +8208,12 @@ function openKnow(title) {
   knowDialog.classList.remove("rest"); document.getElementById("knowTitle").textContent = title; knowNews("");
 }
 function closeKnow() { knowLook++; knowOpen = null; if (knowDialog.open) knowDialog.close(); render(); if (knowBack) focusFirst(knowBack, "knowNew"); knowBack = ""; }
-// Escape is Cancel. While the server answers, the dialog stays until it has.
-knowDialog.addEventListener("cancel", (ev) => { ev.preventDefault(); if (sendingNow.has("knowledge")) return; if (knowOpen && knowOpen.form) cancelKnow(); else closeKnow(); });
+// Escape is Cancel. While the server answers, the dialog stays until it has. The key is taken before the browser hears of it: Chromium lets a page refuse the closing of a dialog only
+// when another key or a press came before, so the second Escape in a row would close it. What closes it all the same finds it open again, as long as there is something to ask.
+function escapeKnow() { if (sendingNow.has("knowledge")) return; if (knowOpen && knowOpen.form) cancelKnow(); else closeKnow(); }
+knowDialog.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !ev.isComposing) { ev.preventDefault(); if (!ev.repeat) escapeKnow(); } });
+knowDialog.addEventListener("cancel", (ev) => { ev.preventDefault(); escapeKnow(); });
+knowDialog.addEventListener("close", () => { if (!knowOpen || knowDialog.open) return; if (knowOpen.form || sendingNow.has("knowledge")) knowDialog.showModal(); else closeKnow(); });
 // Cancel keeps nothing: what was typed, what was begun on the server and the question to a session go. Words of the person's own are asked about once, in the place of the buttons.
 function cancelKnow() {
   const open = knowOpen, row = document.getElementById("knowDo").lastElementChild;
@@ -8220,9 +8226,11 @@ function cancelKnow() {
   ask.append(el("span", null, "Drop what you typed?"), no, yes); row.replaceWith(ask); focusFirst("knowDropNo");
 }
 function dropBegun() {
-  const { form, draft } = knowOpen; forgetTyped(form); closeKnow();
-  if (draft && draft.begun) knowCall({ action: "drop", draft: draft.id }).catch(() => {});   // one that the server did not hear of goes by itself after a day
+  const { form, draft, f } = knowOpen, id = draft ? draft.begun && draft.id : f.draft; forgetTyped(form); closeKnow();   // on the first screen after a reload only the form knows of it
+  if (id) dropOnServer(id);
 }
+// A Cancel that does not get through is told again until it does. When the window goes before that, the server drops it after a day (board_keep.drop_forgotten).
+function dropOnServer(id) { knowCall({ action: "drop", draft: id }).catch(e => { if (e instanceof TypeError || e && e.noAnswer) setTimeout(() => dropOnServer(id), 5000); }); }
 function knowParts(body, buttons, wrong = "") {
   document.getElementById("knowBody").replaceChildren(...body);
   const row = el("div", "row"); row.append(...buttons);
@@ -8234,10 +8242,16 @@ function knowButton(id, words, look, press) {
   b.addEventListener("click", async () => {
     if (sendingNow.has("knowledge")) return;
     let refused = false;
-    await sendOnce("knowledge", async () => { try { await press(); } catch (e) { refused = true; wrongKnow(e && e.message || "the board's server did not answer"); } });
+    await sendOnce("knowledge", async () => { const free = holdFields(); try { await press(); } catch (e) { refused = true; wrongKnow(e && e.message || "the board's server did not answer"); } finally { free(); } });
     if (refused) { await readKnowledge(); knowFollows(); }
   });
   return b;
+}
+// Until the server has answered nobody writes in the fields, since the words would not go along.
+function holdFields() {
+  const held = [...document.querySelectorAll("#knowBody input, #knowBody textarea, #knowBody button")].map(e => { const how = e.matches("textarea, input:not([type=checkbox])") ? "readOnly" : "disabled"; return e[how] ? null : [e, how]; }).filter(Boolean);
+  for (const [e, how] of held) e[how] = true;
+  return () => { for (const [e, how] of held) e[how] = false; };
 }
 function wrongWords(e) { return e instanceof TypeError ? SERVER_DOWN : e && e.noAnswer ? NO_ANSWER : capitalSentence(e && e.message || "the board's server refused"); }
 function capitalSentence(words) { return words[0].toUpperCase() + words.slice(1) + (/[.!?]$/.test(words) ? "" : "."); }
@@ -8322,24 +8336,26 @@ function drawFirst(focus = "") {
   ready(); knowSays("What you keep, your agents know in later sessions."); focusFirst(focus || (f.title && !f.description ? "knowSentence" : "knowName"));
 }
 async function nextKnow() {
-  const open = knowOpen, { f } = open, ask = (draft) => knowCall(Object.assign({ action: "begin", fields: { title: f.title, description: f.description } }, open.what, draft ? { draft } : {}));
-  let answer; const before = open.draft ? open.draft.id : f.draft;
-  try { answer = await ask(before); } catch (e) { if (!before || !/is not there any more/.test(e && e.message)) throw e; open.by = {}; answer = await ask(""); }   // begun before a reload, and gone since
-  if (knowOpen !== open) { if (answer.draft.begun) knowCall({ action: "drop", draft: answer.draft.id }).catch(() => {}); return; }
+  const open = knowOpen, { f, draft } = open, ask = (more) => knowCall(Object.assign({ action: "begin", fields: { title: f.title, description: f.description } }, open.what, more));
+  const before = draft ? draft.id : f.draft, rest = draft && !draft.begun ? { kind: f.kind, scope: f.scope, text: f.text, tags: f.tags } : null;   // of a proposal: what stands in the form is the start
+  let answer = await ask(before ? { draft: before } : {});
+  if (answer.gone) answer = await ask(rest ? { rest } : {});   // begun before a reload, or a proposal that another window deleted
+  if (knowOpen !== open) { if (answer.draft.begun) dropOnServer(answer.draft.id); return; }
   open.draft = answer.draft;
-  if (answer.draft.begun) { f.draft = answer.draft.id; takeRest(answer.draft); if (Object.keys(f.touched).length) keepTyped(); }
-  drawRest();
+  if (answer.draft.begun) { if (f.draft !== answer.draft.id) open.by = {}; f.draft = answer.draft.id; takeRest(answer.draft); keepTyped(); }
+  drawRest(); knowFollows(true);   // what a session answered while this press was under way
 }
 // What the draft has, into the fields the person has not touched. Those a session filled in carry its name.
 function takeRest(draft) {
   const { f, by } = knowOpen, fields = fieldsOf(draft.fields); let took = 0;
-  for (const field of KNOW_REST) if (!f.touched[field]) { f[field] = fields[field]; if ((draft.filled || []).includes(field)) { by[field] = draft.asked || "a session"; took++; } }
+  for (const field of KNOW_REST) if (!f.touched[field]) { f[field] = fields[field]; if ((draft.filled || []).includes(field)) { by[field] = writerOf(draft); took++; } }
   return took;
 }
 function drawRest() {
   const open = knowOpen, { f, draft, source } = open; open.screen = 2; open.asks = null; open.since = Date.now(); knowDialog.classList.add("rest");
   const write = (field, value) => { f[field] = value; f.touched[field] = true; delete open.by[field]; keepTyped(); open.fill(); };
-  const { area, choice, tags } = knowFields(f, write), words = el("div", "knowfirst"), change = el("button", "small", "Change"), skill = el("div"), always = el("span", "knowalways", "Every session is given this.");
+  const { area, choice, tags } = knowFields(f, write), words = el("div", "knowfirst"), change = el("button", "small", "Change"), skill = el("div"), always = el("span", "knowalways"), everySession = el("span", null, "Every session is given this."), everyAgent = el("span", null, "All your agents get this as a skill."); let drawn = "";
+  always.append(everySession, everyAgent);   // both lie in one place, so that nothing moves when one comes
   change.type = "button"; change.id = "knowChange"; change.setAttribute("aria-label", "Change the title and the sentence"); change.addEventListener("click", () => { if (!sendingNow.has("knowledge")) drawFirst("knowName"); });
   const said = el("div"); said.append(...(f.title ? [el("b", null, f.title)] : []), el("div", null, f.description)); said.id = "knowWords"; said.tabIndex = -1; words.append(said, change);
   const text = area("text", "knowText", "More: why, an example, the steps", 8000, 6), note = el("div", "wait", "Claude Code replaces $1 and $ARGUMENTS in a skill."); note.id = "knowReplaces";
@@ -8351,9 +8367,14 @@ function drawRest() {
     for (const [id, field] of [["knowText", "text"], ["knowTags", "tags"]]) { const box = document.getElementById(id); if (box && box.value !== f[field]) box.value = f[field]; }
     for (const field of KNOW_REST) document.getElementById("knowby-" + field).textContent = open.by[field] ? "by " + open.by[field] : "";
     const used = f.tags.split(",").map(t => t.trim().toLowerCase()); for (const b of fields.tags.querySelectorAll("button")) b.disabled = used.includes(b.textContent);
-    const focus = document.activeElement && document.activeElement.id;
-    skill.replaceChildren(...(f.kind === "recipe" && know.skills ? [skillField(f, write), note] : [])); if (focus === "knowSkillTick") focusFirst(focus);
-    note.hidden = !(f.skill && /\$(?:ARGUMENTS|\d)/.test(f.text)); always.style.visibility = f.kind === "rule" ? "visible" : "hidden";
+    const isSkill = f.kind === "recipe" && !!know.skills, now = JSON.stringify([isSkill, f.scope, f.skill]);
+    if (now !== drawn) {   // not at each answer: a press on the tick can be half done
+      const focus = document.activeElement && document.activeElement.id;
+      skill.replaceChildren(...(isSkill ? [skillField(f, write), note] : [])); if (focus === "knowSkillTick") focusFirst(focus);
+      drawn = now;
+    }
+    note.hidden = !(f.skill && /\$(?:ARGUMENTS|\d)/.test(f.text));
+    everySession.style.visibility = f.kind === "rule" ? "visible" : "hidden"; everyAgent.style.visibility = isSkill && f.skill ? "visible" : "hidden";
   };
   knowParts([words, fields.kind, fields.scope, text, fields.tags, skill, ...(source ? fromLine(source) : [])],
     [knowButton("knowSave", "Save", "primary", saveKnow), knowButton("knowBackTo", "Back", null, () => drawFirst("knowName")), knowButton("knowCancel", "Cancel", null, cancelKnow), always]);
@@ -8362,11 +8383,13 @@ function drawRest() {
 // The line of a fixed height above: who fills in the rest.
 function sayRest() {
   const { draft } = knowOpen, filled = draft.written && (draft.filled || []).length;
-  if (!draft.begun) knowSays("A session proposes this. Change what you like.");
-  else if (filled) knowSays(Object.keys(knowOpen.by).length ? "Filled in by " + (draft.asked || "a session") + "." : (draft.asked || "A session") + " answered. What you wrote yourself stays.");
-  else if (draft.asked) knowSays(draft.asked + " is filling in the rest");
-  else knowSays("No session listens: these are the board\u2019s guesses");
+  if (!draft.begun) knowSays((draft.written ? "A session proposes this." : "You began this earlier.") + " Change what you like.");
+  else if (filled) knowSays(Object.keys(knowOpen.by).length ? "Filled in by " + writerOf(draft) + "." : capitalSentence(writerOf(draft) + " answered. What you wrote yourself stays."));
+  else if (draft.own) knowSays("The proposal is gone: this is a new entry");
+  else if (draft.asked && draft.listens) knowSays(draft.asked + " is filling in the rest");
+  else knowSays(draft.asked ? "The board\u2019s guesses, until " + draft.asked + " is back" : "No session listens: these are the board\u2019s guesses");
 }
+function writerOf(draft) { return draft.by || draft.asked || "a session"; }
 function knowSays(words) { knowNews(words); document.getElementById("knowNews").classList.add("says"); }
 
 // The form of a change, and of a session's other words for an entry: everything on one screen. `f` holds what stands in it, and `touched` the fields the person wrote in. Nobody but
@@ -8381,7 +8404,7 @@ function showForm(key, fields, title, more = {}) {
   focusFirst(f.description ? "knowText" : f.title ? "knowSentence" : "knowName");
 }
 function keepAllTyped() { try { sessionStorage.setItem(KNOW_TYPED, JSON.stringify(knowTyped)); } catch (e) {} }
-function keepTyped() { const { form, f } = knowOpen; if (Object.keys(f.touched).length) knowTyped[form] = f; else delete knowTyped[form]; keepAllTyped(); }
+function keepTyped() { const { form, f } = knowOpen; if (Object.keys(f.touched).length || f.draft) knowTyped[form] = f; else delete knowTyped[form]; keepAllTyped(); }
 // The words of the draft as the agent has them now, where they are not those of the form.
 function otherWords(f, draft) { const fields = fieldsOf(draft.fields); return Object.keys(fields).some(field => fields[field] !== f[field]) ? { fields, draft: true } : null; }
 const KNOW_FIELDS = { kind: "What it is", scope: "Where it holds", title: "Title", description: "Sentence", text: "More", tags: "Tags" };
@@ -8442,12 +8465,13 @@ async function saveKnow() {
   if (knowOpen.screen && Date.now() - knowOpen.since < KNOW_PAUSE) return;   // a second press on Next, or one that was on its way when a session filled in
   const open = knowOpen, { f, draft, name } = open, fields = { title: f.title, description: f.description, text: f.text, tags: f.tags, kind: f.kind, scope: f.scope === "other" ? "workspace" : f.scope, ...(f.kind === "recipe" ? { skill: !!f.skill } : {}) };
   let answer;
-  try { answer = await knowCall(Object.assign({ action: "save", fields }, draft ? Object.assign({ draft: draft.id }, draft.begun ? {} : { version: f.version }) : {}, name ? { name, base: f.base, elsewhere: f.scope === "other" } : {})); }
+  try { answer = await knowCall(Object.assign({ action: "save", fields }, draft ? Object.assign({ draft: draft.id }, draft.begun ? Object.assign({ begun: true }, open.what) : { version: f.version }) : {}, name ? { name, base: f.base, elsewhere: f.scope === "other" } : {})); }
   catch (e) {
     // Somebody else changed the entry: its words of now stand above the person's. In a change of their own they also stand in the fields the person did not write in, but
     // a draft keeps its words. The next press keeps what stands there.
     if (name && e && /changed meanwhile/.test(e.message)) { try { open.now = (await window.board.knowledge(name)).entry; if (!draft) takeUntouched(f, Object.assign(fieldsOf(open.now), f.scope === "other" ? { scope: "other" } : {})); f.base = open.hash = open.now.hash; keepTyped(); drawForm(); document.getElementById("knowBody").scrollTop = 0; } catch (x) {} }
     if (draft && e && /changed a moment ago/.test(e.message)) await readKnowledge();   // knowFollows shows the other words
+    if (draft && e && /in another window$/.test(e.message)) throw new Error(e.message + (name ? ". Change the entry itself, in the drawer" : ". To keep it as a new entry, press Back and Next"));
     throw e;
   }
   forgetTyped(open.form); await readKnowledge();
@@ -8462,15 +8486,15 @@ function knowNews(words, show = null) {
   document.getElementById("knowNews").classList.remove("says"); document.getElementById("knowNews").replaceChildren(...(words ? show ? [line, shows] : [line] : []));
 }
 function otherNews(other) { const open = knowOpen; knowNews((open.draft.asked || "A session") + " wrote other words for this.", () => { open.other = other; drawAgain(); document.getElementById("knowBody").scrollTop = 0; focusFirst("knowTake"); }); }
-function knowFollows() {
-  const open = knowOpen, busy = sendingNow.has("knowledge");   // a press of the person's own shows what came of it by itself
+function knowFollows(own = false) {
+  const open = knowOpen, busy = !own && sendingNow.has("knowledge");   // a press of the person's own shows what came of it by itself
   if (!open) return;
   if (open.draft && open.draft.begun) {
     const fresh = (know.begun || []).find(d => d.id === open.draft.id);
-    if (!fresh || busy || JSON.stringify(fresh) === JSON.stringify(open.draft)) return;
+    if (!fresh || busy || open.draft.written && !fresh.written || JSON.stringify(fresh) === JSON.stringify(open.draft)) return;
     const news = fresh.written && JSON.stringify([fresh.fields, fresh.filled]) !== JSON.stringify([open.draft.fields, open.draft.filled]); open.draft = fresh;
     if (news && takeRest(fresh)) open.since = Date.now();
-    if (Object.keys(open.f.touched).length) keepTyped();
+    keepTyped();
     if (open.screen === 2) { open.fill(); sayRest(); }
     return;
   }

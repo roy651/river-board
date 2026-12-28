@@ -16,6 +16,7 @@ was opened and what would have been offered on that day, for DAYS_KEPT days. An 
   an agent may see of the card (board_passed.py). `compare` gives card numbers and entries' names, no words of a card.
 """
 
+import contextlib
 import math
 import queue
 import re
@@ -52,7 +53,12 @@ def asked_for(server, query):
     if query.get("compare"):
         drop_gone(store)
         return compare(store, datetime.now(timezone.utc))
+    if not query.get("name") and query.get("find") is None:
+        with contextlib.suppress(OSError, Refused):
+            board_keep.drop_forgotten(store, project)
     found = board_keep.asked_for(project, query)
+    if not query.get("page"):
+        found.pop("begun", None)      # what the person has not saved yet is between them and the session that was asked
     if query.get("name"):
         found["entry"]["uses"] = uses_of(store, found["entry"])
     elif query.get("find") is None:
