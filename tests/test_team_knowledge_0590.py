@@ -36,9 +36,9 @@ FINDING = {"title": "Search is slow, " + WORD, "description": "The " + WORD + " 
 class OwnHome(test_team.Board):
     """A board whose person has a folder of their own for what they keep, as on a machine of their own."""
 
-    def __init__(self, test, title):
+    def __init__(self, test, title, river=None):
         super().__init__(test, title)
-        self.river = Path(tempfile.mkdtemp(prefix="team-river-"))
+        self.river = river or Path(tempfile.mkdtemp(prefix="team-river-"))
 
     def environment(self):
         return dict(super().environment(), RIVER_BOARD_HOME=str(self.river), CLAUDE_CONFIG_DIR="")
@@ -446,6 +446,38 @@ class DecideTest(KnowledgeCase):
         card = self.shares(**FINDING)
         first, second = self.uses(self.blake, card), self.uses(self.blake, card)
         self.assertEqual((first["entry"], second["again"], len(self.own(self.blake))), (second["entry"], True, 1))
+
+    def test_after_a_lost_answer_another_choice_is_not_dropped_without_a_word(self):
+        card = self.shares(**FINDING)
+        self.uses(self.blake, card)   # the answer did not reach the page, which still shows no entry of his
+        self.assertIn("changed meanwhile", self.uses(self.blake, card, 409, scope="me", base=None)["error"])
+        self.assertTrue(self.uses(self.blake, card, base=None)["again"])
+
+    def test_the_agents_of_another_workspace_do_not_have_it_with_this_one(self):
+        """One person with two boards on the team, and one folder for what they keep."""
+        with mock.patch.object(test_notes_clear_0550, "Board", lambda test, title: OwnHome(test, title, self.blake.river)):
+            second = self.joined("Blake at home")
+        card = self.shares(**FINDING)
+        self.until(lambda: card in self.rows(second))
+        name = self.uses(self.blake, card)["entry"]
+        self.assertEqual((self.row(self.blake, card)["status"], self.row(second, card)["status"]), ("used", "open"))
+        self.assertNotIn(name, self.ask_board(second, "list")["kept"])
+        everywhere = self.shares(**dict(FINDING, title="Prices"))
+        self.until(lambda: everywhere in self.rows(second))
+        self.uses(self.blake, everywhere, scope="me")
+        self.assertEqual(self.row(second, everywhere)["status"], "used")
+
+    def test_after_the_hub_went_back_to_a_backup_other_words_under_the_number_are_new(self):
+        card = self.shares(**FINDING)
+        name = self.uses(self.blake, card)["entry"]
+        self.hub.stop()
+        file = self.hub.data / "shared" / (card + ".json")
+        record = json.loads(file.read_text())
+        record["summary"]["text"], record["stamp"] = record["summary"]["text"].replace(WORD, SECOND), "another-stamp"
+        file.write_text(json.dumps(record))
+        self.hub.restart()
+        self.until(lambda: self.row(self.blake, card)["status"] == "changed", 30)
+        self.assertNotIn(SECOND, self.entry(self.blake, name)["text"])
 
     def test_a_used_entry_lies_in_ones_own_knowledge_like_any_other(self):
         card = self.shares(**FINDING)

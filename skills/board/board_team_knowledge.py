@@ -120,8 +120,8 @@ class TeamKnowledge:
     # What the person has of it.
 
     def entries(self):
-        """The person's entries that belong to a card of some team."""
-        return [entry for entry in board_knowledge.listing() if entry["teamCard"]]
+        """The person's entries that belong to a card of some team and hold in this workspace: what they use in another one, the agents here have not."""
+        return [entry for entry in board_knowledge.listing() if entry["teamCard"] and board_knowledge.holds_in(entry, self.project)]
 
     def tied(self, entries):
         """{card id: the person's entry of it}, for this team. The one kept last, when an older board made two of it."""
@@ -138,7 +138,8 @@ class TeamKnowledge:
         if entry:
             if offer is None and self.ended(entry):
                 return {"status": "ended", "aside": False}
-            if offer is None or entry["teamVersion"] in (str(offer["version"]), str(card["summary"]["version"])):
+            has = lambda words: entry["teamVersion"] == str(words["version"]) and (not entry["teamFrom"] or entry["teamWords"] == words["words"])   # another text stands under the number after the hub went back to a backup
+            if offer is None or has(offer) or has(words_of(card, card["summary"])):
                 return {"status": "used", "aside": False}
             return {"status": "changed", "aside": bool(entry["onIce"]) or (mark.get("aside") or 0) >= offer["version"]}
         if offer is None:
@@ -357,7 +358,8 @@ class TeamKnowledge:
             if offer["problem"]:
                 raise Refused(409, offer["problem"])
             entry = self.entry_for(card_id)
-            if entry and entry["confirmed"] and not entry["onIce"] and (entry["teamVersion"], entry["teamWords"], mark_of(entry)) == (str(offer["version"]), offer["words"], offer["words"]):
+            as_chosen = entry and (body.get("base") == entry["hash"] or (entry["scope"], bool(entry["skill"])) == (body.get("scope"), body.get("skill") is True))
+            if as_chosen and entry["confirmed"] and not entry["onIce"] and (entry["teamVersion"], entry["teamWords"], mark_of(entry)) == (str(offer["version"]), offer["words"], offer["words"]):
                 return {"entry": entry["name"], "again": True, "problems": []}
             if entry and entry["hash"] != body.get("base"):
                 raise Refused(409, "Your own entry changed meanwhile. Look at it again")

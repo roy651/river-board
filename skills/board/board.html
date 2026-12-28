@@ -9462,7 +9462,7 @@ function drawTeamTop() {
   if (!shown) { document.getElementById("teamTop").hidden = true; body.replaceChildren(); return; }
   const link = team.link, parts = [...statusParts(link)];
   if (link.sharing === "asking") parts.push(consentParts(link));
-  if (!state.query && state.loaded >= COLLECTIONS.length && !state.streams.some(s => !s.archived && onTeamTab(s) && teamPlace(s) === "inbox")) parts.push(el("div", "empty", "Nothing in the inbox. Notes from colleagues land here, and the answers to yours that have no card to go to."));
+  if (!state.query && state.loaded >= COLLECTIONS.length && !state.streams.some(s => !s.archived && onTeamTab(s) && teamPlace(s) === "inbox") && !discCards().some(s => isFresh(s) || isEntry(s) && !s.disc.gone && s.disc.know.inbox)) parts.push(el("div", "empty", "Nothing in the inbox. Notes from colleagues land here, and the answers to yours that have no card to go to."));
   document.getElementById("teamTop").hidden = !parts.length && !unreachedWhen();
   body.replaceChildren(...parts);
 }
@@ -11668,7 +11668,7 @@ function entryNow(s, whole) {
   const parts = waiting ? [{ words: present, how: k.mayYes ? "yes" : "" }].concat(inUse ? [{ words: inUse, how: asks }] : []) : [{ words: inUse || present, how: whole.card.state === "old" ? "" : asks }];
   return { parts, since: Date.now(), key: JSON.stringify(parts.map(p => [p.words.version, p.words.words, p.how])) };
 }
-function entryAgain(s) { delete entryShown[s.id]; delete entryRead[s.id]; }
+function entryAgain(s) { for (const held of [entryShown, entryRead, entryPick]) delete held[s.id]; }
 // The line that says that somebody changed something meanwhile. It takes the place of the hint over the buttons, so nothing moves.
 function entryNews(s, whole) {
   const line = el("div", "row entryhint"), show = el("button", "small", "Show it"), by = whole.know.present.by; line.setAttribute("role", "alert"); show.id = "entryshow-" + s.id;
@@ -11700,7 +11700,7 @@ function entryDecide(s, whole, words, how, shown, stale) {
     try {
       const answer = await window.board.shared(act, Object.assign({ card: s.disc.id, version: words.version }, body)); clearSendFailure(); await readDiscs();
       const now = discCard(s.id); if (now) await readDisc(now);
-      entryAgain(s); if (act === "use") { delete entryPick[s.id]; await readKnowledge(); }
+      entryAgain(s); if (act === "use") await readKnowledge();
       if ((answer.problems || []).length) h.wrong = answer.problems.join(" "); else if (said) sayBelow(said);
     } catch (e) { discWrong(h, e); await readDiscs(); }
   }).then(() => focusFirst(focus, "actions" + at));
@@ -11856,7 +11856,7 @@ function teamParts(entry) {
   if (k.card) { const line = el("div", "wait"), open = el("button", "linkbtn", from ? "Open it on the team's tab" : "Your team has it"); open.type = "button"; open.id = "knowOnTeam"; open.addEventListener("click", () => { if (!sendingNow.has("knowledge")) showOnTeam(k.card); }); line.append(...(from ? ["From " + from + ". "] : []), open); parts.push(line); }
   return { parts, asks };
 }
-function mayShare(entry) { const k = keptOf(entry); return discs.can && teamJoined() && state.canWrite && entry.confirmed && !entry.onIce && !entry.broken && !entry.teamFrom && !(k && k.card); }
+function mayShare(entry) { const k = keptOf(entry); return entry.here !== false && discs.can && teamJoined() && state.canWrite && entry.confirmed && !entry.onIce && !entry.broken && !entry.teamFrom && !(k && k.card); }
 const shareTries = {};   // name of an entry -> its press
 // The entry once more, whole, before it goes to the team, or beside what the team has of it.
 async function shareView(entry, held = null, why = "") {
@@ -11871,7 +11871,7 @@ async function shareView(entry, held = null, why = "") {
     await showEntry(entry.name, entry.kind === "rule" ? "Shared. It waits for a yes from one more person." : "Shared. Everybody on the team is offered it.");
   };
   openKnow(card ? "Share the change" : "Share with the team");
-  body.push(el("div", null, "Your team sees this text and your name." + (entry.kind === "rule" ? " A rule needs a yes from one more person" + (card ? " again" : "") + " before anybody is offered it." : "") + " Nothing else of the entry goes along: not the card it came from, nor its workspace."));
+  body.push(el("div", null, "Your team sees this text and your name." + (entry.kind === "rule" ? " A rule needs a yes from one more person" + (card ? " again" : "") + " before anybody is offered it." : "") + " Nothing else of the entry goes along: not the card it came from, nor its workspace." + (card ? " The version before can still be read there, until you erase it under Older versions." : "")));
   const text = entryText(entry, there); text.id = "shareText"; text.className += " present shared";
   if (there) body.push(el("div", "sub", "Your words now")); body.push(text);
   if (there) body.push(fold("sharethere-" + entry.name, "What the team has, by " + namesOf(there.by), [entryText(there, entry, 0)]));
