@@ -614,7 +614,7 @@ class TeamLink:
             return roster_error(Refused(401, REMOVED))
         back = "To come back you need a new invite from an admin, and are somebody new there." if gone["why"] == "removed" else \
             "Its files stay on the server" + (" until " + gone["until"] if gone.get("until") else " for 30 days") + ". Until then the owner of the server can bring the team back, and everybody needs a new invite then."
-        return how + ". The cards on your own board stay. " + back + " Leave, on the team's page, makes this board free for another team."
+        return how + ". The cards on your own board stay. " + back + " Leave makes this board free for another team."
 
     def unsettled(self):
         """Whether settle_removal has still to run: the copy of the discussions stays that long, for the titles in what is said."""

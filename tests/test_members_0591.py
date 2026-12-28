@@ -352,7 +352,7 @@ class BoardTest(PersonsBoard):
         self.assertEqual(self.page(self.alice, "remove", member="blake"), {"removed": "blake"})
         self.assertEqual(self.names(self.alice), ["Alice", "Cara"])  # from the hub's answer, at once
         self.assertEqual(self.off(blake), "Alice removed you from Team. The cards on your own board stay. To come back you need a new invite from an admin, and are somebody new there. "
-                                          "Leave, on the team's page, makes this board free for another team.")
+                                          "Leave makes this board free for another team.")
         self.until(lambda: self.names(cara) == ["Alice", "Cara"])
         self.assertEqual(blake.card("w3")["state"], "running")
         self.assertIn("removed from the team", blake.cli("team", "send", "--to", "alice", "--text", "Still here?").stderr)
@@ -411,7 +411,7 @@ class BoardTest(PersonsBoard):
         self.assertEqual(self.page(mia, "closeown", name="Platform")["keptDays"], 30)
         self.assertEqual(mia.team_state(), "removed from the team")  # at once, from the hub's answer
         words = " closed Platform. The cards on your own board stay. Its files stay on the server until " + IN_30_DAYS() + ". Until then the owner of the server can bring the team back, and everybody needs a new invite then. " \
-                "Leave, on the team's page, makes this board free for another team."
+                "Leave makes this board free for another team."
         self.assertEqual((self.off(mia), self.off(dan)), ("You" + words, "Mia" + words))
         self.assertIn("this team was closed", dan.cli("team", "send", "--to", "mia", "--text", "Still here?").stderr)
         self.assertEqual(self.alice.team_state(), "connected")

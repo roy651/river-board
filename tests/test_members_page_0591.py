@@ -83,6 +83,7 @@ class MembersPageTest(PersonsBoard, PeopleCase):
             b.run("setView('%s')" % view)
             b.click('[id^="tab-t:"]')
             b.until('document.getElementById("teamTopBody").textContent.startsWith("Alice removed you from Team. The cards on your own board stay.")')
+            self.assertEqual(b.run('return [...document.querySelectorAll("#teamTopBody button")].map(e => e.textContent)'), ["Leave"])  # beside the words that name it
         b.click('[id^="info-t:"]')
         self.assertIn("Alice removed you from Team.", b.run(BODY))
         self.assertEqual(b.run('return [...document.querySelectorAll("#teamBody button")].map(e => e.textContent)'), ["Leave"])  # no tab either: they had nothing to show but "Reading the cards"

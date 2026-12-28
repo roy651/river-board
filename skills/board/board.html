@@ -10166,6 +10166,7 @@ function drawTeamTop() {
   document.getElementById("streamsHead").hidden = shown;  // the groups there say what they are
   if (!shown) { document.getElementById("teamTop").hidden = true; body.replaceChildren(); return; }
   const link = team.link, parts = [...statusParts(link)];
+  if (offTeam(link) && !link.leaving) { const row = el("div", "row"); row.append(leaveButton(link)); parts.push(row); }  // beside the words that say so
   if (link.sharing === "asking") parts.push(consentParts(link));
   if (!offTeam(link) && !state.query && state.loaded >= COLLECTIONS.length && !state.streams.some(s => !s.archived && onTeamTab(s) && teamPlace(s) === "inbox") && !discCards().some(s => isFresh(s) || isEntry(s) && !s.disc.gone && s.disc.know.inbox)) parts.push(el("div", "empty", "Nothing in the inbox. Notes from colleagues land here, and the answers to yours that have no card to go to."));
   document.getElementById("teamTop").hidden = !parts.length && !unreachedWhen();
@@ -10251,17 +10252,18 @@ function unpostedWords(onTheirWay) {
   const count = onTheirWay + discs.refused.length + [...begun].reduce((n, id) => n + discWords(id).length, 0) + (form && form.reply.trim() ? 1 : 0);
   return count ? "\n\n" + plural(count, "text") + " of yours for discussions " + (count === 1 ? "is" : "are") + " not posted yet. " + (onTheirWay ? "What is on its way goes out first, if the server answers. " : "") + "What is not posted by then you can copy afterwards, on the page this button is on." : "";
 }
+function leaveButton(link) {
+  const leave = el("button", null, "Leave");
+  leave.addEventListener("click", () => { if (confirm(leaveQuestion(link))) teamCall("leave", undefined, leave).then(loadTeam, () => {}); });
+  return leave;
+}
 // The link line, on Settings: team, hub, the person's name and role, the link's state, the outbox, and Leave.
 function linkParts(link) {
   const line = el("div", "row"); line.id = "teamLinkLine";
   line.append(el("span", null, teamName(link) + " on " + link.hub + ", as " + link.name + (roleWords(link) ? " (" + roleWords(link) + ")" : "")),
     el("span", "presence " + (link.state === "connected" ? "online" : "idle"), offTeam(link) ? "ended" : link.state));
   if (link.outbox) line.append(el("span", "wait", link.outbox + " waiting to go out"));
-  if (!link.leaving) {
-    const leave = el("button", null, "Leave");
-    leave.addEventListener("click", () => { if (confirm(leaveQuestion(link))) teamCall("leave", undefined, leave).then(loadTeam, () => {}); });
-    line.append(leave);
-  }
+  if (!link.leaving) line.append(leaveButton(link));
   const parts = [line];
   if (!link.leaving && link.sharing === "on") {
     const own = Object.values(link.marks || {});

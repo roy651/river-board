@@ -605,7 +605,7 @@ class TeamTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: bob.team_state() == "removed from the team", 20))
         status, team = bob.call("GET", "/api/team")
         self.assertEqual((status, team["members"], team["rosterError"]), (200, None, "Somebody at the server's machine removed you from Team. The cards on your own board stay. "
-                         "To come back you need a new invite from an admin, and are somebody new there. Leave, on the team's page, makes this board free for another team."))
+                         "To come back you need a new invite from an admin, and are somebody new there. Leave makes this board free for another team."))
 
     def test_second_join_is_refused(self):
         alice = self.joined("Alice")
