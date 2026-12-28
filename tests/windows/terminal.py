@@ -87,7 +87,8 @@ def mintty(answer):
     user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
     end, answered = time.monotonic() + 90, False
     while time.monotonic() < end and "\nexit " not in tail(log).replace("\r", ""):   # mintty goes on in a process of its own
-        if "[Y/n]" in tail(log) and not answered:
+        if "What you write on a card" in tail(log) and not answered:  # the log gets whole lines, so the question is not in it yet
+            time.sleep(4)
             window = user32.FindWindowW("mintty", None)
             print("window", window)
             for letter in answer:
