@@ -28,10 +28,10 @@ RELEASED = "65181e4"  # river-board 0.59.1, which knows no private board
 
 
 class Wire:
-    """Hands every connection on to the team's server and keeps what was sent there. While `cut` is set, connections are refused."""
+    """Hands every connection on to the team's server and keeps what was sent there. While `cut` is set there is no way through."""
 
     def __init__(self, test, port):
-        self.sent, self.cut, self.to = [], threading.Event(), port
+        self.sent, self.cut, self.to, self.open = [], threading.Event(), port, []
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.port = self.listener.getsockname()[1]
         test.addCleanup(self.listener.close)
@@ -48,9 +48,18 @@ class Wire:
                 continue
             far = socket.create_connection(("127.0.0.1", self.to))
             kept = bytearray()
+            self.open += [near, far]
             self.sent.append(kept)
             for source, target, keep in ((near, far, kept), (far, near, None)):
                 threading.Thread(target=self.pump, args=(source, target, keep), daemon=True).start()
+
+    def cuts(self):
+        self.cut.set()
+        for end in self.open:
+            try:
+                end.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
 
     @staticmethod
     def pump(source, target, keep):
@@ -93,6 +102,11 @@ class PrivateCase(BacklogCase):
         self.page("/api/who-sees/set", area=self.boards["Hiring"], private=True)
         self.page("/api/who-sees/set", session="ops", private=True)
 
+    def tearDown(self):
+        """The name of the private board is private as well: whatever a test did, it is in nothing that was sent."""
+        self.assertEqual((self.wire.has("Hiring"), self.on_server("Hiring")), (False, False))
+        super().tearDown()
+
     def page(self, path, status=200, origin=True, member=None, **body):
         """A press on Alice's page. A browser names the page's address in Origin."""
         member = member or self.alice
@@ -132,10 +146,11 @@ class PrivateCase(BacklogCase):
         return json.loads(path.read_text()) if path.exists() else {}
 
     def settled(self):
-        """All that Alice's board has to send is with the server: a card written last is there."""
-        self.last = getattr(self, "last", 0) + 1
-        self.update("w12", summary="sentinel%d" % self.last)
-        self.until(lambda: self.on_server("sentinel%d" % self.last), 20)
+        """All that Alice's board has to send is with the server: a card written last is there, and one written after that, so that the batch of the first is through."""
+        for _ in range(2):
+            self.last = getattr(self, "last", 0) + 1
+            self.update("w12", summary="sentinel%d." % self.last)
+            self.until(lambda: self.on_server("sentinel%d." % self.last), 20)
 
     def tick_of(self, card_id):
         card = self.alice.card(card_id)
@@ -287,6 +302,84 @@ class WaysTest(PrivateCase):
             self.page("/api/who-sees/set", 404 if "area" in body else 400, **body)
         self.page("/api/who-sees/set", 400, area=hiring)
 
+    def test_the_name_goes_with_nothing_that_a_person_sends_or_the_board_tells(self):
+        """Notes and answers from each kind of card on Hiring, an archived one too, a card of the team that waits on one there, and one there that follows a colleague's."""
+        self.write(self.blake, "streams", "w5", no=5, title="Blake's offer", state="idle")
+        self.set_card("w1", no=1, title="Open there", area="Hiring")
+        self.set_card("w2", no=2, title="Archived there", area="Hiring", archived=True)
+        self.set_card("w3", no=1, sub=1, parent="w1", title="Under it", area="Web shop")
+        note = self.team(self.blake, "send", to=["alice"], text="Look at the offer.", expects="answer")["note"]
+        self.arrived(self.alice, note)
+        self.team(self.alice, "take", card="note-" + note, area=self.boards["Hiring"])
+        for number, card in enumerate(("w1", "w2", "w3", "note-" + note)):
+            self.team(self.alice, "send", to=["blake"], text="quaggaNote%d" % number, card=card, expects="answer")
+        self.team(self.alice, "reply", card="note-" + note, text="quaggaAnswer")
+        for number in range(4):
+            self.until(lambda: self.on_server("quaggaNote%d" % number))
+        self.until(lambda: self.on_server("quaggaAnswer"))
+        got = [doc["data"]["team"] for doc in self.blake.docs("streams").values() if isinstance(doc["data"].get("team"), dict)]
+        self.assertEqual([team for team in got if team.get("area")], [])
+        self.set_card("w4", no=4, title="Waits", area="Web shop")
+        self.assertEqual(self.alice.call("POST", "/api/block", {"card": "w4", "by": "W1"})[0], 200)
+        self.until(lambda: any(row["id"] == "w5" for row in self.alice.call("GET", "/api/team/cards?member=blake")[1]["cards"]), 20)
+        follows = lambda act, **body: self.assertEqual(self.alice.call("POST", "/api/team/" + act, dict(body, member="blake"))[0], 200)
+        follows("track", card="w5", filter={"kind": "any"})
+        self.set_card("w6", no=6, title="Waits on a colleague's", area="Hiring")
+        follows("blockedby", card="w6", on="w5")
+        self.write(self.blake, "streams", "w5", op="update", state="done")
+        self.until(lambda: self.alice.card("w6").get("news"))
+        self.act(self.alice, "link", self.opened(self.alice, title="Any talk"), work="w1")
+        self.settled()
+
+    def test_a_note_that_waits_for_the_server_loses_the_name(self):
+        self.page("/api/areas", action="add", name="Quaggamerger", session="home")
+        self.set_card("w1", no=1, title="There", area="Quaggamerger")
+        self.wire.cuts()
+        self.restarted(self.alice)  # no connection is left
+        self.team(self.alice, "send", to=["blake"], text="quaggaWaits", card="w1", expects="answer")
+        areas = self.alice.docs("meta")["areas"]["data"]["areas"]
+        self.page("/api/who-sees/set", area=areas[-1]["id"], private=True)
+        self.wire.cut.clear()
+        self.until(lambda: self.on_server("quaggaWaits"), 40)
+        self.settled()
+        self.assertEqual((self.wire.has("Quaggamerger"), self.on_server("Quaggamerger")), (False, False))
+
+    def test_a_session_that_renames_the_board_and_makes_another_of_the_name(self):
+        for body in ({"action": "rename", "id": self.boards["Hiring"], "name": "Hiring 2026"}, {"action": "add", "name": "Hiring", "session": "home"}):
+            self.assertEqual(self.alice.call("POST", "/api/areas", body)[0], 200)
+        self.cli("new-card", "w2", "quaggaSalaryTalk", "--board", "Hiring")
+        self.settled()
+        self.assertEqual((self.tick_of("w2"), self.wire.has("quaggaSalaryTalk")), ((True, "board"), False))
+
+    def test_while_the_server_is_away_nobody_is_let_in(self):
+        self.set_card("w1", no=1, title="quaggaCut", area="Hiring")
+        seen = self.page("/api/who-sees/ask", area=self.boards["Hiring"], private=False)["seen"]
+        self.wire.cuts()
+        asked = self.page("/api/who-sees/ask", area=self.boards["Hiring"], private=False)
+        self.assertIn("does not answer", asked["why"])
+        for given in (seen, asked["seen"]):
+            self.page("/api/who-sees/set", 409, area=self.boards["Hiring"], private=False, seen=given)
+        self.assertEqual(self.tick_of("w1"), (True, "board"))
+
+    def test_a_setting_that_cannot_be_read(self):
+        self.set_card("w1", no=1, title="quaggaUnread", area="Hiring")
+        self.set_card("w2", no=2, title="Seen before", area="Web shop")
+        self.settled()
+        self.alice.stop()
+        (self.alice.board_dir / "private_boards.json").write_text("{")
+        self.alice.start()
+        self.until(lambda: self.alice.team_state() == "connected", 30)
+        self.set_card("w3", no=3, title="quaggaLater", area="Web shop")
+        self.set_card("w4", no=4, title="quaggaPrivateLater", area="Hiring")
+        self.team(self.alice, "send", to=["blake"], text="quaggaStillWorks", card="w3", expects="answer")  # the person works on
+        self.until(lambda: self.on_server("quaggaStillWorks"))
+        self.assertEqual((self.wire.has("quaggaLater"), self.on_server("Seen before"), self.alice.call("GET", "/api/team")[1]["link"]["sharing"]), (False, True, "stopped"))
+        self.page("/api/who-sees/go-on", 403, origin=False)
+        self.page("/api/who-sees/go-on")
+        self.until(lambda: self.on_server("quaggaLater"), 20)
+        self.settled()
+        self.assertEqual((self.wire.has("quaggaUnread"), self.wire.has("quaggaPrivateLater"), self.on_server("Seen before")), (False, False, True))
+
     def test_a_new_board_with_the_choice(self):
         areas = self.page("/api/areas", action="add", name="Salaries", session="home", private=True)["areas"]
         self.set_card("w1", no=1, title="quaggaSalary", area="Salaries")
@@ -301,7 +394,7 @@ class WaysTest(PrivateCase):
         self.set_card("w1", no=1, title="Seen before", area="Web shop")
         self.settled()
         self.assertTrue(self.on_server("Seen before"))
-        self.wire.cut.set()
+        self.wire.cuts()
         self.page("/api/who-sees/set", area=self.boards["Web shop"], private=True)
         self.update("w1", summary="quaggaAway")
         self.restarted(self.alice)

@@ -2165,21 +2165,25 @@ board has a lock on its tab, and its cards say "Private, as this board is".
 
 - **How it works**: a private board gives each of its cards the Private tick, `private: true`, with `privateBy: "board"`. The board's server does it in the same write
   that makes the card or moves it there, whoever writes it. So all that holds for a private card holds for these.
-- **Making a board private** asks first: how many open cards it has, how many of them a colleague follows, and how many are work cards of the team. They leave the
-  team at once, as a card you tick yourself does. What colleagues saw they have seen.
+- **Making a board private** asks first: how many cards leave the team, a card under one of them on another board too, how many of them a colleague follows, and how many are work cards of the
+  team. They leave at once, as a card you tick yourself does. What colleagues saw they have seen. On a team whose cards are private by default, a public tick on that board is lost, and the question says so.
+- **The name of a private board** is private as well: no note, answer or card tells it to the team. That holds for each name it had while it was private.
 - **Letting the team see it** asks first too, and names the people and the cards that become visible. Cards you ticked private yourself stay private, and one that looks like
-  it holds a secret stays back. When a card or a colleague came in between, the board asks again.
+  it holds a secret stays back. When a card or a colleague came in between, the board asks again. While the team's server does not answer, a board is not opened, since nobody can say who is on the team.
 - **Moving a card** to a private board makes it private. From a private board to one of the team the page asks: "Keep it private" or "Let the team see it". In
   every other way (a session moves it, Undo, the board is removed) the card stays private, and a line in its chat says why.
 - **Only your press on the page changes it**, for a board or for a card that its board ticked. No command does.
-- The setting stays when the board is renamed, given to another session, or when you leave the team. A private board that was removed and is made again under the same name
-  is private again, unless you choose "The team" in the form.
-- Which boards are private stands in `.claude/board/private_boards.json`: `{areas: {id: name}, sessions: [name], home}`. When that file cannot be read, the board's server does not
-  start and says so. A snapshot does not hold the file: restored into another folder, a board is private when one of its cards has the board's tick.
+- The setting stays when the board is renamed, given to another session, or when you leave the team. A board that gets the name of a private one, made anew or renamed, by you or by a session, is
+  private too. Only "The team" in the form for a new board, or letting the team see the private board itself, makes the name the team's. In the form "Only you" stands there for such a name. A card
+  that carries the name in another way, such as `hiring` for "Hiring", is private as well.
+- Which boards are private stands in `.claude/board/private_boards.json`: `{areas: {id: [name]}, sessions: [name], home: [name]}`, with all names a board had while it was private.
+- **When that file cannot be read**, the board works on, no card goes to the team and none is taken away for it, and a line on top of the page says so. It names the boards that count as private: those on which every card is
+  private, and those without a card. Go on writes that down (the old file stays as `private_boards.json.broken`), and the cards go out again. Or mend the file and start the board's server again.
+- A snapshot does not hold the file. Restored into a folder that has none, a board is private when one of its cards has the board's tick.
 - **An older version** on the same folder keeps the cards private that are private. A card that it makes on a private board while it runs has no tick, so the team sees it
   until the newer version starts again and takes it back.
 
-API, for the page alone: `POST /api/who-sees/ask` and `/set` with `{area or session, private}`, and `seen` from the answer of `ask` to let the team see it. `ask` with
+API, for the page alone: `POST /api/who-sees/go-on`, and `/ask` and `/set` with `{area or session, private}`, and `seen` from the answer of `ask` to let the team see it. `ask` with
 `{card, area or session, subs}` is about a move, and `POST /api/move-area` takes its `seen` as `open`.
 
 ### The team's tab

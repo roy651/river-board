@@ -339,9 +339,10 @@ STAND_IN = """
     // {action: "close", id}. The server moves the area's cards along.
     changeAreas: (body) => call("POST", "/api/areas", Object.assign({ page: true }, body)),
     // Who sees the cards of a board (board_private.py), {area or session, private}: `ask` gives what the question says, {cards, tracked,
-    // linked} before it becomes private, and {people, cards, held, own, seen} before the team sees it. `ask` with {card, area or session,
+    // linked, ticked} before it becomes private, and {why, people, cards, held, own, seen} before the team sees it. `ask` with {card, area or session,
     // subs} is about a move there, and moveToArea takes its `seen` as `open`. `set` is the press, with `seen` when the team sees it then.
-    whoSees: { ask: (body) => call("POST", "/api/who-sees/ask", Object.assign({ page: true }, body)), set: (body) => call("POST", "/api/who-sees/set", Object.assign({ page: true }, body)) },
+    // `goOn` is the press when the file with the private boards could not be read.
+    whoSees: { ask: (body) => call("POST", "/api/who-sees/ask", Object.assign({ page: true }, body)), set: (body) => call("POST", "/api/who-sees/set", Object.assign({ page: true }, body)), goOn: () => call("POST", "/api/who-sees/go-on", { page: true }) },
     moveOut: (card) => call("POST", "/api/move-out", { card }),
     // Open again on a done or archived card, {card, text}: idle, and a text wakes the card's session.
     reopen: (body) => call("POST", "/api/reopen", body),
@@ -699,7 +700,10 @@ class Store:
             for file in folder.glob("*.json"):
                 doc = json.loads(file.read_text(encoding="utf-8"))
                 self.docs[name][doc["id"]] = doc
-        self.private_boards = board_private.read(data_dir.parent / board_private.FILE)
+        self.private_file = data_dir.parent / board_private.FILE
+        self.private_boards, self.private_problem = board_private.read(self.private_file)  # which boards are private, and why that cannot be read
+        if self.private_problem:
+            self.private_boards = board_private.by_the_cards(self.docs, self.areas(), self.home_session())
         self.number_old_items()
         self.follow_home()
         self.commit([], restore=True, tabs=board_tabs.sessions_in((name, doc_id, doc) for name in ("streams", "meta") for doc_id, doc in self.docs[name].items()))
@@ -950,9 +954,9 @@ class Store:
         given = [doc for collection, doc_id, doc in planned if collection == "meta" and doc_id == board_areas.DOCUMENT]
         before, home, was = self.areas(), self.home_session(), self.private_boards
         after = board_areas.entries_of(given[0]) if given else before
-        held = board_private.followed(was if boards is None else boards, before, after, home)
-        if restore:
-            held = board_private.told_by_a_snapshot(held, planned, {**self.docs["streams"], **self.private_gone}, after, home)
+        held = board_private.followed(was if boards is None else boards, after, home)
+        if restore and not self.private_file.exists():
+            held = board_private.told_by_a_snapshot(held, planned, after, home)
         planned, left = board_private.settle(planned, self.docs["streams"], was, held, before, after, home, opened or {}, restore or bool(given) or held != was)
         for card_id, board in left.items():
             line_id = self.new_id("talk")
@@ -961,9 +965,23 @@ class Store:
         return planned, held
 
     def keep_private_boards(self, held):
-        """The file goes first, before the cards: after a stop in between, the next start ticks what is missing and opens nothing."""
-        if held != self.private_boards:
-            board_team.private_write(self.data_dir.parent / board_private.FILE, held)
+        """The file goes first, before the cards: after a stop in between, the next start ticks what is missing and opens nothing. One that cannot be read stays as
+        it is until the person says how to go on."""
+        if held != self.private_boards and not self.private_problem:
+            board_team.private_write(self.private_file, held)
+
+    def write_private_boards_anew(self):
+        """The person's Go on (board_private.go_on). The file that could not be read stays beside it."""
+        with self.lock:
+            if self.private_problem:
+                try:
+                    with contextlib.suppress(FileNotFoundError):
+                        board_platform.replace(self.private_file, self.private_file.with_name(board_private.FILE + ".broken"))
+                    board_team.private_write(self.private_file, self.private_boards)
+                except OSError as error:
+                    raise Refused(500, "not written: " + str(error)) from error
+                self.private_problem = ""
+                self.announce_listening()
 
     def commit(self, planned, restore, tabs=(), boards=None, opened=None):
         """Writes the planned documents, all of them or none, and tells the open streams and the team link. `tabs`: sessions
@@ -981,10 +999,10 @@ class Store:
                     self.persist(collection, doc_id, doc)
             except OSError as error:
                 self.put_back(done)
-                if held != was:
-                    self.private_boards = was
+                self.private_boards = was
+                if held != was and not self.private_problem:
                     with contextlib.suppress(OSError):
-                        board_team.private_write(self.data_dir.parent / board_private.FILE, was)
+                        board_team.private_write(self.private_file, was)
                 raise Refused(500, "the batch was not applied: " + str(error)) from error
             for collection in dict.fromkeys(collection for collection, _, _ in planned if collection in SNAPSHOT_COLLECTIONS):
                 self.broadcast_docs(collection)
@@ -1467,7 +1485,7 @@ class Store:
                                                     "drive": self.driver.view() if self.driver else {},
                                                     "signIns": self.driver.sign_ins.view() if self.driver else {},
                                                     "offers": self.connect.for_page() if self.connect else [],
-                                                    "privateBoards": board_private.for_page(self.private_boards, self.areas(), self.home_session()),
+                                                    "privateBoards": dict(board_private.for_page(self.private_boards, self.areas(), self.home_session()), problem=self.private_problem),
                                                     "drivable": {adapter.SESSION_NAME: dict(drive_fields(adapter), problem=self.driver.problem(adapter) if self.driver else None, about=adapter.DRIVE_INFO, since=self.driver.since_of(adapter) if self.driver else None)
                                                                  for adapter in board_driver.driven_adapters()},
                                                     "steps": board_steps.for_page(self, self.pointer_file.parent.parent)}))
@@ -1846,8 +1864,8 @@ class Handler(BaseHTTPRequestHandler):
                     boards = self.person_says(body, board_private.with_board, store.private_boards, {"area": areas[-1]["id"]}, areas, store.home_session(), body["private"])
                 store.write(writes, boards=boards)
             self.send_json(200, {"areas": areas})
-        elif url.path in ("/api/who-sees/ask", "/api/who-sees/set"):
-            self.send_json(200, self.person_says(body, self.who_sees, url.path.endswith("/set"), body))
+        elif url.path in ("/api/who-sees/ask", "/api/who-sees/set", "/api/who-sees/go-on"):
+            self.send_json(200, self.person_says(body, self.who_sees, url.path.rsplit("/", 1)[1], body))
         elif url.path == "/api/move-out":
             # The page's ← on a card's grip: the same batch as board.py move-out, computed and written under one lock.
             store = self.server.store
@@ -1922,11 +1940,13 @@ class Handler(BaseHTTPRequestHandler):
         return move_area_writes(store.docs["streams"], store.areas(), str(body.get("card")), body.get("area"), body.get("session"),
                                 body.get("subs") is True, store.home_session(), datetime.now(timezone.utc))
 
-    def who_sees(self, sets, body):
+    def who_sees(self, action, body):
         store, link = self.server.store, self.server.team
-        if sets:
+        if action == "go-on":
+            return board_private.go_on(store, link)
+        if action == "set":
             return board_private.set_board(store, link, body)
-        people = board_private.people_of(link)
+        people = None if body.get("private") is True else board_private.people_of(link)
         if body.get("card") is None:
             return board_private.ask_board(store, link, body, people)
         with store.lock:
