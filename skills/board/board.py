@@ -179,6 +179,7 @@ import board_hooks
 import board_items
 import board_keep
 import board_knowledge
+import board_skills
 import board_notes
 import board_offers
 import board_overview
@@ -1282,7 +1283,7 @@ def wait(given, session):
             mark_read_handled(server, read)
         print_wake(meta_board(board), replies, due, compact, copy, versions, board_dir(project) / "attachments", notes,
                    phone_read(project, board, read), overview, shared, home, quota, named)
-        kept = board_hooks.kept_since(project, agent.current().session_id())
+        kept = board_hooks.kept_since(project, agent.current().session_id(), None)
         if kept:
             print(kept)
         return
@@ -2924,6 +2925,7 @@ def parse_arguments():
         know_word.add_argument("--" + said, dest="said", action="store_const", const=said)
     know_used.add_argument("--why")
     knowledge.add_parser("compare")
+    knowledge.add_parser("skills").add_argument("--remove", action="store_true")
     know_draft = knowledge.add_parser("draft")
     know_draft.add_argument("--draft")
     know_draft.add_argument("--entry")
@@ -3274,6 +3276,9 @@ def main():
     if args.command == "boards":
         list_boards(project)
         return
+    if args.command == "knowledge" and args.knowledge_command == "skills":
+        board_skills.command(args.remove)
+        return
     if args.command == "doctor":
         sys.exit(doctor(args.project, args.session, agent.AGENTS[args.agent] if args.agent else agent.current(), bool(args.agent)))
     if args.command == "init":
@@ -3412,7 +3417,7 @@ def main():
         since = parse_time(args.since) if args.since else board_digest.default_since(board_docs, now)
         if since is None:
             sys.exit("--since is an ISO time, such as 2026-12-17T07:00:00Z.")
-        digest = board_digest.build(board_docs, now, since, checked(*request(server, "GET", "/api/meters")), board_digest.without_titles(team_cache_file(project)))
+        digest = board_digest.build(board_docs, now, since, checked(*request(server, "GET", "/api/meters")), board_digest.without_titles(team_cache_file(project)), checked(*request(server, "GET", "/api/knowledge")).get("toConfirm", 0))
         print(json.dumps(digest, ensure_ascii=False) if args.format == "json" else board_digest.render_md(digest))
     elif args.command == "work":
         work_command(server, args)

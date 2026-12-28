@@ -337,9 +337,9 @@ def note_given(given, name, what):
 
 # The list of what else the person kept (board_list.py), once per conversation. What a conversation was told of stands beside its rules.
 
-def listed(folder, sid, room, again=False):
+def listed(folder, sid, room, again=False, at=None):
     """The list for a conversation that has none yet, or does not know it any more (`again`: its agent began it anew or shortened it), else what is new in it, or "".
-    What went out is noted, per entry (board_list.mark)."""
+    What went out is noted, per entry (board_list.mark). `at`: the session's own folder. What its agent has there as a skill (board_skills.py) does not stand in the list."""
     import board
     import board_knowledge
     import board_list
@@ -347,15 +347,24 @@ def listed(folder, sid, room, again=False):
         return ""   # a board that never ran has no folder to note it in: the start gives it, and no prompt does
     commands = not os.environ.get(DRIVEN_VARIABLE) or shell_reaches_board()
     known = None if again else list_given(folder, sid)
+    at = str(at or (known or {}).get("folder") or folder)   # a waiter does not know it
+    skills = skills_here(folder, at)
     if known is None:
-        text, stands = board_list.whole(folder, room, commands)
-        record = {"at": board_knowledge.now_text(), "entries": board_list.first_record(folder, stands)} if text else None
+        text, stands = board_list.whole(folder, room, commands, skills=skills)
+        record = {"at": board_knowledge.now_text(), "folder": at, "entries": board_list.first_record(folder, stands, skills)} if text or (skills and stands is not None) else None
     else:
-        text, entries = board_list.news(folder, known["entries"], room, commands)
+        text, entries = board_list.news(folder, known["entries"], room, commands, skills)
         record = dict(known, entries=entries) if entries != known["entries"] else None
     if record:
         when_printed(note_given, board.board_dir(folder) / GIVEN_FOLDER, sid + LIST_ENDING, record)
     return text
+
+
+def skills_here(folder, at):
+    import agent
+    import board_list
+    import board_skills
+    return board_skills.skills_of(board_list.listed(folder), folder, agent.current().NAME, at)
 
 
 LIST_ENDING = ".list.json"
@@ -386,7 +395,7 @@ def last_list(board_dir):
             newest = found
     if newest is None or not newest["entries"]:
         return None
-    how = [entry["stands"] for entry in newest["entries"].values()]
+    how = [entry["stands"] for entry in newest["entries"].values() if entry["stands"] != "skill"]
     return {"of": len(how), "in": len([one for one in how if one]), "sentences": how.count("sentence")}
 
 
@@ -401,7 +410,7 @@ def begins_anew(hook):
     return hook.get("source") in ("startup", "clear", "compact")
 
 
-def list_beside(folder, sid, hook, *parts):
+def list_beside(folder, sid, hook, at, *parts):
     """The list for an agent whose start hook also prints the rules, the board's status and what waits (`parts`), when it is there as long as in a message of its
     own. Else it comes with the first prompt."""
     import board_list
@@ -409,12 +418,12 @@ def list_beside(folder, sid, hook, *parts):
     if not folder:
         return ""
     rules, status, waiting = parts
-    room = board_list.ROOM - size_of(rules) - size_of(waiting) - min(size_of(status), STATUS_BESIDE)
-    if len(board_list.whole(folder, room)[0]) < len(board_list.whole(folder)[0]):
+    room, skills = board_list.ROOM - size_of(rules) - size_of(waiting) - min(size_of(status), STATUS_BESIDE), skills_here(folder, at)
+    if len(board_list.whole(folder, room, skills=skills)[0]) < len(board_list.whole(folder, skills=skills)[0]):
         if begins_anew(hook):
             forget_list(folder, sid)
         return ""
-    return listed(folder, sid, room, begins_anew(hook))
+    return listed(folder, sid, room, begins_anew(hook), at)
 
 
 STATUS_BESIDE = 2000      # characters of the board's status that the list leaves room for
@@ -625,13 +634,13 @@ def start(hook):
     if not adapter.REPLIES_THROUGH_HOOKS:
         line = joined(line, adapter.context("start", rules))
     if not server:
-        return line if not adapter.REPLIES_THROUGH_HOOKS else adapter.hook_output("start", joined(rules, list_beside(folder, sid, hook, rules, "", "")))
+        return line if not adapter.REPLIES_THROUGH_HOOKS else adapter.hook_output("start", joined(rules, list_beside(folder, sid, hook, hook_folder, rules, "", "")))
     try:
         seen(server, sid, "start", hook_folder, session)
     except OSError:
         if adapter.REPLIES_THROUGH_HOOKS:
             down = "river-board: this folder has a board, but its server is not running. Run: python3 " + str(BOARD_SCRIPT) + " start"
-            return adapter.hook_output("start", joined(down, rules, list_beside(folder, sid, hook, rules, down, "")))
+            return adapter.hook_output("start", joined(down, rules, list_beside(folder, sid, hook, hook_folder, rules, down, "")))
         return line
     if not adapter.REPLIES_THROUGH_HOOKS:
         return line
@@ -643,14 +652,14 @@ def start(hook):
     waiting = "" if os.environ.get(DRIVEN_VARIABLE) else replies_text(server, folder, session, sid)
     named = session_line(adapter, session)
     status = (named + "\n" if named else "") + text
-    return adapter.hook_output("start", in_room(joined(rules, list_beside(folder, sid, hook, rules, status, waiting)), status, waiting))
+    return adapter.hook_output("start", in_room(joined(rules, list_beside(folder, sid, hook, hook_folder, rules, status, waiting)), status, waiting))
 
 
 def start_list(hook):
     """Claude Code's second SessionStart hook: each has room of its own there, so the list of what the person kept does not take of the rules'."""
     import board_list
-    adapter, sid, _, folder, _, _ = server_of(hook)
-    return adapter.context("start", listed(folder, sid, board_list.ROOM, begins_anew(hook)))
+    adapter, sid, _, folder, _, at = server_of(hook)
+    return adapter.context("start", listed(folder, sid, board_list.ROOM, begins_anew(hook), at))
 
 
 def prompt(hook):
@@ -660,17 +669,17 @@ def prompt(hook):
     note_session(adapter, folder, hook)
     if not adapter.REPLIES_THROUGH_HOOKS:
         rules = changed_rules(folder, sid)
-        said = adapter.context("prompt", joined(rules, listed(folder, sid, board_list.ROOM - board_knowledge.size_of(rules))))
+        said = adapter.context("prompt", joined(rules, listed(folder, sid, board_list.ROOM - board_knowledge.size_of(rules), at=hook_folder)))
         if server:
             with contextlib.suppress(OSError):
                 seen(server, sid, "prompt", hook_folder, session)
         return said
     if not server:
-        return "" if os.environ.get(DRIVEN_VARIABLE) else adapter.hook_output("prompt", kept_since(folder, sid))
+        return "" if os.environ.get(DRIVEN_VARIABLE) else adapter.hook_output("prompt", kept_since(folder, sid, hook_folder))
     try:
         seen(server, sid, "prompt", hook_folder, session)
     except OSError:
-        return adapter.hook_output("prompt", kept_since(folder, sid))
+        return adapter.hook_output("prompt", kept_since(folder, sid, hook_folder))
     if os.environ.get(DRIVEN_VARIABLE) and str(hook.get("prompt") or "").startswith(SAID_NO):
         return ""  # what came since the turn began waits for the next one
     waiting = replies_text(server, folder, session, sid)
@@ -678,15 +687,15 @@ def prompt(hook):
     said, driven = (named + "\n" if named and waiting else "") + waiting, bool(os.environ.get(DRIVEN_VARIABLE))
     # A turn the board runs for nothing is not begun (board_handover.blocks), so changed rules go with a reply there. What that hands over is no hook's output.
     room = None if driven and getattr(adapter, "DRIVE_HANDS_OVER", False) else board_knowledge.ROOM
-    return adapter.hook_output("prompt", joined(said, kept_since(folder, sid, said, room) if waiting or not driven else ""))
+    return adapter.hook_output("prompt", joined(said, kept_since(folder, sid, hook_folder, said, room) if waiting or not driven else ""))
 
 
-def kept_since(folder, sid, beside="", room=None):
+def kept_since(folder, sid, at, beside="", room=None):
     """What the person keeps, for a session in the middle of its work: the rules when they changed, and then what else is new to it."""
     from board_knowledge import size_of
     from board_list import ROOM
     rules = changed_rules(folder, sid, beside, room)
-    return joined(rules, listed(folder, sid, ROOM - (size_of(joined(beside, rules)) if room else size_of(rules))))
+    return joined(rules, listed(folder, sid, ROOM - (size_of(joined(beside, rules)) if room else size_of(rules)), at=at))
 
 
 def compacted(hook):

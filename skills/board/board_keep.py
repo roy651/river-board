@@ -12,12 +12,15 @@ they write it themselves.
 import os
 import re
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import agent
 import board_doctor
+import board_git
 import board_knowledge
 import board_notes
 import board_passed
+import board_skills
 import board_waits
 from board_cards import Refused, is_on_ice, label_of
 
@@ -25,8 +28,11 @@ ONLY_THE_PERSON = "only the person keeps, changes or puts away their knowledge, 
 KIND_OF = {"decision": "decision", "card": "finding", "line": "finding"}   # what a draft is proposed to be
 ASKED = "keep-"                      # before a draft's id: the item that asks a session for its words
 HEARD_WITHIN = timedelta(days=1)
+MONTHS = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
+# A version (1.4, v3, version 12) or a date (2026-12-28, 12/28, 28 December, December 28, Dec 2026) in the words of an entry.
+SOON_WRONG = re.compile(r"\d+\.\d+|(?<![a-z])v\d|(?<![a-z])versions? \d|\d{4}-\d\d|\d{1,2}/\d{1,2}(?!\d)|\d{1,2}(?:st|nd|rd|th)?\.? (?:" + MONTHS + r")(?![a-z])|(?<![a-z])(?:" + MONTHS + r")\.? \d", re.I)
 A_SESSION = "a session"              # `fromItem` of a draft that a session wrote on its own, so that it is not taken for the card's
-SHORT = ("name", "title", "description", "tags", "kind", "scope", "workspace", "confirmed", "why", "broken", "onIce", "updated", "kept", "hash", "words", "fromStream", "fromItem", "fromWorkspace")
+SHORT = ("name", "title", "description", "tags", "kind", "scope", "workspace", "confirmed", "why", "broken", "onIce", "updated", "kept", "hash", "words", "skill", "trueOn", "fromStream", "fromItem", "fromWorkspace")
 TODO = ("The person wants to keep this. Write a title, one sentence (what it says, and when it matters) and tags for it, and shorten the text to what helps the next time. "
         "Kind: rule (what you must always or never do), decision, recipe (steps) or finding (what is true). Then run: {command} . "
         "It is a draft: the person reads it on the page and says yes there. Do not tell them about it, and close this item without a line on the card.")
@@ -34,8 +40,16 @@ TODO = ("The person wants to keep this. Write a title, one sentence (what it say
 
 # What the drawer shows.
 
-def short(entry, project):
-    return dict({field: entry[field] for field in SHORT}, here=board_knowledge.holds_in(entry, project), hasText=bool(entry["text"]))
+def short(entry, project, held=None):
+    return dict({field: entry[field] for field in SHORT}, here=board_knowledge.holds_in(entry, project), hasText=bool(entry["text"]), soonOld=bool(SOON_WRONG.search(" ".join([entry["title"], entry["description"], entry["text"]]))), **as_skill(entry, project, held))
+
+
+def as_skill(entry, project, held=None):
+    """What the page shows of a recipe's copies (board_skills.py): `copies`, and the folders in which something else has its name, for each scope, whether the tick is on or not."""
+    if entry["kind"] != "recipe":
+        return {}
+    taken = lambda scope, workspace: [one["folder"] for one in board_skills.copies_of(dict(entry, scope=scope, workspace=workspace, skill="yes", onIce="", broken=False), held) if one["state"] == "taken"]
+    return {"copies": board_skills.copies_of(entry, held), "taken": {"me": taken("me", ""), "workspace": taken("workspace", board_knowledge.workspace_of(project))}}
 
 
 def listing(project):
@@ -43,7 +57,9 @@ def listing(project):
     set_aside_damaged()
     entries = board_knowledge.listing()
     given, left = board_knowledge.fitting(board_knowledge.rules_of(entries, project))
-    return {"entries": [short(entry, project) for entry in entries], "drafts": drafts_here(project), "damaged": board_knowledge.damaged()[:1] if any(entry["why"] == "lost" for entry in entries) else [], "tags": tags_in_use(entries), "workspace": board_knowledge.workspace_of(project),
+    held, here = board_skills.record(), board_knowledge.workspace_of(project)
+    skills = {"me": board_skills.places("me", ""), "workspace": board_skills.places("workspace", here), "git": board_git.in_repository(project), "orphans": board_skills.orphans(entries, held)}
+    return {"entries": [short(entry, project, held) for entry in entries], "skills": skills, "drafts": drafts_here(project), "damaged": board_knowledge.damaged()[:1] if any(entry["why"] == "lost" for entry in entries) else [], "tags": tags_in_use(entries), "workspace": board_knowledge.workspace_of(project),
             "rules": {"count": len(given), "percent": board_knowledge.percent_of(given), "left": [rule["name"] for rule in left]}}
 
 
@@ -76,7 +92,7 @@ def one(name, project):
     set_aside_damaged()
     entry = board_knowledge.read(name)
     older = [version for version in board_knowledge.versions(name) if any(version[field] != entry[field] for field in board_knowledge.WRITTEN)]
-    return {"entry": dict(entry, here=board_knowledge.holds_in(entry, project)), "versions": [{field: version[field] for field in ("n", "hash", "title", "description", "tags", "kind", "scope", "text", "updated", "onIce")} for version in older]}
+    return {"entry": dict(entry, here=board_knowledge.holds_in(entry, project), **as_skill(entry, project)), "versions": [{field: version[field] for field in ("n", "hash", "title", "description", "tags", "kind", "scope", "text", "updated", "onIce")} for version in older]}
 
 
 def asked_for(project, query):
@@ -113,16 +129,23 @@ def done(server, body, person):
     elif action == "save":
         answer = save(store, project, body, tokens)
     elif action in ("ice", "unice"):
-        answer = {"entry": board_knowledge.lay_on_ice(body.get("name"), body.get("base"), action == "ice", project)}
+        entry = board_knowledge.lay_on_ice(body.get("name"), body.get("base"), action == "ice", project)
+        answer = {"entry": entry, "problems": settled(entry["name"])}
     elif action == "drop":
         board_knowledge.drop_draft(body.get("draft"))
         no_longer_asked(store, body.get("draft"))
         answer = {}
     elif action == "delete":
         board_knowledge.delete(body.get("name"), body.get("base"))
-        answer = {}
+        answer = {"problems": settled(body["name"])}
+    elif action == "true":
+        answer = {"entry": board_knowledge.still_true(body.get("name"), body.get("base"))}
+    elif action == "putback":
+        answer = board_skills.put_back(body)
+    elif action == "takeover":
+        answer = take_over(project, body, tokens)
     else:
-        raise Refused(400, "action is keep, draft, save, drop, ice, unice or delete")
+        raise Refused(400, "action is keep, draft, save, drop, ice, unice, delete, true, putback or takeover")
     store.tell_pages("knowledge", {})
     return answer
 
@@ -132,13 +155,42 @@ def save(store, project, body, tokens):
     held = board_knowledge.read_draft(body["draft"]) if body.get("draft") else {}
     if held and body.get("version") != held.get("version"):
         raise Refused(409, "This draft changed a moment ago. Look at it again")
-    name = body.get("name") or held.get("entry")
-    entry = board_knowledge.save(body.get("fields") or {}, project, name=name, base=body.get("base"), source=held.get("source") or {"fromBy": "you", "fromDate": board_knowledge.now_text()[:10], "fromWorkspace": board_knowledge.workspace_of(project)}, own_tokens=tokens,
-                                 elsewhere=body.get("elsewhere") is True)
+    name, fields = body.get("name") or held.get("entry"), body.get("fields") or {}
+    board_skills.refuse_commands(fields)
+    avoid = board_skills.names_taken(fields.get("scope"), board_knowledge.workspace_of(project)) if fields.get("skill") and not name else ()
+    entry = board_knowledge.save(fields, project, name=name, base=body.get("base"), source=held.get("source") or {"fromBy": "you", "fromDate": board_knowledge.now_text()[:10], "fromWorkspace": board_knowledge.workspace_of(project)}, own_tokens=tokens,
+                                 elsewhere=body.get("elsewhere") is True, avoid=avoid)
+    problems = settled(entry["name"], also=(held.get("copy"),) if held.get("copy") else ())
     if held:
         board_knowledge.drop_draft(held["id"])
         no_longer_asked(store, held["id"])
-    return {"entry": entry}
+    return {"entry": entry, "problems": problems}
+
+
+def settled(name, also=()):
+    """The copies of the recipe after a press on it. The entry is kept already, so whatever goes wrong here is said beside that."""
+    try:
+        return board_skills.settle(name, also)
+    except (OSError, Refused) as error:
+        return ["The skills of your agents were not brought up to date: " + ((error.strerror or type(error).__name__) if isinstance(error, OSError) else str(error)) + "."]
+
+
+def take_over(project, body, tokens):
+    """What somebody wrote in a copy of a recipe, as other words for it. It is a draft: the person says yes to it like to any other. With the yes the board's file may take the place
+    of the one it was made from (`copy`, its hash)."""
+    with board_knowledge.locked():
+        entry = board_knowledge.read(body.get("name"))
+        copy = board_skills.one_copy(entry, body)
+        if copy["state"] != "changed":
+            raise Refused(409, "Nobody changed this copy")
+        begun = next((draft for draft in board_knowledge.drafts(project) if (draft.get("entry"), draft.get("copy")) == (entry["name"], copy["hash"])), None)
+        if begun:
+            return {"draft": begun}
+        words = board_skills.words_in(entry["name"], board_knowledge.read_words(Path(copy["path"])))
+        fields = board_knowledge.checked(dict({field: entry[field] for field in board_knowledge.WRITTEN}, **words), tokens)
+        source = {"fromBy": "the changed file in " + copy["folder"], "fromDate": board_knowledge.now_text()[:10], "fromWorkspace": board_knowledge.workspace_of(project), "fromCard": "", "fromStream": "", "fromItem": A_SESSION, "fromWords": entry["fromWords"]}
+        draft = {"id": board_knowledge.new_id(), "workspace": source["fromWorkspace"], "at": board_knowledge.now_text(), "entry": entry["name"], "base": entry["hash"], "asked": "", "written": True, "fields": fields, "source": source, "copy": copy["hash"]}
+        return {"draft": board_knowledge.write_draft(draft, tokens)}
 
 
 def keep(store, project, body, tokens):

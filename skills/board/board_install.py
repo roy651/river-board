@@ -50,6 +50,7 @@ import board_init_antigravity
 import board_join
 import board_launcher
 import board_platform
+import board_skills
 import board_steps
 import board_trust
 import board_updates
@@ -613,11 +614,13 @@ def uninstall(args):
     projects = [project for project in listed_boards() if copy_in_use("antigravity", project) == plugin]
     claude = agent.AGENTS["claude"].installs(Path.cwd())
     launchers = board_launcher.made(plugin)
-    if not record and not connected and not projects and not launchers:
+    skills = [] if claude else board_skills.written_now()
+    if not record and not connected and not projects and not launchers and not skills:
         print("River Board is not in " + tilde(app) + ": there is nothing to take out.")
     else:
         takes = ["its files in " + tilde(app)] if record else []
         takes += [CONNECTS[name] for name in connected] + [CONNECTS["antigravity"] + " in " + tilde(project) for project in projects] + launchers
+        takes += ["the skills it wrote from your recipes, " + listed(skills)] if skills else []
         print("It takes out " + listed(takes) + ". Your boards stay: each is in its project, in .claude/board.")
         if args.dry_run:
             print("Nothing was changed: this was a dry run.")
@@ -628,6 +631,7 @@ def uninstall(args):
         if answer not in ("y", "yes"):
             raise Stop(LATER)
         let_turns_end([project for project, _ in running_boards(plugin)], asks=not args.yes)
+        changed = [] if claude else board_skills.remove_all()[1]
         for name in connected:
             run_board(HERE.parents[1], Path.cwd(), "init", "--undo", "--agent", name, "--yes")
         for project in projects:
@@ -650,6 +654,10 @@ def uninstall(args):
                 (own / board_updates.CACHE_FILE).unlink(missing_ok=True)
         board_init.remove_empty(own)
         print("River Board is taken out" + (", but for " + listed(stuck) + ", which could not be removed. Take it away yourself" if stuck else "") + ".")
+        if changed:
+            print("Left: " + listed(changed) + ". Somebody changed what River Board wrote there, or it could not be removed. Your agents go on reading it as a skill until you take it away.")
+    if claude and board_skills.stay_line():
+        print(board_skills.stay_line() + ". Do that before the plugin goes.")
     if claude:
         print("Claude Code's plugin stays. To take it out: claude plugin uninstall river-board@" + claude[0][0])
     return 0

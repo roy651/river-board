@@ -34,8 +34,9 @@ def words(**more):
 
 class FilesCase(unittest.TestCase):
     def setUp(self):
-        self.home, self.shop, self.other = (Path(tempfile.mkdtemp(prefix="know-" + name + "-")) for name in ("home", "shop", "other"))
-        patch = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.home)})
+        self.home, self.shop, self.other, self.person = (Path(os.path.realpath(tempfile.mkdtemp(prefix="know-" + name + "-"))) for name in ("home", "shop", "other", "person"))
+        # A recipe can become a skill in the home folder: no test may reach the person's own.
+        patch = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.home), "HOME": str(self.person), "CLAUDE_CONFIG_DIR": ""})
         patch.start()
         self.addCleanup(patch.stop)
 

@@ -36,6 +36,7 @@ import agent
 import board_doctor
 import board_init_antigravity
 import board_platform
+import board_skills
 
 AGENTS = agent.AGENTS
 agent_claude, agent_codex, agent_bob = AGENTS["claude"], AGENTS["codex"], AGENTS["bob"]
@@ -389,6 +390,9 @@ def undo(given, yes, project):
         return 1
     names = [given] if given in undoers else [name for name in undoers if name == "antigravity" or has_undo(name)] or list(undoers)
     done = [undoers[name](yes) for name in names]
+    stay = board_skills.stay_line()
+    if stay and yes:
+        print(stay)
     return 0 if all(done) else 1
 
 

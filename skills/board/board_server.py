@@ -2066,7 +2066,16 @@ def team_cache(link):
     return cache
 
 
-def run_server_cards(store, link):
+def old_entries(store, project):
+    """How many entries of what the person keeps ask whether they are still true. The digest comes also when that cannot be read."""
+    try:
+        return board_uses.count_to_confirm(store, project)
+    except Exception as error:
+        print("The old entries were not looked at: " + repr(error), file=sys.stderr, flush=True)
+        return 0
+
+
+def run_server_cards(store, link, project):
     """Makes the board's morning digest card once, then runs the cards the server runs itself (repeat.by "server")
     at the start and once a minute. See board_digest.py. A run that fails is tried again at the next minute. The
     digest's Team section reads the link's cache."""
@@ -2078,7 +2087,7 @@ def run_server_cards(store, link):
         print("The morning digest card was not made: " + repr(error), file=sys.stderr, flush=True)
     while True:
         try:
-            board_digest.run_due(store, meters=meters, team=lambda: team_cache(link))
+            board_digest.run_due(store, meters=meters, team=lambda: team_cache(link), to_confirm=lambda: old_entries(store, project))
         except Exception as error:
             print("The morning digest did not run: " + repr(error), file=sys.stderr, flush=True)
         try:
@@ -2150,7 +2159,7 @@ def main():
     server.team = board_team.TeamLink(server.store, board_dir, lambda: server.store.count("page"))
     server.team.own_tokens = [server.token]
     threading.Thread(target=stop_when_idle, args=(server.store, args.idle_seconds), daemon=True).start()
-    threading.Thread(target=run_server_cards, args=(server.store, server.team), daemon=True).start()
+    threading.Thread(target=run_server_cards, args=(server.store, server.team, project), daemon=True).start()
     threading.Thread(target=sync_work, args=(server.store,), daemon=True).start()
     threading.Thread(target=watch_presence, args=(server.store,), daemon=True).start()
     server.team.start()

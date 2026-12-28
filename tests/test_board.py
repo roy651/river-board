@@ -133,7 +133,7 @@ class BoardTest(unittest.TestCase):
         # server_script would start a newer installed copy). Headless Chrome gets REAL_HOME back.
         empty_home = Path(tempfile.mkdtemp(prefix="board-test-home-"))
         environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.board_home), "CLAUDE_PLUGIN_OPTION_CHECK_UPDATES": "false", "RIVER_BOARD_DIGEST_CARD": "off", "RIVER_BOARD_SIGN_IN_CHECK": "off", "RIVER_BOARD_RESULT_WAKE_SECONDS": "0", "RIVER_BOARD_RUN_AGENTS": "off",
-                                                   "CLAUDE_CODE_SESSION_ID": "", "HOME": str(empty_home)})
+                                                   "CLAUDE_CODE_SESSION_ID": "", "HOME": str(empty_home), "CLAUDE_CONFIG_DIR": ""})
         environment.start()
         self.addCleanup(environment.stop)
 
