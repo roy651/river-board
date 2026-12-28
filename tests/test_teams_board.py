@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_team3_page  # noqa: E402
 from test_board import CHROME  # noqa: E402
 from test_hub import HubFixture, shared, wait_until  # noqa: E402
-from test_team import Board, board_environment, older  # noqa: E402
+from test_team import Board, board_environment, of_the_page, older  # noqa: E402
 
 
 class BoardsTest(unittest.TestCase):
@@ -108,8 +108,9 @@ class OpenTest(BoardsTest):
         self.ok(self.alice, "POST", "/api/team/rename", {"name": "Core"})
         self.assertEqual(self.team(self.alice, lambda answer: answer["name"] == "Core")["name"], "Core")
         self.assertEqual(self.team(mia)["name"], "Platform")
-        self.assertEqual(self.refused(self.alice, "/api/team/close", {"team": teams["Platform"]["id"], "name": "Plat"})[0], 409)
-        self.ok(self.alice, "POST", "/api/team/close", {"team": teams["Platform"]["id"], "name": "Platform"})
+        self.assertEqual(of_the_page(self.alice, "close", team=teams["Platform"]["id"], name="Plat")[0], 409)
+        self.assertEqual(self.alice.call("POST", "/api/team/close", {"team": teams["Platform"]["id"], "name": "Platform"})[0], 403)  # a call that is not the page's
+        self.assertEqual(of_the_page(self.alice, "close", team=teams["Platform"]["id"], name="Platform")[0], 200)
         self.assertTrue(wait_until(lambda: mia.team_state() == "removed from the team", 10))
         # The board of a closed team leaves it, and is free for another.
         self.assertEqual(self.ok(mia, "POST", "/api/team/leave", {})["hubTold"], False)

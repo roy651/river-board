@@ -43,8 +43,8 @@ def close_team(link, body):
     return link.ask_hub("POST", "/api/teams/close", {"team": body.get("team"), "name": body.get("name")})
 
 
-# The two that nobody but the person does, by a press on the page (board_server.team_action). Neither waits in the outbox: without the
-# hub's answer nothing is done.
+# What the page alone asks for (board_server.team_action): a guard against an agent that does it by mistake, not against a program that means
+# to. None of it waits in the outbox: without the hub's answer nothing is done.
 
 def remove_member(link, body):
     """POST /api/team/remove {member}: an admin takes somebody out of the team. One who is out already is what was asked for."""
@@ -68,5 +68,5 @@ def close_own(link, body):
     return answer
 
 
-ACTIONS = {"open": open_team, "rename": rename, "pass": make_pass, "close": close_team}
-BY_THE_PERSON = {"remove": remove_member, "closeown": close_own}
+ACTIONS = {"open": open_team, "rename": rename, "pass": make_pass}
+BY_THE_PERSON = {"remove": remove_member, "closeown": close_own, "close": close_team}

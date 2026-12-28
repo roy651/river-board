@@ -249,6 +249,7 @@ def new_stamp():
 
 UNKNOWN_TOKEN = "unknown or revoked member token"
 ADMINS_ONLY = "only an admin may do this"
+OWNER_ONLY = "only the owner of this server may do this"
 
 
 class Refused(Exception):
@@ -355,9 +356,10 @@ def member_id_for(data, name):
     return candidate
 
 
-def new_invite(data, name, role, days=INVITE_DAYS, team_id="first"):
+def new_invite(data, name, role, days=INVITE_DAYS, team_id="first", by=None):
     """Writes an invite and returns (invite, token). The token is shown once; the file keeps its hash. `team_id` is the
-    team's, which the token names: the caller knows it, and nothing on the disk decides it."""
+    team's, which the token names: the caller knows it, and nothing on the disk decides it. `by` is the id of the admin who
+    makes it, and the invite works as long as they are one (Handler.join). One made with the command has none."""
     if not isinstance(role, str) or role not in ROLES:
         raise Refused(400, "role is member, manager, admin or manager,admin")
     if not isinstance(name, str) or not name.strip():
@@ -365,7 +367,7 @@ def new_invite(data, name, role, days=INVITE_DAYS, team_id="first"):
     token = secrets.token_urlsafe(24) + "." + team_id
     invite = {"id": secrets.token_hex(8), "name": name.strip()[:60], "createdAt": now_text(),
               "expiresAt": (datetime.now(timezone.utc) + timedelta(days=days)).isoformat(timespec="seconds").replace("+00:00", "Z"),
-              "usedAt": None, "tokenHash": token_hash(token)}
+              "usedAt": None, "tokenHash": token_hash(token), "by": by}
     invite.update(permission_fields("admin" in ROLES[role], "manager" in ROLES[role]))
     write_json(data / "invites" / (invite["id"] + ".json"), invite)
     return invite, token
@@ -856,6 +858,7 @@ class Hub:
         if not isinstance(client_id, str) or not CLIENT_ID.fullmatch(client_id):
             raise Refused(400, "every change needs a clientId of 8 to 64 letters, digits, - or _")
         with self.lock:
+            self.still_here(member_id)
             oldest = time.time() - CLIENT_DAYS * 86400
             if member_id not in self.clients:
                 kept = read_json(self.data / "clients" / (member_id + ".json"), {}) or {}
@@ -1122,6 +1125,12 @@ class Hub:
     def is_current(self, member_id):
         return (self.data / "members" / (member_id + ".json")).is_file() and not is_removed(self.data, member_id)
 
+    def still_here(self, member_id):
+        """Refuses a member who was removed, or left, since their request came in: the token is looked at before the body is read, and the
+        body can take its time. Called with the lock held, by all that a member changes."""
+        if not self.is_current(member_id):
+            raise Refused(401, UNKNOWN_TOKEN)
+
     def share(self, member, body):
         """POST /api/cards: drops first, then puts, each card checked alone (a bad one is refused by id, the rest
         applied), then `reconciled`, then the events these changes send (announce). A put is the card's whole latest
@@ -1141,9 +1150,7 @@ class Hub:
         hashes, dropped, refused, changed = {}, [], {}, False
         written = []  # (card id, the entry before, the entry after or None for a drop)
         with self.lock:
-            # Checked again under the lock: a put racing a removal is refused once the removal is in.
-            if not self.is_current(member_id):
-                raise Refused(401, UNKNOWN_TOKEN)
+            self.still_here(member_id)
             held = self.cards.setdefault(member_id, {})
             folder = self.data / "cards" / member_id
             # A board's full upload (it connects, joins or turns sharing on) seeds the change log: those lines are
@@ -1344,6 +1351,7 @@ class Hub:
             raise Refused(400, "member, card and target are ids")
         wanted = track_filter(body.get("filter"))
         with self.lock:
+            self.still_here(member["id"])
             entry = next((entry for _, shown, entry in self.visible(owner_id) if shown == card_id), None)
             if entry is None:
                 raise Refused(404, "no shared card " + card_id + " of " + owner_id)
@@ -1369,6 +1377,7 @@ class Hub:
         end. An untrack is never limited, so a board can always end a track it no longer has. Kept in memory: a
         restart starts the count again."""
         with self.lock:
+            self.still_here(member_id)
             hour_ago = time.monotonic() - 3600
             calls = [at for at in self.track_calls.get(member_id, []) if at > hour_ago]
             if len(calls) >= TRACK_CALLS_PER_HOUR:
@@ -1380,6 +1389,7 @@ class Hub:
         """POST /api/untrack: ends the caller's track, whether or not it existed."""
         owner_id, card_id, target = body.get("member"), body.get("card"), body.get("target")
         with self.lock:
+            self.still_here(member["id"])
             mine = self.tracks.get(member["id"], [])
             gone = [t for t in mine if (t["member"], t["card"], t["target"]) == (owner_id, card_id, target)]
             if not gone:
@@ -1923,9 +1933,6 @@ class TeamCards:
                 "take": self.take, "giveback": self.give_back, "done": self.done, "link": self.link, "unlink": self.unlink, "owner": self.hand_over, "delete": self.delete}
 
         def deliver():
-            # Checked again under the lock: a press racing a removal is refused once the removal is in.
-            if not self.hub.is_current(member["id"]):
-                raise Refused(401, UNKNOWN_TOKEN)
             try:
                 canonical(body)
             except UnicodeEncodeError:
@@ -2969,9 +2976,18 @@ class Teams:
         return {"member": {key: member[key] for key in ("id", "name", "role")}, "token": token, "team": team_info(folder)}
 
     def owner_on(self, team_id):
-        """The id of the member who owns the server when they are on this team, else None."""
-        owner = server_owner(self.root)
-        return owner.get("member") if owner.get("team") == team_id else None
+        """The id of the member who owns the server when they are on this team, else None: also when they left it."""
+        owner, hub = server_owner(self.root), self.hubs.get(team_id)
+        return owner.get("member") if owner.get("team") == team_id and hub and hub.is_current(str(owner.get("member"))) else None
+
+    @contextlib.contextmanager
+    def still_owner(self, hub, member):
+        """For what only the owner of the server does: looks again, with the locks held, whether the one who asks still is."""
+        with self.lock, hub.lock:
+            hub.still_here(member["id"])
+            if not self.is_owner(hub.id, member["id"]):
+                raise Refused(403, OWNER_ONLY)
+            yield
 
     def close(self, team_id, name, admin=None):
         """Closes a team, whose name says that it is meant. POST /api/teams/close: the owner of the server closes another team.
@@ -3106,7 +3122,7 @@ class Handler(BaseHTTPRequestHandler):
         if access == "admin" and not member["admin"]:
             raise Refused(403, ADMINS_ONLY)
         if access in ("owner", "owner or pass") and not teams.is_owner(self.hub.id, member["id"]):
-            raise Refused(403, "only the owner of this server may do this")
+            raise Refused(403, OWNER_ONLY)
         return member
 
     def body(self):
@@ -3193,7 +3209,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         hub, data = self.hub, self.hub.data
         if url.path == "/api/invites":
-            invite, token = new_invite(data, body.get("name"), body.get("role") or "member", team_id=hub.id)
+            with hub.lock:
+                still_admin(data, member)
+                invite, token = new_invite(data, body.get("name"), body.get("role") or "member", team_id=hub.id, by=member["id"])
             self.send_json(200, {"invite": public_invite(invite), "link": self.address() + "/join/" + token})
             return
         if url.path == "/api/remove":
@@ -3213,11 +3231,13 @@ class Handler(BaseHTTPRequestHandler):
             if not all(isinstance(value, bool) for value in wanted.values()):
                 raise Refused(400, "admin and manager are true or false")
             with hub.lock:
+                still_admin(data, member)
                 changed = set_permissions(data, body.get("member"), **wanted)
             self.send_json(200, {"member": {key: changed[key] for key in ("id", "name", "role") + PERMISSIONS}})
             return
         if url.path == "/api/presence":
             with hub.lock:
+                hub.still_here(member["id"])
                 seen = hub.seen.setdefault(member["id"], {})
                 seen["lastSeen"] = now_text()
                 if body.get("page") is True:
@@ -3234,7 +3254,10 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/cards":
             self.send_json(200, hub.share(member, body))
         elif url.path == "/api/team":
-            self.send_json(200, hub.set_team(body))
+            with hub.lock:
+                still_admin(data, member)
+                changed = hub.set_team(body)
+            self.send_json(200, changed)
         elif url.path == "/api/track":
             hub.count_track_call(member["id"])
             self.send_json(200, hub.track(member, body))
@@ -3246,14 +3269,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, hub.shared.press(member, url.path[len("/api/shared/"):], body))
         elif url.path == "/api/leave":
             with hub.lock:
+                hub.still_here(member["id"])
                 remove_member(data, member["id"], left=True)
             hub.settle_removed()
             self.send_json(200, {"left": member["id"]})
         elif url.path == "/api/passes":
-            made, token = self.server.teams.new_pass()
+            with self.server.teams.still_owner(hub, member):
+                made, token = self.server.teams.new_pass()
             self.send_json(200, {"link": self.address() + "/join/" + token + PASS_END, "expiresAt": made["expiresAt"]})
         elif url.path == "/api/teams/close":
-            self.send_json(200, self.server.teams.close(body.get("team"), body.get("name")))
+            with self.server.teams.still_owner(hub, member):
+                answer = self.server.teams.close(body.get("team"), body.get("name"))
+            self.send_json(200, answer)
         else:
             raise Refused(404, "no such address")
 
@@ -3280,6 +3307,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused(410, "this invite was used already")
             if datetime.fromisoformat(invite["expiresAt"].replace("Z", "+00:00")) <= datetime.now(timezone.utc):
                 raise Refused(410, "this invite has expired")
+            if invite.get("by") and not any(m["id"] == invite["by"] and m["admin"] and hub.is_current(m["id"]) for m in members(data)):
+                raise Refused(410, "whoever made this invite is no admin of the team any more: ask an admin for a new link")
             name = invite["name"]  # the admin named the person; the joiner cannot change it in phase 1
             zone = body.get("timeZone") if isinstance(body.get("timeZone"), str) else None
             member_token = secrets.token_urlsafe(32) + "." + hub.id
@@ -3298,7 +3327,8 @@ class Handler(BaseHTTPRequestHandler):
         `owner` is the owner of the server, who needs no pass, or None."""
         teams, address = self.server.teams, self.client_address[0]
         if owner is not None:
-            return teams.open(body)
+            with teams.still_owner(self.hub, owner):
+                return teams.open(body)
         teams.check_address(address, None)
         try:
             return teams.open(body, body.get("pass") if isinstance(body.get("pass"), str) else "")

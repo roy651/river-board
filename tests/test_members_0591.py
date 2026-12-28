@@ -6,7 +6,7 @@ Run from the plugin folder:
   python3 -m unittest discover -s tests -p test_members_0591.py
 """
 
-import http.client
+import contextlib
 import json
 import threading
 import time
@@ -18,11 +18,14 @@ from unittest import mock
 import test_team
 from test_backlog_0590 import BacklogCase
 from test_discussions_link_0580 import DiscussionCase, press
-from test_hub import river_hub
+from test_hub import river_hub, shared
 from test_hub_teams import ServerTest, tree
 from test_notes_clear_0550 import NotesCase, ago
 from test_team_knowledge_0590 import FINDING, KnowledgeCase
+import board
 import board_backlog
+import board_push
+import board_server
 import board_team
 import board_teams
 
@@ -110,6 +113,87 @@ class RemoveTest(HubTest):
         there = {path.stem for path in (self.folder() / "members").glob("*.json")}
         self.assertEqual(len(there & {"mia", "dan"}), 1, there)
 
+    def link(self, token, name="Gil", role="member"):
+        return self.ok("POST", "/api/invites", {"name": name, "role": role}, token)["link"]
+
+    def test_a_link_stops_working_with_the_admin_who_made_it(self):
+        """Dan keeps a link for himself. Without this he came back as an admin, removed Mia and closed the team."""
+        why = {"error": "whoever made this invite is no admin of the team any more: ask an admin for a new link"}
+        kept, of_mia, by_command = self.link(self.dan, "Dan", "admin"), self.link(self.mia), self.hub.command("invite", "--name", "Hal", "--team", self.id, "--url", "http://127.0.0.1:" + str(self.hub.port)).stdout.strip()
+        river_hub.set_permissions(self.folder(), "dan", admin=False)  # his permission is taken
+        self.assertEqual(self.hub.join(kept), (410, why))
+        river_hub.set_permissions(self.folder(), "dan", admin=True)
+        self.remove(self.mia, "dan")
+        self.assertEqual(self.hub.join(kept), (410, why))
+        self.assertEqual({path.stem for path in (self.folder() / "members").glob("*.json")}, {"mia", "eve"})
+        self.assertEqual((self.hub.join(of_mia)[0], self.hub.join(by_command)[0]), (200, 200))
+        again = self.person(self.mia, "Dan", "admin")  # somebody new with his name does not bring the link back
+        self.assertEqual(self.hub.join(kept), (410, why))
+        his = self.link(again, "Ina")
+        self.ok("POST", "/api/leave", {}, again)
+        self.assertEqual(self.hub.join(his), (410, why))
+
+    def test_a_link_from_before_goes_on_until_it_expires(self):
+        kept = self.link(self.dan)
+        for path in (self.folder() / "invites").glob("*.json"):
+            record = json.loads(path.read_text())
+            del record["by"]
+            path.write_text(json.dumps(record))
+        self.remove(self.mia, "dan")
+        self.assertEqual(self.hub.join(kept)[0], 200)
+
+    def test_a_request_begun_before_the_removal_changes_nothing_after_it(self):
+        """Every address that writes: Dan's head of the request is in, he is removed, and then the body comes."""
+        self.ok("POST", "/api/cards", {"put": [{"id": "w1", "card": shared("w1")}], "reconciled": True}, self.mia)
+        self.ok("POST", "/api/send", {"clientId": "to-dan-here", "to": ["dan"], "text": "hi"}, self.mia)
+        self.ok("POST", "/api/send", {"clientId": "from-dan-here", "to": ["mia"], "text": "hi"}, self.dan)
+        card = self.ok("POST", "/api/shared/create", {"clientId": "a-card-here", "kind": "discussion", "title": "Prices", "blocks": []}, self.dan)["card"]
+        bodies = {"/api/presence": {"page": True}, "/api/send": {"to": ["mia"], "text": "late"}, "/api/reply": {"noteId": "to-dan-here", "text": "late"}, "/api/take": {"noteId": "to-dan-here"},
+                  "/api/done": {"noteId": "to-dan-here"}, "/api/cards": {"put": [{"id": "w2", "card": shared("w2")}]}, "/api/track": {"member": "mia", "card": "w1", "target": "t", "filter": {"kind": "any"}},
+                  "/api/untrack": {"member": "mia", "card": "w1", "target": "t"}, "/api/ended": {"noteId": "from-dan-here"}, "/api/leave": {}, "/api/invites": {"name": "Dan", "role": "admin"}, "/api/remove": {"member": "eve"},
+                  "/api/role": {"member": "eve", "admin": True}, "/api/team": {"name": "Mine", "visibility": "private"}, "/api/close": {"name": "Platform"}}
+        writes = {path for (method, path), access in river_hub.ROUTES.items() if method == "POST" and access in ("member", "admin")}
+        bodies.update({path: {"card": card, "text": "late", "names": [], "kind": "discussion", "title": "late", "blocks": [], "version": 1, "state": "closed", "outcome": "x"} for path in writes if path.startswith("/api/shared/")})
+        self.assertEqual(set(bodies), writes, "a new address that writes needs its line here")
+        member = json.loads((self.folder() / "members" / "dan.json").read_text())
+        real, after = river_hub.Handler.body, []
+
+        def body(handler):
+            found = real(handler)
+            river_hub.remove_member(self.folder(), "dan", {"id": "mia", "name": "Mia"})
+            self.server.teams.hubs[self.id].settle_removed()
+            after.append(tree(self.folder()))
+            return found
+        for number, (path, said) in enumerate(sorted(bodies.items())):
+            river_hub.write_json(self.folder() / "members" / "dan.json", member)
+            for left in (self.folder() / "removed").glob("dan*"):
+                left.unlink()
+            with self.subTest(path), mock.patch.object(river_hub.Handler, "body", body):
+                status, answer = self.call("POST", path, dict({"clientId": "late-press-" + str(number)}, **said), self.dan)
+                self.assertEqual((status, (answer.get("gone") or {}).get("why")), (401, "removed"), answer)
+                self.assertEqual(tree(self.folder()), after[-1])
+        self.assertNotIn("dan", self.server.teams.hubs[self.id].seen)
+
+    def test_an_owner_who_left_meanwhile_opens_and_closes_nothing(self):
+        real = river_hub.Handler.body
+        for number, (path, said) in enumerate((("/api/passes", {}), ("/api/teams", {"team": "Mine", "name": "Alice"}), ("/api/teams/close", {"team": self.id, "name": "Platform"}))):
+            owner = self.hub.member("Olga", "admin")[1]
+            who = self.ok("GET", "/api/me", token=owner)["id"]
+            for left, wanted in ((False, 403), (True, 401)):
+                river_hub.set_owner(self.hub.root, "first", who)
+
+                def body(handler):
+                    found = real(handler)
+                    if left:
+                        river_hub.remove_member(self.hub.data, who, left=True)
+                    else:
+                        river_hub.set_owner(self.hub.root, "first", "alice")
+                    return found
+                with self.subTest(path=path, left=left), mock.patch.object(river_hub.Handler, "body", body):
+                    self.assertEqual(self.call("POST", path, said, owner)[0], wanted)
+        self.assertEqual({path.name for path in (self.hub.root / "teams").iterdir()}, {"first", self.id})
+        self.assertFalse(list((self.hub.root / "passes").glob("*.json"))[1:])  # the one that opened Platform
+
     def test_an_admin_who_is_none_any_more_removes_nobody(self):
         real = river_hub.Handler.body
 
@@ -120,7 +204,9 @@ class RemoveTest(HubTest):
         with mock.patch.object(river_hub.Handler, "body", body):
             self.assertEqual(self.remove(self.dan, "eve")[0], 403)
             river_hub.set_permissions(self.folder(), "dan", admin=True)
-            self.assertEqual(self.close(self.dan)[0], 403)
+            for path, said in (("/api/close", {"name": "Platform"}), ("/api/invites", {"name": "Gil"}), ("/api/role", {"member": "eve", "admin": True}), ("/api/team", {"name": "Mine"})):
+                self.assertEqual(self.call("POST", path, said, self.dan)[0], 403, path)
+                river_hub.set_permissions(self.folder(), "dan", admin=True)
         self.assertEqual(self.ok("GET", "/api/me", token=self.eve)["id"], "eve")
 
     def test_a_yes_and_words_of_theirs_stay_with_their_name(self):
@@ -183,6 +269,12 @@ class CloseTest(HubTest):
         self.assertEqual(self.close(bea, "Team")[0], 200)
         self.assertEqual(self.close(self.mia)[0], 409)
 
+    def test_an_owner_who_left_holds_no_team_open(self):
+        bea = self.hub.member("Bea", "admin")[1]
+        self.ok("POST", "/api/leave", {}, self.owner)
+        self.assertEqual(self.ok("GET", "/api/members", token=bea)["server"], {"owner": False, "ownerHere": None})
+        self.assertEqual(self.close(bea, "Team")[0], 200)
+
     def test_a_closed_team_is_whole_when_it_comes_back(self):
         """What the reference says of bringing a team back, and closing it a second time."""
         self.ok("POST", "/api/shared/create", {"clientId": "a-card-here", "kind": "discussion", "title": "Prices", "blocks": []}, self.mia)
@@ -239,13 +331,8 @@ class PersonsBoard(DiscussionCase):
 
     def page(self, who, action, status=200, **body):
         """What the page of this member's board gets for a press that the person alone does."""
-        connection = http.client.HTTPConnection("127.0.0.1", who.info["port"], timeout=30)
-        connection.request("POST", "/api/team/" + action, body=json.dumps(dict({"page": True}, **body)),
-                           headers={"Content-Type": "application/json", "X-Board-Token": who.info["token"], "Origin": "http://127.0.0.1:" + str(who.info["port"])})
-        response = connection.getresponse()
-        answer = json.loads(response.read())
-        connection.close()
-        self.assertEqual(response.status, status, answer)
+        got, answer = test_team.of_the_page(who, action, **body)
+        self.assertEqual(got, status, answer)
         return answer
 
     def names(self, member):
@@ -265,7 +352,7 @@ class BoardTest(PersonsBoard):
         self.assertEqual(self.page(self.alice, "remove", member="blake"), {"removed": "blake"})
         self.assertEqual(self.names(self.alice), ["Alice", "Cara"])  # from the hub's answer, at once
         self.assertEqual(self.off(blake), "Alice removed you from Team. The cards on your own board stay. To come back you need a new invite from an admin, and are somebody new there. "
-                                          "Leave, under Settings, makes this board free for another team.")
+                                          "Leave, on the team's page, makes this board free for another team.")
         self.until(lambda: self.names(cara) == ["Alice", "Cara"])
         self.assertEqual(blake.card("w3")["state"], "running")
         self.assertIn("removed from the team", blake.cli("team", "send", "--to", "alice", "--text", "Still here?").stderr)
@@ -324,11 +411,48 @@ class BoardTest(PersonsBoard):
         self.assertEqual(self.page(mia, "closeown", name="Platform")["keptDays"], 30)
         self.assertEqual(mia.team_state(), "removed from the team")  # at once, from the hub's answer
         words = " closed Platform. The cards on your own board stay. Its files stay on the server until " + IN_30_DAYS() + ". Until then the owner of the server can bring the team back, and everybody needs a new invite then. " \
-                "Leave, under Settings, makes this board free for another team."
+                "Leave, on the team's page, makes this board free for another team."
         self.assertEqual((self.off(mia), self.off(dan)), ("You" + words, "Mia" + words))
         self.assertIn("this team was closed", dan.cli("team", "send", "--to", "mia", "--text", "Still here?").stderr)
         self.assertEqual(self.alice.team_state(), "connected")
         self.assertEqual(self.team(dan, "leave")["left"], "Platform")
+
+    def test_nothing_of_the_colleagues_stays_with_a_removed_board(self):
+        """The copy on the disk, the digest and "Tracked by", from the moment the board knows: before any press on it."""
+        blake = self.joined("Blake")
+        self.hub.command("role", "--name", "blake", "--manager", "on")
+        for member in (self.alice, blake):
+            self.team(member, "share", answer="all")
+        self.write(self.alice, "streams", "w41", no=41, title="A quiet merger", state="you", news="All of it is settled")
+        self.write(blake, "streams", "w3", no=3, title="Prices", state="running")
+        self.until(lambda: "A quiet merger" in self.copy(blake) and '"insights": {' in self.copy(blake), 25)
+        self.until(lambda: self.alice.call("GET", "/api/team/card?member=blake&id=w3")[0] == 200, 20)
+        self.assertEqual(self.alice.call("POST", "/api/team/track", {"member": "blake", "card": "w3", "filter": {"kind": "any"}})[0], 200)
+        self.until(lambda: blake.card("w3").get("trackedBy"))
+        digest = lambda: blake.cli("digest", "--since", ago(days=1)).stdout
+        self.assertIn("W41", digest())
+        self.page(self.alice, "remove", member="blake")
+        self.off(blake)
+        self.until(lambda: "A quiet merger" not in self.copy(blake))
+        kept = json.loads(self.copy(blake))
+        self.assertEqual((kept["members"], kept["cards"], kept["overview"], kept["insights"], kept["server"]), (None, {}, None, None, None))
+        self.assertEqual((kept["teamName"], kept["memberId"]), ("Team", "blake"))
+        self.assertNotIn("W41", digest())
+        self.assertNotIn("trackedBy", blake.card("w3"))
+        found = [path.name for path in blake.board_dir.rglob("*") if path.is_file() and "quiet merger" in path.read_text(encoding="utf-8", errors="replace")]
+        self.assertEqual(found, [])
+
+    def copy(self, member):
+        path = member.board_dir / "data" / "team_cache.json"
+        return path.read_text() if path.exists() else ""
+
+    def test_leave_needs_no_server_once_it_said_so(self):
+        blake = self.joined("Blake")
+        self.page(self.alice, "remove", member="blake")
+        self.off(blake)
+        self.hub.stop()
+        self.assertEqual(self.team(blake, "leave"), {"left": "Team", "hubTold": False})
+        self.assertEqual(blake.team_state(), "not joined")
 
     def test_a_removal_while_the_leave_waits_ends_the_leave(self):
         """Blake left while the server was away. An admin removes them before their board gets through."""
@@ -411,13 +535,59 @@ class LinkWordsTest(unittest.TestCase):
         self.assertTrue(self.link.removed_words().startswith("Bob removed you from "))
 
     def test_an_answer_for_a_team_left_meanwhile_says_nothing_of_the_next(self):
-        def changes(*args, **more):
-            team = json.loads((self.board_dir / "team.json").read_text())
-            (self.board_dir / "team.json").write_text(json.dumps(dict(team, token="another", memberId="x")))
-            return 401, {"error": "unknown", "gone": {"why": "removed", "by": None}}
-        with mock.patch.object(board_team, "hub_request", changes), self.assertRaises(board_team.Refused):
-            self.link.ask_hub("GET", "/api/members")
-        self.assertFalse(self.link.removed())
+        """The board leaves and joins another team while a request is under way: its 401, and what it says of the team, are of the one before."""
+        first, gone = json.loads((self.board_dir / "team.json").read_text()), {"error": "unknown", "gone": {"why": "removed", "by": None}}
+
+        def onto_the_next(status, answer):
+            def asked(*args, **more):
+                (self.board_dir / "team.json").write_text(json.dumps(dict(first, token="another", memberId="x", team="Next")))
+                return status, answer
+            return asked
+
+        class Response:
+            status = 401
+            read = staticmethod(lambda: json.dumps(gone).encode("utf-8"))
+        stream = mock.Mock()
+        stream.getresponse = lambda: onto_the_next(401, gone)() and Response
+        body = {"team": {"name": "Team", "visibility": "public", "visibilityAt": "2026-12-28T10:00:00Z"}, "members": []}
+        ways = {"a press or the cache's pass": (401, gone, lambda: self.link.ask_hub("GET", "/api/members")), "the pass itself": (401, gone, lambda: self.link.refresh_cache(poll=True)),
+                "the stream": (401, gone, lambda: self.link.listen(first)), "cards": (401, gone, lambda: self.link.post_cards(first, {})), "what the hub holds": (401, gone, lambda: self.link.read_held(first)),
+                "a press on a discussion": (401, gone, lambda: self.link.shared.to_hub("line", "a" * 24)), "the team's default": (200, body, lambda: self.link.check_visibility(first))}
+        for name, (status, answer, ask) in ways.items():
+            with self.subTest(name), mock.patch.object(board_team, "hub_request", onto_the_next(status, answer)), mock.patch.object(board_team, "connection_to", lambda *args: stream):
+                (self.board_dir / "team.json").write_text(json.dumps(first))
+                with contextlib.suppress(board_team.Refused):
+                    ask()
+                self.assertEqual((self.link.removed(), self.link.visibility()), (False, "private"))
+                self.assertNotEqual(self.link.state, board_team.REMOVED)
+
+    def test_a_leave_that_waited_does_not_take_the_next_team_along(self):
+        """The sender takes up a leave of the first team, and meanwhile the person pressed Leave again and joined the next."""
+        first = json.loads((self.board_dir / "team.json").read_text())
+        (self.board_dir / "team.json").write_text(json.dumps(dict(first, token="another", team="Next")))
+        with mock.patch.object(board_team, "hub_request", lambda *args, **more: (401, {"error": "unknown"})):
+            self.link.finish_leave(first)
+        self.assertEqual(self.link.team()["team"], "Next")
+
+    def test_the_digest_of_a_removed_board_has_no_team(self):
+        """Also with an older hub, whose 401 says nothing."""
+        self.link.cache.update(members=[{"id": "bob", "name": "Bob"}], cards={"bob": {"b1": {"hash": "x", "card": {"id": "b1", "title": "Look"}}}})
+        self.link.save_cache()
+        self.assertEqual(board_server.team_cache(self.link)["members"][0]["name"], "Bob")
+        self.link.mark_removed(401, {"error": "unknown"}, self.link.team())
+        self.assertIsNone(board_server.team_cache(self.link))
+        self.link.drop_colleagues(self.link.team())
+        self.assertNotIn("Bob", self.link.cache_path().read_text())
+        self.assertEqual(self.link.read_cache()["cards"], {})
+
+    def test_a_copy_in_use_is_emptied_at_the_next_try(self):
+        self.link.cache.update(members=[{"id": "bob", "name": "Bob"}])
+        self.link.save_cache()
+        self.link.mark_removed(401, {"error": "unknown"})
+        with mock.patch.object(board_team, "private_write", side_effect=OSError(13, "in use")), self.assertRaises(OSError):
+            self.link.drop_colleagues(self.link.team())
+        self.link.drop_colleagues(self.link.team())
+        self.assertNotIn("Bob", self.link.cache_path().read_text())
 
     def test_the_list_says_that_a_work_card_is_being_made(self):
         shared, person, at = self.link.shared, {"id": "alice", "name": "Alice"}, ago()
@@ -512,6 +682,65 @@ class OwnWaitTest(NotesCase):
         self.assertEqual(self.sends("f", blocked="Waiting on W99", blockedBy={"card": "w99", "label": "W99"}), "idle")
         self.write(self.alice, "streams", "w12", op="update", state="done")
         self.assertEqual(self.sends("g", **blocked), "idle")
+
+    def test_a_colleagues_card_that_is_done_or_not_shared_any_more_holds_nobody(self):
+        blake = self.joined("Blake")
+        self.team(blake, "share", answer="all")
+        for card in ("b1", "b2", "b3"):
+            self.write(blake, "streams", card, no=int(card[1]), title=card, state="running")
+        by = lambda card: {"blocked": "Waiting on Blake's", "blockedBy": {"member": "blake", "card": card, "label": card, "title": card}}
+        there = lambda card: self.alice.call("GET", "/api/team/card?member=blake&id=" + card)
+        self.until(lambda: all(there(card)[0] == 200 for card in ("b1", "b2", "b3")), 20)
+        self.write(blake, "streams", "b2", op="update", state="done")
+        self.write(blake, "streams", "b3", op="update", private=True)
+        self.until(lambda: there("b2")[1].get("card", {}).get("state") == "done" and there("b3")[0] == 404, 20)
+        self.assertEqual([self.sends("s" + card, **by(card)) for card in ("b1", "b2", "b3")], ["blocked", "idle", "idle"])
+
+    def test_a_day_without_a_time_is_no_date_to_park_until(self):
+        """The store takes such a `due` on a card that is not parked, and the press on its note must still get an answer."""
+        self.assertEqual(self.sends("i", waitingOn="a run", due="2027-05-01Z", atDue="check"), "idle")
+
+    def test_a_card_its_session_blocked_goes_back_to_that_wait(self):
+        """The case it was asked for: the session blocks its card, then asks something on it. While it is the person's nobody counts it as blocked."""
+        self.write(self.alice, "streams", "w52", no=52, title="Photos", state="running")
+        self.write(self.alice, "streams", "s1", no=51, title="Prices", state="running", owner="home")
+        self.assertEqual(self.alice.cli("block", "s1", "--by", "W52").returncode, 0)
+        self.write(self.alice, "items", "ask-s1", stream="s1", kind="action", title="Tell Blake", askedBy="claude", status="open", order=1, options=[], blocks=[{"t": "note", "v": "It is ready"}])
+        self.assertEqual(self.alice.cli("update", "streams", "s1", "--data", json.dumps({"state": "you", "news": "A note to send", "updatedAt": ago(days=5)})).returncode, 0)
+        card = self.alice.card("s1")
+        self.assertEqual((card["state"], card["blockedBy"]["card"]), ("you", "w52"))
+
+        said = {command[0]: [line for line in self.alice.cli(*command).stdout.splitlines() if "W51" in line] for command in (("status",), ("check",), ("digest", "--since", ago(days=1)))}
+        self.assertIn("W51 Prices: you, 1 open", said["status"][0])
+        self.assertTrue(said["digest"])
+        self.assertFalse([line for lines in said.values() for line in lines if "block" in line.lower()], said)
+        self.assertIsNone(board_push.card_kind(dict(card, id="s1"), {}))
+        self.assertEqual(board_push.card_kind({"id": "x", "state": "you", "blockedBy": {"card": "w52"}}, {}), "unblocked")  # one the person blocked, and an event woke
+        self.write(self.alice, "streams", "s1", op="update", due=ago(hours=1))  # the date to nudge on, past
+        self.assertFalse(board.waits_for_nudge(self.alice.card("s1")) or board.waits_for_due(self.alice.card("s1")))
+
+        key = self.alice.call("GET", "/api/team")[1]["link"]["key"]
+        self.team(self.alice, "send-item", item="ask-s1", how="self", to=[], inTeam=key)
+        self.assertEqual(self.alice.card("s1")["state"], "blocked")
+        self.assertEqual(self.alice.cli("finish", "w52", "--text", "All twelve").returncode, 0)
+        self.assertEqual(self.alice.card("s1")["state"], "running")  # and it goes on by itself, as one that was never asked about
+
+    def test_a_block_of_its_session_ends_with_other_work_and_makes_no_circle(self):
+        self.write(self.alice, "streams", "w52", no=52, title="Photos", state="running")
+        for card in ("k1", "k2"):
+            self.write(self.alice, "streams", card, no=60 + int(card[1]), title=card, state="running")
+            self.assertEqual(self.alice.cli("block", card, "--by", "W52").returncode, 0)
+            self.write(self.alice, "streams", card, op="update", state="you")
+        self.write(self.alice, "streams", "k1", op="update", state="running")
+        self.assertNotIn("blockedBy", self.alice.card("k1"))
+        self.assertEqual(self.alice.cli("block", "w52", "--by", "W62").returncode, 0)  # now the other one waits on it
+        by = {"blocked": "Waiting on W52", "blockedBy": self.alice.card("k2")["blockedBy"]}
+        self.write(self.alice, "items", "ask-k2", stream="k2", kind="action", title="Tell Blake", askedBy="claude", status="open", order=1, options=[], blocks=[{"t": "note", "v": "It is ready"}])
+        self.team(self.alice, "send-item", item="ask-k2", how="self", to=[], inTeam=self.alice.call("GET", "/api/team")[1]["link"]["key"])
+        self.assertEqual(self.alice.card("k2")["state"], "idle")
+        self.write(self.alice, "streams", "w53", no=53, title="Old", state="idle", archived=True)
+        by["blockedBy"] = dict(by["blockedBy"], card="w53")
+        self.assertEqual(self.sends("k3", **by), "idle")
 
     def test_another_open_ask_keeps_it_with_the_person(self):
         self.write(self.alice, "items", "second", stream="h", kind="question", title="Which?", askedBy="claude", status="open", order=2)

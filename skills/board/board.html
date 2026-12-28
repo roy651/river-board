@@ -4586,10 +4586,11 @@ function teamJoined() { return !!(team && team.link && team.link.state !== "not 
 // the page last saw: undefined before the first answer.
 let teamKey;
 function teamChanged(link) {
-  const key = link.state === "not joined" ? "" : String(link.key || link.hub) + " " + (link.joinedAt || "") + " " + link.memberId, before = teamKey;
+  // A board that was taken off the team is on it no more: what the page holds goes then, and not first at Leave.
+  const key = link.state === "not joined" ? "" : String(link.key || link.hub) + " " + (link.joinedAt || "") + " " + link.memberId + (offTeam(link) ? " ended" : ""), before = teamKey;
   teamKey = key;
   for (const [id, f] of Object.entries(sendingTo)) {
-    if (f.inTeam === key || !key) continue;
+    if (f.left || f.inTeam === key || !key) continue;
     if (f.inTeam === undefined) { Object.assign(f, { to: [], inTeam: key, sending: false }); continue; }
     // About a teammate's card, which this team does not have: the words wait on the Team page (leftNotes).
     delete sendingTo[id];
@@ -9830,6 +9831,7 @@ function drawTeam() {
   const link = team && team.link;
   if (!link) { body.replaceChildren(el("div", "empty", "Reading the team…")); return; }
   if (link.state === "not joined") { body.replaceChildren(...joinParts()); return; }
+  if (offTeam(link)) { body.replaceChildren(...statusParts(link), ...leftNotes(), ...linkParts(link)); return; }  // nothing of the colleagues is here any more
   const parts = [...statusParts(link)];
   if (link.sharing === "asking") parts.push(consentParts(link));
   parts.push(...leftNotes(), teamTabs());
@@ -9920,6 +9922,7 @@ function leaveQuestion(link) {
   return "Leave " + teamName(link) + "?\n\nTeammates no longer see your cards once the server confirms it. No notes come to this board any more, and the ones you have stay on it."
     + (follows ? " " + (follows === 1 ? "One card that follows a note or a teammate's card ends" : follows + " cards that follow a note or a teammate's card end") + ", with a line that says so." : "")
     + (unsent ? "\n\n" + (unsent === 1 ? "One note of yours is" : unsent + " notes of yours are") + " still on the way. They go out first. If the server does not answer, they are not sent, and their cards say so." : "")
+    + (isAdmin(link) && team.server && team.server.ownerHere !== undefined ? "\n\nInvite links that you made and nobody used stop working." : "")
     + unpostedWords(link.posts || 0) + backlogLeft() + knowledgeLeft()
     + (ownsServer() ? "\n\nYou own this server. After you leave, nobody can open or close teams on it, until someone is made its owner with the hub's command line." : "")
     + (last ? "\n\nYou are the team's last admin. After you leave, nobody can invite or remove people, change the team's default, its boards or people's permissions, until someone makes an admin with the hub's command line. To avoid that, make someone else an admin first." : "");
@@ -10679,7 +10682,6 @@ function decisionParts(decisions) {
 
 // The Settings tab: the link line, this board's sharing, and for an admin the team's default, invites and areas.
 function settingsParts(link) {
-  if (offTeam(link)) return linkParts(link);
   const parts = [...linkParts(link), ...yourSharingParts(link)];
   if (isAdmin(link)) parts.push(...renameParts(link), ...defaultParts(link), ...rolesParts(), ...adminParts(), ...areasParts(), ...closeParts(link));
   return parts.concat(serverParts());
@@ -10782,8 +10784,11 @@ function removeParts(members) {
   const form = el("div", "teamform"), list = el("ul"), row = el("div", "row"), go = el("button", "primary", "Remove " + m.name), cancel = el("button", null, "Cancel");
   const taken = discs.cards.filter(s => isBacklog(s) && s.disc.state === "taken" && s.disc.taker && s.disc.taker.id === m.id).length;
   form.id = "memberRemove"; form.setAttribute("role", "group"); form.setAttribute("aria-label", "Remove " + m.name + " from the team"); go.id = "memberRemoveGo"; cancel.id = "memberRemoveNo"; go.disabled = sendingNow.has("team-end");
-  for (const line of ["Their board leaves the team at once, and says that you removed them.",
+  // A server before 0.59.1 tells nobody who did it, and stops no link.
+  const tells = !!team.server && team.server.ownerHere !== undefined;
+  for (const line of [tells ? "Their board leaves the team at once, and says that you removed them." : "Their board leaves the team at once, and says that it was removed. What waits there for the team ends when they press Leave.",
     (m.cards ? "Their " + plural(m.cards, "shared card") + " and the notes to them go" : "The notes to them go") + " from the team. Whoever waits for them, or for a card of theirs, is told.",
+    ...(tells && isAdmin(m) ? ["Invite links that they made and nobody used stop working."] : []),
     "What they wrote on the team's cards stays, with their name." + (taken ? " " + plural(taken, "card") + " of the backlog that they have " + (taken === 1 ? "is" : "are") + " ready again." : ""),
     "The cards on their own board stay with them, and so does their own knowledge.",
     "They can come back with a new invite, as somebody new."]) list.append(el("li", null, line));
@@ -10928,6 +10933,7 @@ async function readDiscs() {
   if (!discRoute()) return;
   let found;
   try { found = await window.board.shared("list"); } catch (e) { return; }  // what the page has stays
+  if (found.removed && team && team.link && teamJoined() && !offTeam(team.link)) loadTeam();  // the board heard it before this page did
   const before = JSON.stringify([discs.can, discs.cards, discs.refused, discs.left, discs.gone, discs.hubOk, discs.declines, discs.kept]);
   Object.assign(discs, { can: found.can === true, refused: found.refused || [], left: found.left || [], gone: found.gone || {}, kept: found.kept || {}, hubOk: found.hubOk !== false, declines: found.declines === true, fetchedAt: found.fetchedAt, read: true,
     cards: (found.cards || []).map(c => ({ id: DISC + c.id, disc: c, title: c.broken ? "A card that cannot be read" : c.title, updatedAt: c.updatedAt })) });

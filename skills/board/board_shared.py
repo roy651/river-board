@@ -449,7 +449,7 @@ class SharedCards:
             marks, me, admin = self.marks(), self.me(), on and self.link.permissions()["admin"]
             cards = [self.readable_row(held, marks["cards"].get(card_id) or {}, pending.get(card_id, []), me, admin, entries) for card_id, held in self.cards.items()] if on and self.can else []
             return {"can": on and self.can, "declines": self.declines, "cards": sorted(cards, key=lambda card: card["updatedAt"], reverse=True), "hubOk": self.link.state == "connected",
-                    "fetchedAt": self.fetched_at, "refused": marks["refused"] if on else [], "left": marks["left"] + ([] if on else marks["refused"]), "gone": self.gone if on else {},
+                    "removed": self.link.removed(), "fetchedAt": self.fetched_at, "refused": marks["refused"] if on else [], "left": marks["left"] + ([] if on else marks["refused"]), "gone": self.gone if on else {},
                     "kept": self.knowledge.kept(entries, marks["cards"])}
 
     def on_team(self):
@@ -711,7 +711,7 @@ class SharedCards:
         except (OSError, http.client.HTTPException):
             raise Refused(502, AWAY)
         if status == 401:
-            self.link.mark_removed(401, answer)
+            self.link.mark_removed(401, answer, team)
         if status == 409 and isinstance(answer.get("present"), dict):
             raise Changed(str(answer.get("error")), answer["present"])
         if status == 409 and isinstance(answer.get("taker"), dict):

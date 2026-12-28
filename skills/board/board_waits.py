@@ -5,7 +5,8 @@ them under the store's lock.
 A card a session blocked has `blockedBy` {by: "session", card, item (when it waits on an ask), label, title}. When that card
 is finished, or that ask closes, the blocked card goes on in the same batch (`carried_on`): state running, a resume line, and
 an answered item of kind `unblocked`, which ends the waiter of the card's session. The item keeps what the card waited on
-(`waited`): when the finished card is opened again before that session has read the item, the card is blocked again. A card
+(`waited`): when the finished card is opened again before that session has read the item, the card is blocked again. While such a
+card is `you` for an ask it keeps `blockedBy`, counts as the person's, and goes back to the wait after (board_team.at_rest). A card
 the person blocked has no `by`: it asks them instead, once the other card is done (board_team.wake_blocked). So does the
 card of a session whose turns the board runs (board_driver.py), since each turn costs: it goes to `you` with the ask
 "W12 is finished. Go on with this card?", and only the person's Go on starts a turn.
