@@ -5253,7 +5253,7 @@ function allNames(names) { return names.length < 2 ? names.join("") : names.slic
 // Who will see it, which cards that shows, and which stay back all the same.
 function seenThen(asked, name) {
   const SHOWN = 10, cards = asked.cards, labels = cards.slice(0, SHOWN).map(c => c.label || c.title || c.id);
-  return [asked.people && !asked.people.length ? name + " is a board of " + teamName(team.link) + ". Nobody else is on the team yet." : allNames(asked.people || ["Everybody on " + teamName(team.link)]) + (asked.people && asked.people.length > 1 ? " see " : " sees ") + "the cards on " + name + ".",
+  return [asked.people && !asked.people.length ? name + " is a board of " + teamName(team.link) + ". Nobody else is on the team yet." : allNames(asked.people || ["Everybody on " + teamName(team.link)]) + " will see the cards on " + name + ".",
     cards.length ? plural(cards.length, "card") + (cards.length === 1 ? " becomes" : " become") + " visible: " + labels.join(", ") + (cards.length > SHOWN ? " and " + (cards.length - SHOWN) + " more" : "") + "." : "No card becomes visible now.",
     asked.held ? plural(asked.held, "card") + (asked.held === 1 ? " looks" : " look") + " like holding a secret, or too large, and " + (asked.held === 1 ? "stays" : "stay") + " back until you look at it." : "",
     asked.own ? plural(asked.own, "card") + " with your own Private tick " + (asked.own === 1 ? "stays" : "stay") + " private." : ""];
