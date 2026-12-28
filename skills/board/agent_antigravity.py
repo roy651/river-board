@@ -361,6 +361,6 @@ SHELL_NAMES = ()     # variables that say where its folders are, which an icon's
 
 
 def signed_in():
-    """True or False, or None when Antigravity does not say: the exit code of `agy login --status`, whose words are not read."""
-    done = agent_claude.quiet_run([cli_executable() or "agy", "login", "--status"])
-    return {0: True, 1: False}.get(done.returncode) if done else None
+    """True or False by `agy login --status`, or None when Antigravity does not say. It ends with 1 both for "not signed in" and when it could
+    not check, as without a network, so only those words mean False. They are looked for and not kept."""
+    return agent_claude.signed_in_by([cli_executable() or "agy", "login", "--status"], "not signed in")

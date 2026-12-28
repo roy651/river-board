@@ -854,6 +854,17 @@ def quiet_run(command):
         return None
 
 
+def signed_in_by(command, signed_out):
+    """What an agent's command that asks whether someone is signed in says: True when it ends well, False only when its words hold
+    `signed_out`, else None. It fails the same way for other reasons, such as no network. Nothing of its words is kept."""
+    done = quiet_run(command)
+    if done is None:
+        return None
+    if done.returncode == 0:
+        return True
+    return False if signed_out in (done.stdout + done.stderr).lower() else None
+
+
 def signed_in():
     """True or False, or None when Claude Code does not say. Its answer names the account too: only the yes or no is taken."""
     done = quiet_run([shutil.which("claude") or "claude", "auth", "status"])

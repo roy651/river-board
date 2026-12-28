@@ -130,6 +130,7 @@ that `codex app-server generate-json-schema` writes for this version. P = the so
 | Fact | Source |
 |---|---|
 | JSON messages, one per line, on the standard input and output, as JSON-RPC without its `jsonrpc` field. `initialize`, then the notification `initialized`. `userAgent` holds the version (`river_board/0.180.0 (...)`). It starts in a fraction of a second and ends when its input closes. | A, T |
+| `codex login status` ends with 0 when signed in, after 0.02 to 0.17 seconds. It fails with "Not logged in" when signed out, and with other words when it cannot read its settings. Only the first count as signed out. | T on 2026-12-28, "Not logged in" from the words in the program |
 | `account/read` gives `account: null` with `requiresOpenaiAuth: true` when signed out. A turn is accepted all the same, and fails with status 401 after about 20 seconds of retries. | T |
 | `thread/start` with no `sandbox` in a folder with no trust decision opens it read-only and notes nothing. With `workspace-write` it notes a git checkout as trusted in the person's `config.toml`, without a question: the whole repository, for a worktree the main one, for a submodule itself. A folder with neither `.git` nor `.codex` is not noted. | T, P |
 | A command runs in a process group of its own. Killing the group of the app server leaves it running. When the input of the app server closes, it ends its commands and itself, in about a second. | T |

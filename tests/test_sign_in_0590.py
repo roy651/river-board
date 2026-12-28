@@ -37,6 +37,7 @@ import board_driver
 import board_login
 import board_platform
 import board_steps
+import board_unable
 import board_usage
 from board_cards import Refused
 
@@ -272,6 +273,38 @@ class WindowTest(unittest.TestCase):
                 self.assertIn("\n" + shlex.join(["/a b/program", *adapter.SIGN_IN_COMMAND.split()[1:]]) + "\n", board_login.window_file(adapter).read_text())
 
 
+class AnswerTest(unittest.TestCase):
+    """What the two commands answer, as the real ones did on 2026-12-28, but for the account."""
+
+    def answer(self, adapter, code, out="", err=""):
+        folder = Path(tempfile.mkdtemp(prefix="board-answer-"))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        program = folder / "program"
+        program.write_text("#!/bin/sh\nprintf %s " + shlex.quote(out) + "\nprintf %s " + shlex.quote(err) + " >&2\nexit " + str(code) + "\n")
+        program.chmod(0o755)
+        with mock.patch.object(adapter, "cli_executable", lambda: str(program)):
+            return adapter.signed_in(), board_unable.signed_out(adapter)
+
+    def test_antigravity(self):
+        ask = lambda *given, **more: self.answer(agent_antigravity, *given, **more)
+        self.assertEqual(ask(0, out="Signed in as alice@example.com"), (True, False))
+        self.assertEqual(ask(1, err="Error: not signed in; run 'agy login' to sign in"), (False, True))
+        self.assertEqual(ask(1, out="Error: Not signed in"), (False, True))
+        self.assertEqual(ask(1, err='Error: could not verify saved credentials: Post "https://oauth2.googleapis.com/token": dial tcp: connection refused'), (None, False))
+        self.assertEqual(ask(1), (None, False))
+
+    def test_codex(self):
+        ask = lambda *given, **more: self.answer(agent_codex, *given, **more)
+        self.assertEqual(ask(0, err="Logged in using ChatGPT"), (True, False))
+        self.assertEqual(ask(1, err="Not logged in"), (False, True))
+        self.assertEqual(ask(1, err="Error loading configuration: CODEX_HOME points to a folder that is not there"), (None, False))
+
+    def test_a_program_that_is_not_there_says_nothing(self):
+        for adapter in (agent_antigravity, agent_codex):
+            with mock.patch.object(adapter, "cli_executable", lambda: "/nowhere/program"):
+                self.assertIsNone(adapter.signed_in())
+
+
 class WaitTest(unittest.TestCase):
     """What a press does by what the agent says, with a stand-in for the window."""
 
@@ -319,6 +352,8 @@ class WaitTest(unittest.TestCase):
         self.says = None
         time.sleep(0.2)
         self.assertEqual((self.done, self.sign_ins.view()), ([], {"antigravity": "waiting"}))
+        self.says = True   # it could check again
+        self.assertTrue(wait_until(lambda: self.done, 5))
 
     def test_one_who_is_signed_in_gets_a_window_only_when_they_ask_for_it(self):
         self.says = True
@@ -416,7 +451,7 @@ class StartPageTest(test_start_page.StartTest):
 
     def machine(self, **options):
         machine = super().machine(**options)
-        machine.script("codex", 'case "$1 $2" in "--version ") echo "codex-cli 0.180.0" ;; "login status") [ -e "{0}/in" ] ;; "login ") : > "{0}/in"; echo "$@" > "{0}/login" ;; esac'.format(machine.root))
+        machine.script("codex", 'case "$1 $2" in "--version ") echo "codex-cli 0.180.0" ;; "login status") [ -e "{0}/in" ] || {{ echo "Not logged in" >&2; exit 1; }} ;; "login ") : > "{0}/in"; echo "$@" > "{0}/login" ;; esac'.format(machine.root))
         openers(machine.bin)
         plain = machine.environment
         machine.environment = lambda **more: plain(DISPLAY=":7", **more)

@@ -1423,6 +1423,8 @@ machine starts with these switches off, and the page says so once. The first sta
   takes `x-terminal-emulator`, `gnome-terminal`, `konsole` or `xterm`, Windows a console window. Where none opens, the page says so and shows the command.
 - **No login page by itself.** Signed out, such a program can open the browser when it is started. So before each start of Antigravity or Codex,
   for a turn or for the usage panel, the board asks it whether you are signed in (`agy login --status`, `codex login status`), and does not start it when it says no.
+  When it could not check, as without a network, that is no "no", and the board starts it as before. So a login page can still come up in one rare case: the sign-in
+  ran out, and the network came back between the question and the start.
 - **The limit**: 20 turns an hour for the board (`meta/settings.turnsPerHour` gives another number), then an ask. Left
   alone it goes on when the hour has room.
 - **Trust**: `bob acp` takes a folder with no trust decision as trusted for the session, and refuses one marked untrusted.
