@@ -598,6 +598,38 @@ return [await tried(async () => (await fetch('""" + self.own + """/')).status), 
         self.assertTrue(wait_until(self.started.exists, 5))
         self.assertEqual(board.browser.pages("/file/"), [])
 
+    def test_a_path_between_backticks(self):
+        for name in ("out/report.md", "out/two words.md", "Order checks.md", "README.md", "out/gr\u00fcn.md", ".env.py", "theirs-1.md"):
+            self.put(name)
+        own = {"out/report.md": "Open", str(self.project / "out/report.md"): "Open", "out/two words.md": "Open", "Order checks.md": "Open", "README.md": "Open", "out/gr\u00fcn.md": "Open",
+               "out/none.md": "", "./none.py": "", "/etc/hosts.txt": "", "out/.env.py": ""}
+        code = ["cat out/report.md", "python3 out/none.py --all", "./run.sh out/report.md", "/usr/bin/cat out/report.md", "console.log", "none.md", "out/none two.md", "out/report", "out/*.md", "a=out/report.md", "$HOME/a.md",
+                "out/report.md:12", "out/report.md,out/none.md", ".md", "-o/a.md", "https://shop.example.com/a.md", "shop.example.com/a.md"]
+        ticks = lambda names: ", ".join("`" + name + "`" for name in names)
+        self.lay_out(line("t1", "Own: " + ticks(own)), line("t2", "Code: " + ticks(code) + "\n\n```\nout/report.md\n`out/report.md`\n```"),
+                     line("t3", "Theirs: `out/report.md` and `theirs-1.md`", who="team", kind="note", by={"id": "avery", "name": "Avery"}),
+                     blocks=[{"t": "p", "v": "See `out/report.md`."}, {"t": "code", "v": "`out/report.md`"}])
+        board = Board(self)
+        board.run("const look = window.board.files.look; window.asked = []; window.board.files.look = (paths) => { asked.push(paths); return look(paths); };")
+        self.open_card(board, "talk")
+        board.until("document.querySelectorAll('.pathchip button[id]').length === 6")
+        read = """const row = document.getElementById(ID); return [[...row.querySelectorAll(".pathchip")].map(chip => [chip.firstChild.textContent, [...chip.querySelectorAll("button")].map(b => b.textContent).join(" ")]), [...row.querySelectorAll("code.inline")].map(c => c.textContent)];"""
+        chips, left = board.run(read.replace("ID", "'src-w1-tt1'"))
+        self.assertEqual((dict(chips), left), ({path: (word + " Copy path").strip() for path, word in own.items()}, []))
+        self.assertEqual(board.run(read.replace("ID", "'src-w1-tt2'")), [[], code])
+        self.assertEqual(board.run(read.replace("ID", "'src-w1-tt3'")), [[], ["out/report.md", "theirs-1.md"]])
+        # One request, without what only the teammate named.
+        asked = board.run("return window.asked")
+        self.assertEqual((len(asked), "theirs-1.md" in asked[0], "out/report.md" in asked[0]), (1, False, True))
+        # The same file under two names is one thing on the Artifacts tab.
+        board.click("#tab-artifacts-w1")
+        names = board.run("return [...document.querySelectorAll('.things .pathchip code')].map(c => c.textContent)")
+        self.assertEqual((len(names), "Order checks.md" in names), (5, True))
+        board.click("#tab-updates-w1")
+        self.assertEqual(board.run("return [document.querySelectorAll('.blocks .pathchip').length, document.querySelectorAll('.blocks .codebox .pathchip').length]"), [1, 0])
+        board.press("Open")
+        self.assertEqual(board.file_page().run("return document.title"), "report.md")
+
     def test_a_file_that_went_away_says_so_at_the_press(self):
         path = self.put("own-1.md")
         self.lay_out(line("t1", "See own-1.md"))

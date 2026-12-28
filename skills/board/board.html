@@ -2156,12 +2156,27 @@ function isInOwnWords(s, chip) {
   if (from.talk) return isOwnLine(state.talk.find(t => t.id === from.talk));
   return from.item ? isOwnItem(state.items.find(i => i.id === from.item)) : isOwnBlock(s, (s.blocks || [])[from.block]);
 }
-// Puts the button on each chip under `node` that may have one, and gives back the paths of these chips. `part`: for the ids of a text drawn later.
+// Whether the whole text between backticks is one path that ends in a listed ending: "path", "" for anything else, and "maybe" where only the
+// file itself tells: a text with spaces can be a command (cat out/report.md), and a bare name can be code (console.log).
+const CODE_PATH = new RegExp("^(?![-\\s])(?=[^\\x00-\\x1f*?<>|\"`$;&=:{}\\\\]*$).*[^/\\s]\\.(?:" + FILE_EXT + ")$", "i");
+function pathInCode(text) {
+  if (!CODE_PATH.test(text)) return "";
+  const isPlain = text.includes("/") && !/[\s,]/.test(text) && (/^[~./]/.test(text) || !text.split("/")[0].includes("."));
+  return isPlain || pathAtStart(text) === text ? "path" : "maybe";
+}
+// Puts the button on each chip under `node` that may have one, and gives back the paths there. `part`: for the ids of a text drawn later.
+// A path between backticks becomes a chip here, so that it stays code in a teammate's words.
 function offerFiles(s, node, part = "") {
   if (!filesHere(s)) return [];
+  const paths = [], known = filesOf[s.id];
+  for (const code of [...node.querySelectorAll("code.inline")].filter(code => isInOwnWords(s, code))) {
+    const path = code.textContent, kind = pathInCode(path), file = known && known.found.get(path);
+    if (kind) paths.push(path);
+    if (kind === "path" || (kind && file && !file.why)) code.replaceWith(pathChip(path));
+  }
   const chips = [...node.querySelectorAll(".pathchip")].filter(chip => isInOwnWords(s, chip));
   chips.forEach((chip, n) => fileButton(s, chip, "open-" + s.id + "-" + part + n));
-  return chips.map(chip => chip.firstChild.textContent);
+  return paths.concat(chips.map(chip => chip.firstChild.textContent));
 }
 function fileButton(s, chip, id) {
   const path = chip.firstChild.textContent, known = filesOf[s.id], file = known && known.found.get(path);
@@ -5491,8 +5506,11 @@ function linksIn(text, isCode) {
   }
   return found;
 }
-// The file paths in a text: those the page draws as chips.
-function pathsIn(text) { const box = structuredBox(text); return [...box.querySelectorAll(".pathchip")].map(chip => chip.firstChild.textContent); }
+// The file paths in a text: those the page draws as chips, and those between backticks (offerFiles).
+function pathsIn(text) {
+  const found = [...structuredBox(text).querySelectorAll(".pathchip, code.inline")];
+  return found.map(node => node.matches(".pathchip") ? node.firstChild.textContent : pathInCode(node.textContent) && node.textContent).filter(Boolean);
+}
 const NAMES_A_FILE = new RegExp("\\.(?:" + FILE_EXT + ")(?![\\w/-])", "i");
 const linksRead = {};  // card id -> Map of each text with a link or a path its last drawing read -> its links or paths
 // The things on a card, each once, the newest first: {key, file}, {key, path, found} or {key, href, words, around, artifact}, and with it who brought it ("" when

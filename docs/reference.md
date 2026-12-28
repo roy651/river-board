@@ -111,6 +111,9 @@ check off there.
   open anything of `.git` or of the board's own folder except attachments, files of another user, and files whose name says that they may
   hold a secret (`.env`, `*.pem`, `*.key`, `id_*`, `api_key.txt`, `credentials.json` and the like): there the chip's title says why. A
   path in a teammate's words, in a pin, in a discussion or in the morning digest has Copy path alone.
+- **Paths between backticks**: in your and your agent's words, a text between backticks that is one path shows as such a chip too. A path with
+  spaces and a bare name such as `report.md` do so when the file is there, since they could also be a command or code (`cat out/a.md`,
+  `console.log`). In a code box, in a teammate's words and in the digest they stay code.
 - **Items that need you**: a decision with its options and Claude's recommendation, or an action with the exact
   command and a Copy button. Every item has a reply box and a button that names who gets it ("Send to Claude"), and an id (see
   [The id of an ask](#the-id-of-an-ask)).
