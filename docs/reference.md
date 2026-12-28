@@ -154,7 +154,8 @@ check off there.
   show as thumbnails, other files as a chip with name and size. Claude opens each file before acting on the reply.
 - **Structure in replies**: Claude's transcript lines and answers, and your own replies, show paragraphs, bullet
   and numbered lists, `inline code`, **bold**, `#` headings, `|` tables, `[text](https://...)` links, and fenced
-  blocks as code boxes with a Copy button.
+  blocks as code boxes with a Copy button. Paragraphs, headings and lists on a card's Summary and in an ask show code, bold and links too. A code box, a note to send
+  and the cells of a table there show as typed. The phone page shows bold and code. A `**` in a path, as in `src/**/shop.py`, stays.
 - **Answers you have read** stay on Summary: the newest five, each a line with its time and what you had
   asked. A click opens one, and all of them are on the Chat tab. The newest stands open when it is long, until the
   findings are written again.
@@ -851,8 +852,10 @@ Next waits on another open card, an ask, a date, or something "once", "after" or
 text only waits for a run, a person or a time: idle means that nothing is planned, running that a session works on it now.
 
 A card that has such a wait of its own, `blockedBy` or a date with what it waits for, and comes to you for an ask goes back to blocked or parked when its last ask closes with a note
-sent, Got it or That is all, whether you or its session blocked it. While it is with you it counts as yours and not as blocked: in `status`, `check`, the digest, for the waiter and for teammates. When the wait is over
-meanwhile, since the other card is done, archived or waits on this one, or the date has passed, it is idle, and nobody wakes its session.
+sent, Got it or That is all, whether you or its session blocked it. While it is with you it counts as yours and not as blocked: in `status`, `check`, the digest, for the waiter and for teammates. When the wait ended
+meanwhile, a card its session blocked runs, with a line in its Chat, and its session wakes with what you answered. You are asked "W12 is finished. Go on with this card?" (Go on, Not now) when you
+blocked it yourself, when the board runs its session, and, with "The card it waited for is gone", when the other card was deleted. A card whose date has passed falls due. It is idle when the other card
+is archived unfinished or waits on this one. A card that leaves parking for anything but such an ask loses the date and what it waited for, so an old date never comes back; a recurring card keeps its own.
 
 ## Finished cards
 

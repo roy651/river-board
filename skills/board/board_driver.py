@@ -513,7 +513,7 @@ class Session:
         return [doc for doc in self.store.listing("items") if is_drive_item(doc, self.name) and doc["data"].get("stream") == card_id and doc["data"].get("status") == "open"]
 
     def set_state(self, card_id, state):
-        """A recurring card keeps its own state. A card whose parking time came meanwhile cannot go back to it."""
+        """A recurring card keeps its own state. A card whose parking time came meanwhile goes back to it and falls due, unless that time was handled."""
         card = self.store.get("streams", card_id)
         if card is None or recurs(card) or card["data"].get("state") == state:
             return

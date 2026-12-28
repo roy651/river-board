@@ -678,6 +678,7 @@ class Store:
         self.quiet_since = time.monotonic()
         # Called with each card a write moves into done (not a restore): the team link tells the hub (board_team.py).
         self.on_card_done = None
+        self.teammates_end = lambda blocked_by: ""  # how a wait on a teammate's card ended (board_team.teammates_end)
         self.team_visibility = lambda: "public"  # the team's default (board_team.careful_visibility): what a card with no tick is
         self.team_key = lambda: ""  # the team the board is on (board_team.team_key), for a draft to a teammate
         # Called with each card a write deletes, a restore's too: the team link drops a hub track into it.
@@ -1061,7 +1062,9 @@ class Store:
         # Only a write that sets the state to parked is checked, so the page's own writes and cards already parked
         # keep working.
         if collection == "streams" and not restore and write["data"].get("state") == "parked":
-            if not parkable(data) or iso_utc(data["due"]) <= datetime.now(timezone.utc):
+            # A card that was the person's goes back to the park it had, also when its date passed meanwhile: it then falls due.
+            goes_back = current and current["data"].get("state") == "you" and "due" not in write["data"] and data.get("dueHandled") != data.get("due")
+            if not parkable(data) or (iso_utc(data["due"]) <= datetime.now(timezone.utc) and not goes_back):
                 raise Refused(400, collection + "/" + doc_id + ": a parked card needs waitingOn (what it waits on), due (an ISO UTC time in the future, such as 2026-12-09T08:00:00Z) and atDue (check or ask)")
         # Likewise a write that sets the state to blocked: a blocked card names who or what it waits on.
         if collection == "streams" and not restore and write["data"].get("state") == "blocked" and not blocked_ok(data):
@@ -1084,6 +1087,8 @@ class Store:
         # without a `resume` transcript line. A restore keeps the snapshot's stamp.
         if collection == "streams" and not restore and current and current["data"].get("state") == "parked" and data.get("state") != "parked":
             data = dict(data, unparkedAt=datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"))
+        if collection == "streams" and not restore and current:
+            data = board_waits.park_kept(current["data"], data, write["data"])
         # `doneBy` says that the person marked the card done (board_close.py), until it is open again, by whatever write.
         if collection == "streams" and not restore and data.get("state") != "done":
             data = {key: value for key, value in data.items() if key not in ("doneBy", "doneAt")}
