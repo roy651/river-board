@@ -734,6 +734,17 @@ details.fold > .stack { margin-top: 10px; }
 .knowfield input.line, .knowfield textarea { width: 100%; box-sizing: border-box; }
 #knowDialog { width: min(720px, calc(94vw / var(--page-zoom, 1))); max-height: calc(92vh / var(--page-zoom, 1)); }
 #knowDialog h3 { overflow-wrap: anywhere; }
+/* The second screen of Keep this keeps its size, whatever a session fills in. */
+#knowDialog.rest { height: min(700px, calc(92vh / var(--page-zoom, 1))); }
+#knowDialog.rest #knowBody { flex: 1 1 auto; }
+#knowDialog.rest .opt { font-weight: 500; }
+.knownews.says { color: var(--muted); }
+.knowfirst { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; overflow-wrap: anywhere; }
+.knowfirst > div { min-width: 0; outline: none; }
+.knowfirst > button { flex: none; }
+.knowby { font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--accent); }
+.knowalways, .knowdropask > span { align-self: center; font-size: 13px; }
+.knowrow.proposal { border: 1px solid var(--line); border-radius: 4px; }
 #knowDo { flex: none; padding-top: 10px; border-top: 1px solid var(--line); }
 .linkbtn.keepbtn { color: var(--muted); font-size: 12px; }
 .linkbtn.keepbtn:hover, .linkbtn.keepbtn:focus-visible { color: var(--accent); }
@@ -8003,13 +8014,13 @@ function drawKnowledge() {
   sec.hidden = teamOn || !!state.query || !knowRoute() || !know;
   if (sec.hidden) return;
   const live = know.entries.filter(e => !e.onIce && e.here), waiting = know.drafts.length, full = know.rules, doubted = live.filter(isDoubted).length, old = live.filter(e => e.old).length;
-  document.getElementById("knowSum").textContent = "Knowledge" + (live.length ? " " + live.length : "") + (waiting ? ", " + plural(waiting, "draft") + " to look at" : "") + (doubted ? ", " + doubted + " said to be wrong" : "") + (old ? ", " + old + " to confirm" : "");
+  document.getElementById("knowSum").textContent = "Knowledge" + (live.length ? " " + live.length : "") + (waiting ? ", " + plural(waiting, "proposal") + " to look at" : "") + (doubted ? ", " + doubted + " said to be wrong" : "") + (old ? ", " + old + " to confirm" : "");
   if (!document.getElementById("knowFold").open) return;
   const words = searchWords(document.getElementById("knowFind").value), fits = (e) => (!knowKind || e.kind === knowKind) && words.every(w => searchFold([e.title, e.description, e.name, ...e.tags].join(" ")).includes(w));
   const rows = [], kinds = el("div", "opts");
   for (const draft of words.length ? [] : know.drafts) rows.push(draftRow(draft));
   for (const [key, name] of [["", "All"], ...KNOW_KINDS]) {
-    const n = live.filter(e => !key || e.kind === key).length, b = el("button", "opt", key ? name + "s " + n : name + " " + n); b.type = "button"; b.id = "knowkind-" + key; b.setAttribute("aria-pressed", String(knowKind === key));
+    const n = live.filter(e => !key || e.kind === key).length, b = el("button", "opt", key ? name + "s " + n : name + " " + n); b.type = "button"; b.id = "knowfilter-" + key; b.setAttribute("aria-pressed", String(knowKind === key));
     b.addEventListener("click", () => { knowKind = key; render(); }); kinds.append(b);
   }
   if (keepWrong && keepWrong.id.startsWith("know-")) { const wrong = el("div", "err keepwrong", keepWrong.words); wrong.setAttribute("role", "alert"); rows.push(wrong); }
@@ -8038,11 +8049,19 @@ function knowRow(entry) {
   b.append(head, ...(entry.title ? [el("span", "wait", entry.description)] : []), ...becameLine(entry)); b.addEventListener("click", () => showEntry(entry.name));
   return b;
 }
+// What a session proposes to keep, or to change. It lies there until the person saves or deletes it.
 function draftRow(draft) {
-  const b = el("button", "knowrow"), head = el("span", "knowhead"), from = [draft.source.fromCard ? "from " + draft.source.fromCard : "", draft.gone ? "of the folder " + draft.gone + ", which is not there any more" : ""].filter(Boolean).join(", "); b.type = "button"; b.id = "knowdraft-" + draft.id;
-  head.append(el("span", "knowmark", "draft"), el("b", null, called(draft.fields)), el("span", "wait", from));
-  b.append(head, ...(draft.fields.title && draft.fields.description ? [el("span", "wait", draft.fields.description)] : [])); b.addEventListener("click", () => showDraft(draft));
-  return b;
+  const box = el("div", "knowrow proposal"), head = el("span", "knowhead"), row = el("div", "row"), from = [draft.source.fromCard ? "from " + draft.source.fromCard : "", draft.gone ? "of the folder " + draft.gone + ", which is not there any more" : ""].filter(Boolean).join(", "); box.id = "knowproposal-" + draft.id;
+  head.append(el("span", "knowmark", "proposal"), el("b", null, called(draft.fields)), el("span", "wait", from));
+  const button = (id, words, press) => { const b = el("button", "small", words); b.type = "button"; b.id = id + draft.id; b.setAttribute("aria-label", words + ": " + called(draft.fields)); b.addEventListener("click", press); row.append(b); };
+  button("knowdraft-", "Look at it", () => showDraft(draft));
+  button("knowdelete-", "Delete", () => sendOnce("knowledge", async () => {
+    keepWrong = null;
+    try { await knowCall({ action: "drop", draft: draft.id }); forgetTyped("draft:" + draft.id); } catch (e) { keepWrong = { id: "know-" + draft.id, words: wrongWords(e) }; }
+    await readKnowledge(); render(); focusFirst("knowNew");
+  }));
+  box.append(head, ...(draft.fields.title && draft.fields.description ? [el("span", "wait", draft.fields.description)] : []), row);
+  return box;
 }
 // What became of an entry on this board (board_uses.py): the agents' counts, the person's word apart from them, and the question after a "wrong", which
 // stands on the entry and never on a card.
@@ -8131,7 +8150,7 @@ function copyParts(entry) {
 }
 function skillField(f, write) {
   const box = el("div", "knowfield"), label = el("label", "check"), tick = el("input"), at = f.scope === "me" ? know.skills.me : know.skills.workspace, entry = know.entries.find(e => e.name === knowOpen.name) || {}, inOther = f.scope === "other";
-  tick.type = "checkbox"; tick.id = "knowSkillTick"; tick.checked = !!f.skill; tick.addEventListener("change", () => { write("skill", tick.checked); drawForm(); focusFirst("knowSkillTick"); });
+  tick.type = "checkbox"; tick.id = "knowSkillTick"; tick.checked = !!f.skill; tick.addEventListener("change", () => { write("skill", tick.checked); if (!knowOpen.screen) drawForm(); focusFirst("knowSkillTick"); });
   label.append(tick, " All my agents get it as a skill"); box.append(label);
   const lines = [], taken = inOther ? [] : at.filter(one => ((entry.taken || {})[f.scope] || []).includes(one.folder)), goes = entry.command ? [] : at.filter(one => !one.why && !taken.includes(one));
   if (!f.skill) lines.push("Without the tick a session finds it in its list." + ((entry.copies || []).length ? " The skills that are there now go with your yes." : ""));
@@ -8149,7 +8168,7 @@ function skillField(f, write) {
 }
 document.getElementById("knowFold").addEventListener("toggle", () => { render(); readKnowledge(); });
 document.getElementById("knowFind").addEventListener("input", () => drawKnowledge());
-document.getElementById("knowNew").addEventListener("click", () => showForm("new", { title: "", description: "", text: "", tags: "", kind: knowKind || "rule", scope: "workspace" }, "New entry"));
+document.getElementById("knowNew").addEventListener("click", () => beginKeep("new", { title: "", description: "" }, "New entry", knowKind ? { kind: knowKind } : {}));
 
 // Keep this, beside an answered decision, on a finished card and at a line of the chat (`what`: {item}, {}, {line}). It says so when it is kept
 // already, and leads there. It is never an ask, and nothing on the card waits for it.
@@ -8161,15 +8180,14 @@ let keepWrong = null;   // {id, words}: why the last press on Keep this kept not
 function keepLink(card, what) {
   if (!knowRoute() || !know) return [];
   const at = what.item || what.line || "", same = (from) => from.fromStream === card && (from.fromItem || "") === at;
-  const entry = know.entries.find(e => e.fromWorkspace === know.workspace && same(e)), draft = know.drafts.find(d => same(d.source)), words = entry ? "Kept: " + called(entry) : draft ? "Keep this (draft)" : "Keep this";
-  const b = el("button", what.line ? "keepicon" + (entry || draft ? " held" : "") : "linkbtn keepbtn", what.line ? null : words); b.type = "button"; b.id = "keep-" + card + "-" + at; b.title = entry ? "Open what you kept" : "Keep it for later: a rule, a decision, a recipe or a finding";
+  const entry = know.entries.find(e => e.fromWorkspace === know.workspace && same(e)), words = entry ? "Kept: " + called(entry) : "Keep this";
+  const b = el("button", what.line ? "keepicon" + (entry ? " held" : "") : "linkbtn keepbtn", what.line ? null : words); b.type = "button"; b.id = "keep-" + card + "-" + at; b.title = entry ? "Open what you kept" : "Keep it for later: a rule, a decision, a recipe or a finding";
   if (what.line) { b.setAttribute("aria-label", words); b.append(document.getElementById("keepIcon").content.cloneNode(true)); }
   b.addEventListener("click", () => {
     if (entry) return showEntry(entry.name);
-    if (draft) return showDraft(draft);
     keepWrong = null;
     return sendOnce("keep:" + card + ":" + at, async () => {
-      try { const answer = await knowCall(Object.assign({ action: "keep", card }, what)); showDraft(answer.draft); }
+      try { const { start } = await knowCall(Object.assign({ action: "keep", card }, what)); beginKeep("keep:" + card + ":" + at, start, "Keep this", Object.assign({ card }, what)); }
       catch (e) { keepWrong = { id: b.id, words: wrongWords(e) }; }
     });
   });
@@ -8182,14 +8200,29 @@ function keepLink(card, what) {
 const knowDialog = document.getElementById("knowDialog");
 let knowLook = 0;    // counts what the person opened, closed or began here: an entry that comes from the server after that is not shown any more
 let knowBack = "";   // the button that opened it, which gets the focus back. Not every browser gives a pressed button the focus.
-document.addEventListener("click", (ev) => { const b = ev.target.closest && ev.target.closest('[id^="keep-"], .knowrow, #knowNew'); if (b) knowBack = b.id; }, true);
+document.addEventListener("click", (ev) => { const b = ev.target.closest && ev.target.closest('[id^="keep-"], button.knowrow, [id^="knowdraft-"], #knowNew'); if (b) knowBack = b.id; }, true);
 function openKnow(title) {
   if (!knowDialog.open) knowDialog.showModal();
-  document.getElementById("knowTitle").textContent = title; knowNews("");
+  knowDialog.classList.remove("rest"); document.getElementById("knowTitle").textContent = title; knowNews("");
 }
-function closeKnow() { knowLook++; knowOpen = null; if (knowDialog.open) knowDialog.close(); render(); if (knowBack) focusFirst(knowBack); knowBack = ""; }
-// Escape: what was typed stays for the next time. While the server answers, the dialog stays until it has.
-knowDialog.addEventListener("cancel", (ev) => { ev.preventDefault(); if (!sendingNow.has("knowledge")) closeKnow(); });
+function closeKnow() { knowLook++; knowOpen = null; if (knowDialog.open) knowDialog.close(); render(); if (knowBack) focusFirst(knowBack, "knowNew"); knowBack = ""; }
+// Escape is Cancel. While the server answers, the dialog stays until it has.
+knowDialog.addEventListener("cancel", (ev) => { ev.preventDefault(); if (sendingNow.has("knowledge")) return; if (knowOpen && knowOpen.form) cancelKnow(); else closeKnow(); });
+// Cancel keeps nothing: what was typed, what was begun on the server and the question to a session go. Words of the person's own are asked about once, in the place of the buttons.
+function cancelKnow() {
+  const open = knowOpen, row = document.getElementById("knowDo").lastElementChild;
+  if (open.asks) { open.asks(); return; }
+  if (!["title", "description", "text", "tags"].some(field => open.f.touched[field])) { dropBegun(); return; }
+  const ask = el("div", "row knowdropask"), yes = el("button", "primary", "Drop it"), no = el("button", null, "Go on writing"); yes.type = no.type = "button"; yes.id = "knowDropYes"; no.id = "knowDropNo"; ask.setAttribute("role", "alertdialog"); ask.setAttribute("aria-label", "Drop what you typed?");
+  open.asks = () => { open.asks = null; ask.replaceWith(row); focusFirst("knowCancel"); };
+  const since = Date.now(); yes.addEventListener("click", () => { if (Date.now() - since >= KNOW_PAUSE) dropBegun(); });   // not the second half of a double press on Cancel
+  no.addEventListener("click", open.asks);
+  ask.append(el("span", null, "Drop what you typed?"), no, yes); row.replaceWith(ask); focusFirst("knowDropNo");
+}
+function dropBegun() {
+  const { form, draft } = knowOpen; forgetTyped(form); closeKnow();
+  if (draft && draft.begun) knowCall({ action: "drop", draft: draft.id }).catch(() => {});   // one that the server did not hear of goes by itself after a day
+}
 function knowParts(body, buttons, wrong = "") {
   document.getElementById("knowBody").replaceChildren(...body);
   const row = el("div", "row"); row.append(...buttons);
@@ -8261,9 +8294,83 @@ function formOf(entry, words) {
   showForm("entry:" + entry.name, Object.assign(fields, elsewhere ? { scope: "other" } : {}), "Change: " + called(entry), { name: entry.name, source: entry, skill: entry.kind !== "recipe" || !!entry.skill, fresh: words !== entry, elsewhere: entry.here ? "" : entry.workspace });
 }
 function fieldsOf(words) { return { title: words.title, description: words.description, text: words.text, tags: [].concat(words.tags || []).join(", "), kind: words.kind, scope: words.scope }; }
-function showDraft(draft) { const entry = know.entries.find(e => e.name === draft.entry); showForm("draft:" + draft.id, Object.assign(fieldsOf(draft.fields), draft.base ? { base: draft.base } : {}), draft.entry ? "New words for an entry" : "Keep this", { draft, name: draft.entry || undefined, source: draft.source, skill: !entry || entry.kind !== "recipe" || !!entry.skill }); }
-// The form of a new entry, a draft and a change. `f` holds what stands in it, and `touched` the fields the person wrote in. Nobody but the person
-// changes what stands in the form of a draft: other words of the agent stand above it, as `other`, until the person takes or leaves them.
+// A session's proposal: a new entry shows the second screen, where everything stands, and other words for an entry the form of a change.
+function showDraft(draft) {
+  const entry = know.entries.find(e => e.name === draft.entry), form = "draft:" + draft.id;
+  if (draft.entry) { showForm(form, Object.assign(fieldsOf(draft.fields), draft.base ? { base: draft.base } : {}), "New words for an entry", { draft, name: draft.entry, source: draft.source, skill: !entry || entry.kind !== "recipe" || !!entry.skill }); return; }
+  const begun = knowTyped[form];
+  knowLook++; knowOpen = { form, title: "Keep this", draft, source: draft.source, f: begun ? Object.assign({ skill: true }, begun) : Object.assign(fieldsOf(draft.fields), { skill: true, touched: {}, version: draft.version }), by: {}, screen: 2 };
+  openKnow("Keep this"); drawRest();
+  if (begun && begun.version !== draft.version) { const other = otherWords(knowOpen.f, draft); knowOpen.f.version = draft.version; if (other) otherNews(other); }
+}
+
+// Keep this in two screens. The first has the title and one sentence. The second has the rest: the board guesses it (board_keep.guesses), a session is asked for it at the same moment,
+// and its answer goes into the fields the person has not touched. Nothing is kept before Save. `what`: {card, item or line} as the server takes it, or {kind} from the drawer.
+const KNOW_REST = ["kind", "scope", "text", "tags"], KNOW_PAUSE = 700;   // so long after the screen came or a session filled in, a press on Save is none
+function beginKeep(form, start, title, what) {
+  const f = knowTyped[form] ? Object.assign({ skill: true }, knowTyped[form]) : { title: start.title, description: start.description, text: "", tags: "", kind: "", scope: "workspace", skill: true, touched: {} };
+  knowLook++; knowOpen = { form, title, what, source: start.source, f, by: {}, screen: 1, draft: null };
+  openKnow(title); drawFirst();
+}
+function drawFirst(focus = "") {
+  const open = knowOpen, { f } = open; open.screen = 1; open.asks = null; knowDialog.classList.remove("rest");
+  const write = (field, value) => { f[field] = value; f.touched[field] = true; keepTyped(); ready(); };
+  const { line, area } = knowFields(f, write), next = knowButton("knowNext", "Next", "primary", nextKnow), title = line("title", "knowName", "Title", 90), ready = () => { next.disabled = !f.description.trim(); };
+  title.querySelector("input").placeholder = "Short name, or empty";
+  title.querySelector("input").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); if (next.disabled) focusFirst("knowSentence"); else next.click(); } });
+  knowParts([title, area("description", "knowSentence", "What should be remembered, in one sentence", 400, 3)], [next, knowButton("knowCancel", "Cancel", null, cancelKnow)]);
+  ready(); knowSays("What you keep, your agents know in later sessions."); focusFirst(focus || (f.title && !f.description ? "knowSentence" : "knowName"));
+}
+async function nextKnow() {
+  const open = knowOpen, { f } = open, ask = (draft) => knowCall(Object.assign({ action: "begin", fields: { title: f.title, description: f.description } }, open.what, draft ? { draft } : {}));
+  let answer; const before = open.draft ? open.draft.id : f.draft;
+  try { answer = await ask(before); } catch (e) { if (!before || !/is not there any more/.test(e && e.message)) throw e; open.by = {}; answer = await ask(""); }   // begun before a reload, and gone since
+  if (knowOpen !== open) { if (answer.draft.begun) knowCall({ action: "drop", draft: answer.draft.id }).catch(() => {}); return; }
+  open.draft = answer.draft;
+  if (answer.draft.begun) { f.draft = answer.draft.id; takeRest(answer.draft); if (Object.keys(f.touched).length) keepTyped(); }
+  drawRest();
+}
+// What the draft has, into the fields the person has not touched. Those a session filled in carry its name.
+function takeRest(draft) {
+  const { f, by } = knowOpen, fields = fieldsOf(draft.fields); let took = 0;
+  for (const field of KNOW_REST) if (!f.touched[field]) { f[field] = fields[field]; if ((draft.filled || []).includes(field)) { by[field] = draft.asked || "a session"; took++; } }
+  return took;
+}
+function drawRest() {
+  const open = knowOpen, { f, draft, source } = open; open.screen = 2; open.asks = null; open.since = Date.now(); knowDialog.classList.add("rest");
+  const write = (field, value) => { f[field] = value; f.touched[field] = true; delete open.by[field]; keepTyped(); open.fill(); };
+  const { area, choice, tags } = knowFields(f, write), words = el("div", "knowfirst"), change = el("button", "small", "Change"), skill = el("div"), always = el("span", "knowalways", "Every session is given this.");
+  change.type = "button"; change.id = "knowChange"; change.setAttribute("aria-label", "Change the title and the sentence"); change.addEventListener("click", () => { if (!sendingNow.has("knowledge")) drawFirst("knowName"); });
+  const said = el("div"); said.append(...(f.title ? [el("b", null, f.title)] : []), el("div", null, f.description)); said.id = "knowWords"; said.tabIndex = -1; words.append(said, change);
+  const text = area("text", "knowText", "More: why, an example, the steps", 8000, 6), note = el("div", "wait", "Claude Code replaces $1 and $ARGUMENTS in a skill."); note.id = "knowReplaces";
+  const fields = { kind: choice("kind", "What it is", KNOW_KINDS), scope: choice("scope", "Where it holds", [["workspace", "This workspace"], ["me", "Everywhere, for me"]]), text, tags: tags() };
+  for (const [field, box] of Object.entries(fields)) { const by = el("span", "knowby"); by.id = "knowby-" + field; box.firstElementChild.append(" ", by); }
+  // Everything keeps its place when a field is filled in: only the values change, and a recipe's own part stands last.
+  open.fill = () => {
+    for (const field of ["kind", "scope"]) for (const b of fields[field].querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.id === "know" + field + "-" + f[field]));
+    for (const [id, field] of [["knowText", "text"], ["knowTags", "tags"]]) { const box = document.getElementById(id); if (box && box.value !== f[field]) box.value = f[field]; }
+    for (const field of KNOW_REST) document.getElementById("knowby-" + field).textContent = open.by[field] ? "by " + open.by[field] : "";
+    const used = f.tags.split(",").map(t => t.trim().toLowerCase()); for (const b of fields.tags.querySelectorAll("button")) b.disabled = used.includes(b.textContent);
+    const focus = document.activeElement && document.activeElement.id;
+    skill.replaceChildren(...(f.kind === "recipe" && know.skills ? [skillField(f, write), note] : [])); if (focus === "knowSkillTick") focusFirst(focus);
+    note.hidden = !(f.skill && /\$(?:ARGUMENTS|\d)/.test(f.text)); always.style.visibility = f.kind === "rule" ? "visible" : "hidden";
+  };
+  knowParts([words, fields.kind, fields.scope, text, fields.tags, skill, ...(source ? fromLine(source) : [])],
+    [knowButton("knowSave", "Save", "primary", saveKnow), knowButton("knowBackTo", "Back", null, () => drawFirst("knowName")), knowButton("knowCancel", "Cancel", null, cancelKnow), always]);
+  open.fill(); document.getElementById("knowBody").scrollTop = 0; sayRest(); said.focus();   // what stands on top is read first, and no key presses anything yet
+}
+// The line of a fixed height above: who fills in the rest.
+function sayRest() {
+  const { draft } = knowOpen, filled = draft.written && (draft.filled || []).length;
+  if (!draft.begun) knowSays("A session proposes this. Change what you like.");
+  else if (filled) knowSays(Object.keys(knowOpen.by).length ? "Filled in by " + (draft.asked || "a session") + "." : (draft.asked || "A session") + " answered. What you wrote yourself stays.");
+  else if (draft.asked) knowSays(draft.asked + " is filling in the rest");
+  else knowSays("No session listens: these are the board\u2019s guesses");
+}
+function knowSays(words) { knowNews(words); document.getElementById("knowNews").classList.add("says"); }
+
+// The form of a change, and of a session's other words for an entry: everything on one screen. `f` holds what stands in it, and `touched` the fields the person wrote in. Nobody but
+// the person changes what stands there: other words of the agent stand above it, as `other`, until the person takes or leaves them.
 function showForm(key, fields, title, more = {}) {
   const begun = more.fresh ? null : knowTyped[key], own = begun && more.draft, f = own ? Object.assign({}, begun) : begun ? Object.assign({}, fields, Object.fromEntries(Object.keys(begun.touched).map(k => [k, begun[k]])), { touched: begun.touched, base: begun.base || fields.base }) : Object.assign(fields, { touched: {} });
   if (more.fresh) for (const field of ["title", "description", "text", "tags", "kind", "scope"]) f.touched[field] = true;
@@ -8286,49 +8393,56 @@ function otherBox() {
   button("knowTake", other.draft ? "Take these words" : "Take them back", () => {
     const before = Object.fromEntries(Object.keys(KNOW_FIELDS).map(field => [field, f[field]]));
     for (const field of Object.keys(KNOW_FIELDS)) { f[field] = other.fields[field]; f.touched[field] = true; }
-    knowOpen.other = { fields: before, draft: !other.draft }; keepTyped(); drawForm(); focusFirst("knowSave", "knowName");
+    knowOpen.other = { fields: before, draft: !other.draft }; keepTyped(); drawAgain(); focusFirst("knowTake", "knowSave");
   });
-  button("knowLeave", other.draft ? "Leave mine" : "OK", () => { knowOpen.other = null; drawForm(); focusFirst("knowName"); });
-  box.id = "knowOther"; box.setAttribute("role", "status"); box.append(el("div", null, other.draft ? who + " wrote other words for this draft. The form below still has the ones before:" : "The form has the words of " + (draft.asked || "the session") + " now. Before stood there:"), list, row);
+  button("knowLeave", other.draft ? "Leave mine" : "OK", () => { knowOpen.other = null; drawAgain(); focusFirst("knowName", "knowChange"); });
+  box.id = "knowOther"; box.setAttribute("role", "status"); box.append(el("div", null, other.draft ? who + " wrote other words for this. The form below still has the ones before:" : "The form has the words of " + (draft.asked || "the session") + " now. Before stood there:"), list, row);
   return box;
 }
-function drawForm() {
-  const { f, draft, source, now } = knowOpen, wrong = document.getElementById("knowWrong");
-  const write = (field, value) => { f[field] = value; f.touched[field] = true; keepTyped(); ready(); };
+function drawAgain() { if (knowOpen.screen) { const words = knowOpen.other; drawRest(); if (words) document.getElementById("knowBody").prepend(otherBox()); } else drawForm(); }
+// What makes the fields of all three screens. `write` is told of each change by the person, and `pressed` of a choice that needs the screen drawn again.
+function knowFields(f, write, pressed = () => {}) {
   const labelled = (id, words, box, hint) => { const field = el("div", "knowfield"), label = el("label", null, words); label.htmlFor = id; box.id = id; field.append(label, box, ...(hint ? [hint] : [])); return field; };
   const line = (field, id, words, max) => { const box = el("input", "line"); box.type = "text"; box.maxLength = max; box.autocomplete = "off"; box.value = f[field]; box.addEventListener("input", () => write(field, box.value)); return labelled(id, words, box); };
   const area = (field, id, words, max, rows) => { const box = el("textarea"); box.rows = rows; box.maxLength = max; box.value = f[field]; box.addEventListener("input", () => write(field, box.value)); return labelled(id, words, box); };
   const choice = (field, words, options) => {
     const box = el("div", "knowfield"), row = el("div", "opts"); row.setAttribute("role", "group"); row.setAttribute("aria-label", words);
-    for (const [value, name] of options) { const b = el("button", "opt", name); b.type = "button"; b.id = "know" + field + "-" + value; b.setAttribute("aria-pressed", String(f[field] === value)); b.addEventListener("click", () => { write(field, value); drawForm(); focusFirst(b.id); }); row.append(b); }
+    for (const [value, name] of options) { const b = el("button", "opt", name); b.type = "button"; b.id = "know" + field + "-" + value; b.setAttribute("aria-pressed", String(f[field] === value)); b.addEventListener("click", () => { write(field, value); pressed(); focusFirst(b.id); }); row.append(b); }
     box.append(el("div", "sub", words), row); return box;
   };
-  const tags = line("tags", "knowTags", "Tags, with commas between them", 400), used = f.tags.split(",").map(t => t.trim().toLowerCase()), more = (know && know.tags || []).filter(t => !used.includes(t)).slice(0, 10);
-  if (more.length) {
-    const row = el("div", "opts"); row.setAttribute("role", "group"); row.setAttribute("aria-label", "Tags in use");
-    for (const tag of more) { const b = el("button", "small", tag); b.type = "button"; b.addEventListener("click", () => { write("tags", [...f.tags.split(",").map(t => t.trim()).filter(Boolean), tag].join(", ")); drawForm(); focusFirst("knowTags"); }); row.append(b); }
-    tags.append(row);
-  }
+  const tags = () => {
+    const box = line("tags", "knowTags", "Tags, with commas between them", 400), used = f.tags.split(",").map(t => t.trim().toLowerCase()), more = (know && know.tags || []).slice(0, 10);
+    if (more.length) {
+      const row = el("div", "opts"); row.setAttribute("role", "group"); row.setAttribute("aria-label", "Tags in use");
+      for (const tag of more) { const b = el("button", "small", tag); b.type = "button"; b.disabled = used.includes(tag); b.addEventListener("click", () => { write("tags", [...f.tags.split(",").map(t => t.trim()).filter(Boolean), tag].join(", ")); pressed(); focusFirst("knowTags"); }); row.append(b); }
+      box.append(row);
+    }
+    return box;
+  };
+  return { line, area, choice, tags };
+}
+function drawForm() {
+  const { f, draft, source, now } = knowOpen, wrong = document.getElementById("knowWrong"); knowOpen.asks = null;
+  const write = (field, value) => { f[field] = value; f.touched[field] = true; keepTyped(); ready(); }, { line, area, choice, tags } = knowFields(f, write, drawForm);
   const titled = line("title", "knowName", "Title", 90); titled.querySelector("input").placeholder = "Short name, or empty";
   const text = area("text", "knowText", "More, if it helps: why, an example, the steps", 8000, 7), changes = el("div", "wait", "Claude Code replaces $1 and $ARGUMENTS in a skill."); changes.id = "knowReplaces"; text.append(changes);
   const body = [choice("kind", "What it is", KNOW_KINDS), choice("scope", "Where it holds", [["workspace", "This workspace"], ["me", "Everywhere, for me"], ...(knowOpen.elsewhere ? [["other", "The workspace " + knowOpen.elsewhere.split(/[\\/]/).pop()]] : [])]), ...(f.kind === "recipe" && know.skills ? [skillField(f, write)] : []), titled,
-    area("description", "knowSentence", "One sentence: what it says, and when it matters", 400, 2), text, tags];
+    area("description", "knowSentence", "One sentence: what it says, and when it matters", 400, 2), text, tags()];
   if (f.kind === "rule") body.unshift(el("div", "wait", "Every session " + (f.scope === "me" ? "of yours" : f.scope === "other" ? "of that workspace" : "of this workspace") + " is given a rule at its start, whatever agent it is. A rule holds in exactly these words."));
-  if (draft && draft.asked && !draft.written) { const line = el("div", "wait", draft.asked + " was asked for a title, a sentence and tags, and writes them when it is through with what it does. You can write them yourself meanwhile."); line.id = "knowAsked"; line.setAttribute("role", "status"); body.unshift(line); }
   if (source) body.push(...fromLine(source));
   if (knowOpen.other) body.unshift(otherBox());
   if (now) { const box = el("div", "stack"); box.append(el("div", "sub", "The entry as it is now"), el("div", null, now.description), ...(now.text ? [el("div", "knowtext", now.text)] : [])); body.unshift(box); }
-  const save = knowButton("knowSave", knowOpen.name ? "Keep these words" : f.kind === "rule" ? "Keep this rule" : "Keep it", "primary", saveKnow), again = knowButton("knowLater", "Not now", null, closeKnow);
-  const away = draft ? [knowButton("knowDrop", "Throw away", null, async () => { await knowCall({ action: "drop", draft: draft.id }); forgetTyped(knowOpen.form); await readKnowledge(); closeKnow(); })] : Object.keys(f.touched).length ? [knowButton("knowDrop", "Throw away", null, () => { forgetTyped(knowOpen.form); closeKnow(); })] : [];
+  const save = knowButton("knowSave", "Save", "primary", saveKnow);
   const ready = () => { save.disabled = !f.description.trim(); changes.hidden = !(f.kind === "recipe" && f.skill && /\$(?:ARGUMENTS|\d)/.test(f.text)); };
   ready();
-  knowParts(body, [save, again, ...away], wrong && !wrong.hidden ? wrong.textContent : "");
+  knowParts(body, [save, knowButton("knowCancel", "Cancel", null, cancelKnow)], wrong && !wrong.hidden ? wrong.textContent : "");
 }
 function forgetTyped(form) { delete knowTyped[form]; keepAllTyped(); }
 async function saveKnow() {
+  if (knowOpen.screen && Date.now() - knowOpen.since < KNOW_PAUSE) return;   // a second press on Next, or one that was on its way when a session filled in
   const open = knowOpen, { f, draft, name } = open, fields = { title: f.title, description: f.description, text: f.text, tags: f.tags, kind: f.kind, scope: f.scope === "other" ? "workspace" : f.scope, ...(f.kind === "recipe" ? { skill: !!f.skill } : {}) };
   let answer;
-  try { answer = await knowCall(Object.assign({ action: "save", fields }, draft ? { draft: draft.id, version: f.version } : {}, name ? { name, base: f.base, elsewhere: f.scope === "other" } : {})); }
+  try { answer = await knowCall(Object.assign({ action: "save", fields }, draft ? Object.assign({ draft: draft.id }, draft.begun ? {} : { version: f.version }) : {}, name ? { name, base: f.base, elsewhere: f.scope === "other" } : {})); }
   catch (e) {
     // Somebody else changed the entry: its words of now stand above the person's. In a change of their own they also stand in the fields the person did not write in, but
     // a draft keeps its words. The next press keeps what stands there.
@@ -8345,18 +8459,28 @@ function takeUntouched(f, fields) { for (const [field, value] of Object.entries(
 function knowNews(words, show = null) {
   const line = el("span", null, words), shows = el("button", "small", "Show"); line.title = words; shows.type = "button"; shows.id = "knowShow";
   if (show) shows.addEventListener("click", () => { if (sendingNow.has("knowledge")) return; knowNews(""); show(); });
-  document.getElementById("knowNews").replaceChildren(...(words ? show ? [line, shows] : [line] : []));
+  document.getElementById("knowNews").classList.remove("says"); document.getElementById("knowNews").replaceChildren(...(words ? show ? [line, shows] : [line] : []));
 }
+function otherNews(other) { const open = knowOpen; knowNews((open.draft.asked || "A session") + " wrote other words for this.", () => { open.other = other; drawAgain(); document.getElementById("knowBody").scrollTop = 0; focusFirst("knowTake"); }); }
 function knowFollows() {
   const open = knowOpen, busy = sendingNow.has("knowledge");   // a press of the person's own shows what came of it by itself
   if (!open) return;
+  if (open.draft && open.draft.begun) {
+    const fresh = (know.begun || []).find(d => d.id === open.draft.id);
+    if (!fresh || busy || JSON.stringify(fresh) === JSON.stringify(open.draft)) return;
+    const news = fresh.written && JSON.stringify([fresh.fields, fresh.filled]) !== JSON.stringify([open.draft.fields, open.draft.filled]); open.draft = fresh;
+    if (news && takeRest(fresh)) open.since = Date.now();
+    if (Object.keys(open.f.touched).length) keepTyped();
+    if (open.screen === 2) { open.fill(); sayRest(); }
+    return;
+  }
   if (open.draft) {
     const fresh = know.drafts.find(d => d.id === open.draft.id);
-    if (!fresh) { if (!busy) knowNews("This draft was kept or thrown away on another page."); return; }
+    if (!fresh) { if (!busy) knowNews("This proposal was saved or deleted on another page."); return; }
     if (JSON.stringify(fresh) === JSON.stringify(open.draft)) return;
     open.draft = fresh; open.f.version = fresh.version;
     const other = otherWords(open.f, fresh);
-    if (other) knowNews((fresh.asked || "A session") + " wrote other words for this draft.", () => { open.other = other; drawForm(); document.getElementById("knowBody").scrollTop = 0; focusFirst("knowTake"); });
+    if (other) otherNews(other);
     return;
   }
   if (!open.name || busy) return;

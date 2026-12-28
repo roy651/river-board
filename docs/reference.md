@@ -838,10 +838,16 @@ as any archived card.
 What should not get lost when a card is done: your **rules**, **decisions**, **recipes** and **findings**. They lie in the drawer "Knowledge" at the bottom of the board, the
 same for all your workspaces, and outside every project.
 
-- **Keep this** stands beside an answered decision, on the Summary of a finished card, and as a small mark at a line of the chat. A press makes a draft from what stands there. When a
-  session works on the card, it is asked for a title, one sentence and tags, and writes them when it is through with what it does. Its words stand above the form until you take them or leave yours, and a yes counts for the words you see. Else you write them. "Not now"
-  leaves the draft in the drawer. "New entry..." in the drawer starts an empty one. When something cannot be kept, the reason stands at the button.
-- **Nothing is kept without your yes**, the button "Keep it" or "Keep this rule". A session can write a draft too, for example after you corrected it.
+- **Keep this** stands beside an answered decision, on the Summary of a finished card, and as a small mark at a line of the chat. "New entry..." in the drawer starts an empty one. When something cannot be kept, the reason stands at the button.
+  1. **The first screen** has a title and one sentence: what should be remembered. From a decision, a card or a line it is filled in as far as something stands there. **Next** looks for a secret in the two.
+  2. **The second screen** has the rest: what it is, where it holds, more (why, an example, the steps), tags, and for a recipe the skill's tick. The board guesses it at once, without a model: the kind by the first words (always and never make a rule, "how to" a recipe) or by where it comes from,
+     this workspace, and tags in use whose words occur. At the same moment the session of the card is asked for the rest, from the drawer the home session. Its answer fills the fields you have not touched, each with "by Claude" beside it, and nothing moves. You can save before it comes.
+     When no session was heard of for a day, or its commands do not reach the board, the guesses stay. From the drawer a home session that the board runs is not asked, since the board starts a turn for a card only.
+  - **Save** is your yes to exactly these words. A press within a moment after the screen came, or after a session filled something in, keeps nothing.
+  - **Cancel**, and Escape, keep nothing: no draft, and no question to a session. An answer that comes later finds nothing. When you typed something it asks once, "Drop what you typed?". What you typed outlives a reload of the page. What was begun in a window that was closed goes after a day.
+  - Of the same decision, card or line one entry is kept, also when two windows save it.
+- **A proposal**: a session can write one on its own, for example after you corrected it. It lies in the drawer with "Look at it" and "Delete", and nothing is kept before you press Save there.
+- **Changing** an entry shows everything on one screen, with Save and Cancel.
 - An entry has a title, a sentence that says what it is and when it matters, more text if it helps, tags, and where it holds: this workspace or everywhere. Its dialog shows
   the card it came from and its older versions, each with "Take these words again". "Put on ice" lays an old one aside, and "Delete..." takes one away for good, with its versions, after a question.
 - **Your rules are given to every session** of the workspace, whatever agent it is: at its start, again after its conversation was shortened, and with the next wake or prompt when one changed. The
@@ -858,9 +864,9 @@ same for all your workspaces, and outside every project.
 
 An entry is a folder with a file in the form of an [Agent Skill](https://agentskills.io/specification): `~/.river-board/knowledge/<name>/SKILL.md`, with `name`, `description` and, as `metadata`, `title`, `kind`, `scope`,
 `workspace` (the project's path), `tags`, `from-card`, `from-by`, `from-date` and `from-words`. `versions/` beside it holds every text you said yes to. `.approved.json` holds the hashes and
-`.drafts/` the drafts. Moving a project: open its entries under "Of other workspaces", press Change... and "This workspace". Drafts of a folder that is not there any more are shown in every drawer.
+`.drafts/` the proposals, and what was begun and is not saved yet. Moving a project: open its entries under "Of other workspaces", press Change... and "This workspace". Proposals of a folder that is not there any more are shown in every drawer.
 
-API: `GET /api/knowledge` (the drawer; `?name=` one entry with its older versions; `?find=` those a session finds; `?compare=1`), `POST /api/knowledge {action: keep, draft, save, drop, ice, unice, delete, true, putback, takeover, get, used, word or right}`. All but `draft`, `get`
+API: `GET /api/knowledge` (the drawer; `?name=` one entry with its older versions; `?find=` those a session finds; `?compare=1`), `POST /api/knowledge {action: keep, begin, draft, save, drop, ice, unice, delete, true, putback, takeover, get, used, word or right}`. All but `draft`, `get`
 and `used` are taken from the page only.
 
 ### A recipe as a skill of your agents
@@ -932,7 +938,7 @@ at times. Both count for the card the session works on, or for `--card`. The com
   not end it, and on ice it waits. After "It is right" an agent's "wrong" about the same words is counted and does not ask again.
 - The counts lie in this board's own data (`.claude/board/data/knowledge_uses`), not in the entry, and leave this machine in no way: no snapshot, no phone page, no team. An entry that holds everywhere has counts of its own on each board. A deleted entry takes its counts and the reasons
   agents gave along, on the other boards when they next show the drawer or look at the entries.
-- What an agent says while an entry, a draft or a question stands open on the page shows as one line at the top of the dialog, with Show. Nothing else there moves or changes.
+- What an agent says while an entry, a proposal or a question stands open on the page shows as one line at the top of the dialog, with Show. Nothing else there moves or changes.
 - Codex cannot say what it opened in turns the board runs. The drawer says so when that is missing.
 
 **A search that nobody sees.** When a card starts or gets a reply, the board notes up to three entries that a search by words would have offered, and shows them to nobody. `board.py knowledge compare` prints for the last two weeks what was offered and opened, offered and not opened, and

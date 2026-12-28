@@ -37,10 +37,10 @@ const words = (id) => byId(id) && byId(id).textContent;
 class FormTest(SkillsPageCase):
     def test_a_new_recipe_has_the_tick_on_and_names_the_folders(self):
         result = self.look("""
-await click("knowNew"); const result = { rule: !!byId("knowSkillTick") }; await inForm("#knowkind-recipe"); result.here = [ticked(), where()]; await inForm("#knowscope-me"); result.me = where();
+await click("knowNew"); await toRest("How it is packed."); const result = { rule: !!byId("knowSkillTick") }; await inForm("#knowkind-recipe"); result.here = [ticked(), where()]; await inForm("#knowscope-me"); result.me = where();
 byId("knowSkillTick").click(); await wait(40); result.off = [ticked(), where(), document.activeElement.id]; byId("knowSkillTick").click(); await wait(40);
-type(byId("knowSentence"), "How it is packed."); answerKnow = () => ({ entry: { name: "x", kind: "recipe" }, problems: ["It could not be written to ~/.claude/skills: Permission denied."] }); whole.x = whole["%s"]; await click("knowSave");
-result.sent = sentKnow[0].fields.skill; result.said = inside().slice(0, 90); finish(result);
+answerKnow = () => ({ entry: { name: "x", kind: "recipe" }, problems: ["It could not be written to ~/.claude/skills: Permission denied."] }); whole.x = whole["%s"]; await saves();
+result.sent = sentKnow.pop().fields.skill; result.said = inside().slice(0, 90); finish(result);
 """ % self.recipe()["name"])
         self.assertEqual((result["rule"], result["here"][0], result["me"].startswith(BOTH)), (False, True, True))
         self.assertIn(".claude/skills for Claude and .agents/skills for Codex, Bob and Antigravity, in this project.", result["here"][1])
@@ -60,7 +60,7 @@ await click("knowClose"); await click("know-fact"); await click("knowEdit"); awa
 
     def test_what_was_typed_before_the_update_has_a_tick(self):
         result = self.look("""
-knowTyped.new = { title: "T", description: "S", text: "", tags: "", kind: "recipe", scope: "me", touched: { title: true, kind: true, scope: true } }; await click("knowNew"); finish({ tick: ticked() });""")
+knowTyped.new = { title: "T", description: "S", text: "", tags: "", kind: "recipe", scope: "me", touched: { title: true, kind: true, scope: true } }; await click("knowNew"); await toRest("S"); finish({ tick: ticked() });""")
         self.assertTrue(result["tick"])
 
     def test_the_form_says_which_name_is_taken_and_where_nothing_goes(self):
@@ -83,9 +83,9 @@ knowTyped.new = { title: "T", description: "S", text: "", tags: "", kind: "recip
         (self.person / ".claude" / "skills").symlink_to(dotfiles, target_is_directory=True)
         self.save(**dict(RECIPE, title="Help", skill=False))
         result = self.look("""
-const result = {}, replaced = () => !byId("knowReplaces").hidden; await click("knowNew"); await inForm("#knowkind-recipe"); await inForm("#knowscope-me"); result.where = where(); result.replaced = [replaced()];
+const result = {}, replaced = () => !byId("knowReplaces").hidden; await click("knowNew"); await toRest("What it costs."); await inForm("#knowkind-recipe"); await inForm("#knowscope-me"); result.where = where(); result.replaced = [replaced()];
 for (const text of ["It costs $1.", "Give $ARGUMENTS on.", "It costs 1 $."]) { type(byId("knowText"), text); result.replaced.push(replaced()); } type(byId("knowText"), "$1"); byId("knowSkillTick").click(); await wait(40); result.replaced.push(replaced());
-await click("knowLater"); await click("know-help"); await click("knowEdit"); byId("knowSkillTick").click(); await wait(40); result.command = where(); finish(result);""")
+await cancel(); await click("know-help"); await click("knowEdit"); byId("knowSkillTick").click(); await wait(40); result.command = where(); finish(result);""")
         self.assertIn("~/.claude/skills lies in the git repository " + str(dotfiles) + ", where git sees the copy.", result["where"])
         self.assertEqual(result["replaced"], [False, True, True, False, False])
         self.assertIn("help is a command of your agents, and the skill would take its place. So nothing is written", result["command"])
@@ -107,7 +107,7 @@ class EntryTest(SkillsPageCase):
         draft = self.draft(written=True, entry=NAME, base=board_knowledge.read(NAME)["hash"], title="Pack", description="Theirs", kind="recipe", scope="me")
         result = self.look("""
 const result = { mark: words("know-%s").includes("look at its skill") }; await click("know-%s"); result.first = byId("knowBody").firstElementChild.id; result.asks = words("knowCopy-0"); await click("knowPut-0");
-answerKnow = () => ({ draft: %s }); await click("knowOver-0"); result.form = [val("knowSentence"), ticked()]; await click("knowLater"); await click("know-%s"); await click("knowDelete"); result.deletes = words("knowAskDelete"); finish(Object.assign(result, { sent: sentKnow }));
+answerKnow = () => ({ draft: %s }); await click("knowOver-0"); result.form = [val("knowSentence"), ticked()]; await cancel(); await click("know-%s"); await click("knowDelete"); result.deletes = words("knowAskDelete"); finish(Object.assign(result, { sent: sentKnow }));
 """ % (NAME, NAME, json.dumps(draft), NAME))
         seen = {"name": NAME, "path": str(path), "seen": board_knowledge.hash_of(path.read_text())}
         self.assertEqual((result["mark"], result["first"], result["sent"], result["form"]), (True, "knowCopy-0", [dict(seen, action="putback"), dict(seen, action="takeover")], ["Theirs", True]))
@@ -165,7 +165,7 @@ class OldTest(SkillsPageCase):
         entry = self.save(title="Node", kind="finding")
         result = self.look("""
 for (const e of [...drawer.entries, whole.node.entry]) e.uses = %s; drawer.entries[0].old = true; drawer.entries[0].trueOn = whole.node.entry.trueOn = "2026-09-22T10:00:00Z"; await readKnowledge();
-const result = { sum: words("knowSum"), mark: words("know-node").includes("still true?") }; await click("know-node"); result.first = byId("knowBody").firstElementChild.id; result.asks = words("knowOldAsk"); await click("knowChangeIt"); result.form = val("knowName"); await click("knowLater");
+const result = { sum: words("knowSum"), mark: words("know-node").includes("still true?") }; await click("know-node"); result.first = byId("knowBody").firstElementChild.id; result.asks = words("knowOldAsk"); await click("knowChangeIt"); result.form = val("knowName"); await cancel();
 await click("know-node"); await click("knowOld"); answerKnow = () => { drawer.entries[0].old = false; return {}; }; await click("knowStill"); result.said = [inside().slice(0, 24), !!byId("knowOldAsk"), words("knowSum")]; finish(Object.assign(result, { sent: sentKnow }));
 """ % json.dumps(USES))
         self.assertEqual((result["sum"], result["mark"], result["first"], result["form"]), ("Knowledge 1, 1 to confirm", True, "knowOldAsk", "Node"))
