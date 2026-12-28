@@ -7,7 +7,7 @@ stop, when a turn ends: in a project folder with a board whose server is running
 the person in the turn that just ended (the agent adapter reads it from the hook's input: turn_from_hook) and sends it
 to the server's POST /api/turn with the session id and the turn's start. The server keeps it as a `turns` document
 only when the session wrote at least one transcript line through board.py in that turn (see keep_turn in
-board_server.py). The page shows it under those lines when "Full text" is ticked.
+board_server.py). The page shows it under those lines in the Chat's position Full.
 
 A hook whose folder has no board reports to the one board on which the conversation's waiter listened, read from the
 session record (server_of): the turns of a conversation started in a sibling worktree reach its board.

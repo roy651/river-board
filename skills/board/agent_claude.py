@@ -470,6 +470,73 @@ def typed_turn(hook):
     return None
 
 
+# What the Chat tab's position Session shows of the file (board_session.py): the person's words, Claude's text, and a line for each
+# command or file with the words Claude Code shows in the terminal. Never an output, a thought, a system text or a hook's text.
+
+# What Claude Code writes into a prompt around the person's words.
+PROMPT_TAGS = re.compile(r"<(system-reminder|local-command-[a-z]+|bash-std(?:out|err)|task-notification|command-message|ide_[a-z_]+)\b[^>]*>.*?(?:</\1>|\Z)", re.S)
+TYPED_COMMAND = re.compile(r"\s*<command-name>(.*?)</command-name>(?:\s*<command-args>(.*?)</command-args>)?\s*", re.S)
+TYPED_SHELL = re.compile(r"\s*<bash-input>(.*?)</bash-input>\s*", re.S)
+INTERRUPTED = "[Request interrupted by user"
+# Tool -> (its name in the terminal, the argument shown with it). Of any other tool the name alone shows.
+SHOWN_TOOLS = {"Bash": ("Bash", "command"), "Read": ("Read", "file_path"), "Write": ("Write", "file_path"), "Edit": ("Update", "file_path"), "MultiEdit": ("Update", "file_path"),
+               "NotebookEdit": ("Update", "notebook_path"), "Grep": ("Search", "pattern"), "Glob": ("Search", "pattern"), "WebFetch": ("Fetch", "url"),
+               "WebSearch": ("Web Search", "query"), "Agent": ("Agent", "description"), "Task": ("Agent", "description"), "Skill": ("Skill", "skill")}
+
+
+def typed_words(text):
+    """The person's own words in a prompt, without what Claude Code put around them."""
+    text = PROMPT_TAGS.sub("", text)
+    command, shell = TYPED_COMMAND.fullmatch(text), TYPED_SHELL.fullmatch(text)
+    if command:
+        return " ".join(part.strip() for part in command.groups() if part and part.strip())
+    return "! " + shell.group(1).strip() if shell else text.strip()
+
+
+def words_of_the_person(content, origin):
+    """[a "you" part] with what the person typed, or [] for a prompt that somebody else sent, such as the end of a waiter."""
+    if (origin.get("kind") if isinstance(origin, dict) else None) not in (None, "human"):
+        return []
+    parts = [part for part in content if isinstance(part, dict)] if isinstance(content, list) else [{"type": "text", "text": content}]
+    texts = [str(part.get("text") or "") for part in parts if part.get("type") == "text"]
+    if any(text.startswith(INTERRUPTED) for text in texts):
+        return [{"kind": "step", "text": "You interrupted it", "detail": "", "path": False}]
+    words, images = "\n\n".join(filter(None, map(typed_words, texts))), sum(1 for part in parts if part.get("type") == "image")
+    return [{"kind": "you", "text": words, "images": images}] if words or images else []
+
+
+def tool_line(name, given):
+    """A tool call as the terminal shows it: {text, detail, path}. `detail` is a path when `path` is true."""
+    if name.startswith("mcp__"):
+        return {"text": " - ".join(name.split("__")[1:]) + " (MCP)", "detail": "", "path": False}
+    shown, key = SHOWN_TOOLS.get(name, (name, ""))
+    return {"text": shown, "detail": str(given.get(key) or ""), "path": key.endswith("_path")}
+
+
+def conversation_parts(record):
+    """What a record of the file says, in order: {kind: "turn", id} where a turn starts, {kind: "you", text, images}, {kind: "text", text} and
+    {kind: "step", text, detail, path, input}. `input` is all the tool was given, which board_session.py looks through and does not keep."""
+    if record.get("isSidechain"):
+        return []
+    if is_prompt(record):
+        return [{"kind": "turn", "id": str(record.get("uuid") or record.get("timestamp"))}] + words_of_the_person(record["message"]["content"], record.get("origin"))
+    queued = record.get("attachment")
+    if isinstance(queued, dict) and queued.get("type") == "queued_command" and queued.get("commandMode") == "prompt":  # typed while Claude worked
+        return words_of_the_person(queued.get("prompt"), queued.get("origin"))
+    if record.get("type") != "assistant":
+        return []
+    content = (record.get("message") or {}).get("content")
+    parts = [{"type": "text", "text": content}] if isinstance(content, str) else content if isinstance(content, list) else []
+    found = []
+    for part in parts:
+        if isinstance(part, dict) and part.get("type") == "text" and str(part.get("text") or "").strip():
+            found.append({"kind": "text", "text": str(part["text"])})
+        elif isinstance(part, dict) and part.get("type") == "tool_use":
+            given = part.get("input") if isinstance(part.get("input"), dict) else {}
+            found.append(dict(tool_line(str(part.get("name")), given), kind="step", input=given))
+    return found
+
+
 # Explain (board_explain.py) asks Claude through the `claude` command.
 
 EXPLAIN_MODEL = "haiku"
@@ -738,12 +805,17 @@ DEAREST = max(WEIGHTS.values())
 MODEL_SUFFIX = re.compile(r"(-\d{8}|\[\w+\])+$")     # a snapshot's date, or [1m]
 
 
-def usage_files(sid, folder):
-    """The files that note the tokens of a conversation: [(path, whether it is a helper's)], its own first."""
+def conversation_path(sid, folder):
+    """The file Claude Code keeps a conversation in, or None."""
     projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
     own = projects / re.sub(r"[^A-Za-z0-9]", "-", str(folder)) / (sid + ".jsonl")
-    if not own.is_file():  # it was started in another folder
-        own = next(projects.glob("*/" + sid + ".jsonl"), None)
+    # The second look finds one that was started in another folder.
+    return own if own.is_file() else next(projects.glob("*/" + sid + ".jsonl"), None)
+
+
+def usage_files(sid, folder):
+    """The files that note the tokens of a conversation: [(path, whether it is a helper's)], its own first."""
+    own = conversation_path(sid, folder)
     if own is None:
         return []
     return [(str(own), False)] + [(str(path), True) for path in sorted((own.parent / sid / "subagents").rglob("*.jsonl"))]

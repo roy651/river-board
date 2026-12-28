@@ -222,7 +222,7 @@ The full reference is in [docs/reference.md](docs/reference.md):
 - [Layout choices and Chat](docs/reference.md#layout-choices-and-chat)
 - [Reminders](docs/reference.md#reminders), [Blocked cards](docs/reference.md#blocked-cards), [Finished cards](docs/reference.md#finished-cards),
   [Recurring cards](docs/reference.md#recurring-cards) and the [Morning digest](docs/reference.md#morning-digest)
-- [Full text of a turn](docs/reference.md#full-text-of-a-turn) and [Explain](docs/reference.md#explain)
+- [Full text of a turn](docs/reference.md#full-text-of-a-turn), [Session](docs/reference.md#session) and [Explain](docs/reference.md#explain)
 - [Install as an app](docs/reference.md#install-as-an-app) and [Session meters](docs/reference.md#session-meters)
 - [Agents](docs/reference.md#agents), with [doctor](docs/reference.md#doctor) and [init](docs/reference.md#init),
   and [Team](docs/reference.md#team)

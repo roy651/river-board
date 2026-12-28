@@ -24,6 +24,8 @@ For the start page (board_start.py) every adapter has signed_in, SIGN_IN_COMMAND
 session_folders, keeps and NEWEST_COPY.
 For the usage panel (board_usage.py) one with LIMITS says how much of its limits is used, with LIMITS_SECONDS and LIMITS_NOTE beside it, one
 with usage_files and usage_of has the tokens of its conversations in files, and one with COUNTS_COINS tells the coins a turn cost.
+For the Chat tab's position Session (board_session.py) one with conversation_path and conversation_parts keeps its conversations in files the
+board can read.
 """
 
 import os

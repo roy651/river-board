@@ -1730,9 +1730,9 @@ const pinnable = (node) => node, askedFold = () => null, openFolds = new Set();
 let listening = { sessions: [], home: "home" };
 waits = (session) => listening.sessions.includes(session);
 globalThis.window = globalThis; window.board = { turns: true };
-let fullOn = true;
+const viewOf = () => "full", oldestLine = () => el("div");
 const turns = [{ id: "u1", lines: ["t1"], end: "2026-12-08T10:05:00Z", text: "## Result\\n**foo** bar\\n```\\nnpm test\\n```" }];
-const fullTextBox = () => el("div"), cardTurns = () => turns;
+const viewSwitch = () => el("div"), cardTurns = () => turns;
 const state = { streams: [], items: [], talk: [{ id: "t1", stream: "a", who: "claude", kind: "update", item: "", text: "done", at: "2026-12-08T10:00:00Z" }] };
 const found = (find) => { chatOf("a").find = find; talkFace({ id: "a", owner: "zed" }); return chatOf("a").matches.length; };
 console.log(JSON.stringify({ plain: found("foo bar"), marks: found("**"), heading: found("## "), copy: found("copy"), code: found("npm test") }));
@@ -2509,8 +2509,8 @@ globalThis.window = globalThis;
 const pinnable = (node) => node;
 const listening = { sessions: ["zed"], home: "home" };
 waits = (session) => listening.sessions.includes(session);
-let fullOn = false;
-const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
+const viewOf = () => "short", oldestLine = () => el("div");
+const turnOf = () => null, viewSwitch = () => el("div"), cardTurns = () => [];
 const state = { items: [], talk: [] };
 const read = { unread: false, readAt: "", rank: 1 };
 // The Updates side's session lines, as text.
@@ -2544,8 +2544,8 @@ const pinnable = (node) => node;
 waits = () => false;
 const listening = { sessions: [], home: "home" };
 const hostile = "<img src=x onerror=1>";
-let fullOn = false;
-const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
+const viewOf = () => "short", oldestLine = () => el("div");
+const turnOf = () => null, viewSwitch = () => el("div"), cardTurns = () => [];
 const state = { items: [], talk: [
   { id: "t1", stream: "a", who: "claude", kind: "update", text: "first update", at: "2026-12-08T11:10:00Z" },
   { id: "t2", stream: "a", who: "claude", kind: "resume", text: "Waited on " + hostile + ". Next: rerun.", at: "2026-12-08T11:20:00Z" },
@@ -2592,8 +2592,8 @@ globalThis.window = globalThis;
 const pinnable = (node) => node;
 waits = () => false;
 const listening = { sessions: [], home: "home" };
-let fullOn = false;
-const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
+const viewOf = () => "short", oldestLine = () => el("div");
+const turnOf = () => null, viewSwitch = () => el("div"), cardTurns = () => [];
 const editing = new Set();
 let heldRead = null;
 const clearSendFailure = () => {}, fail = (e) => { throw e; };
@@ -2650,6 +2650,7 @@ let actionsOpen = "";
 document.createTextNode = (text) => String(text);
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 Object.defineProperty(FakeNode.prototype, "dataset", { get() { return this._dataset || (this._dataset = {}); } });
+const viewOf = () => "short";
 const expanded = {}, tabs = {}, renaming = {}, drafts = {}, reminding = {}, scheduling = {};
 let flipId = "", pinsOn = false;
 """ + self.TEAM_STUBS + """
@@ -2766,8 +2767,8 @@ const state = { streams: [], items: [
   { id: "x", stream: "b", askedBy: "you", reply: "hello", status: "answered", repliedAt: "2026-12-08T11:40:00Z" },
 ], talk: [] };
 globalThis.window = globalThis;
-let fullOn = false;
-const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
+const viewOf = () => "short", oldestLine = () => el("div");
+const turnOf = () => null, viewSwitch = () => el("div"), cardTurns = () => [];
 const items = [lineItem({ stream: "a", item: "i1", text: "go" }).id, lineItem({ stream: "a", item: "", text: "hello" }).id, lineItem({ stream: "a", item: "", text: "other" })];
 // Thirty lines, the person's newest a note on an item Claude has not read.
 for (let n = 0; n < 29; n++) state.talk.push({ id: "t" + n, stream: "a", who: n % 2 ? "you" : "claude", kind: n % 2 ? "reply" : "update", item: n % 2 ? "i1" : "", text: "line " + n, at: "2026-12-08T10:" + String(n).padStart(2, "0") + ":00Z" });
@@ -3885,8 +3886,8 @@ applyZone("UTC");
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
 const state = { streams: [], db: null, items: [], talk: [] };
 const attachButton = () => el("button", null, "Attach files");
-let fullOn = false;
-const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
+const viewOf = () => "short", oldestLine = () => el("div");
+const turnOf = () => null, viewSwitch = () => el("div"), cardTurns = () => [];
 const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
 const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, fail = (e) => { throw e; }, clearSendFailure = () => {};
 waits = () => false;
@@ -4922,7 +4923,7 @@ state.loaded = COLLECTIONS.length; state.error = "";
 const noop = () => {};
 const readingAnchor = () => null, liveCards = () => [], drawView = noop, watchCardParts = noop, keepTitleHeights = noop, renderBar = noop, renderLog = noop, carryOldAreas = noop, offerFirstCard = noop, drawFirstSteps = noop, drawDriveQuestion = noop;
 drawTabs = noop; drawAreaChoice = noop; chosenTab = () => null;
-const keepBoxSizes = noop, readBoxSizes = noop, placeOpenMenu = noop, keepJumpMark = noop, chatInView = () => null;
+const keepBoxSizes = noop, readBoxSizes = noop, placeOpenMenu = noop, keepJumpMark = noop, chatInView = () => null, sessions = {}, sessionShown = () => false, sessionsDrawn = noop;
 foldedStates.clear();
 const liveOrder = (cards) => cards.slice(), splitShown = () => true;
 const fixed = { err: new FakeNode("div"), archiveSec: new FakeNode("section"), archiveSum: new FakeNode("summary"), archive: new FakeNode("div") };
@@ -5038,6 +5039,7 @@ const talkBox = { firstElementChild: { id: "t1", getBoundingClientRect: () => re
 globalThis.document = { documentElement: { dataset: {} }, getElementById: (id) => ({ "head-a": head, splitPane: pane, pageHead, "talk-a": talkBox })[id] || null };
 const tabs = { a: "talk" };
 const chatOf = () => ({ first: "" }), chatLines = () => [], cardEntries = () => [], chatEnd = (lines, first) => first ? 1 : 5;
+const sessionShown = () => false;
 function render() {}
 const run = async () => {
   const out = {};
@@ -5240,8 +5242,8 @@ globalThis.window = globalThis;
 const pinnable = (node) => node;
 const listening = { sessions: [], home: "home" };
 waits = () => true;
-let fullOn = false;
-const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
+const viewOf = () => "short", oldestLine = () => el("div");
+const turnOf = () => null, viewSwitch = () => el("div"), cardTurns = () => [];
 const state = { items: [], talk: [] };
 const card = { id: "n", no: 57, title: "Nightly", state: "parked", repeat: { every: "daily", at: "09:00", tz: "UTC" },
   blocks: [{ t: "h", v: "Runs" }, { t: "list", v: ["2026-12-16 09:00 UTC opened W57.3", "2026-12-15 09:00 UTC nothing new"] }] };

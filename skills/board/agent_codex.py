@@ -200,6 +200,42 @@ def turn_from_hook(hook):
     return (start if isinstance(start, str) else None), text
 
 
+def conversation_path(sid, folder):
+    """The rollout file of a conversation, or None. A compressed one is not read."""
+    return next((codex_home() / "sessions").glob("*/*/*/rollout-*-" + sid + ".jsonl"), None)
+
+
+def conversation_parts(record):
+    """What a line of the rollout says to the Chat tab's position Session, as agent_claude.conversation_parts gives it. The commands and files stand in
+    the file as items since Codex 0.180. An older file has the messages alone."""
+    event = record.get("payload") if record.get("type") == "event_msg" else None
+    if not isinstance(event, dict):
+        return []
+    if event.get("type") in ("task_started", "turn_started"):
+        return [{"kind": "turn", "id": str(event.get("turn_id") or record.get("timestamp"))}]
+    message = message_in(event)
+    if isinstance(message, str):
+        return [{"kind": "text", "text": message}] if message.strip() else []
+    if event.get("type") == "user_message":
+        return [{"kind": "you", "text": str(event.get("message") or ""), "images": 0}]
+    item = event.get("item") if event.get("type") == "item_completed" and isinstance(event.get("item"), dict) else {}
+    kind = item.get("type")
+    if kind == "UserMessage":
+        parts = [part for part in item.get("content") or [] if isinstance(part, dict)]
+        return [{"kind": "you", "text": "\n\n".join(str(part["text"]) for part in parts if part.get("text")), "images": sum(1 for part in parts if "image" in str(part.get("type")).lower())}]
+    if kind == "CommandExecution":
+        command = item.get("command")
+        words = str(command[-1]) if isinstance(command, list) and command else str(command or "")  # ["/bin/zsh", "-lc", the command]
+        return [{"kind": "step", "text": "Ran", "detail": words, "path": False, "input": {"command": words}}]
+    if kind == "FileChange":
+        return [{"kind": "step", "text": "Edited", "detail": str(path), "path": True, "input": {}} for path in item.get("changes") or {}]
+    if kind == "McpToolCall":
+        return [{"kind": "step", "text": str(item.get("server")) + " - " + str(item.get("tool")), "detail": "", "path": False, "input": {}}]
+    if kind == "WebSearch":
+        return [{"kind": "step", "text": "Searched", "detail": str(item.get("query") or ""), "path": False, "input": {}}]
+    return []
+
+
 def hook_output(event, text):
     """What a hook prints for Codex to hand `text` to the session, in the documented shapes: SessionStart and
     UserPromptSubmit add it as context; Stop continues the session with it as the next prompt. Nothing for no text."""

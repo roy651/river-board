@@ -65,6 +65,7 @@ import board_stops
 import board_tabs
 import board_ask
 import board_links
+import board_session
 import board_share
 import board_shared
 import board_team
@@ -77,6 +78,7 @@ import board_uses
 import board_waits
 import board_watch
 import board_work
+import mirror
 from board_areas import move_area_writes
 from board_cards import Refused, is_on_ice, label_of, move_out_writes, move_session_writes, move_under_writes, state_problem, whole
 from snapshot import COLLECTIONS as SNAPSHOT_COLLECTIONS, DOC_ID
@@ -250,8 +252,10 @@ STAND_IN = """
     usage: (zone) => call("GET", "/api/usage?zone=" + encodeURIComponent(zone)),
     // {stream, text, again} -> {terms, summary, at, cached}. A failure throws with the message for the dialog.
     explain: (body) => call("POST", "/api/explain", Object.assign({ page: true }, body)),
-    // The turns that wrote lines on the card, for "Full text": [{id, sid, start, end, text, lines}].
+    // The turns that wrote lines on the card, for the Chat's position Full: [{id, sid, start, end, text, lines}].
     turns: async (stream) => (await call("GET", "/api/turns?stream=" + encodeURIComponent(stream))).turns,
+    // The Chat's position Session (see board_session.py): {card, have: {turn id: mark}, turns, only} -> {why, turns, more, whole, since}.
+    session: (body) => call("POST", "/api/session", Object.assign({ page: true }, body)),
     ping: () => call("GET", "/api/ping"),
     // The version of the server that served this page, to tell when a newer server runs and the page needs a reload.
     version: __VERSION__,
@@ -1469,7 +1473,7 @@ def keep_turn(store, body):
         data = {"sid": sid, "start": start, "end": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"), "text": text, "lines": lines}
         store.write([{"op": "set", "collection": "turns", "doc_id": doc_id, "data": data}]
                     + [{"op": "delete", "collection": "turns", "doc_id": old} for old in oldest])
-        # Pages hear which cards have a new turn, so one showing Full text asks for that card's turns again. The event
+        # Pages hear which cards have a new turn, so one showing Full asks for that card's turns again. The event
         # names cards only, and goes to pages only, not to board.py waiters.
         cards = sorted({doc["data"].get("stream") for doc in store.listing("talk") if doc["id"] in lines} - {None})
         for role, _, stream in store.streams:
@@ -1683,6 +1687,11 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("Origin") is None:
                 raise Refused(403, "only the person opens a file, on the board's page")
             self.send_json(200, self.server.files.post(url.path))
+        elif url.path == "/api/session":
+            # The Chat tab's position Session, for the page alone, reading too: no agent gets a conversation from here.
+            if body.get("page") is not True or self.headers.get("Origin") is None:
+                raise Refused(403, "a conversation shows on the board's page alone")
+            self.send_json(200, self.server.sessions.answer(body))
         elif url.path == "/api/sign-in":
             # Sign in, on the page alone: a browser names its page in Origin, which `check_caller` compared. Of the body only the agent's name counts.
             if body.get("page") is not True or self.headers.get("Origin") is None:
@@ -2234,6 +2243,7 @@ def main():
     server.explaining = threading.Lock()  # one Explain call at a time on this board
     server.store.driver = board_driver.Driver(server.store, board_dir, project)
     server.files = board_files.Files(server.store, project, server.store.driver.trust)
+    server.sessions = board_session.Sessions(server.store, project, lambda: mirror.own_tokens(server.store.data_dir))
     server.store.connect = board_connect.Connect(server.store, project)
     server.store.unseen = board_uses.Unseen(server.store, project)
     server.store.unseen.start()

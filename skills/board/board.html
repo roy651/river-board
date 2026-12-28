@@ -905,8 +905,8 @@ button.actionsbtn::after { content: " \25BE"; color: var(--muted); }
 /* Keyboard focus and the browser's own scrolls inside an open card stop clear of its sticky parts. */
 .face * { scroll-margin-top: calc(var(--title-h, 0px) + var(--tabs-h, 0px) + var(--find-h, 0px)); scroll-margin-bottom: var(--notebar-h, 0px); }
 /* The search row of a long chat sticks right under the card's stuck tab row, across the card's whole width. */
-.chatfind { position: sticky; top: calc(var(--head-h, 0px) + var(--title-h, 0px) + var(--tabs-h, 0px)); z-index: 2; background: var(--bg); display: flex; gap: 12px; align-items: center; margin: -8px -16px 0; padding: 8px 16px; }
-.chatfind input.line { width: min(100%, 32ch); padding: 4px 8px; }
+.chatfind { position: sticky; top: calc(var(--head-h, 0px) + var(--title-h, 0px) + var(--tabs-h, 0px)); z-index: 2; background: var(--bg); display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: -8px -16px 0; padding: 8px 16px; }
+.chatfind input.line { flex: 0 1 32ch; min-width: 12ch; width: auto; padding: 4px 8px; }
 .chatfind .linkbtn { align-self: center; }
 .chatfind .findend { margin-left: auto; }
 .said.hit { background: var(--warn-soft); }
@@ -997,7 +997,7 @@ mark.hit { background: var(--warn-soft); color: inherit; }
 @container splitlist (width < 300px) { .dischead .linkbtn { display: none; } }
 /* A short or narrow window keeps the card's title row, tab row, the chat's search row and the note box in place. The
    title row and note box stay positioned, so their ::before borders keep to their own box. */
-@media (max-height: 639px), (max-width: 520px) { .tabs.stick, .chatfind { position: static; } .stream-head.stick, .notebar { position: relative; top: auto; bottom: auto; } .actions { bottom: 0; } .face * { scroll-margin: 0; } }
+@media (max-height: 639px), (max-width: 520px) { .tabs.stick, .chatfind { position: static; } .stream-head.stick, .notebar { position: relative; top: auto; bottom: auto; } .actions { bottom: 0; } .face * { scroll-margin: 0; } .sessnew { bottom: 10px; } }
 .linkbtn { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; font-size: 13px; align-self: flex-start; }
 .linkbtn:hover { border-color: transparent; }
 a { color: var(--accent); overflow-wrap: anywhere; }
@@ -1022,6 +1022,32 @@ a { color: var(--accent); overflow-wrap: anywhere; }
 .askbtn { border: 0; background: none; padding: 0 4px; color: var(--muted); opacity: 0.45; font-weight: 600; line-height: 18px; user-select: none; }
 .pinrow:hover > .askbtn, .askbtn:focus-visible { opacity: 1; }
 .fullrow { display: flex; justify-content: flex-end; }
+/* Short, Full, Session: how much the Chat shows. */
+.viewswitch { flex: none; display: inline-flex; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
+.viewswitch button { border: 0; border-radius: 3px; background: none; padding: 3px 10px; font-size: 13px; line-height: 18px; color: var(--muted); }
+.viewswitch button:hover { color: var(--fg); }
+.viewswitch button[aria-checked="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 500; box-shadow: inset 0 0 0 1px var(--accent); }
+.viewswitch button[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+@media (pointer: coarse) { .viewswitch button { min-height: 36px; } }
+.chatend, .sesstime { font-size: 12px; color: var(--muted); }
+/* The Chat's position Session: one running text, the newest at the bottom, where the card's text box is. */
+.session { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.sessturn { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.chatend + .sessturn > .sesstime { display: none; }  /* the line over it says the same time */
+.sessyou { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 8px; font-weight: 500; }
+.sessyou::before { content: "\203A"; color: var(--accent); }
+.sessyou > * { grid-column: 2; }
+.session .txt { white-space: pre-wrap; max-width: 72ch; min-width: 0; overflow-wrap: anywhere; }
+.session .txt p, .session .txt ul, .session .txt ol, .session .txt .tablebox { margin: 0 0 6px; }
+.session .txt ul, .session .txt ol { padding-left: 20px; }
+.session .txt > :last-child { margin-bottom: 0; }
+.steps { font-family: var(--mono); font-size: 12.5px; line-height: 1.6; color: var(--muted); min-width: 0; }
+.steps > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sessend { outline: none; }
+/* Over the text box while the newest is out of view. It takes no room. */
+.sessnew { position: sticky; bottom: calc(var(--notebar-h, 0px) + 10px); z-index: 1; height: 0; margin-top: -18px; display: flex; justify-content: flex-end; align-items: flex-end; }
+.sessnew[hidden] { display: none; }
+.sessnew button { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
 /* Explain and What's new. The Size zoom scales vw and vh too, so both are divided by it: the dialog then never grows
    past the window, and its body scrolls inside it. */
 dialog.explain { width: min(1000px, calc(94vw / var(--page-zoom, 1))); max-height: calc(80vh / var(--page-zoom, 1)); box-sizing: border-box; padding: 16px 18px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); }
@@ -5261,14 +5287,20 @@ function chatFind(s, chat) {
   bar.append(box, count, newest);
   return bar;
 }
-// "Full text", per browser, on unless the person turned it off: Claude's lines of a turn on this card give way to one
+// How much the Chat shows, one choice per browser for all cards: "short", what stands on the card; "full"; or "session", nearly what the
+// agent's terminal shows (see sessionFace). A new browser starts with "short". Before 0.59.1 there was a tick, "Full text".
+// "full": Claude's lines of a turn on this card give way to one
 // entry at the place of the turn's last line, with the card's part of the text Claude wrote in the terminal in that turn
 // (see cardPart) shown open, and the lines themselves and the rest of the message in folds under it. The plugin's Stop hook keeps a turn in which the session wrote lines through board.py, with those
-// lines' ids as `lines`. The page asks the board's server for a card's turns only while Full text is on and the card's
+// lines' ids as `lines`. The page asks the board's server for a card's turns only while Full is chosen and the card's
 // Chat is shown, and asks again when a new line of Claude's arrives on the card, when the server says it kept a new
-// turn for the card (it keeps a turn after the turn's last line), and when Full text is ticked on. A failed ask is
+// turn for the card (it keeps a turn after the turn's last line), and when Full is chosen. A failed ask is
 // tried again at the next drawing. Until an answer comes, none show.
-let fullOn = (() => { try { return localStorage.getItem("board-full-text") !== "off"; } catch (e) { return true; } })();
+const CHAT_VIEWS = [["short", "Short", "What stands on the card, the newest on top"], ["full", "Full", "With all that the agent said in the terminal, the newest on top"],
+  ["session", "Session", "Nearly as the terminal shows it: only the turns on this card, the newest at the bottom, beside the text box"]];
+let chatView = (() => { try { const kept = localStorage.getItem("board-chat-view"); return ["short", "full", "session"].includes(kept) ? kept : localStorage.getItem("board-full-text") === "on" ? "full" : "short"; } catch (e) { return "short"; } })();
+// What a card's Chat shows: Full in place of a Session that this card does not have, or while the person looks at one line of the card (goToSource).
+function viewOf(id) { const held = sessions[id]; return chatView === "session" && (!(window.board && window.board.session) || (held && (held.why || held.aside))) ? "full" : chatView; }
 const turnsOf = {};  // stream id -> { key: the ids of Claude's lines asked for, turns, asking, again }
 function cardTurns(s, lines) {
   const key = lines.filter(t => t.who === "claude").map(t => t.id).join("\n");
@@ -5290,7 +5322,7 @@ function turnsChanged(streams) {
     const held = turnsOf[id];
     if (held) { held.key = null; held.again = held.asking; }
   }
-  if (fullOn) render();
+  if (chatView !== "short") render();
 }
 function turnOf(t, turns) { return turns.find(x => Array.isArray(x.lines) && x.lines.includes(t.id)) || null; }
 // The chat's entries, newest first, as lines: with Full text on, Claude's lines of a turn give way to the turn's last
@@ -5302,7 +5334,7 @@ function chatEntries(lines, turns) {
   return lines.filter(t => { const turn = t.who === "claude" ? turnOf(t, turns) : null; return !turn || last.get(turn.id) === t; });
 }
 // A card's entries outside its drawing (the chat's links, Enter in its search, Go to source): its turns as last asked.
-function cardEntries(id) { return chatEntries(chatLines(id), fullOn && turnsOf[id] ? turnsOf[id].turns : []); }
+function cardEntries(id) { return chatEntries(chatLines(id), viewOf(id) === "full" && turnsOf[id] ? turnsOf[id].turns : []); }
 // A card's part of a message. One turn of Claude's often covers several cards; its text is kept whole, and each card shows
 // its own part. A line opens a card's section when it is a heading, a bold line or a "Stream:" echo that starts with the
 // card's label (see "Several cards in one message" in the skill).
@@ -5391,21 +5423,277 @@ function cardPart(text, label, several, known) {
   return mine.includes(true) ? cut("picked", mine) : { how: "lines", shown: "", rest: text };
 }
 
-function fullTextBox(s) {
-  const box = el("input"); box.type = "checkbox"; box.id = "full-" + s.id; box.checked = fullOn;
-  box.addEventListener("change", () => { fullOn = box.checked; saveOn("board-full-text", fullOn); if (fullOn) turnsChanged(Object.keys(turnsOf)); else render(); });
-  const label = el("label", "check"); label.append(box, document.createTextNode(" Full text"));
-  const row = el("div", "fullrow"); row.append(label); return row;
+// The switch Short, Full, Session, a radio group: one stop for the Tab key, and the arrow keys go from one position to the next. A Session
+// that a card does not have stays there, grey, and says why at a press.
+function viewSwitch(s, view) {
+  const held = sessionOf(s.id), box = el("div", "viewswitch"); box.setAttribute("role", "radiogroup"); box.setAttribute("aria-label", "How much the chat shows");
+  if (window.board.session) askWhyNot(s.id);
+  for (const [key, name, tip] of CHAT_VIEWS.filter(one => one[0] !== "session" || window.board.session)) {
+    const b = el("button", null, name), off = key === "session" && !!held.why; b.type = "button"; b.id = "view-" + key + "-" + s.id;
+    b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(view === key)); b.tabIndex = view === key ? 0 : -1; b.title = off ? held.why : tip;
+    if (off) b.setAttribute("aria-disabled", "true");
+    b.addEventListener("click", () => { if (off) sayBriefly(held.why); else chooseView(s, key); });
+    box.append(b);
+  }
+  box.addEventListener("keydown", (ev) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[ev.key], all = [...box.children], at = all.indexOf(ev.target);
+    if (!step || at < 0 || ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
+    ev.preventDefault();
+    const next = all[(at + step + all.length) % all.length];
+    next.focus({ preventScroll: true });
+    if (next.getAttribute("aria-disabled") !== "true") { next.click(); focusFirst(next.id); }
+  });
+  return box;
 }
+// Another position. Who was at the newest is at the newest there, whichever end that is. Who read something older finds the same turn at
+// the same height, where the new position has it.
+function chooseView(s, key) {
+  const held = sessionOf(s.id);
+  if (viewOf(s.id) === key && chatView === key) return;
+  chatGoal = { card: s.id, place: chatGoal && chatGoal.card === s.id ? chatGoal.place : chatPlace(s.id), at: Date.now() };
+  chatView = key; keepChoice("board-chat-view", key); held.aside = false; held.following = !chatGoal.place;
+  if (key === "full") for (const id of Object.keys(turnsOf)) turnsOf[id].key = null;
+  render(); keepCardInView(s.id); reachGoal();
+}
+// What the person reads in a card's Chat: null for the newest, else the lines of the first entries in view, each with its place on the screen.
+function chatPlace(id) {
+  const pane = cardPane(), box = document.getElementById(sessionShown(id) ? "session-" + id : "talk-" + id), card = box && box.closest(".stream");
+  if (!card || (sessionShown(id) ? sessions[id].following : box.firstElementChild.getBoundingClientRect().bottom > chatTop(card, pane))) return null;
+  const top = chatTop(card, pane), bottom = cardsBottom(pane);
+  const seen = [...box.querySelectorAll("[data-lines]")].map(e => ({ lines: e.dataset.lines.split(" ").filter(Boolean), r: e.getBoundingClientRect() })).filter(e => e.r.bottom > top + 8 && e.r.top < bottom);
+  return seen.length ? seen.map(e => ({ lines: e.lines, top: Math.max(e.r.top, top) })) : null;
+}
+// Where the last change of position leads: tried at each drawing for some seconds, since the turns of Full and Session come a moment after
+// the drawing. It holds until the person scrolls or presses something else, so that going through the positions leads back to the same turn.
+let chatGoal = null;
+const GOAL_MS = 4000;
+for (const name of ["wheel", "touchmove", "pointerdown", "keydown"]) document.addEventListener(name, (ev) => { if (!ev.target.closest || !ev.target.closest(".viewswitch")) chatGoal = null; }, { capture: true, passive: true });
+function goalFor(id) { return !!chatGoal && (!id || chatGoal.card === id) && Date.now() - chatGoal.at < GOAL_MS; }
+function reachGoal() {
+  const goal = chatGoal, id = goal && goal.card;
+  if (!goalFor(id) || (sessionShown(id) && !sessions[id].turns)) return;
+  if (!goal.place) { showNewest(id); return; }
+  if (!sessionShown(id)) {
+    const entries = cardEntries(id), turns = viewOf(id) === "full" && turnsOf[id] ? turnsOf[id].turns : [];
+    const covers = (t, lines) => lines.includes(t.id) || ((turnOf(t, turns) || {}).lines || []).some(line => lines.includes(line));
+    for (const { lines } of goal.place) {
+      const at = entries.findIndex(t => covers(t, lines));
+      if (at < 0) continue;
+      if (at >= chatEnd(entries, chatOf(id).first)) { revealLine(chatOf(id), entries, at); render(); return; }  // which comes here again
+      break;
+    }
+  }
+  const box = document.getElementById(sessionShown(id) ? "session-" + id : "talk-" + id), shown = box ? [...box.querySelectorAll("[data-lines]")] : [];
+  for (const { lines, top } of goal.place) {
+    const there = shown.find(e => e.dataset.lines.split(" ").some(line => lines.includes(line)));
+    if (!there) continue;
+    scrollCards(cardPane(), there.getBoundingClientRect().top - top);
+    if (sessionShown(id)) sessions[id].following = atEnd(id);
+    return;
+  }
+  showNewest(id);  // it is not in this position
+}
+// The end of the chat that is away from the text box. `more`: older ones are not shown.
+function oldestLine(at, more) { return el("div", "chatend", (more ? "Oldest shown here" : "Oldest") + " · " + showTime(at, "stamp") + " " + zoneLabel(logTime(at))); }
+
+// The Chat's position Session: the turns of the agent's conversation that belong to the card, oldest first, as the board's server reads them
+// (board_session.py). The page asks again each second or few while a card shows them, and is sent what changed. Each turn keeps its
+// element, and only what is new in it is drawn, so that a selection stays and nothing moves. They are kept in this page's memory alone.
+const SESSION_STEP = 200, SESSION_BUSY_MS = 1000, SESSION_QUIET_MS = 3000, SESSION_HIDDEN_MS = 15000, WHY_AGAIN_MS = 15000;
+const sessions = {};  // card id -> { why: why it has none, null until known, turns, more, whole, nodes, following: at the newest, fresh, ... }
+function sessionOf(id) {
+  return sessions[id] || (sessions[id] = { why: null, whyAt: 0, aside: false, turns: null, more: false, whole: true, since: "", count: SESSION_STEP, nodes: new Map(), parts: null, box: null,
+    following: true, fresh: false, asking: false, timer: 0, newAt: 0, trouble: "" });
+}
+function sessionShown(id) { return !!(sessions[id] && sessions[id].box && sessions[id].box.isConnected); }
+// Whether the card has a Session, asked while its Chat shows another position.
+function askWhyNot(id) {
+  const held = sessionOf(id);
+  if (held.asking || (held.why === "" && held.whyAt) || Date.now() - held.whyAt < WHY_AGAIN_MS) return;
+  held.whyAt = Date.now();
+  window.board.session({ card: id, only: "why" }).then(({ why }) => { if (why !== (held.why || "")) { held.why = why; render(); } held.why = why; }, () => {});
+}
+async function askSession(id) {
+  const held = sessionOf(id);
+  if (held.asking) return;
+  clearTimeout(held.timer); held.asking = true;
+  let pause = SESSION_QUIET_MS;
+  try {
+    const have = Object.fromEntries((held.turns || []).map(turn => [turn.id, turn.mark])), known = new Map((held.turns || []).map(turn => [turn.id, turn]));
+    const answer = await window.board.session({ card: id, have, turns: held.count });
+    held.trouble = ""; held.why = answer.why; held.whyAt = Date.now();
+    if (answer.why) { held.turns = null; if (sessionShown(id)) render(); return; }
+    const last = JSON.stringify((held.turns || []).slice(-1)), first = !held.turns;
+    held.turns = answer.turns.map(turn => turn.entries ? turn : known.get(turn.id)).filter(Boolean);
+    Object.assign(held, { more: answer.more, whole: answer.whole, since: answer.since });
+    if (JSON.stringify(held.turns.slice(-1)) !== last) { held.newAt = Date.now(); held.fresh = !first && !held.following; }
+    pause = !answer.whole ? 50 : Date.now() - held.newAt < 10000 ? SESSION_BUSY_MS : SESSION_QUIET_MS;
+  } catch (e) { held.trouble = "The board's server does not answer."; }
+  finally {
+    held.asking = false;
+    if (sessionShown(id)) { drawSession(id); held.timer = setTimeout(() => { if (sessionShown(id)) askSession(id); }, document.hidden ? SESSION_HIDDEN_MS : pause); }
+  }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) for (const id of Object.keys(sessions)) if (sessionShown(id)) askSession(id); });
+function sessionFace(s) {
+  const held = sessionOf(s.id), face = el("div", "face"), bar = el("div", "chatfind"), choice = viewSwitch(s, "session");
+  choice.classList.add("findend");
+  bar.append(el("span", "wait", "The turns of this session on this card."), choice);
+  if (!held.box) {
+    held.box = el("div", "session"); held.box.id = "session-" + s.id; held.box.setAttribute("role", "log"); held.box.setAttribute("aria-live", "off"); held.box.setAttribute("aria-label", "The session on " + (s.title || s.id));
+    held.parts = sessionParts(s.id);
+  }
+  fillSession(s);
+  face.append(bar, held.box);
+  if (!held.asking && !sessionShown(s.id)) setTimeout(() => askSession(s.id), 0);
+  return face;
+}
+// The lines around the turns.
+function sessionParts(id) {
+  const earlier = el("button", "linkbtn", "Show " + SESSION_STEP + " earlier turns"), says = el("div", "empty"), end = el("div", "chatend sessend"), below = el("div", "sessnew"), jump = el("button", "small");
+  earlier.type = jump.type = "button"; earlier.id = "sessearlier-" + id; end.id = "sessend-" + id; end.tabIndex = -1; below.hidden = true;
+  earlier.addEventListener("click", () => { sessionOf(id).count += SESSION_STEP; askSession(id); });
+  jump.addEventListener("click", () => { showNewest(id); end.focus({ preventScroll: true }); });
+  below.append(jump);
+  return { earlier, says, end, below, jump };
+}
+// Puts these nodes, and no others, into the parent in this order. A node that is there already is not touched.
+function settleNodes(parent, nodes) {
+  nodes.forEach((node, n) => { if (parent.childNodes[n] !== node) parent.insertBefore(node, parent.childNodes[n] || null); });
+  while (parent.childNodes.length > nodes.length) parent.lastChild.remove();
+}
+function fillSession(s) {
+  const held = sessionOf(s.id), { earlier, says, end, below, jump } = held.parts, turns = held.turns || [], waiting = waitingWords(s, turns);
+  const nodes = new Map(turns.map(turn => [turn.id, turnNode(s, turn, held.nodes.get(turn.id))]));
+  held.nodes = nodes;
+  const last = turns[turns.length - 1], lastAt = last && last.last, status = sessionStatusLine(s);
+  end.textContent = lastAt ? "Newest · " + showTime(lastAt, "stamp") + " " + zoneLabel(logTime(lastAt)) : "";
+  says.textContent = held.trouble || (!held.turns ? "Reading the conversation…" : !held.whole ? "Looking for older turns…"
+    : turns.length ? "" : held.since ? "Nothing on this card since the board's server started, " + showTime(held.since, "stamp") + " " + zoneLabel(logTime(held.since)) + "." : "Nothing on this card in the conversation yet.");
+  jump.textContent = held.fresh ? "New below" : "Newest";
+  earlier.hidden = !held.more; earlier.disabled = held.asking && turns.length < held.count - SESSION_STEP;
+  settleNodes(held.box, [...(held.more ? [earlier] : []), ...(turns.length > 1 ? [oldestLine(turns[0].at, held.more)] : []), ...(says.textContent ? [says] : []), ...nodes.values(), ...waiting, ...(status ? [status] : []), end, below]);
+}
+// The person's words that are in none of the turns yet: the agent did not get to them.
+function waitingWords(s, turns) {
+  const given = new Set(turns.flatMap(turn => turn.items));
+  return state.talk.filter(t => t.stream === s.id && t.who === "you" && !t.to).sort((a, b) => String(a.at).localeCompare(String(b.at))).filter(t => { const item = lineItem(t); return item && unseen(item) && !given.has(item.id); }).map(t => {
+    const node = el("div", "sessturn"); node.dataset.lines = t.id; node.append(youNode("", t.text || "")); return node;
+  });
+}
+function sessionStatusLine(s) {
+  const newest = chatLines(s.id).find(t => t.who === "you"), item = newest && lineItem(newest), driven = item ? driveStatus(s, item) : null;
+  if (driven) return driven;
+  const words = item ? chatStatus(item, waits(cardSession(s))) : "";
+  return words ? el("div", "wait", words) : null;
+}
+function youNode(question, words, images) {
+  const node = el("div", "sessyou");
+  if (question) node.append(el("div", "wait", "On: " + question));
+  if (words) node.append(structuredBox(words));
+  if (images) node.append(el("div", "wait", images === 1 ? "With 1 image" : "With " + images + " images"));
+  return node;
+}
+// The parts of a turn as [key, what draws it]: what the person wrote, the agent's text and its steps, in the order they came. Of a turn on
+// several cards the parts of the text that name this one, as in Full, else the card's own lines.
+function turnParts(s, turn) {
+  const parts = [], add = (key, draw) => parts.push([key, draw]), text = (words) => add("text " + words, () => structuredBox(words));
+  if (turn.cut) add("cut", () => el("div", "wait", "The beginning of this turn is further back than the board reads."));
+  for (const { question, words } of turn.you) add("you " + question + "\n" + words, () => youNode(question, words));
+  const known = new Set(state.streams.filter(hasNumber).map(cardLabel)), label = hasNumber(s) ? cardLabel(s) : "";
+  if (turn.several) {
+    for (const one of turn.entries.filter(e => e.kind === "you")) {
+      const part = cardPart(one.text, label, true, known);
+      if (part.how === "lines") add("else", () => el("div", "wait", "You typed something that does not name this card.")); else add("you " + part.shown, () => youNode("", part.shown, one.images));
+    }
+    if (turn.steps) add("steps " + turn.steps, () => el("div", "steps", turn.steps + (turn.steps === 1 ? " step" : " steps") + " on several cards"));
+    const said = turn.entries.filter(e => e.kind === "text").map(e => e.text).join("\n\n"), part = said ? cardPart(said, label, true, known) : { how: "lines" };
+    if (part.how !== "lines") text(part.shown);
+    else for (const t of turn.lines.map(id => state.talk.find(x => x.id === id)).filter(Boolean)) text(t.text || "");
+    return parts;
+  }
+  for (let n = 0; n < turn.entries.length; n++) {
+    const one = turn.entries[n];
+    if (one.kind === "you") add("you " + one.text, () => youNode("", one.text, one.images));
+    else if (one.kind === "text") text(one.text);
+    else {  // steps in a row are one block
+      const rows = [one.text];
+      while (n + 1 < turn.entries.length && turn.entries[n + 1].kind === "step") rows.push(turn.entries[++n].text);
+      add("steps " + rows.join("\n"), () => { const block = el("div", "steps"); block.append(...rows.map(row => { const line = el("div", null, row); line.title = row; return line; })); return block; });
+    }
+  }
+  return parts;
+}
+// The element of a turn, `before` when it was drawn already: what did not change in it stays as it is.
+function turnNode(s, turn, before) {
+  const node = before || el("div", "sessturn"), when = showTime(turn.at, "stamp") + " " + zoneLabel(logTime(turn.at)), parts = turnParts(s, turn), key = JSON.stringify([when, parts.map(part => part[0])]);
+  const replies = turn.items.length ? state.talk.filter(t => t.stream === s.id && t.who === "you" && turn.items.includes((lineItem(t) || {}).id)).map(t => t.id) : [];
+  node.id = "sess-" + s.id + "-" + turn.id; node.dataset.lines = turn.lines.concat(replies).join(" ");
+  if (node.drawnKey === key) return node;
+  const kept = node.drawnParts || [];
+  node.drawnParts = parts.map(([partKey, draw], n) => [partKey, kept[n] && kept[n][0] === partKey ? kept[n][1] : draw()]);
+  node.drawnKey = key;
+  settleNodes(node, [el("div", "sesstime", when), ...node.drawnParts.map(part => part[1])]);
+  return node;
+}
+
+// Session keeps to its end while that is in view, as a terminal does. Once the person scrolls up, what they read stays where it is.
+const END_ROOM = 40;
+// Where the end of a card's session is when it stands right over the text box, in window pixels.
+function endPlace(id, pane) {
+  const bar = document.getElementById("notebar-" + id), under = parseFloat(getComputedStyle(sessions[id].box.parentNode).paddingBottom) * pageZoom();
+  return cardsBottom(pane) - under - (bar ? bar.getBoundingClientRect().height : 0);
+}
+function atEnd(id) {
+  const pane = cardPane(), bottom = document.getElementById("sessend-" + id).getBoundingClientRect().bottom;
+  return bottom <= endPlace(id, pane) + END_ROOM && bottom > cardsTop(pane);
+}
+function showEnd(id) {
+  const pane = cardPane(), end = document.getElementById("sessend-" + id), bottom = end && end.getBoundingClientRect().bottom, shift = end ? bottom - endPlace(id, pane) : 0;
+  if (shift > 0 || (end && bottom < chatTop(end.closest(".stream"), pane))) scrollCards(pane, shift);
+  if (end) drawBelow(id);
+}
+function drawBelow(id) {
+  const held = sessions[id];
+  if (held.following) held.fresh = false;
+  held.parts.below.hidden = held.following || !(held.turns || []).length; held.parts.jump.textContent = held.fresh ? "New below" : "Newest";
+}
+// The first turn in view, {id, top}, or the end of a session that is above the window: what stays in place while the session changes.
+function sessionPlace(id, pane) {
+  const box = sessions[id].box, top = chatTop(box.closest(".stream"), pane), bottom = cardsBottom(pane), end = sessions[id].parts.end;
+  if (end.getBoundingClientRect().bottom < top) return { id: end.id, top: end.getBoundingClientRect().top };
+  const first = [...box.querySelectorAll(".sessturn[id]")].map(e => ({ id: e.id, r: e.getBoundingClientRect() })).find(e => e.r.bottom > top && e.r.top < bottom);
+  return first ? { id: first.id, top: first.r.top } : null;
+}
+function drawSession(id) {
+  const s = state.streams.find(x => x.id === id), held = sessions[id], pane = cardPane(), place = held.following ? null : sessionPlace(id, pane);
+  if (!s) return;
+  fillSession(s);
+  if (goalFor(id)) reachGoal();
+  else if (held.following) showEnd(id);
+  else if (place && document.getElementById(place.id)) scrollCards(pane, document.getElementById(place.id).getBoundingClientRect().top - place.top);
+  held.following = held.following || atEnd(id);
+  drawBelow(id);
+}
+function keepEnds() { for (const id of Object.keys(sessions)) if (sessionShown(id) && sessions[id].following && !goalFor(id)) showEnd(id); }
+// After each drawing of the page. A session that was not shown before opens at its end where the person chose the card: in split view.
+function sessionsDrawn(before) {
+  for (const id of Object.keys(sessions).filter(sessionShown)) if (!before.includes(id) && !goalFor(id)) sessions[id].following = !!cardPane();
+  keepEnds(); reachGoal();
+  for (const id of Object.keys(sessions).filter(sessionShown)) drawBelow(id);
+}
+document.addEventListener("scroll", () => { for (const id of Object.keys(sessions)) if (sessionShown(id)) { sessions[id].following = atEnd(id); drawBelow(id); } }, { capture: true, passive: true });
+window.addEventListener("resize", keepEnds);
 function talkFace(s) {
   const face = el("div", "face");
   const lines = chatLines(s.id);
+  // Full and Session need the board's own server, which the page has unless it runs elsewhere.
+  const offered = !!(window.board && window.board.turns), view = offered ? viewOf(s.id) : "short";
+  if (view === "session") return sessionFace(s);
   if (!lines.length) { face.append(el("div", "empty", "Nothing said on this stream yet.")); return face; }
-  // Full text needs the board's own server, which the page has unless it runs elsewhere.
-  const fullOffered = !!(window.board && window.board.turns);
-  const fullRow = fullOffered ? fullTextBox(s) : null;
-  if (fullRow) face.append(fullRow);
-  const turns = fullOn && fullOffered ? cardTurns(s, lines) : [];
+  const switchRow = offered ? el("div", "fullrow") : null;
+  if (switchRow) { switchRow.append(viewSwitch(s, view)); face.append(switchRow); }
+  const turns = view === "full" ? cardTurns(s, lines) : [];
   const entries = chatEntries(lines, turns);
   const chat = chatOf(s.id), end = chatEnd(entries, chat.first);
   const labels = turns.length ? new Set(state.streams.filter(hasNumber).map(cardLabel)) : null, cardOf = turns.length ? new Map(state.talk.map(t => [t.id, t.stream])) : null;
@@ -5434,7 +5722,7 @@ function talkFace(s) {
     if (asked) d.append(asked);
     return { d, txt };
   };
-  // With Full text on, a turn shows as one entry at the place of its last line on this card: "in the terminal", the
+  // In Full, a turn shows as one entry at the place of its last line on this card: "in the terminal", the
   // card's part of the turn's text open, its lines on the card in a fold under it (open lines when the text says nothing
   // of the card), and the rest of the message in a closed fold. The entry's search text is what the card shows and its
   // lines; `foldText`, its lines alone, says whether a match lies in the fold, and `rest` is only counted.
@@ -5468,8 +5756,8 @@ function talkFace(s) {
   if (currentHit && currentHit.linesFold && chatMatches([currentHit.foldText], chat.find).length) { currentHit.linesFold.open = true; openFolds.add(currentHit.foldId); }
   if (entries.length > CHAT_LAST) {
     const bar = chatFind(s, chat);
-    // In a long chat the checkbox moves from its own row to the right end of the search row, which stays in view.
-    if (fullRow) { const label = fullRow.querySelector("label"); label.classList.add("findend"); bar.append(label); fullRow.remove(); }
+    // In a long chat the switch moves from its own row to the right end of the search row, which stays in view.
+    if (switchRow) { const choice = switchRow.querySelector(".viewswitch"); choice.classList.add("findend"); bar.append(choice); switchRow.remove(); }
     face.append(bar);
   }
   const box = el("div", "talk"); box.id = "talk-" + s.id;
@@ -5479,12 +5767,15 @@ function talkFace(s) {
     const { t, d, turn } = drawn[n];
     if (chat.matches.includes(n)) d.className += n === current ? " hit current" : " hit";
     // A turn's entry has no pin control of its own: its lines in the fold keep theirs.
-    box.append(turn ? d : pinnable(d, s.id, { from: "talk", talk: t.id }, t.text || ""));
+    const entry = turn ? d : pinnable(d, s.id, { from: "talk", talk: t.id }, t.text || "");
+    entry.dataset.lines = (turn ? turnOfLine(t).lines : [t.id]).join(" ");
+    box.append(entry);
     if (t !== newestYours) continue;
     const driven = driveStatus(s, lineItem(t)), status = driven ? "" : chatStatus(lineItem(t), waits(cardSession(s)));
     if (driven || status) box.append(driven || el("div", "wait", status));
   }
   face.append(box);
+  if (entries.length > 1) face.append(oldestLine(entries[end - 1].at, end < entries.length));
   const links = chatLinks(entries, end);
   if (links.length) {
     const row = el("div", "row");
@@ -5511,8 +5802,9 @@ function chatStatus(item, listeningNow) {
   return listeningNow ? name + "'s session is listening" : "Waiting for " + name + "'s next turn";
 }
 // Chat opens at its newest line, the first under the note box: when it is under the card's stuck rows, or below the window
-// (in split view, the pane), the cards scroll just far enough to show it, its top first.
+// (in split view, the pane), the cards scroll just far enough to show it, its top first. Session opens at its end, over the note box.
 function showNewest(id) {
+  if (sessionShown(id)) { sessions[id].following = true; showEnd(id); return; }
   const box = document.getElementById("talk-" + id), newest = box && box.firstElementChild, card = newest && newest.closest(".stream");
   if (!card) return;
   const pane = cardPane(), r = newest.getBoundingClientRect(), top = chatTop(card, pane);
@@ -5527,6 +5819,10 @@ function chatTop(card, pane) {
 // The entries in view, each {id, top}, of a chat scrolled down past its newest line, or null: a new line comes in above them,
 // so render() puts the first of them that is still there back where it was. With the newest line in view, a new one shows.
 function chatInView(pane) {
+  for (const id of Object.keys(sessions)) {
+    const place = sessionShown(id) && !sessions[id].following ? sessionPlace(id, pane) : null;
+    if (place) return [place];
+  }
   for (const box of document.querySelectorAll("#streams .talk, #ice .talk, #archive .talk")) {
     const top = chatTop(box.closest(".stream"), pane), bottom = cardsBottom(pane);
     if (!box.firstElementChild || box.firstElementChild.getBoundingClientRect().top >= top - 1) continue;
@@ -5607,7 +5903,8 @@ function goToSource(s, p, look = "flash") {
   if (p.item) openFolds.add("closed-" + s.id);
   if (p.talk) {
     // A line folded under a turn's full text is found at the turn's entry.
-    const turns = fullOn && turnsOf[s.id] ? turnsOf[s.id].turns : [], turn = turnOf({ id: p.talk }, turns);
+    if (viewOf(s.id) === "session") sessionOf(s.id).aside = true;  // a line of the card stands in the other two only
+    const turns = viewOf(s.id) === "full" && turnsOf[s.id] ? turnsOf[s.id].turns : [], turn = turnOf({ id: p.talk }, turns);
     const entries = cardEntries(s.id), at = entries.findIndex(t => t.id === p.talk || (!!turn && turnOf(t, turns) === turn));
     if (at >= 0) revealLine(chatOf(s.id), entries, at);
   }
@@ -6135,11 +6432,12 @@ function renderStream(s, inPane) {
   if (flipId === s.id) { face.classList.add("flip"); flipId = ""; }
   scene.append(face);
   // On the Chat tab the note box stands above the lines, so what the person writes is next to the newest line.
-  const inTop = tab === "talk", note = noteBox(s, inTop);
+  // In its position Session the newest is at the bottom, and the box stands there.
+  const inSession = tab === "talk" && viewOf(s.id) === "session", inTop = tab === "talk" && !inSession, note = noteBox(s, inTop);
   if (note && inTop) card.append(note);
   card.append(scene);
   if (note && !inTop) card.append(note);
-  askForFiles(s, f.newest, things.named, offerFiles(s, face), inPane);
+  askForFiles(s, f.newest, things.named, inSession ? [] : offerFiles(s, face), inPane);
   return card;
 }
 // The row of an open card's tabs, each [key, label, count, whether it needs the person], with `tab` chosen.
@@ -6307,7 +6605,7 @@ function scrollToTarget(target) {
 // row sticks under the title row), --tabs-h, --find-h (the chat's search row), and --notebar-h (an ask's sticky row of buttons stops above the note box). render() watches the
 // parts it drew, and only those. Heights are unrounded, in the page's own pixels, so no gap opens between stuck parts.
 const PART_HEIGHTS = { "stream-head": "--title-h", tabs: "--tabs-h", chatfind: "--find-h", notebar: "--notebar-h" };
-const cardParts = window.ResizeObserver ? new ResizeObserver(entries => { for (const e of entries) e.target.parentElement.style.setProperty(PART_HEIGHTS[e.target.classList[0]], e.target.getBoundingClientRect().height / pageZoom() + "px"); }) : null;
+const cardParts = window.ResizeObserver ? new ResizeObserver(entries => { for (const e of entries) e.target.parentElement.style.setProperty(PART_HEIGHTS[e.target.classList[0]], e.target.getBoundingClientRect().height / pageZoom() + "px"); keepEnds(); }) : null;
 function watchCardParts() {
   if (!cardParts) return;
   cardParts.disconnect();
@@ -6513,6 +6811,7 @@ function render() {
   const anchor = pane ? null : readingAnchor(); const orderBefore = liveCards().map(c => c.dataset.stream).join("\n"), lineBefore = !!document.getElementById("newEntries");  // the line over the cards comes and goes while somebody reads one
   const inHand = liveCardOf(document.activeElement), seen = splitShown() ? [chosenId] : cardsInView().concat(lastClick.id).filter(id => expanded[id] === true);
   holdPlaces(leftFor === null || leftFor === inHand ? inHand : "", new Set(seen));
+  const sessionsBefore = Object.keys(sessions).filter(sessionShown);
   drawView();
   drawTeam();
   drawPrivateChoice();
@@ -6567,6 +6866,7 @@ function render() {
   if (typed && document.activeElement === typed) { const moved = typed.getBoundingClientRect().top - typedAt; if (Math.abs(moved) >= 1) scrollCards(paneNow, moved); }
   const read = reading && !fellBack ? reading.find(e => document.getElementById(e.id)) : null;
   if (read) { const moved = document.getElementById(read.id).getBoundingClientRect().top - read.top; if (Math.abs(moved) >= 1) scrollCards(paneNow, moved); }
+  sessionsDrawn(sessionsBefore);
   // The chosen card left the list (archived, on another tab, deleted) and the next one shows in the pane.
   if (fellBack) showChosen(chosenId);
   settlePlace();

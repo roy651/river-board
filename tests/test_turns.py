@@ -404,7 +404,7 @@ const settle = () => new Promise(r => setTimeout(r, 10));
 
     def test_a_cards_turns_are_asked_for_again_when_a_turn_is_kept_or_an_ask_failed(self):
         script = self.page_helpers() + "let jumpMark = null;\n" + page_function("cardTurns") + page_function("turnsChanged") + """
-const turnsOf = {}; let asked = 0, failing = true, renders = 0, fullOn = true, answer = null;
+const turnsOf = {}; let asked = 0, failing = true, renders = 0, chatView = "full", answer = null;
 const render = () => { renders++; };
 globalThis.window = { board: { turns: (stream) => { asked++; if (failing) return Promise.reject(new Error("down")); return new Promise(r => { answer = r; }); } } };
 const lines = [{ id: "1", who: "claude" }];
@@ -436,7 +436,7 @@ const settle = () => new Promise(r => setTimeout(r, 10));
 
     def test_full_text_shows_the_turn_in_place_of_its_lines(self):
         page = PAGE.read_text()
-        script = self.structure_script(page) + "\n".join(page_function(name, page) for name in ["timed", "talkFace", "lineItem", "chatStatus", "unseen", "turnOf", "fullTextBox", "fold", "cardSession"]) + """
+        script = self.structure_script(page) + "\n".join(page_function(name, page) for name in ["timed", "talkFace", "lineItem", "chatStatus", "unseen", "turnOf", "fold", "cardSession"]) + """
 document.createTextNode = (text) => String(text);
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 applyZone("UTC");
@@ -445,7 +445,8 @@ const pinnable = (node, stream, source) => { pinned.push(source.talk); return no
 const askedFold = () => null, storedOn = () => false, saveOn = () => {}, render = () => {};
 const openFolds = new Set();
 let listening = { sessions: [], home: "home" };
-let fullOn = false;
+let shown = "short";
+const viewOf = () => shown, viewSwitch = () => el("div", "viewswitch"), oldestLine = () => el("div", "chatend");
 globalThis.window = { board: { turns: () => null } };
 const cardTurns = () => [{ id: "T", sid: "s1", start: "2026-12-15T10:00:30Z", end: "2026-12-15T10:06:00Z", text: "WHAT CLAUDE WROTE", lines: ["1", "2", "elsewhere"] }];
 const line = (id, who) => ({ id, stream: "a", who, kind: "update", item: "", text: "line " + id, at: "2026-12-15T10:0" + id + ":00Z" });
@@ -457,7 +458,7 @@ const entry = (n) => ({
   folds: n.children.filter(c => c.tag === "details").map(d => [textOf(d.children[0]), !!d.open, d.children[1].children.map(c => textOf(c.children[0]))]) });
 const view = () => { pinned.length = 0; const face = talkFace({ id: "a" }); return { entries: face.querySelectorAll(".talk")[0].children.map(entry), pinned: pinned.slice() }; };
 const off = view();
-fullOn = true;
+shown = "full";
 const on = view();
 const search = (find) => { chats.a.find = find; talkFace({ id: "a" }); return chats.a.matches; };
 const matches = { full: search("what claude wrote"), folded: search("line 1"), own: search("line 3"), alone: search("line 4") };
@@ -467,7 +468,7 @@ const foldOpen = (find) => { chats.a.find = find; chats.a.at = 0; openFolds.clea
 const opened = { folded: foldOpen("line 2"), full: foldOpen("what claude wrote") };
 chats.a.find = "";
 globalThis.window = {};
-const elsewhere = talkFace({ id: "a" }).querySelectorAll(".check").length;
+const elsewhere = talkFace({ id: "a" }).querySelectorAll(".viewswitch").length;
 console.log(JSON.stringify({ off, on, matches, opened, elsewhere }));
 """
         result = self.run_page_code(script)
@@ -494,7 +495,8 @@ console.log(JSON.stringify({ off, on, matches, opened, elsewhere }));
         """Six lines of one turn and five others: the last five entries show, and "Show 1 earlier" reveals the turn."""
         page = PAGE.read_text()
         script = self.structure_script(page) + "\n".join(page_function(name, page) for name in ["timed", "talkFace", "lineItem", "chatStatus", "unseen", "turnOf", "fold", "cardSession"]) + """
-const fullTextBox = () => { const row = el("div", "fullrow"), label = el("label"); label.classList = { add() {} }; row.append(label); row.querySelector = () => label; return row; };
+const viewOf = () => "full", viewSwitch = () => { const choice = el("div", "viewswitch"); choice.classList = { add() {} }; return choice; }, oldestLine = () => el("div", "chatend");
+FakeNode.prototype.querySelector = function (selector) { return this.querySelectorAll(selector)[0] || null; };
 document.createTextNode = (text) => String(text);
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 FakeNode.prototype.addEventListener = function (name, handler) { (this.on || (this.on = {}))[name] = handler; };
@@ -502,7 +504,6 @@ applyZone("UTC");
 const pinnable = (node) => node, askedFold = () => null, saveOn = () => {}, render = () => {};
 const openFolds = new Set();
 let listening = { sessions: [], home: "home" };
-let fullOn = true;
 globalThis.window = { board: { turns: () => null } };
 const ids = ["1", "2", "3", "4", "5", "6"];
 const turnsOf = { a: { turns: [{ id: "T", end: "2026-12-15T10:07:00Z", text: "THE TURN", lines: ids }] } };
@@ -523,18 +524,19 @@ console.log(JSON.stringify({ first: [first.entries, first.links.map(l => l[0])],
         self.assertEqual(result["first"], [yours, ["Show 1 earlier", "Show all 6"]])
         self.assertEqual(result["after"], [yours + ["Claude · 12-15 10:07 UTC · in the terminal"], ["Show the last five"]])
 
-    def test_full_text_is_on_unless_turned_off(self):
+    def test_a_new_browser_starts_with_short_and_the_choice_is_kept(self):
         page = PAGE.read_text()
-        line = next(line for line in page.splitlines() if line.startswith("let fullOn = "))
+        line = next(line for line in page.splitlines() if line.startswith("let chatView = "))
         script = """
 const results = [];
-for (const kept of [null, "off", "on"]) {
-  globalThis.localStorage = { getItem: (key) => key === "board-full-text" ? kept : null };
-  results.push(eval(`(() => { """ + line.replace("`", "\\`") + """ return fullOn; })()`));
+for (const [view, tick] of [[null, null], [null, "off"], [null, "on"], ["session", "on"], ["short", "on"], ["else", null]]) {
+  globalThis.localStorage = { getItem: (key) => ({ "board-chat-view": view, "board-full-text": tick })[key] };
+  results.push(eval(`(() => { """ + line.replace("`", "\\`") + """ return chatView; })()`));
 }
 console.log(JSON.stringify(results));
 """
-        self.assertEqual(self.run_page_code(script), [True, False, True])
+        # The tick "Full text" of before 0.59.1 counts where somebody pressed it.
+        self.assertEqual(self.run_page_code(script), ["short", "short", "full", "session", "short", "short"])
 
 if __name__ == "__main__":
     unittest.main()

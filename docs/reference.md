@@ -1040,9 +1040,12 @@ cards blocked by a teammate's card, since the copy leaves your machine. "The tea
 
 ## Full text of a turn
 
+The Chat tab of a card has a switch with three positions, at its top right. **Short** shows what stands on the card, **Full** adds
+all that the agent said in the terminal, and **Session** shows the conversation nearly as the terminal does (see [Session](#session)). A new
+browser starts with Short, and your choice is kept per browser, for all cards.
+
 What Claude writes in the terminal at the end of a turn is often fuller than the lines it puts on a card. The plugin
-keeps that text so you can read it from the card. With **Full text** ticked at the top right of a card's Chat side
-(on by default, your choice kept per browser), Claude's lines from a turn give way to one entry at the place of the
+keeps that text so you can read it from the card. In Full, Claude's lines from a turn give way to one entry at the place of the
 turn's last line, "Claude · 12-17 12:04 · in the terminal", with the turn's text shown open, with the chat's lists and
 code boxes. The lines themselves stay in a fold under it, "Lines on the card (2)". Your own lines, and Claude's lines
 that belong to no stored turn, show as before. A turn that wrote to two cards shows on both, each with its own part.
@@ -1093,7 +1096,7 @@ is read from disk, so it comes with the server down too. On Codex and Bob these 
 
 Turns stay on your machine, in `.claude/board/data/turns/`, in files only your user can read. They never go out on
 the page's live updates, the generic write and read routes, the phone page on claude.ai or snapshots; the page
-asks for a card's turns only while Full text is ticked. To stop storing them, set `RIVER_BOARD_NO_TURNS=1` in the
+asks for a card's turns only while Full is chosen. To stop storing them, set `RIVER_BOARD_NO_TURNS=1` in the
 environment Claude Code starts with, for example in `.claude/settings.json` under `"env"`; turning the plugin off
 also stops them, with the rest of the board.
 
@@ -1108,6 +1111,28 @@ PowerShell 5.1 does not take `||` and refuses the whole command, so the hook doe
 reports it as a failed hook after each turn. Explain passes `claude` no argument with a line break or a character
 `cmd.exe` reads (its system prompt goes by file), so its `claude.cmd` shim on Windows should take the command line;
 when a call fails, the dialog shows Claude Code's exit code and the first line it wrote. Not yet run on Windows.
+
+## Session
+
+**Session** on a card's Chat tab shows the agent's conversation as one running text, live: what you wrote, what the agent said, and one line for
+each command or file.
+
+- **The order turns round.** In Short and Full the newest is on top, right under the text box. In Session the newest is at the bottom, right over
+  the text box, as in a terminal, and the view opens there. A line at the other end says "Oldest" with its time. When you change the position, the
+  turn you were reading stays in view where the new position has it.
+- **It follows the end** while the end is in view. Once you scroll up nothing moves, and a button over the text box says "New below" when something
+  new came.
+- **Only the turns of this card.** A turn belongs to a card when the session wrote a line on it, or was given a reply of yours on it. A turn on
+  several cards shows the parts of the text that name this one, and only how many steps it took. The newest 200 turns show, and more at a press.
+- **What is left out.** The output of commands, the agent's thinking, and texts of the system and of hooks. A line that looks like a secret, by the
+  rules for shared cards, gives way to "(left out, it looks like a secret)". Those rules know the common forms of keys and passwords, not every one.
+- **It stays on this computer.** The board's server reads it for its own page alone, keeps it in memory only, and forgets it ten minutes after the
+  last look. It never goes to your team, the phone page, a snapshot or an agent.
+
+Where it comes from: for Claude Code its file under `~/.claude/projects`, for Codex its rollout file. Such a file can have hundreds of MB. The board
+reads its end, follows it, and looks older turns up by the time of the card's lines. For IBM Bob and Antigravity it is what the board's server saw
+of the turns it ran since its start. Where there is nothing to show, Session is grey and says why. Paths in Session have Copy path alone. For Open,
+change to Full. On Codex before 0.180 the commands are not in the file, so only the texts show.
 
 ## Explain
 

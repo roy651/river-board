@@ -199,7 +199,7 @@ finish({ before, after: rows(), value: document.activeElement.value });
         return fixture
 
     TURN = """
-window.board.turns = async () => fixture.turns;
+window.board.turns = async () => fixture.turns; chatView = "full";
 tabs.a = "talk"; byId("head-a").click(); await wait(200);
 const turn = () => document.querySelector(".said.turn"), folds = () => [...turn().querySelectorAll(":scope > details")].map(d => [d.querySelector("summary").textContent, d.open]);
 """
