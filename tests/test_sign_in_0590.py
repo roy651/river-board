@@ -283,6 +283,8 @@ class WaitTest(unittest.TestCase):
             patched.start()
             self.addCleanup(patched.stop)
         self.sign_ins = board_login.SignIns(lambda: self.changes.append(self.sign_ins.view()), self.done.append)
+        self.addCleanup(time.sleep, 0.2)                  # first the waits end, then the stand-ins go: else a wait would ask the
+        self.addCleanup(self.sign_ins.states.clear)       # program of whoever runs the tests
 
     def test_one_window_while_it_waits_and_another_only_when_asked_for(self):
         presses = [threading.Thread(target=self.sign_ins.press, args=("antigravity",)) for _ in range(5)]

@@ -1473,9 +1473,9 @@ function signInPart(agent, name, key, command, goesOn) {
   part.append(row, now === "none" ? commandBox(command) : fold("signin-command-" + key, "Or run it in a terminal", [commandBox(command)]));
   return part;
 }
-// The same under the ask that says so, or null under any other.
+// The same under the ask that says so, or null where the page cannot do it.
 function signInOnAsk(item) {
-  const drive = item.drive && item.drive.hold === "signin" ? driveOf(item.drive.session) : null, command = (item.blocks || []).find(b => b.t === "code");
+  const drive = driveOf(item.drive.session), command = (item.blocks || []).find(b => b.t === "code");
   return drive && command && state.canWrite && window.board && window.board.signIn ? signInPart(drive.agent, drive.name, item.id, command.v, true) : null;
 }
 // The status of a reply on a card of such an agent, as a row, or null for any other session and for a settled reply.
@@ -2910,7 +2910,7 @@ function renderItem(item) {
   head.append(el("span", "chip", item.kind || "decision"), ...askChip(item), rich("span", "item-title", item.title || ""));
   if (stamp(item)) head.append(el("span", "stream-meta", stamp(item)));
   card.append(head);
-  const signIn = !sent && !closed ? signInOnAsk(item) : null, signInWaits = !!signIn && signInState(driveOf(item.drive.session).agent) === "waiting";
+  const signIn = item.drive && item.drive.hold === "signin" && !sent && !closed ? signInOnAsk(item) : null, signInWaits = !!signIn && signInState(driveOf(item.drive.session).agent) === "waiting";
   const notes = !sent && !closed ? heldNotes(item) : null, unsentNote = notes && notes.some(note => !note.sent);
   if (notes) card.append(...blocksWithNotes(item, notes));
   else if (item.blocks && !closed) card.append(renderBlocks(signIn ? item.blocks.filter(b => b.t !== "code") : item.blocks, { stream: item.stream, item: item.id }));
