@@ -121,6 +121,43 @@ for (let n = 0; n < 120 && at.isConnected && at.disabled; n++) { (pane || window
                 b.browser.send("Page.navigate", b.page, url="about:blank")
         self.assertEqual(self.own(self.blake), {})
 
+    def test_what_nobody_can_see_does_not_count_as_read(self):
+        """What lies under the card's title and tabs, a page under a dialog, and one that nobody is at."""
+        card = self.shares(**LONG)
+        for view in ("stacked", "split"):
+            with self.subTest(view):
+                b = self.page(self.blake, "blake")
+                self.open(card, b, view)
+                b.run('document.querySelector("#summary-disc-%s").scrollIntoView({ block: "center" }); await new Promise(done => setTimeout(done, 300));' % card)
+                now = lambda before="": b.run(before + """; const id = "disc-%s"; delete entryRead[id]; noteEntryRead();
+const text = document.getElementById("summary-" + id).getBoundingClientRect(), part = Object.values(entryRead[id] || {})[0], tabs = document.querySelector('.stream[data-stream="' + id + '"] .tabs').getBoundingClientRect();
+return part ? [part[0][0] * text.height + text.top, tabs.bottom, text.top] : null""" % card)
+                begins, tabs, top = now()
+                self.assertLess(top, tabs - 50)   # some of the text does lie under them
+                self.assertAlmostEqual(begins, tabs, delta=1)
+                self.assertIsNone(now("knowDialog.showModal()"))
+                self.assertIsNone(now("knowDialog.close(); lastTouched = 0"))
+                self.assertTrue(now("lastTouched = Date.now()"))
+                b.browser.send("Page.navigate", b.page, url="about:blank")
+
+    def test_words_of_somebody_else_are_not_replaced_by_a_press_that_was_on_its_way(self):
+        card = self.shares(**FINDING)
+        name = self.name(self.alice, card)
+        self.know(self.alice, action="delete", name=name, base=self.entry(self.alice, name)["hash"])   # so she changes the entry on its card
+        a = self.page(self.alice, "alice")
+        self.open(card, a)
+        a.press("Change it...")
+        a.click("#sumtext-disc-" + card)
+        a.type("Mine.")
+        self.ask_board(self.blake, "suggest", card=card, version=1, press=press(), fields=dict(FINDING, text=SECOND))
+        self.until(lambda: self.rows(self.alice)[card]["suggested"] == 1)
+        self.ask_board(self.alice, "accept", card=card, version=1, press=press(), suggestion=self.whole(self.alice, card)["card"]["suggestions"][0]["id"])
+        a.until('document.querySelector("#sumsave-disc-%s").textContent === "Save mine in its place"' % card)
+        a.run('drafts["sum:disc-%s"].sawAt = Date.now(); document.querySelector("#sumsave-disc-%s").click(); await new Promise(done => setTimeout(done, 900));' % (card, card))
+        self.assertEqual(self.shown(self.blake, card)["text"], SECOND)
+        a.press("Save mine in its place")
+        self.until(lambda: "Mine." in self.shown(self.blake, card)["text"])
+
     def test_words_that_change_while_one_reads_do_not_change_under_the_hand(self):
         card = self.shares(**FINDING)
         b = self.page(self.blake, "blake")

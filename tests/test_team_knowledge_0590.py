@@ -894,6 +894,26 @@ class TakenBackTest(KnowledgeCase):
         self.ask_board(self.blake, "own", name=name, base=entry["hash"])
         self.assertNotIn(name, self.ask_board(self.blake, "list")["kept"])
 
+    def test_only_the_board_on_which_it_was_used_asks_after_leaving(self):
+        """Another board of the person's may be on that team still, or on none."""
+        second = self.second_board(self.blake, "Blake at home")
+        card = self.shares(**FINDING)
+        name = self.uses(self.blake, card, scope="me")["entry"]
+        self.team(second, "leave")
+        self.assertIsNone(self.stands(name, second)["ended"])
+        self.assertIsNone(self.stands(name)["ended"])
+        self.team(self.blake, "leave")
+        self.assertEqual((self.stands(name)["ended"], self.stands(name, second)["ended"]), ({"why": "left", "by": ""}, None))
+
+    def test_a_tie_is_no_yes_to_words_that_somebody_changed_in_the_file(self):
+        entry = self.keeps(self.blake, **FINDING)
+        file = self.blake.river / "knowledge" / entry["name"] / "SKILL.md"
+        file.write_text(file.read_text().replace("reads all pages", SECOND))
+        with mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.blake.river)}):
+            tied = board_knowledge.tie(entry["name"], dict(board_team_knowledge.NO_TIE, teamCard="card"))
+        self.assertEqual((tied["teamCard"], tied["confirmed"]), ("card", False))
+        self.assertNotIn(SECOND, self.hook(self.blake, "claude", "list"))
+
     def test_one_who_was_removed_or_whose_team_was_closed_is_asked_too(self):
         card, name = self.used()
         self.assertEqual(self.hub.command("remove", "blake").returncode, 0)
