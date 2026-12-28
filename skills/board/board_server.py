@@ -29,6 +29,7 @@ import queue
 import re
 import secrets
 import signal
+import socket
 import string
 import sys
 import threading
@@ -144,6 +145,7 @@ STAND_IN = """
     const response = await ask(path, { method, headers: HEADERS, body: body ? JSON.stringify(body) : undefined });
     const answer = await response.json().catch(() => ({}));
     // `held`: what looks like a secret in a note, which Send anyway names (board_team.refuse_secret).
+    if (response.status === 403 && answer.error === "wrong token") for (const callback of keyListeners) callback();
     if (!response.ok) throw Object.assign(new Error(answer.error || "the board's server answered " + response.status), answer.held ? { held: answer.held } : {}, answer.present ? { present: answer.present } : {}, answer.taker ? { taker: answer.taker } : {});
     return answer;
   }
@@ -193,6 +195,8 @@ STAND_IN = """
     if (presentTab) body.tab = presentTab;
     return fetch("/api/presence", { method: "POST", headers: HEADERS, body: JSON.stringify(body), keepalive: true }).catch(() => {});
   }
+  // The page's key ended (`board.py start --new-key`): the server refuses it.
+  const keyListeners = [];
   let connected = true;
   events.addEventListener("open", () => { connected = true; if (presentAt && Date.now() - presentAt < 60000) presence(true); });
   // The stream reconnects by itself. Until it does, no session counts as listening. The browser says so at every try, each second while
@@ -200,6 +204,7 @@ STAND_IN = """
   events.onerror = () => {
     const error = new Error("lost the connection to the board's server. Open the board again from your coding agent to start it");
     for (const callback of errorListeners) callback(error);
+    if (events.readyState === 2) call("GET", "/api/ping").catch(() => {});  // refused, and not tried again: the ping says whether the key ended
     if (!connected) return;
     connected = false;
     listening = { sessions: [], home: listening.home, agent: listening.agent, drivable: listening.drivable };
@@ -244,6 +249,9 @@ STAND_IN = """
   window.claude = { use: async (name) => (name === "db" ? db : null) };
   window.board = {
     onListening(callback) { listeningListeners.push(callback); callback(listening); },
+    onKeyEnded(callback) { keyListeners.push(callback); },
+    // Whether this browser has another key by now, from a page that was opened since.
+    hasNewKey() { try { const kept = localStorage.getItem("river-board-key"); return !!kept && kept !== TOKEN; } catch (e) { return false; } },
     onTurn(callback) { turnListeners.push(callback); },
     onWork(callback) { workListeners.push(callback); callback(latestWork); },
     presence,
@@ -1586,7 +1594,7 @@ class Handler(BaseHTTPRequestHandler):
                                  "installed": install[1]["version"] if install else None,
                                  "published": published["version"] if published else None, "clone": clone, "team": self.server.team.info_for_ping(),
                                  "explain": board_explain.for_page(store), "signIn": board_sign_in.reminder() if store.count("page") else None,
-                                 "phone": store.phone_view(), "shut": self.server.door.was_shut()},
+                                 "phone": store.phone_view(), "shut": self.server.door.was_shut},
                            self.cookie_for_older_page())
         elif url.path == "/api/changelog":
             self.send_json(200, {"entries": changelog(self.server.project, published_and_clone(self.server.project)[0])})
@@ -1831,8 +1839,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {"ended": self.server.store.end_waiter(body["session"])})
         elif url.path == "/api/key":
             # `board.py start` and the start page: a key that opens the board in a browser, once. {file: whether to write the file that leads there}.
-            self.server.door.shut_at = None
-            self.send_json(200, self.server.door.new_key(body.get("file") is True))
+            way = self.server.door.new_key(self.given_token(), body.get("file") is True)
+            if way is None:
+                raise Refused(403, "wrong token")
+            self.server.door.was_shut = False
+            self.send_json(200, way)
         elif url.path == "/api/new-key":
             self.server.new_token()
             self.send_json(200, {})
@@ -1851,8 +1862,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def cookie_for_older_page(self):
         """The header that lets a page from before 0.60.0 in again: such a page alone comes from a browser with the board's token (board_door.py)."""
-        older = board_door.is_older_page(self.headers) and board_door.same(self.given_token(), self.server.token)
-        return {"Set-Cookie": self.server.door.cookie()} if older else {}
+        cookie = self.server.door.cookie(self.given_token()) if board_door.is_older_page(self.headers) else None
+        return {"Set-Cookie": cookie} if cookie else {}
 
     def update_offer(self):
         project, driver = self.server.project, self.server.store.driver
@@ -2000,8 +2011,11 @@ class Handler(BaseHTTPRequestHandler):
     def open_with_key(self):
         """The form of the file that `board.py start` opens in the browser (board_door.write_opener)."""
         form = parse_qs(self.rfile.read(min(self.content_length(), 1000)).decode("ascii", "replace"))
-        if self.server.door.takes(form.get("key", [""])[0]):
-            self.send_html(board_door.welcome(board_door.page_key(self.server.token)))
+        with self.server.door.lock:
+            good = self.server.door.takes(form.get("key", [""])[0])
+            answer = board_door.welcome(board_door.page_key(self.server.token), self.server.door.new_key(self.server.token)["key"]) if good else ""
+        if answer:
+            self.send_html(answer)
             return
         self.send_response(303)  # an old key: the board opens all the same in a browser that has been here
         self.send_header("Location", "/")
@@ -2010,9 +2024,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def send_opened(self, body):
         """The page at `path`, for a browser that shows a key: {path, keys}. The page's key goes along, which door.html keeps."""
-        if not isinstance(body.get("keys"), list) or not self.server.door.lets_in(body["keys"] + [self.server.door.cookie_key(self.headers)]):
+        key = self.server.door.lets_in(body["keys"] + [self.server.door.cookie_key(self.headers)]) if isinstance(body.get("keys"), list) else ""
+        if not key:
             raise Refused(403, "no key")
-        key = board_door.page_key(self.server.token)
         self.send_html(board_watch.page(key) if body.get("path") == board_watch.PAGE_PATH else self.page(key), {"X-Page-Key": key})
 
     def page(self, key):
@@ -2067,6 +2081,8 @@ class Handler(BaseHTTPRequestHandler):
     def send_events(self, role, session, claude_id, folder, started, process):
         store = self.server.store
         stream = store.open_stream(role, session, claude_id, folder, started, process)
+        if not self.server.door.opens(self.given_token()):
+            stream.put(None)  # a new token was made since the check, and ended the streams that were there
         # The page and the waiter send nothing after their request, so a read returns only when they close the
         # connection. It then ends the stream at once, which keeps the listening state and the idle time exact. A waiter
         # that ends with events still unread resets the connection: that ends the stream too.
@@ -2099,6 +2115,8 @@ class Handler(BaseHTTPRequestHandler):
             pass  # the page or the waiter went away
         finally:
             store.close_stream(stream)
+            with contextlib.suppress(OSError):
+                self.connection.shutdown(socket.SHUT_RDWR)  # else the read above holds the connection open, and the other side waits on
 
 
 def wants_all(url):
@@ -2272,15 +2290,16 @@ class BoardHTTPServer(ThreadingHTTPServer):
         super().server_bind()
 
     def new_token(self):
-        """Ends what every browser was given: `board.py start --new-key`. The open pages lose their streams, and their key opens nothing more."""
-        self.token = secrets.token_urlsafe(32)
-        write_server_file(self.store.data_dir.parent / "server.json", self.server_port, self.token)
+        """Ends what was given out: `board.py start --new-key`. Every stream ends, also a waiter's: who has the old token can listen as one. The
+        waiters of board.py connect again with the token of the new server.json."""
+        with self.door.lock:
+            self.token = secrets.token_urlsafe(32)
+            write_server_file(self.store.data_dir.parent / "server.json", self.server_port, self.token)
+            self.door.forget_keys()
         self.team.own_tokens = [self.token, board_door.page_key(self.token)]
-        self.door.forget_keys()
+        self.files.forget_tickets()
         with self.store.lock:
-            for role, _, stream in self.store.streams:
-                if role == "page":
-                    stream.put(None)
+            self.store.broadcast(None)
 
 
 def main():
@@ -2305,7 +2324,7 @@ def main():
     try:
         server = BoardHTTPServer(("127.0.0.1", port), Handler)
     except OSError:
-        server = BoardHTTPServer(("127.0.0.1", 0), Handler)  # the old port is taken: any free one
+        server, token = BoardHTTPServer(("127.0.0.1", 0), Handler), None  # the old port is taken: any free one. Who has it can hear the old token and key
     server.store = Store(board_dir / "data", board_dir.parent / "board.json")
     server.token = token or secrets.token_urlsafe(32)
     # A project can be in a folder that a browser on macOS asks about before it reads there. On Linux a browser may read no folder of the home whose name begins with a dot.

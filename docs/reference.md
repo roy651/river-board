@@ -238,18 +238,24 @@ Everybody who is signed in to this computer can reach 127.0.0.1. So the board's 
 it. Your browser has a key, and with it the page opens by itself:
 
 - `board.py start` opens the board with a key that works once and for two minutes. The browser gets it from a file that only you can read,
-  never from the command line. The key stands in no address and in no history.
+  never from the command line. This key stands in no address and in no history. (The page's key, which the browser keeps, does stand in the
+  address of an attached file: see "Attached files" below.)
 - The browser then keeps the page's key, for this address and port. A reload, a bookmark, a second tab and the installed app open by
   themselves, also after the server started again or was updated.
 - A page that is open while the board goes from an older version to 0.60.0 gets its key by itself. A browser in which no page was open says
   once what to do.
 - For another browser: `board.py start --link` prints an address that works once and for two minutes. A private window, and a browser whose
-  site data you clear, need it each time.
-- `board.py start --new-key` ends the keys of all browsers, and the board's token. Do this once after the update to 0.60.0 when others are
-  signed in on this computer: whoever opened the page before then may still have the old token.
+  site data you clear or block, need it each time.
+- `board.py start --new-key` ends the keys of all browsers, the board's token, and every connection that was made with them. Do this once after
+  the update to 0.60.0 when others are signed in on this computer: whoever opened the page before then may still have the old token. The
+  sessions' waiters, the hooks and an agent at work go on by themselves. Open pages of the browser that opens load again. A page in another browser
+  says what to do. An app that Safari put in the Dock must be added again.
+- When another program has taken the port while the server was down, the board gets another address, a new token and a new key, since that program
+  could have heard the old ones. Bookmarks and installed apps still lead to the old address: make them again from the page that `board.py start` opens.
 
 It keeps out who finds the address. It does not keep out a program that runs as you, or an administrator of the computer. And while the
-board's server is down, another user can take its port: a page that is open, or that you open then, shows them its key.
+board's server is down, another user can take its port and read the key that a browser shows there. That key ends when the board's server starts
+again while they have the port. If they left it before that, it does not: `board.py start --new-key` ends it.
 
 ### Connecting a session
 

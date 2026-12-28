@@ -21,18 +21,22 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; c
 <body>
 <main id="shut" hidden>
   <h1>Open this board once from its project</h1>
-  <p>This browser has no key to this board yet, so it shows nothing of it. You do this once. After that the board opens here by itself.</p>
+  <p id="used" hidden><b>This address was used, or is older than two minutes. Ask for a new one.</b></p>
+  <p id="first">This browser has no key to this board, so it shows nothing of it. You do this once. After that the board opens here by itself.</p>
+  <p id="keepsNothing" hidden>This browser keeps no data of this address, so it cannot keep a key either. Each time you open or reload the board here, you need a new address from <code>board.py start --link</code>.</p>
   <p>Open the project in your coding agent and open the board there: <code>/river-board:board</code> in Claude Code and IBM Bob, <code>/board open</code> in Antigravity, <code>$river-board open</code> in Codex. Or run <code>board.py start</code> in the project's folder. The board opens in your usual browser.</p>
   <p>For any other browser, ask your agent for the line that <code>board.py start --link</code> prints, and open it there within two minutes.</p>
+  <p>Does this page come again? The session is older than the board: type <code>/reload-plugins</code> in it, or start a new session.</p>
   <p>Is this an app that Safari put in the Dock? Open the board in Safari, remove this app, and choose File, Add to Dock again.</p>
 </main>
 <script>
 (() => {
   const NAME = "river-board-key";
-  let once = "", asking = false;
+  let once = "", asking = false, timer = 0;
 
   function kept() { try { return localStorage.getItem(NAME) || ""; } catch (e) { return ""; } }
   function keep(key) { try { localStorage.setItem(NAME, key); } catch (e) {} }
+  function canKeep() { try { localStorage.setItem(NAME + "-try", "1"); localStorage.removeItem(NAME + "-try"); return true; } catch (e) { return false; } }
 
   // The key that `board.py start` put into the address leaves it before anything else.
   function takeFromAddress() {
@@ -50,9 +54,17 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; c
     return { key: response.headers.get("X-Page-Key"), html: await response.text() };
   }
 
+  function showShut() {
+    document.getElementById("used").hidden = !once;
+    document.getElementById("first").hidden = !canKeep();
+    document.getElementById("keepsNothing").hidden = canKeep();
+    document.getElementById("shut").hidden = false;
+  }
+
   async function enter() {
     if (asking) return;
     asking = true;
+    clearTimeout(timer);
     let page, mine;
     try {
       do {
@@ -61,11 +73,11 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; c
       } while (!page && kept() !== mine);  // another tab got the key meanwhile
     } catch (e) {  // the server went away
       asking = false;
-      setTimeout(enter, 2000);
+      timer = setTimeout(enter, 2000);
       return;
     }
     asking = false;
-    if (!page) { document.getElementById("shut").hidden = false; return; }
+    if (!page) { showShut(); return; }
     keep(page.key);
     document.open();
     document.write(page.html);

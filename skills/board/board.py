@@ -244,10 +244,25 @@ def board_dir(project):
 
 
 def read_server_file(project):
+    """{port, pid, token} and `file`, where they stand, or None."""
+    path = board_dir(project) / "server.json"
     try:
-        return json.loads((board_dir(project) / "server.json").read_text(encoding="utf-8"))
+        server = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    return dict(server, file=str(path)) if isinstance(server, dict) else None
+
+
+def has_new_token(server):
+    """Whether the board has another token since `server` was read, as after `start --new-key`. `server` has it then."""
+    try:
+        fresh = json.loads(Path(server["file"]).read_text(encoding="utf-8"))
+        if fresh["token"] == server["token"]:
+            return False
+        server.update(fresh)
+        return True
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def request(server, method, path, body=None, timeout=30):
@@ -257,6 +272,8 @@ def request(server, method, path, body=None, timeout=30):
     response = connection.getresponse()
     answer = json.loads(response.read() or b"{}")
     connection.close()
+    if response.status == 403 and answer.get("error") == "wrong token" and has_new_token(server):
+        return request(server, method, path, body, timeout)
     return response.status, answer
 
 
@@ -3394,9 +3411,9 @@ def main():
             way = key_for_browser(server, with_file=True)
             board_platform.open_in_browser(Path(way["file"]).as_uri() if way else url)
         if pages == 0:
-            print(url + (" (not opened: RIVER_BOARD_NO_BROWSER is set)" if quiet else " (opened)"))
+            print(url + (" (not opened: RIVER_BOARD_NO_BROWSER is set)" if quiet else " (opened). If no page came: start --link"))
         else:
-            print(url + " (already open in " + str(pages) + " page" + ("" if pages == 1 else "s") + ")")
+            print(url + " (already open in " + str(pages) + " page" + ("" if pages == 1 else "s") + "). For another browser: start --link")
     elif args.command == "get":
         if args.collection == "items":
             args.doc_id = item_ids_resolved(server, [args.doc_id]).get(args.doc_id, args.doc_id)

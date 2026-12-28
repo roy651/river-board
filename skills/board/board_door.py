@@ -31,7 +31,6 @@ import time
 
 KEY_SECONDS = 120
 OPENERS = "board-open-*.html"   # the files that bring a browser and its key to the board
-SHUT_SECONDS = 600              # how long `board.py start` remembers that a browser got no page, and opens the board beside an open one
 OF_THE_TOKEN = ("/api/key", "/api/new-key")   # what the page's key does not open
 
 
@@ -63,35 +62,41 @@ def is_older_page(headers):
 
 
 class Door:
+    """The lock is held over every look at the token, so that a request with an old one gets nothing of the new one (BoardHTTPServer.new_token)."""
+
     def __init__(self, server):
         self.server = server
         self.folder = None                 # for the files that bring a browser and its key to the board
-        self.keys, self.lock = {}, threading.Lock()   # the keys that work once: key -> (time.monotonic() until which it works, its file or None)
-        self.shut_at = None                # when a browser last got no page
+        self.keys, self.lock = {}, threading.RLock()   # the keys that work once: key -> (time.monotonic() until which it works, its file or None)
+        self.was_shut = False              # a browser got no page since the last key was made
 
     def address(self):
         return "http://127.0.0.1:" + str(self.server.server_port) + "/"
 
     def opens(self, given, path=""):
         """Whether a request with this token or key is answered."""
-        return same(given, self.server.token) or path not in OF_THE_TOKEN and same(given, page_key(self.server.token))
-
-    def new_key(self, with_file):
-        """{key, file}: a key that works once. `file` brings a browser to the board with it."""
-        key, file = secrets.token_urlsafe(24), None
-        if with_file:
-            file = self.folder / OPENERS.replace("*", secrets.token_hex(8))
-            write_opener(file, self.address() + "open", key)
         with self.lock:
+            return same(given, self.server.token) or path not in OF_THE_TOKEN and same(given, page_key(self.server.token))
+
+    def new_key(self, given, with_file=False):
+        """{key, file}: a key that works once, for who gives the board's token, else None. `file` brings a browser to the board with the key."""
+        with self.lock:
+            if not same(given, self.server.token):
+                return None
+            key, file = secrets.token_urlsafe(24), None
+            if with_file:
+                file = self.folder / OPENERS.replace("*", secrets.token_hex(8))
+                write_opener(file, self.address() + "open", key)
             self.keys[key] = time.monotonic() + KEY_SECONDS, file
         late = threading.Timer(KEY_SECONDS, self.takes, [key])
         late.daemon = True
         late.start()
         return {"key": key, "file": str(file) if file else None}
 
-    def cookie(self):
-        """The header with a key for a page from before 0.60.0."""
-        return cookie_name(self.server.server_port) + "=" + self.new_key(False)["key"] + "; Path=/api/page; Max-Age=" + str(KEY_SECONDS) + "; HttpOnly; SameSite=Strict"
+    def cookie(self, given):
+        """The header with a key for a page from before 0.60.0, or None."""
+        way = self.new_key(given)
+        return way and cookie_name(self.server.server_port) + "=" + way["key"] + "; Path=/api/page; Max-Age=" + str(KEY_SECONDS) + "; HttpOnly; SameSite=Strict"
 
     def cookie_key(self, headers):
         """The key that such a cookie brings, or ""."""
@@ -107,14 +112,12 @@ class Door:
         return until > time.monotonic()
 
     def lets_in(self, keys):
-        """Whether a browser gets the page for one of the keys it shows. A key that works once is used up by that."""
-        good = [self.takes(key) or same(key, page_key(self.server.token)) for key in keys if key]
-        if not any(good):
-            self.shut_at = time.monotonic()
-        return any(good)
-
-    def was_shut(self):
-        return self.shut_at is not None and time.monotonic() - self.shut_at < SHUT_SECONDS
+        """The page's key for a browser that shows a good one, else "". A key that works once is used up by that."""
+        with self.lock:
+            mine = page_key(self.server.token)
+            good = any([self.takes(key) or same(key, mine) for key in keys if key])
+            self.was_shut = self.was_shut or not good
+        return mine if good else ""
 
     def forget_keys(self):
         for key in list(self.keys):
@@ -135,6 +138,8 @@ def write_opener(file, address, key):
                      '<noscript><button>Open the board</button></noscript></form><script>document.forms[0].submit()</script>\n')
 
 
-def welcome(key):
-    """What /open gives for a good key: the browser keeps the page's key and goes to the board."""
-    return ('<!doctype html><meta charset="utf-8"><title>River Board</title><script>try { localStorage.setItem("river-board-key", "' + key + '"); } catch (e) {} location.replace("/");</script>\n')
+def welcome(key, once):
+    """What /open gives for a good key: the browser keeps the page's key and goes to the board. One that keeps nothing goes there with `once`,
+    another key that works once."""
+    return ('<!doctype html><meta charset="utf-8"><title>River Board</title><script>let way = "/"; try { localStorage.setItem("river-board-key", "' + key + '"); } '
+            'catch (e) { way = "/#key=' + once + '"; } location.replace(way);</script>\n')

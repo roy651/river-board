@@ -250,7 +250,9 @@ function setState(name, words) { const mark = byId("state"); setText(mark, words
 
 // The window asks for what changed, each time in a request that is answered at once. It holds no connection: a browser opens six to one
 // address, and the board's own page needs its own.
-let after = 0, timer = 0, asking = false;
+let after = 0, timer = 0, asking = false, ended = false;
+// `board.py start --new-key` ended the key this window came with. Once this browser has another, the window loads again with it.
+function keyEnded() { ended = true; if (kept("river-board-key", TOKEN) !== TOKEN) location.reload(); }
 async function ask() {
   if (asking) return;
   clearTimeout(timer); asking = true;
@@ -259,11 +261,12 @@ async function ask() {
   try {
     const query = new URLSearchParams({ session, started, after });
     const response = await fetch("/api/watch?" + query, { headers: { "X-Board-Token": TOKEN }, signal: stop.signal });
+    if (response.status === 403) keyEnded();
     if (!response.ok) throw new Error("answered " + response.status);
     const batch = await response.json();
     draw(batch); after = batch.change;
     pause = document.hidden ? 15000 : batch.state === "running" ? 1000 : 3000;
-  } catch (e) { setState("off", "not connected"); }
+  } catch (e) { setState("off", ended ? "its key has ended: open the board again from your coding agent" : "not connected"); }
   clearTimeout(late); asking = false;
   timer = setTimeout(ask, pause);
 }
