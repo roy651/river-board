@@ -207,6 +207,7 @@ for (let n = 0; n < 120 && at.isConnected && at.disabled; n++) { (pane || window
         # Read, it is not new any more. Not for me takes the rule out of the inbox.
         b = self.page(self.blake, "blake")
         self.open(first, b)
+        self.reads(b, first, "entryuse")   # whether it fits on the screen as it is depends on the machine
         b.until('!discCard("disc-%s").disc.know.fresh' % first)
         b.until('document.querySelector("#newEntries").textContent === "1 new entry from the team"')
         self.open(rule, b)
