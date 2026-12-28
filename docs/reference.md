@@ -1921,8 +1921,8 @@ team's page. The link may be `http` or `https`.
   answer". The choice starts as the session's draft has it (`fyi`, `expects`), and yours at
   the press counts. One wait is for all receivers. "I send it myself" copies the text, also for somebody
   outside the team. Nothing a session writes on the ask sends it. On a board without a team a draft has only its Copy button.
-  - The ask closes once its note is out. One with options to choose from stays open for your choice, and so does one while an answer
-    you have begun stands below the note. An ask with several notes has a box for each, and closes with the last.
+  - The ask closes once its note is out, also when your agent added an answer such as "Sent" to it. A decision or a question with options
+    stays open for your choice, an action with a command to run stays open for that, and so does an ask while an answer you have begun stands below the note. An ask with several notes has a box for each, and closes with the last.
   - When the session changes a draft you have worked on, it goes to those of the new draft again, your own words stay in the
     box, and a line says so. A press on a draft that was changed a moment before sends nothing.
   - Somebody who left the team meanwhile does not hold up the others: they get the note, and the ask says who did not. With

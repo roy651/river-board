@@ -393,6 +393,12 @@ def ignore_team_files(board_dir):
         path.write_text("\n".join(lines + missing) + "\n", encoding="utf-8")
 
 
+def only_to_send(item):
+    """Whether the ask is there only for its notes: an action without a command to run. Options such as "Sent" and "Change it" on it are no
+    choice that is left once the note is out, so they do not keep it open."""
+    return item.get("kind") == "action" and not any(isinstance(block, dict) and block.get("t") == "code" for block in item.get("blocks") or [])
+
+
 class TeamLink:
     @property
     def state(self):
@@ -2262,7 +2268,7 @@ class TeamLink:
         its ticks may be from a team the board has left. `waits` is the choice the page showed: the person waits for an answer, or it is an FYI. A page from before
         0.45.0 sends none, so the draft's own `fyi` and `expects` say it. "board" sends the note from the ask's card, once: a
         second press finds it sent, and changes nothing. "self" only notes that the person sends it another way, to
-        teammates or to anyone else. The ask then closes, unless it has options to choose from, another note, or an answer the
+        teammates or to anyone else. The ask then closes, unless it has options to choose from (only_to_send), another note, or an answer the
         person has begun (`keepOpen`). The page alone calls this, at the person's press."""
         how = body.get("how")
         if how not in ("board", "self"):
@@ -2314,7 +2320,7 @@ class TeamLink:
 
             present = {"n": draft["n"], "v": draft["v"], "to": draft["to"]}
             others = [one for one in drafts if not one["sent"] and one["n"] != draft["n"]]
-            stays = bool(item.get("options")) or bool(others) or body.get("keepOpen") is True
+            stays = (bool(item.get("options")) and not only_to_send(item)) or bool(others) or body.get("keepOpen") is True
 
             def noted(note_id, at):
                 sent = {"at": at, "to": who, "by": how, "noteId": note_id}
