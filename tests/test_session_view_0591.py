@@ -525,18 +525,20 @@ class PageTest(OnABoard):
     def beside(self, who, card="a"):
         """How far the newest is from the text box: under it in Short and Full, over it in Session."""
         return who.run("""const bar = document.getElementById("notebar-%s").getBoundingClientRect(), end = document.getElementById("sessend-%s"), talk = document.getElementById("talk-%s");
-return end ? { gap: bar.top - end.getBoundingClientRect().bottom, seen: bar.bottom <= innerHeight + 1 && bar.top > 0 } : { gap: talk.firstElementChild.getBoundingClientRect().top - bar.bottom, seen: bar.top >= 0 && bar.bottom < innerHeight };""" % (card, card, card))
+return end ? { gap: bar.top - end.getBoundingClientRect().bottom, seen: bar.bottom <= innerHeight + 1 && bar.top > 0 } : { gap: talk.firstElementChild.getBoundingClientRect().top - bar.bottom, seen: bar.top >= Math.max(0, document.getElementById("tab-talk-%s").getBoundingClientRect().bottom - 1) && bar.bottom < innerHeight };""" % (card, card, card, card))
 
     def test_the_newest_stands_beside_the_text_box_in_each_position(self):
-        for view, height in (("stacked", 800), ("split", 800), ("stacked", 560), ("split", 560)):
-            with self.subTest(view=view, height=height):
-                who = self.open(view, height=height)
+        for view, width, height in (("stacked", 1280, 800), ("split", 1280, 800), ("stacked", 1280, 560), ("split", 1280, 560), ("stacked", 400, 800)):
+            with self.subTest(view=view, width=width, height=height):
+                who = self.open(view, width=width, height=height)
                 who.run("keepChoice('board-chat-view', 'short'); chatView = 'short'; render();")
                 for position in ("full", "session", "short", "session", "full"):
                     self.session(who) if position == "session" else who.click("#view-%s-a" % position)
                     who.until("document.querySelector('#view-%s-a').getAttribute('aria-checked') === 'true'" % position)
-                    self.assertTrue(wait_until(lambda: self.beside(who)["seen"] and -1 <= self.beside(who)["gap"] <= 90, 5), (position, self.beside(who)))
+                    self.assertTrue(wait_until(lambda: self.beside(who)["seen"] and -1 <= self.beside(who)["gap"] <= 110, 5), (position, self.beside(who)))
                     if position == "session":
+                        switch = self.rect(who, "#view-short-a")
+                        self.assertTrue(0 <= switch["top"] and switch["bottom"] < height, switch)   # one leaves from the newest without a scroll
                         words = who.run("return [...document.querySelectorAll('#session-a .sessyou .txt')].map(n => [n.textContent, n.getBoundingClientRect().top]);")
                         self.assertEqual([word for word, _ in words], ["Question " + str(n) for n in range(self.TURNS)])
                         self.assertEqual(sorted(words, key=lambda pair: pair[1]), words)
@@ -633,6 +635,30 @@ window.asked = 0; const ask = window.board.session; window.board.session = (body
                 who.until("[...document.querySelectorAll('#session-a .sessyou .txt')].pop().textContent === 'Sent from %s'" % view)
                 place = lambda: who.run("const r = [...document.querySelectorAll('#session-a .sessyou .txt')].pop().getBoundingClientRect(), bar = document.getElementById('notebar-a').getBoundingClientRect(); return r.top > 0 && r.bottom <= bar.top;")
                 self.assertTrue(wait_until(place, 3), self.beside(who))
+
+    def test_from_the_end_of_a_session_to_a_long_chat_the_box_comes_into_view_too(self):
+        self.write(*[{"op": "set", "collection": "talk", "doc_id": "n" + str(n), "data": {"stream": "a", "who": "claude", "kind": "update", "text": "Note " + str(n), "at": at(-n - 1)}} for n in range(40)])
+        for view in ("stacked", "split"):
+            with self.subTest(view=view):
+                who = self.open(view)
+                who.click("#view-full-a")
+                who.press("Show all 54")
+                self.session(who)
+                who.click("#view-short-a")
+                self.assertTrue(wait_until(lambda: self.beside(who)["seen"] and -1 <= self.beside(who)["gap"] <= 110, 5), self.beside(who))
+
+    def test_a_scroll_right_after_a_change_of_position_is_not_undone(self):
+        """Also one that no wheel, key or press made, such as that of a screen reader or of the browser's own search."""
+        for view, height in (("stacked", 800), ("split", 560)):
+            for position in ("session", "short", "full"):
+                with self.subTest(view=view, position=position):
+                    who = self.open(view, height=height)
+                    who.run("for (const id of Object.keys(sessions)) sessions[id].aside = false; chatView = '%s'; render();" % ("short" if position != "short" else "full"))
+                    self.session(who) if position == "session" else who.click("#view-%s-a" % position)
+                    who.run("await new Promise(done => setTimeout(done, 700));")
+                    moved = who.run("const at = () => cardPane() ? cardPane().scrollTop : scrollY; const was = at(); scrollCards(cardPane(), %d); await new Promise(done => setTimeout(done, 100)); const now = at(); render(); if (sessionShown('a')) await askSession('a'); await new Promise(done => setTimeout(done, 1500)); return [was, now, at()];" % (-600 if position == "session" else 250))
+                    self.assertGreater(abs(moved[1] - moved[0]), 100, moved)
+                    self.assertAlmostEqual(moved[2], moved[1], delta=2)
 
     def test_the_end_stays_over_a_text_box_that_grows(self):
         who = self.open()

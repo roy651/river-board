@@ -1121,7 +1121,8 @@ each command or file.
 
 - **The order turns round.** In Short and Full the newest is on top, right under the text box. In Session the newest is at the bottom, right over
   the text box, as in a terminal, and the view opens there. A line at the other end says "Oldest" with its time. When you change the position, the
-  turn you were reading stays in view where the new position has it.
+  turn you were reading stays in view where the new position has it. The switch stays in view in Session, also in a low or
+  narrow window, so that you leave from the newest without scrolling to it.
 - **It follows the end** while the end is in view. Once you scroll up nothing moves, and a button over the text box says "New below" when something
   new came.
 - **Only the turns of this card.** A turn belongs to a card when the session wrote a line on it, or was given a reply of yours on it. A turn that

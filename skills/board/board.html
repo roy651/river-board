@@ -997,7 +997,9 @@ mark.hit { background: var(--warn-soft); color: inherit; }
 @container splitlist (width < 300px) { .dischead .linkbtn { display: none; } }
 /* A short or narrow window keeps the card's title row, tab row, the chat's search row and the note box in place. The
    title row and note box stay positioned, so their ::before borders keep to their own box. */
-@media (max-height: 639px), (max-width: 520px) { .tabs.stick, .chatfind { position: static; } .stream-head.stick, .notebar { position: relative; top: auto; bottom: auto; } .actions { bottom: 0; } .face * { scroll-margin: 0; } .sessnew { bottom: 10px; } }
+@media (max-height: 639px), (max-width: 520px) { .tabs.stick, .chatfind { position: static; } .stream-head.stick, .notebar { position: relative; top: auto; bottom: auto; } .actions { bottom: 0; } .face * { scroll-margin: 0; } .sessnew { bottom: 10px; }
+  /* But the row with the switch: at the end of a long session it would be far away, and so would the newest on the way to it. */
+  .chatfind.sessbar { position: sticky; top: var(--head-h, 0px); } }
 .linkbtn { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; font-size: 13px; align-self: flex-start; }
 .linkbtn:hover { border-color: transparent; }
 a { color: var(--accent); overflow-wrap: anywhere; }
@@ -1043,6 +1045,7 @@ a { color: var(--accent); overflow-wrap: anywhere; }
 .session .txt > :last-child { margin-bottom: 0; }
 .steps { font-family: var(--mono); font-size: 12.5px; line-height: 1.6; color: var(--muted); min-width: 0; }
 .steps > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sessbar > .wait { flex: 1 1 12ch; }
 .sessend { outline: none; }
 /* Over the text box while the newest is out of view. It takes no room. */
 .sessnew { position: sticky; bottom: calc(var(--notebar-h, 0px) + 10px); z-index: 1; height: 0; margin-top: -18px; display: flex; justify-content: flex-end; align-items: flex-end; }
@@ -5463,10 +5466,11 @@ function viewSwitch(s, view) {
 function chooseView(s, key) {
   const held = sessionOf(s.id);
   if (viewOf(s.id) === key && chatView === key) return;
-  chatGoal = { card: s.id, place: chatGoal && chatGoal.card === s.id ? chatGoal.place : chatPlace(s.id), at: Date.now() };
+  chatGoal = { card: s.id, place: chatGoal && chatGoal.card === s.id && Math.abs(scrolledTo() - chatGoal.left) < 2 ? chatGoal.place : chatPlace(s.id), at: Date.now() };
   chatView = key; keepChoice("board-chat-view", key); held.aside = false; held.following = !chatGoal.place;
   if (key === "full") for (const id of Object.keys(turnsOf)) turnsOf[id].key = null;
   render(); keepCardInView(s.id); reachGoal();
+  if (chatGoal) chatGoal.left = scrolledTo();  // a card that got shorter than the window stands a little lower
 }
 // What the person reads in a card's Chat: null for the newest, else the lines of the first entries in view, each with its place on the screen.
 function chatPlace(id) {
@@ -5477,15 +5481,30 @@ function chatPlace(id) {
   return seen.length ? seen.map(e => ({ lines: e.lines, top: Math.max(e.r.top, top) })) : null;
 }
 // Where the last change of position leads: tried at each drawing for some seconds, since the turns of Full and Session come a moment after
-// the drawing. It holds until the person scrolls or presses something else, so that going through the positions leads back to the same turn.
+// the drawing. Once it is reached and nothing more is awaited, it moves the page no more. It is used again for the next change while the page
+// stands where it left it (`left`), so that going through the positions leads back to the same turn.
 let chatGoal = null;
 const GOAL_MS = 4000;
 for (const name of ["wheel", "touchmove", "pointerdown", "keydown"]) document.addEventListener(name, (ev) => { if (!ev.target.closest || !ev.target.closest(".viewswitch")) chatGoal = null; }, { capture: true, passive: true });
 function goalFor(id) { return !!chatGoal && (!id || chatGoal.card === id) && Date.now() - chatGoal.at < GOAL_MS; }
+function scrolledTo() { const pane = cardPane(); return pane ? pane.scrollTop : window.scrollY; }
+// In Short and Full the text box stands over the newest line: both come into view, the box first.
+function showBoxOnTop(id) {
+  const bar = document.getElementById("notebar-" + id), pane = cardPane(), card = bar && bar.closest(".stream");
+  if (!bar || !bar.classList.contains("intop")) return;
+  const top = cardsTop(pane) + stuckHeight(card.querySelector(":scope > .stream-head")) + stuckHeight(card.querySelector(":scope > .tabs")), shift = bar.getBoundingClientRect().top - top;
+  if (shift < 0) scrollCards(pane, shift);
+}
+// Whether the position has all it waits for: Full the turns' texts, and Session its turns.
+function allThere(id) {
+  const held = sessions[id], turns = turnsOf[id];
+  return sessionShown(id) ? !!held.turns && held.whole : viewOf(id) !== "full" || !!turns && turns.key !== null && !turns.asking;
+}
+function goalReached() { chatGoal.left = scrolledTo(); if (allThere(chatGoal.card)) chatGoal.at = 0; }
 function reachGoal() {
   const goal = chatGoal, id = goal && goal.card;
   if (!goalFor(id) || (sessionShown(id) && !sessions[id].turns)) return;
-  if (!goal.place) { showNewest(id); return; }
+  if (!goal.place) { showNewest(id); showBoxOnTop(id); goalReached(); return; }
   if (!sessionShown(id)) {
     const entries = cardEntries(id), turns = viewOf(id) === "full" && turnsOf[id] ? turnsOf[id].turns : [];
     const covers = (t, lines) => lines.includes(t.id) || ((turnOf(t, turns) || {}).lines || []).some(line => lines.includes(line));
@@ -5502,9 +5521,11 @@ function reachGoal() {
     if (!there) continue;
     scrollCards(cardPane(), there.getBoundingClientRect().top - top);
     if (sessionShown(id)) sessions[id].following = atEnd(id);
+    goalReached();
     return;
   }
   showNewest(id);  // it is not in this position
+  goalReached();
 }
 // The end of the chat that is away from the text box. `more`: older ones are not shown.
 function oldestLine(at, more) { return el("div", "chatend", (more ? "Oldest shown here" : "Oldest") + " · " + showTime(at, "stamp") + " " + zoneLabel(logTime(at))); }
@@ -5549,7 +5570,7 @@ async function askSession(id) {
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) for (const id of Object.keys(sessions)) if (sessionShown(id)) askSession(id); });
 function sessionFace(s) {
-  const held = sessionOf(s.id), face = el("div", "face"), bar = el("div", "chatfind"), choice = viewSwitch(s, "session");
+  const held = sessionOf(s.id), face = el("div", "face"), bar = el("div", "chatfind sessbar"), choice = viewSwitch(s, "session");
   choice.classList.add("findend");
   bar.append(el("span", "wait", "The turns of this session on this card."), choice);
   if (!held.box) {
