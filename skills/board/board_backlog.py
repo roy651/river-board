@@ -143,7 +143,7 @@ class Backlog:
         for link in card.get("links") or []:  # of a work card that is gone from this board
             if (link.get("member") or {}).get("id") == self.shared.me() and link["id"] != tie["link"]:
                 work.queue(board_links.UNLINK, {"id": card["id"], "link": link["id"]})
-        work.queue(board_links.LINK, tie, **work.told(press, self.link.view()))
+        work.queue(board_links.LINK, tie, **work.told(press, self.link.view(), backlog=True))
         return press, True
 
     def handed(self, card):

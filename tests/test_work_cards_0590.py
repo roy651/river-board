@@ -329,6 +329,93 @@ class WorkCardTest(TwoBoards):
         self.team(self.alice, "take", card=note)
         self.assertEqual(self.acts(self.alice, "link", 409, work=note)["error"], "a team card is no work card")
 
+    def test_an_archived_card_that_becomes_private_loses_its_title_and_so_does_a_deleted_one(self):
+        self.linked()
+        self.write(self.alice, "streams", "w12", op="update", archived=True)
+        self.stands("done", private=False, title="Web shop")
+        self.write(self.alice, "streams", "w12", op="update", private=True)
+        self.stands("done", private=True, title=None, label=None, card=None)
+        self.alice.call("POST", "/api/write", {"writes": [{"op": "delete", "collection": "streams", "doc_id": "w12"}], "page": True})
+        self.until(lambda: self.links() == [])
+
+    def test_a_link_whose_answer_was_lost_goes_and_comes_again_on_a_real_hub(self):
+        """Between her board and the hub stands one that swallows the answer to the first link."""
+        import http.server, threading, urllib.error, urllib.request
+        lost, port = [], self.hub.port
+
+        class Between(http.server.BaseHTTPRequestHandler):
+            def pass_on(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0)) or None
+                request = urllib.request.Request("http://127.0.0.1:%d%s" % (port, self.path), data=body, method=self.command, headers={key: value for key, value in self.headers.items() if key.lower() not in ("host", "content-length", "connection")})
+                try:
+                    with urllib.request.urlopen(request, timeout=20) as answer:
+                        status, said = answer.status, answer.read()
+                except urllib.error.HTTPError as refusal:
+                    status, said = refusal.code, refusal.read()
+                if self.path == "/api/shared/link" and not lost:
+                    lost.append(True)
+                    self.connection.close()
+                    return
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(said)))
+                self.end_headers()
+                self.wfile.write(said)
+            do_POST = do_GET = pass_on
+
+            def log_message(self, *_):
+                pass
+        between = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Between)
+        threading.Thread(target=between.serve_forever, daemon=True).start()
+        self.addCleanup(between.server_close)
+        self.addCleanup(between.shutdown)
+        path, once = self.alice.board_dir / "team.json", press()
+        self.alice.stop()
+        team = json.loads(path.read_text())
+        path.write_text(json.dumps(dict(team, hub="http://127.0.0.1:%d" % between.server_port)))
+        self.alice.start()
+        self.until(lambda: self.card in self.rows(self.alice))
+        self.acts(self.alice, "link", 502, work="w12", press=once)
+        self.assertTrue(lost)
+        self.assertIsNone(self.alice.card("w12").get("teamCard"))
+        # The hub had taken it. Her board takes it off again, once it reaches the hub.
+        self.alice.stop()
+        path.write_text(json.dumps(team))
+        self.alice.start()
+        self.until(lambda: self.links() == [] and not [entry for entry in json.loads((self.alice.board_dir / "outbox.json").read_text())], 20)
+        self.acts(self.alice, "link", work="w12", press=once)
+        self.stands("idle", title="Web shop")
+
+    def test_the_answer_to_the_sharing_question_tells_the_work_cards_too(self):
+        cara = self.joined("Cara")
+        self.write(cara, "streams", "c1", no=1, title="Menu for spring", state="idle")
+        self.reaches(cara, self.card)
+        self.acts(cara, "link", work="c1")
+        self.until(lambda: [link["title"] for link in self.links()] == [None])
+        self.team(cara, "share", answer="all")
+        self.until(lambda: [link["title"] for link in self.links()] == ["Menu for spring"])
+        self.team(cara, "share", answer="new-only")
+        self.until(lambda: cara.card("c1").get("private") is True and [link["title"] for link in self.links()] == [None])
+
+    def test_a_link_whose_answer_was_lost_leaves_nothing_there_and_can_be_made_again(self):
+        """The hub has it, the board does not know, and nobody would follow it: its title would stay for good."""
+        shared = mock.Mock(kind_of=lambda _: "discussion")
+        cards, store = board_links.WorkCards(shared), mock.Mock(lock=mock.MagicMock())
+        shared.link.store, doc = store, {"id": "w1", "data": {"no": 1, "title": "Shop", "state": "idle"}}
+        store.get.return_value, store.docs = doc, {"streams": {"w1": doc}}
+        shared.held.return_value, shared.press_of.return_value = {"card": {"id": "card-1"}}, "p" * 24
+        body, sent = {"card": "card-1", "work": "w1", "press": "p" * 24}, []
+        with mock.patch.object(cards, "told", return_value={"state": "idle", "private": True}), mock.patch.object(cards, "queue") as queue:
+            shared.to_hub.side_effect = board_shared.Refused(502, board_shared.AWAY)
+            with self.assertRaises(board_shared.Refused):
+                cards.link(body)
+            (path, ref), = [call[0] for call in queue.call_args_list]
+            self.assertEqual((path, ref["id"]), (board_links.UNLINK, "card-1"))
+            store.write.assert_not_called()
+            shared.to_hub.side_effect = lambda act, press, **fields: sent.append((press, fields["link"]))
+            cards.link(body), cards.link(body)
+        self.assertEqual({link for _, link in sent}, {ref["link"]})
+        self.assertEqual(len({press for press, _ in sent}), 2)  # for the hub these are two presses, since the first was undone in between
+
     def test_what_cannot_be_a_work_card(self):
         self.write(self.alice, "streams", "gone", no=23, title="Old", state="done", archived=True)
         self.write(self.alice, "streams", "repeats", no=24, title="Daily", state="idle", repeat={"every": "daily", "at": "08:00", "tz": "Europe/London", "instructions": "x"})

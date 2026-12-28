@@ -26,6 +26,7 @@ import board_alone
 import board_ask
 import board_backlog
 import board_digest
+import board_links
 import board_shared
 
 BEFORE = "dcaf0fa"  # river-board 0.58.0: its hub keeps a backlog, its board shows none
@@ -204,7 +205,7 @@ class TakeTest(BacklogCase):
         work = self.take(self.alice, card)["work"]
         said = self.alice.cli("wait", "--session", "home").stdout
         self.assertLess(len(said), 6000)
-        self.assertIn("(30007 characters: read them with board.py get items " + work + ")", said)
+        self.assertIn("(The first 2000 of 30007 characters. The rest: board.py get items " + work + ")", said)
         self.assertIn("Start with the shoes.", said)
         self.assertIn("x" * 30000, self.alice.cli("get", "items", work).stdout)
 
@@ -329,12 +330,43 @@ class FollowTest(BacklogCase):
         self.act(self.alice, "finish", self.card)
         self.stands(self.blake, self.card, "done")
 
-    def test_a_card_left_unfinished_that_becomes_private_leaves_no_title(self):
-        self.sets(self.alice, self.work, archived=True)
-        self.assertEqual(self.titles(), [TITLE])
-        self.sets(self.alice, self.work, private=True)
-        self.until(lambda: self.titles() == [None])
-        self.assertEqual((self.rows(self.blake)[self.card]["state"], self.rows(self.blake)[self.card]["work"]["state"]), ("taken", "idle"))
+    def test_no_title_of_a_work_card_ever_goes_out(self):
+        """No page shows one on a backlog card. So none lies there, whatever becomes of the card: private, archived, made ready again or deleted."""
+        self.sets(self.alice, self.work, title="Dismissal of the cook", state="running")
+        self.stands(self.blake, self.card, "taken", "running")
+        for change in ({"archived": True}, {"private": True}, {"archived": False}, {"private": False}):
+            self.sets(self.alice, self.work, **change)
+            self.says(self.alice, self.card, str(change))
+        self.reaches(self.blake, self.card, 4)
+        link, = self.ask_board(self.blake, "read", card=self.card)["card"]["links"]
+        self.assertEqual((link["title"], link["label"], link["card"], link["private"], link["state"]), (None, None, None, True, "running"))
+        self.assertNotIn("Dismissal", "".join(path.read_text() for path in list((self.hub.data / "shared").iterdir()) + list((self.blake.board_dir / "data" / "team_cards").iterdir())))
+
+    def test_what_waited_does_not_say_done_for_a_card_left_unfinished(self):
+        cards = board_links.WorkCards(mock.Mock(kind_of=lambda _: "backlog"))
+        doc = {"id": "w1", "data": {"no": 1, "title": "Photos", "state": "running", "archived": True, "teamCard": {"id": "card-1", "link": "work-1"}}}
+        cards.shared.link.store = mock.Mock(docs={"streams": {"w1": doc}}, lock=mock.MagicMock())
+        entry = {"path": board_links.LINK, "clientId": "p", "body": {"card": "card-1", "link": "work-1", "clientId": "p", "state": "running", "private": True}}
+        with mock.patch.object(cards, "told", return_value={"state": "done", "private": True}):
+            self.assertEqual(cards.as_now(entry)["body"]["state"], "running")
+
+    def test_done_is_told_of_ones_own_card_alone_and_once(self):
+        """The second lock: the hub refuses it as well."""
+        cards = board_links.WorkCards(mock.Mock(me=lambda: "alice"))
+        doc, card = {"id": "w1", "data": {"state": "done"}}, {"id": "card-1", "state": "taken", "stamp": "one", "taker": {"id": "blake"}}
+        cards.shared.link.read_outbox.return_value = []
+        with mock.patch.object(cards, "to_outbox") as sent:
+            cards.follow_state(doc, card)
+            self.assertEqual(sent.call_count, 0)
+            cards.follow_state(doc, dict(card, taker={"id": "alice"}))
+            self.assertEqual(sent.call_count, 1)
+            # Refused for good, it is not sent at each pass, but again once the card has changed.
+            cards.shared.cards = {"card-1": {"card": card}}
+            cards.answered({"path": board_links.FINISH, "body": {"card": "card-1", "clientId": "p"}}, 403)
+            cards.follow_state(doc, dict(card, taker={"id": "alice"}))
+            self.assertEqual(sent.call_count, 1)
+            cards.follow_state(doc, dict(card, taker={"id": "alice"}, stamp="two"))
+            self.assertEqual(sent.call_count, 2)
 
     def test_a_card_that_is_not_hers_any_more_leaves_nothing_with_the_team(self):
         self.sets(self.alice, self.work, state="done")
@@ -369,7 +401,8 @@ class FollowTest(BacklogCase):
         self.alice.call("POST", "/api/write", {"writes": [{"op": "delete", "collection": "streams", "doc_id": self.work}], "page": True})
         again = self.take(self.alice, self.card)["work"]
         self.assertNotEqual(again, self.work)
-        self.until(lambda: [link["card"] for link in self.ask_board(self.blake, "read", card=self.card)["card"]["links"]] == [again])
+        tie = self.alice.card(again)["teamCard"]["link"]
+        self.until(lambda: [link["id"] for link in self.ask_board(self.blake, "read", card=self.card)["card"]["links"]] == [tie])
 
     def test_given_back_it_is_ready_and_the_work_card_stays(self):
         self.act(self.blake, "giveback", self.card, 403)

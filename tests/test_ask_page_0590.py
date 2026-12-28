@@ -227,10 +227,12 @@ class AskPageTest(PageCase):
 
     def test_a_right_click_does_not_stop_the_drawing(self):
         a = self.page(self.alice, "alice")
+        a.until("document.querySelector('#newStream')")
+        x, y = a.run("const r = document.querySelector('#newStream').getBoundingClientRect(); return [r.left + 5, r.top + 5]")
         for more in ({"button": "right", "buttons": 2}, {"button": "left", "buttons": 1, "modifiers": 2}):
-            a.browser.send("Input.dispatchMouseEvent", a.page, type="mousePressed", x=600, y=300, clickCount=1, **more)  # its release never comes
+            a.browser.send("Input.dispatchMouseEvent", a.page, type="mousePressed", x=x, y=y, clickCount=1, **more)  # its release never comes
             self.assertFalse(a.run("return !!state.pressing"), more)
-            a.browser.send("Input.dispatchMouseEvent", a.page, type="mouseReleased", x=600, y=300, clickCount=1, **dict(more, buttons=0))
+            a.browser.send("Input.dispatchMouseEvent", a.page, type="mouseReleased", x=x, y=y, clickCount=1, **dict(more, buttons=0))
         a.run("state.pressing = true; document.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }))")
         self.assertFalse(a.run("return state.pressing"))
 
@@ -289,11 +291,16 @@ class AskPageTest(PageCase):
         a.until("document.querySelector('.said.mine')")
         a.click('([...document.querySelectorAll(".said.mine button")].find(b => b.textContent === "Post to the team"))', during=lambda: a.run("render(); await loadTeam();"))
         self.reaches(self.blake, card, 3)
-        # A button that went up where the page hears nothing of it, as over a scroll bar, freezes nothing.
-        a.run("state.pressing = true; render()")
-        self.assertTrue(a.run("return state.drawLater"))
-        a.browser.send("Input.dispatchMouseEvent", a.page, type="mouseMoved", x=300, y=300)
-        a.until("!state.pressing && !state.drawLater")
+        # A button whose end the page never hears of holds the drawing for a second and no longer, and a press on a text for no moment.
+        x, y = a.run("const r = document.querySelector('#tab-updates-disc-%s').getBoundingClientRect(); return [r.left + 5, r.top + 5]" % card)
+        a.browser.send("Input.dispatchMouseEvent", a.page, type="mousePressed", x=x, y=y, button="left", buttons=1, clickCount=1)
+        self.assertEqual(a.run("const at = performance.now(); render(); while (state.pressing && performance.now() - at < 3000) await new Promise(done => setTimeout(done, 20)); return [state.drawLater, performance.now() - at < 1300]"), [False, True])
+        a.browser.send("Input.dispatchMouseEvent", a.page, type="mouseReleased", x=x, y=y, button="left", buttons=0, clickCount=1)
+        x, y = a.run("const r = document.querySelector('#ask-disc-%s').getBoundingClientRect(); return [r.left + 20, r.top + 15]" % card)
+        a.browser.send("Input.dispatchMouseEvent", a.page, type="mousePressed", x=x, y=y, button="left", buttons=1, clickCount=1)
+        self.assertFalse(a.run("return !!state.pressing"))
+        a.browser.send("Input.dispatchMouseEvent", a.page, type="mouseReleased", x=x, y=y, button="left", buttons=0, clickCount=1)
+        a.click("#tab-talk-disc-" + card)
         # Nothing is held for longer than the press: what waited is drawn at once when the button is up.
         a.run("window.drawn = []; const real = checkPanel; checkPanel = () => { drawn.push(performance.now()); real(); }; for (const name of ['pointerdown', 'pointerup']) addEventListener(name, () => { window[name + 'At'] = performance.now(); }, true);")
         a.click("#tab-updates-disc-" + card, during=lambda: (self.write(self.alice, "streams", "w12", op="update", news="More"), a.until("state.streams.find(s => s.id === 'w12').news === 'More'"), a.run("await new Promise(done => setTimeout(done, 300))")))
@@ -474,6 +481,43 @@ return [r.top >= (pane ? pane.getBoundingClientRect().top : headerBottom()) - 1,
                     a.press("Cancel")  # the last button can be reached
                     a.until("!panel")
                     self.close(a)
+
+    def test_words_changed_after_a_lost_answer_make_no_second_card_and_are_not_lost(self):
+        card = self.talk()
+        a = self.page(self.alice, "alice")
+        self.open(card, a)
+        a.press("Actions")
+        a.press("Make a work card...")
+        a.click("#worktext-disc-" + card)
+        a.type("Go on.")
+        a.run("const real = state.db.batch; state.db.batch = async (writes) => { const answer = await real.call(state.db, writes); if (!window.once) { window.once = true; throw Object.assign(new Error('no answer'), { noAnswer: true }); } return answer; };")
+        a.press("Send to Claude")
+        a.until("window.once && document.querySelector('.panel .notechanged')")
+        a.click("#worktext-disc-" + card)
+        a.type(" But only the shoes.")
+        a.press("Send to Claude")
+        a.until("document.querySelector('.panel .notechanged').textContent.startsWith('The work card was made at your first press')")
+        self.assertEqual(a.run('return document.querySelector("#worktext-disc-%s").value' % card), "Go on. But only the shoes.")
+        self.until(lambda: [one for one in self.docs(self.alice, "streams").values() if one.get("teamCard")])
+        self.assertEqual(sum(one.get("title") == "Which look for the web shop?" for one in self.docs(self.alice, "streams").values()), 1)
+
+    def test_an_untouched_private_tick_follows_the_teams_default_here_too(self):
+        card = self.talk()
+        a = self.page(self.alice, "alice")
+        self.open(card, a)
+        a.press("Actions")
+        a.press("Make a work card...")
+        a.key("Escape")
+        _, admin = self.hub.member("Avery", "admin")
+        self.assertEqual(self.hub.call("POST", "/api/team", {"visibility": "private"}, admin)[0], 200)
+        a.until('team.link.visibility === "private"')
+        a.press("Actions")
+        a.press("Make a work card...")
+        a.click("#worktext-disc-" + card)
+        a.type("Go on.")
+        a.press("Send to Claude")
+        self.until(lambda: self.ask_board(self.blake, "read", card=card)["card"]["links"])
+        self.assertEqual([link["title"] for link in self.ask_board(self.blake, "read", card=card)["card"]["links"]], [None])
 
     def test_the_private_tick_goes_onto_the_new_card(self):
         card = self.talk()

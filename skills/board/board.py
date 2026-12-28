@@ -1345,11 +1345,12 @@ def who_wrote(item, card):
     return board_notes.and_words(list(dict.fromkeys(writers))) + did + " (" + (card_label(card) or "a card") + ")"
 
 
+HANDED_FIRST = 2000  # characters of a longer text that are printed
 HANDED_MOST = 8000  # characters of the words handed over that a wake prints. An agent's hooks hand on about 10,000 in one piece, and what waits behind them would be lost
 
 
 def handed_over(item):
-    """`passed` of a reply as the wake prints it: a long text by its size and the command that reads it. An agent whose commands cannot reach the board gets it whole."""
+    """`passed` of a reply as the wake prints it: of a long text its beginning, its size and the command that prints the rest. An agent whose commands cannot reach the board gets it whole."""
     if os.environ.get(board_hooks.DRIVEN_VARIABLE) and not board_hooks.shell_reaches_board():
         return item["passed"]
     room, found = HANDED_MOST, []
@@ -1357,7 +1358,7 @@ def handed_over(item):
         text = str(one.get("text") or "")
         fits = len(text) <= room
         room -= len(text) if fits else 0
-        found.append(one if fits else dict(one, text="(" + str(len(text)) + " characters: read them with board.py get items " + item["id"] + ")"))
+        found.append(one if fits else dict(one, text=text[:HANDED_FIRST] + "\n(The first " + str(HANDED_FIRST) + " of " + str(len(text)) + " characters. The rest: board.py get items " + item["id"] + ")"))
     return found
 
 

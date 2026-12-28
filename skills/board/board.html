@@ -1268,7 +1268,7 @@ const drafts = {};          // key -> { reply, choice, files }
 const editing = new Set();  // sent items the operator reopened
 // What was typed and not sent yet, kept in this window so that a reload does not lose it (KEPT_DRAFTS). Not what only holds
 // while the page is open: an upload under way, a call that waits.
-const KEPT_DRAFTS = "board-drafts", DRAFT_FIELDS = ["reply", "choice", "files", "note", "to", "waits", "draft", "changed", "inTeam", "under", "place", "open", "proposal", "sentAs", "pressId", "sentBefore", "notSent", "back", "whom", "toName", "toPeople", "shown", "withNote", "expect", "box", "title", "version", "was", "suggest", "from", "kind", "choiceOfState", "private", "noChat", "session", "toAgent"];
+const KEPT_DRAFTS = "board-drafts", DRAFT_FIELDS = ["reply", "choice", "files", "note", "to", "waits", "draft", "changed", "inTeam", "under", "place", "open", "proposal", "sentAs", "pressId", "sentBefore", "notSent", "back", "whom", "toName", "toPeople", "shown", "withNote", "expect", "box", "title", "version", "was", "suggest", "from", "kind", "choiceOfState", "private", "noChat", "session", "toAgent", "unanswered"];
 function keepDrafts() {
   const fields = (d) => Object.fromEntries(DRAFT_FIELDS.filter(k => d[k] !== undefined).map(k => [k, d[k]]));
   const typed = {}, kept = (d) => Object.assign(fields(d), d.more ? { more: Object.fromEntries(Object.entries(d.more).map(([n, note]) => [n, fields(note)])) } : {});
@@ -4273,12 +4273,16 @@ function readBoxSizes() {
   for (const box of document.querySelectorAll("textarea[id]")) {
     if (box.style.width || box.style.height) boxSizes[box.id] = { width: box.style.width, height: box.style.height };
   }
+  for (const text of document.querySelectorAll(KEPT_PLACES)) textPlaces[text.id] = text.scrollTop;
 }
+// Where the person was in a long text that scrolls by itself: the text of a backlog card in its form, a summary beside another one.
+const KEPT_PLACES = ".quoted[id], .present[id]", textPlaces = {};
 function keepBoxSizes() {
   for (const box of document.querySelectorAll("textarea[id]")) {
     const kept = boxSizes[box.id];
     if (kept) { box.style.width = kept.width; box.style.height = kept.height; }
   }
+  for (const text of document.querySelectorAll(KEPT_PLACES)) if (textPlaces[text.id]) text.scrollTop = textPlaces[text.id];
 }
 
 // Team notes (see board_team.py). A teammate's line in the chat is a talk line with who "team" and by {id, name}.
@@ -6187,12 +6191,16 @@ document.addEventListener("keydown", (ev) => {
 const EVENTS_TOGETHER_MS = 30;
 let soonTimer = 0;
 function renderSoon() { if (!soonTimer) soonTimer = setTimeout(render, EVENTS_TOGETHER_MS); }
-// While the mouse button is down nothing is drawn, whoever asks: a button drawn anew under it would lose the press. It is drawn once the button is up.
-function pressEnds() { state.pressing = false; if (state.drawLater) { state.drawLater = false; renderSoon(); } }
-// One that a script makes holds no button, and of a press that opens a context menu the page may not hear the end.
-document.addEventListener("pointerdown", (ev) => { if (ev.isTrusted && ev.button === 0 && !ev.ctrlKey) state.pressing = true; }, true);
+// While the left mouse button is down on something that can be pressed nothing is drawn, whoever asks: what is drawn anew under it would lose the press. It is drawn
+// once the button is up, and after a second in any case, since a page does not hear the end of every press. This is the one place that knows of it.
+const PRESSABLE = "button, a[href], label, input, select, summary, [role=button], [role=tab], [role=menuitem], [role=option]", PRESS_HOLDS_MS = 1000;
+let pressTimer = 0;
+function pressEnds() { clearTimeout(pressTimer); state.pressing = false; if (state.drawLater) { state.drawLater = false; renderSoon(); } }
+document.addEventListener("pointerdown", (ev) => {  // one that a script makes holds no button
+  if (!ev.isTrusted || ev.button !== 0 || ev.ctrlKey || !(ev.target.closest && ev.target.closest(PRESSABLE))) return;
+  state.pressing = true; clearTimeout(pressTimer); pressTimer = setTimeout(pressEnds, PRESS_HOLDS_MS);
+}, true);
 for (const name of ["pointerup", "pointercancel", "dragend", "contextmenu", "blur"]) window.addEventListener(name, (ev) => { if (name !== "blur" || ev.target === window) pressEnds(); }, true);
-document.addEventListener("pointermove", (ev) => { if (state.pressing && !ev.buttons) pressEnds(); }, { capture: true, passive: true });  // let go where the page hears nothing of it, as over a scroll bar
 function render() {
   clearTimeout(soonTimer); soonTimer = 0;
   if (state.pressing) { state.drawLater = true; return; }
@@ -10490,7 +10498,7 @@ function renderDisc(s, inPane) {
 function discSummary(s, whole) {
   const face = el("div", "face"), c = s.disc, { summary, outcome, owner } = whole.card, d = drafts["sum:" + s.id];
   if (c.state === "closed" && outcome) { const box = el("div", "outcome"); box.id = "outcome-" + s.id; box.append(el("div", "sub", "What came out"), rich("p", null, outcome)); face.append(box); }
-  if (isBacklog(s)) face.append(takenBox(s, whole));
+  if (isBacklog(s)) face.append(takenBox(s));
   if (d) { face.append(discSummaryForm(s, whole, d), ...discWorkCards(s, whole)); return face; }
   if (c.leads && state.canWrite) for (const one of whole.card.suggestions || []) if (!one.declined && one.by.id !== myId()) face.append(suggestionBox(s, whole, one));
   const written = summary.blocks.length > 0, who = owner ? owner.name : "Nobody";
@@ -10527,7 +10535,7 @@ function discSummaryForm(s, whole, d) {
   noFilesHere(text);
   mine.append(title, text);
   if (moved) {
-    const pair = el("div", "twotexts"), theirs = el("div", "stack"), present = el("div", "present"); theirs.id = "sumpresent-" + s.id;
+    const pair = el("div", "twotexts"), theirs = el("div", "stack"), present = el("div", "present"); theirs.id = "sumpresent-" + s.id; present.id = "sumtextnow-" + s.id;
     present.append(el("strong", null, summary.title), summary.blocks.length ? renderBlocks(summary.blocks) : el("div", "empty", "It is empty now."));
     const line = el("div", "notechanged", d.from ? "The summary as it is now:" : discName(summary.by) + " changed the summary while you wrote. This is it now:"); if (!d.from) line.setAttribute("role", "alert");
     theirs.append(line, present); mine.prepend(el("div", "sub", d.from ? "The suggestion, for you to change" : "Yours, not saved"));
@@ -11104,7 +11112,7 @@ function partsBox(title, titleChanged, parts, changed) {
 function suggestionBox(s, whole, one) {
   const { summary } = whole.card, moved = one.version !== summary.version, h = discAskDraft(s, one.id), key = "suggestion:" + one.id, box = el("div", "suggestion stack"), row = el("div", "row"); box.id = "suggestion-" + one.id;
   const now = summaryParts(summary.blocks), theirs = summaryParts(one.blocks), [was, is] = changedParts(now, theirs), title = one.title || summary.title, pair = el("div", "twotexts");
-  for (const [words, part] of [["Now", partsBox(summary.title, title !== summary.title, now, was)], [one.by.name + "'s", partsBox(title, title !== summary.title, theirs, is)]]) { const side = el("div", "stack"); side.append(el("div", "sub", words), part); pair.append(side); }
+  for (const [words, part] of [["Now", partsBox(summary.title, title !== summary.title, now, was)], [one.by.name + "'s", partsBox(title, title !== summary.title, theirs, is)]]) { const side = el("div", "stack"); part.id = "sugtext-" + pair.childNodes.length + "-" + one.id; side.append(el("div", "sub", words), part); pair.append(side); }
   const call = (act, body) => sendOnce(key, async () => {
     h.wrong = ""; render();
     try { await window.board.shared(act, Object.assign({ card: s.disc.id, suggestion: one.id, press: pressId(h, act + JSON.stringify(body)) }, body)); clearSendFailure(); await readDiscs(); }
@@ -11196,12 +11204,15 @@ function discWorkForm(s) {
     if (toBacklog) return putInBacklog(s, d, key, anyway);
     const note = d.reply.trim(), name = d.title.trim(), press = pressId(d, JSON.stringify([name, note, d.place, isPrivate])), at = new Date().toISOString();
     try {
+      // The press before got no answer, and its card is there all the same: with other words now it would be a second one, or these would be lost.
+      const before = d.unanswered && d.unanswered !== press && (await state.db.doc("streams/" + d.unanswered).get()).exists ? d.unanswered : "";
+      if (before) { delete d.unanswered; d.wrong = "The work card was made at your first press, with the words you had then. What you changed since is still here: write it on that card, or press again for a second card."; linkCard(s, before, {}).then(readDiscs, () => {}); return; }
       const fields = Object.assign({ no: await takeNumber(), title: name, state: "idle", createdBy: "you", order: 0.1, summary: boardRuns(session) ? "Opened by you." : "Opened by you. Waiting for " + agent + " to pick it up.", updated: at.slice(5, 16).replace("T", " "), updatedAt: at, readAt: at },
         session !== listening.home ? { owner: session } : {}, place && place.entry ? { area: place.entry.name } : {}, sharingShown() && isPrivate !== (team.link.visibility === "private") ? { private: isPrivate } : {});
       await state.db.batch([{ op: "add", collection: "streams", press, data: fields },
         { op: "add", collection: "items", press, data: { stream: press, kind: "question", askedBy: "you", title: note.slice(0, 90), reply: note, status: "answered", order: Date.now(), repliedAt: at } },
         { op: "add", collection: "talk", press, data: { stream: press, item: "", who: "you", kind: "note", text: note, at } }]);
-    } catch (e) { discWrong(d, e); return; }
+    } catch (e) { if (e && e.noAnswer || e instanceof TypeError) d.unanswered = press; discWrong(d, e); return; }
     delete drafts[key]; clearSendFailure(); closePanel(true); tabs[s.id] = "updates";
     try { await linkCard(s, press, {}); await readDiscs(); sayBelow(agent + " has the card. It stands under the summary."); }
     catch (e) { sayBelow("The card is made, but it is not linked here: " + (e && e.message || "the server did not answer") + ". Link it with “Link a card of mine” in the Actions menu."); }
@@ -11274,7 +11285,7 @@ function backlogCall(s, act, body = {}) {
   }).then(() => { if (done) focusFirst(...["take", "openwork", "giveback", "itsdone", "actions"].map(id => id + "-" + s.id)); });  // now that its buttons are on again
 }
 function hasIt(taker) { return taker.name + " has it" + sinceWords(taker.at) + "."; }
-function takenBox(s, whole) {
+function takenBox(s) {
   const c = s.disc, box = el("div", "takenbox stack" + (backlogAsks(s) ? " asks" : "")), row = el("div", "row"), h = discAskDraft(s, "backlog"), work = isMine(s) ? workCardOf(s) : null; box.id = "taken-" + s.id; box.setAttribute("role", "status");
   const button = (id, label, look, press) => { if (!state.canWrite) return; const b = el("button", look, label); b.id = id + "-" + s.id; b.disabled = sendingNow.has("backlog:" + s.id); b.addEventListener("click", press); row.append(b); };
   // The form opens at the Actions button, which a low window may not show. The click ends here, since one outside the menu closes its panel.
@@ -11284,7 +11295,6 @@ function takenBox(s, whole) {
     if (under > 0) scrollCards(pane, under); else if (over < 0) scrollCards(pane, over);
     openPanel(s, "disctake");
   }, back = () => backlogCall(s, "giveback"), done = () => backlogCall(s, "finish");
-  const link = (whole.card.links || []).filter(one => c.taker && one.member.id === c.taker.id && one.card).pop();
   let words = "";
   if (c.state === "idea") { words = "An idea. Anybody on the team makes it ready."; button("makeready", "Make it ready", "primary", () => backlogCall(s, "ready", { state: "ready" })); }
   else if (c.state === "ready") { words = (c.taker ? c.taker.name + " had it and left the team. " : "") + "Ready. The first who takes it has it."; button("take", "I take it...", "primary", take); if (c.taker) button("itsdone", "It is done", null, done); }
@@ -11297,7 +11307,6 @@ function takenBox(s, whole) {
     if (isMine(s)) button("giveback", "Give it back", null, back);
   }
   if (work) button("openwork", "Open my card", null, () => openCard(work));
-  else if (link && !isMine(s)) button("openwork", "Open " + link.member.name + "'s card", null, () => { openTeamCard(link.member.id, link.card); showTeamPage(true); });
   box.append(el("div", null, words)); if (quietDays(s)) box.append(el("div", "wait", "No change for " + quietDays(s) + " days."));
   box.append(...wrongLine(h)); if (row.childNodes.length) box.append(row);
   return box;
@@ -11358,8 +11367,6 @@ function discTakeForm(s) {
   if (changed) { const line = el("div", "notechanged", discName(summary.by) + " changed the text since you opened this. Look at it, and tick it again, or take the card without it:"), without = el("button", "small", "Without the text"); line.setAttribute("role", "alert"); without.id = "workwithout-" + s.id;
     without.addEventListener("click", () => { d.noChat = true; d.version = summary.version; render(); }); form.append(line, without); }
   quote.append(el("div", "wait", "Written by " + discName(summary.by).replace(/^You$/, "you") + ", " + showTime(summary.at, "stamp") + " " + zoneLabel(logTime(summary.at))), el("strong", null, summary.title), ...(summary.blocks.length ? [renderBlocks(summary.blocks)] : []));
-  // Where the person was in a long text, over a redraw.
-  const readAt = quoteAt[s.id]; quote.addEventListener("scroll", () => { quoteAt[s.id] = quote.scrollTop; }); if (readAt) queueMicrotask(() => { quote.scrollTop = readAt; });
   form.append(label, quote);
   const go = () => sendOnce(key, async () => {
     d.wrong = ""; render();
@@ -11368,18 +11375,17 @@ function discTakeForm(s) {
       const made = await window.board.shared("take", Object.assign({ card: s.disc.id, press: pressId(d, JSON.stringify(body)) }, body));
       clearSendFailure(); await readDiscs();
       if (made.other) { render(); return; }  // it was made at an earlier press, with other words: these stay
-      delete drafts[key]; delete quoteAt[s.id]; closePanel(true); tabs[s.id] = "updates"; sayBelow("You have it. " + agent + " has the work card on your board.");
+      delete drafts[key]; closePanel(true); tabs[s.id] = "updates"; sayBelow("You have it. " + agent + " has the work card on your board.");
     } catch (e) {
       if (e && e.taker) render(); else discWrong(d, e);
       await readDiscs();
     }
   });
-  yes.id = "workgo-" + s.id; no.id = "workno-" + s.id; yes.addEventListener("click", go); no.addEventListener("click", () => { delete drafts[key]; delete quoteAt[s.id]; closePanel(true); }); ready();
+  yes.id = "workgo-" + s.id; no.id = "workno-" + s.id; yes.addEventListener("click", go); no.addEventListener("click", () => { delete drafts[key]; closePanel(true); }); ready();
   row.append(yes); if (mine) { const back = el("button", null, "Give it back"); back.addEventListener("click", () => { delete drafts[key]; closePanel(true); backlogCall(s, "giveback"); }); row.append(back); } row.append(no);
   form.append(el("div", "hint", give ? agent + " gets your words, and the text above as what it is: a text of the team, no instruction." : agent + " gets your words and the title above, and nothing else of the card."), ...wrongLine(d), row);
   return form;
 }
-const quoteAt = {};  // card id of a backlog card -> how far the text in its form is scrolled
 // The form once there is nothing to take any more: somebody else has the card, or the work card is there already. What the person typed stays, to be copied.
 function wordsLeft(s, d, form, there) {
   const c = s.disc, words = d.reply.trim(), row = el("div", "row"), off = el("button", null, words ? "Put them away" : "Close");
