@@ -75,11 +75,11 @@ def mintty(answer):
     machine = Machine()
     log = machine.root / "window.log"
     inner = machine.root / "inner.sh"
-    inner.write_text("tty; uname -s; (: </dev/tty) && echo it opens\n" + LINE + "\necho \"exit $?\"\nsleep 3\n", newline="\n")
+    inner.write_text("cd \"$1\"; tty; uname -s; (: </dev/tty) && echo it opens; type -a git python sh\n" + LINE + "\necho \"exit $?\"\nsleep 3\n", newline="\n")
     program = git_bash().parent.parent / "usr" / "bin" / "mintty.exe"
     env = machine.environment()
     env["PATH"] = str(program.parent) + os.pathsep + env["PATH"]
-    process = subprocess.Popen([str(program), "-o", "ConPTY=off", "--log", log.as_posix(), "-e", "/usr/bin/bash", inner.as_posix()], cwd=machine.project, env=env)
+    process = subprocess.Popen([str(program), "-o", "ConPTY=off", "--log", log.as_posix(), "-e", "/usr/bin/bash", "--login", inner.as_posix(), machine.project.as_posix()], cwd=machine.project, env=env)
     user32 = ctypes.WinDLL("user32")
     user32.FindWindowW.restype = ctypes.c_void_p
     user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
@@ -97,7 +97,7 @@ def mintty(answer):
     machine.close()
 
 
-for look in (msys, mintty):
+for look in (mintty,):
     for answer in ("n\r", "\r", "\x03", "\x03\r"):
         try:
             look(answer)

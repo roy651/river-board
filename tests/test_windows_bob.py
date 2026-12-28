@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parent.parent
@@ -121,7 +122,8 @@ class Machine:
 
 
 def now():
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    """As the page writes it. The board leaves out what came before its server started, so the milliseconds count."""
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 @unittest.skipUnless(WINDOWS, "a Windows machine")
@@ -197,6 +199,7 @@ class LineTest(unittest.TestCase):
         self.assertEqual([name for name in self.left() if name.startswith(".")], [], "an update left a folder")
         # What Update now on the page starts, from a server whose PATH has git and no sh.
         self.machine.publish("9.0.1")
+        (self.machine.project / ".claude" / "board" / "update.log").touch()
         script = self.machine.copy / "skills" / "board" / "board_update_now.py"
         code, said = self.machine.start([str(self.machine.python), str(script), "--project", str(self.machine.project), "--how", "app", "--version", "9.0.1", "--agent", "bob"])
         self.assertEqual((code, self.machine.call("GET", "/api/ping")["version"]), (0, "9.0.1"), said + self.machine.kept())
@@ -218,6 +221,14 @@ class LineTest(unittest.TestCase):
         code, said = self.machine.start(command, "\r\n")
         self.assertEqual(code, 0, said)
         self.assertIn('The board "Dana\'s shop" is at http://', said)
+
+    def test_from_powershell_as_the_page_for_agents_says(self):
+        """Bob's own shell is PowerShell. A file stands for the download."""
+        line = "cat " + SCRIPT.as_posix() + " | sh -s -- --dry-run --agent bob"
+        code, said = self.machine.start(["powershell", "-NoProfile", "-Command", "& '" + str(git_bash()) + "' -c '" + line + "'"])
+        self.assertEqual(code, 0, said)
+        self.assertIn('It makes a board for this folder, "Dana\'s shop"', said)
+        self.assertEqual(self.left(), [])
 
     def test_what_is_missing_is_one_sentence(self):
         code, said = self.machine.line("--no-open")

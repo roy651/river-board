@@ -6,6 +6,9 @@ River Board is a local page with a card for each piece of work the person gives 
 When a River Board started your turn (`RIVER_BOARD_DRIVEN` is set), do not run it: it would end that board and your turn. Answer
 that the person has to run the line in a terminal of their own, and give them the line of step 1 up to `| sh`.
 
+On Windows the lines below run in Git Bash, which comes with Git for Windows (https://git-scm.com/download/win). From PowerShell, in the project's
+folder, without `--folder`: `& "$env:ProgramFiles\Git\bin\bash.exe" -c '<the line>'`.
+
 1. Show what would be written. This changes nothing:
    ```
    curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh | sh -s -- --dry-run --agent <you> --folder "$PWD"
