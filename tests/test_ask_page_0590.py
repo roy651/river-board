@@ -309,7 +309,7 @@ class WorkCardPageTest(PageCase):
                     a.click("#actions-disc-" + card)
                     a.press(entry)
                     self.assertEqual(a.run("""await new Promise(done => setTimeout(done, 100)); const p = document.getElementById("panel-disc-%s"), r = p.getBoundingClientRect(), pane = cardPane();
-return [r.top >= (pane ? pane.getBoundingClientRect().top : headerBottom()) - 1, r.bottom <= innerHeight + 1, r.left >= 0 && r.right <= innerWidth, p.scrollWidth <= p.clientWidth];""" % card), [True] * 4)
+return [r.top >= (pane ? pane.getBoundingClientRect().top : headerBottom()) - 1, r.bottom <= innerHeight + 1, r.left >= 0 && r.right <= innerWidth, p.scrollWidth <= p.clientWidth, [...p.querySelectorAll("input.line, select.line")].every(e => e.getBoundingClientRect().width >= e.parentNode.getBoundingClientRect().width - 1)];""" % card), [True] * 5)
                     a.press("Cancel")  # the last button can be reached
                     a.until("!panel")
                     self.close(a)
