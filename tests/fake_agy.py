@@ -135,7 +135,7 @@ def answer(method, params):
     if method == "initialize":
         log("start", agent=os.environ.get("RIVER_BOARD_AGENT"), folder=os.getcwd(), variables=sorted(name for name in os.environ if name.startswith("ANTIGRAVITY_")))
         return {"result": {"protocolVersion": 1, "agentInfo": {"name": "Antigravity ACP Server", "version": plan()["version"]}}}
-    if method == "session/new" and (fake_bob.HOME / "signed_out").exists():
+    if method in ("session/new", "session/load") and (fake_bob.HOME / "signed_out").exists():
         return {"error": {"code": -32000, "message": "Authentication required"}}
     if method == "session/new":
         sid = "conversation-" + str(kept("opened", lambda n: (n or 0) + 1))

@@ -31,13 +31,12 @@ import test_first_steps
 import test_start_page
 import agent
 import agent_antigravity
-import agent_bob
+import agent_claude
 import agent_codex
 import board_driver
 import board_login
 import board_platform
 import board_steps
-import board_unable
 import board_usage
 from board_cards import Refused
 
@@ -45,10 +44,13 @@ OPENERS = ("open", "x-terminal-emulator", "gnome-terminal", "konsole", "xterm")
 
 
 def openers(folder, runs=True):
-    """Stand-ins for `open` and the terminals: they note what they were given in <folder>/opened and run the file, as a terminal does."""
+    """Stand-ins for `open` and the terminals: they note what they were given in <folder>/opened, with the names of their variables in
+    <folder>/variables, and run the file as a terminal does that is open already: with nothing of the board's environment, but for
+    where the stand-ins of the agents have their files."""
     folder = Path(folder)
+    run = ('for last; do :; done\nenv -i HOME="$HOME" PATH=/usr/bin:/bin FAKE_AGY="$FAKE_AGY" FAKE_CODEX="$FAKE_CODEX" FAKE_BOB="$FAKE_BOB" "$last" > "' + str(folder) + '/window" 2>&1 < /dev/null\n') if runs else ""
     for name in OPENERS:
-        body = 'echo "' + name + ' $*" >> "' + str(folder) + '/opened"\n' + ('for last; do :; done\n"$last" > "' + str(folder) + '/window" 2>&1 < /dev/null\n' if runs else "")
+        body = 'echo "' + name + ' $*" >> "' + str(folder) + '/opened"\nenv | sed "s/=.*//" > "' + str(folder) + '/variables"\n' + run
         (folder / name).write_text("#!/bin/sh\n" + body + "exit 0\n")
         (folder / name).chmod(0o755)
 
@@ -92,7 +94,7 @@ class GuardOfAntigravityTest(AntigravityTest):
             self.closed(note, ask)
         login, = self.heard("login")
         self.assertEqual((login["given"], Path(login["folder"]).resolve()), (["login"], Path(os.environ["HOME"]).resolve()))
-        self.assertFalse([name for name in login["variables"] if name.startswith(("ANTIGRAVITY_", "RIVER_BOARD_"))])
+        self.assertFalse([name for name in (self.bob / "bin" / "variables").read_text().split() if name.startswith(("ANTIGRAVITY_", "RIVER_BOARD_"))])
         self.assertEqual(self.item(ask)["answer"], "You are signed in, so Antigravity went on by itself.")
         self.assertEqual((self.store.driver.sign_ins.view(), self.store.driver.sign_ins.waits()), ({}, False))
         self.stays(lambda: len(self.heard("prompt")) == 1)
@@ -125,12 +127,94 @@ class GuardOfAntigravityTest(AntigravityTest):
         self.write("Hello")
         (ask, _), = self.open_asks()
         self.store.driver.sign_ins.note("antigravity", "stopped")
-        self.answer(ask, "Try again")
+        self.answer(ask, "Try again")  # which starts it all the same, and it says itself that it is signed out
         self.assertTrue(wait_until(lambda: self.asks() and self.asks()[0][0] != ask, 10))
-        self.assertEqual((self.store.driver.sign_ins.view(), self.heard("arguments")), ({}, []))
+        self.assertEqual((self.store.driver.sign_ins.view(), [entry["given"] for entry in self.heard("arguments")], board_login.works_without()), ({}, [["acp"]], set()))
         self.store.driver.sign_ins.note("antigravity", "waiting")
         self.store.driver.sign_ins.forget("antigravity")
         self.assertTrue(self.store.driver.sign_ins.waits())
+
+    def test_one_that_works_without_a_sign_in_is_started_after_try_again_and_asked_no_more(self):
+        """As with a key in place of the Google account: its status says "not signed in", and its turns run."""
+        (self.fake / "status_out").touch()
+        note = self.write("Hello")
+        (ask, _), = self.open_asks()
+        self.assertEqual(self.heard("arguments"), [])
+        self.answer(ask, "Try again")
+        self.closed(note, ask)
+        self.assertTrue(wait_until(lambda: board_login.works_without() == {"antigravity"}, 5))
+        asked = len(self.heard("status"))
+        self.closed(self.write("And now?"))
+        self.assertEqual((len(self.heard("prompt")), len(self.heard("status")), self.asks()), (2, asked, []))
+        self.assertFalse(board_login.signed_out(agent_antigravity))  # nor for the usage numbers
+        self.assertIn("sign-in-not-needed.json", [path.name for path in board_login.files()])
+        # Until its own error says that it is signed out.
+        (self.fake / "signed_out").touch()
+        self.write("Once more")
+        self.open_asks()
+        self.assertEqual((board_login.works_without(), board_login.signed_out(agent_antigravity)), (set(), True))
+
+    def test_a_turn_that_cannot_keep_what_it_learned_is_over_all_the_same(self):
+        (self.board_home / "sign-in-not-needed.json").mkdir()
+        (self.fake / "status_out").touch()
+        note = self.write("Hello")
+        (ask, _), = self.open_asks()
+        self.answer(ask, "Try again")
+        self.closed(note, ask)
+        self.stays(lambda: self.asks() == [] and len(self.heard("prompt")) == 1, 1)
+
+    def test_a_turn_after_a_real_sign_in_keeps_nothing(self):
+        (self.fake / "signed_out").touch()
+        note = self.write("Hello")
+        (ask, _), = self.open_asks()
+        (self.fake / "signed_out").unlink()
+        self.answer(ask, "Try again")
+        self.closed(note, ask)
+        self.stays(lambda: board_login.works_without() == set(), 0.5)
+
+    def test_try_again_from_the_phone_asks_first(self):
+        (self.fake / "signed_out").touch()
+        self.write("Hello")
+        (ask, _), = self.open_asks()
+        self.put("items", ask, "update", status="answered", choice="Try again", reply="", repliedAt=self.item(ask)["at"], phoneAns="x")
+        self.assertTrue(wait_until(lambda: self.asks() and self.asks()[0][0] != ask, 10))
+        self.assertEqual(self.heard("arguments"), [])
+
+    def test_only_the_open_asks_of_that_agent_close(self):
+        (self.fake / "signed_out").touch()
+        self.write("Hello")
+        (ask, _), = self.open_asks()
+        driver = self.store.driver
+        driver.signed_in(agent_codex)
+        self.assertEqual(self.item(ask)["status"], "open")
+        with self.store.lock:  # the session's thread cannot take the answer before this looks
+            self.put("items", ask, "update", status="answered", choice="Leave it", reply="", repliedAt=self.item(ask)["at"])
+            driver.signed_in(agent_antigravity)
+            self.assertEqual((self.item(ask)["status"], self.item(ask).get("answer")), ("answered", None))
+        self.closed(ask)
+        self.stays(lambda: self.heard("prompt") == [], 1)
+
+    def test_the_server_stays_up_while_it_waits(self):
+        driver = self.store.driver
+        self.assertFalse(driver.busy())
+        driver.sign_ins.note("antigravity", "waiting")
+        self.assertTrue(driver.busy())
+        driver.sign_ins.note("antigravity", "stopped")
+        self.assertFalse(driver.busy())
+
+    def test_a_server_that_starts_anew_notices_the_sign_in(self):
+        (self.fake / "signed_out").touch()
+        note = self.write("Hello")
+        (ask, _), = self.open_asks()
+        self.stop_board(self.server)
+        with mock.patch.object(board_login, "ASK_SECONDS", 0.1):
+            self.open_board()
+            self.assertTrue(wait_until(lambda: self.store.driver.sign_ins.states, 5))
+            self.assertEqual((self.store.driver.sign_ins.view(), self.store.driver.busy()), ({}, False))  # the page shows the ask as it was
+            self.stays(lambda: self.item(ask)["status"] == "open", 0.5)
+            (self.fake / "signed_out").unlink()
+            self.closed(note, ask)
+        self.assertEqual((len(self.heard("prompt")), opened(self.bob / "bin")), (1, []))
 
     def test_the_usage_panel_says_signed_out_and_starts_nothing(self):
         usage = board_usage.Usage(self.store, self.project / ".claude" / "board", self.project)
@@ -161,14 +245,17 @@ class GuardOfAntigravityTest(AntigravityTest):
 
 
 class GuardOfCodexTest(CodexTest):
-    def test_signed_out_neither_a_turn_nor_doctor_starts_its_program(self):
-        self.flag("signed_out")
-        self.write("Hello")
-        (_, item), = self.open_asks()
-        self.assertEqual((item["title"], self.heard("arguments"), len(self.heard("status"))), ("Sign in to Codex", [], 1))
+    def test_a_provider_of_the_persons_own_needs_no_login(self):
+        """`codex login status` says "Not logged in" there. The app server says that it needs no OpenAI account."""
+        self.flag("status_out")
+        self.flag("own_provider")
+        self.closed(self.write("Hello"))
+        self.assertEqual((len(self.heard("prompt")), self.heard("status"), self.asks()), (1, [], []))
+        usage = board_usage.Usage(self.store, self.project / ".claude" / "board", self.project)
+        usage.start_and_ask(agent_codex)
+        self.assertEqual((usage.signed_out, usage.limits["codex"][0]["usedPercent"]), (set(), 25))
         with mock.patch.object(agent_codex.agent_claude, "read_json", lambda path: {"x": "board_hooks.py"}):
-            self.assertIn("Codex is signed out", agent_codex.trust_line(self.project)[2])
-        self.assertEqual(self.heard("arguments"), [])
+            self.assertNotIn("signed out", agent_codex.trust_line(self.project)[2])
 
     def test_the_window_signs_in_to_the_folder_the_board_works_with(self):
         os.environ["DISPLAY"] = ":7"
@@ -180,8 +267,8 @@ class GuardOfCodexTest(CodexTest):
             self.store.driver.sign_ins.press("codex")
             self.closed(note)
         login, = self.heard("login")
-        self.assertIn("CODEX_HOME", login["variables"])
-        self.assertNotIn("CODEX_SANDBOX_NETWORK_DISABLED", login["variables"])
+        self.assertEqual(login["codex_home"], os.environ["CODEX_HOME"])  # which the terminal does not have by itself
+        self.assertNotIn("CODEX_SANDBOX_NETWORK_DISABLED", (self.bob / "bin" / "variables").read_text())
 
 
 class BobTest(DriverTest):
@@ -228,10 +315,23 @@ class WindowTest(unittest.TestCase):
         file = self.root / "river" / "sign-in-antigravity.command"
         self.assertEqual((opened(self.tools), stat.S_IMODE(file.stat().st_mode)), (["open " + str(file)], 0o700))
         self.assertEqual((self.root / "ran").read_text().splitlines(), [str(self.program), "login"])
-        self.assertNotIn("ANTIGRAVITY_X", (self.root / "env").read_text())
+        self.assertNotIn("ANTIGRAVITY_X", (self.tools / "variables").read_text())
+        self.assertIn("\nPATH=/usr/bin:/bin:" + str(self.bin) + "\n", "\n" + (self.root / "env").read_text())  # beside it can lie what it needs itself
         self.assertEqual([path for path in self.root.rglob("hit")], [])
         self.assertEqual([path.name for path in board_login.files()], [file.name])  # nothing else is left, and the uninstaller knows it
         self.assertIn(file, test_start_page.board_start.files())
+
+    def test_a_program_found_by_a_relative_path_is_named_whole(self):
+        before = os.getcwd()
+        self.addCleanup(os.chdir, before)
+        os.chdir(self.root)
+        with mock.patch.object(agent_antigravity, "cli_executable", lambda: "./tools/agy"):
+            self.assertIn("\n" + shlex.quote(os.path.join(os.getcwd(), "tools", "agy")) + " login\n", board_login.window_file(agent_antigravity).read_text())
+
+    def test_a_file_that_cannot_be_written_shows_the_command_and_leaves_nothing(self):
+        (self.root / "river" / "sign-in-antigravity.command").mkdir(parents=True)
+        self.assertEqual((self.press("darwin"), opened(self.tools)), ("none", []))
+        self.assertEqual([path.name for path in (self.root / "river").iterdir()], ["sign-in-antigravity.command"])
 
     def test_a_link_in_the_files_place_is_not_written_through(self):
         (self.root / "river").mkdir()
@@ -260,12 +360,12 @@ class WindowTest(unittest.TestCase):
 
     def test_windows_gets_a_window_of_its_own(self):
         with mock.patch.object(board_platform, "windows", lambda: True), mock.patch.object(subprocess, "CREATE_NEW_CONSOLE", 16, create=True), mock.patch.object(subprocess, "Popen") as started, \
-                mock.patch.object(agent_antigravity, "cli_executable", lambda: "C:\\100% it\\agy.cmd"):
+                mock.patch.object(agent_antigravity, "cli_executable", lambda: "C:\\100% it\\agy.cmd"), mock.patch.object(os.path, "abspath", lambda path: path):
             self.assertEqual(board_login.SignIns().press("antigravity"), {"state": "opened"})
         file = self.root / "river" / "sign-in-antigravity.cmd"
         self.assertEqual((started.call_args[0][0], started.call_args[1]["creationflags"]), ([str(file)], 16))
         self.assertNotIn("ANTIGRAVITY_X", started.call_args[1]["env"])
-        self.assertIn('call "C:\\100%% it\\agy.cmd" "login"\r\n', file.read_bytes().decode())
+        self.assertIn('call "C:\\100%%%% it\\agy.cmd" "login"\r\n', file.read_bytes().decode())
 
     def test_the_command_is_the_adapters_for_every_agent(self):
         for adapter in agent.AGENTS.values():
@@ -274,7 +374,14 @@ class WindowTest(unittest.TestCase):
 
 
 class AnswerTest(unittest.TestCase):
-    """What the two commands answer, as the real ones did on 2026-12-28, but for the account."""
+    """What the two commands answer, as the real ones did on 2026-12-28, but for the account, and whether that keeps the board from a start."""
+
+    def setUp(self):
+        folder = tempfile.mkdtemp(prefix="board-registry-")
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": folder})
+        environment.start()
+        self.addCleanup(environment.stop)
 
     def answer(self, adapter, code, out="", err=""):
         folder = Path(tempfile.mkdtemp(prefix="board-answer-"))
@@ -283,7 +390,7 @@ class AnswerTest(unittest.TestCase):
         program.write_text("#!/bin/sh\nprintf %s " + shlex.quote(out) + "\nprintf %s " + shlex.quote(err) + " >&2\nexit " + str(code) + "\n")
         program.chmod(0o755)
         with mock.patch.object(adapter, "cli_executable", lambda: str(program)):
-            return adapter.signed_in(), board_unable.signed_out(adapter)
+            return adapter.signed_in(), board_login.signed_out(adapter)
 
     def test_antigravity(self):
         ask = lambda *given, **more: self.answer(agent_antigravity, *given, **more)
@@ -296,8 +403,29 @@ class AnswerTest(unittest.TestCase):
     def test_codex(self):
         ask = lambda *given, **more: self.answer(agent_codex, *given, **more)
         self.assertEqual(ask(0, err="Logged in using ChatGPT"), (True, False))
-        self.assertEqual(ask(1, err="Not logged in"), (False, True))
+        self.assertEqual(ask(1, err="Not logged in"), (False, False))  # it opens no login page by itself
         self.assertEqual(ask(1, err="Error loading configuration: CODEX_HOME points to a folder that is not there"), (None, False))
+
+    def test_the_question_has_the_environment_of_a_turn(self):
+        folder = Path(tempfile.mkdtemp(prefix="board-answer-"))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        (folder / "program").write_text('#!/bin/sh\nenv > "' + str(folder) + '/env"\n')
+        (folder / "program").chmod(0o755)
+        with mock.patch.dict(os.environ, {"ANTIGRAVITY_X": "1", "CODEX_SANDBOX": "x", "MINE": "1"}):
+            for adapter, name in ((agent_antigravity, "ANTIGRAVITY_X="), (agent_codex, "CODEX_SANDBOX=")):
+                with mock.patch.object(adapter, "cli_executable", lambda: str(folder / "program")):
+                    adapter.signed_in()
+                self.assertEqual((name in (folder / "env").read_text(), "MINE=1" in (folder / "env").read_text()), (False, True))
+
+    def test_a_question_that_hangs_leaves_no_program_behind(self):
+        folder = Path(tempfile.mkdtemp(prefix="board-answer-"))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        (folder / "program").write_text('#!/bin/sh\nsleep 60 &\necho $! > "' + str(folder) + '/child"\nwait\n')
+        (folder / "program").chmod(0o755)
+        with mock.patch.object(agent_antigravity, "cli_executable", lambda: str(folder / "program")), mock.patch.object(agent_claude, "ASK_SECONDS", 1):
+            self.assertIsNone(agent_antigravity.signed_in())
+        child = int((folder / "child").read_text())
+        self.assertTrue(wait_until(lambda: not board_platform.process_alive(child), 5))
 
     def test_a_program_that_is_not_there_says_nothing(self):
         for adapter in (agent_antigravity, agent_codex):
@@ -309,9 +437,9 @@ class WaitTest(unittest.TestCase):
     """What a press does by what the agent says, with a stand-in for the window."""
 
     def setUp(self):
-        self.says, self.windows, self.done, self.changes = False, [], [], []
+        self.says, self.opens, self.windows, self.done, self.changes = False, True, [], [], []
         for target, name, value in ((agent_antigravity, "cli_executable", lambda: "/x/agy"), (agent_antigravity, "signed_in", lambda: self.says), (board_login, "window_file", lambda adapter: "/x"),
-                                    (board_platform, "open_terminal", lambda *given: self.windows.append(given) or True), (board_login, "ASK_SECONDS", 0.02)):
+                                    (board_platform, "open_terminal", lambda *given: self.windows.append(given) or self.opens), (board_login, "ASK_SECONDS", 0.02), (board_login, "WINDOW_PAUSE", 0)):
             patched = mock.patch.object(target, name, value)
             patched.start()
             self.addCleanup(patched.stop)
@@ -333,6 +461,47 @@ class WaitTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: self.done, 5))
         time.sleep(0.2)
         self.assertEqual((self.done, self.sign_ins.view(), self.changes[-1]), ([agent_antigravity], {}, {}))
+
+    def test_a_wait_goes_on_when_the_question_or_another_window_fails(self):
+        for says, opens in ((None, True), (None, False), (False, False)):
+            self.says, self.opens = False, True
+            self.done.clear()
+            self.sign_ins.press("antigravity")
+            self.says, self.opens = says, opens
+            self.assertEqual((self.sign_ins.press("antigravity", again=True), self.sign_ins.view()), ({"state": "waiting"}, {"antigravity": "waiting"}), (says, opens))
+            self.says = True
+            self.assertTrue(wait_until(lambda: self.done, 5), (says, opens))
+            self.assertTrue(wait_until(lambda: not self.sign_ins.view(), 5))
+
+    def test_again_just_after_the_sign_in_opens_no_window(self):
+        with mock.patch.object(board_login, "ASK_SECONDS", 1):  # so that the wait has not noticed it yet
+            self.sign_ins.press("antigravity")
+            self.says = True
+            self.assertEqual((self.sign_ins.press("antigravity", again=True), len(self.windows)), ({"state": "waiting"}, 1))
+            self.assertTrue(wait_until(lambda: self.done, 5))
+
+    def test_two_windows_are_ten_seconds_apart(self):
+        with mock.patch.object(board_login, "WINDOW_PAUSE", 10):
+            self.sign_ins.press("antigravity")
+            with self.assertRaises(Refused) as refused:
+                self.sign_ins.press("antigravity", again=True)
+            self.assertEqual((refused.exception.status, len(self.windows), self.sign_ins.waits()), (429, 1, True))
+            self.sign_ins.opened["antigravity"] -= 11
+            self.sign_ins.press("antigravity", again=True)
+            self.assertEqual(len(self.windows), 2)
+
+    def test_what_became_of_a_press_is_told_for_ten_minutes(self):
+        self.sign_ins.note("antigravity", "stopped")
+        self.assertEqual(self.sign_ins.view(), {"antigravity": "stopped"})
+        self.sign_ins.states["antigravity"][1] -= board_login.WAIT_SECONDS
+        self.assertEqual(self.sign_ins.view(), {})
+
+    def test_a_wait_after_a_new_start_ends_without_a_word(self):
+        with mock.patch.object(board_login, "WAIT_SECONDS", 0.2):
+            self.sign_ins.watch(agent_antigravity)
+            self.sign_ins.watch(agent_antigravity)
+            self.assertTrue(wait_until(lambda: not self.sign_ins.states, 5))
+        self.assertEqual((self.changes, self.done, self.windows), ([], [], []))
 
     def test_it_stops_after_its_time(self):
         with mock.patch.object(board_login, "WAIT_SECONDS", 0.2):
@@ -374,6 +543,7 @@ expanded.w1 = true; tabs.w1 = "needs"; render(); await wait(50);
 const part = () => document.querySelector("#src-w1-ia1 .signin"), press = () => byId("signin-a1");
 const see = () => { const ask = byId("src-w1-ia1"), p = part(); return { button: press().textContent, off: press().getAttribute("aria-disabled") === "true", label: press().getAttribute("aria-label"), said: p.querySelector("[role=status]").textContent, wheel: !!p.querySelector("[role=status] .wheel"),
   options: [...ask.querySelectorAll(".opt")].map(o => o.textContent), command: p.querySelector("pre").textContent, folded: !!p.querySelector("details:not([open])"), blocks: ask.textContent.split("agy login").length - 1 }; };
+const text = () => byId("src-w1-ia1").textContent;
 const hear = async (signIns) => { listeningChanged(Object.assign({}, listening, { signIns })); await wait(30); };
 """
 
@@ -405,6 +575,25 @@ finish({ first, opening, waits, focus, stopped, none, isIn, wide: document.docum
             self.assertEqual((result["isIn"]["button"], result["isIn"]["said"]), ("Open the window all the same", "Antigravity says that you are signed in. Choose Try again."))
             self.assertEqual([body for what, body in result["calls"] if what == "signIn"], [{"agent": "antigravity", "again": False}, {"agent": "antigravity", "again": True}])
             self.assertEqual((result["wide"] <= width, result["view"] == "split"), (True, view == "split"), result["view"])
+
+    def test_the_asks_own_words_and_a_chosen_try_again_go_while_it_waits(self):
+        result = self.probe("""
+const chosen = () => [...document.querySelectorAll("#src-w1-ia1 .opt[aria-pressed=true]")].map(o => o.textContent), before = text().includes("is signed out");
+[...document.querySelectorAll("#src-w1-ia1 .opt")][0].click(); await wait(30); const picked = chosen();
+await hear({ antigravity: "waiting" }); const during = text().includes("is signed out"); await hear({ antigravity: "stopped" });
+finish({ before, picked, during, after: text().includes("is signed out"), left: chosen() });""")
+        self.assertEqual((result["before"], result["picked"], result["during"], result["after"], result["left"]), (True, ["Try again"], False, True, []))
+
+    def test_no_button_where_the_page_cannot_write(self):
+        result = self.probe("""state.canWrite = false; render(); await wait(30);
+finish({ part: !!document.querySelector(".signin"), commands: [...document.querySelectorAll("#src-w1-ia1 pre")].map(p => p.textContent) });""")
+        self.assertEqual((result["part"], result["commands"]), (False, ["agy login"]))
+
+    def test_a_press_that_is_refused_while_it_waits_says_both(self):
+        result = self.probe("""await hear({ antigravity: "waiting" }); window.fails = true; press().click(); await wait(30); window.answer(); await wait(30); const said = see().said;
+await hear({ antigravity: "stopped" }); finish({ said, then: see().said });""")
+        self.assertTrue(result["said"].startswith("Waiting for your sign-in") and result["said"].endswith("It did not open."), result["said"])
+        self.assertNotIn("It did not open.", result["then"])
 
     def test_a_press_that_fails_says_why(self):
         result = self.probe("window.fails = true; press().click(); await wait(30); window.answer(); await wait(30); finish(see());")
@@ -481,6 +670,20 @@ await wait(() => named("Open the window again")); const said = document.querySel
 finish({ before, said: said.textContent, wheel: !!said.querySelector(".wheel") });""")
         self.assertEqual(shown, {"before": ["Sign in"], "said": "Waiting for your sign-in in the terminal window that opened.", "wheel": True})
         self.assertEqual(len(opened(machine.bin)), 1)
+
+    @unittest.skipUnless(CHROME, "needs Chrome to run the page")
+    def test_the_focus_stays_and_the_sign_in_of_one_leaves_the_others_row(self):
+        machine = self.machine()
+        shown = self.pressed(machine, """
+await wait(() => named("Sign in: Codex")); named("Connect IBM Bob").click(); await wait(() => named("Write these lines"));
+const press = named("Sign in: Codex"); press.focus(); press.click(); const during = document.activeElement === press;
+await wait(() => press.getAttribute("aria-label") === "Open the window again: Codex"); const after = document.activeElement === press;
+while ((await ask("/api/sign-in")).signIns.codex) await ask("/api/agents");   // the server's three seconds are real ones, the page's are not
+await wait(() => !document.querySelector('[data-agent="codex"] .signin'));
+finish({ during, after, preview: !!named("Write these lines"), row: document.querySelector('[data-agent="codex"]').textContent });""")
+        self.assertEqual((shown["during"], shown["after"], shown["preview"]), (True, True, True))
+        self.assertIn("signed in", shown["row"])
+        self.assertNotIn("not signed in", shown["row"])
 
 
 if __name__ == "__main__":

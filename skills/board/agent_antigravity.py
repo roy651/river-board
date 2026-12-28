@@ -357,10 +357,11 @@ explain_environment = agent_claude.explain_environment
 # River Board's start page (board_start.py).
 
 SIGN_IN_COMMAND = DRIVE_SIGN_IN
+OPENS_LOGIN_PAGE = True     # signed out, it opens one in the browser by itself, also when a program started it (board_login.signed_out)
 SHELL_NAMES = ()     # variables that say where its folders are, which an icon's program has to ask the login shell for
 
 
 def signed_in():
     """True or False by `agy login --status`, or None when Antigravity does not say. It ends with 1 both for "not signed in" and when it could
     not check, as without a network, so only those words mean False. They are looked for and not kept."""
-    return agent_claude.signed_in_by([cli_executable() or "agy", "login", "--status"], "not signed in")
+    return agent_claude.signed_in_by([cli_executable() or "agy", "login", "--status"], "not signed in", DRIVE_HIDES)

@@ -283,6 +283,7 @@ class Session:
         self.changed = threading.Event()
         self.client = None
         self.sid = None
+        self.tries_anyway = False    # the person just chose Try again on the ask to sign in: this start goes without the question
         self.alone = False           # whether that process runs without asking
         self.spent = None            # what the conversation had cost at the end of its last turn here
         self.ended = ""              # when this process's last turn ended
@@ -314,6 +315,7 @@ class Session:
         """Runs a turn when one is wanted. Gives the seconds until it wants to look again by itself, or None when only a
         change on the board gives it work."""
         import board_aside
+        self.tries_anyway = False  # it counts for the turn that follows the answer at once
         self.close_leftovers()
         board_aside.settle(self)
         held = self.held()
@@ -397,6 +399,7 @@ class Session:
         said = lambda text: {"t": "p", "v": text}
         if why == "signin":
             self.driver.sign_ins.forget(adapter.NAME)
+            board_login.needed(adapter)
         if why in board_unable.WHYS:
             item = board_unable.item(adapter, why, reason)
         elif why == "hooks":
@@ -433,6 +436,8 @@ class Session:
             if choice == data["options"][0]:
                 if why == "limit":
                     self.driver.forget_turns()
+                if why == "signin":
+                    self.tries_anyway = "phoneAns" not in data  # at the phone nobody would see a login page
                 if why == "folder" and data["drive"].get("folder") == str(self.adapter.trust_target(self.driver.conversation(self.name)[1])):
                     self.driver.let_work_in(self.adapter, data["drive"]["folder"])
                 if words:
@@ -533,7 +538,7 @@ class Session:
         if not executable:
             raise Hold("missing")
         self.check_place(sid, folder)
-        if board_unable.signed_out(self.adapter):
+        if not self.tries_anyway and board_login.signed_out(self.adapter):
             raise Hold("signin")
         if self.store.usage and self.adapter.NAME in self.store.usage.signed_out:
             self.store.usage.ask_soon(self.adapter)  # signed in meanwhile, in a terminal of their own
@@ -612,6 +617,8 @@ class Session:
             turn = Turn(self.sid, waiting)
             turn.folder = self.driver.conversation(self.name)[1]
             self.follow(turn)
+            if self.tries_anyway and turn.whole:
+                board_login.learn(self.adapter)
             return 1
         except OpenElsewhere:
             return self.busy(waiting)
@@ -1161,6 +1168,7 @@ class Driver:
         try:
             self.recover()
             self.overview.recover()
+            self.watch_sign_ins()
         except Exception as error:
             print("The turns cut off by the last stop were not taken up: " + repr(error), file=sys.stderr, flush=True)
         while True:
@@ -1289,6 +1297,14 @@ class Driver:
         doc = self.store.get("meta", "settings")
         switches = {adapter.DRIVE_ALONE_SETTING for adapter in driven_adapters()} if self.asks_always else set()
         return {key: value for key, value in doc["data"].items() if key not in switches} if doc else {}
+
+    def watch_sign_ins(self):
+        """At the server's start: the person can be in the middle of a sign-in that an ask of the last server waits for."""
+        with self.store.lock:
+            sessions = [doc["data"]["drive"].get("session") for doc in self.store.listing("items")
+                        if is_drive_item(doc) and doc["data"]["drive"].get("hold") == "signin" and doc["data"].get("status") == "open"]
+        for adapter in [] if switched_off() else {adapter.NAME: adapter for adapter in map(self.adapter_of, sessions) if adapter}.values():
+            self.sign_ins.watch(adapter)
 
     def signed_in(self, adapter):
         """The person signed in after a press on Sign in: the asks for that close, and what waited there goes on."""

@@ -15,12 +15,6 @@ def why(adapter, error):
     return "quota" if adapter.DRIVE_QUOTA.search(error.text) else ""
 
 
-def signed_out(adapter):
-    """Whether the agent says that it is signed out. Asked before the board starts a program of it: signed out, some open a login page in
-    the person's browser by themselves. One that does not say (None) is started."""
-    return adapter.signed_in() is False
-
-
 def words_of(adapter, text):
     """What an error of the agent says, for a person: Bob gives some of his as data."""
     return adapter.error_words(text) if hasattr(adapter, "error_words") else text

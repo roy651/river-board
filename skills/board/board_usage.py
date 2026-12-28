@@ -25,9 +25,9 @@ import agent
 import board_coins
 import board_driver
 import board_hooks
+import board_login
 import board_meters
 import board_tokens
-import board_unable
 from board_cards import Refused
 from board_meters import iso_utc, moment_of
 from board_pace import SAME_RESET, STALE, Samples, even_share, forecast, in_window, is_warning, pace
@@ -172,8 +172,8 @@ class Usage:
                 threading.Thread(target=self.start_and_ask, args=(adapter,), daemon=True).start()
 
     def start_and_ask(self, adapter):
-        """Asks an agent that has to be started for it, but not one that is signed out."""
-        out = board_unable.signed_out(adapter)
+        """Asks an agent that has to be started for it, but not one that is signed out and would open a login page."""
+        out = board_login.signed_out(adapter)
         with self.lock:
             (self.signed_out.add if out else self.signed_out.discard)(adapter.NAME)
         if not out:

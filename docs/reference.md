@@ -1102,7 +1102,7 @@ panel. A click opens it. Escape or a click elsewhere closes it.
   pace is that of the last hour for the 5 hours and of the last day for the 7 days. It shows from the third change of the figure on, 20 minutes after the first.
 - **Where they come from.** Claude: your status line (see [Session meters](#session-meters)), for all your sessions and their helpers.
   Codex: the limits of your ChatGPT plan, from its app server. Antigravity: `agy usage --json`. Both are asked every 15 minutes while a board page
-  is open and the project has a session of theirs, which starts no model turn. One that is signed out is not asked, and its row says so. The board does not judge their pace yet. IBM Bob says nothing of a quota. Type the coins you have a month with the small cog in
+  is open and the project has a session of theirs, which starts no model turn. Antigravity signed out is not asked, and its row says so. The board does not judge their pace yet. IBM Bob says nothing of a quota. Type the coins you have a month with the small cog in
   Bob's row, and the day the month starts. Only what the board runs is counted: what you use in a terminal or in the Bob app is missing.
 - **Burn rate.** The tokens of this board's Claude sessions today, by the hour, of the home session, its helpers and the other
   sessions on this board (a new one in the folder counts from Connect on), weighed by the public price of each kind of token and model. The percent of the week per hour is Claude's own figure, not made from tokens. The board
@@ -1421,10 +1421,13 @@ machine starts with these switches off, and the page says so once. The first sta
   Bob does not say it, so choose "Try again" once you are signed in. Only a press on the page opens the window, and it runs the command of the table
   and nothing else. The button is not on the phone page. macOS opens `sign-in-<agent>.command` from the river-board folder in your terminal program, Linux
   takes `x-terminal-emulator`, `gnome-terminal`, `konsole` or `xterm`, Windows a console window. Where none opens, the page says so and shows the command.
-- **No login page by itself.** Signed out, such a program can open the browser when it is started. So before each start of Antigravity or Codex,
-  for a turn or for the usage panel, the board asks it whether you are signed in (`agy login --status`, `codex login status`), and does not start it when it says no.
-  When it could not check, as without a network, that is no "no", and the board starts it as before. So a login page can still come up in one rare case: the sign-in
-  ran out, and the network came back between the question and the start.
+  Two windows for one agent are at least ten seconds apart. When the board's server starts anew while such an ask is open, it asks the agent for ten minutes too, without a word on the page.
+- **No login page by itself.** Signed out, Antigravity opens the browser when it is started without a window. So before each start of it, for a turn or for the
+  usage panel, the board asks it whether you are signed in (`agy login --status`), and does not start it when it says "not signed in". When it could not check, as
+  without a network, the board starts it as before. So a login page can still come up in one rare case: the sign-in ran out, and the network came back between the
+  question and the start. "Try again" on the page starts it without the question. When that turn ends well although it says that you are not signed in, as with a key in place of the
+  Google account, the board keeps that for this machine (`sign-in-not-needed.json` in the river-board folder) and asks no more, until Antigravity itself says that it is signed out.
+  Codex opens no such page: the board starts it, and it says before a turn whether it needs a login. With a provider of your own it does not.
 - **The limit**: 20 turns an hour for the board (`meta/settings.turnsPerHour` gives another number), then an ask. Left
   alone it goes on when the hour has room.
 - **Trust**: `bob acp` takes a folder with no trust decision as trusted for the session, and refuses one marked untrusted.

@@ -1443,11 +1443,11 @@ function noCardOnTab(key) {
 }
 // Sign in to an agent that is signed out (board_login.py): the button, what became of its press (`signIns` of the server's listening event,
 // one word for each agent), and the command for a terminal. `goesOn`: on an ask, what the person wrote waits for it. `key` names the place.
-const signInOpening = new Set(), signInFailed = {};
+const signInOpening = new Set(), signInFailed = {};   // the agents whose press is on its way, and agent -> {text, at: its word then} of one that failed
 async function pressSignIn(agent, again) {
   if (signInOpening.has(agent)) return;
   signInOpening.add(agent); delete signInFailed[agent]; render();
-  try { await window.board.signIn({ agent, again }); } catch (e) { signInFailed[agent] = String(e && e.message || e); }
+  try { await window.board.signIn({ agent, again }); } catch (e) { signInFailed[agent] = { text: String(e && e.message || e), at: (listening.signIns || {})[agent] || "" }; }
   signInOpening.delete(agent); render();
 }
 function signInState(agent) { return signInOpening.has(agent) ? "opening" : (listening.signIns || {})[agent] || ""; }
@@ -1461,6 +1461,7 @@ function signInPart(agent, name, key, command, goesOn) {
     stopped: "Nobody signed in for ten minutes, so the board stopped waiting." + (goesOn ? " Press Sign in again, or choose Try again once you are signed in." : ""),
     none: "The board found no terminal to open. Run the command below in one.",
   };
+  const failed = signInFailed[agent] && signInFailed[agent].at === now ? signInFailed[agent].text : "";
   const press = el("button", again ? "linkbtn" : "primary", again ? (now === "in" ? "Open the window all the same" : "Open the window again") : "Sign in");
   press.type = "button"; press.id = "signin-" + key;
   if (now === "opening") { press.replaceChildren(wheel(), "Opening a window"); press.setAttribute("aria-disabled", "true"); }  // not `disabled`, which would lose the focus
@@ -1468,7 +1469,7 @@ function signInPart(agent, name, key, command, goesOn) {
   press.addEventListener("click", () => pressSignIn(agent, again));
   said.setAttribute("role", "status");
   if (now === "waiting") said.append(wheel());
-  said.append(signInFailed[agent] || words[now] || "");
+  said.append([now === "waiting" || !failed ? words[now] || "" : "", failed].filter(Boolean).join(" "));
   row.append(...(again ? [said, press] : [press, said]));
   part.append(row, now === "none" ? commandBox(command) : fold("signin-command-" + key, "Or run it in a terminal", [commandBox(command)]));
   return part;
@@ -2913,7 +2914,7 @@ function renderItem(item) {
   const signIn = item.drive && item.drive.hold === "signin" && !sent && !closed ? signInOnAsk(item) : null, signInWaits = !!signIn && signInState(driveOf(item.drive.session).agent) === "waiting";
   const notes = !sent && !closed ? heldNotes(item) : null, unsentNote = notes && notes.some(note => !note.sent);
   if (notes) card.append(...blocksWithNotes(item, notes));
-  else if (item.blocks && !closed) card.append(renderBlocks(signIn ? item.blocks.filter(b => b.t !== "code") : item.blocks, { stream: item.stream, item: item.id }));
+  else if (item.blocks && !closed) card.append(renderBlocks(signInWaits ? [] : signIn ? item.blocks.filter(b => b.t !== "code") : item.blocks, { stream: item.stream, item: item.id }));
   if (signIn) card.append(signIn);
   const permission = item.drive && item.drive.permission && !sent && !closed ? permissionNote(item) : null;
   if (permission) card.append(permission);

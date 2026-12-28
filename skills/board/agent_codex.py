@@ -355,8 +355,6 @@ def trust_line(project):
     installed = agent_claude.read_json(hooks_path())
     if not isinstance(installed, dict) or "board_hooks.py" not in json.dumps(installed):
         return None  # the hooks line says so
-    if signed_in() is False:
-        return ("hooktrust", "info", "Codex is signed out, so it was not asked whether river-board's hooks are trusted", "Sign in, in a terminal: " + SIGN_IN_COMMAND)
     trust = trust_of_hooks(project)
     if trust is None:
         return ("hooktrust", "info", "Codex did not say whether river-board's hooks are trusted", HOOKS_TRUST_HINT)
@@ -552,5 +550,6 @@ SHELL_NAMES = ("CODEX_HOME",)     # variables that say where its folders are, wh
 
 def signed_in():
     """True or False by `codex login status`, or None when Codex does not say. It fails for other reasons too, such as settings it cannot
-    read, so only its words "Not logged in" mean False. They are looked for and not kept."""
-    return agent_claude.signed_in_by([cli_executable() or "codex", "login", "status"], "not logged in")
+    read, so only its words "Not logged in" mean False. They are looked for and not kept. It says them too where a provider of the person's own
+    needs no login, so no start hangs on it: app_server_client.check_signed_in knows better, before each turn."""
+    return agent_claude.signed_in_by([cli_executable() or "codex", "login", "status"], "not logged in", DRIVE_HIDES)

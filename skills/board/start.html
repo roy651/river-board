@@ -28,7 +28,7 @@ section { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .sectionhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
 button { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
 button:hover { border-color: var(--fg); }
-button:disabled { opacity: 0.5; cursor: default; }
+button:disabled, button[aria-disabled] { opacity: 0.5; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 500; }
 button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 input, select { font: inherit; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
@@ -271,6 +271,7 @@ byId("newForm").addEventListener("submit", async (event) => {
 const SIGNED = { true: "signed in", false: "not signed in" };
 function agentRow(one) {
   const row = el("div", "row"), main = el("div", "main"), line = el("div", "line"), actions = el("div", "actions");
+  row.dataset.agent = one.agent;
   line.append(el("span", one.found ? "name" : "name quiet", one.name));
   if (one.version) line.append(el("span", "mono", one.version));
   main.append(line);
@@ -319,7 +320,8 @@ let signIns = {}, signInTimer = 0;
 const signInParts = new Map();   // agent -> the function that draws its part again
 function signInPart(one) {
   const part = el("div", "signin"), said = el("span"), press = button("", async () => {
-    press.disabled = true; press.replaceChildren(wheel(), "Opening a window"); said.textContent = "";
+    if (press.hasAttribute("aria-disabled")) return;
+    press.setAttribute("aria-disabled", "true"); press.replaceChildren(wheel(), "Opening a window"); said.textContent = "";   // not `disabled`, which would lose the focus
     let failed = "";
     try { signIns[one.agent] = (await ask("/api/sign-in", { agent: one.agent, again: again() })).state; } catch (error) { failed = words(error); }
     draw(failed);
@@ -327,14 +329,15 @@ function signInPart(one) {
   });
   const again = () => ["waiting", "opened", "in"].includes(signIns[one.agent]);
   const draw = (failed) => {
-    const now = signIns[one.agent] || "";
-    press.disabled = false; press.className = again() ? "" : "primary";
+    const now = signIns[one.agent] || "", held = document.activeElement === press;
+    press.removeAttribute("aria-disabled"); press.className = again() ? "" : "primary";
     press.textContent = now === "in" ? "Open the window all the same" : again() ? "Open the window again" : "Sign in";
     press.setAttribute("aria-label", press.textContent + ": " + one.name);
     const told = { waiting: "Waiting for your sign-in in the terminal window that opened.", opened: "A terminal window opened. Sign in there, then press Look again.", in: one.name + " says that you are signed in. Press Look again.",
       stopped: "Nobody signed in for ten minutes, so River Board stopped waiting.", none: "River Board found no terminal to open. Run the command below in one." }[now] || "";
-    said.replaceChildren(...(now === "waiting" && !failed ? [wheel()] : []), failed || told);
+    said.replaceChildren(...(now === "waiting" ? [wheel()] : []), [now === "waiting" || !failed ? told : "", failed].filter(Boolean).join(" "));
     part.replaceChildren(...(again() ? [said, press] : [press, said]));
+    if (held) press.focus();
   };
   said.setAttribute("role", "status");
   signInParts.set(one.agent, draw);
@@ -348,7 +351,10 @@ function followSignIns() {
   if (!waited.length) return;
   signInTimer = setTimeout(async () => {
     try { signIns = (await ask("/api/sign-in")).signIns; } catch (error) { return; }
-    if (waited.some(agent => !signIns[agent])) { drawAgents(); return; }  // signed in
+    const done = waited.filter(agent => !signIns[agent]);  // signed in: their rows alone are drawn again, since another one can have a preview open
+    if (done.length) {
+      try { for (const one of (await ask("/api/agents")).agents) if (done.includes(one.agent)) document.querySelector('#agents [data-agent="' + one.agent + '"]').replaceWith(agentRow(one)); } catch (error) { return; }
+    }
     for (const agent of waited) if (signIns[agent] !== "waiting" && signInParts.has(agent)) signInParts.get(agent)("");
     followSignIns();
   }, 3000);
