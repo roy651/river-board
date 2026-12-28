@@ -388,7 +388,7 @@ const pane = cardPane(); return [r.top >= (pane ? pane.getBoundingClientRect().t
         b = self.page(self.blake, "blake", width=1280, height=520)
         self.discussion(self.blake, card, b)
         b.press("Actions")
-        self.assertEqual(b.run('return [...document.querySelectorAll("#actionsmenu-disc-%s button")].map(e => e.textContent)' % card), ["Mute"])
+        self.assertEqual(b.run('return [...document.querySelectorAll("#actionsmenu-disc-%s button")].map(e => e.textContent)' % card), ["Mute", "Make a work card...", "Link a card of mine..."])  # no Close and no Delete: it is not his
         b.key("Escape")
         a = self.page(self.alice, "alice", width=900, height=480)
         self.discussion(self.alice, card, a)
@@ -471,7 +471,7 @@ const pane = cardPane(); return [r.top >= (pane ? pane.getBoundingClientRect().t
         b.until("(" + LINES + ')[0][1] === "Alice took this line back."')
         self.assertEqual(a.run("return " + LINES), [["You", "You took this line back.", ""]])
 
-    def test_nothing_of_it_can_be_pinned_explained_or_sent_to_an_agent(self):
+    def test_nothing_of_it_can_be_pinned_or_explained_and_ask_is_the_one_way_to_an_agent(self):
         card = self.opened(self.alice)
         self.ask_board(self.alice, "summary", card=card, version=1, text="Two drafts.\n\nCalm and loud.", press=press())
         a = self.page(self.alice, "alice")
@@ -481,8 +481,14 @@ const pane = cardPane(); return [r.top >= (pane ? pane.getBoundingClientRect().t
             a.until("document.querySelector('.disc " + inside + "')")
             found = a.run("""pinsOn = true; render(); document.activeElement.blur(); const sel = getSelection(), range = document.createRange(); range.selectNodeContents(document.querySelector('.disc %s')); sel.removeAllRanges(); sel.addRange(range);
 await new Promise(done => setTimeout(done, 200)); const box = document.querySelector(".stream.disc");
-return [sel.toString().length > 5, pinSel.hidden, askSel.hidden, box.querySelectorAll(".pinrow, .pinbtn, .askbtn, .keepicon").length, /Claude|Needs you|Remind/.test(box.textContent)];""" % inside)
-            self.assertEqual(found, [True, True, True, 0, False], tab)
+return [sel.toString().length > 5, pinSel.hidden, askSel.hidden, box.querySelectorAll(".pinrow, .pinbtn, .askbtn, .keepicon").length];""" % inside)
+            self.assertEqual(found, [True, True, True, 0], tab)
+            # One button names the agent, and the line that says what goes along. Without these two nothing here speaks of one.
+            ways = a.run("""const box = document.querySelector(".stream.disc"), named = [...box.querySelectorAll("button, a, [role=menuitem]")].filter(e => /Claude/.test(e.textContent + e.title)).map(e => e.id), rest = box.cloneNode(true);
+rest.querySelectorAll("[id^=askagent-], .alongline").forEach(e => e.remove()); return [named, /Claude|Needs you|Remind/.test(rest.textContent)];""")
+            self.assertEqual(ways, [["askagent-disc-" + card], False], tab)
+        # Looking, marking and choosing handed nobody anything.
+        self.assertEqual([one for one in self.docs(self.alice, "items").values() if one.get("passed")], [])
 
     def test_words_begun_in_a_team_one_leaves_are_kept_for_the_person(self):
         card = self.opened(self.alice)
