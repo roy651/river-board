@@ -6832,9 +6832,8 @@ function centredScroll(scrollY, top, height, viewHeight, headBottom) {
 // Inside an open card, the card's sticky title row, tab row, chat search row and note box cover part of the window too. A target on a
 // tab that just turned is measured once the turn is over, since the turn's 3D transform moves it on screen.
 function scrollToTarget(target) {
-  const face = target.closest(".face"), at = stepNumber;
+  const face = target.closest(".face");
   Promise.allSettled(face && face.getAnimations ? face.getAnimations().map(a => a.finished) : []).then(() => {
-    if (at !== stepNumber) return;  // the person went back meanwhile
     if (!target.isConnected) target = target.id && document.getElementById(target.id);  // drawn anew meanwhile
     if (!target) return;
     const r = target.getBoundingClientRect(), card = target.closest(".stream"), pane = cardPane();
@@ -9575,11 +9574,18 @@ function settleStep() {
 function showCardTop(id) { const card = cardPane() ? null : liveCards().find(c => c.dataset.stream === id); if (card) window.scrollBy(0, card.getBoundingClientRect().top - headerBottom()); }
 window.addEventListener("popstate", (ev) => {
   if (!stepAt || state.loaded < COLLECTIONS.length) { if (ev.state && ev.state.step) stepAt = ev.state; return; }
-  steps.set(stepAt.step, placeNow());
+  const left = placeNow(), was = stepAt;
+  steps.set(was.step, left);
   if (!(ev.state && ev.state.step)) { steppedTo = null; takeEntry(stepAt.first); return; }  // the "hashchange" that follows goes there
   stepAt = ev.state; drawStepBack();
-  if (steps.has(stepAt.step)) goToStep(steps.get(stepAt.step));
+  const place = steps.get(stepAt.step), isBack = stepAt.step < was.step;
+  if (!place) return;
+  // A card that was opened and closed again leaves two places that look the same: a press that shows nothing new goes one step on. Not so after a link, whose jump may
+  // only begin.
+  const showsNothing = !(isBack ? was : stepAt).target && looksOf(place) === looksOf(left);
+  if (showsNothing && (!isBack || stepAt.step > stepAt.first)) history.go(isBack ? -1 : 1); else goToStep(place);
 });
+function looksOf(place) { const { at, split, y, query, team, key } = place; return JSON.stringify([key, query, team, split ? [at.card, at.cardTab, at.pane] : [at.open, y]]); }
 window.addEventListener("pagehide", () => {
   if (state.loaded < COLLECTIONS.length) return;
   steps.set(stepAt.step, placeNow());

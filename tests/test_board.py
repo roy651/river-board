@@ -85,7 +85,7 @@ for (const [name, plain] of Object.entries({ explainCosts: () => "", drawExplain
 // Nor of the team's discussions, which test_discussions_page_0580.py shows.
 Object.assign(globalThis, { discCard: () => undefined, discCards: () => [], shownDiscs: () => [], withDiscs: (live) => live, discsDrawn() {}, showNewDisc() {}, drawAt() {}, unpostedWords: () => "", usedLines: () => [], discs: { can: false, refused: [], left: [] } });
 // Nor of links between cards, steps back and text not sent, which test_navigation_0600.py shows.
-Object.assign(globalThis, { linkNames: () => 0, goAsStep: (go) => go(), goWithoutStep: (go) => go(), openAtUnsent: (id, draw) => draw(), unsentPen: () => [], unsentTexts: () => new Map(), unsentOn: new Map(), stepNumber: 0, isOtherStep: false });
+Object.assign(globalThis, { linkNames: () => 0, goAsStep: (go) => go(), goWithoutStep: (go) => go(), openAtUnsent: (id, draw) => draw(), unsentPen: () => [], unsentTexts: () => new Map(), unsentOn: new Map(), isOtherStep: false });
 // Nor of the files a card names, which test_open_file_0590.py shows.
 Object.assign(globalThis, { offerFiles: () => [], askForFiles() {}, forgetAsked() {}, loadOpenFolders() {} });
 // Nor of a team, whose tab test_team_tab_0560.py shows, nor of finished and waiting cards, notes to teammates, and where the person was (test_page_0430.py shows them).

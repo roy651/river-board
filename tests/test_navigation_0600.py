@@ -280,6 +280,19 @@ class BackTest(WaysCase):
         page.press_card("w4")  # closes it
         self.assertEqual(page.run("return history.length;"), at)
 
+    def test_a_card_opened_and_closed_again_costs_no_press(self):
+        page = Still(self, self.cards())
+        page.press_card("w1")
+        for _ in range(4):  # opens and closes it twice
+            page.press_card("w4")
+        self.assertEqual(page.open_cards(), ["w1"])
+        page.back()
+        page.wait(200)
+        self.assertEqual((page.open_cards(), page.run("return stepAt.step - stepAt.first;")), ([], 0))
+        page.back(1)
+        page.wait(200)
+        self.assertEqual(page.open_cards(), ["w1"])
+
     def test_a_tab_the_search_an_ask_and_the_arrow_keys(self):
         fixture = self.cards()
         fixture["docs"]["meta"] = [{"id": "areas", "areas": [{"id": "x1", "name": "Lab", "session": "home"}]}]
@@ -350,6 +363,29 @@ class BackTest(WaysCase):
         page.until("state.loaded >= COLLECTIONS.length && document.getElementById('streams').children.length")
         page.wait(300)
         self.assertEqual(page.open_cards(), ["w1"])
+
+    def test_the_chats_positions_come_back_where_they_were_read(self):
+        """Short with all lines shown, and Session, which draws its turns by itself."""
+        talk = [said("t%d" % n, "w1", "Line %d.\nMore of it.\n\nSee W2." % n, at="2026-12-05T10:%02d:00Z" % n) for n in range(40)]
+        page = Still(self, self.cards(talk=talk))
+        page.run("""const turns = Array.from({ length: 40 }, (_, n) => ({ id: "s" + n, mark: "m", at: "2026-12-05T10:00:00Z", last: "2026-12-05T10:00:00Z", you: [], items: [], lines: [], steps: 0, entries: [{ kind: "text", text: "Turn " + n + ".\\n\\nMore of it.\\n\\nSee W2." }, { kind: "step", text: "git log W2" }] }));
+window.board.session = async ({ only }) => only ? { why: "" } : { why: "", turns, more: false, whole: true, since: "" }; window.board.turns = async () => [];""")
+        for view in ("stacked", "split"):
+            for position in ("short", "session"):
+                with self.subTest(view=view, position=position):
+                    page.run('chatView = "%s"; chatOf("w1").first = "all"; tabs.w1 = "talk"; setView("%s"); if (splitShown()) { if (chosenId !== "w1") selectCard("w1"); } else { expanded.w1 = true; expanded.w2 = false; render(); }' % (position, view))
+                    page.until('document.querySelectorAll("%s .namelink").length === 40' % ("#session-w1" if position == "session" else "#talk-w1"))
+                    page.wait(300)
+                    page.run('const e = document.querySelectorAll("%s .namelink")[20]; e.scrollIntoView({ block: "center" });' % ("#session-w1" if position == "session" else "#talk-w1"))
+                    page.wait(150)
+                    where = "return Math.round(document.querySelectorAll('%s .namelink')[20].getBoundingClientRect().top);" % ("#session-w1" if position == "session" else "#talk-w1")
+                    left = page.run(where)
+                    page.click('(document.querySelectorAll("%s .namelink")[20])' % ("#session-w1" if position == "session" else "#talk-w1"))
+                    page.wait(600)
+                    self.assertIn("w2", page.open_cards())
+                    page.back()
+                    page.wait(300)
+                    self.assertAlmostEqual(page.run(where), left, delta=2)
 
     def test_going_back_before_a_jump_has_ended_ends_it(self):
         page = Still(self, self.cards())
@@ -470,6 +506,12 @@ drafts.q3 = { reply: "", choice: "Left", files: [] };                           
 drafts["toteam:w5"] = { reply: "The card's own words", was: "The card's own words", title: "Card w5", wasTitle: "Card w5", files: [] };
 render();""")
         self.assertEqual(page.run(self.PENS), {"w4": "Unsent text"})
+        # A note that an ask holds, once its words differ from the agent's.
+        page.run('drafts.q3.note = "As written"; drafts.q3.draft = JSON.stringify(["As written", null]); render();')
+        self.assertEqual(page.run(self.PENS), {"w4": "Unsent text"})
+        page.run('drafts.q3.note = "In my words"; render();')
+        self.assertEqual(page.run(self.PENS), {"w3": "Unsent text", "w4": "Unsent text"})
+        self.assertEqual(page.run('return unsentOn.get("w3");'), {"box": "note-q3", "tab": "needs", "panel": ""})
 
     def test_a_narrow_list_shows_it_too(self):
         page = Still(self, self.cards())
