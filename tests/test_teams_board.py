@@ -69,7 +69,7 @@ class BoardsTest(unittest.TestCase):
         return self.connected(board)
 
     def write(self, board, card_id, **data):
-        self.ok(board, "POST", "/api/write", {"writes": [{"op": "set", "collection": "streams", "doc_id": card_id, "data": data}]})
+        self.ok(board, "POST", "/api/write", {"writes": [{"op": "set", "collection": "streams", "doc_id": card_id, "data": data}], "page": True})
 
     def lines(self, board, card_id):
         return [doc["data"]["text"] for doc in board.docs("talk").values() if doc["data"].get("stream") == card_id]
@@ -334,7 +334,7 @@ class LeaveTest(BoardsTest):
         self.ok(self.alice, "POST", "/api/team/share", {"answer": "new-only"})
         self.assertIs(self.alice.card("p1")["private"], True)
         # Later the same answer leaves her own ticks alone.
-        self.ok(self.alice, "POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": "p1", "data": {"private": False}}]})
+        self.ok(self.alice, "POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": "p1", "data": {"private": False}}], "page": True})
         self.ok(self.alice, "POST", "/api/team/share", {"answer": "new-only"})
         self.assertIs(self.alice.card("p1")["private"], False)
 

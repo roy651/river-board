@@ -64,6 +64,10 @@ class BoardsCase(test_private_stays_0590.LinkCase):
     def said(self, card_id):
         return [doc["data"]["text"] for doc in self.store.docs["talk"].values() if doc["data"]["stream"] == card_id and doc["data"]["who"] == "board"]
 
+    def write(self, card_id, op="update", restore=False, **data):
+        """A write of a session, or of a restore."""
+        self.store.write([{"op": op, "collection": "streams", "doc_id": card_id, "data": data}], restore=restore)
+
     def presses(self, card_id, op="update", **data):
         """A write of the person's on the page, which may take a tick off."""
         self.store.write([{"op": op, "collection": "streams", "doc_id": card_id, "data": data}], by_page=True)
@@ -131,7 +135,7 @@ class SettingTest(BoardsCase):
 
     def test_on_a_private_team_an_opened_board_follows_the_teams_default(self):
         self.link.update_state(visibility="private")
-        self.write("w1", "set", no=1, title="One", area="Hiring", private=False)
+        self.presses("w1", "set", no=1, title="One", area="Hiring", private=False)
         self.assertEqual(self.on_team(), ["w1"])
         self.close(area="h")
         self.assertEqual(self.on_team(), [])
@@ -268,6 +272,7 @@ class CardTest(BoardsCase):
                 "restored elsewhere": lambda: self.write("w1", "set", restore=True, no=1, title="One", area="Web shop", private=False)}
         for name, way in ways.items():
             with self.subTest(name):
+                self.store.private_gone.clear()  # the same id comes again below, as another card
                 self.areas(("h", "Hiring", "home"), ("w", "Web shop", "home"), ("s", "Servers", "ops"))
                 self.write("w1", "set", no=1, title="One", area="Hiring", owner="home")
                 self.close(area="h")
@@ -363,6 +368,16 @@ class BoardsChangeTest(BoardsCase):
         self.write("w3", "set", no=3, title="Three", area="Hiring")
         self.write("w4", "set", no=4, title="Four", owner="ops")
         self.assertEqual(self.tick_of("w1", "w2", "w3", "w4"), [BY_BOARD] * 4)
+
+    def test_a_card_deleted_and_made_again_on_a_board_of_the_team(self):
+        """It stays private, and says nothing of the board it is on now."""
+        for restore in (False, True):
+            with self.subTest(restore=restore):
+                self.write("w1", "set", no=1, title="One", area="Hiring")
+                self.store.write([{"op": "delete", "collection": "streams", "doc_id": "w1"}])
+                self.write("w1", "set", restore=restore, no=1, title="One", area="Web shop")
+                self.assertEqual((self.tick_of("w1"), self.store.private_boards["areas"], self.on_team()), (OWN, {"h": "Hiring"}, []))
+                self.store.write([{"op": "delete", "collection": "streams", "doc_id": "w1"}])
 
     def test_a_snapshot_from_before_the_board_was_private(self):
         self.write("w1", "set", restore=True, no=1, title="One", area="Hiring")

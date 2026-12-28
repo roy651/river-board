@@ -31,7 +31,7 @@ SYNC = 15  # seconds: a put waits 5 s of quiet, then the sender's next cycle
 
 def write(member, card_id, **data):
     op = "update" if card_id in member.docs("streams") else "set"
-    status, answer = member.call("POST", "/api/write", {"writes": [{"op": op, "collection": "streams", "doc_id": card_id, "data": data}], "personSaidSo": True})
+    status, answer = member.call("POST", "/api/write", {"writes": [{"op": op, "collection": "streams", "doc_id": card_id, "data": data}], "personSaidSo": True, "page": True})
     assert status == 200, answer
     return answer
 
@@ -181,7 +181,7 @@ class SharingTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: seen(bob, "alice") == ["w1", "w9"], 10))
 
     def test_a_restore_on_a_private_team_shares_nothing_until_answered(self):
-        # On a private team a restore brings back the public tick of a card that has none by now. (A private tick stays, whatever the snapshot has: test_team_faults_0592.)
+        # On a private team only a public tick shares a card, and the person gives it before the answer. (A snapshot opens no card: test_team_faults_0592.)
         alice = self.joined("Alice", "admin", [("w1", {"no": 1, "title": "One", "state": "running", "private": False})])
         bob = self.joined("Bob")
         self.answered(alice, "--all")
@@ -189,8 +189,9 @@ class SharingTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: seen(bob, "alice") == ["w1"], SYNC), seen(bob, "alice"))
         write(alice, "w1", private=None)
         self.assertTrue(wait_until(lambda: seen(bob, "alice") == [], SYNC), seen(bob, "alice"))
-        status, _ = alice.call("POST", "/api/write", {"restore": True, "writes": [{"op": "update", "collection": "streams", "doc_id": "w1", "data": {"private": False}}]})
+        status, _ = alice.call("POST", "/api/write", {"restore": True, "writes": [{"op": "update", "collection": "streams", "doc_id": "w1", "data": {"title": "Restored"}}]})
         self.assertEqual(status, 200)
+        write(alice, "w1", private=False)
         self.assertEqual((link(alice)["sharing"], link(alice)["ask"]), ("asking", "restore"))
         time.sleep(3)  # a put goes out 0.5 s after the last change in these tests (board_environment)
         self.assertEqual(seen(bob, "alice"), [])
@@ -380,7 +381,7 @@ class ShareLinkTest(unittest.TestCase):
     def test_a_restore_does_not_undo_a_removal_while_the_put_is_on_its_way(self):
         """The team was just switched, so the hub lists w1 with no hash. While w1 is put again the person ticks it private, and a
         restore brings the public tick back: that waits for the answer, so w1 leaves the hub."""
-        self.store.write([{"op": "set", "collection": "streams", "doc_id": "w1", "data": {"no": 1, "title": "One", "private": False}}])
+        self.store.write([{"op": "set", "collection": "streams", "doc_id": "w1", "data": {"no": 1, "title": "One", "private": False}}], by_page=True)
         self.link.dirty, on_hub = {}, {"w1"}
 
         def hub(hub_url, token, method, path, body=None, timeout=10):
@@ -546,7 +547,7 @@ class ShareLinkTest(unittest.TestCase):
     def test_a_crash_between_the_ticks_and_the_answer_leaves_the_question_open(self):
         (self.board_dir / "team_state.json").write_text(json.dumps({"lastSeq": 0, "visibility": "public", "sharing": None, "ask": "join"}))
         self.store.write([{"op": "set", "collection": "streams", "doc_id": "w1", "data": {"no": 1, "title": "One"}},
-                          {"op": "set", "collection": "streams", "doc_id": "w2", "data": {"no": 2, "title": "Two", "private": False}}])
+                          {"op": "set", "collection": "streams", "doc_id": "w2", "data": {"no": 2, "title": "Two", "private": False}}], by_page=True)
         real = self.link.update_state
 
         def crash(**changes):

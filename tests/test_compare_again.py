@@ -71,7 +71,7 @@ class CompareAgainTest(unittest.TestCase):
         self.addCleanup(requests.stop)
         store = board_server.Store(self.folder / "data", self.folder / "board.json")
         self.link = board_team.TeamLink(store, self.folder, lambda: 0)
-        store.write([{"op": "set", "collection": "streams", "doc_id": "w1", "data": {"no": 1, "title": "One", "private": False}}])
+        store.write([{"op": "set", "collection": "streams", "doc_id": "w1", "data": {"no": 1, "title": "One", "private": False}}], by_page=True)
         self.link.dirty = {}  # only a compare sends the card
         self.link.reconcile_due = True
 

@@ -47,11 +47,29 @@ class TickTest(unittest.TestCase):
         self.put("w1", by_page=True, no=1, title="One")
         self.assertNotIn("private", self.tick())
 
-    def test_a_card_without_it_is_written_as_before(self):
-        self.put("w2", no=2, title="Two", private=False)
-        self.assertEqual(self.tick("w2"), {"private": False})
+    def test_only_the_page_ticks_a_card_public(self):
+        """On a team whose default is private that shares it."""
+        for restore in (False, True):
+            for card_id, op in (("w2", "set"), ("w2", "update"), ("new-" + str(restore).lower(), "set")):
+                self.put(card_id, op, restore, no=2, title="Said", private=False)
+                self.assertEqual((self.tick(card_id), self.store.get("streams", card_id)["data"]["title"]), ({}, "Said"), (op, restore))
+        self.put("w2", "update", by_page=True, private=False)
+        self.put("w2", "update", private=False, title="Later")
+        self.assertEqual(self.tick("w2"), {"private": False})   # that is the person's, and stays
         self.put("w2", no=2, title="Two")
         self.assertEqual(self.tick("w2"), {})
+
+    def test_a_private_card_that_is_deleted_and_made_again_is_private(self):
+        self.put("w1a", no=1, sub=1, title="Private through it", parent="w1")
+        self.store.write([{"op": "delete", "collection": "streams", "doc_id": card_id} for card_id in ("w1", "w1a", "w2")])
+        for card_id, private in (("w1", PAST), ("w1a", {"private": True}), ("w2", {})):
+            self.put(card_id, no=5, title="Made again", private=False)
+            self.assertEqual(self.tick(card_id), private)
+        self.store.write([{"op": "delete", "collection": "streams", "doc_id": "w1"}])
+        self.put("w1", by_page=True, no=1, title="The person's own")
+        self.assertEqual(self.tick(), {})
+
+    def test_a_private_tick_is_taken_from_everybody(self):
         self.put("w2", "update", private=True)
         self.assertEqual(self.tick("w2"), {"private": True})
 
@@ -85,6 +103,8 @@ class TickOverHttpTest(unittest.TestCase):
             self.assertIs(self.board.card("w1")["private"], True)
         self.assertEqual(self.board.card("w1")["title"], "Cleared")
         self.assertEqual(self.board.cli("update", "streams", "w1", "--data", json.dumps({"title": "More"})).stderr, "")
+        done = self.board.cli("set", "streams", "w3", "--data", json.dumps({"no": 3, "title": "New", "private": False}))
+        self.assertEqual((done.returncode, done.stderr.strip(), self.board.card("w3")), (0, "W3 is not ticked public: only the person does that, on the board's page.", {"no": 3, "title": "New"}))
 
     def test_moves_keep_it(self):
         self.write({"op": "set", "collection": "streams", "doc_id": "w2", "data": {"no": 2, "title": "Two"}})

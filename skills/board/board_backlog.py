@@ -144,7 +144,7 @@ class Backlog:
             elif title == str(card.get("title") or "") and by.get("id") != self.shared.me():
                 note["titleBy"] = by.get("name")  # the title is a colleague's still: an agent that works without asking asks on this card (board_alone.py)
             line = {"stream": press, "item": press, "who": "you", "kind": "note", "text": said + ("\n\nWith the text of the backlog card." if give else ""), "at": at}
-            store.write([counter] + [{"op": "set", "collection": name, "doc_id": press, "data": data} for name, data in (("streams", made), ("items", note), ("talk", line))])
+            store.write([counter] + [{"op": "set", "collection": name, "doc_id": press, "data": data} for name, data in (("streams", made), ("items", note), ("talk", line))], by_page=True)  # the form says whether the team sees it
         work = self.shared.work
         for link in card.get("links") or []:  # of a work card that is gone from this board
             if (link.get("member") or {}).get("id") == self.shared.me() and link["id"] != tie["link"]:
