@@ -1,4 +1,4 @@
-"""Tests of faults with one team, mended in 0.59.2: the private tick that a whole write took away.
+"""Tests of faults with one team, mended in 0.59.2: the private tick that a whole write took away, and what stayed of a team that the board has left.
 
 Run from the plugin folder:
   python3 -m unittest discover -s tests -p test_team_faults_0592.py
@@ -9,9 +9,11 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from test_team import Board, board_environment
 import board_server
+import board_team
 
 PAST = {"private": True, "privateBy": "board"}
 
@@ -121,6 +123,85 @@ class TickOverHttpTest(unittest.TestCase):
             self.write({"op": "update", "collection": "streams", "doc_id": "w1", "data": {"private": True}})
             self.assertNotIn("notes", self.write(clears, **more))
             self.assertIs(self.board.card("w1")["private"], False, more)
+
+
+class LinkCase(unittest.TestCase):
+    """The link of a board on a team, with a stand-in for the hub, as in test_private_stays_0590."""
+
+    def setUp(self):
+        self.board_dir = Path(tempfile.mkdtemp(prefix="team-faults-"))
+        self.asked, self.away = [], False
+        patched = mock.patch.object(board_team, "hub_request", self.request)
+        patched.start()
+        self.addCleanup(patched.stop)
+        self.joins()
+        self.starts()
+
+    def request(self, hub, token, method, path, body=None, timeout=10):
+        if self.away:
+            raise OSError("away")
+        self.asked.append((path, body))
+        return 200, {}
+
+    def joins(self, hub="http://127.0.0.1:9", token="secret.first"):
+        (self.board_dir / "team.json").write_text(json.dumps({"hub": hub, "token": token, "memberId": "alice", "name": "Alice", "role": "member", "team": "Platform"}))
+        (self.board_dir / "team_state.json").write_text(json.dumps({"lastSeq": 0, "visibility": "public", "sharing": {"answer": "all", "at": "x"}}))
+
+    def starts(self):
+        """The board's server as after a start."""
+        self.store = board_server.Store(self.board_dir / "data", self.board_dir / "board.json")
+        self.link = board_team.TeamLink(self.store, self.board_dir, lambda: 0)
+        self.link.names = {"blake": "Blake", "cara": "Cara"}
+
+    def put(self, card_id, op="set", **data):
+        self.store.write([{"op": op, "collection": "streams", "doc_id": card_id, "data": data}])
+
+    def card(self, card_id="w1"):
+        return self.store.get("streams", card_id)["data"]
+
+    def form(self, card_id="w1"):
+        """What the team is told of the card, or None."""
+        return self.link.judge(card_id, self.link.view())[2]
+
+    def waits_on_blake(self, card_id="w1", woken=True, seq=5, **more):
+        self.put(card_id, **dict({"no": 1, "title": "One", "state": "blocked", "blocked": "Waiting on Blake's W12", "blockedBy": {"member": "blake", "card": "w12", "label": "W12", "title": "Release"}}, **more))
+        if woken:
+            self.is_done(card_id, seq)
+
+    def is_done(self, card_id="w1", seq=5):
+        self.link.on_tracked({"seq": seq, "target": card_id, "member": "blake", "card": "w12", "why": "done", "head": {"label": "W12"}})
+
+
+class NamesTest(LinkCase):
+    """The board's own words of a colleague's card stay on a card as long as it waits."""
+
+    def test_they_go_when_the_wait_ends(self):
+        ends = {"its session goes on": lambda: self.put("w1", "update", state="running"), "Unblock": lambda: self.link.unblock({"card": "w1"}),
+                "blocked by another": lambda: (self.put("w2", no=2, title="Two"), self.link.blockedby({"card": "w1", "on": "w2"}))}
+        for name, end in ends.items():
+            for woken in (True, False):
+                with self.subTest(name, woken=woken):
+                    self.waits_on_blake(woken=woken, seq=len(self.store.docs["talk"]) + 10)
+                    self.assertIn("Blake's W12", json.dumps(self.form()))
+                    end()
+                    self.assertNotIn("Blake", json.dumps([self.card(), self.form()]))
+
+    def test_they_stay_while_it_waits_and_so_does_what_others_wrote(self):
+        self.waits_on_blake()
+        self.link.done({"card": "w1"})   # Keep waiting
+        self.assertEqual((self.card()["state"], self.card()["blocked"]), ("blocked", "Waiting on Blake's W12"))
+        self.put("w1", "update", state="running", news="Blake's W12 is done, so we ship", blocked="Blake")
+        self.assertEqual((self.card()["news"], self.card()["blocked"]), ("Blake's W12 is done, so we ship", "Blake"))
+
+    def test_none_goes_along_to_the_next_team(self):
+        self.waits_on_blake("w1")
+        self.waits_on_blake("w2", woken=False)
+        # From before this version: the wait is over, and the words are still there.
+        self.put("w3", no=3, title="Three", state="idle", news="Cara S. Reed's W7 is no longer shared", blocked="Waiting on Cara S. Reed's W7.2", archived=True, private=True)
+        self.put("w4", no=4, title="Four", state="idle", news="W3 is done")
+        self.link.leave()
+        self.assertNotRegex(json.dumps([doc["data"] for doc in self.store.docs["streams"].values()]), "Blake|Cara")
+        self.assertEqual((self.card("w4")["news"], self.card("w3")["private"]), ("W3 is done", True))
 
 
 if __name__ == "__main__":

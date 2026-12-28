@@ -972,6 +972,7 @@ class TeamLink:
                 self.write_wait(wait, note, line if waits else None)
             for doc in [doc for doc in self.store.docs["streams"].values() if isinstance(doc["data"].get("blockedBy"), dict) and doc["data"]["blockedBy"].get("member")]:
                 self.end_wait(doc, said)
+            self.only_for_this_team()
             for doc in of_the_team:
                 data, card_id, at = doc["data"], doc["id"], now_text()
                 team = data["team"]
@@ -982,6 +983,14 @@ class TeamLink:
                     fields = {} if unread else {"state": "done", "blocked": None, "summary": line, "readAt": at}
                     self.store.write([{"op": "update", "collection": "streams", "doc_id": card_id, "data": dict(fields, **touched(at))},
                                       talk(card_id, "you", "click", line, at)])
+
+    def only_for_this_team(self):
+        """Takes off every card what the next team must not read, or was not given: the board's words of a teammate's card (without_words)."""
+        with self.store.lock:
+            changed = [(doc["id"], doc["data"], self.without_words(doc["data"])) for doc in self.store.docs["streams"].values() if doc["data"].get("team") is None]
+            writes = [{"op": "set", "collection": "streams", "doc_id": card_id, "data": after} for card_id, before, after in changed if after != before]
+            if writes:
+                self.store.write(writes, by_page=True)
 
     def was_for(self, to, team_name):
         """Whom a draft was for, in words, on a board that leaves the team."""
@@ -2903,7 +2912,7 @@ class TeamLink:
         with self.store.lock:
             doc = self.store.get("streams", card_id)
             before, at = doc["data"].get("blockedBy"), now_text()
-            kept = {key: value for key, value in doc["data"].items() if key not in PARK_FIELDS}  # a parked card is no longer parked
+            kept = {key: value for key, value in self.without_words(doc["data"], before).items() if key not in PARK_FIELDS}  # a parked card is no longer parked
             data = dict(kept, state="blocked", blocked="Waiting on " + waiting, blockedBy=blocked_by, **touched(at))
             woken = close_note(UNBLOCK_PREFIX + card_id, "Blocked by " + waiting, at) if is_open(self.store.get("items", UNBLOCK_PREFIX + card_id)) else []
             self.store.write(woken + [{"op": "set", "collection": "streams", "doc_id": card_id, "data": data},
@@ -2927,7 +2936,7 @@ class TeamLink:
                 raise Refused(409, card_id + " is not blocked")
             at = now_text()
             writes = close_note(UNBLOCK_PREFIX + card_id, "Unblock", at) if is_open(self.store.get("items", UNBLOCK_PREFIX + card_id)) else []
-            kept = {key: value for key, value in data.items() if key not in ("blocked", "blockedBy", "due")}
+            kept = {key: value for key, value in self.without_words(data, data.get("blockedBy")).items() if key not in ("blocked", "blockedBy", "due")}
             self.store.write(writes + [{"op": "set", "collection": "streams", "doc_id": card_id, "data": dict(kept, state="idle", **touched(at))},
                                        talk(card_id, "you", "resume", "Unblocked.", at)])
         before = data.get("blockedBy")
@@ -2953,6 +2962,15 @@ class TeamLink:
         elif isinstance(blocked_by, dict) and blocked_by.get("member"):
             self.queue_untrack(blocked_by["member"], blocked_by["card"], doc["id"])
 
+    @staticmethod
+    def without_words(data, blocked_by=None):
+        """The card's fields without what the board wrote there of a teammate's card, "Waiting on Blake's W12" in `blocked` and "Blake's W12 is done" in `news`: teammates read both, and it holds only as long
+        as the wait (`blocked_by`). What somebody else wrote stays."""
+        card = r"[^,;:\n]{1,60}'s (?:W\d+(?:\.\d+)?|" + re.escape(str((blocked_by or {}).get("label"))) + ")"
+        boards = {"blocked": "Waiting on " + card, "news": card + " is (?:done|no longer shared)"}
+        gone = {field for field, words in boards.items() if isinstance(data.get(field), str) and re.fullmatch(words, data[field])}
+        return {key: value for key, value in data.items() if key not in gone}
+
     def release_blocked(self, card_ids):
         """A blocked-by card that left blocked through a write other than Unblock (a session set it running, it was
         parked or done) is no longer blocked by its card: blockedBy goes, an open wake item closes, and the hub track
@@ -2965,7 +2983,7 @@ class TeamLink:
                 continue
             woken = close_note(UNBLOCK_PREFIX + card_id, "No longer blocked", now_text()) if is_open(self.store.get("items", UNBLOCK_PREFIX + card_id)) else []
             self.store.write(woken + [{"op": "set", "collection": "streams", "doc_id": card_id,
-                                       "data": {key: value for key, value in doc["data"].items() if key != "blockedBy"}}])
+                                       "data": {key: value for key, value in (self.without_words(doc["data"], blocked_by) if blocked_by.get("member") else doc["data"]).items() if key != "blockedBy"}}])
             if blocked_by.get("member"):
                 self.queue_untrack(blocked_by["member"], blocked_by["card"], card_id)
 
