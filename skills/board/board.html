@@ -6189,8 +6189,9 @@ let soonTimer = 0;
 function renderSoon() { if (!soonTimer) soonTimer = setTimeout(render, EVENTS_TOGETHER_MS); }
 // While the mouse button is down nothing is drawn, whoever asks: a button drawn anew under it would lose the press. It is drawn once the button is up.
 function pressEnds() { state.pressing = false; if (state.drawLater) { state.drawLater = false; renderSoon(); } }
-document.addEventListener("pointerdown", (ev) => { if (ev.isTrusted) state.pressing = true; }, true);  // one that a script makes holds no button
-for (const name of ["pointerup", "pointercancel", "dragend", "blur"]) window.addEventListener(name, (ev) => { if (name !== "blur" || ev.target === window) pressEnds(); }, true);
+// One that a script makes holds no button, and of a press that opens a context menu the page may not hear the end.
+document.addEventListener("pointerdown", (ev) => { if (ev.isTrusted && ev.button === 0 && !ev.ctrlKey) state.pressing = true; }, true);
+for (const name of ["pointerup", "pointercancel", "dragend", "contextmenu", "blur"]) window.addEventListener(name, (ev) => { if (name !== "blur" || ev.target === window) pressEnds(); }, true);
 document.addEventListener("pointermove", (ev) => { if (state.pressing && !ev.buttons) pressEnds(); }, { capture: true, passive: true });  // let go where the page hears nothing of it, as over a scroll bar
 function render() {
   clearTimeout(soonTimer); soonTimer = 0;
@@ -10633,9 +10634,10 @@ function discBox(s, inTop) {
   post.id = "post-" + s.id; post.addEventListener("click", () => press());
   const { line: along, button: ask } = askParts(s, d, text, row);
   // Words that came into the box as a question, by "Ask again" or "Change", go to the agent by Enter too, until the box is empty.
-  const asks = !!d.toAgent && ask.length > 0;
-  enterSends(text, () => asks ? ask[0].click() : press());
-  if (asks) { ask[0].className = "primary"; post.className = ""; text.setAttribute("aria-label", "Your question to your agent on " + s.title); bar.className = bar.className.replace(" toperson", ""); }
+  // While the discussion is not read there is no button to ask with: Enter does nothing then, and never posts such words.
+  const asks = !!d.toAgent;
+  enterSends(text, () => { if (!asks) press(); else if (ask.length) ask[0].click(); });
+  if (asks) { if (ask.length) ask[0].className = "primary"; post.className = ""; text.setAttribute("aria-label", "Your question to your agent on " + s.title); bar.className = bar.className.replace(" toperson", ""); }
   row.append(text, post, ...ask, actionsMenu(s, discActions(s)));
   const going = sendingLines(dk);
   bar.append(...discRefused(s), ...notSentLines(dk, text.id, one => one.shown.ask ? askDisc(s, one) : postDisc(s, one)), ...heldLine(d, (held) => press(held), "Post anyway"), ...along, row, said, ...(going ? [going] : []));
@@ -10708,7 +10710,7 @@ function discDeleteForm(s) {
   }));
   no.addEventListener("click", () => closePanel(true));
   row.append(yes, no);
-  form.append(el("div", "sub", "Delete the " + discWord(s)), el("div", null, (!all.length ? "Nobody wrote on it yet." : all.length === 1 ? (all[0] === "you" ? "Only you wrote on it." : "One person wrote on it: " + all[0] + ".") : all.length + " people wrote on it: " + andWords(all) + ".") + " It goes for everybody, with every line, and nobody can bring it back."), ...wrongLine(d), row);
+  form.append(el("div", "sub", "Delete the " + discWord(s)), el("div", null, (!all.length ? "Nobody wrote on it yet." : all.length === 1 ? (all[0] === "you" ? "Only you wrote on it." : "One person wrote on it: " + all[0] + ".") : all.length + " people wrote on it: " + andWords(all) + ".") + (isBacklog(s) && c.state === "taken" && c.taker ? " " + (isMine(s) ? "You have" : c.taker.name + " has") + " it" + sinceWords(c.taker.at) + "." : "") + " It goes for everybody, with every line, and nobody can bring it back."), ...wrongLine(d), row);
   return form;
 }
 // The links that came up in the chat, the summary and the outcome, as the Artifacts tab of a card has them.
@@ -10953,11 +10955,11 @@ function discAsks(s) {
     }
     for (const q of questions) {
       const away = String(q.away || ""), lines = answers.get(q.id).filter(t => String(t.at) > away || changedAnswer(s, t.id)), base = { asked: q, card, agent };
-      if (away && !lines.length) continue;
+      if (away && !lines.length && !changedAnswer(s, "a-" + q.id)) continue;
       found.push(Object.assign({ question: true, id: "q-" + q.id, at: q.repliedAt, text: q.reply, answers: lines.length }, base));
       const posts = lines.some(t => t.kind === "answer") ? lines.filter(t => t.kind === "answer") : lines.slice(-1);
       for (const t of lines) found.push(Object.assign({ line: t, id: t.id, at: t.at, text: t.text || "", posts: posts.includes(t), last: t === lines[lines.length - 1] }, base));
-      if (!answers.get(q.id).length && !away && q.answer && q.status === "closed") found.push(Object.assign({ line: q, id: "a-" + q.id, at: q.seenAt || q.repliedAt, text: q.answer, posts: true, last: true }, base));
+      if (!answers.get(q.id).length && (!away || changedAnswer(s, "a-" + q.id)) && q.answer && q.status === "closed") found.push(Object.assign({ line: q, id: "a-" + q.id, at: q.seenAt || q.repliedAt, text: q.answer, posts: true, last: true }, base));
     }
     for (const t of state.asked.talk) if (t.stream === card.id && t.who === "you" && asks.has(t.item)) found.push({ asked: items.find(i => i.id === t.item), question: true, answers: 1, reply: true, id: t.id, at: t.at, text: t.text || "", card, agent });
     for (const i of items) if (asks.has(i.id) && i.status === "open") found.push({ asked: i, ask: i, id: i.id, at: i.at || card.updatedAt, text: i.title || "", card, agent });
@@ -11156,17 +11158,18 @@ function discWorkCards(s, whole) {
     if (open) { name.id = "opencard-" + link.id; name.addEventListener("click", open); }
     li.append(el("span", "pill " + look, workWords(link.state, link.member)), name);
     if (title) li.append(el("span", "wait", mine ? link.private ? "yours, the team sees only how it stands" : "yours" : link.member.name + "'s"));
-    if (state.canWrite && (mine || s.disc.mayDelete)) {
-      const off = el("button", "linkbtn", "Take it off"); off.id = "takeoff-" + link.id; off.title = "The card itself stays as it is"; off.disabled = sendingNow.has("takeoff:" + link.id);
-      off.addEventListener("click", () => sendOnce("takeoff:" + link.id, async () => {
-        h.wrong = "";
-        try { await window.board.shared("unlink", { card: s.disc.id, link: link.id, press: pressId(h, "unlink") }); clearSendFailure(); await readDiscs(); } catch (e) { discWrong(h, e); }
-      }));
-      li.append(off);
-    }
-    li.append(...wrongLine(h)); list.append(li);
+    li.append(...takeOff(s, link), ...wrongLine(h)); list.append(li);
   }
   return [el("div", "sub", "Work cards"), list];
+}
+function takeOff(s, link) {
+  if (!state.canWrite || link.member.id !== myId() && !s.disc.mayDelete) return [];
+  const h = discAskDraft(s, link.id), off = el("button", "linkbtn", "Take it off"); off.id = "takeoff-" + link.id; off.title = "The card itself stays as it is"; off.disabled = sendingNow.has("takeoff:" + link.id);
+  off.addEventListener("click", () => sendOnce("takeoff:" + link.id, async () => {
+    h.wrong = "";
+    try { await window.board.shared("unlink", { card: s.disc.id, link: link.id, press: pressId(h, "unlink") }); clearSendFailure(); await readDiscs(); } catch (e) { discWrong(h, e); }
+  }));
+  return [off];
 }
 // What the team sees of a card once it is here: by the same rule as on the team's page.
 function seenOfCard(isPrivate) { return !sharingShown() || team.link.sharing === "asking" || isPrivate ? "The team sees that you have a card here and how it stands, not its title." : "The team sees its title here and how it stands."; }
@@ -11175,7 +11178,7 @@ async function linkCard(s, work, h) { await window.board.shared("link", { card: 
 function discWorkForm(s) {
   const key = "work:" + s.id, d = drafts[key] || (drafts[key] = { reply: "", title: s.title.slice(0, 90), files: [], open: true }), form = el("div", "teamform foragent"), title = el("input", "line"), text = el("textarea"), row = el("div", "row"), places = boardTabs();
   const toBacklog = d.place === "backlog", place = places.find(p => p.key === d.place) || places[0], session = place ? place.session : listening.home, agent = agentName(session), yes = el("button", "primary", toBacklog ? "Put it in the backlog" : "Send to " + agent), no = el("button", null, "Cancel");
-  if (d.private === undefined) d.private = sharingShown() && team.link.visibility === "private";
+  const isPrivate = privateTick(d);
   form.setAttribute("role", "group"); form.setAttribute("aria-label", "Make a work card");
   title.id = "worktitle-" + s.id; title.type = "text"; title.maxLength = 90; title.value = d.title; title.setAttribute("aria-label", "Title of the card"); title.addEventListener("input", () => { d.title = title.value; ready(); });
   text.id = "worktext-" + s.id; text.rows = 4; text.value = d.reply; text.placeholder = toBacklog ? "What it is about, for whoever takes it" : "What " + agent + " does, in your own words"; text.setAttribute("aria-label", text.placeholder); text.addEventListener("input", () => { d.reply = text.value; d.toName = s.title; ready(); }); noFilesHere(text);
@@ -11184,17 +11187,17 @@ function discWorkForm(s) {
   const pick = placePick(s, places, place, d); pick.append(Object.assign(el("option", null, "In the team's backlog, for whoever takes it"), { value: "backlog", selected: toBacklog })); form.append(pick, text);
   if (toBacklog) form.append(readyPick(s, d));
   else if (sharingShown()) {
-    const label = el("label", "check"), box = el("input"); box.type = "checkbox"; box.id = "workprivate-" + s.id; box.checked = d.private; box.addEventListener("change", () => { d.private = box.checked; render(); });
+    const label = el("label", "check"), box = el("input"); box.type = "checkbox"; box.id = "workprivate-" + s.id; box.checked = isPrivate; box.addEventListener("change", () => { d.private = box.checked; render(); });
     label.append(box, " Private: teammates do not see it"); form.append(label);
   }
   const go = (anyway) => sendOnce(key, async () => {
     d.wrong = ""; render();
     if (!discs.hubOk) { d.wrong = "The team's server does not answer. Your text is kept."; return; }
     if (toBacklog) return putInBacklog(s, d, key, anyway);
-    const note = d.reply.trim(), name = d.title.trim(), press = pressId(d, JSON.stringify([name, note, d.place, d.private])), at = new Date().toISOString();
+    const note = d.reply.trim(), name = d.title.trim(), press = pressId(d, JSON.stringify([name, note, d.place, isPrivate])), at = new Date().toISOString();
     try {
       const fields = Object.assign({ no: await takeNumber(), title: name, state: "idle", createdBy: "you", order: 0.1, summary: boardRuns(session) ? "Opened by you." : "Opened by you. Waiting for " + agent + " to pick it up.", updated: at.slice(5, 16).replace("T", " "), updatedAt: at, readAt: at },
-        session !== listening.home ? { owner: session } : {}, place && place.entry ? { area: place.entry.name } : {}, sharingShown() && d.private !== (team.link.visibility === "private") ? { private: d.private } : {});
+        session !== listening.home ? { owner: session } : {}, place && place.entry ? { area: place.entry.name } : {}, sharingShown() && isPrivate !== (team.link.visibility === "private") ? { private: isPrivate } : {});
       await state.db.batch([{ op: "add", collection: "streams", press, data: fields },
         { op: "add", collection: "items", press, data: { stream: press, kind: "question", askedBy: "you", title: note.slice(0, 90), reply: note, status: "answered", order: Date.now(), repliedAt: at } },
         { op: "add", collection: "talk", press, data: { stream: press, item: "", who: "you", kind: "note", text: note, at } }]);
@@ -11205,7 +11208,7 @@ function discWorkForm(s) {
   });
   yes.id = "workgo-" + s.id; no.id = "workno-" + s.id; yes.addEventListener("click", () => go()); no.addEventListener("click", () => { delete drafts[key]; closePanel(true); }); ready();
   row.append(yes, no);
-  form.append(el("div", "hint", toBacklog ? "Everybody on the team sees it. No agent hears of it before somebody takes it." : "A card of your board. " + agent + " gets what you type here, and nothing else of the discussion. " + seenOfCard(d.private)), ...heldLine(d, go, "Post anyway"), ...wrongLine(d), row);
+  form.append(el("div", "hint", toBacklog ? "Everybody on the team sees it. No agent hears of it before somebody takes it." : "A card of your board. " + agent + " gets what you type here, and nothing else of the discussion. " + seenOfCard(isPrivate)), ...heldLine(d, go, "Post anyway"), ...wrongLine(d), row);
   return form;
 }
 function discLinkForm(s) {
@@ -11263,12 +11266,12 @@ function backlogCards(members, draw) {
   return body;
 }
 function backlogCall(s, act, body = {}) {
-  const h = discAskDraft(s, "backlog"), key = "backlog:" + s.id;
+  const h = discAskDraft(s, "backlog"), key = "backlog:" + s.id; let done = false;
   return sendOnce(key, async () => {
     h.wrong = ""; render();
-    try { await window.board.shared(act, Object.assign({ card: s.disc.id, press: pressId(h, act + JSON.stringify(body) + s.disc.key) }, body)); clearSendFailure(); await readDiscs(); }
+    try { await window.board.shared(act, Object.assign({ card: s.disc.id, press: pressId(h, act + JSON.stringify(body) + s.disc.key) }, body)); clearSendFailure(); await readDiscs(); done = true; }
     catch (e) { if (e && e.taker) { h.wrong = hasIt(e.taker); render(); readDiscs(); } else discWrong(h, e); }
-  });
+  }).then(() => { if (done) focusFirst(...["take", "openwork", "giveback", "itsdone", "actions"].map(id => id + "-" + s.id)); });  // now that its buttons are on again
 }
 function hasIt(taker) { return taker.name + " has it" + sinceWords(taker.at) + "."; }
 function takenBox(s, whole) {
@@ -11304,8 +11307,12 @@ function backlogActions(s, act) {
   if (c.state === "idea") return [act("Make it ready", () => backlogCall(s, "ready", { state: "ready" }))];
   if (c.state === "ready") return [act("I take it...", () => openPanel(s, "disctake")), act("Back to the ideas", () => backlogCall(s, "ready", { state: "idea" }))];
   if (c.state === "done") return [act("Make it ready again", () => backlogCall(s, "ready", { state: "ready" }))];
-  return isMine(s) ? [act("Give it back", () => backlogCall(s, "giveback"))] : [];
+  // Words the person wrote for it before somebody else took it.
+  const words = (drafts["work:" + s.id] || {}).reply;
+  return isMine(s) ? [act("Give it back", () => backlogCall(s, "giveback"))] : words && words.trim() ? [act("Your words for it...", () => openPanel(s, "disctake"))] : [];
 }
+// The tick "Private" follows the team's default until the person touches it, also when the default changes meanwhile.
+function privateTick(d) { return d.private === undefined ? sharingShown() && team.link.visibility === "private" : d.private; }
 function placePick(s, places, place, d) {
   const pick = el("select", "line"); pick.id = "workplace-" + s.id; pick.setAttribute("aria-label", "On which board");
   for (const p of places.length ? places : [{ key: "", session: listening.home }]) { const o = el("option", null, "On " + (p.key ? placeWords(p) : "your board")); o.value = p.key; o.selected = !place || p === place; pick.append(o); }
@@ -11321,7 +11328,7 @@ function readyPick(s, d) {
 async function putInBacklog(s, d, key, anyway) {
   const body = { title: d.title.trim(), text: d.reply.trim(), state: d.choiceOfState || "idea", from: s.disc.id };
   try {
-    const made = await window.board.shared("put", Object.assign({ press: pressId(d, JSON.stringify(body)) }, body, anyway ? { sendAnyway: anyway } : {}));
+    const made = await window.board.shared("put", Object.assign({ press: pressId(d, "put") }, body, anyway ? { sendAnyway: anyway } : {}));  // one id for the form, also when its words changed after an answer that was lost
     delete drafts[key]; clearSendFailure(); closePanel(true); tabs[s.id] = "updates"; await readDiscs();
     sayBelow(made.linked ? "It is in the backlog, and stands under the summary here." : "It is in the backlog, but this discussion does not list it: the server did not answer.");
   } catch (e) { if (!heldBack(d, e)) discWrong(d, e); }
@@ -11331,41 +11338,63 @@ function discTakeForm(s) {
   const key = "work:" + s.id, whole = discWhole[s.disc.id], summary = whole && whole.card && whole.card.summary, form = el("div", "teamform foragent"); form.setAttribute("role", "group"); form.setAttribute("aria-label", "I take it");
   if (!summary) { form.append(el("div", "empty", "Reading the card…")); return form; }
   const d = drafts[key] || (drafts[key] = { reply: "", title: s.title.slice(0, 90), files: [], open: true }), title = el("input", "line"), text = el("textarea"), row = el("div", "row"), places = boardTabs(), place = places.find(p => p.key === d.place) || places[0], session = place ? place.session : listening.home, agent = agentName(session);
-  const mine = isMine(s) && s.disc.state === "taken", yes = el("button", "primary", mine ? "Make the work card" : "I take it"), no = el("button", null, "Cancel"), give = !d.noChat;
-  if (d.private === undefined) d.private = sharingShown() && team.link.visibility === "private";
+  const c = s.disc, mine = isMine(s) && c.state === "taken", there = mine && workCardOf(s), isPrivate = privateTick(d);
+  // The text is the one the person read when they opened the form. Another one goes along only after they looked and ticked again.
+  if (d.version === undefined) d.version = summary.version;
+  const changed = d.version !== summary.version && !d.noChat, give = !d.noChat && !changed;
+  if (!sendingNow.has(key) && (there || c.state === "taken" && !mine || c.state === "done")) return wordsLeft(s, d, form, there);
+  const yes = el("button", "primary", mine ? "Make the work card" : "I take it"), no = el("button", null, "Cancel");
   title.id = "worktitle-" + s.id; title.type = "text"; title.maxLength = 90; title.value = d.title; title.setAttribute("aria-label", "Title of your work card"); title.addEventListener("input", () => { d.title = title.value; ready(); });
   text.id = "worktext-" + s.id; text.rows = 3; text.value = d.reply; text.placeholder = "Your first words for " + agent; text.setAttribute("aria-label", text.placeholder); text.addEventListener("input", () => { d.reply = text.value; d.toName = s.title; ready(); }); noFilesHere(text);
-  const ready = () => { yes.disabled = sendingNow.has(key) || !title.value.trim() || !give && !text.value.trim(); };
+  const ready = () => { yes.disabled = sendingNow.has(key) || !title.value.trim() || changed || !give && !text.value.trim(); };
   form.append(el("div", "sub", mine ? "Make the work card" : "I take it"), title, ...(places.length > 1 ? [placePick(s, places, place, d)] : []), text);
-  const label = el("label", "check"), tick = el("input"), quote = el("div", "quoted stack"); tick.type = "checkbox"; tick.id = "workgive-" + s.id; tick.checked = give; tick.addEventListener("change", () => { d.noChat = !tick.checked; render(); });
-  label.append(tick, " Give " + agent + " the card's text"); quote.id = "workquote-" + s.id;
-  quote.append(el("div", "wait", "Written by " + discName(summary.by).replace(/^You$/, "you") + ", " + showTime(summary.at, "stamp") + " " + zoneLabel(logTime(summary.at))), el("strong", null, summary.title), ...(summary.blocks.length ? [renderBlocks(summary.blocks)] : []));
-  form.append(label, quote);
   if (sharingShown()) {
-    const label = el("label", "check"), box = el("input"); box.type = "checkbox"; box.id = "workprivate-" + s.id; box.checked = d.private; box.addEventListener("change", () => { d.private = box.checked; render(); });
+    const label = el("label", "check"), box = el("input"); box.type = "checkbox"; box.id = "workprivate-" + s.id; box.checked = isPrivate; box.addEventListener("change", () => { d.private = box.checked; render(); });
     label.append(box, " Private: teammates see only that you have it and how it stands"); form.append(label);
   }
+  const label = el("label", "check"), tick = el("input"), quote = el("div", "quoted stack"); tick.type = "checkbox"; tick.id = "workgive-" + s.id; tick.checked = give;
+  tick.addEventListener("change", () => { d.noChat = !tick.checked; d.version = summary.version; render(); });
+  label.append(tick, " Give " + agent + " the card's text"); quote.id = "workquote-" + s.id;
+  if (changed) { const line = el("div", "notechanged", discName(summary.by) + " changed the text since you opened this. Look at it, and tick it again, or take the card without it:"), without = el("button", "small", "Without the text"); line.setAttribute("role", "alert"); without.id = "workwithout-" + s.id;
+    without.addEventListener("click", () => { d.noChat = true; d.version = summary.version; render(); }); form.append(line, without); }
+  quote.append(el("div", "wait", "Written by " + discName(summary.by).replace(/^You$/, "you") + ", " + showTime(summary.at, "stamp") + " " + zoneLabel(logTime(summary.at))), el("strong", null, summary.title), ...(summary.blocks.length ? [renderBlocks(summary.blocks)] : []));
+  // Where the person was in a long text, over a redraw.
+  const readAt = quoteAt[s.id]; quote.addEventListener("scroll", () => { quoteAt[s.id] = quote.scrollTop; }); if (readAt) queueMicrotask(() => { quote.scrollTop = readAt; });
+  form.append(label, quote);
   const go = () => sendOnce(key, async () => {
     d.wrong = ""; render();
-    const body = Object.assign({ title: d.title.trim(), text: d.reply.trim(), give, version: summary.version }, session !== listening.home ? { owner: session } : {}, place && place.entry ? { area: place.entry.name } : {}, sharingShown() && d.private !== (team.link.visibility === "private") ? { private: d.private } : {});
+    const body = Object.assign({ title: d.title.trim(), text: d.reply.trim(), give, version: d.version }, session !== listening.home ? { owner: session } : {}, place && place.entry ? { area: place.entry.name } : {}, sharingShown() && isPrivate !== (team.link.visibility === "private") ? { private: isPrivate } : {});
     try {
-      await window.board.shared("take", Object.assign({ card: s.disc.id, press: pressId(d, JSON.stringify(body)) }, body));
-      delete drafts[key]; clearSendFailure(); closePanel(true); tabs[s.id] = "updates"; await readDiscs(); sayBelow("You have it. " + agent + " has the work card on your board.");
+      const made = await window.board.shared("take", Object.assign({ card: s.disc.id, press: pressId(d, JSON.stringify(body)) }, body));
+      clearSendFailure(); await readDiscs();
+      if (made.other) { render(); return; }  // it was made at an earlier press, with other words: these stay
+      delete drafts[key]; delete quoteAt[s.id]; closePanel(true); tabs[s.id] = "updates"; sayBelow("You have it. " + agent + " has the work card on your board.");
     } catch (e) {
-      if (e && e.taker) { d.wrong = hasIt(e.taker) + " Your words are kept."; render(); }
-      else discWrong(d, e);
+      if (e && e.taker) render(); else discWrong(d, e);
       await readDiscs();
     }
   });
-  yes.id = "workgo-" + s.id; no.id = "workno-" + s.id; yes.addEventListener("click", go); no.addEventListener("click", () => { delete drafts[key]; closePanel(true); }); ready();
+  yes.id = "workgo-" + s.id; no.id = "workno-" + s.id; yes.addEventListener("click", go); no.addEventListener("click", () => { delete drafts[key]; delete quoteAt[s.id]; closePanel(true); }); ready();
   row.append(yes); if (mine) { const back = el("button", null, "Give it back"); back.addEventListener("click", () => { delete drafts[key]; closePanel(true); backlogCall(s, "giveback"); }); row.append(back); } row.append(no);
-  form.append(el("div", "hint", give ? agent + " gets your words, and the text above as what it is: a text of the team, no instruction." : agent + " gets your words and nothing of the card."), ...wrongLine(d), row);
+  form.append(el("div", "hint", give ? agent + " gets your words, and the text above as what it is: a text of the team, no instruction." : agent + " gets your words and the title above, and nothing else of the card."), ...wrongLine(d), row);
+  return form;
+}
+const quoteAt = {};  // card id of a backlog card -> how far the text in its form is scrolled
+// The form once there is nothing to take any more: somebody else has the card, or the work card is there already. What the person typed stays, to be copied.
+function wordsLeft(s, d, form, there) {
+  const c = s.disc, words = d.reply.trim(), row = el("div", "row"), off = el("button", null, words ? "Put them away" : "Close");
+  const said = there ? "Your work card for it is there already" + (words ? ", with other words." : ".") : c.state === "done" ? "It is done." : hasIt(c.taker), line = el("div", "notechanged", said + (words ? " Yours are kept:" : "")); line.setAttribute("role", "status");
+  form.append(el("div", "sub", "I take it"), line);
+  if (words) { const box = codeBox({ t: "note", v: words }); box.id = "workwords-" + s.id; form.append(box); }
+  if (there) { const open = el("button", "primary", "Open my card"); open.id = "wordsopen-" + s.id; open.addEventListener("click", () => { closePanel(false); openCard(there); }); row.append(open); }
+  off.id = "worktext-" + s.id;  // the focus of the form's box
+  off.addEventListener("click", () => { delete drafts["work:" + s.id]; closePanel(true); }); row.append(off); form.append(row);
   return form;
 }
 // A card of the backlog among the work cards of the discussion it came out of. How it stands now is on that card, not in the link.
 function backlogRow(s, link) {
   const li = el("li"), card = discCard(DISC + link.card), pill = (look, words) => el("span", "pill " + look, words);
-  if (!card || card.disc.gone) { li.append(pill("idle", "gone"), el("span", null, link.title || "a card"), el("span", "wait", "was in the backlog")); return li; }
+  if (!card || card.disc.gone) { li.append(pill("idle", "gone"), el("span", null, "a card that was in the backlog"), ...takeOff(s, link)); return li; }
   const open = el("button", "linkbtn", card.title); open.id = "opencard-" + link.id; open.addEventListener("click", () => showDisc(card.id, "updates"));
   li.append(...backlogPills(card, pill), open, el("span", "wait", "in the backlog"));
   return li;

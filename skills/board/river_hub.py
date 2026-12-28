@@ -1827,8 +1827,8 @@ class TeamCards:
                     changes["owner"] = None
                 if card["state"] == "taken" and not self.hub.is_current(card["taker"]["id"]):
                     changes["state"] = "ready"
-                # The team keeps their work cards, and no title of a card that left with them.
-                links = [link if self.hub.is_current(link["member"]["id"]) or link.get("private") is True else dict(link, private=True, card=None, label=None, title=None) for link in card["links"]]
+                # The team keeps their work cards, and no title of a card that left with them. A link to a card of the backlog names a card of the team.
+                links = [link if self.hub.is_current(link["member"]["id"]) or link.get("private") is True or link.get("label") == "backlog" else dict(link, private=True, card=None, label=None, title=None) for link in card["links"]]
                 if links != card["links"]:
                     changes["links"] = links
                 if changes:

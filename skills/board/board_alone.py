@@ -42,6 +42,8 @@ def teammates_texts(streams, items, talk):
         handed = [one for one in item.get("passed") or [] if isinstance(one, dict) and not one.get("mine")]
         if handed:
             writers.setdefault(item.get("stream"), str(handed[0].get("by") or "a teammate"))
+        elif item.get("titleBy"):
+            writers.setdefault(item.get("stream"), str(item["titleBy"]))
     for line in talk:
         if line.get("who") == "team" and reached(line):
             writers[line.get("stream")] = name_of(line.get("by"))

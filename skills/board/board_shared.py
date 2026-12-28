@@ -314,7 +314,10 @@ class SharedCards:
     def drop(self, card_id):
         by, what = self.gone.get(card_id), KINDS[self.kind_of(card_id)]
         self.lose(self.asks.end(card_id, self.title_of(card_id), (by + " deleted the " + what + "." if by else "The " + what + " is not there any more.")))
-        self.work.gone(card_id)
+        if self.kind_of(card_id) == board_backlog.KIND and self.link.store is not None:
+            self.work.lost(card_id, (by + " deleted" if by else "Somebody deleted") + " its card in the backlog of the team.")
+        else:
+            self.work.gone(card_id)
         with self.lock:
             self.cards.pop(card_id, None)
             self.file_of(card_id).unlink(missing_ok=True)
@@ -628,7 +631,12 @@ class SharedCards:
         return self.change("state", body, state="open")
 
     def delete(self, body):
-        return self.change("delete", body)
+        card, tie = self.held(body)["card"], board_backlog.Backlog.tie(body["card"])
+        self.change("delete", body)
+        for other in list(self.cards.values()) if card.get("kind") == board_backlog.KIND else []:  # its title goes from the discussion it came out of
+            if any(link["id"] == tie for link in other["card"].get("links") or []):
+                self.work.queue(board_links.UNLINK, {"id": other["card"]["id"], "link": tie})
+        return {}
 
     def change(self, act, body, **fields):
         self.to_hub(act, self.press_of(body), card=self.held(body)["card"]["id"], **fields)

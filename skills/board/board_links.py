@@ -48,7 +48,7 @@ def check_writes(store, writes, merge):
 
 
 def state_of(card_id, card, items):
-    """How the card stands, as the page groups it."""
+    """How the card stands, as the page groups it, and until when it is parked. Of a private card the team hears no date (WorkCards.told)."""
     mine = dict(card, id=card_id)
     if is_on_ice(card):
         return ON_ICE
@@ -89,7 +89,9 @@ class WorkCards:
         status, _, form = self.link_to_hub.judge(card_id, open_view) if self.link_to_hub.sharing_on() else ("excluded", "", None)
         told = {"state": state_of(card_id, card, items), "private": True}
         label = label_of(card)
-        if status == "shared" and label and not self.leaving:
+        if status != "shared" or not label or self.leaving:
+            told["state"] = "parked" if told["state"].startswith("parked") else told["state"]
+        else:
             told.update(private=False, workCard=card_id, label=label[:LABEL_MOST], title=str(form.get("title") or label)[:TITLE_MOST])
         return told
 
@@ -143,10 +145,10 @@ class WorkCards:
             if there is None or doc["id"] not in view["cards"]:
                 continue  # not read from the hub yet, or taken off: `gone` hears of that
             if held["card"].get("kind") == BACKLOG:
-                if left_unfinished(doc["data"]):
-                    continue
                 self.follow_state(doc, held["card"])
             told, last = self.told(doc["id"], view), waiting.get(ref["link"])
+            if held["card"].get("kind") == BACKLOG and left_unfinished(doc["data"]):
+                told["state"] = there["state"]  # the person is asked first. But no title stays of a card that is private by now
             as_sent = {key: value for key, value in last.items() if key not in ("card", "link", "clientId")} if last else self.as_held(there)
             if told != as_sent and told != self.refused.get(ref["link"]):
                 self.queue(LINK, ref, **told)
@@ -172,7 +174,7 @@ class WorkCards:
         """A backlog card is done once its work card is, and taken again when that one was opened again."""
         if (card.get("taker") or {}).get("id") != self.shared.me() or card["state"] not in ("taken", DONE):
             return
-        wanted = DONE if doc["data"].get("state") == DONE else "taken"
+        wanted = card["state"] if left_unfinished(doc["data"]) else DONE if doc["data"].get("state") == DONE else "taken"  # of one left unfinished nothing goes out, nor what waits
         waiting = [DONE if entry["path"] == FINISH else "taken" for entry in self.link_to_hub.read_outbox() if entry["path"] in (TAKE, FINISH) and entry["body"]["card"] == card["id"]]
         if (waiting[-1] if waiting else card["state"]) == wanted or self.refused.get(card["id"]) == (wanted, card["stamp"]):
             return
@@ -205,17 +207,23 @@ class WorkCards:
         """The store's hook: a card is deleted. Called with the store's lock held."""
         ref = link_of(doc["data"])
         held = self.shared.cards.get(ref["id"]) if ref else None
-        if ref and not (held and held["card"].get("kind") == BACKLOG):  # of a backlog card the person is asked first
+        there = next((entry for entry in held["card"].get("links") or [] if entry["id"] == ref["link"]), None) if held else None
+        if ref:
             try:
-                self.queue(UNLINK, ref)
+                if held and held["card"].get("kind") == BACKLOG:  # the person is asked first: how it stood stays, and its title goes
+                    if there:
+                        self.queue(LINK, ref, state="parked" if there["state"].startswith("parked") else there["state"], private=True)
+                else:
+                    self.queue(UNLINK, ref)
             except board_team.LocalFile:
                 print("A deleted card stays on a team card of the team: the outbox is in use", flush=True)
 
-    def lost(self, team_card):
-        """The person has this backlog card no more: their work card is like any other again, and its chat says why."""
-        said = "Given back to the backlog of the team." if team_card in self.giving else "Its card in the backlog of the team is not yours any more."
+    def lost(self, team_card, said=""):
+        """The person has this backlog card no more: their work card is like any other again, its chat says why, and the team keeps nothing of it."""
+        said = said or ("Given back to the backlog of the team." if team_card in self.giving else "Its card in the backlog of the team is not yours any more.")
         with self.store.lock:
             for doc in self.mine(team_card):
+                self.queue(UNLINK, link_of(doc["data"]))
                 self.store.write([{"op": "update", "collection": "streams", "doc_id": doc["id"], "data": {"teamCard": None}}, board_team.talk(doc["id"], "board", "update", said, board_team.now_text())])
 
     def gone(self, team_card, links=None):

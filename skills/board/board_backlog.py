@@ -12,6 +12,7 @@ import re
 
 import board_ask
 import board_links
+import board_shared
 import board_waits
 from board_cards import Refused, next_number
 
@@ -50,7 +51,14 @@ class Backlog:
             raise Refused(400, "a new card is an idea or ready")
         self.shared.refuse_secret([title, text], body)
         source = self.shared.held({"card": body["from"]})["card"]["id"] if body.get("from") else None
-        card_id = self.shared.to_hub("create", press, kind=KIND, state=body["state"], title=title, blocks=[{"t": "p", "v": text}] if text else [])
+        blocks = [{"t": "p", "v": text}] if text else []
+        card_id = self.shared.to_hub("create", press, kind=KIND, state=body["state"], title=title, blocks=blocks)
+        # The hub knows the press from before, when its answer was lost and the person corrected the form since: the card gets what stands there now, and there is no second one.
+        there = (self.shared.cards.get(card_id) or {}).get("card") or {}
+        if there and there["summary"]["version"] == 1 and (there["summary"]["title"], there["summary"]["blocks"]) != (title, blocks):
+            self.shared.to_hub("summary", press + "-t", card=card_id, version=1, title=title, blocks=blocks)
+        if there and there["state"] in ("idea", READY) and there["state"] != body["state"]:
+            self.shared.to_hub("state", press + "-s", card=card_id, state=body["state"])
         if not source:
             return {"card": card_id}
         try:
@@ -91,34 +99,44 @@ class Backlog:
         if area is not None and area not in [entry["name"] for entry in self.store.areas()]:
             raise Refused(409, "no board of that name is here")
         there = self.work_of(card["id"])
-        if there:
-            return {"work": there[0]["id"], "again": True}
+        if there and board_shared.person_id(card.get("taker")) == self.shared.me():
+            return self.there_already(there[0], text)
+        if there:  # a tie from before, as after a restored snapshot: the team has the card as nobody's or another's
+            self.shared.work.gone(card["id"])
         self.shared.to_hub("take", press, card=card["id"])
         try:
-            work = self.make(card, press, title, text, give, {key: value for key, value in (("owner", owner), ("area", area), ("private", body.get("private") if isinstance(body.get("private"), bool) else None)) if value is not None})
+            work, made = self.make(card, press, title, text, give, {key: value for key, value in (("owner", owner), ("area", area), ("private", body.get("private") if isinstance(body.get("private"), bool) else None)) if value is not None})
         except (Refused, OSError) as error:
             raise Refused(500, "the card is yours now, but the work card was not made: " + str(error))
-        return {"work": work}
+        return {"work": work} if made else self.there_already(self.store.get("streams", work), text)
+
+    def there_already(self, doc, text):
+        """The answer when the work card is there: `other` when its first note has not the words of this press, which would be lost otherwise."""
+        note = self.store.get("items", doc["id"])
+        return {"work": doc["id"], "again": True, "other": bool(text) and (note is None or note["data"].get("reply") != text)}
 
     def work_of(self, card_id):
         """The person's work card of this backlog card, in a list, archived or not."""
         return self.shared.work.mine(card_id)
 
     def make(self, card, press, title, text, give, fields):
-        """The work card and the first note on it, in one batch. The hub hears of it through the outbox, since the card is there whatever the hub does."""
+        """(the work card and the first note on it, in one batch; whether it was made now). The hub hears of it through the outbox, since the card is there whatever the hub does."""
         store, at = self.store, board_waits.now_text()
         with store.lock:
             there = self.work_of(card["id"])
             if there:
-                return there[0]["id"]
+                return there[0]["id"], False
             tie = {"id": card["id"], "link": "work-" + hashlib.sha256((press + "\n" + press).encode("utf-8")).hexdigest()[:24]}
             no, counter = next_number(store.docs["streams"], store.get("meta", "board"))
             waits = "" if fields.get("owner", store.home_session()) in (store.driver.driven_names() if store.driver else []) else " Waiting for your agent to pick it up."
             made = dict({"no": no, "title": title, "state": "idle", "createdBy": "you", "order": 0.1, "summary": "Taken from the backlog of your team." + waits, "readAt": at, "teamCard": tie}, **fields, **board_waits.touched(at))
             said = text or "Take this card from the backlog: " + title
             note = {"stream": press, "kind": "question", "askedBy": "you", "title": said[:90], "reply": said, "status": "answered", "order": board_waits.order_now(), "repliedAt": at}
+            by = card["summary"]["by"] or {}
             if give:
                 note.update(self.handed(card))
+            elif title == str(card.get("title") or "") and by.get("id") != self.shared.me():
+                note["titleBy"] = by.get("name")  # the title is a colleague's still: an agent that works without asking asks on this card (board_alone.py)
             line = {"stream": press, "item": press, "who": "you", "kind": "note", "text": said + ("\n\nWith the text of the backlog card." if give else ""), "at": at}
             store.write([counter] + [{"op": "set", "collection": name, "doc_id": press, "data": data} for name, data in (("streams", made), ("items", note), ("talk", line))])
         work = self.shared.work
@@ -126,7 +144,7 @@ class Backlog:
             if (link.get("member") or {}).get("id") == self.shared.me() and link["id"] != tie["link"]:
                 work.queue(board_links.UNLINK, {"id": card["id"], "link": link["id"]})
         work.queue(board_links.LINK, tie, **work.told(press, self.link.view()))
-        return press
+        return press, True
 
     def handed(self, card):
         """The fields of the note that hold the card's words, whole, with who wrote them. Its own words need no warning (`mine`, for board_alone.py)."""

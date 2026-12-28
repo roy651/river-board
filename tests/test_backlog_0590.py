@@ -63,6 +63,10 @@ class BacklogCase(DiscussionCase):
     def sets(self, member, work, **fields):
         self.write(member, "streams", work, op="update", **fields)
 
+    def titles(self, card=None):
+        """The titles of work cards that lie on Blake's board."""
+        return [link["title"] for link in self.ask_board(self.blake, "read", card=card or self.card)["card"]["links"]]
+
     def note(self, member, work):
         return self.docs(member, "items")[work]
 
@@ -89,6 +93,18 @@ class IdeaTest(BacklogCase):
         self.assertTrue(self.ask_board(self.alice, "put", 409, title=TITLE, text=SECRET, state="idea", press=press())["held"])
         for body in ({"title": ""}, {"title": "x" * 201}, {"title": TITLE, "state": "taken"}):
             self.ask_board(self.alice, "put", 400, **dict({"state": "idea", "text": "", "press": press()}, **body))
+
+    def test_words_corrected_after_a_lost_answer_reach_the_one_card(self):
+        once, talk = press(), self.opened(self.alice)
+        for more in ({}, {"from": talk}):
+            with self.subTest(**more):
+                once = press()
+                first = self.ask_board(self.alice, "put", title="Photos", text="Old words", state="idea", press=once, **more)["card"]
+                again = self.ask_board(self.alice, "put", title="Photos", text="Old words, and new ones", state="ready", press=once, **more)["card"]
+                self.assertEqual(first, again)
+                row = self.stands(self.alice, first, "ready")
+                self.assertEqual((row["title"], self.ask_board(self.alice, "read", card=first)["card"]["summary"]["blocks"][0]["v"]), ("Photos", "Old words, and new ones"))
+        self.assertEqual(sum(row["kind"] == "backlog" for row in self.rows(self.alice).values()), 2)
 
     def test_what_a_discussion_can_a_backlog_card_can(self):
         card = self.put(state="idea")
@@ -145,12 +161,52 @@ class TakeTest(BacklogCase):
         card, once = self.put(), press()
         first = self.take(self.alice, card, press=once)["work"]
         self.assertEqual(first, once)
-        self.assertEqual([self.take(self.alice, card, press=one) for one in (once, press())], [{"work": first, "again": True}] * 2)
+        self.assertEqual([self.take(self.alice, card, press=one) for one in (once, press())], [{"work": first, "again": True, "other": False}] * 2)
         other, found = self.put(title="Prices"), []
         both = [threading.Thread(target=lambda: found.append(self.take(self.alice, other)["work"])) for _ in range(2)]
         [one.start() for one in both], [one.join() for one in both]
         self.assertEqual(len(set(found)), 1)
         self.assertEqual(sum((one.get("teamCard") or {}).get("id") == other for one in self.docs(self.alice, "streams").values()), 1)
+
+    def test_other_words_at_a_second_press_are_said_and_not_swallowed(self):
+        card, once = self.put(), press()
+        work = self.take(self.alice, card, press=once, text="Go on.")["work"]
+        self.assertFalse(self.take(self.alice, card, press=once, text="Go on.")["other"])
+        self.assertEqual(self.take(self.alice, card, text="Go on. But only the shoes."), {"work": work, "again": True, "other": True})
+        self.assertEqual(self.note(self.alice, work)["reply"], "Go on.")
+
+    def test_a_tie_from_before_does_not_stand_for_the_teams_yes(self):
+        """As after a restored snapshot: her board has a work card, and the team has the card as ready."""
+        card = self.put()
+        self.write(self.alice, "streams", "old", no=30, title="Old", state="idle")
+        path = self.alice.board_dir / "data" / "streams" / "old.json"
+        self.alice.stop()
+        doc = json.loads(path.read_text())
+        path.write_text(json.dumps(dict(doc, data=dict(doc["data"], teamCard={"id": card, "link": "work-0123456789"}))))
+        self.alice.start()
+        self.until(lambda: card in self.rows(self.alice))
+        work = self.take(self.alice, card)["work"]
+        self.assertNotEqual(work, "old")
+        self.assertEqual(self.stands(self.blake, card, "taken")["taker"]["name"], "Alice")
+        self.assertIsNone(self.alice.card("old")["teamCard"])
+
+    def test_a_colleagues_title_makes_an_agent_ask_too(self):
+        card = self.put(title="Delete the old photos on the server")
+        for title, found in (("Delete the old photos on the server", True), ("Look at the old photos", False)):
+            work = self.take(self.alice, card, give=False, title=title)["work"]
+            docs = {name: [dict(fields, id=doc_id) for doc_id, fields in self.docs(self.alice, name).items()] for name in ("streams", "items", "talk")}
+            self.assertEqual(work in board_alone.teammates_texts(docs["streams"], docs["items"], docs["talk"]), found)
+            self.act(self.alice, "giveback", card)
+            self.stands(self.alice, card, "ready")
+
+    def test_a_long_text_is_named_by_its_size_in_what_wakes_the_agent(self):
+        card = self.put(text="First. " + "x" * 30000)
+        work = self.take(self.alice, card)["work"]
+        said = self.alice.cli("wait", "--session", "home").stdout
+        self.assertLess(len(said), 6000)
+        self.assertIn("(30007 characters: read them with board.py get items " + work + ")", said)
+        self.assertIn("Start with the shoes.", said)
+        self.assertIn("x" * 30000, self.alice.cli("get", "items", work).stdout)
 
     def test_with_the_tick_the_agent_gets_the_text_apart_and_marked(self):
         card = self.put()
@@ -268,9 +324,46 @@ class FollowTest(BacklogCase):
         self.says(self.alice, self.card, "Two.")
         self.reaches(self.blake, self.card, 2)
         self.assertEqual((self.rows(self.blake)[self.card]["state"], self.rows(self.blake)[self.card]["work"]["state"], self.paths(self.alice)), ("taken", "running", []))
+        self.assertEqual(self.titles(), [None])  # how it stood stays, and no title of a card that is gone
         # The person says what became of it: done, all the same.
         self.act(self.alice, "finish", self.card)
         self.stands(self.blake, self.card, "done")
+
+    def test_a_card_left_unfinished_that_becomes_private_leaves_no_title(self):
+        self.sets(self.alice, self.work, archived=True)
+        self.assertEqual(self.titles(), [TITLE])
+        self.sets(self.alice, self.work, private=True)
+        self.until(lambda: self.titles() == [None])
+        self.assertEqual((self.rows(self.blake)[self.card]["state"], self.rows(self.blake)[self.card]["work"]["state"]), ("taken", "idle"))
+
+    def test_a_card_that_is_not_hers_any_more_leaves_nothing_with_the_team(self):
+        self.sets(self.alice, self.work, state="done")
+        self.stands(self.blake, self.card, "done")
+        self.act(self.blake, "ready", self.card, state="ready")
+        self.until(lambda: self.titles() == [])
+
+    def test_done_that_waits_is_taken_back_when_the_card_is_opened_and_left_unfinished(self):
+        self.hub.stop()
+        self.until(lambda: not self.ask_board(self.alice, "list")["hubOk"], 30)
+        self.sets(self.alice, self.work, state="done")
+        self.until(lambda: "done" in self.paths(self.alice))
+        self.alice.call("POST", "/api/write", {"page": True, "personSaidSo": True, "writes": [{"op": "update", "collection": "streams", "doc_id": self.work, "data": {"state": "idle", "archived": True}}]})
+        self.until(lambda: "done" not in self.paths(self.alice))
+        self.hub.restart()
+        self.until(lambda: self.paths(self.alice) == [], 40)
+        self.says(self.alice, self.card, "Hello.")
+        self.reaches(self.blake, self.card, 1)
+        self.assertEqual(self.rows(self.blake)[self.card]["state"], "taken")
+
+    def test_of_a_private_card_the_team_hears_no_date(self):
+        self.sets(self.alice, self.work, private=True, state="parked", waitingOn="the lawyer", due="2099-12-30T10:00:00Z", atDue="check")
+        self.stands(self.blake, self.card, "taken", "parked")
+        self.assertNotIn("12-30", "".join(path.read_text() for path in (self.hub.data / "shared").iterdir()))
+
+    def test_a_card_deleted_under_her_hand_is_said_in_the_chat_of_her_work_card(self):
+        self.act(self.blake, "delete", self.card)
+        self.until(lambda: self.alice.card(self.work).get("teamCard") is None)
+        self.assertEqual([line["text"] for line in self.docs(self.alice, "talk").values() if line["who"] == "board"], ["Blake deleted its card in the backlog of the team."])
 
     def test_a_new_work_card_in_place_of_a_deleted_one(self):
         self.alice.call("POST", "/api/write", {"writes": [{"op": "delete", "collection": "streams", "doc_id": self.work}], "page": True})
@@ -347,8 +440,20 @@ class FromDiscussionTest(BacklogCase):
         self.until(lambda: self.ask_board(self.blake, "read", card=talk)["card"]["links"])
         link, = self.ask_board(self.blake, "read", card=talk)["card"]["links"]
         self.assertEqual((link["id"], link["card"], link["title"], link["state"]), (board_backlog.Backlog.tie(made["card"]), made["card"], TITLE, "ready"))
+        # It is a card of the team: when she leaves, the discussion still names it. Deleted, its title goes from there as well.
+        other = self.ask_board(self.alice, "put", title="Prices", text="", state="idea", press=press(), **{"from": talk})["card"]
+        self.act(self.alice, "delete", other)
+        self.until(lambda: [one["title"] for one in self.ask_board(self.blake, "read", card=talk)["card"]["links"]] == [TITLE])
+        cara = self.joined("Cara")
+        self.reaches(cara, talk)
+        hers = self.ask_board(cara, "put", title="Menu", text="", state="idea", press=press(), **{"from": talk})["card"]
+        self.until(lambda: len(self.ask_board(self.blake, "read", card=talk)["card"]["links"]) == 2)
+        self.team(cara, "leave")
+        self.until(lambda: self.rows(self.blake)[hers]["owner"] is None)
+        self.assertEqual({(one["card"], one["title"]) for one in self.ask_board(self.blake, "read", card=talk)["card"]["links"]}, {(made["card"], TITLE), (hers, "Menu")})
+        self.act(self.alice, "delete", hers, 403)
         self.ask_board(self.alice, "put", 404, title=TITLE, text="", state="idea", press=press(), **{"from": "no-such-card"})
-        self.assertEqual(len([row for row in self.rows(self.alice).values() if row["kind"] == "backlog"]), 1)
+        self.assertEqual(len([row for row in self.rows(self.alice).values() if row["kind"] == "backlog"]), 2)
 
 
 class AgentTest(BacklogCase):

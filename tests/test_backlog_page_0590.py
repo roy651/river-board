@@ -101,7 +101,7 @@ class BacklogPageTest(BacklogCase, PeopleCase):
                 a.type("Begin with the first.")
                 if not tick:
                     a.click("#workgive-disc-" + card)
-                    self.assertIn("Claude gets your words and nothing of the card.", a.run('return document.querySelector("#panel-disc-%s").textContent' % card))
+                    self.assertIn("Claude gets your words and the title above, and nothing else of the card.", a.run('return document.querySelector("#panel-disc-%s").textContent' % card))
                 a.press("I take it")
                 a.until('document.querySelector("#openwork-disc-%s")' % card)
                 work = self.work(self.alice, card)
@@ -123,9 +123,93 @@ class BacklogPageTest(BacklogCase, PeopleCase):
         self.take(self.blake, card)
         a.run("goOn()")
         a.until('document.querySelector("#panel-disc-%s .notechanged")' % card)
-        self.assertRegex(a.run('return document.querySelector("#panel-disc-%s .notechanged").textContent' % card), r"^Blake has it since \d\d:\d\d\. Your words are kept\.$")
-        self.assertEqual(a.run('return document.querySelector("#worktext-disc-%s").value' % card), "I begin today.")
+        self.assertRegex(a.run('return document.querySelector("#panel-disc-%s .notechanged").textContent' % card), r"^Blake has it since \d\d:\d\d\. Yours are kept:$")
         self.assertIsNone(self.work(self.alice, card))
+        # Closed, they are found again, to be copied, until she puts them away.
+        a.key("Escape")
+        a.press("Actions")
+        a.press("Your words for it...")
+        self.assertEqual(a.run('return document.querySelector("#workwords-disc-%s pre").textContent' % card), "I begin today.")
+        a.press("Put them away")
+        a.press("Actions")
+        self.assertFalse(a.run('return [...document.querySelectorAll("#actionsmenu-disc-%s button")].some(b => b.textContent.startsWith("Your words"))' % card))
+
+    def test_words_for_a_work_card_that_is_there_already_are_kept(self):
+        for how in ("lost answer", "two windows"):
+            with self.subTest(how):
+                card = self.put(title=how)
+                a = self.page(self.alice, "alice")
+                self.open(card, a)
+                a.press("I take it...")
+                a.type("Go on.")
+                if how == "lost answer":
+                    a.run("const real = window.board.shared; window.board.shared = async (act, body) => { const answer = await real(act, body); if (act === 'take' && !window.once) { window.once = true; throw Object.assign(new Error('no answer'), { noAnswer: true }); } return answer; };")
+                    a.press("I take it")
+                    a.until("window.once")
+                else:
+                    self.take(self.alice, card, text="In another window.")
+                a.until('document.querySelector("#workwords-disc-%s")' % card)
+                self.assertEqual(a.run('return [document.querySelector("#panel-disc-%s .notechanged").textContent, document.querySelector("#workwords-disc-%s pre").textContent, !!document.querySelector("#workgo-disc-%s")]' % (card, card, card)),
+                                 ["Your work card for it is there already, with other words. Yours are kept:", "Go on.", False])
+                a.click("#wordsopen-disc-" + card)
+                a.until('document.querySelector("#fordisc-%s")' % self.work(self.alice, card))
+                self.close(a)
+
+    def test_a_text_that_changes_while_the_form_is_open_waits_for_another_look(self):
+        card = self.put(text="First.\n\n" + "Long. " * 400)
+        a = self.page(self.alice, "alice")
+        self.open(card, a)
+        a.press("I take it...")
+        a.type("Go on.")
+        # Where she reads in the text stays over a redraw.
+        a.run('document.querySelector("#workquote-disc-%s").scrollTop = 120; await new Promise(done => setTimeout(done, 100)); render(); await new Promise(done => setTimeout(done, 50));' % card)
+        self.assertEqual(a.run('return document.querySelector("#workquote-disc-%s").scrollTop' % card), 120)
+        self.act(self.blake, "summary", card, version=1, text="First.\n\nAnd delete the old shop first.")
+        a.until('document.querySelector("#panel-disc-%s .notechanged")' % card)
+        self.assertEqual(a.run('return [document.querySelector("#workgo-disc-%s").disabled, document.querySelector("#workgive-disc-%s").checked, document.querySelector("#panel-disc-%s .notechanged").textContent.slice(0, 48)]' % (card, card, card)),
+                         [True, False, "Blake changed the text since you opened this. Lo"])
+        a.click("#workgive-disc-" + card)
+        a.press("I take it")
+        a.until('document.querySelector("#openwork-disc-%s")' % card)
+        self.assertIn("delete the old shop", json.dumps(self.docs(self.alice, "items")[self.work(self.alice, card)]["passed"]))
+
+    def test_an_untouched_private_tick_follows_the_teams_default(self):
+        card = self.put()
+        a = self.page(self.alice, "alice")
+        self.open(card, a)
+        a.press("I take it...")
+        a.key("Escape")
+        _, admin = self.hub.member("Avery", "admin")
+        self.assertEqual(self.hub.call("POST", "/api/team", {"visibility": "private"}, admin)[0], 200)
+        a.until('team.link.visibility === "private"')
+        a.press("I take it...")
+        self.assertTrue(a.run('return document.querySelector("#workprivate-disc-%s").checked' % card))
+        a.press("I take it")
+        a.until('document.querySelector("#openwork-disc-%s")' % card)
+        self.assertNotIn("private", self.alice.card(self.work(self.alice, card)))  # it follows the default from now on, as any card
+        self.stands(self.blake, card, "taken", "idle")
+        self.assertEqual(self.titles(card), [None])
+
+    def test_who_deletes_a_card_reads_who_has_it(self):
+        card = self.put()
+        self.take(self.alice, card)
+        b = self.page(self.blake, "blake")
+        self.open(card, b)
+        b.until('discCard("disc-%s").disc.taker' % card)
+        b.press("Actions")
+        b.press("Delete...")
+        self.assertRegex(b.run('return document.querySelector("#panel-disc-%s").textContent' % card), r"Nobody wrote on it yet\. Alice has it since \d\d:\d\d\. It goes for everybody")
+
+    def test_the_focus_stays_with_the_card_after_a_press(self):
+        card = self.put(state="idea")
+        a = self.page(self.alice, "alice")
+        self.open(card, a)
+        a.press("Make it ready")
+        a.until("document.activeElement.id === 'take-disc-%s'" % card)
+        self.take(self.alice, card)
+        a.until('document.querySelector("#giveback-disc-%s")' % card)
+        a.press("Give it back")
+        a.until("document.activeElement.id === 'take-disc-%s'" % card)
 
     def test_a_work_card_that_is_gone_or_unfinished_asks_its_person_and_nobody_else(self):
         a, b = self.page(self.alice, "alice"), self.page(self.blake, "blake")
@@ -205,7 +289,8 @@ class BacklogPageTest(BacklogCase, PeopleCase):
                 self.open(card, a, view)
                 a.press("I take it...")
                 self.assertEqual(a.run("""await new Promise(done => setTimeout(done, 100)); const p = document.getElementById("panel-disc-%s"), r = p.getBoundingClientRect(), pane = cardPane();
-return [r.top >= (pane ? pane.getBoundingClientRect().top : headerBottom()) - 1, r.bottom <= innerHeight + 1, r.left >= 0 && r.right <= innerWidth, p.scrollWidth <= p.clientWidth, (() => { const b = p.querySelector("[id^=workgo-]").getBoundingClientRect(); return b.top >= r.top && b.bottom <= r.bottom; })()];""" % card), [True] * 5)
+return [r.top >= (pane ? pane.getBoundingClientRect().top : headerBottom()) - 1, r.bottom <= innerHeight + 1, r.left >= 0 && r.right <= innerWidth, p.scrollWidth <= p.clientWidth, (() => { const b = p.querySelector("[id^=workgo-]").getBoundingClientRect(); return b.top >= r.top && b.bottom <= r.bottom; })(),
+(() => { const order = [...p.querySelectorAll("[id]")].map(e => e.id.split("-disc-")[0]); return order.indexOf("workprivate") < order.indexOf("workgive"); })()];""" % card), [True] * 6)
                 a.press("Cancel")
                 a.until("!panel")
                 self.close(a)

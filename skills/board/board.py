@@ -1345,6 +1345,22 @@ def who_wrote(item, card):
     return board_notes.and_words(list(dict.fromkeys(writers))) + did + " (" + (card_label(card) or "a card") + ")"
 
 
+HANDED_MOST = 8000  # characters of the words handed over that a wake prints. An agent's hooks hand on about 10,000 in one piece, and what waits behind them would be lost
+
+
+def handed_over(item):
+    """`passed` of a reply as the wake prints it: a long text by its size and the command that reads it. An agent whose commands cannot reach the board gets it whole."""
+    if os.environ.get(board_hooks.DRIVEN_VARIABLE) and not board_hooks.shell_reaches_board():
+        return item["passed"]
+    room, found = HANDED_MOST, []
+    for one in item["passed"]:
+        text = str(one.get("text") or "")
+        fits = len(text) <= room
+        room -= len(text) if fits else 0
+        found.append(one if fits else dict(one, text="(" + str(len(text)) + " characters: read them with board.py get items " + item["id"] + ")"))
+    return found
+
+
 def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(), read=(None, None, None), overview=None, shared=False, home="", quota=(), named=()):
     echo = "on" if meta.get("echoReplies") is True else "off"
     counts = []
@@ -1410,7 +1426,7 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
         if files:
             fields["files"] = files
         if item.get("passed"):  # a teammate's words, which the person hands over with this reply (board_team.pass_on, board_ask.py)
-            fields.update({key: item[key] for key in ("todo", "passedSays") if item.get(key)}, passed=item["passed"])
+            fields.update({key: item[key] for key in ("todo", "passedSays") if item.get(key)}, passed=handed_over(item))
         if isinstance(item.get("keep"), dict):  # Keep this: the person asks for a title, a sentence and tags
             fields.update(board_keep.wake_fields(item["keep"], "python3 " + shlex.join([str(Path(__file__).resolve()), "--project", str(attachments.parents[2])])))
         if isinstance(item.get("waited"), dict):  # a card that goes on, by itself or because the person said so

@@ -199,6 +199,41 @@ class AskPageTest(PageCase):
         a.until(words + '.includes("The summary is cut.")')
         self.assertTrue(next(one for one in self.item(self.asks(card)["asked"])["passed"] if one["what"] == "summary")["text"].endswith(" (cut)"))
 
+    def test_a_question_is_no_post_while_the_discussion_is_not_read_yet(self):
+        card = self.talk()
+        self.answers(self.asks(card)["asked"], "The calm one.")
+        a = self.page(self.alice, "alice")
+        self.open(card, a)
+        a.press("Ask again")
+        a.run("const real = window.board.shared; window.board.shared = (act, body) => act === 'read' ? Promise.reject(new Error('not now')) : real(act, body); delete discWhole['%s']; render();" % card)
+        a.until('!document.querySelector("#askagent-disc-%s")' % card)
+        a.click("#ask-disc-" + card)
+        a.key("Enter")
+        a.run("await new Promise(done => setTimeout(done, 400))")
+        self.assertEqual(a.run('return [document.querySelector("#ask-disc-%s").value, document.querySelector("#post-disc-%s").className]' % (card, card)), [QUESTION, ""])
+        self.assertEqual(len(self.texts(self.blake, card)), 1)
+
+    def test_a_changed_answer_that_stood_in_the_question_alone_stays_too(self):
+        card = self.talk()
+        asked = self.asks(card)["asked"]
+        self.alice.cli("update", "items", asked, "--data", json.dumps({"answer": "The calm one.", "status": "closed", "seenAt": self.item(asked)["repliedAt"]}))
+        a = self.page(self.alice, "alice")
+        self.open(card, a)
+        a.press("Change it first")
+        a.type(" I think.")
+        self.says(self.alice, card, "The calm one.", asked=asked)
+        a.until("state.asked.items.some(item => item.away)")
+        self.assertEqual(a.run('render(); return document.querySelector("[id^=saytext-]").value'), "The calm one. I think.")
+
+    def test_a_right_click_does_not_stop_the_drawing(self):
+        a = self.page(self.alice, "alice")
+        for more in ({"button": "right", "buttons": 2}, {"button": "left", "buttons": 1, "modifiers": 2}):
+            a.browser.send("Input.dispatchMouseEvent", a.page, type="mousePressed", x=600, y=300, clickCount=1, **more)  # its release never comes
+            self.assertFalse(a.run("return !!state.pressing"), more)
+            a.browser.send("Input.dispatchMouseEvent", a.page, type="mouseReleased", x=600, y=300, clickCount=1, **dict(more, buttons=0))
+        a.run("state.pressing = true; document.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }))")
+        self.assertFalse(a.run("return state.pressing"))
+
     def test_the_session_stays_with_the_words(self):
         self.write(self.alice, "streams", "docs", no=20, title="Docs", state="idle", owner="docs")
         card, other = self.talk(), self.talk("Prices")
