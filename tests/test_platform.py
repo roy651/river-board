@@ -196,9 +196,10 @@ class WindowsTest(unittest.TestCase):
         run.assert_not_called()
 
     def test_utf8_console(self):
-        streams = mock.Mock(), mock.Mock()
-        with on_windows(), mock.patch.object(sys, "stdout", streams[0]), mock.patch.object(sys, "stderr", streams[1]):
+        streams, given = (mock.Mock(), mock.Mock()), mock.Mock()
+        with on_windows(), mock.patch.object(sys, "stdout", streams[0]), mock.patch.object(sys, "stderr", streams[1]), mock.patch.object(sys, "stdin", given):
             board_platform.utf8_console()
+        given.reconfigure.assert_called_once_with(encoding="utf-8", errors="replace")
         for stream in streams:
             stream.reconfigure.assert_called_once_with(encoding="utf-8")
         with mock.patch.object(os, "name", "posix"), mock.patch.object(sys, "stdout", streams[0]):

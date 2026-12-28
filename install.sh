@@ -18,6 +18,8 @@
 #   --app <path>      where River Board's files go, in place of ~/.river-board/app
 #   --uninstall       take River Board out again. Your boards stay.
 #
+# On Windows it runs in Git Bash, which comes with Git for Windows (https://git-scm.com/download/win), not in PowerShell or cmd.
+#
 # This script finds python3 and fetches River Board into a temporary folder. The rest is in
 # skills/board/board_install.py: it says what it will write, and asks before it writes anything.
 # No sudo, no change to your shell's files, nothing sent anywhere.
@@ -41,9 +43,25 @@ works() {
   esac
 }
 
+# On Windows python3 is often only a stand-in that opens the Microsoft Store, and Python itself is python or py.
+find_python() {
+  python=python3
+  case "$(uname -s)" in
+    MINGW* | MSYS* | CYGWIN*) windows=yes ;;
+    *)
+      works python3
+      return
+      ;;
+  esac
+  for name in python3 python py; do
+    python=$("$name" -c 'import sys; sys.stdout.write(sys.executable.replace(chr(92), "/"))' 2>/dev/null </dev/null) && [ -n "$python" ] && return
+  done
+  return 1
+}
+
 # within <seconds> <command>: ends a command that takes longer.
 within() {
-  python3 -c 'import subprocess, sys
+  "$python" -c 'import subprocess, sys
 try:
     sys.exit(subprocess.run(sys.argv[2:], timeout=float(sys.argv[1])).returncode)
 except subprocess.TimeoutExpired:
@@ -93,10 +111,11 @@ main() {
     set -- "$@" "$argument"
   done
 
-  works python3 ||
-    stop "River Board needs python3, and it is not on this machine. Install it from https://www.python.org/downloads, then run this line again."
-  python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' ||
-    stop "River Board needs Python 3.9 or later, and python3 here is $(python3 --version 2>&1). Install a newer one from https://www.python.org/downloads, then run this line again."
+  windows=''
+  find_python ||
+    stop "River Board needs python3, and it is not on this machine. Install it from https://www.python.org/downloads${windows:+ (tick \"Add python.exe to PATH\" there, and open a new Git Bash after it)}, then run this line again."
+  "$python" -c 'import sys; sys.exit(sys.version_info < (3, 9))' ||
+    stop "River Board needs Python 3.9 or later, and python3 here is $("$python" --version 2>&1). Install a newer one from https://www.python.org/downloads, then run this line again."
 
   temporary=$(mktemp -d "${TMPDIR:-/tmp}/river-board.XXXXXX")
   trap 'rm -rf "$temporary"' EXIT
@@ -108,8 +127,16 @@ main() {
   [ -f "$temporary/copy/$installer" ] ||
     stop "What came from $source is not River Board with an installer. Try again later."
 
+  # A Python for Windows cannot open /dev/tty. There the terminal is its standard input, and the link is in a file of the temporary
+  # folder, which is the person's own.
+  if [ -n "$windows" ] && (: </dev/tty) 2>/dev/null; then
+    printf '%s\n' "$link" >"$temporary/link"
+    "$python" -B "$temporary/copy/$installer" --archive "$temporary/copy.tar.gz" --terminal "$temporary/link" "$@" </dev/tty
+    return
+  fi
+
   # printf is part of the shell, so this starts no other process with the link in its arguments.
-  printf '%s\n' "$link" | python3 -B "$temporary/copy/$installer" --archive "$temporary/copy.tar.gz" "$@"
+  printf '%s\n' "$link" | "$python" -B "$temporary/copy/$installer" --archive "$temporary/copy.tar.gz" "$@"
 }
 
 # A download that breaks off runs nothing: the shell reads to the closing brace first. The script itself is on the standard

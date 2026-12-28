@@ -1411,7 +1411,7 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
         if item.get("passed"):  # a teammate's words, which the person hands over with this reply (board_team.pass_on)
             fields["passed"] = item["passed"]
         if isinstance(item.get("keep"), dict):  # Keep this: the person asks for a title, a sentence and tags
-            fields.update(board_keep.wake_fields(item["keep"], "python3 " + shlex.join([str(Path(__file__).resolve()), "--project", str(attachments.parents[2])])))
+            fields.update(board_keep.wake_fields(item["keep"], board_platform.python_name() + " " + shlex.join([str(Path(__file__).resolve()), "--project", str(attachments.parents[2])])))
         if isinstance(item.get("waited"), dict):  # a card that goes on, by itself or because the person said so
             by = (item.get("waited") or {}).get("blockedBy") or {}
             fields.update(unblocked=True, by=(str(by.get("label") or "") + " " + str(by.get("title") or "")).strip())
@@ -3176,7 +3176,7 @@ def board_names(entry):
 
 def command_with_project(project):
     """The command this process runs, with --project <project> in front of it."""
-    return "python3 " + shlex.join([str(HERE / "board.py"), "--project", str(project)] + sys.argv[1:])
+    return board_platform.python_name() + " " + shlex.join([str(HERE / "board.py"), "--project", str(project)] + sys.argv[1:])
 
 
 told_no_pointer = []   # the line of a board found through the record, once it is printed

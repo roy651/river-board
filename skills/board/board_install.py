@@ -35,7 +35,6 @@ import shutil
 import subprocess
 import sys
 import tarfile
-import termios
 import time
 from pathlib import Path
 
@@ -105,6 +104,9 @@ def listed(names):
 
 def ask(question):
     """The person's answer. The terminal is asked, since the script itself comes on the standard input. None without one."""
+    if board_platform.windows():
+        return ask_on_windows(question) if TERMINAL_GIVEN else None
+    import termios
     try:
         with open("/dev/tty", "r+b", buffering=0) as terminal:
             termios.tcflush(terminal, termios.TCIFLUSH)  # what was typed before the question is no answer to it
@@ -114,10 +116,26 @@ def ask(question):
         return None
     except KeyboardInterrupt:
         answer = ""
-    if not answer:  # Ctrl-C or Ctrl-D, where Enter gives a line end
+    return answer_in(answer)
+
+
+TERMINAL_GIVEN = []   # on Windows, once install.sh gave the terminal as the standard input (--terminal)
+
+
+def ask_on_windows(question):
+    """The same on Windows, where Python can open no /dev/tty and no console in Git Bash's own window."""
+    print(question + " ", end="", flush=True)
+    try:
+        return answer_in(sys.stdin.readline())
+    except KeyboardInterrupt:
+        return answer_in("")
+
+
+def answer_in(line):
+    if not line:  # Ctrl-C or Ctrl-D, where Enter gives a line end
         print("")
         raise Stop(LATER)
-    return answer.strip().lower()
+    return line.strip().lower()
 
 
 # The agents.
@@ -163,7 +181,7 @@ def find_agents(asked):
 def git(folder, *arguments):
     """What a git command prints in the folder, or None when git is missing or says no."""
     try:
-        done = subprocess.run(["git", "--no-optional-locks", "-C", str(folder), *arguments], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        done = subprocess.run(["git", "--no-optional-locks", "-C", str(folder), *arguments], stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
     return done.stdout if done.returncode == 0 else None
@@ -263,8 +281,8 @@ def put_app(app, commit):
                 old.rename(app)
             raise
     finally:
-        shutil.rmtree(building, ignore_errors=True)
-        shutil.rmtree(old, ignore_errors=True)
+        board_platform.remove_tree(building, ignore_errors=True)
+        board_platform.remove_tree(old, ignore_errors=True)
 
 
 def clear_leftovers(app):
@@ -273,7 +291,7 @@ def clear_leftovers(app):
         for left in app.parent.glob(name + "*"):
             number = left.name[len(name):]
             if number.isdigit() and not board_platform.process_alive(int(number)):
-                shutil.rmtree(left, ignore_errors=True)
+                board_platform.remove_tree(left, ignore_errors=True)
 
 
 # The project folder and its board.
@@ -333,7 +351,7 @@ def run_board(plugin, project, *arguments, adapter=None, quiet=False):
     if quiet:
         environment["RIVER_BOARD_NO_BROWSER"] = "1"
     return subprocess.run([sys.executable, str(plugin / "skills" / "board" / "board.py"), "--project", str(project), *arguments],
-                          stdin=subprocess.DEVNULL, capture_output=True, text=True, env=environment)
+                          stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", env=environment)
 
 
 def make_board(plugin, project, title, adapter):
@@ -641,7 +659,7 @@ def uninstall(args):
         if record:
             leaving = app.with_name(".river-board-old-" + str(os.getpid()))
             app.rename(leaving)
-            shutil.rmtree(leaving)
+            board_platform.remove_tree(leaving)
         own = Path.home().resolve() / ".river-board"
         if app.parent == own:
             if not claude and not any(board_init.copy_in_use(name) for name in ("codex", "bob")):
@@ -669,7 +687,11 @@ def main():
     parser.add_argument("--uninstall", action="store_true", help="take River Board out again; the boards stay")
     parser.add_argument("--by-board", action="store_true", help=argparse.SUPPRESS)  # the board's own Update now (board_update_now.py)
     parser.add_argument("--archive", help=argparse.SUPPRESS)
+    parser.add_argument("--terminal", help=argparse.SUPPRESS)  # on Windows: the standard input is the terminal, and this file has the invite link
     args = parser.parse_args()
+    board_platform.utf8_console()
+    if args.terminal:
+        TERMINAL_GIVEN.append(True)
     sys.stdout.reconfigure(line_buffering=True)  # what goes wrong is on the other stream, and comes after
     if hasattr(os, "geteuid") and os.geteuid() == 0 and os.environ.get("SUDO_USER"):
         print("Nothing was changed: River Board belongs to you, not to the system. Run the line again without sudo.", file=sys.stderr)
@@ -681,12 +703,12 @@ def main():
         if args.join:
             if args.uninstall:
                 raise Stop("Nothing was changed: --uninstall and --join do not go together.")
-            args.join, problem = board_join.read_link()
+            args.join, problem = board_join.read_link(args.terminal)
             if problem:
                 raise Stop(problem)
         if args.uninstall and args.agent:
-            raise Stop("Nothing was changed: --uninstall takes River Board out whole, for every agent. For one agent alone, run its undo: python3 "
-                       + shlex.quote(str(app_folder(args) / SKILL / "board.py")) + " init --undo --agent " + args.agent[0] + " --yes")
+            raise Stop("Nothing was changed: --uninstall takes River Board out whole, for every agent. For one agent alone, run its undo: " + board_platform.python_name() + " "
+                       + board_platform.typed(app_folder(args) / SKILL / "board.py") + " init --undo --agent " + args.agent[0] + " --yes")
         return uninstall(args) if args.uninstall else install(args)
     except Stop as stop:
         print(str(stop), file=sys.stderr)

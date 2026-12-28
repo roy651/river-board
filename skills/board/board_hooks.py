@@ -618,6 +618,7 @@ def board_line(adapter, hook, sid, folder, server=None):
 
 def start(hook):
     import board
+    import board_platform
     adapter, sid, server, folder, session, hook_folder = server_of(hook)
     note_session(adapter, folder, hook)
     line = board_line(adapter, hook, sid, folder, server)
@@ -630,13 +631,13 @@ def start(hook):
         seen(server, sid, "start", hook_folder, session)
     except OSError:
         if adapter.REPLIES_THROUGH_HOOKS:
-            down = "river-board: this folder has a board, but its server is not running. Run: python3 " + str(BOARD_SCRIPT) + " start"
+            down = "river-board: this folder has a board, but its server is not running. Run: " + board_platform.python_name() + " " + board_platform.typed(BOARD_SCRIPT) + " start"
             return adapter.hook_output("start", joined(down, rules, list_beside(folder, sid, hook, rules, down, "")))
         return line
     if not adapter.REPLIES_THROUGH_HOOKS:
         return line
     status = captured(board.status, without_teammates_cards(board.read_board(server)), session, board.pointer(folder).get("session"))
-    scripts = " The board's scripts folder is " + str(BOARD_SCRIPT.parent) + " (run python3 " + str(BOARD_SCRIPT) + " <command>)."
+    scripts = " The board's scripts folder is " + str(BOARD_SCRIPT.parent) + " (run " + board_platform.python_name() + " " + board_platform.typed(BOARD_SCRIPT) + " <command>)."
     if os.environ.get(DRIVEN_VARIABLE) and not shell_reaches_board():
         scripts = ""
     text = "river-board: this folder works on a board as session " + str(session) + "." + scripts + " Its status:\n" + status

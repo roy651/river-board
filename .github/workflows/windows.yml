@@ -13,12 +13,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  look:
+  bob:
+    name: The one line with IBM Bob, Python ${{ matrix.python }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Tests
+        run: python -m unittest discover -v -s tests -p test_windows_bob.py
+
+  terminal:
     runs-on: windows-latest
     timeout-minutes: 20
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,37 +43,5 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: The machine
-        run: |
-          uname -a; type -a python python3 py node git bash sh curl tar cmd powershell mktemp || true
-          python --version; node --version; git --version; git config --show-origin --get-all core.autocrlf || true
-          python -c "import sys, locale; print(sys.executable, locale.getpreferredencoding(), sys.stdout.encoding)"
-          ls /c/msys64/usr/bin/{script,expect,python3}* "/c/Program Files/Git/usr/bin/"{script,mintty,winpty}* 2>&1 || true
-          file install.sh; echo "$HOME $USERPROFILE $TMPDIR $TEMP"
-      - name: As reported
-        continue-on-error: true
-        run: bash tests/windows/look.sh as-it-is
-      - name: With the smallest mend
-        continue-on-error: true
-        run: bash tests/windows/look.sh mended
-      - name: The board after it
-        if: always()
-        continue-on-error: true
-        run: python tests/windows/look.py
-      - name: Uninstall
-        if: always()
-        continue-on-error: true
-        run: bash tests/windows/look.sh uninstall
-
-  count:
-    runs-on: windows-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - run: python tests/windows/count.py
+      - run: pip install --quiet pywinpty
+      - run: python -X utf8 tests/windows/terminal.py

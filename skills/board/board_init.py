@@ -96,7 +96,8 @@ def chosen(found, given):
     return found if answer == "all" else [answer] if answer in found else []
 
 
-COPY_NAMED = re.compile(r'(?:"((?:[^"\\]|\\.)*)|\s(/\S*))/skills/board/board_hooks\.py')   # river-board's folder in a hook's command
+SLASH = r"(?:/|\\\\)"   # earlier versions wrote a path of Windows with its backslashes, each twice
+COPY_NAMED = re.compile(r'(?:"((?:[^"\\]|\\.)*)|\s(/\S*))' + SLASH + "skills" + SLASH + "board" + SLASH + r"board_hooks\.py")   # river-board's folder in a hook's command
 
 
 def copy_in_use(name):

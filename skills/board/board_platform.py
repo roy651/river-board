@@ -6,10 +6,12 @@ docstring which side it serves. fcntl and msvcrt exist on one side only, so they
 kernel32 go through kernel32() and last_error(), so tests can put stand-ins in their place on any system.
 """
 
+import contextlib
 import ctypes
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -35,8 +37,10 @@ def windows():
 
 def utf8_console():
     """On Windows, Python writes to a pipe in the locale's code page, such as cp1252, and stops at the first character
-    it cannot encode: a reply in Hebrew or with an emoji would end the command. There the output is made UTF-8."""
+    it cannot encode: a reply in Hebrew or with an emoji would end the command. It reads a pipe the same way, and what an agent
+    hands to a hook is UTF-8. There all three are made UTF-8."""
     if windows():
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
         sys.stdout.reconfigure(encoding="utf-8")
         sys.stderr.reconfigure(encoding="utf-8")
 
@@ -402,9 +406,11 @@ def terminate(pid):
 
 def quoted_for_hooks(path):
     """A path as a hook's command has it: in double quotes, with what a POSIX shell reads inside them escaped. Letters outside
-    ASCII stay as they are, since the shell does not read JSON's \\u escapes."""
-    text = json.dumps(str(path), ensure_ascii=False)
-    return text if windows() else text.replace("$", "\\$").replace("`", "\\`")
+    ASCII stay as they are, since the shell does not read JSON's \\u escapes. On Windows it has forward slashes, which cmd,
+    PowerShell and Git Bash all take inside quotes."""
+    if windows():
+        return '"' + str(path).replace("\\", "/") + '"'
+    return json.dumps(str(path), ensure_ascii=False).replace("$", "\\$").replace("`", "\\`")
 
 
 def path_in_hook(text):
@@ -414,6 +420,30 @@ def path_in_hook(text):
         return json.loads('"' + plain + '"')
     except ValueError:
         return plain
+
+
+def python_name():
+    """What starts Python in the person's shell, for a command the board tells them or their agent. On Windows `python3` is often only
+    a stand-in that opens the Microsoft Store, so a name counts there when it leads to the Python that runs this."""
+    if not windows():
+        return "python3"
+    here = os.path.dirname(sys.executable)
+    names = [name for name in ("python3", "python") if os.path.dirname(shutil.which(name) or "") == here]
+    return names[0] if names else "py"
+
+
+def typed(path):
+    """A path in such a command, in quotes where it needs them. On Windows with forward slashes, since Git Bash drops a backslash."""
+    return shlex.quote(str(path).replace("\\", "/") if windows() else str(path))
+
+
+def remove_tree(folder, ignore_errors=False):
+    """shutil.rmtree. Windows removes no file that is read-only, as those in a .git folder are, so there each is made writable first."""
+    if windows():
+        for path in Path(folder).rglob("*"):
+            with contextlib.suppress(OSError):
+                path.chmod(0o666)
+    shutil.rmtree(folder, ignore_errors=ignore_errors)
 
 
 def open_in_browser(url):

@@ -25,6 +25,7 @@ import secrets
 import shlex
 import shutil
 import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -263,7 +264,18 @@ HANDLER_KEYS = {"command": {"type", "command", "env", "timeout", "disabled"},
 
 
 def hook_command(hooks_script, event):
-    return "python3 " + board_platform.quoted_for_hooks(hooks_script) + " " + event + " --agent bob"
+    """Bob runs it with `sh -c`, on Windows with `cmd /c`. There it names the Python that runs this, since `python3` is often none."""
+    python = board_platform.quoted_for_hooks(sys.executable) if board_platform.windows() else "python3"
+    return python + " " + board_platform.quoted_for_hooks(hooks_script) + " " + event + " --agent bob"
+
+
+def runs_copy(command, hooks_script, event):
+    """Whether a hook's command is the one init writes. On Windows with any Python that is still on the machine."""
+    wanted = hook_command(hooks_script, event)
+    if not board_platform.windows():
+        return command == wanted
+    given, needed = (re.fullmatch(r'"([^"]*)"( .*)', text) for text in (str(command), wanted))
+    return bool(given) and given.group(2) == needed.group(2) and Path(given.group(1)).is_file()
 
 
 def hooks_config(hooks_script):
@@ -345,7 +357,7 @@ def hooks_check(project, hooks_script):
     folder trust check (more_checks)."""
     folder, wanted = plugin_folder(), plugin_files(hooks_script)
     hooks_file, skill = folder / "hooks" / "hooks.json", folder / "skills" / "board" / "SKILL.md"
-    fix = "Run: python3 " + str(Path(hooks_script).with_name("board.py")) + " init --agent bob --yes"
+    fix = "Run: " + board_platform.python_name() + " " + board_platform.typed(Path(hooks_script).with_name("board.py")) + " init --agent bob --yes"
     if not is_river_board_plugin(folder):
         return False, "no river-board plugin in " + str(folder) + " (its plugin.json is missing or names another plugin)", fix
     config = agent_claude.read_json(hooks_file)
@@ -359,7 +371,7 @@ def hooks_check(project, hooks_script):
     missing = [name for name in HOOK_EVENTS if not any(is_ours(h) for h in handlers[name])]
     if missing or not skill.is_file():
         return False, "missing in " + str(folder) + ": " + ", ".join(missing + ([] if skill.is_file() else ["the board skill"])), fix
-    if any(not any(h.get("command") == hook_command(hooks_script, event) for h in handlers[name]) for name, event in HOOK_EVENTS.items()):
+    if any(not any(runs_copy(h.get("command"), hooks_script, event) for h in handlers[name]) for name, event in HOOK_EVENTS.items()):
         return False, "the hooks in " + str(hooks_file) + " run another copy of river-board", fix
     if skill.read_bytes() != wanted["skills/board/SKILL.md"]:
         return False, "the skill in " + str(skill) + " is not this copy's (river-board changed since init)", fix
