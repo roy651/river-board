@@ -3299,7 +3299,7 @@ console.log(JSON.stringify({ alone, oneSession, two, chosen, keptOnRedraw: keptO
     def session_tabs_script(self, page):
         """The session tabs row with the stand-in document: handlers kept per event, focus, and ids found in the row."""
         consts = [line for line in page.splitlines() if line.startswith(("const SESSION_LABEL_MAX", "const relabeling", "const SERVER_DOWN", "let closingTab", "let areaChange", "let panelKey", "let relabelFrom") + LISTENING_CONSTS)]
-        names = ["facts", "unseen", "drawTabs", "areaChangeForm", "focusFirst", "plural", "tabLabelBox", "saveTabLabel", "fail", "clearSendFailure", "openPlacePanel", "closePlacePanel", "panelPlace", "sessionWord", "drawPlacePanel", "placeActions", "openCardsOf", "closeTabQuestion",
+        names = ["facts", "unseen", "drawTabs", "areaChangeForm", "focusFirst", "plural", "tabLabelBox", "saveTabLabel", "fail", "clearSendFailure", "openPlacePanel", "closePlacePanel", "panelPlace", "sessionWord", "drawPlacePanel", "placeSees", "placeActions", "openCardsOf", "closeTabQuestion",
                  "closeTabAsk", "closeSessionTab"]
         return self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 document.createTextNode = (text) => String(text);
@@ -3313,10 +3313,11 @@ globalThis.localStorage = { getItem: (k) => k in stored ? stored[k] : null, setI
 const row = new FakeNode("div");
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
 // The panel of a tab's i: its parts, as the page's markup has them, and the dialog around them.
-const panelParts = ["sessionTitle", "placeFacts", "sessionBody", "placeDo"].map(id => Object.assign(new FakeNode("div"), { id }));
+const panelParts = ["sessionTitle", "placeFacts", "sessionBody", "placeSees", "placeDo"].map(id => Object.assign(new FakeNode("div"), { id }));
 const sessionDialog = { open: false, showModal() { this.open = true; }, close() { this.open = false; }, focus() {} };
 function placePlacePanel() {}
 function sessionDetail() { return []; }
+function whoSees() { return null; }  // no team here: test_private_boards_page_0600 has one
 FakeNode.prototype.isEqualNode = () => false;
 FakeNode.prototype.cloneNode = function () { return new FakeNode(this.tag); };
 Object.defineProperty(FakeNode.prototype, "childNodes", { get() { return this.children; } });

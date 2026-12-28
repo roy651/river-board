@@ -56,6 +56,7 @@ import board_notes
 import board_overview
 import board_phone_helper
 import board_platform
+import board_private
 import board_agent_asks
 import board_passed
 import board_results
@@ -333,10 +334,14 @@ STAND_IN = """
     moveUnder: (card, parent) => call("POST", "/api/move-under", { card, parent }),
     // "Move to area...": {card, area (an entry's id) or session (its own area), subs} -> {moved, item}. A card that
     // changes session gets a `moved` item, which wakes that session's waiter.
-    moveToArea: (body) => call("POST", "/api/move-area", body),
+    moveToArea: (body) => call("POST", "/api/move-area", Object.assign({ page: true }, body)),
     // The areas: {action: "add", name, session}, {action: "rename", id, name}, {action: "give", id, session} or
     // {action: "close", id}. The server moves the area's cards along.
-    changeAreas: (body) => call("POST", "/api/areas", body),
+    changeAreas: (body) => call("POST", "/api/areas", Object.assign({ page: true }, body)),
+    // Who sees the cards of a board (board_private.py), {area or session, private}: `ask` gives what the question says, {cards, tracked,
+    // linked} before it becomes private, and {people, cards, held, own, seen} before the team sees it. `ask` with {card, area or session,
+    // subs} is about a move there, and moveToArea takes its `seen` as `open`. `set` is the press, with `seen` when the team sees it then.
+    whoSees: { ask: (body) => call("POST", "/api/who-sees/ask", Object.assign({ page: true }, body)), set: (body) => call("POST", "/api/who-sees/set", Object.assign({ page: true }, body)) },
     moveOut: (card) => call("POST", "/api/move-out", { card }),
     // Open again on a done or archived card, {card, text}: idle, and a text wakes the card's session.
     reopen: (body) => call("POST", "/api/reopen", body),
@@ -693,6 +698,7 @@ class Store:
             for file in folder.glob("*.json"):
                 doc = json.loads(file.read_text(encoding="utf-8"))
                 self.docs[name][doc["id"]] = doc
+        self.private_boards = board_private.read(data_dir.parent / board_private.FILE)
         self.number_old_items()
         self.follow_home()
         self.commit([], restore=True, tabs=board_tabs.sessions_in((name, doc_id, doc) for name in ("streams", "meta") for doc_id, doc in self.docs[name].items()))
@@ -718,8 +724,8 @@ class Store:
         data = view.see(collection, doc["id"], doc["data"])
         return doc if data is doc["data"] else dict(doc, data=data)
 
-    def write(self, writes, restore=False, by_session=False):
-        """`by_session`: a session's write, so an item made for a card it gives to another session says so."""
+    def write(self, writes, restore=False, by_session=False, boards=None, opened=None):
+        """`by_session`: a session's write, so an item made for a card it gives to another session says so. `boards` and `opened`: see commit."""
         with self.lock:
             # Each write is checked against the cards as the writes before it in the batch leave them, so a batch can
             # renumber a card and its children together (see move_under_writes).
@@ -740,7 +746,7 @@ class Store:
             if not restore:
                 planned = self.with_numbers(self.with_areas(board_agent_asks.with_push(self, board_waits.carried_on(self, self.with_read_digests(board_results.with_push(self, planned, now_iso()))), now_iso()), by_session))
                 planned = self.with_private_kept(planned)
-            self.commit(planned, restore)
+            self.commit(planned, restore, boards=boards, opened=opened)
             if restore:
                 self.number_old_items()
             if restore or any(collection == "meta" and doc_id == board_areas.DOCUMENT for collection, doc_id, _ in planned):
@@ -916,21 +922,51 @@ class Store:
         before = self.docs["meta"].get(board_tabs.DOCUMENT)
         return "meta", board_tabs.DOCUMENT, {"id": board_tabs.DOCUMENT, "data": {"sessions": sessions}, "version": (before["version"] if before else 0) + 1}
 
-    def commit(self, planned, restore, tabs=()):
+    def with_private_boards(self, planned, restore, boards, opened):
+        """(the batch with every card's tick as its board wants it, which boards are private after it): see board_private.py."""
+        given = [doc for collection, doc_id, doc in planned if collection == "meta" and doc_id == board_areas.DOCUMENT]
+        before, home, was = self.areas(), self.home_session(), self.private_boards
+        after = board_areas.entries_of(given[0]) if given else before
+        held = board_private.followed(was if boards is None else boards, before, after, home)
+        if restore:
+            held = board_private.told_by_a_snapshot(held, planned, after, home)
+        planned, left = board_private.settle(planned, self.docs["streams"], was, held, before, after, home, opened or {}, restore or bool(given) or held != was)
+        for card_id, board in left.items():
+            line_id = self.new_id("talk")
+            line = {"stream": card_id, "item": "", "who": "board", "kind": "update", "at": now_iso(), "text": board_private.line_of(board)}
+            planned.append(("talk", line_id, {"id": line_id, "data": line, "version": 1}))
+        return planned, held
+
+    def keep_private_boards(self, held):
+        """The file goes first, before the cards: after a stop in between, the next start ticks what is missing and opens nothing."""
+        if held != self.private_boards:
+            board_team.private_write(self.data_dir.parent / board_private.FILE, held)
+
+    def commit(self, planned, restore, tabs=(), boards=None, opened=None):
         """Writes the planned documents, all of them or none, and tells the open streams and the team link. `tabs`: sessions
-        that get a tab without a document, as one whose waiter connects does."""
+        that get a tab without a document, as one whose waiter connects does. `boards`: which boards are private from now on, and `opened`: the cards
+        whose tick of their board comes off, both by the person's press on the page."""
         with self.lock:
+            planned, held = self.with_private_boards(planned, restore, boards, opened)
             planned = self.with_tabs(planned, tabs)
-            done = []
+            done, was = [], self.private_boards
             try:
+                self.keep_private_boards(held)
+                self.private_boards = held
                 for collection, doc_id, doc in planned:
                     done.append((collection, doc_id, self.docs[collection].get(doc_id)))
                     self.persist(collection, doc_id, doc)
             except OSError as error:
                 self.put_back(done)
+                if held != was:
+                    self.private_boards = was
+                    with contextlib.suppress(OSError):
+                        board_team.private_write(self.data_dir.parent / board_private.FILE, was)
                 raise Refused(500, "the batch was not applied: " + str(error)) from error
             for collection in dict.fromkeys(collection for collection, _, _ in planned if collection in SNAPSHOT_COLLECTIONS):
                 self.broadcast_docs(collection)
+            if held != was and self.streams:
+                self.announce_listening()  # which boards are private goes to the pages with it
             if any(collection == board_work.COLLECTION for collection, _, _ in planned):
                 text = self.work_event()
                 for role, _, stream in self.streams:
@@ -1405,6 +1441,7 @@ class Store:
                                                     "drive": self.driver.view() if self.driver else {},
                                                     "signIns": self.driver.sign_ins.view() if self.driver else {},
                                                     "offers": self.connect.for_page() if self.connect else [],
+                                                    "privateBoards": board_private.for_page(self.private_boards, self.areas(), self.home_session()),
                                                     "drivable": {adapter.SESSION_NAME: dict(drive_fields(adapter), problem=self.driver.problem(adapter) if self.driver else None, about=adapter.DRIVE_INFO, since=self.driver.since_of(adapter) if self.driver else None)
                                                                  for adapter in board_driver.driven_adapters()},
                                                     "steps": board_steps.for_page(self, self.pointer_file.parent.parent)}))
@@ -1760,20 +1797,29 @@ class Handler(BaseHTTPRequestHandler):
             # The page's "Move to area..." and a drop on a tab: {card, area: an entry's id, or session for that
             # session's own area, subs: true to take the open sub-cards along}. `item` is the item that woke the other
             # session, null within one session.
-            store = self.server.store
+            # A card of a private board stays private, but with `open`: the person said that the team may see it.
+            store, link = self.server.store, self.server.team
+            opens = body.get("open") is not None
+            people = self.person_says(body, board_private.people_of, link) if opens else None
             with store.lock:
-                writes = move_area_writes(store.docs["streams"], store.areas(), str(body.get("card")), body.get("area"), body.get("session"),
-                                          body.get("subs") is True, store.home_session(), datetime.now(timezone.utc))
-                results = store.write(writes)
+                writes = self.move_writes(body)
+                if opens:
+                    board_private.check_seen(board_private.ask_move(store, link, writes, people), {"seen": body["open"]})
+                results = store.write(writes, opened=board_private.opening_by_move(store, link, writes) if opens else None)
             woken = next((result["id"] for write, result in zip(writes, results) if write["collection"] == "items"), None)
             self.send_json(200, {"moved": [write["doc_id"] for write in writes if write["collection"] == "streams"], "item": woken})
         elif url.path == "/api/areas":
-            # The page's New area and an area's menu: {action: add, rename, give or close, id, name, session}.
-            store = self.server.store
+            # The page's New area and an area's menu: {action: add, rename, give or close, id, name, session}. `private` with add: who sees its cards.
+            store, boards = self.server.store, None
             with store.lock:
                 areas = board_areas.changed_areas(store.areas(), body, store.new_id("items"))
-                store.write([{"op": "set", "collection": "meta", "doc_id": board_areas.DOCUMENT, "data": {"areas": areas}}])
+                writes = [{"op": "set", "collection": "meta", "doc_id": board_areas.DOCUMENT, "data": {"areas": areas}}]
+                if body.get("action") == "add" and isinstance(body.get("private"), bool) and not board_areas.areas_problem({"areas": areas}):
+                    boards = self.person_says(body, board_private.with_board, store.private_boards, {"area": areas[-1]["id"]}, areas, store.home_session(), body["private"])
+                store.write(writes, boards=boards)
             self.send_json(200, {"areas": areas})
+        elif url.path in ("/api/who-sees/ask", "/api/who-sees/set"):
+            self.send_json(200, self.person_says(body, self.who_sees, url.path.endswith("/set"), body))
         elif url.path == "/api/move-out":
             # The page's ← on a card's grip: the same batch as board.py move-out, computed and written under one lock.
             store = self.server.store
@@ -1836,6 +1882,27 @@ class Handler(BaseHTTPRequestHandler):
         project, driver = self.server.project, self.server.store.driver
         published, clone = published_and_clone(project)
         return board_update_now.offer(project, highest_install(project), published, clone, driver.names_at_work() if driver else [])
+
+    def person_says(self, body, act, *given):
+        """`act` with these, for a press on the page alone, as for /api/files: a browser names its page in Origin, which `check_caller` compared."""
+        if body.get("page") is not True or self.headers.get("Origin") is None:
+            raise Refused(403, board_private.ONLY_THE_PERSON)
+        return act(*given)
+
+    def move_writes(self, body):
+        store = self.server.store
+        return move_area_writes(store.docs["streams"], store.areas(), str(body.get("card")), body.get("area"), body.get("session"),
+                                body.get("subs") is True, store.home_session(), datetime.now(timezone.utc))
+
+    def who_sees(self, sets, body):
+        store, link = self.server.store, self.server.team
+        if sets:
+            return board_private.set_board(store, link, body)
+        people = board_private.people_of(link)
+        if body.get("card") is None:
+            return board_private.ask_board(store, link, body, people)
+        with store.lock:
+            return board_private.ask_move(store, link, self.move_writes(body), people)
 
     def work_action(self, action, body):
         """board.py work: add, note, sync and backfill (see board_work.py)."""

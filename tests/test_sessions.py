@@ -793,6 +793,7 @@ const HOME_TAB = "s:";
 function render() {}
 function fail() {}
 function clearSendFailure() {}
+function becomesPrivate() { return false; }  // no team here
 """ + "\n".join(page_function(name, page) for name in ("sessionChoiceLabel", "areaEntries", "cardArea", "areaOf", "ownKey", "tabOf", "places", "openSubs", "moveChoices", "moveAreaForm")) + """
 state.streams = [{ id: "c1", owner: "beta" }, { id: "c2", owner: "gamma" }];
 const form = moveAreaForm(state.streams[0]);
