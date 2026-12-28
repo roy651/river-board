@@ -145,7 +145,7 @@ class FileTest(unittest.TestCase):
         self.assertEqual(shown("Password:\nSommer26\nAfter."), "Password:\n" + LEFT_OUT + "\nAfter.")
 
     def test_ordinary_lines_stay(self):
-        for line in ("pass: 141, fail: 36", "Pass: 12/14", "pass = 98%", "pass: 3s", "The pass is done.", "| pass | 141 |", "| pass | fail |\n|---|---|\n| 141 | 36 |", "The password is stored in the keychain.", "password: required",
+        for line in ("pass: 141, fail: 36", "Pass: 12/14", "pass = 98%", "pass: 141ms", "pass: 120s", "The pass is done.", "| pass | 141 |", "| pass | fail |\n|---|---|\n| 141 | 36 |", "The password is stored in the keychain.", "password: required",
                      "Password: missing", "The login is done.", "login: /api/users", "It passes: 12 tests", "commit 9c762f6b5f2f1f0d3f0a1b2c3d4e5f60718293a4", "bypass: On", "| key | what it does |\n|---|---|\n| Enter | sends |"):
             self.assertEqual(board_session_secrets.without_secrets(line, ()), line)
 
@@ -637,7 +637,8 @@ window.asked = 0; const ask = window.board.session; window.board.session = (body
     def test_the_end_stays_over_a_text_box_that_grows(self):
         who = self.open()
         self.session(who)
-        who.run("await new Promise(done => setTimeout(done, 300)); document.getElementById('ask-a').style.height = '240px'; await new Promise(done => setTimeout(done, 300));")
+        # At once, and not at the next answer of the server, which puts the end back too: from here on none comes.
+        who.run("window.board.session = () => new Promise(() => {}); await new Promise(done => setTimeout(done, 1500)); document.getElementById('ask-a').style.height = '240px'; await new Promise(done => setTimeout(done, 300));")
         self.assertTrue(-1 <= self.beside(who)["gap"] <= 60, self.beside(who))
 
     def test_the_place_is_kept_when_something_changes_above(self):

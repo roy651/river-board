@@ -5690,7 +5690,7 @@ function drawSession(id) {
   held.following = held.following || atEnd(id);
   drawBelow(id);
 }
-function keepEnds() { for (const id of Object.keys(sessions)) if (sessionShown(id) && sessions[id].following && !goalFor(id)) showEnd(id); }
+function keepEnds() { for (const id of Object.keys(sessions)) if (sessionShown(id) && sessions[id].following && !(goalFor(id) && chatGoal.place)) showEnd(id); }
 // After each drawing of the page. A session that was not shown before opens at its end where the person chose the card: in split view.
 function sessionsDrawn(before) {
   for (const id of Object.keys(sessions).filter(sessionShown)) if (!before.includes(id) && !goalFor(id)) sessions[id].following = !!cardPane();
