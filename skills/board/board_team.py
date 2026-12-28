@@ -1195,7 +1195,7 @@ class TeamLink:
                 elif entry["path"] == "/api/send":
                     self.on_sent(entry["body"]["clientId"], answer.get("to") or [])
                 elif entry["path"] == board_shared.LINE:
-                    self.shared.took(entry, answer)
+                    self.shared.took(entry)
                 self.change_outbox(lambda outbox: [e for e in outbox if e["clientId"] != entry["clientId"]])
 
     def note_tried(self, entry):

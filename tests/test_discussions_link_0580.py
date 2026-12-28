@@ -282,13 +282,48 @@ class PostTest(DiscussionCase):
                 "summary": {"version": 1, "title": "Prices", "blocks": [], "by": {"id": "alice", "name": "Alice"}, "at": "2026-12-01T10:00:00Z"}}
         shared.cards = {"card-0123": {"card": card, "lines": []}}
         line = {"clientId": press(), "card": "card-0123", "text": "On its way", "names": []}
-        shared.took({"clientId": line["clientId"], "path": board_shared.LINE, "body": line}, {"stamp": "two"})
+        shared.took({"clientId": line["clientId"], "path": board_shared.LINE, "body": line})
         self.assertEqual([one["text"] for one in shared.one({"card": "card-0123"})["pending"]], ["On its way"])
         landed = {"id": line["clientId"], "n": 1, "stamp": "two", "by": {"id": "alice", "name": "Alice"}, "at": "2026-12-01T10:00:00Z", "text": "On its way", "names": []}
         link.ask_hub.return_value = {"card": dict(card, kind="discussion", stamp="two"), "lines": [landed], "next": None, "withdrawn": []}
         shared.fetch("card-0123", link.cache_generation)
         found = shared.one({"card": "card-0123"})
         self.assertEqual((found["pending"], len(found["lines"]), shared.landed), ([], 1, {}))
+
+    def test_a_late_answer_to_ones_own_line_does_not_hide_the_next_line_of_another(self):
+        """The hub's answer to Alice's line comes after the event of Blake's: before her copy is read again, and while it is."""
+        alice, blake = {"id": "alice", "name": "Alice"}, {"id": "blake", "name": "Blake"}
+        at, own = "2026-12-01T10:00:00Z", press()
+        lines = [{"id": own, "n": 1, "stamp": "one", "by": alice, "at": at, "text": "Two drafts.", "names": []}, {"id": press(), "n": 2, "stamp": "two", "by": blake, "at": at, "text": "The calm one.", "names": []}]
+        entry = {"clientId": own, "path": board_shared.LINE, "body": {"clientId": own, "card": "card-0123", "text": "Two drafts.", "names": []}}
+
+        def held(count):
+            """The discussion as it was with its first `count` lines."""
+            card = {"id": "card-0123", "kind": "discussion", "title": "Prices", "owner": None, "stamp": (["none"] + [line["stamp"] for line in lines])[count], "createdBy": alice, "createdAt": at,
+                    "summary": {"version": 1, "title": "Prices", "blocks": [], "by": alice, "at": at}}
+            return {"card": card, "lines": lines[:count], "next": None, "withdrawn": []}
+
+        for name, has in (("the copy has her line", 1), ("the copy is being read", 0)):
+            with self.subTest(name):
+                link = mock.Mock(board_dir=Path(tempfile.mkdtemp(prefix="late-")), store=None, cache_generation=1)
+                shared, reads = board_shared.SharedCards(link), []
+                shared.cards, shared.all_due = {"card-0123": {key: held(has)[key] for key in ("card", "lines")}}, False
+                later = lambda: (shared.heard({"card": "card-0123", "stamp": "two"}), shared.took(entry))
+
+                def answer(method, path):
+                    reads.append(path)
+                    if has or len(reads) > 1:
+                        whole = held(2)
+                        return dict(whole, lines=whole["lines"][int(path.partition("&from=")[2] or 1) - 1:])
+                    later()  # both arrive while the hub's answer, with her line alone, is on its way
+                    return held(1)
+                link.ask_hub = answer
+                if has:
+                    later()
+                else:
+                    shared.heard({"card": "card-0123", "stamp": "one"})
+                shared.follow_hub()
+                self.assertEqual([line["text"] for line in shared.cards["card-0123"]["lines"]], ["Two drafts.", "The calm one."])
 
     def test_the_same_press_makes_one_line_and_one_card(self):
         once = press()

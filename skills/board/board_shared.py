@@ -670,12 +670,13 @@ class SharedCards:
 
     # What became of a line in the outbox (board_team.flush).
 
-    def took(self, entry, answer):
-        """The hub has the line. It shows as on its way until the copy has it."""
+    def took(self, entry):
+        """The hub has the line. It shows as on its way until the copy has it. The stamp in the hub's answer is not used: the answer can come
+        after the event of a later line, which would then never be read."""
         with self.lock:
             if not any(line["id"] == entry["clientId"] for line in (self.cards.get(entry["body"]["card"]) or {"lines": []})["lines"]):
                 self.landed[entry["clientId"]] = entry["body"]
-            self.changed[entry["body"]["card"]] = answer.get("stamp")
+                self.changed[entry["body"]["card"]] = None  # read whatever its stamp, as in look_again
         self.wake.set()
 
     def goes_without(self, entry, status, answer):
