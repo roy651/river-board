@@ -1592,7 +1592,8 @@ def is_record(card):
     owner, taker, summary = card.get("owner"), card.get("taker"), card.get("summary")
     checks = [is_person(card.get("createdBy")), owner is None or is_person(owner), taker is None or (is_person(taker) and isinstance(taker.get("at"), str)),
               taker is not None or card["state"] not in ("taken", "done"), is_written(summary) and is_count(summary.get("version")) and isinstance(summary.get("title"), str) and has_content(kind, summary)]
-    checks += [is_written(one) and isinstance(one.get("id"), str) and is_count(one.get("version")) and is_text(one.get("title"), TITLE_MAX, null=True) and has_content(kind, one) for one in card["suggestions"]]
+    checks += [is_written(one) and isinstance(one.get("id"), str) and is_count(one.get("version")) and is_text(one.get("title"), TITLE_MAX, null=True) and has_content(kind, one)
+               and ("declined" not in one or is_written(one["declined"])) for one in card["suggestions"]]
     checks += [isinstance(one.get("id"), str) and is_person(one.get("member")) for one in card["links"]]
     checks += [isinstance(one.get("by"), str) and isinstance(one.get("id"), str) and isinstance(one.get("answer"), dict) for one in card["presses"]]
     if kind == "knowledge":
@@ -1886,7 +1887,7 @@ class TeamCards:
     # What members do: POST /api/shared/<act>, each a press with a client id (Hub.once).
 
     def press(self, member, act, body):
-        acts = {"line": self.line, "withdraw": self.withdraw, "summary": self.summary, "suggest": self.suggest, "accept": self.accept, "erase": self.erase, "state": self.state,
+        acts = {"line": self.line, "withdraw": self.withdraw, "summary": self.summary, "suggest": self.suggest, "accept": self.accept, "decline": self.decline, "erase": self.erase, "state": self.state,
                 "take": self.take, "giveback": self.give_back, "done": self.done, "link": self.link, "unlink": self.unlink, "owner": self.hand_over, "delete": self.delete}
 
         def deliver():
@@ -1979,7 +1980,7 @@ class TeamCards:
     def withdraw(self, member, card, body):
         """Takes the text of a chat line away, or a suggestion: one's own, an admin anybody's. That a line was there stays."""
         if "suggestion" in body:
-            wanted = self.suggestion(card, body)
+            wanted = self.suggestion(card, body, declined=True)
             self.check_withdraw(member, wanted)
             return self.save(card, member, body["clientId"], suggestions=[one for one in card["suggestions"] if one is not wanted])
         lines, number = self.chats[card["id"]], body.get("line")
@@ -2052,6 +2053,14 @@ class TeamCards:
         content = dict({key: wanted[key] for key in ("text", "blocks") if key in wanted}, title=wanted["title"] or card["summary"]["title"], takenOverBy=person(member))
         return self.new_version(member, card, body, content, wanted["by"], suggestions=[one for one in card["suggestions"] if one is not wanted])
 
+    def decline(self, member, card, body):
+        """"No, thanks" to a suggestion (0.59.0). It stays as its writer's, with who said so in `declined`, so that they see it, until they
+        withdraw it or suggest another."""
+        self.check_leads(member, card)
+        wanted = self.suggestion(card, body)
+        said = dict(wanted, declined={"by": person(member), "at": now_text()})
+        return self.save(card, member, body["clientId"], suggestions=[said if one is wanted else one for one in card["suggestions"]])
+
     def new_version(self, member, card, body, content, author, erase=False, **changes):
         present = card["summary"]
         number = present["version"] + 1
@@ -2089,10 +2098,13 @@ class TeamCards:
         return self.save(card, member, body["clientId"], {"version": number}, older=None if "erased" in old else self.erased(member, old), **changes)
 
     @staticmethod
-    def suggestion(card, body):
+    def suggestion(card, body, declined=False):
+        """The suggestion the body names. One that was declined is there for its writer alone, who may still withdraw it (`declined`)."""
         found = next((one for one in card["suggestions"] if one["id"] == body.get("suggestion")), None)
         if found is None:
             raise Refused(404, "no such suggestion: it was replaced, taken over or withdrawn")
+        if "declined" in found and not declined:
+            raise Refused(409, found["declined"]["by"]["name"] + " said no to it already")
         return found
 
     # The states.
@@ -2514,6 +2526,7 @@ ROUTES = {
     ("POST", "/api/shared/summary"): "member",
     ("POST", "/api/shared/suggest"): "member",
     ("POST", "/api/shared/accept"): "member",
+    ("POST", "/api/shared/decline"): "member",
     ("POST", "/api/shared/erase"): "member",
     ("POST", "/api/shared/state"): "member",
     ("POST", "/api/shared/take"): "member",
@@ -3036,7 +3049,7 @@ class Handler(BaseHTTPRequestHandler):
     def route_get(self, url):
         member = self.enter("GET", url.path)
         if url.path == "/api/hello":  # no token needed, so it names no team
-            self.send_json(200, {"hub": "river-hub", "fields": list(CARD_OPTIONAL_KEYS) + [DECISION_IDS], "can": ["shared", "thread", "ended"]})
+            self.send_json(200, {"hub": "river-hub", "fields": list(CARD_OPTIONAL_KEYS) + [DECISION_IDS], "can": ["shared", "thread", "ended", "decline"]})
             return
         hub, data = self.hub, self.hub.data
         if url.path == "/api/me":

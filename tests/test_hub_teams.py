@@ -114,6 +114,7 @@ MATRIX = {
     ("POST", "/api/shared/summary"): [("/api/shared/summary", {"clientId": "cross-summary-1", "card": "shared-{other}-1", "version": 1, "blocks": []})],
     ("POST", "/api/shared/suggest"): [("/api/shared/suggest", {"clientId": "cross-suggest-1", "card": "shared-{other}-1", "version": 1, "blocks": []})],
     ("POST", "/api/shared/accept"): [("/api/shared/accept", {"clientId": "cross-accept-1", "card": "shared-{other}-1", "version": 1, "suggestion": "suggest-{other}-1"})],
+    ("POST", "/api/shared/decline"): [("/api/shared/decline", {"clientId": "cross-decline-1", "card": "shared-{other}-1", "suggestion": "suggest-{other}-1"})],
     ("POST", "/api/shared/state"): [("/api/shared/state", {"clientId": "cross-state-1", "card": "shared-{other}-1", "state": "closed", "outcome": "hi"})],
     ("POST", "/api/shared/take"): [("/api/shared/take", {"clientId": "cross-taking-1", "card": "shared-{other}-1"})],
     ("POST", "/api/shared/giveback"): [("/api/shared/giveback", {"clientId": "cross-giveback-1", "card": "shared-{other}-1"})],
