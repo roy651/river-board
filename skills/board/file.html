@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__NAME__</title>
+<style nonce="__NONCE__">
+/* The page around a file that the person opened (board_files.py). It only shows. The colours are the board's, and the choices of the
+   settings menu are read from this browser. The file's text is in a frame of its own (file_text.html). */
+:root {
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+__COLOURS__
+[hidden] { display: none !important; }
+:root { zoom: var(--page-zoom, 1); }
+body { margin: 0; height: calc(100vh / var(--page-zoom, 1)); display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 15px; line-height: 1.5; }
+header { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 20px 10px; border-bottom: 2px solid var(--fg); }
+.what { flex: 1 1 300px; min-width: 0; }
+h1 { margin: 0; font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.where { font-family: var(--mono); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.when { font-size: 13px; color: var(--muted); }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+button { padding: 5px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--fg); font: 500 13px var(--sans); cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+main { flex: 1 1 auto; min-height: 0; display: flex; }
+iframe { flex: 1 1 auto; width: 100%; border: 0; }
+.picture { flex: 1 1 auto; overflow: auto; padding: 20px; text-align: center; }
+.picture img { max-width: 100%; height: auto; }
+.none { margin: 0; padding: 20px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <div class="what"><h1><bdi>__NAME__</bdi></h1><div class="where"><bdi id="path">__PATH__</bdi></div><div class="when" id="when"></div></div>
+  <div class="buttons"><button type="button" id="copy">Copy path</button><button type="button" id="show"></button></div>
+</header>
+<main id="main"></main>
+<script nonce="__NONCE__">
+const FILE = __FACTS__;
+const byId = (id) => document.getElementById(id), main = byId("main"), here = location.pathname;
+
+// The viewer's own choices on the board.
+function kept(key, fallback) { try { return localStorage.getItem(key) || fallback; } catch (e) { return fallback; } }
+const theme = kept("board-theme", "system"), palette = kept("board-palette", "slate"), size = Number(kept("board-size", "100"));
+if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+if (palette !== "slate") document.documentElement.dataset.palette = palette;
+document.documentElement.style.setProperty("--page-zoom", String(size >= 100 && size <= 150 ? size / 100 : 1));
+
+function changedWords() {
+  const zone = kept("board-tz", "UTC"), form = { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+  const words = (more) => new Intl.DateTimeFormat("en-GB", Object.assign({}, form, more)).format(new Date(FILE.changed));
+  if (zone === "device") return words({});
+  try { return words({ timeZone: zone }) + (zone === "UTC" ? " UTC" : ""); } catch (e) { return words({ timeZone: "UTC" }) + " UTC"; }
+}
+byId("when").textContent = "Last changed " + changedWords();
+
+function say(button, words, back) { button.textContent = words; setTimeout(() => { button.textContent = back; }, 2500); }
+byId("copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(FILE.path); say(byId("copy"), "Copied", "Copy path"); }
+  catch (e) { const all = document.createRange(); all.selectNodeContents(byId("path")); getSelection().removeAllRanges(); getSelection().addRange(all); say(byId("copy"), "Selected", "Copy path"); }
+});
+byId("show").textContent = FILE.show;
+byId("show").addEventListener("click", async () => {
+  const answer = await fetch(here + "/show", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
+  if (answer && answer.ok) return;
+  const why = answer ? await answer.json().catch(() => ({})) : { error: "The board's server does not answer." };
+  none(why.error || "The folder could not be shown.");
+});
+
+function none(words) {
+  let line = byId("none");
+  if (!line) { line = document.createElement("p"); line.id = "none"; line.className = "none"; line.setAttribute("role", "status"); main.before(line); }
+  line.textContent = words;
+}
+function frame(address, sandbox) {
+  const box = document.createElement("iframe");
+  box.title = "The file"; box.referrerPolicy = "no-referrer";
+  box.setAttribute("sandbox", sandbox);
+  box.src = address; main.append(box);
+}
+const look = "?look=" + encodeURIComponent([theme, palette, size].join("."));
+if (FILE.kind === "text") frame(here + "/content" + look, "");
+else if (FILE.kind === "markdown") frame(here + "/content" + look, "allow-scripts allow-popups allow-popups-to-escape-sandbox");
+else if (FILE.kind === "picture") {
+  const box = document.createElement("div"), picture = document.createElement("img");
+  box.className = "picture"; picture.alt = FILE.path.split(/[\\/]/).pop(); picture.src = here + "/raw";
+  picture.addEventListener("error", () => none("The picture could not be drawn."));
+  box.append(picture); main.append(box);
+} else none("River Board cannot show what this file holds.");
+</script>
+</body>
+</html>
