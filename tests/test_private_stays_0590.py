@@ -68,7 +68,7 @@ class LinkCase(unittest.TestCase):
         return {"hashes": {card_id: board_share.form_hash(card) for card_id, card in put.items()}, "refused": {}}
 
     def write(self, card_id, op="update", restore=False, **data):
-        self.store.write([{"op": op, "collection": "streams", "doc_id": card_id, "data": data}], restore=restore)
+        self.store.write([{"op": op, "collection": "streams", "doc_id": card_id, "data": data}], restore=restore, by_page=not restore)
 
     def tick(self, private, card_id="w1"):
         self.write(card_id, private=private)
@@ -162,7 +162,8 @@ class CrossingTest(LinkCase):
     def test_with_the_question_open_a_card_ticked_off_again_goes_all_the_same(self):
         self.shared()
         self.tick(True)
-        self.write("w1", restore=True, private=False)
+        self.write("w1", restore=True, title="Restored")
+        self.tick(False)
         self.cycle()
         self.assertEqual(self.cards, {})
         self.link.share({"answer": "all"})
@@ -330,7 +331,7 @@ class ParentGoneTest(LinkCase):
 
     def test_made_public_in_the_batch_that_deletes_another_card(self):
         self.write("w60", "set", no=60, title="Another")
-        self.store.write([{"op": "update", "collection": "streams", "doc_id": "w50", "data": {"private": False}}, {"op": "delete", "collection": "streams", "doc_id": "w60"}])
+        self.store.write([{"op": "update", "collection": "streams", "doc_id": "w50", "data": {"private": False}}, {"op": "delete", "collection": "streams", "doc_id": "w60"}], by_page=True)
         self.assertEqual((self.card("w51").get("private"), self.said("w51")), (None, []))
 
     def test_a_card_with_its_own_tick_and_a_public_parent_get_nothing(self):

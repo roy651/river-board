@@ -639,6 +639,7 @@ class Store:
         self.pointer_file = pointer_file
         self.lock = threading.RLock()
         self.docs = {name: {} for name in COLLECTIONS}
+        self.private_gone = {}      # card id -> its tick, of the private cards deleted since the start: one made anew under that id is private too
         self.streams = []           # (role, session, queue) for every open event stream
         self.leases = {}            # "collection/id" -> (holder, expires)
         self.end_marks = {}         # session name -> (time.monotonic() until which the next waiter of a conversation ends at once, which one)
@@ -718,8 +719,9 @@ class Store:
         data = view.see(collection, doc["id"], doc["data"])
         return doc if data is doc["data"] else dict(doc, data=data)
 
-    def write(self, writes, restore=False, by_session=False):
-        """`by_session`: a session's write, so an item made for a card it gives to another session says so."""
+    def write(self, writes, restore=False, by_session=False, by_page=False):
+        """`by_session`: a session's write, so an item made for a card it gives to another session says so. `by_page`: a press of the person's on the board's page, which alone
+        takes the private tick off a card (plan)."""
         with self.lock:
             # Each write is checked against the cards as the writes before it in the batch leave them, so a batch can
             # renumber a card and its children together (see move_under_writes).
@@ -727,7 +729,7 @@ class Store:
             made_before = [self.made_before(write) for write in writes]
             asked, writes = writes, [write for write, before in zip(writes, made_before) if not before]
             for write in writes:
-                planned.append(self.plan(write, restore, cards))
+                planned.append(self.plan(write, restore, cards, by_page))
                 if planned[-1][0] == "streams":
                     collection, doc_id, doc = planned[-1]
                     if doc is None:
@@ -740,13 +742,34 @@ class Store:
             if not restore:
                 planned = self.with_numbers(self.with_areas(board_agent_asks.with_push(self, board_waits.carried_on(self, self.with_read_digests(board_results.with_push(self, planned, now_iso()))), now_iso()), by_session))
                 planned = self.with_private_kept(planned)
+            held = {doc_id: doc["data"] for doc_id, doc in self.docs["streams"].items()} if any(doc is None for _, _, doc in planned) else {}
+            gone = {doc_id: {"private": True, **{field: held[doc_id][field] for field in ("privateBy",) if field in held[doc_id]}} for collection, doc_id, doc in planned
+                    if collection == "streams" and doc is None and doc_id in held and (held[doc_id].get("private") is True or board_share.private_above(doc_id, held, "public")[1])}
             self.commit(planned, restore)
+            self.private_gone.update(gone)
             if restore:
                 self.number_old_items()
             if restore or any(collection == "meta" and doc_id == board_areas.DOCUMENT for collection, doc_id, _ in planned):
                 self.follow_home()
             made = iter(planned)
             return [dict(self.result(write["collection"], write["press"]), again=True) if before else self.result(*next(made)[:2]) for write, before in zip(asked, made_before)]
+
+    def not_opened(self, writes):
+        """What a command says of the cards that these writes would open to the team, if they could: they clear the private tick or leave it out of a whole card, or tick the card public."""
+        said = []
+        for write in writes:
+            data, doc_id = write.get("data"), str(write.get("doc_id", ""))
+            if write.get("collection") != "streams" or write.get("op") not in ("set", "update", "add") or not isinstance(data, dict):
+                continue
+            doc = self.docs["streams"].get(doc_id)
+            before = doc["data"] if doc else self.private_gone.get(doc_id, {})
+            name = board_waits.name_of(doc or {"id": doc_id or "the card", "data": data})
+            if before.get("private") is True:
+                if data.get("private", True if write["op"] == "update" else None) is not True:
+                    said.append(name + " stays private: only the person takes that off, on the board's page.")
+            elif data.get("private") is False and before.get("private") is not False:
+                said.append(name + " is not ticked public: only the person does that, on the board's page.")
+        return said
 
     def with_private_kept(self, planned):
         """The batch with a private tick for each card that was private only through a card above it, which this batch deletes or takes it
@@ -967,9 +990,10 @@ class Store:
             if self.unseen and not restore:
                 self.unseen.look([(collection, before, doc) for (collection, _, before), (_, _, doc) in zip(done, planned)])
 
-    def plan(self, write, restore=False, cards=None):
+    def plan(self, write, restore=False, cards=None, by_page=False):
         """The document one write leads to, or None for a delete. Refuses a bad write or a stale if_version. A restore
-        skips the parking, schedule and result card checks, since a snapshot keeps cards as they were saved."""
+        skips the parking, schedule and result card checks, since a snapshot keeps cards as they were saved. The private tick of a card
+        stays, a restore's write included, unless the person takes it off on the page (`by_page`)."""
         op, collection = write.get("op"), write.get("collection")
         if collection not in COLLECTIONS:
             raise Refused(400, "unknown collection: " + str(collection))
@@ -1000,6 +1024,8 @@ class Store:
             data = merge(current["data"], data)
         elif op not in ("set", "add"):
             raise Refused(400, "unknown op: " + str(op))
+        if collection == "streams" and not by_page:
+            data = board_share.with_tick(current["data"] if current else self.private_gone.get(doc_id, {}), data)
         # meta/order is the page's manual order of the cards: one field, `ids`, the card ids top first.
         if collection == "meta" and doc_id == "order" and not is_card_order(data):
             raise Refused(400, "meta/order holds only ids, a list of card ids")
@@ -1673,7 +1699,9 @@ class Handler(BaseHTTPRequestHandler):
                     board_ask.check_writes(store, writes)
                     board_links.check_writes(store, writes, merge)
                 notes = [] if person or restore else board_close.check_writes(store, writes)
-                results = store.write(writes, restore=restore, by_session=not person and not restore)
+                by_page = person and not restore and body.get("phone") is not True  # what came from the phone page is not from a press on this one
+                notes += [] if by_page or restore else store.not_opened(writes)
+                results = store.write(writes, restore=restore, by_session=not person and not restore, by_page=by_page)
                 if store.driver:
                     board_trust.note_writes(store.driver, writes, board_driver.driven_adapters())
             self.send_json(200, dict({"results": results}, **({"notes": notes} if notes else {})))

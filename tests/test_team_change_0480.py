@@ -42,7 +42,7 @@ OLDER = (409, {"error": "This page is older than the board. Reload it, then send
 class TeamChangeTest(test_teams_board.BoardsTest):
     """Alice, Dan and Cara on the first team. The next team is Mia's, with another Dan."""
 
-    next_team, got = test_teams_board.LeaveTest.next_team, test_teams_board.LeaveTest.got
+    next_team, between, got = test_teams_board.LeaveTest.next_team, test_teams_board.LeaveTest.between, test_teams_board.LeaveTest.got
 
     def setUp(self):
         super().setUp()
@@ -178,8 +178,7 @@ class TeamChangeTest(test_teams_board.BoardsTest):
         self.assertEqual((self.got(self.dan), self.got(self.cara)), ([], []))
 
     def test_a_card_on_ice_with_an_earlier_tick_is_asked_about(self):
-        self.write(self.alice, "p1", no=21, title="Only for the first team", state="idle", private=False)
-        self.ok(self.alice, "POST", "/api/ice", {"action": "put", "card": "p1"})
+        self.between = lambda: (self.write(self.alice, "p1", no=21, title="Only for the first team", state="idle", private=False), self.ok(self.alice, "POST", "/api/ice", {"action": "put", "card": "p1"}))
         _, change = self.next_team()
         self.ok(self.mia, "POST", "/api/team/visibility", {"visibility": "private"})
         change()

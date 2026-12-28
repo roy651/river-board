@@ -71,7 +71,7 @@ class CompareAgainTest(unittest.TestCase):
         self.addCleanup(requests.stop)
         store = board_server.Store(self.folder / "data", self.folder / "board.json")
         self.link = board_team.TeamLink(store, self.folder, lambda: 0)
-        store.write([{"op": "set", "collection": "streams", "doc_id": "w1", "data": {"no": 1, "title": "One", "private": False}}])
+        store.write([{"op": "set", "collection": "streams", "doc_id": "w1", "data": {"no": 1, "title": "One", "private": False}}], by_page=True)
         self.link.dirty = {}  # only a compare sends the card
         self.link.reconcile_due = True
 
@@ -187,14 +187,14 @@ class CompareAgainTest(unittest.TestCase):
             self.cycle()
 
     def test_a_restore_after_the_look_at_the_answer_sends_no_card(self):
-        """The person ticked the card private, and a restore brings the public tick back in the middle of a send."""
+        """A restore opens the sharing question in the middle of a send."""
         def restored():
             self.link.store.write([{"op": "update", "collection": "streams", "doc_id": "w1", "data": {"private": False, "title": "Restored"}}], restore=True)
         for name in ("before the cards are read", "after they were judged"):
             with self.subTest(name):
                 self.board()
                 before = name.startswith("before")
-                self.link.store.write([{"op": "update", "collection": "streams", "doc_id": "w1", "data": {"private": before}}])
+                self.link.store.write([{"op": "update", "collection": "streams", "doc_id": "w1", "data": {"private": None}}], by_page=True)
                 if before:
                     send = self.link.send_cards
                     with mock.patch.object(self.link, "send_cards", lambda *how: (restored(), send(*how))[1]):

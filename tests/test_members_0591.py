@@ -437,7 +437,7 @@ class BoardTest(PersonsBoard):
         self.assertEqual((kept["members"], kept["cards"], kept["overview"], kept["insights"], kept["server"]), (None, {}, None, None, None))
         self.assertEqual((kept["teamName"], kept["memberId"]), ("Team", "blake"))
         self.assertNotIn("W41", digest())
-        self.assertNotIn("trackedBy", blake.card("w3"))
+        self.assertIsNone(blake.card("w3").get("trackedBy"))
         found = [path.name for path in blake.board_dir.rglob("*") if path.is_file() and "quiet merger" in path.read_text(encoding="utf-8", errors="replace")]
         self.assertEqual(found, [])
 

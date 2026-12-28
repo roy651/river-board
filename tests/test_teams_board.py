@@ -69,7 +69,7 @@ class BoardsTest(unittest.TestCase):
         return self.connected(board)
 
     def write(self, board, card_id, **data):
-        self.ok(board, "POST", "/api/write", {"writes": [{"op": "set", "collection": "streams", "doc_id": card_id, "data": data}]})
+        self.ok(board, "POST", "/api/write", {"writes": [{"op": "set", "collection": "streams", "doc_id": card_id, "data": data}], "page": True})
 
     def lines(self, board, card_id):
         return [doc["data"]["text"] for doc in board.docs("talk").values() if doc["data"].get("stream") == card_id]
@@ -139,6 +139,9 @@ class LeaveTest(BoardsTest):
         self.team(self.alice, lambda answer: any(m["id"] == "dan" and m["cards"] for m in answer["members"] or []))
         self.assertTrue(wait_until(lambda: all(self.alice.call("GET", "/api/team/card?member=dan&id=" + card)[0] == 200 for card in ("w3", "w4")), 10))
 
+    def between(self):
+        """What Alice does while she is on no team. A tick of the team before is gone with it, so one the next team asks about was made here, or by a version before 0.59.2."""
+
     def next_team(self):
         """Mia's team, with another Dan. Gives (his board, a function that makes Alice leave and join it)."""
         self.mia = self.opened("Mia", "Platform")
@@ -147,6 +150,7 @@ class LeaveTest(BoardsTest):
 
         def change(board=self.alice, name="Alice"):
             self.ok(board, "POST", "/api/team/leave", {})
+            self.between()
             self.join(board, link=invite(name))
             self.team(board, lambda answer: any(m["id"] == "mia" for m in answer["members"] or []))
         return dan, change
@@ -227,7 +231,7 @@ class LeaveTest(BoardsTest):
 
     def private_team_with_a_tick(self, **card):
         """Alice joins Mia's private team with a card ticked public before. Gives the function that asks what Mia reads."""
-        self.write(self.alice, "p1", no=21, title="Only for the first team", state="idle", private=False, **card)
+        self.between = lambda: self.write(self.alice, "p1", no=21, title="Only for the first team", state="idle", private=False, **card)
         _, change = self.next_team()
         self.ok(self.mia, "POST", "/api/team/visibility", {"visibility": "private"})
         change()
@@ -308,8 +312,7 @@ class LeaveTest(BoardsTest):
     def test_cards_ticked_public_wait_for_an_answer_in_the_next_team(self):
         _, change = self.next_team()
         self.ok(self.mia, "POST", "/api/team/visibility", {"visibility": "private"})
-        for card_id in ("p1", "p2"):
-            self.write(self.alice, card_id, no=20 + int(card_id[1]), title="Only for the first team", state="idle", private=False)
+        self.between = lambda: [self.write(self.alice, card_id, no=20 + int(card_id[1]), title="Only for the first team", state="idle", private=False) for card_id in ("p1", "p2")]
         change()
         link = self.team(self.alice)["link"]
         self.assertEqual((link["sharing"], link["ask"], link["ticked"], link["visibility"]), ("asking", "ticked", 2, "private"))
@@ -321,7 +324,7 @@ class LeaveTest(BoardsTest):
         self.assertEqual((reads("p1"), self.alice.card("p1")["private"], self.alice.card("p2")["private"]), (404, True, False))
 
     def test_new_only_after_a_join_counts_earlier_ticks_for_nothing(self):
-        self.write(self.alice, "p1", no=21, title="Only for the first team", state="idle", private=False)
+        self.between = lambda: self.write(self.alice, "p1", no=21, title="Only for the first team", state="idle", private=False)
         _, change = self.next_team()
         change()
         link = self.team(self.alice)["link"]
@@ -334,7 +337,7 @@ class LeaveTest(BoardsTest):
         self.ok(self.alice, "POST", "/api/team/share", {"answer": "new-only"})
         self.assertIs(self.alice.card("p1")["private"], True)
         # Later the same answer leaves her own ticks alone.
-        self.ok(self.alice, "POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": "p1", "data": {"private": False}}]})
+        self.ok(self.alice, "POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": "p1", "data": {"private": False}}], "page": True})
         self.ok(self.alice, "POST", "/api/team/share", {"answer": "new-only"})
         self.assertIs(self.alice.card("p1")["private"], False)
 

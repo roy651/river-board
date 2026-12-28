@@ -171,7 +171,7 @@ class Backlog:
                 note = {"stream": press, "kind": "question", "askedBy": "you", "title": said[:90], "reply": said, "status": "answered", "order": board_waits.order_now(), "repliedAt": at}
                 line = {"stream": press, "item": press, "who": "you", "kind": "note", "text": said + ("\n\nWith the text of the card, by " + name + "." if give else ""), "at": at}
                 writes += [{"op": "set", "collection": "items", "doc_id": press, "data": dict(note, **(self.handed(card) if give else {}))}, {"op": "set", "collection": "talk", "doc_id": press, "data": line}]
-            store.write(writes)
+            store.write(writes, by_page=True)  # the form says whether the team sees it
 
     @staticmethod
     def chat(lines):

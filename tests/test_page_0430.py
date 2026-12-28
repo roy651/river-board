@@ -144,7 +144,7 @@ const sends = []; let refuse = true;
 window.board.team.sendItem = (body) => { sends.push(body); return new Promise((done, no) => setTimeout(() => refuse ? no(new Error("busy")) : done({ sent: { at: "2026-12-22T14:42:00Z", to: "Alice", by: body.how, noteId: "n9" } }), 100)); };
 byId("head-w1").click(); await wait(50);
 const ask = () => byId("src-w1-iask"), strange = byId("src-w1-istranger");
-const answers = button(ask(), "Answer Claude"), result = { second: [answers.className, byId("reply-ask").placeholder, ask().querySelectorAll(".primary").length], buttons: buttons(ask()).slice(1), stranger: [byId("noteboard-stranger").disabled, strange.querySelectorAll("textarea").length], text: byId("note-ask").value };
+const answers = button(ask(), "Answer Claude"), result = { second: [answers.className, byId("reply-ask").placeholder, ask().querySelectorAll(".primary").length], buttons: buttons(ask()).slice(1), clip: ask().querySelector(".attachbtn input[type=file]").getAttribute("aria-label"), stranger: [byId("noteboard-stranger").disabled, strange.querySelectorAll("textarea").length], text: byId("note-ask").value };
 type(byId("note-ask"), "Edited here"); render(); result.kept = byId("note-ask").value;
 const old = byId("noteboard-ask"); old.click(); await wait(20); render(); old.click();
 result.waiting = [!byId("noteboard-ask"), !byId("noteself-ask")]; await wait(200);  // the note stands there as being sent
@@ -156,6 +156,7 @@ finish(Object.assign(result, { sends: sends.map(({ draft, keepOpen, ...body }) =
 """
         result = self.probe(fixture, script)
         self.assertEqual(result["buttons"], ["Send to Alice", "Alice", "I send it myself", "Skip it", "Answer Claude", "Mark done"])
+        self.assertEqual(result["clip"], "Attach files")
         self.assertEqual(result["second"], ["", "An answer to Claude about this. It does not go out with the note", 1])
         self.assertEqual((result["stranger"], result["text"], result["kept"]), ([True, 2], NOTE, "Edited here"))
         self.assertEqual((result["waiting"], result["after"]), ([True, True], ["Edited here", False]))
