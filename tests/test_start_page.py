@@ -249,9 +249,11 @@ class BoardsTest(StartTest):
         machine.open()
         status, answer = machine.ask("POST", "/api/open", {"board": machine.ids["shop"]})
         self.assertEqual(status, 200, answer)
-        self.assertEqual((machine.rows()["shop"]["state"], machine.rows()["shop"]["url"]), ("running", answer["url"]))
+        self.assertEqual((machine.rows()["shop"]["state"], machine.rows()["shop"]["url"]), ("running", answer["url"].partition("#key=")[0]))
         pid = json.loads((shop / ".claude" / "board" / "server.json").read_text())["pid"]
-        self.assertEqual(machine.ask("POST", "/api/open", {"board": machine.ids["shop"]}), (200, answer))
+        again = machine.ask("POST", "/api/open", {"board": machine.ids["shop"]})[1]["url"]
+        self.assertEqual(again.partition("#key=")[0], answer["url"].partition("#key=")[0])
+        self.assertNotEqual(again, answer["url"])  # each with a key of its own
         self.assertEqual(json.loads((shop / ".claude" / "board" / "server.json").read_text())["pid"], pid)
 
     def test_a_board_that_is_gone_leaves_the_list_and_one_that_is_there_does_not(self):
@@ -421,13 +423,13 @@ class NewBoardTest(StartTest):
         self.assertEqual(json.loads((shop / ".claude" / "board.json").read_text()), {"mode": "local", "title": "The shop", "session": "bob"})
         self.assertEqual(json.loads((shop / ".claude" / "board" / "data" / "meta" / "board.json").read_text())["data"], {"title": "The shop", "lastNo": 0})
         self.assertEqual((made["connect"], made["next"]), ("bob", "Write your first card there. Bob answers on it."))
-        self.assertEqual((machine.rows()["The shop"]["state"], machine.rows()["The shop"]["url"]), ("running", made["url"]))
+        self.assertEqual((machine.rows()["The shop"]["state"], machine.rows()["The shop"]["url"]), ("running", made["url"].partition("#key=")[0]))
 
         inside = shop / "src"
         inside.mkdir()
         for folder in (shop, inside):  # a folder with a board, or inside one with a board, opens that
             again = machine.ask("POST", "/api/new", {"folder": str(folder), "title": "Another", "agent": "bob"})[1]
-            self.assertEqual((again["url"], again["title"], again["there"]), (made["url"], "The shop", "~/work/Dana's shop"))
+            self.assertEqual((again["url"].partition("#key=")[0], again["title"], again["there"]), (made["url"].partition("#key=")[0], "The shop", "~/work/Dana's shop"))
         self.assertFalse((inside / ".claude").exists())
 
     def test_only_a_folder_that_is_there_and_in_the_home_folder(self):
@@ -641,8 +643,10 @@ finish({ oneAgent, refused, made, opened, form: byId("newForm").hidden, none: by
 """)
         self.assertEqual((said["oneAgent"], said["refused"], said["form"], said["none"]), (True, "There is no folder ~/nowhere.", True, True))
         self.assertEqual(said["made"], "The shop is open. First connect IBM Bob below, under Agents. Then: Write your first card there. Bob answers on it.")
-        self.assertEqual((said["opened"][0], said["opened"][1]), ("closed", said["opened"][2]))
-        self.assertRegex(said["opened"][1], r"^http://127\.0\.0\.1:\d+/$")
+        first, second = said["opened"][1:3]
+        self.assertEqual((said["opened"][0], first.partition("#")[0]), ("closed", second.partition("#")[0]))
+        self.assertRegex(first, r"^http://127\.0\.0\.1:\d+/#key=[\w-]{32}$")
+        self.assertNotEqual(first, second)
 
     @unittest.skipUnless(CHROME, "needs Chrome to run the page")
     def test_an_address_without_a_key_says_how_to_open_it(self):

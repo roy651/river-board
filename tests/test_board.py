@@ -44,6 +44,7 @@ REAL_HOME = os.environ.get("HOME", "")
 sys.path.insert(0, str(SKILL))
 import agent_claude  # noqa: E402
 import board  # noqa: E402
+import board_door  # noqa: E402
 import board_meters  # noqa: E402
 import board_server  # noqa: E402
 
@@ -196,6 +197,12 @@ class BoardTest(unittest.TestCase):
         connection.close()
         return response.status, (json.loads(raw) if raw and response.getheader("Content-Type", "").startswith("application/json") else raw)
 
+    def board_page(self, path="/"):
+        """The page, as a browser gets it that has its key (board_door.py)."""
+        status, body = self.call("POST", "/api/page", {"path": path, "keys": [board_door.page_key(self.info["token"])]}, token="")
+        self.assertEqual(status, 200, body)
+        return body.decode()
+
     def write(self, *writes):
         """A write as the page sends it, and as the person said so, so a test can lay out a card that is done."""
         return self.call("POST", "/api/write", {"writes": list(writes), "personSaidSo": True, "page": True})
@@ -206,7 +213,7 @@ class BoardTest(unittest.TestCase):
 
     def run_node(self, script, *args):
         """Runs a script under node with the stand-in this server serves, its fetch pointed at the server."""
-        page = self.call("GET", "/", token="")[1].decode()
+        page = self.board_page()
         stand_in = page[page.index("<script>") + len("<script>"):page.index("</script>")]
         folder = Path(tempfile.mkdtemp(prefix="board-node-"))
         (folder / "stand_in.js").write_text(stand_in)
@@ -718,7 +725,7 @@ class AttachmentTest(BoardTest):
 class AppTest(BoardTest):
     """The files that let the browser install the page as an app: served without the token, nothing else is."""
 
-    APP_FILES = {"/manifest.webmanifest": "application/manifest+json", "/sw.js": "text/javascript",
+    APP_FILES = {"/sw.js": "text/javascript",
                  "/offline.html": "text/html; charset=utf-8", "/icon.svg": "image/svg+xml", "/icon-180.png": "image/png",
                  "/icon-192.png": "image/png", "/icon-512.png": "image/png"}
 
@@ -736,7 +743,8 @@ class AppTest(BoardTest):
 
     def test_app_files_are_served_without_the_token(self):
         self.start_server()
-        for path, kind in self.APP_FILES.items():
+        address = "/manifest.webmanifest?for=" + board_door.manifest_mark(self.info["token"])
+        for path, kind in dict(self.APP_FILES, **{address: "application/manifest+json"}).items():
             status, headers, body = self.fetch(path)
             self.assertEqual((status, headers["Content-Type"], headers["Cache-Control"]), (200, kind, "no-cache"), path)
             self.assertNotIn(self.info["token"].encode(), body, path)
@@ -744,10 +752,10 @@ class AppTest(BoardTest):
                 self.assertTrue(body.startswith(b"\x89PNG\r\n\x1a\n"), path)
 
         # The manifest names the app after the board's title as the page shows it, "River Board" until one is set.
-        manifest = json.loads(self.fetch("/manifest.webmanifest")[2])
+        manifest = json.loads(self.fetch(address)[2])
         self.assertEqual((manifest["name"], manifest["short_name"]), ("River Board", "River Board"))
         self.write({"op": "set", "collection": "meta", "doc_id": "board", "data": {"title": "Island Board of the week"}})
-        manifest = json.loads(self.fetch("/manifest.webmanifest")[2])
+        manifest = json.loads(self.fetch(address)[2])
         self.assertEqual((manifest["name"], manifest["short_name"]), ("Island Board of the week", "Island Board"))
         self.assertEqual((manifest["id"], manifest["start_url"], manifest["scope"], manifest["display"]), ("/", "/", "/", "standalone"))
         for icon in manifest["icons"]:
@@ -755,15 +763,15 @@ class AppTest(BoardTest):
         self.assertIn("maskable", [icon["purpose"] for icon in manifest["icons"]])
 
         # The page's head points the browser at them.
-        page = self.fetch("/")[2].decode()
+        page = self.board_page()
         head = page[:page.index("<script>")]
-        for tag in ['<link rel="manifest" href="/manifest.webmanifest">', '<link rel="icon" href="/icon.svg" type="image/svg+xml">',
+        for tag in ['<link rel="manifest" href="' + address + '">', '<link rel="icon" href="/icon.svg" type="image/svg+xml">',
                     '<link rel="apple-touch-icon" href="/icon-180.png">', '<meta name="theme-color" content="#f3f4f7">']:
             self.assertIn(tag, head)
 
     def test_every_other_path_keeps_the_token_rule(self):
         self.start_server()
-        for path in ["/api/ping", "/icon-../board.py", "/board.py", "/board_server.py", "/icon-64.png", "/sw.js/../board.py",
+        for path in ["/manifest.webmanifest", "/api/ping", "/icon-../board.py", "/board.py", "/board_server.py", "/icon-64.png", "/sw.js/../board.py",
                      "/offline.html/", "/%2Fsw.js", "/server.json", "/api/docs/meta"]:
             status, _, body = self.fetch(path)
             self.assertEqual(status, 403, path)
@@ -777,7 +785,7 @@ class AppTest(BoardTest):
 
     def test_app_files_are_refused_to_another_site(self):
         self.start_server()
-        for path in ["/manifest.webmanifest"] + sorted(self.APP_FILES):
+        for path in ["/manifest.webmanifest?for=" + board_door.manifest_mark(self.info["token"])] + sorted(self.APP_FILES):
             self.assertEqual(self.fetch(path, site="cross-site")[0], 403, path)
             self.assertEqual(self.fetch(path, site="same-site")[0], 403, path)
             self.assertEqual(self.fetch(path, site="same-origin")[0], 200, path)
@@ -810,12 +818,11 @@ class PageTest(BoardTest):
 
     def test_page_is_served_with_the_stand_in(self):
         self.start_server()
-        status, body = self.call("GET", "/", token="")
-        page = body.decode()
-        self.assertEqual(status, 200)
+        page = self.board_page()
         self.assertTrue(page.startswith("<!doctype html>"))
         self.assertIn('window.claude = { use:', page)
-        self.assertIn(json.dumps(self.info["token"]), page)
+        self.assertIn(json.dumps(board_door.page_key(self.info["token"])), page)
+        self.assertNotIn(self.info["token"], page)
         for gone in ["sendToClaude", "canSendToClaude", 'id="tell"', "tellSoon", "snapNow"]:
             self.assertNotIn(gone, page)
         self.assertIn('id="echoReplies"', page)
@@ -1381,7 +1388,7 @@ console.log(JSON.stringify([
         written = "12-07 13:54 UTC"
         blocks = [{"t": "p", "v": "p " + written}, {"t": "note", "v": "note " + written}, {"t": "code", "v": "code " + written}]
         self.write({"op": "set", "collection": "streams", "doc_id": "s1", "data": {"title": "Times", "summary": "summary " + written, "blocks": blocks}})
-        page = self.call("GET", "/", token="")[1].decode()
+        page = self.board_page()
         card = self.call("GET", "/api/docs/streams/s1")[1]["data"]
         names = ["richText", "rich", "renderBlocks", "codeBox", "copyButton", "pathAtStart", "trimUrl", "webLink", "pathChip", "blockText", "tableParts"]
         consts = [line for line in page.splitlines() if line.startswith(("const FILE_EXT", "const WORD", "const PATH_START"))]
@@ -1772,7 +1779,7 @@ console.log(JSON.stringify({
         text = "I ran the check.\n\n1. `board.py check` reported 2 cards\n2. both fixed\n\nTo run it again:\n```\npython3 board.py check\n```"
         self.write({"op": "set", "collection": "talk", "doc_id": "t1", "data": {"stream": "s1", "who": "claude", "kind": "update", "text": text, "at": "2026-12-08T10:00:00Z"}},
                    {"op": "set", "collection": "items", "doc_id": "i1", "data": {"stream": "s1", "status": "closed", "answer": text}})
-        page = self.call("GET", "/", token="")[1].decode()
+        page = self.board_page()
         talk = self.call("GET", "/api/docs/talk/t1")[1]["data"]
         item = self.call("GET", "/api/docs/items/i1")[1]["data"]
         script = self.structure_script(page) + """
@@ -3936,7 +3943,7 @@ const read = async (path) => (await realFetch(base + path, { headers: { "X-Board
         self.assertEqual(result["sentWrite"]["reply"], "see attached")
         self.assertEqual(result["stored"]["files"], [png, pdf])
         self.assertEqual([t["files"] for t in result["talk"]], [[png, pdf]])
-        url = lambda f: "/api/attachments/" + f["id"] + "?token=" + quote(self.info["token"], safe="")
+        url = lambda f: "/api/attachments/" + f["id"] + "?token=" + board_door.page_key(self.info["token"])
         expected = [["thumb", url(png), "_blank", "", "", [url(png)]], ["filechip", url(pdf), "", "notes.pdf", "notes.pdf13 B", ["", ""]]]
         self.assertEqual(result["sentLinks"], expected)
         self.assertEqual(result["talkLinks"], expected)

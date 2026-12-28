@@ -24,6 +24,7 @@ from urllib.parse import urlencode
 import test_board
 from test_board import CHROME, wait_until  # puts the skill's folder on the path
 from test_driver_0420 import COLOUR, DriverTest
+import board_door
 import board_driver
 import board_parts
 import board_server
@@ -389,11 +390,12 @@ class PrivateTest(WatchTest):
             self.assertEqual(self.call("GET", "/api/watch?session=bob", headers=headers)[0], 403, headers)
             self.assertEqual(self.call("GET", "/watch?session=bob", headers=headers)[0], 403, headers)
         connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)
-        connection.request("GET", "/watch?session=bob")
+        key = board_door.page_key("token")
+        connection.request("POST", "/api/page", json.dumps({"path": "/watch", "keys": [key]}))
         response = connection.getresponse()
         page = response.read().decode()
         self.assertEqual((response.status, response.getheader("X-Frame-Options"), response.getheader("Cache-Control")), (200, "DENY", "no-store"))
-        self.assertIn('const TOKEN = "token";', page)
+        self.assertIn('const TOKEN = "' + key + '";', page)
         self.assertIn(':root[data-palette="ocean"][data-theme="dark"]', page)  # the board's colours
         self.assertNotIn("COLOURS", page)
 
@@ -469,6 +471,14 @@ class Browser:
     def open(self, address):
         return self.attach(self.send("Target.createTarget", url=address)["targetId"])
 
+    def let_in(self, port, token):
+        """Gives this browser the key of a board's page, as a browser has it that the board was opened in before (board_door.py)."""
+        page = self.open("http://127.0.0.1:" + str(port) + "/icon.svg")
+        keep = "if (location.port !== '" + str(port) + "') return false; localStorage.setItem('river-board-key', '" + board_door.page_key(token) + "'); return true;"
+        if not wait_until(lambda: self.run(page, keep), 10):
+            raise AssertionError("the browser did not reach the board")
+        self.send("Target.closeTarget", targetId=next(target for target, session in self.sessions.items() if session == page))
+
     def attach(self, target):
         if target not in self.sessions:
             self.sessions[target] = self.send("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
@@ -501,6 +511,7 @@ class PageTest(WatchTest):
         self.addCleanup(shutil.rmtree, profile, ignore_errors=True)
         self.addCleanup(self.browser.close)
         self.home = "http://127.0.0.1:" + str(self.server.server_port)
+        self.browser.let_in(self.info["port"], self.info["token"])
 
     def until(self, page, script, seconds=15):
         """Waits until the script gives something true in the page. While the page loads it can fail."""

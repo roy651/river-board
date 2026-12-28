@@ -33,6 +33,7 @@ class Person:
         self.browser = Browser(profile)
         case.addCleanup(shutil.rmtree, profile, ignore_errors=True)
         case.addCleanup(self.browser.close)
+        self.browser.let_in(member.info["port"], member.info["token"])
         self.page = self.browser.open("about:blank")
         self.browser.send("Page.enable", self.page)
         self.size(width, height)

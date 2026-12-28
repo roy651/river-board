@@ -2815,8 +2815,25 @@ function enterSends(box, send, mayBeEmpty) {
 // with "The board", so the snapshot that follows the reconnect clears it. A refusal the server answered keeps its
 // own words until the next send goes through, or a reload.
 const SERVER_DOWN = "The board's server is not running. Your text is kept: open the board again from your coding agent, then send it.", NO_ANSWER = "The board has not answered yet. Your text is kept: press again, it goes out once.";
+// `board.py start --new-key` ended the key this page came with. Once this browser has another, the page loads again with it, as soon as nothing
+// would be lost by that.
+const KEY_ENDED = "The key of this page has ended, so nothing new comes in and nothing goes out. Open the board again from your coding agent. In a browser that is not your usual one, open the address that it gets from board.py start --link.";
+const KEY_NEW = "The board has a new key. This page loads again with it once nothing is typed or open here that would be lost. Copy what you typed first.";
+let keyTimer = 0;
+function keyHasEnded() {
+  state.keyEnded = KEY_ENDED;
+  const again = window.board.hasNewKey(), waits = again && state.loaded >= COLLECTIONS.length && reloadWaitsFor();
+  if (again && !waits) { if (state.loaded >= COLLECTIONS.length) keepPlace(); reloadPage(); return; }
+  if (waits && !keyTimer) keyTimer = setTimeout(() => { keyTimer = 0; keyHasEnded(); }, RELOAD_LOOKS_MS);
+  const words = waits ? KEY_NEW : KEY_ENDED;
+  if (state.error !== words) { state.error = words; renderSoon(); }
+}
+if (window.board && window.board.onKeyEnded) {
+  window.board.onKeyEnded(keyHasEnded);
+  window.addEventListener("storage", (event) => { if (event.key === "river-board-key" && window.board.hasNewKey()) keyHasEnded(); });
+}
 function fail(e) {
-  state.error = e instanceof TypeError ? SERVER_DOWN : e && e.noAnswer ? NO_ANSWER : "Could not save: " + (e && e.message || "unknown error") + ". Your text is still in the box.";
+  state.error = state.keyEnded ? state.keyEnded + " Your text is still in the box." : e instanceof TypeError ? SERVER_DOWN : e && e.noAnswer ? NO_ANSWER : "Could not save: " + (e && e.message || "unknown error") + ". Your text is still in the box.";
   render();
 }
 // A send that went through clears the banner a failed write left.
@@ -11270,7 +11287,10 @@ function openTeamPage() { keepPlace(); showTeamPage(true); if (teamJoined()) foc
 function leaveTeamPage() { showTeamPage(false); scrollBackTo(chosenTab()); }
 document.getElementById("teamBack").addEventListener("click", leaveTeamPage);
 // A #team/<tab> or #W20.10-D23 address typed or pasted while the page is open opens that tab or that ask.
-window.addEventListener("hashchange", () => { const tab = hashTab(); if (tab && window.board && window.board.team) openTeamAddress(tab); else jumpToHash(); });
+window.addEventListener("hashchange", () => {
+  if (location.hash.startsWith("#key=")) { reloadPage(); return; }  // an address of `board.py start --link`, pasted here: door.html takes the key out of it
+  const tab = hashTab(); if (tab && window.board && window.board.team) openTeamAddress(tab); else jumpToHash();
+});
 // A board that shares reads the link every 15 seconds too, so its cards' sharing marks stay current.
 setInterval(() => { if (teamOn || !team || teamUnreadSince || sharingShown()) loadTeam(); }, 15000);
 setInterval(() => { if (!teamOn && !teamUnreadSince && !sharingShown()) loadTeam(); }, 60000);
@@ -12879,7 +12899,7 @@ function start() {
     if (last) jumpToHash();  // an ask named in the address the page was opened with
   }, e => {
     // The server-down text already points to /board: a stream error while it shows leaves it in place.
-    if (state.error === SERVER_DOWN) return;
+    if (state.error === SERVER_DOWN || state.keyEnded) return;
     const reported = "The board's store reported: " + (e && e.message || e && e.code || "an error");
     if (state.error !== reported) { state.error = reported; renderSoon(); }  // each collection says it, at each try of the browser's
   });

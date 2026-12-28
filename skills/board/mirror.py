@@ -31,6 +31,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 import agent
+import board_door
 import board_doctor
 import board_items
 import board_notes
@@ -327,13 +328,13 @@ def without_secret(doc, own_tokens):
 
 
 def own_tokens(data_dir):
-    """This board's own tokens, which no page may show: its server's, and the one it is on its team with, also without the
-    team's id at the end (`<secret>.<team id>`)."""
+    """This board's own tokens, which no page may show: its server's, the page's key (board_door.py), and the one it is on its
+    team with, also without the team's id at the end (`<secret>.<team id>`)."""
     found = []
     for name in ("server.json", "team.json"):
         try:
             token = json.loads((data_dir.parent / name).read_text(encoding="utf-8"))["token"]
-            found += [token] + ([token.rpartition(".")[0]] if "." in token else [])
+            found += [token] + ([token.rpartition(".")[0]] if "." in token else []) + ([board_door.page_key(token)] if name == "server.json" else [])
         except (OSError, ValueError, KeyError, TypeError):
             pass
     return found

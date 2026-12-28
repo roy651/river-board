@@ -402,6 +402,10 @@ class Files:
                 del self.tickets[old]
         return ticket
 
+    def forget_tickets(self):
+        with self.lock:
+            self.tickets.clear()
+
     def of_ticket(self, ticket):
         """The file of an address, looked up again: the same real path, which may still be opened."""
         with self.lock:
