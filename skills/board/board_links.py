@@ -69,6 +69,7 @@ class WorkCards:
     def __init__(self, shared):
         self.shared, self.link_to_hub = shared, shared.link
         self.refused = {}  # link id -> what the hub did not take of it: not sent again. Of a backlog card, its id -> (the state, the card's stamp)
+        self.leaving = False  # the board leaves the team: of every card it tells the state alone from then on
         self.giving = set()  # the backlog cards the person gives back just now
 
     @property
@@ -88,7 +89,7 @@ class WorkCards:
         status, _, form = self.link_to_hub.judge(card_id, open_view) if self.link_to_hub.sharing_on() else ("excluded", "", None)
         told = {"state": state_of(card_id, card, items), "private": True}
         label = label_of(card)
-        if status == "shared" and label:
+        if status == "shared" and label and not self.leaving:
             told.update(private=False, workCard=card_id, label=label[:LABEL_MOST], title=str(form.get("title") or label)[:TITLE_MOST])
         return told
 
@@ -149,6 +150,23 @@ class WorkCards:
             as_sent = {key: value for key, value in last.items() if key not in ("card", "link", "clientId")} if last else self.as_held(there)
             if told != as_sent and told != self.refused.get(ref["link"]):
                 self.queue(LINK, ref, **told)
+
+    def as_now(self, entry):
+        """An entry of the outbox as it goes out: the card is looked at anew, by the rules of this moment, so that no title goes out that waited there while the card became
+        private. Of a card that is gone, or whose person is asked first (left_unfinished), the state stays the one that waited."""
+        if entry["path"] != LINK or self.store is None:
+            return entry
+        body = entry["body"]
+        doc = next((doc for doc in self.mine(body["card"]) if link_of(doc["data"])["link"] == body["link"]), None)
+        told = self.told(doc["id"], self.link_to_hub.view()) if doc else {"private": True}
+        if doc is None or left_unfinished(doc["data"]):
+            told["state"] = body["state"]
+        return dict(entry, body=dict(told, card=body["card"], link=body["link"], clientId=body["clientId"]))
+
+    def before_leaving(self):
+        """The team keeps the work cards of one who leaves, and no title of a card it does not see any more. The hub does the same for one whom an admin removes."""
+        self.leaving = True
+        self.follow()
 
     def follow_state(self, doc, card):
         """A backlog card is done once its work card is, and taken again when that one was opened again."""

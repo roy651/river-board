@@ -6,11 +6,16 @@ Run from the plugin folder:
 """
 
 import json
+import shutil
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import test_hub
+import board_links
+import board_shared
 from test_discussions_link_0580 import DiscussionCase, press
 from test_notes_clear_0550 import SECRET
 
@@ -75,6 +80,22 @@ class SuggestionTest(TwoBoards):
         now = self.whole(self.alice)
         self.assertEqual((now["summary"]["version"], now["summary"]["blocks"][0]["v"], now["summary"]["by"]["name"], now["title"]), (4, "Two looks. The calm one.", "Alice", "Look"))
         self.assertEqual([(head["version"], head["by"]["name"], (head.get("takenOverBy") or {}).get("name")) for head in now["versions"]], [(1, "Alice", None), (2, "Alice", None), (3, "Blake", "Alice")])
+
+    def test_two_texts_put_together_that_are_too_long_change_nothing(self):
+        one = self.suggested()
+        self.acts(self.alice, "summary", version=1, text="Mine.")
+        refused = self.acts(self.alice, "accept", 413, suggestion=one["id"], version=2, text="\u00e9" * 40000, title="Look")
+        self.assertIn("at most 64 KB", refused["error"])
+        now = self.whole(self.alice)
+        self.assertEqual((now["summary"]["blocks"][0]["v"], len(now["suggestions"])), ("Mine.", 1))
+
+    def test_when_the_second_of_the_two_writes_fails_it_says_what_stands_there(self):
+        shared = board_shared.SharedCards(mock.Mock(board_dir=Path(tempfile.mkdtemp(prefix="accept-")), store=None))
+        held = {"card": {"id": "card-0001", "suggestions": [{"id": "s", "by": {"id": "blake", "name": "Blake"}}]}, "lines": []}
+        with mock.patch.object(shared, "held", return_value=held), mock.patch.object(shared, "refuse_secret"), mock.patch.object(shared, "change", side_effect=[{}, board_shared.Refused(502, board_shared.AWAY)]):
+            with self.assertRaises(board_shared.Refused) as refusal:
+                shared.accept({"card": "card-0001", "suggestion": "s", "version": 2, "text": "Both.", "title": "Look", "press": "p" * 24})
+        self.assertEqual((refusal.exception.status, str(refusal.exception)), (502, "Blake's suggestion alone is the summary now, and your own words are not saved yet: " + board_shared.AWAY))
 
     def test_a_secret_is_held_in_a_suggestion(self):
         self.assertTrue(self.acts(self.blake, "suggest", 409, text="Use " + SECRET, version=1)["held"])
@@ -146,6 +167,63 @@ class WorkCardTest(TwoBoards):
         self.acts(cara, "link", work="c1")
         self.until(lambda: len(self.links()) == len(cards) + 1)
         self.assertEqual((self.links()[-1]["private"], self.links()[-1]["title"]), (True, None))
+
+    def under(self):
+        """A card under w50, linked to the discussion."""
+        self.write(self.alice, "streams", "w50", no=50, title="Hiring", state="idle")
+        self.write(self.alice, "streams", "w50a", no=50, sub=1, parent="w50", title="Salary of the new cook", state="idle")
+        self.linked("w50a")
+        self.stands("idle", private=False, title="Salary of the new cook")
+
+    def test_a_card_that_becomes_private_through_its_parent_loses_its_title_at_once(self):
+        self.under()
+        self.write(self.alice, "streams", "w50", op="update", private=True)
+        self.stands("idle", private=True, title=None, label=None, card=None)
+
+    def test_a_title_that_waited_does_not_go_out_once_the_card_is_private(self):
+        self.under()
+        self.hub.stop()
+        self.until(lambda: not self.ask_board(self.alice, "list")["hubOk"], 30)
+        self.write(self.alice, "streams", "w50a", op="update", title="Notice for the old cook")
+        waiting = lambda: [entry["body"] for entry in json.loads((self.alice.board_dir / "outbox.json").read_text()) if entry["path"].endswith("/link")]
+        self.until(lambda: waiting() and waiting()[0].get("title") == "Notice for the old cook")
+        self.write(self.alice, "streams", "w50", op="update", private=True)
+        self.until(lambda: waiting() and waiting()[0]["private"])
+        self.hub.restart()
+        self.until(lambda: self.links()[0]["private"], 40)
+        self.assertNotIn("Notice for the old cook", "".join(path.read_text() for path in self.hub.data.rglob("*.json*")))
+
+    def test_the_sender_looks_again_before_a_title_goes_out(self):
+        """The last look: an entry with a title, of a card that is private by now, whatever became of the look before."""
+        link = mock.Mock(store=mock.Mock(docs={"streams": {"w1": {"id": "w1", "data": {"no": 1, "title": "Salary", "state": "idle", "teamCard": {"id": "card-1", "link": "work-1"}}}}}, lock=mock.MagicMock()))
+        cards = board_links.WorkCards(mock.Mock(link=link))
+        entry = {"path": board_links.LINK, "clientId": "p", "body": {"card": "card-1", "link": "work-1", "clientId": "p", "state": "idle", "private": False, "title": "Salary"}}
+        with mock.patch.object(cards, "told", return_value={"state": "idle", "private": True}):
+            self.assertEqual(cards.as_now(entry)["body"], {"card": "card-1", "link": "work-1", "clientId": "p", "state": "idle", "private": True})
+        with mock.patch.object(cards, "told", return_value={"state": "running", "private": False, "title": "Wages", "label": "W1", "workCard": "w1"}):
+            self.assertEqual({key: cards.as_now(entry)["body"][key] for key in ("title", "state", "clientId")}, {"title": "Wages", "state": "running", "clientId": "p"})
+        link.store.docs["streams"].clear()
+        self.assertEqual(cards.as_now(entry)["body"], {"card": "card-1", "link": "work-1", "clientId": "p", "state": "idle", "private": True})
+
+    def test_the_teams_default_turned_to_private_takes_the_titles_along(self):
+        self.linked()
+        self.stands("idle", private=False, title="Web shop")
+        _, admin = self.hub.member("Avery", "admin")
+        self.assertEqual(self.hub.call("POST", "/api/team", {"visibility": "private"}, admin)[0], 200)
+        self.stands("idle", private=True, title=None, label=None, card=None)
+
+    def test_who_leaves_or_is_removed_leaves_no_title_behind(self):
+        cara = self.joined("Cara")
+        self.write(cara, "streams", "c1", no=1, title="Menu for spring", state="idle")
+        self.team(cara, "share", answer="all")
+        self.reaches(cara, self.card)
+        self.linked()
+        self.acts(cara, "link", work="c1")
+        self.until(lambda: sorted(link["title"] or "" for link in self.links()) == ["Menu for spring", "Web shop"])
+        self.team(self.alice, "leave")
+        self.until(lambda: [(link["member"]["name"], link["title"]) for link in self.links()] == [("Alice", None), ("Cara", "Menu for spring")])
+        self.hub.command("remove", "cara")
+        self.until(lambda: [(link["title"], link["label"], link["card"], link["private"]) for link in self.links()] == [(None, None, None, True)] * 2, 20)
 
     def test_while_the_hub_is_away_the_last_state_waits_and_goes_out_later(self):
         self.linked()
@@ -234,8 +312,6 @@ class OlderHubTest(TwoBoards):
     def setUp(self):
         old = subprocess.run(["git", "-C", str(test_hub.HUB.parent), "show", "dcaf0fa:./river_hub.py"], capture_output=True)
         self.assertEqual(old.returncode, 0, old.stderr)
-        import shutil, tempfile
-        from pathlib import Path
         folder = Path(tempfile.mkdtemp(prefix="hub-0580-"))
         self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
         (folder / "river_hub.py").write_bytes(old.stdout)

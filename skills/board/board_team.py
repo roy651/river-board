@@ -748,8 +748,10 @@ class TeamLink:
         team = self.team()
         if team is not None and not self.removed() and not self.leaving():
             try:
+                self.shared.work.before_leaving()
                 self.flush(team)
             except LocalFile:
+                self.shared.work.leaving = False
                 raise  # nothing was left yet: the person hears it and can press again
             except (OSError, http.client.HTTPException):
                 pass  # the hub is away
@@ -1144,7 +1146,7 @@ class TeamLink:
                 outbox = self.read_outbox()
                 if not outbox:
                     return
-                entry = outbox[0]
+                entry = self.shared.work.as_now(outbox[0])
                 try:
                     status, answer = hub_request(team["hub"], team["token"], "POST", entry["path"], entry["body"])
                 except (OSError, http.client.HTTPException) as error:
@@ -1330,7 +1332,7 @@ class TeamLink:
                 if self.team() is None:
                     self.restore_unasked = False
                     return
-                self.shared.cards_written(card_ids)
+                self.shared.cards_written(self.with_descendants(card_ids))  # a card is private through its parent too
                 self.ask_after_restore()
                 with self.share_lock:
                     marked, now = self.with_descendants(card_ids), time.monotonic()
@@ -1535,6 +1537,7 @@ class TeamLink:
         if self.store is not None:
             self.reconcile_due = True  # first, since a second try finds the visibility changed and ends above
             self.wake.set()
+            self.shared.cards_written(list(self.store.docs["streams"]))
             self.judge_removals(list(self.store.docs["streams"]))
 
     def sync_cards(self, team):
@@ -1733,6 +1736,7 @@ class TeamLink:
         self.restore_was_asked()
         self.reconcile_due = True
         self.wake.set()
+        self.shared.cards_written(list(self.store.docs["streams"]))  # what the team sees of a card, it sees of a work card
         return {"sharing": "on", "ticked": len(writes)}
 
     def set_visibility(self, body):
