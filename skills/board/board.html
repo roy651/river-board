@@ -91,9 +91,10 @@
   --bad: #ffa59c; --bad-soft: #3a1512; --idle: #d0d0d0; --idle-soft: #222222; --parked: #e08fe0; --phone: #a3cfff; --phone-soft: #0f2b49; color-scheme: dark }
 
 /* What a plain button stands on, mixed from the palette's own colours: a slight tint; a stronger one while it is hovered, and for a button inside a
-   button; the strongest while it is held down. Its line is at least 3:1 on the page, and text on each tint at least 4.5:1. */
+   button; a third while it is held down, and the deepest for the inner button then. A button in the accent goes towards the text's colour instead. Its line is at least 3:1 on the page, and text on each tint at least 4.5:1. */
 :root {
   --button: color-mix(in srgb, var(--accent) 9%, var(--bg)); --button-strong: color-mix(in srgb, var(--accent) 17%, var(--bg)); --button-held: color-mix(in srgb, var(--accent) 22%, var(--bg));
+  --button-deep: color-mix(in srgb, var(--accent) 27%, var(--bg)); --accent-over: color-mix(in srgb, var(--accent) 80%, var(--fg)); --accent-held: color-mix(in srgb, var(--accent) 60%, var(--fg));
   --button-line: color-mix(in srgb, var(--muted) 75%, var(--bg));
 }
 
@@ -666,11 +667,19 @@ button:where(:hover:not(:disabled, [aria-disabled])) { background: var(--button-
 button:where(:active:not(:disabled, [aria-disabled])) { background: var(--button-held); }
 /* A row that holds a whole card or entry is no button to look at: it has the page's ground. */
 .splitrow, .knowrow { background: var(--bg); border-color: var(--line); }
+/* On a ground that is tinted itself the buttons are mixed from that one, else they would melt into it. */
+.said.mine, .said.resume, .newbox, .updatedone {
+  --button: color-mix(in srgb, var(--accent) 9%, var(--accent-soft)); --button-strong: color-mix(in srgb, var(--accent) 17%, var(--accent-soft)); --button-held: color-mix(in srgb, var(--accent) 22%, var(--accent-soft));
+}
 button:disabled, .signin button[aria-disabled] { opacity: 0.5; cursor: default; }
 button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 500; }
+button.primary:hover:not(:disabled, [aria-disabled]) { background: var(--accent-over); border-color: var(--accent-over); }
+button.primary:active:not(:disabled, [aria-disabled]) { background: var(--accent-held); border-color: var(--accent-held); }
 /* The chosen option: its ground is near a plain button's in the light palettes, so its line is twice as thick. */
-button.opt[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent); font-weight: 500; }
+button.opt[aria-pressed="true"] { --ink: var(--accent); background: var(--accent-soft); border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); color: var(--ink); font-weight: 500; }
+button.opt[aria-pressed="true"]:hover:not(:disabled) { --ink: var(--accent-over); background: color-mix(in srgb, var(--accent) 9%, var(--accent-soft)); }
+button.opt[aria-pressed="true"]:active:not(:disabled) { --ink: var(--accent-held); background: color-mix(in srgb, var(--accent) 18%, var(--accent-soft)); }
 button.small { font-size: 12px; padding: 2px 8px; }
 .opts { display: flex; flex-wrap: wrap; gap: 8px; }
 .rec { font-size: 13px; color: var(--muted); }
@@ -795,7 +804,7 @@ button.logtxt:hover { color: var(--accent); }
    card's note box when that sticks too (--notebar-h, set by watchCardParts). */
 .actions { position: sticky; bottom: var(--notebar-h, 0px); z-index: 2; background: var(--bg); padding-block: 6px max(6px, env(safe-area-inset-bottom, 0px)); }
 /* Where a box or options stand above the row, it stands right under them, and never over them. */
-.teamform .actions, .item :is(textarea, .opts) ~ .actions { position: static; }
+.teamform .actions, .item :is(textarea, .opts) ~ .actions, .actions.boxrow { position: static; }
 /* The card's note box, at its bottom on every tab: the box, Send and the archive button in one bar, which stays in
    view at the bottom edge while the card is on screen. It lies over the card's border (margins of -1px, padding one
    more) as a square of the page's colour, and its ::before draws the card's bottom border and corners on it, so the
@@ -804,9 +813,6 @@ button.logtxt:hover { color: var(--accent); }
 /* The note box takes the row's room beside Send and Actions; a width the person drags past that puts the buttons on
    the next line (see keepBoxSizes). */
 .noterow { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
-/* The paper clip that attaches files (see attachButton), beside the button that sends. */
-.attachbtn { box-sizing: border-box; min-width: 32px; min-height: 32px; justify-content: center; }
-@media (pointer: coarse), (max-width: 520px) { .attachbtn { min-width: 40px; min-height: 40px; } }
 /* In a row under 420px the box starts wider than the row (the 999), so it has a line of its own, and the two buttons stand
    under it with their whole words. */
 .noterow textarea { flex: 1 1 max(12em, (420px - 100%) * 999); width: auto; min-width: 0; }
@@ -816,26 +822,38 @@ button.logtxt:hover { color: var(--accent); }
 /* With a choice of who gets the words the box has a line of its own, and under it stand the button and the menu. */
 .noterow.choice textarea { flex: 1 1 100%; }
 .noterow.choice { align-items: center; }
-/* In a narrow window the paper clip stands beside the box, so that the button that sends and Actions keep their line. */
-@media (max-width: 520px) {
-  .noterow textarea { order: -2; }
-  .noterow .attachbtn { order: -1; align-self: flex-end; }
-  .noterow:has(.attachbtn) textarea:not([style*="width"]) { flex: 1 1 calc(100% - 50px); }
-}
+/* The paper clip that attaches files (see attachButton) stands beside its box, at the box's foot, and what sends it after them. All of it goes by the
+   row's own width: under 480px the box and the clip fill a line, and where the box would have less than 160px the clip goes down to the buttons. */
+.attachbtn { box-sizing: border-box; min-width: var(--clip); min-height: var(--clip); justify-content: center; align-self: flex-end; }
+.noterow, .boxrow { --clip: 32px; }
+@media (pointer: coarse), (max-width: 520px) { .noterow, .boxrow { --clip: 40px; } }
+.boxrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.noterow:has(.attachbtn) textarea:not([style*="width"]) { flex: 1 1 min(100% - var(--clip) - 9px, max(12em, (480px - 100%) * 999)); min-width: min(160px, 100%); }
+:is(.noterow.choice, .boxrow):has(.attachbtn) textarea:not([style*="width"]) { flex: 1 1 calc(100% - var(--clip) - 9px); min-width: min(160px, 100%); }
+.boxrow textarea[style*="width"] { flex: 0 1 auto; }
+.boxrow > .pending { flex: 1 0 100%; }
+.boxrow > .pending:empty { display: none; }
 /* The button that sends, with who gets the words in a smaller button inside it (see sendButton): one frame, two buttons beside each other. */
-.sendinto { display: inline-flex; align-items: stretch; flex: 0 1 auto; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 3px; border: 1px solid var(--button-line); border-radius: 6px; background: var(--button); cursor: pointer; }
-.sendinto:hover { border-color: var(--fg); }
+.sendinto { display: inline-flex; align-items: stretch; flex: 0 1 auto; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 3px; border: 1px solid var(--button-line); border-radius: 6px; cursor: pointer;
+  --rest: var(--button); --over: var(--button-strong); --held: var(--button-held); --deep: var(--button-deep); --ground: var(--rest); --inner: var(--over); background: var(--ground); }
+/* The mouse is on the outer part, or on the inner one: each goes a step deeper on its own, and the inner one along with the outer. */
+.sendinto:hover:not(:has(.tobtn:hover, .sendpart:disabled)) { --ground: var(--over); --inner: var(--held); border-color: var(--fg); }
+.sendinto:active:not(:has(.tobtn:is(:hover, :active), .sendpart:disabled)) { --ground: var(--held); --inner: var(--deep); }
+.sendinto:has(.tobtn:hover:not(:disabled)) { --inner: var(--held); }
+.sendinto:has(.tobtn:active:not(:disabled)) { --inner: var(--deep); }
 .sendinto > button { min-height: 32px; box-sizing: border-box; }
 .sendinto .sendpart { flex: none; border: 0; background: none; color: inherit; font-weight: inherit; padding: 0 10px; white-space: nowrap; }
-.tobtn { display: inline-flex; align-items: center; gap: 6px; min-width: 44px; padding: 0 9px; background: var(--button-strong); }
-.tobtn:hover:not(:disabled) { background: var(--button-held); }
+.tobtn { display: inline-flex; align-items: center; gap: 6px; min-width: 44px; padding: 0 9px; background: var(--inner); }
 .tobtn .toname { min-width: 0; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tobtn::after { content: "\25BE"; color: var(--muted); }
 .sendinto.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 500; }
+.sendinto.primary:hover:not(:has(.tobtn:hover, .sendpart:disabled)) { background: var(--accent-over); border-color: var(--accent-over); }
+.sendinto.primary:active:not(:has(.tobtn:is(:hover, :active), .sendpart:disabled)) { background: var(--accent-held); border-color: var(--accent-held); }
 /* Words for a colleague look like it: the box and the button take a colleague's colour. */
-.notebar.toperson textarea, .notebar.toperson .sendinto { border-color: var(--pink); background-color: color-mix(in srgb, var(--pink) 12%, var(--bg)); }
-.notebar.toperson .sendinto { color: var(--fg); font-weight: 600; }
-.notebar.toperson .tobtn { border-color: var(--pink); background-color: color-mix(in srgb, var(--pink) 24%, var(--bg)); }
+.notebar.toperson textarea { border-color: var(--pink); background-color: color-mix(in srgb, var(--pink) 12%, var(--bg)); }
+.notebar.toperson .sendinto { --rest: color-mix(in srgb, var(--pink) 12%, var(--bg)); --over: color-mix(in srgb, var(--pink) 24%, var(--bg)); --held: color-mix(in srgb, var(--pink) 32%, var(--bg)); --deep: color-mix(in srgb, var(--pink) 40%, var(--bg));
+  background: var(--ground); border-color: var(--pink); color: var(--fg); font-weight: 600; }
+.notebar.toperson .tobtn { border-color: var(--pink); }
 /* The entries of a list or a menu have no line and no ground of their own. */
 :where(.picklist, .popmenu) > button { background: none; }
 /* Its list lies over the page, outside the card, so nothing cuts it and nothing moves (see placePickList). */
@@ -1206,7 +1224,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
       <select class="line" id="nsArea"></select>
     </div>
     <label class="check"><input type="checkbox" id="nsRepeat"> <span id="nsRepeatWords">New recurring card, run on a schedule</span></label>
-    <textarea id="nsText" placeholder="What you want done, what you already know, and what you want back"></textarea>
+    <div class="boxrow"><textarea id="nsText" placeholder="What you want done, what you already know, and what you want back"></textarea></div>
     <div class="stack" id="nsRepeatFields" hidden></div>
     <div id="nsFiles"></div>
     <div class="row"><button class="primary" type="submit" id="nsSend">Send</button><button type="button" id="nsCancel">Cancel</button></div>
@@ -2489,21 +2507,24 @@ function fileSize(bytes) { return bytes < 1024 ? bytes + " B" : bytes < 1048576 
 // Listens for files pasted or dropped into the box, and gives what takes files for it (see attachButton), or undefined
 // where nothing can. A paste or drop without files keeps its usual effect, and so does
 // a paste that also holds text: copying from Word, Pages or Excel puts a picture of the selection beside the text.
-// A refused file leaves its reason in the draft's `fileNote`, shown under the box. `uploading` counts the files still
+// Each refused file leaves its reason in the draft's `fileNote`, a line each under the box, until the next choice or send. `closed` says
+// whether the box is gone meanwhile, for an ask that was answered elsewhere: the line at the page's foot names its files. `uploading` counts the files still
 // on their way, and the box's Send waits until it is 0, so no file arrives after its reply was sent.
-function acceptFiles(box, draft, redraw) {
+function acceptFiles(box, draft, redraw, closed = () => false) {
   if (!window.board || !window.board.attach) return;
   const take = async (files) => {
-    draft.uploading = (draft.uploading || 0) + files.length; redraw();
+    const refused = (file, why) => { draft.fileNote = (draft.fileNote ? draft.fileNote + "\n" : "") + file.name + " was not attached: " + why + "."; };
+    draft.uploading = (draft.uploading || 0) + files.length; draft.fileNote = ""; redraw();
     for (const file of files) {
-      if (file.size > FILE_MAX_BYTES) draft.fileNote = file.name + " was not attached: a file may be at most 25 MB.";
-      else {
+      if (file.size > FILE_MAX_BYTES) refused(file, "a file may be at most 25 MB");
+      else if (!closed()) {
         // The list is looked up after the upload: a press or a failed send can have given the draft another one meanwhile.
-        try { const made = await window.board.attach(file); draft.files.push(made); draft.fileNote = ""; }
-        catch (e) { draft.fileNote = file.name + " was not attached: " + (e && e.message || "unknown error") + "."; }
+        try { const made = await window.board.attach(file); draft.files.push(made); }
+        catch (e) { refused(file, e && e.message || "unknown error"); }
       }
       draft.uploading--; redraw();
     }
+    if (closed()) sayBelow("This ask is closed, " + andWords(files.map(file => file.name)) + (files.length === 1 ? " was" : " were") + " not attached.");
   };
   const filesOf = (transfer) => Array.from(transfer && transfer.files || []);
   const hasText = (transfer) => !!(transfer && transfer.getData && transfer.getData("text/plain"));
@@ -2551,7 +2572,7 @@ function pendingFiles(draft, redraw) {
     one.append(fileLink(f), x); wrap.append(one);
   }
   if (draft.uploading) wrap.append(el("div", "wait", "Uploading " + draft.uploading + (draft.uploading === 1 ? " file…" : " files…")));
-  if (draft.fileNote) wrap.append(el("div", "err", draft.fileNote));
+  if (draft.fileNote) wrap.append(...draft.fileNote.split("\n").map(line => el("div", "err", line)));
   return wrap;
 }
 function said(who, text, cls, choice, files) {
@@ -2629,7 +2650,7 @@ function takeOut(key, d, said, shown) {
     lastPressAt = Math.max(Date.now(), lastPressAt + 1);
     list.push({ said, press, at: d.back && d.back.press === press ? d.back.at : lastPressAt, shown, fromBox });
   }
-  Object.assign(d, { reply: "", choice: "", files: [], sentAs: null, sentBefore: undefined, back: undefined });
+  Object.assign(d, { reply: "", choice: "", files: [], fileNote: "", sentAs: null, sentBefore: undefined, back: undefined });
   return again ? null : list[list.length - 1];
 }
 function noLongerOnTheWay(key, one) {
@@ -3042,17 +3063,17 @@ function renderItem(item) {
   ta.setAttribute("aria-label", "Reply to: " + (item.title || ""));
   ta.addEventListener("input", () => { d.reply = ta.value; });
   // An ask of an agent the board runs takes no files, and no words but on a question (board_items.takes_a_button_only).
-  let takeFiles;
-  if (!item.drive) { takeFiles = acceptFiles(ta, d, render); card.append(ta, pendingFiles(d, render)); }
+  const row = el("div", "row actions"), answeredElsewhere = () => { const now = state.items.find(i => i.id === item.id); return !now || isSettled(now) || now.status === "answered" && !editing.has(item.id); };
+  const takeFiles = item.drive ? undefined : acceptFiles(ta, d, render, answeredElsewhere);
+  if (takeFiles) { row.className = "boxrow actions"; row.append(ta, attachButton(ta.id, takeFiles), pendingFiles(d, render)); }
+  else if (!item.drive) card.append(ta, pendingFiles(d, render));
   else if (item.kind === "question") card.append(ta);
-  const row = el("div", "row actions");
   const s = el("button", unsentNote || (signIn && !d.choice) ? null : "primary", (notes ? "Answer " : "Send to ") + cardAgent(item.stream)); s.disabled = d.uploading > 0 || sendingNow.has(item.id);
   s.addEventListener("click", () => {
     if (!d.uploading && (d.choice || d.reply.trim() || d.files.length)) return sendItem(item, replyPatch(d, item), s);
     if (d.sentBefore && !d.uploading) { delete drafts[item.id]; editing.delete(item.id); render(); }  // nothing to add after all
   });
   row.append(s);
-  if (takeFiles) row.append(attachButton(ta.id, takeFiles));
   enterSends(ta, () => s.click());
   if (item.kind === "action" && !item.drive) { const done = el("button", null, "Mark done"); done.disabled = d.uploading > 0 || sendingNow.has(item.id); done.addEventListener("click", () => { if (!d.uploading) return sendItem(item, Object.assign(replyPatch(d, item), { choice: "done" }), done); }); row.append(done); }
   card.append(row);
@@ -4239,8 +4260,9 @@ function noteBox(s, inTop) {
     if (choice) ({ send: b, box: button } = sendButton(s.id, { id: "send-" + s.id, name: person ? boxName(person) : agent, label: "Send to " + (person ? person.name : agent), off, press: () => press(), ...boxChoices(s, draft, people) }));
     else { b = button = el("button", null, "Send to " + agent); b.id = "send-" + s.id; b.disabled = off; b.addEventListener("click", () => press()); }
     enterSends(ask, () => b.click(), () => !!withNote);
-    row.append(ask, button);
+    row.append(ask);
     if (takeFiles && !person) row.append(attachButton(ask.id, takeFiles));  // files do not go to a teammate
+    row.append(button);
     if (choice) row.classList.add("choice");
     if (person) bar.className += " toperson";
     bar.append(...boxLines(s, draft, person, unseen), ...heldLine(draft, (held) => press(held)));
@@ -9124,7 +9146,7 @@ function drawNewStreamFiles() {
   document.getElementById("nsSend").disabled = newStreamDraft.uploading > 0 || sendingNow.has("new");
 }
 const takeNewStreamFiles = acceptFiles(document.getElementById("nsText"), newStreamDraft, drawNewStreamFiles);
-if (takeNewStreamFiles) document.getElementById("nsSend").after(attachButton("nsText", takeNewStreamFiles));
+if (takeNewStreamFiles) document.getElementById("nsText").after(attachButton("nsText", takeNewStreamFiles));
 enterSends(document.getElementById("nsText"), () => document.getElementById("nsSend").click());
 // "New recurring card" turns the form's text into the run's standing instructions and adds a line on what is worth
 // the person's attention and the schedule's fields.

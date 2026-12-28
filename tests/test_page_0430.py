@@ -155,7 +155,7 @@ const line = byId("src-w1-iold").querySelector(".wait"); result.line = line.text
 finish(Object.assign(result, { sends: sends.map(({ draft, keepOpen, ...body }) => body) }));
 """
         result = self.probe(fixture, script)
-        self.assertEqual(result["buttons"], ["Send to Alice", "Alice", "I send it myself", "Skip it", "Answer Claude", "", "Mark done"])  # "" is the paper clip
+        self.assertEqual(result["buttons"], ["Send to Alice", "Alice", "I send it myself", "Skip it", "", "Answer Claude", "Mark done"])  # "" is the paper clip
         self.assertEqual(result["second"], ["", "An answer to Claude about this. It does not go out with the note", 1])
         self.assertEqual((result["stranger"], result["text"], result["kept"]), ([True, 2], NOTE, "Edited here"))
         self.assertEqual((result["waiting"], result["after"]), ([True, True], ["Edited here", False]))

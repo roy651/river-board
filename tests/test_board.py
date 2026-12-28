@@ -3860,7 +3860,7 @@ const fill = (id) => { openReminder(card(id)); if (!reminding[id].edit) press(id
         self.write({"op": "set", "collection": "items", "doc_id": "i1", "data": {"stream": "s1", "status": "open", "kind": "decision", "title": "Pick"}})
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
-        names = ["timed", "unseen", "sendItem", "talkLine", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
+        names = ["timed", "unseen", "sendItem", "talkLine", "replyPatch", "acceptFiles", "isSettled", "isImageFile", "fileSize", "fileLink",
                  "fileLinks", "pendingFiles", "askedFold", "renderItem", "enterSends", "talkFace", "lineItem", "chatStatus", "cardSession", "whoName"]
         script = self.NODE_PRELUDE + """
 const token = process.argv[4];
@@ -3886,6 +3886,7 @@ const read = async (path) => (await realFetch(base + path, { headers: { "X-Board
 (async () => {
   state.db = await window.claude.use("db");
   const item = { id: "i1", stream: "s1", status: "open", kind: "decision", title: "Pick" };
+  state.items = [item];
   const box = all(renderItem(item)).find(n => n.tag === "textarea");
   let prevented = 0; const event = (files, key) => ({ [key]: { files }, preventDefault: () => prevented++ });
   // A pasted image, a second pasted image, a dropped PDF, a plain text paste and a file over 25 MB.
@@ -4270,7 +4271,7 @@ document.getElementById("out").textContent = JSON.stringify(out);
     def test_page_send_waits_for_uploads_and_text_paste_stays_text(self):
         page = PAGE.read_text()
         consts = [line for line in page.splitlines() if line.startswith("const FILE_MAX_BYTES")]
-        names = ["timed", "unseen", "sendItem", "talkLine", "replyPatch", "acceptFiles", "isImageFile", "fileSize", "fileLink",
+        names = ["timed", "unseen", "sendItem", "talkLine", "replyPatch", "acceptFiles", "isSettled", "isImageFile", "fileSize", "fileLink",
                  "fileLinks", "pendingFiles", "renderItem", "noteBox", "actionsMenu", "menuKeys", "remindOffered", "whyNoReminder", "isRecurring", "enterSends"]
         script = self.structure_script() + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 let actionsOpen = "";
@@ -4294,6 +4295,7 @@ const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c
 const button = (node, label) => all(node).find(n => n.tag === "button" && textOf(n) === label);
 (async () => {
   const item = { id: "i1", stream: "s1", status: "open", kind: "decision", title: "Pick" };
+  state.items = [item];
   const box = all(renderItem(item)).find(n => n.tag === "textarea");
   const png = new File([Uint8Array.from([1, 2, 3])], "shot.png", { type: "image/png" });
   let prevented = 0;

@@ -454,7 +454,7 @@ finish(result);
         rows, entries = result["rows"], result["entries"]
         # The note row: the box, Send, Actions; the old buttons all in the menu, in their old order, closed.
         for id in ["idle", "blk", "rep", "fin", "old"]:
-            self.assertEqual(rows[id], ["box", "Send to Claude", "", "Actions"], id)  # "" is the paper clip
+            self.assertEqual(rows[id], ["box", "", "Send to Claude", "Actions"], id)  # "" is the paper clip
             self.assertTrue(entries[id][1] and entries[id][2], id)
         self.assertEqual(entries["idle"][0], ["Remind me", "Move under...", "Blocked by...", "Deadline..."])
         self.assertEqual(entries["blk"][0], ["Remind me", "Move under...", "Unblock", "Deadline..."])

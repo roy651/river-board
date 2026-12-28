@@ -7,6 +7,7 @@ Run from the plugin folder:
 
 import itertools
 import json
+import os
 import re
 import shutil
 import tempfile
@@ -14,6 +15,7 @@ import unittest
 from pathlib import Path
 
 import test_board
+import test_usage
 from disc_people import Person
 from test_board import CHROME, SKILL, wait_until
 from test_layout_0380 import card, probe_in_frame
@@ -30,7 +32,7 @@ const pen = Object.assign(document.createElement("canvas"), { width: 1, height: 
 const rgb = (colour) => { pen.clearRect(0, 0, 1, 1); pen.fillStyle = colour; pen.fillRect(0, 0, 1, 1); return [...pen.getImageData(0, 0, 1, 1).data]; };
 const bright = (colour) => { const [r, g, b] = rgb(colour).slice(0, 3).map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const contrast = (one, other) => { const [low, high] = [bright(one), bright(other)].sort((a, b) => a - b); return (high + 0.05) / (low + 0.05); };
-const token = (name) => { const probe = document.createElement("i"); probe.style.color = "var(" + name + ")"; document.body.append(probe); const colour = getComputedStyle(probe).color; probe.remove(); return rgb(colour).join(); };
+const token = (name) => { const probe = document.createElement("i"); probe.style.color = name.startsWith("--") ? "var(" + name + ")" : name; document.body.append(probe); const colour = getComputedStyle(probe).color; probe.remove(); return rgb(colour).join(); };
 const style = (e) => getComputedStyle(e), ground = (e) => rgb(style(e).backgroundColor).join(), line = (e) => rgb(style(e).borderTopColor).join();
 const look = (e) => [ground(e), line(e), style(e).color, style(e).boxShadow, style(e).opacity, style(e).outlineStyle].join(" / ");
 """
@@ -38,6 +40,8 @@ const look = (e) => [ground(e), line(e), style(e).color, style(e).boxShadow, sty
 
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
 class TintTest(BoxCase):
+    limit = test_usage.UsagePageTest.limit
+
     def fixture(self):
         return self.board([card("w1", 1, "you"), card("w2", 2, "running", blocks=[{"t": "code", "v": "make"}])], [item("q1", "w1", kind="decision", options=["Left", "Right"])])
 
@@ -65,6 +69,17 @@ finish({ wrong, seen, boxes: [boxes.length > 1, boxes.every(e => ground(e) === p
                 self.assertTrue({"addCard", "send-w1", "tochoice-1-w1"} <= set(result["seen"]["bare"]), result["seen"])
                 self.assertEqual((result["boxes"], result["frame"], result["apart"]), ([True, True], True, 4))
 
+    def test_the_usage_bar_and_the_compact_menu(self):
+        """The bar's empty part stands apart from the tint of the strip around it, and the menu's two entries are buttons with a line."""
+        usage = test_usage.UsagePageTest.usage(self, [self.limit("5h", 40)])
+        result = self.probe(self.fixture(), COLOURS + """
+window.board.usage = async () => (%s); loadMeters(); await wait(80); byId("usageOpen").click(); await wait(50); byId("compactOpen").click(); await wait(50);
+const entries = [...document.querySelectorAll(".compact .popmenu > button")], strip = byId("usageOpen");
+finish({ strip: ground(strip) === token("--button"), bar: ground(strip.querySelector(".usebar")) === token("--bg"), count: entries.length, tint: entries.every(b => ground(b) === token("--button")), line: entries.every(b => style(b).borderTopWidth === "1px" && line(b) === token("--button-line")) });
+""" % json.dumps(usage))
+        self.assertEqual([result[key] for key in ("strip", "bar", "tint", "line")], [True] * 4)
+        self.assertGreaterEqual(result["count"], 1)
+
     def test_the_contrast_of_text_and_line_in_each_palette(self):
         """The text of a button that is only hovered or held counts too, and the quiet and the warning colours that stand on some of them."""
         result = self.probe(self.fixture(), COLOURS + """
@@ -75,6 +90,12 @@ for (const palette of """ + json.dumps(PALETTES) + """) for (const theme of ["li
   root.dataset.theme = theme;
   const text = {}; for (const on of ["--button", "--button-strong", "--button-held"]) for (const ink of ["--fg", "--muted"]) text[on + " " + ink] = contrast(said(on), said(ink));
   for (const ink of ["--warn", "--bad", "--accent"]) text["--button " + ink] = contrast(said("--button"), said(ink));
+  text.deep = contrast(said("--button-deep"), said("--fg"));
+  for (const [ink, more] of [["--accent-over", 9], ["--accent-held", 18]]) {
+    text["primary " + ink] = contrast(said(ink), said("--bg"));
+    text["chosen " + ink] = contrast(said("color-mix(in srgb, var(--accent) " + more + "%, var(--accent-soft))"), said(ink));
+  }
+  for (const pink of [12, 24, 32, 40]) text["teammate " + pink] = contrast(said("color-mix(in srgb, var(--pink) " + pink + "%, var(--bg))"), said("--fg"));
   result[palette + " " + theme] = { text, line: contrast(said("--button-line"), said("--bg")), chosen: contrast(said("--accent"), said("--bg")) };
 }
 finish({ result });
@@ -85,6 +106,20 @@ finish({ result });
                 self.assertEqual({where: value for where, value in found["text"].items() if value < 4.5}, {})
                 self.assertGreaterEqual(found["line"], 3)
                 self.assertGreaterEqual(found["chosen"], 3)
+
+    def test_a_button_on_a_tinted_ground_stands_apart_from_it(self):
+        """As in the answer of one's own agent on a discussion, which only the person sees."""
+        result = self.probe(self.fixture(), COLOURS + """
+const result = {}, root = document.documentElement, places = ["said mine", "said resume", "newbox", "updatedone"].map(name => { const place = el("div", name); place.append(el("button", null, "Put away")); document.body.append(place); return place; });
+for (const palette of """ + json.dumps(PALETTES) + """) for (const theme of ["light", "dark"]) {
+  if (palette === "slate") delete root.dataset.palette; else root.dataset.palette = palette;
+  root.dataset.theme = theme;
+  for (const place of places) { const b = place.firstChild, on = style(place).backgroundColor; result[[palette, theme, place.className]] = [contrast(style(b).backgroundColor, on), contrast(style(b).borderTopColor, on), contrast(style(b).backgroundColor, style(b).color)]; }
+}
+finish({ result });
+""")["result"]
+        self.assertEqual(len(result), 32)
+        self.assertEqual({where: found for where, found in result.items() if found[0] < 1.08 or found[1] < 3 or found[2] < 4.5}, {})
 
     def test_the_start_page_has_the_same_rules(self):
         """Its colours are the board's (board_start.page), its rules its own."""
@@ -117,6 +152,7 @@ class PressCase(test_board.BoardTest):
 
 
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
+@unittest.skipIf(os.name == "nt", "the browser is driven over a pipe")
 class StatesTest(PressCase):
     def test_a_buttons_states_stay_apart_in_light_and_dark(self):
         """With a real mouse. The way a disabled one looks under the mouse is its own too."""
@@ -151,8 +187,55 @@ class StatesTest(PressCase):
                 self.assertIn("inset", looks["chosen"])
                 self.assertEqual([name for name, found in looks.items() if "inset" in found], ["chosen"])
 
+    TEAM = """const given = { link: { state: "connected", team: "Core", name: "Bob", memberId: "bob", sharing: "on", marks: {} }, members: [{ id: "alice", name: "Alice" }, { id: "bob", name: "Bob" }] }; window.board.team.info = async () => given; team = given; render();"""
+
+    def test_send_to_primary_and_chosen_buttons_have_all_their_states(self):
+        """Plain, hovered and held down by the ground alone, each part of "Send to" on its own, also when the words go to a teammate, and a chosen option."""
+        page = self.person()
+        self.show(page, "stacked", "w2")
+        page.run(self.TEAM)
+        page.until("document.getElementById('to-w2')")
+        page.click("([...document.querySelectorAll('.opt')].find(e => e.textContent === 'Right'))")
+        send, inner = "document.getElementById('send-w2')", "document.getElementById('to-w2')"
+        frame = send + ".parentElement"
+        plain = "[...document.querySelectorAll('.opt')].find(e => e.textContent === 'Left')"
+        kinds = {"plain": (plain, plain), "outer": (send, frame), "inner": (inner, inner), "primary": ("[...document.querySelectorAll('.item .primary')][0]",) * 2, "chosen": ("document.querySelector('.item .opt[aria-pressed=\"true\"]')",) * 2}
+        rest = lambda: page.browser.send("Input.dispatchMouseEvent", page.page, type="mouseMoved", x=2, y=2)
+
+        def looks(at, of):
+            ground = lambda: page.run(COLOURS + "return [ground(%s), Math.min(contrast(style(%s).backgroundColor, style(%s).color), 9)];" % (of, of, of))
+            rest()
+            found = [ground()]
+            x, y = page.run("const r = %s.getBoundingClientRect(); return [r.left + 9, r.top + r.height / 2];" % at)
+            mouse = lambda kind, **more: page.browser.send("Input.dispatchMouseEvent", page.page, type=kind, x=x, y=y, **more)
+            mouse("mouseMoved")
+            found.append(ground())
+            mouse("mousePressed", button="left", buttons=1, clickCount=1)
+            found.append(ground())
+            page.browser.send("Input.dispatchMouseEvent", page.page, type="mouseMoved", x=2, y=2, button="left", buttons=1)
+            page.browser.send("Input.dispatchMouseEvent", page.page, type="mouseReleased", x=2, y=2, button="left", buttons=0, clickCount=1)
+            return found
+
+        with self.subTest("a disabled one keeps its ground"):
+            page.run(plain + ".disabled = true;")
+            self.assertEqual(len({ground for ground, _ in looks(plain, plain)}), 1)
+            page.run(plain + ".disabled = false;")
+        for whom, dark in itertools.product(("agent", "teammate"), (False, True)):
+            page.dark(dark)
+            if whom == "teammate":
+                page.run("%s.click(); [...document.querySelectorAll('#tolist-w2 [role=option]')].find(b => b.textContent === 'Alice').click();" % inner)
+            for kind in kinds if whom == "agent" else ("outer", "inner"):
+                with self.subTest(whom=whom, dark=dark, kind=kind):
+                    found = looks(*kinds[kind])
+                    self.assertEqual(len({ground for ground, _ in found}), 3, found)
+                    self.assertGreaterEqual(min(contrast for _, contrast in found), 4.5, found)
+            with self.subTest("the inner part goes along with the outer one, and not the other way", whom=whom, dark=dark):
+                self.assertEqual(len({ground for ground, _ in looks(send, inner)}), 3)
+                self.assertEqual(len({ground for ground, _ in looks(inner, frame)}), 1)
+
 
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
+@unittest.skipIf(os.name == "nt", "the browser is driven over a pipe")
 class AttachTest(PressCase):
     BOXES = {"ask-w1": ("w1", 'drafts["ask:w1"]'), "reply-q1": ("w2", "drafts.q1")}
 
@@ -160,7 +243,7 @@ class AttachTest(PressCase):
         super().setUp()
         self.folder = Path(tempfile.mkdtemp(prefix="board-files-"))
         self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
-        for name, body in (("notes.txt", b"Two forms."), ("plan.pdf", b"%PDF-1.4 tiny"), ("huge.bin", bytes(FILE_LIMIT + 1))):
+        for name, body in (("notes.txt", b"Two forms."), ("plan.pdf", b"%PDF-1.4 tiny"), ("huge.bin", bytes(FILE_LIMIT + 1)), ("film.bin", bytes(FILE_LIMIT + 1))):
             (self.folder / name).write_bytes(body)
 
     def choose(self, page, press, *names, meanwhile=""):
@@ -207,6 +290,58 @@ class AttachTest(PressCase):
         kept = self.project / ".claude" / "board" / "attachments"
         self.assertEqual(sorted({file.stat().st_size for file in kept.iterdir()}), [10, 13])
 
+    def test_each_refused_file_is_named_whatever_the_order_until_the_next_choice_or_send(self):
+        page = self.person()
+        large = lambda name: name + " was not attached: a file may be at most 25 MB."
+        for box in self.BOXES:
+            with self.subTest(box):
+                card_id, draft = self.BOXES[box]
+                self.show(page, "stacked", card_id)
+                self.choose(page, lambda: page.click("#attach-" + box), "huge.bin", "notes.txt", "film.bin", "plan.pdf")
+                page.until(draft + ".files.length === 2 && !" + draft + ".uploading")
+                self.assertEqual(self.chips(page, box)[2:], [large("huge.bin"), large("film.bin")])
+                page.run("render();")
+                self.assertEqual(len(self.chips(page, box)), 4)
+                self.choose(page, lambda: page.click("#attach-" + box), "film.bin")
+                page.until(draft + ".fileNote && !" + draft + '.fileNote.includes("huge")')
+                self.assertEqual(self.chips(page, box)[2:], [large("film.bin")])
+                page.run('document.getElementById("%s").focus();' % box)
+                page.type("Look")
+                page.key("Enter")
+                page.until("!(%s && (%s.fileNote || %s.files.length))" % ((draft.replace("drafts.q1", '(drafts.q1 || { files: [] })'),) * 3))
+                self.assertEqual(page.run("return document.body.innerText.includes('was not attached');"), False)
+
+    def test_files_for_an_ask_that_closed_meanwhile_are_named(self):
+        page = self.person()
+        self.show(page, "stacked", "w2")
+        said = 'document.getElementById("movedText").textContent'
+
+        def close():
+            page.click("#attach-reply-q1")
+            self.write({"op": "update", "collection": "items", "doc_id": "q1", "data": {"status": "closed"}})
+            page.until('!document.getElementById("reply-q1")')
+        self.choose(page, close, "notes.txt", "huge.bin")
+        page.until(said + '.includes("closed")')
+        self.assertEqual(page.run("return " + said), "This ask is closed, notes.txt and huge.bin were not attached.")
+        self.assertFalse((self.project / ".claude" / "board" / "attachments").exists())
+
+    def test_the_tab_key_goes_as_the_eye_does(self):
+        """Box, paper clip, what sends: also in a narrow window."""
+        page = self.person()
+        for width in (400, 1280):
+            page.size(width, 800)
+            for box, after in (("ask-w1", "Send to Claude"), ("reply-q1", "Send to Claude"), ("nsText", "Send to Claude")):
+                with self.subTest(width=width, box=box):
+                    if box == "nsText":
+                        page.run('document.getElementById("newForm").hidden = false;')
+                    else:
+                        self.show(page, "stacked", self.BOXES[box][0])
+                    page.run('document.getElementById("%s").focus();' % box)
+                    page.key("Tab")
+                    clip = page.run("const r = document.activeElement.getBoundingClientRect(), b = document.getElementById('%s').getBoundingClientRect(); return [document.activeElement.id, r.left >= b.right, r.bottom <= b.bottom + 1];" % box)
+                    page.key("Tab")
+                    self.assertEqual((clip, page.run("return document.activeElement.textContent;")), (["attach-" + box, True, True], after))
+
     def test_the_answer_carries_them_and_the_form_of_a_new_card_takes_them_too(self):
         page = self.person()
         self.show(page, "stacked", "w2")
@@ -233,6 +368,20 @@ result.others = [...document.querySelectorAll(".attachbtn")].map(b => b.id); fin
         self.assertEqual([result[name] for name in ("agent", "person", "all", "back")], [True, False, False, True])
         self.assertEqual(sorted(result["others"]), ["attach-ask-w1", "attach-nsText"])  # not on the form of a discussion
 
+    def test_an_ask_of_an_agent_the_board_runs_takes_no_files(self):
+        """Neither with the paper clip, nor pasted or dropped: its question has a box for words alone."""
+        asks = [item("q1", "w1", kind="question", drive={"session": "home"}, options=["Red"]), item("q2", "w1", kind="question", options=["Red"])]
+        result = self.look(self.board([card("w1", 1, "you")], asks), """
+let taken = 0; window.board.attach = async (file) => { taken++; return { id: "a", name: file.name, type: "", size: 1 }; }; await open("w1"); const result = {};
+for (const id of ["q1", "q2"]) {
+  taken = 0;
+  for (const [kind, place] of [["paste", "clipboardData"], ["drop", "dataTransfer"]]) { const event = new Event(kind, { bubbles: true, cancelable: true }); event[place] = { files: [new File(["x"], "b.txt")], getData: () => "" }; byId("reply-" + id).dispatchEvent(event); await wait(20); }
+  result[id] = [!!byId("attach-reply-" + id), taken];
+}
+finish(result);
+""")
+        self.assertEqual((result["q1"], result["q2"]), ([False, 0], [True, 2]))
+
     def test_a_page_that_can_keep_no_files_has_none(self):
         result = self.look(self.board([card("w1", 1, "idle")]), 'delete window.board.attach; await open("w1"); finish({ clip: !!byId("attach-ask-w1"), box: !!box("w1") });')
         self.assertEqual((result["clip"], result["box"]), (False, True))
@@ -256,6 +405,32 @@ finish(result);
                 self.assertGreaterEqual(min(result["clip"]), 40)  # for a finger
                 if "alone" in result:
                     self.assertLessEqual(max(map(abs, result["alone"])), 1, result)
+
+    ROOM = """
+applySize(%d); if ("%s") agentName = () => "Antigravity"; setView("%s"); if (splitShown()) selectCard("w1"); else await open("w1"); render(); await wait(80);
+const zoom = pageZoom(), at = (e) => { const r = e.getBoundingClientRect(); return { left: r.left / zoom, right: r.right / zoom, top: r.top / zoom, bottom: r.bottom / zoom }; }, middle = (r) => (r.top + r.bottom) / 2, result = {};
+const measure = (name, words, clip, last, row) => { const [b, c, s, l, r] = [words, clip, ...last, row].map(at);
+  result[name] = { room: Math.round(r.right - r.left), box: Math.round(b.right - b.left), clip: Math.round(c.right - c.left), beside: c.left >= b.right && Math.abs(c.bottom - b.bottom) <= 1, line: Math.abs(middle(s) - middle(l)) <= 6, inside: Math.max(b.right, c.right, s.right, l.right) <= r.right + 1 }; };
+measure("card", box("w1"), byId("attach-ask-w1"), [go("w1").closest(".sendinto") || go("w1"), byId("actions-w1")], bar("w1").querySelector(".noterow"));
+const ask = byId("reply-q1").closest(".item"); measure("ask", byId("reply-q1"), byId("attach-reply-q1"), [button(ask, go("w1").closest(".sendinto") ? go("w1").getAttribute("aria-label") : go("w1").textContent), button(ask, "Mark done")], byId("reply-q1").parentElement);
+finish(result);
+"""
+
+    def test_the_rows_go_by_their_own_width_at_each_size(self):
+        """An ask with Mark done, and the card's box. The clip never takes a line from the buttons, and the box keeps room to write in."""
+        team = self.board([card("w1", 1, "you")], [item("q1", "w1", kind="action", title="Look")])
+        alone = dict(team, team={"link": {"state": "not joined"}, "members": []})
+        for size, width, name, view, fixture in ((100, 400, "", "stacked", team), (100, 400, "", "split", alone), (100, 560, "", "stacked", alone), (100, 800, "long", "split", alone), (150, 521, "", "stacked", alone),
+                                                 (150, 560, "", "stacked", team), (150, 560, "", "stacked", alone), (150, 600, "", "stacked", team), (150, 1280, "", "split", team), (100, 1280, "", "stacked", team)):
+            with self.subTest(size=size, width=width, name=name, view=view, team=fixture is team):
+                result = probe_in_frame(self, width, fixture, self.HELPERS + self.ROOM % (size, name, view), ["--virtual-time-budget=20000"])
+                for row in ("card", "ask"):
+                    found = result[row]
+                    self.assertEqual((found["line"], found["inside"], found["beside"]), (found["room"] >= 209 or row == "card", True, found["room"] > 168 + found["clip"]), result)  # narrower, Mark done never fitted beside Send
+        for width in (320, 360, 400):  # a phone with a large Size: the box has the whole line, the clip stands with the buttons
+            with self.subTest(size=150, width=width):
+                result = probe_in_frame(self, width, team, self.HELPERS + self.ROOM % (150, "", "stacked"), ["--virtual-time-budget=20000"])
+                self.assertEqual([(result[row]["box"] >= result[row]["room"] - 1, result[row]["beside"]) for row in ("card", "ask")], [(True, False)] * 2, result)
 
 
 if __name__ == "__main__":

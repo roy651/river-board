@@ -136,7 +136,7 @@ check off there.
   a date and a board over 40 characters. Such a value is not shared with teammates.
 - **Checks on every write**: `board.py set`, `update` and `batch` print the check's findings for the cards they wrote.
 - **Files in replies**: paste or drop any file into a reply box, a note on a card or the New work stream form, or choose
-  files with the paper clip beside Send, up to 25 MB each. A file uploads at once and shows under the box with a cross to take it off. Images (PNG, JPEG, GIF, WebP)
+  files with the paper clip beside the box, up to 25 MB each. A file uploads at once and shows under the box with a cross to take it off. Images (PNG, JPEG, GIF, WebP)
   show as thumbnails, other files as a chip with name and size. Claude opens each file before acting on the reply.
 - **Structure in replies**: Claude's transcript lines and answers, and your own replies, show paragraphs, bullet
   and numbered lists, `inline code`, **bold**, `#` headings, `|` tables, `[text](https://...)` links, and fenced
