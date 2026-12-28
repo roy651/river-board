@@ -98,11 +98,19 @@ check off there.
   pictures, then other links (folded when there are more than five). It reads the card's Summary, its asks with your replies and
   Claude's answers, and its chat, whoever wrote them, also on an archived card. Under each thing stands who brought it and when it
   came up first, for a bare address after the words around it, in quotes. A press on "in the chat", "in W3-D2" or "in Summary" goes to that place. A link that stands in the Summary only
-  has the time the Summary was last written. Left out are file paths, addresses inside commands, and notes that were not sent yet. The
-  tab shows only on a card with something in it, and the page asks the web for nothing.
+  has the time the Summary was last written. The files that you or your agent named by their path stand there too when the board may open
+  them (see Open below): the ten newest, the rest folded under "More files". Left out are addresses inside commands, and notes that were
+  not sent yet. The tab shows only on a card with something in it, and the page asks the web for nothing.
 - **Pins** ("Show pins" in the cog, off by default): pin a block, a chat line or any text you select on a card, and
   find it again from the Pins side.
 - **Links and paths**: web addresses open in a new tab, and file paths show as chips with a "Copy path" button.
+- **Open**: a path of a file that is there has Open beside Copy path. It shows the file in a new tab, to read only: text (the first
+  2 MB), Markdown, pictures and PDF (up to 25 MB). HTML, SVG and scripts show as text and never run. Any other file has Show in
+  Finder (Show in Explorer on Windows, Show its folder on Linux), and so has the page of an opened file. The board itself starts no file.
+  It opens files in the project's folder and in the folder of a session of this board, with links followed to where they lead. It does not
+  open anything of `.git` or of the board's own folder except attachments, files of another user, and files whose name says that they may
+  hold a secret (`.env`, `*.pem`, `*.key`, `id_*`, `api_key.txt`, `credentials.json` and the like): there the chip's title says why. A
+  path in a teammate's words, in a pin, in a discussion or in the morning digest has Copy path alone.
 - **Items that need you**: a decision with its options and Claude's recommendation, or an action with the exact
   command and a Copy button. Every item has a reply box and a button that names who gets it ("Send to Claude"), and an id (see
   [The id of an ask](#the-id-of-an-ask)).
@@ -349,6 +357,11 @@ Attached files go to `POST /api/attach` (the file's bytes as the body) and are k
 every other route. Only PNG, JPEG, GIF and WebP are served inline; every other file is served as a download, so
 nothing uploaded can run as a page on the board's address. A file's address holds the board's token, so it
 shows in the browser's history and in a downloaded file's "where from" details. Snapshots do not include the files.
+
+Open asks with `POST /api/files/open`, from the board's own page only, and gets an address `/file/<ticket>`. The ticket stands for that one
+file for an hour, in the server's memory, and is not the board's token. Each use of the address looks the file up again. The file's text
+is in a frame with a sandbox policy, so nothing in it can reach the board. `POST /api/files/look` says which of a card's paths are there
+and may be opened, without reading them, and `POST /api/files/show` shows a file in its folder.
 
 ## Requirements
 
@@ -2457,6 +2470,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_home.py` | Whether a board's home session was always Codex's |
 | `skills/board/board_allow.py` | The board's own Allow, while Antigravity or Codex works without asking |
 | `skills/board/board_watch.py`, `skills/board/watch.html` | "Watch Bob": the conversation of an agent the board runs, kept in memory, and the window that shows it |
+| `skills/board/board_files.py`, `skills/board/file.html`, `skills/board/file_text.html` | Open and Show in Finder: which files may be opened, and the pages that show one |
 | `skills/board/board_explain.py` | Explain: the prompt, who explains, the `claude -p` call and the kept answers |
 | `skills/board/board_closed.py` | A turn of an agent the board can run in which it can only answer, for Explain and the overview |
 | `skills/board/board_overview_turn.py` | The written overview of a board whose home session the board runs |

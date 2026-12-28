@@ -918,6 +918,10 @@ a { color: var(--accent); overflow-wrap: anywhere; }
 .pathchip code { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
 .pathchip button { font-size: 11px; padding: 0 6px; border: 0; background: none; color: var(--muted); }
 .pathchip button:hover { color: var(--fg); }
+.pathchip:has(button[id]) { flex-wrap: wrap; }
+.pathchip button[id] { color: var(--accent); }
+.pathchip button[id], .pathchip button[id] + button { white-space: nowrap; }
+.pathchip .err { font-size: 12px; }
 .ztime { border-bottom: 1px dotted var(--muted); }
 .pinrow { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; gap: 6px; align-items: start; border-radius: 4px; }
 .pinbtn { display: inline-flex; border: 0; background: none; padding: 2px 4px; color: var(--muted); opacity: 0.45; }
@@ -2072,7 +2076,7 @@ function copyButton(text) {
   return b;
 }
 // Web links and file paths inside plain text. Built from text nodes and DOM calls only, never from markup.
-const FILE_EXT = "md|py|html|jsonl|json|txt|sh|toml|yaml|yml|log|js|mjs|ts|tsx|jsx|css|scss|csv|tsv|sql|ini|cfg|conf|xml|ipynb|patch|diff";
+const FILE_EXT = "md|py|html|jsonl|json|txt|sh|toml|yaml|yml|log|js|mjs|ts|tsx|jsx|css|scss|csv|tsv|sql|ini|cfg|conf|xml|ipynb|patch|diff|pdf|png|jpg|jpeg|gif|webp|svg|docx|xlsx|pptx";
 // The text is cut into words. A word is a web link when it starts with http:// or https:// in any letter case.
 // A link ends before "。" and "，" and before a mark that only sets the direction of the text.
 const WORD = /https?:\/\/[^\s<>"'`。，\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+|[^\s<>"'`()[\]{},;]+/gi;
@@ -2107,7 +2111,7 @@ function webLink(text, shown) {
   if (shown != null) a.title = url.href;
   return a;
 }
-// The page cannot open a file on the operator's disk, so a path is shown as a chip that copies it.
+// A path is shown as a chip that copies it. offerFiles puts Open beside that where the board may open the file.
 function pathChip(path) {
   const chip = el("span", "pathchip"); const code = el("code", null, path); const b = el("button", null, "Copy path");
   b.addEventListener("click", async () => {
@@ -2133,6 +2137,72 @@ function richText(text, withChips, withTimes) {
 function rich(tag, cls, text) { const e = el(tag, cls); e.append(richText(text, true, true)); return e; }
 // An element holding text with its times shown in the chosen zone, for text shown without links or chips.
 function timed(tag, cls, text) { const e = el(tag, cls); e.append(zoneTimes(text)); return e; }
+
+// Open and Show in Finder on the paths of a card (board_files.py on the server). The page asks once per card shown which of its paths
+// name a file that may be opened, all in one request, and again when a line names one. Nothing is read before a press.
+const filesOf = {};  // card id -> { key: what was asked last, found: Map of a path -> { path: the real one, kind } or { why }, show: the button's words }
+let filesInPane = "";
+function filesHere(s) { return !!(window.board && window.board.files) && !s.disc && !s.run && !(s.repeat && s.repeat.by === "server"); }  // the digest quotes the team
+// Whose words may name a file: the person's own and their agents'. What the board writes of a press can hold the title of a teammate's card.
+function isOwnLine(t) { return !!t && (t.who === "claude" || (t.who === "you" && t.kind !== "click")); }
+function isOwnItem(i) { return !!i && i.askedBy !== "team" && i.kind !== "team" && !i.by && !i.goOn; }
+function isOwnBlock(s, b) { return !!b && typeof b === "object" && !b.overview && !s.team; }
+// Whether a chip stands in such words, by the place it is drawn in. In any other place it is not.
+function isInOwnWords(s, chip) {
+  const place = chip.closest(".pinrow, .item, .turn, .newbox");
+  if (!place) return false;
+  if (!place.matches(".pinrow, .item")) return true;  // an agent's turn, and its lines that are new
+  const from = place.matches(".item") ? { item: place.id.slice(("src-" + s.id + "-i").length) } : JSON.parse(place.dataset.source);
+  if (from.talk) return isOwnLine(state.talk.find(t => t.id === from.talk));
+  return from.item ? isOwnItem(state.items.find(i => i.id === from.item)) : isOwnBlock(s, (s.blocks || [])[from.block]);
+}
+// Puts the button on each chip under `node` that may have one, and gives back the paths of these chips. `part`: for the ids of a text drawn later.
+function offerFiles(s, node, part = "") {
+  if (!filesHere(s)) return [];
+  const chips = [...node.querySelectorAll(".pathchip")].filter(chip => isInOwnWords(s, chip));
+  chips.forEach((chip, n) => fileButton(s, chip, "open-" + s.id + "-" + part + n));
+  return chips.map(chip => chip.firstChild.textContent);
+}
+function fileButton(s, chip, id) {
+  const path = chip.firstChild.textContent, known = filesOf[s.id], file = known && known.found.get(path);
+  if (!file) return;
+  if (file.why) { chip.title = file.why; return; }
+  const opens = file.kind !== "other", words = opens ? "Open" : known.show, b = el("button", null, words);
+  b.type = "button"; b.id = id; b.title = words + ": " + file.path;
+  b.addEventListener("click", async () => {
+    // The tab is opened within the press, or the browser holds it back, and gets its address with the server's answer.
+    const tab = opens ? window.open("", "_blank") : null;
+    if (tab) tab.opener = null;
+    try {
+      if (!opens) { await window.board.files.show(path); return; }
+      if (!tab) throw new Error("The browser held back the new tab. Allow pop-ups for the board's page.");
+      const { address } = await window.board.files.open(path);
+      tab.location.replace(location.origin + address);
+    } catch (e) {
+      if (tab) tab.close();
+      const said = chip.querySelector(".err") || el("span", "err"); said.setAttribute("role", "status");
+      said.textContent = e instanceof TypeError ? "The board's server does not answer." : e && e.message || "Not opened."; chip.append(said);
+    }
+  });
+  chip.insertBefore(b, chip.children[1]);
+}
+// Asks for the files of an open card: `named` is what cardThings read, `shown` the paths of its chips.
+function askForFiles(s, named, shown, inPane) {
+  if (!filesHere(s)) return;
+  const paths = [...new Set(named.paths.concat(shown))];
+  if (!paths.length) return;
+  if (inPane && filesInPane !== s.id) { filesInPane = s.id; forgetAsked(s.id); }
+  const known = filesOf[s.id] || (filesOf[s.id] = { key: "", found: new Map(), show: "" }), key = named.times + " " + paths.length;
+  if (known.key === key) return;
+  known.key = key;
+  window.board.files.look(paths).then(({ files, show }) => {
+    const found = new Map(Object.entries(files)), words = (map) => JSON.stringify([...map]), changed = words(found) !== words(known.found);
+    known.found = found; known.show = show;
+    if (changed) renderSoon();
+  }, () => {});  // the chips keep Copy path, and the card asks again when it is opened again
+}
+// A card that is opened again asks again.
+function forgetAsked(id) { if (filesOf[id]) filesOf[id].key = ""; }
 
 // A table may come as head and rows, or as v: [[header cells], [row cells], ...] with no head or rows.
 function tableParts(b) { const fromV = !b.head && !b.rows && Array.isArray(b.v); return { head: fromV ? b.v[0] : b.head, rows: (fromV ? b.v.slice(1) : b.rows) || [] }; }
@@ -3761,7 +3831,7 @@ function keptAnswers(s, f) {
     const drawText = () => { const said = el("div", "said claude"); said.append(structuredBox(text)); d.append(pinnable(said, s.id, { from: "talk", talk: t.id }, text)); };
     line.append(el("time", null, showTime(t.at, showTime(t.at, "day") === today ? "time" : "stamp")), " ", el("span", "keptq", answerTitle(t)));
     // The click and not the toggle event, which also comes when the page itself opens the line.
-    line.addEventListener("click", () => { keepAnswer(t.id, !d.open); if (d.children.length === 1) drawText(); });
+    line.addEventListener("click", () => { keepAnswer(t.id, !d.open); if (d.children.length === 1) { drawText(); offerFiles(s, d, t.id + "-"); } });
     d.append(line);
     d.open = t.id in answersOpen ? answersOpen[t.id] : n === 0 && !inFindings && long();
     if (d.open) drawText();
@@ -5377,7 +5447,7 @@ function pinsFace(s) {
   return face;
 }
 
-// The Artifacts tab: what came up on a card that one can open. The page reads it from what it has; nothing is stored or asked for.
+// The Artifacts tab: what came up on a card that one can open. The page reads it from what it has, and asks the board's server which files are there.
 // The id in the address of a claude.ai artifact, "" for any other address. The same artifact has several forms of address.
 function artifactId(href) {
   const url = new URL(href), found = /\/artifacts?\/(?=[\w-]*\d)([\w-]{8,})/.exec(url.pathname);
@@ -5421,16 +5491,19 @@ function linksIn(text, isCode) {
   }
   return found;
 }
-const linksRead = {};  // card id -> Map of each text with a link its last drawing read -> its links
-// The things on a card, each once, the newest first: {key, file} or {key, href, words, around, artifact}, and with it who brought it ("" when
+// The file paths in a text: those the page draws as chips.
+function pathsIn(text) { const box = structuredBox(text); return [...box.querySelectorAll(".pathchip")].map(chip => chip.firstChild.textContent); }
+const NAMES_A_FILE = new RegExp("\\.(?:" + FILE_EXT + ")(?![\\w/-])", "i");
+const linksRead = {};  // card id -> Map of each text with a link or a path its last drawing read -> its links or paths
+// The things on a card, each once, the newest first: {key, file}, {key, path, found} or {key, href, words, around, artifact}, and with it who brought it ("" when
 // nobody knows), when (`at`, Infinity when no time is known) and where (`place`, as goToSource takes it), all of the first time it came up.
 function cardThings(s, f) {
-  const { linksOf, blockLinks, add, sources } = thingReader(s.id), asks = new Map(), answers = new Map();  // of an item's id: its first line in the chat, and its first of kind "answer"
+  const { linksOf, pathsOf, blockLinks, blockPaths, add, sources } = thingReader(s.id, filesHere(s)), asks = new Map(), answers = new Map();  // of an item's id: its first line in the chat, and its first of kind "answer"
   // The chat's lines go first: of two places with the same time, the line in the chat is the one to jump to.
   for (const t of state.talk) {
     if (t.stream !== s.id) continue;
     for (const first of t.item ? t.kind === "answer" ? [asks, answers] : [asks] : []) if (!first.has(t.item) || String(t.at) < String(first.get(t.item).at)) first.set(t.item, t);
-    add(whoName(t), t.at, { talk: t.id }, linksOf(t.text), t.files);
+    add(whoName(t), t.at, { talk: t.id }, linksOf(t.text), t.files, isOwnLine(t) ? pathsOf(t.text) : []);
   }
   // Who wrote for the card at a time: the agent of the conversation that its line in the chat carries, else the card's agent. A card that
   // changed sessions had others before: of that time nobody is named.
@@ -5444,19 +5517,23 @@ function cardThings(s, f) {
     if (item.askedBy === "team") for (const one of item.replies || [{ by: item.by, at }]) add(String(one.by && one.by.name || "Teammate"), one.at, place, item.replies ? linksOf(one.text) : blocks.flatMap(blockLinks));
     else if (item.askedBy !== "you") {
       const out = new Set(notesOf(item).filter(note => note.sent).map(note => note.at));
-      add(writer(asked && asked.kind === "ask" ? asked : null, at), at, place, linksOf(item.title).concat(blocks.filter((b, n) => b && (b.t !== "note" || out.has(n))).flatMap(blockLinks)));
+      add(writer(asked && asked.kind === "ask" ? asked : null, at), at, place, linksOf(item.title).concat(blocks.filter((b, n) => b && (b.t !== "note" || out.has(n))).flatMap(blockLinks)), null,
+        isOwnItem(item) ? pathsOf(item.title).concat(blocks.flatMap(blockPaths)) : []);
     }
-    add("You", item.repliedAt || at, place, linksOf(item.reply), item.files);
+    add("You", item.repliedAt || at, place, linksOf(item.reply), item.files, isOwnItem(item) ? pathsOf(item.reply) : []);
     // An answer's link that its line in the chat has too is there.
     const answeredAt = item.answeredAt || answer && answer.at || item.repliedAt, inChat = new Set(answer ? linksOf(answer.text).map(link => link.href) : []);
-    add(writer(answer, answeredAt), answeredAt, place, linksOf(item.answer).filter(link => !inChat.has(link.href)));
+    add(writer(answer, answeredAt), answeredAt, place, linksOf(item.answer).filter(link => !inChat.has(link.href)), null, isOwnItem(item) ? pathsOf(item.answer) : []);
     if (answer) add(whoName(answer), answer.at, { talk: answer.id }, linksOf(item.answer).filter(link => inChat.has(link.href)));
   }
-  (Array.isArray(s.blocks) ? s.blocks : []).forEach((b, block) => { if (b && b.t !== "note") add(writer(null, s.blocksAt || s.updatedAt), s.blocksAt || s.updatedAt, { block }, blockLinks(b)); });
-  return thingsOf(sources);
+  (Array.isArray(s.blocks) ? s.blocks : []).forEach((b, block) => { if (b && b.t !== "note") add(writer(null, s.blocksAt || s.updatedAt), s.blocksAt || s.updatedAt, { block }, blockLinks(b), null, isOwnBlock(s, b) ? blockPaths(b) : []); });
+  const things = thingsOf(sources, filesOf[s.id]);
+  // What askForFiles asks for: the paths, the newest first, and how often one is named.
+  const paths = sources.flatMap(source => source.paths).reverse();
+  return Object.assign(things, { named: { paths, times: paths.length } });
 }
-// What reads the texts of one card: `add` notes what came up at one place, in `sources`.
-function thingReader(id) {
+// What reads the texts of one card: `add` notes what came up at one place, in `sources`. `withPaths`: also the file paths.
+function thingReader(id, withPaths) {
   const before = linksRead[id] || new Map(), read = linksRead[id] = new Map(), sources = [];
   const linksOf = (text, isCode) => {
     text = String(text == null ? "" : text);
@@ -5465,24 +5542,35 @@ function thingReader(id) {
     if (!read.has(key)) read.set(key, before.get(key) || linksIn(text, isCode));
     return read.get(key);
   };
-  const blockLinks = (b) => {
+  const pathsOf = (text) => {
+    text = String(text == null ? "" : text);
+    if (!withPaths || !NAMES_A_FILE.test(text)) return [];
+    if (!read.has("paths " + text)) read.set("paths " + text, before.get("paths " + text) || pathsIn(text));
+    return read.get("paths " + text);
+  };
+  const textsOf = (b) => {
     if (!b || typeof b !== "object") return [];
     const { head, rows } = b.t === "table" ? tableParts(b) : {};
-    const texts = b.t === "table" ? [].concat(head || [], rows).flat() : [].concat(b.v || []);
-    return texts.flatMap(text => linksOf(text, b.t === "code"));
+    return b.t === "table" ? [].concat(head || [], rows).flat() : [].concat(b.v || []);
   };
-  const add = (who, at, place, links, files) => {
+  const blockLinks = (b) => textsOf(b).flatMap(text => linksOf(text, b.t === "code"));
+  const blockPaths = (b) => b && ["code", "note"].includes(b.t) ? [] : textsOf(b).flatMap(pathsOf);  // drawn as they are, without chips
+  const add = (who, at, place, links, files, paths = []) => {
     const kept = (Array.isArray(files) ? files : []).filter(file => file && file.id), ms = logTime(at);
-    if (links.length || kept.length) sources.push({ who, at: isFinite(ms) ? ms : Infinity, place, links, files: kept });
+    if (links.length || kept.length || paths.length) sources.push({ who, at: isFinite(ms) ? ms : Infinity, place, links, files: kept, paths });
   };
-  return { linksOf, blockLinks, add, sources };
+  return { linksOf, pathsOf, blockLinks, blockPaths, add, sources };
 }
-// Each thing once, the newest first, with who, when and where it came up first.
-function thingsOf(sources) {
+// Each thing once, the newest first, with who, when and where it came up first. Of the paths, those of `files` that may be opened.
+function thingsOf(sources, files) {
   const order = (a, b) => a < b ? -1 : a > b ? 1 : 0, things = new Map();
   for (const source of sources.sort((a, b) => order(a.at, b.at))) {
     const first = { who: source.who, at: source.at, place: source.place };
     for (const file of source.files) if (!things.has("file " + file.id)) things.set("file " + file.id, Object.assign({ key: "file " + file.id, file }, first));
+    for (const path of files ? source.paths : []) {
+      const found = files.found.get(path);
+      if (found && !found.why && !things.has("path " + found.path)) things.set("path " + found.path, Object.assign({ key: "path " + found.path, path, found }, first));
+    }
     for (const link of source.links) {
       const id = artifactId(link.href), key = id ? "artifact " + id : link.href, known = things.get(key);
       if (!known) things.set(key, Object.assign({ key, href: link.href, words: link.words, around: link.around, artifact: !!id }, first));
@@ -5492,27 +5580,31 @@ function thingsOf(sources) {
   const newness = (thing) => thing.at === Infinity ? -Infinity : thing.at;
   return [...things.values()].sort((a, b) => order(newness(b), newness(a)));
 }
-const ADDRESS_SHOWN = 80, OTHER_LINKS_OPEN = 5;  // an artifact's address is shown whole
+const ADDRESS_SHOWN = 80, OTHER_LINKS_OPEN = 5, PATHS_OPEN = 10;  // an artifact's address is shown whole
 function shortAddress(href) { return href.length <= ADDRESS_SHOWN ? href : href.slice(0, 44) + "…" + href.slice(45 - ADDRESS_SHOWN); }
 function artifactsFace(s, things) {
   const face = el("div", "face");
   const jump = (place) => s.disc ? goToDiscSource(s, place) : place.item ? jumpToAsk(state.items.find(i => i.id === place.item)) : goToSource(s, place, "jumpmark");
-  const row = ({ key, file, href, words, around, who, at, place }) => {
+  const pathThing = (path, key) => { const chip = pathChip(path); fileButton(s, chip, "openthing-" + s.id + "-" + key); return chip; };
+  const row = ({ key, file, path, href, words, around, who, at, place }) => {
     const li = el("li"), from = el("div", "wait"), where = place.talk ? "in the chat" : place.item ? "in " + (askId(state.items.find(i => i.id === place.item)) || "an ask") : "in Summary";
     const go = el("button", "linkbtn", where); go.id = "place-" + s.id + "-" + key; go.setAttribute("aria-label", "Go to its place " + where);
     go.addEventListener("click", () => jump(place));
     // Words in another writing direction stay apart from what follows them.
     for (const part of [!words && around ? el("bdi", null, '"' + around + '"') : "", who, at === Infinity ? "" : showTime(at, "stamp") + " " + zoneLabel(at)]) if (part) from.append(part, " · ");
     from.append(go);
-    const open = !file ? webLink(href, words || shortAddress(href)) : window.board && window.board.attachmentUrl ? fileLink(file) : el("span", null, (file.name || file.id) + ", on the local board only");
+    const open = path ? pathThing(path, key) : !file ? webLink(href, words || shortAddress(href)) : window.board && window.board.attachmentUrl ? fileLink(file) : el("span", null, (file.name || file.id) + ", on the local board only");
     open.id = "thing-" + s.id + "-" + key;
     li.append(open, from);
     return li;
   };
   const list = (shown, look) => { const ul = el("ul", "things" + look); ul.append(...shown.map(row)); return ul; };
-  const files = things.filter(t => t.file), artifacts = things.filter(t => t.artifact), others = things.filter(t => t.href && !t.artifact);
+  // A card can name many files of a repository: the newest are shown, the rest is folded. The person's own files are all there.
+  const paths = things.filter(t => t.path), folded = new Set(paths.slice(PATHS_OPEN));
+  const files = things.filter(t => (t.file || t.path) && !folded.has(t)), artifacts = things.filter(t => t.artifact), others = things.filter(t => t.href && !t.artifact);
   if (artifacts.length) face.append(el("div", "sub", "Artifacts"), list(artifacts, ""));
   if (files.length) face.append(el("div", "sub", "Files and pictures"), list(files, " sidebyside"));
+  if (folded.size) face.append(fold("morefiles-" + s.id, "More files (" + folded.size + ")", [list([...folded], " sidebyside")]));
   if (others.length > OTHER_LINKS_OPEN) face.append(fold("otherlinks-" + s.id, "Other links (" + others.length + ")", [list(others, "")]));
   else if (others.length) face.append(el("div", "sub", "Other links"), list(others, ""));
   return face;
@@ -5828,7 +5920,7 @@ function renderStream(s, inPane) {
   if (children && !isOpen) head.append(children);
   if (!editingTitle && !inPane) head.addEventListener("click", (ev) => { if (ev.target.closest("button.pill, .wno, .titlepen, .grip, .parkline, .waitline button, .famlink, .workline, .searchjump, .searchmore")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
   card.append(head);
-  if (!isOpen) return card;
+  if (!isOpen) { forgetAsked(s.id); return card; }
   head.className += " stick";
   const lead = el("div", "lead");
   if (f.unread && s.news) lead.append(timed("div", "stream-news", s.news));
@@ -5855,6 +5947,7 @@ function renderStream(s, inPane) {
   if (note && inTop) card.append(note);
   card.append(scene);
   if (note && !inTop) card.append(note);
+  askForFiles(s, things.named, offerFiles(s, face), inPane);
   return card;
 }
 // The row of an open card's tabs, each [key, label, count, whether it needs the person], with `tab` chosen.
