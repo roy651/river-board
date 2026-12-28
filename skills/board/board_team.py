@@ -79,6 +79,7 @@ from urllib.parse import urlencode, urlparse
 
 import agent
 import board_areas
+import board_private
 import board_close
 import board_items
 import board_notes
@@ -573,12 +574,16 @@ class TeamLink:
         """Cards go out when the board is on a team, not removed, not leaving, and no sharing question is open (a
         join, a restore or a switch to public asks one, on either kind of team). On a private team a board that
         was never asked shares the cards ticked public."""
-        if self.team() is None or self.removed() or self.leaving() or self.restore_unasked:
+        if self.team() is None or self.removed() or self.leaving() or self.restore_unasked or self.private_unread():
             return False
         state = self.read_state()
         if state.get("ask"):
             return False
         return isinstance(state.get("sharing"), dict) or self.visibility() == "private"
+
+    def private_unread(self):
+        """Whether the board cannot tell which of its boards are private (board_private.py). No card goes out then, and no work card changes."""
+        return self.store is not None and bool(self.store.private_problem)
 
     def mark_removed(self, status, answer=None, team=None):
         """The hub refused the token of `team`: the member was removed. Nothing more is sent or queued until a new join. A hub since
@@ -740,7 +745,7 @@ class TeamLink:
         asked, the team's visibility, a pending leave, skipped events, and the marks of this board's own cards
         (held, too large, refused, over the cap, removal pending)."""
         state = self.read_state()
-        asking = not self.removed() and not self.leaving() and not self.sharing_on()
+        asking = not self.removed() and not self.leaving() and not self.sharing_on() and (not self.private_unread() or bool(state.get("ask")))
         skipped = state.get("skipped") or 0
         with self.share_lock:
             ledger, removals = self.ledger(), self.removals()
@@ -754,7 +759,7 @@ class TeamLink:
         if self.store is not None:
             with self.store.lock:
                 cards = sum(1 for doc in self.store.docs["streams"].values() if not doc["data"].get("archived") and doc["data"].get("team") is None)
-        return {"visibility": self.visibility(), "ticked": len(self.ticked_public()), "sharing": "leaving" if self.leaving() else "asking" if asking else "on" if self.sharing_on() else "off",
+        return {"visibility": self.visibility(), "ticked": len(self.ticked_public()), "sharing": "leaving" if self.leaving() else "asking" if asking else "on" if self.sharing_on() else "stopped" if self.private_unread() else "off",
                 "ask": ("restore" if self.restore_unasked else state.get("ask") or "update") if asking else None, "leaving": self.leaving(),
                 "shared": sum(1 for entry in ledger.values() if entry.get("hash")), "marks": marks, "cards": cards,
                 "skipped": (str(skipped) + " event" + ("s" if skipped > 1 else "") + " of a newer version skipped: update river-board") if skipped else ""}
@@ -1296,10 +1301,10 @@ class TeamLink:
         that does not answer stops the flush with OSError. Holds link_lock throughout, so a leave waits for it."""
         with self.link_lock:
             while self.team() == team and not self.removed():
-                outbox = self.read_outbox()
+                outbox = [entry for entry in self.read_outbox() if not (self.private_unread() and entry["path"] == board_links.LINK)]
                 if not outbox:
                     return
-                entry = self.shared.work.as_now(outbox[0])
+                entry = self.without_private_name(self.shared.work.as_now(outbox[0]))
                 try:
                     status, answer = hub_request(team["hub"], team["token"], "POST", entry["path"], entry["body"])
                 except (OSError, http.client.HTTPException) as error:
@@ -1330,6 +1335,13 @@ class TeamLink:
                 elif entry["path"] == board_shared.LINE:
                     self.shared.took(entry)
                 self.change_outbox(lambda outbox: [e for e in outbox if e["clientId"] != entry["clientId"]])
+
+    def without_private_name(self, entry):
+        """An entry of the outbox without the name of a board that became private while it waited."""
+        area = entry["body"].get("area")
+        if area is None or self.store is None or not (self.private_unread() or board_private.is_name_of_one(self.store.private_boards, area)):
+            return entry
+        return dict(entry, body={key: value for key, value in entry["body"].items() if key != "area"})
 
     def note_tried(self, entry):
         """This change went to the hub and no answer came, so the hub may have it. The next flush finds out. A leave before that
@@ -2469,10 +2481,12 @@ class TeamLink:
             self.change_outbox(lambda outbox: [entry for entry in outbox if entry["clientId"] != client_id])
 
     def area_to_tell(self, card_id):
-        """The area a note from this card carries: none from a private card, whose area can say what it is about."""
-        cards, meta = {key: doc["data"] for key, doc in self.store.docs["streams"].items()}, (self.store.get("meta", "board") or {"data": {}})["data"]
-        reason = board_share.exclusion(card_id, cards, meta, self.visibility()) if card_id else ""
-        return "" if (reason or "").startswith("private") else self.area_of(card_id)
+        """The area a note from this card carries: none from a private card or one under it, whose area can say what it is about. That counts also for one that the team
+        does not see for another reason, such as an archived one or a note made a card."""
+        cards, area = {key: doc["data"] for key, doc in self.store.docs["streams"].items()}, self.area_of(card_id)
+        if not area or self.private_unread() or board_private.is_name_of_one(self.store.private_boards, area):
+            return ""
+        return "" if board_share.is_private(cards[card_id], self.visibility()) or board_share.private_above(card_id, cards, self.visibility())[1] else area
 
     @staticmethod
     def is_press(client_id):

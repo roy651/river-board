@@ -16,7 +16,7 @@ from test_team import Board, board_environment
 import board_server
 import board_team
 
-PAST = {"private": True, "privateBy": "board"}
+PAST = {"private": True}  # with `privateBy` it is a private board's tick: test_private_boards_0600
 
 
 class TickTest(unittest.TestCase):
@@ -33,7 +33,7 @@ class TickTest(unittest.TestCase):
 
     def tick(self, card_id="w1"):
         data = self.store.get("streams", card_id)["data"]
-        return {field: data[field] for field in PAST if field in data}
+        return {field: data[field] for field in ("private", "privateBy") if field in data}
 
     def test_no_write_but_the_pages_opens_a_card(self):
         for restore in (False, True):

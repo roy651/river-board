@@ -133,7 +133,7 @@ class WorkCards:
 
     def follow(self):
         """Tells the hub of each linked card that stands otherwise than the hub has it."""
-        if self.store is None or not self.shared.on_team():
+        if self.store is None or not self.shared.on_team() or self.link_to_hub.private_unread():
             return
         mine = self.mine()
         if not mine:

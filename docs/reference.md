@@ -730,6 +730,8 @@ each card shows its board, or the name of its session's own tab. Its session sho
 - **A board's panel** (the i on its tab): rename it (its cards follow), give it to another session (its cards go
   along, and that session wakes once), or remove it (its cards go back to its session's own board). A rename to a name that
   another session's cards carry is refused, with their number.
+- **Who sees the cards on a board**, on a team only: "The team" or "Only you", in the panel of each board and in the form for a new one. See
+  [Private boards](#private-boards).
 - **A session's own tab**: Rename in its panel gives it a short label of your own (at most 20 characters), shown to every viewer; an
   empty label brings the session's name back. "Remove session" in another session's panel takes its tab off the page, after you confirm: its open
   cards go to the archive (Bring back to the board restores each) and its waiter stops listening. A session that still
@@ -2190,6 +2192,34 @@ card. A digest result stays home even when it is moved out of the digest card. D
   `"reconciled": bool` (false: the owner's board has not reconnected since the hub started). The `cards` event on a
   first reconcile stays.
 
+### Private boards
+
+Since 0.60.0. A board is the team's, or only you see the cards on it. You say so in the board's panel (the i on its tab) or in the form for a new board. A private
+board has a lock on its tab, and its cards say "Private, as this board is".
+
+- **How it works**: a private board gives each of its cards the Private tick, `private: true`, with `privateBy: "board"`. The board's server does it in the same write
+  that makes the card or moves it there, whoever writes it. So all that holds for a private card holds for these.
+- **Making a board private** asks first: how many cards leave the team, a card under one of them on another board too, how many of them a colleague follows, and how many are work cards of the
+  team. They leave at once, as a card you tick yourself does. What colleagues saw they have seen. On a team whose cards are private by default, a public tick on that board is lost, and the question says so.
+- **The name of a private board** is private as well: no note, answer or card tells it to the team. That holds for each name it had while it was private.
+- **Letting the team see it** asks first too, and names the people and the cards that become visible. Cards you ticked private yourself stay private, and one that looks like
+  it holds a secret stays back. When a card or a colleague came in between, the board asks again. While the team's server does not answer, a board is not opened, since nobody can say who is on the team.
+- **Moving a card** to a private board makes it private. From a private board to one of the team the page asks: "Keep it private" or "Let the team see it". In
+  every other way (a session moves it, Undo, the board is removed) the card stays private, and a line in its chat says why.
+- **Only your press on the page changes it**, for a board or for a card that its board ticked. No command does.
+- The setting stays when the board is renamed, given to another session, or when you leave the team. A board that gets the name of a private one, made anew or renamed, by you or by a session, is
+  private too. Only "The team" in the form for a new board, or letting the team see the private board itself, makes the name the team's. In the form "Only you" stands there for such a name. A card
+  that carries the name in another way, such as `hiring` for "Hiring", is private as well.
+- Which boards are private stands in `.claude/board/private_boards.json`: `{areas: {id: [name]}, sessions: [name], home: [name]}`, with all names a board had while it was private.
+- **When that file cannot be read**, the board works on, no card goes to the team and none is taken away for it, and a line on top of the page says so. It names the boards that count as private: those on which every card is
+  private, and those without a card. Go on writes that down (the old file stays as `private_boards.json.broken`), and the cards go out again. Or mend the file and start the board's server again.
+- A snapshot does not hold the file. Restored into a folder that has none, a board is private when one of its cards has the board's tick.
+- **An older version** on the same folder keeps the cards private that are private. A card that it makes on a private board while it runs has no tick, so the team sees it
+  until the newer version starts again and takes it back.
+
+API, for the page alone: `POST /api/who-sees/go-on`, and `/ask` and `/set` with `{area or session, private}`, and `seen` from the answer of `ask` to let the team see it. `ask` with
+`{card, area or session, subs}` is about a move, and `POST /api/move-area` takes its `seen` as `open`.
+
 ### The team's tab
 
 A board on a team has a tab "Team: <the team's name>", right after All. It is yours alone: what came from colleagues, and what you asked them. Its groups are kinds, not states:
@@ -2697,6 +2727,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_links.py` | Work cards of a team card: the tie, and what the hub is told of how each stands |
 | `skills/board/board_teams.py` | Several teams on one server, from a board: opening a team, the owner's list, the team's name, removing a member and closing the team |
 | `skills/board/board_cards.py` | Card numbers: the next sub under a number, moving a card under another card, and moving a card to another session |
+| `skills/board/board_private.py` | Private boards: which boards only the person sees, the tick their cards get with every write, and the questions before one is opened |
 | `skills/board/board_areas.py` | Areas: the entries of `meta/areas`, the rule that keeps a card's area and owner in step, and moving a card to an area |
 | `skills/board/board_waits.py` | Cards blocked by a card or an ask of this board, cards a session finished, opening them again, and who may set a card to done |
 | `skills/board/board_notes.py` | The wait for an answer on the card a note was sent from, and the words of a tracking card: where each recipient stands, and how it ended |
