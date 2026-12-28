@@ -442,7 +442,7 @@ class SharedCards:
         follows, new, named = self.news(held, mark, me)
         return dict({key: card.get(key) for key in ("id", "title", "state", "owner", "createdBy", "createdAt", "updatedAt", "outcome")},
                     kind=card.get("kind") or "discussion", taker=card.get("taker"), work=self.stands(card),
-                    key=" ".join([str(card.get("stamp"))] + [line["id"] for line in pending] + ([entry["hash"]] if entry else [])), summary=bool(know or card["summary"]["blocks"]),
+                    key=" ".join([str(card.get("stamp"))] + [line["id"] for line in pending] + ([entry["hash"], entry["teamVersion"]] if entry else [])), summary=bool(know or card["summary"]["blocks"]),
                     lines=len(lines), writers=sorted({line["by"]["name"] for line in lines}, key=str.casefold), pending=len(pending), follows=follows, muted=mark.get("mute") is True,
                     new=len(new), named=[line["n"] for line in named], read=mark.get("read") or 0, leads=leads,
                     suggested=sum("declined" not in one and person_id(one["by"]) != me for one in card.get("suggestions") or []) if leads else 0, mayDelete=bool(admin) or person_id(card["owner"]) == me, **({"know": know, "title": know["title"]} if know else {}))

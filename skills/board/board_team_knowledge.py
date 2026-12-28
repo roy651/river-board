@@ -89,6 +89,7 @@ class TeamKnowledge:
     def __init__(self, shared):
         self.shared, self.link = shared, shared.link
         self.writing = threading.Lock()   # two presses at once make one entry
+        self.sharing = threading.Lock()   # of a share under way `find_shared` writes no older tie over the one it ends with
 
     @property
     def project(self):
@@ -229,6 +230,10 @@ class TeamKnowledge:
 
     def share(self, body):
         """{name, base, press}: the entry goes to the team, whole, under the person's name."""
+        with self.sharing:
+            return self.share_now(body)
+
+    def share_now(self, body):
         if not self.shared.on_team():
             raise Refused(409, "this board is not on a team")
         press, entry = self.shared.press_of(body), self.own(body)
@@ -279,6 +284,10 @@ class TeamKnowledge:
 
     def find_shared(self):
         """Ties an entry to the card it made when the answer to the press was lost, so that the person sees that the team has it. After each reading of the hub."""
+        with self.sharing:
+            self.find_shared_now()
+
+    def find_shared_now(self):
         me, entries = self.shared.me(), None
         for card_id, held in list(self.shared.cards.items()):
             card = held["card"]
@@ -294,6 +303,10 @@ class TeamKnowledge:
 
     def share_change(self, body):
         """{card, name, base, version, press}: the entry's words of now become the next version there. `version`: the one the page showed beside them."""
+        with self.sharing:
+            return self.share_change_now(body)
+
+    def share_change_now(self, body):
         held, press, entry = self.held(body), self.shared.press_of(body), self.own(body)
         card = held["card"]
         if entry["teamCard"] != card["id"] or entry["teamFrom"]:

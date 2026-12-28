@@ -61,6 +61,7 @@ METADATA = (("title", "title"), ("kind", "kind"), ("scope", "scope"), ("workspac
             ("team-card", "teamCard"), ("team", "teamKey"), ("team-version", "teamVersion"), ("team-words", "teamWords"), ("team-from", "teamFrom"))
 FROM = tuple(field for _, field in METADATA if field.startswith("from"))
 TEAM = tuple(field for _, field in METADATA if field.startswith("team"))
+TIES = tuple("  " + key for key, field in METADATA if field in TEAM)
 WRITTEN = ("title", "description", "text", "tags", "kind", "scope")   # what the person or their agent writes
 
 
@@ -83,6 +84,14 @@ def workspace_of(project):
 
 def hash_of(text):
     return hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()
+
+
+def seen_as(text):
+    """Names the entry as a page has it before the person: the hash of its file without the lines that tie it to the team (TEAM). The board writes those by itself, also while a page shows the
+    entry, and that takes nothing from under the person's hand. The yes to the words is for the file as it is (`hash_of`)."""
+    end = text.find("\n---", 1)
+    head, rest = (text[:end], text[end:]) if text.startswith("---") and end > 0 else ("", text)
+    return hash_of("\n".join(line for line in head.split("\n") if line.partition(":")[0] not in TIES) + rest)
 
 
 def read_words(path):
@@ -236,7 +245,7 @@ def text_of(name):
 
 
 def entry_of(name, text, yes):
-    """The entry with what the board knows of it: `hash` of the file, `words` of what it says (title, sentence and text), and `confirmed`, whether these are the words the person said yes to. When they are not, `why`: the
+    """The entry with what the board knows of it: `hash`, which a press names as its `base` (seen_as), `words` of what it says (title, sentence and text), and `confirmed`, whether these are the words the person said yes to. When they are not, `why`: the
     file is no text (unreadable), the board lost the yes to these words (lost), or somebody else wrote in the file (changed)."""
     now, entry = hash_of(text), parsed(name, text)
     confirmed = yes.get(name) == now
@@ -244,7 +253,7 @@ def entry_of(name, text, yes):
     why = "" if confirmed else "unreadable" if readable(text) != text else "lost" if newest and name not in yes and damaged() and same_words(newest, entry) else "changed"
     if not confirmed:
         entry["skill"] = ticked(name)
-    return dict(entry, hash=now, confirmed=confirmed, why=why, words=words_of(entry))
+    return dict(entry, hash=seen_as(text), confirmed=confirmed, why=why, words=words_of(entry))
 
 
 def words_of(entry):
@@ -383,20 +392,20 @@ def new_name(title, avoid=(), never=()):
 def unchanged(name, base):
     """The entry's words now, when they are those the person had before them. The caller holds the lock."""
     text = text_of(name)
-    if hash_of(text) != base:
+    if seen_as(text) != base:
         raise Refused(409, "This entry changed meanwhile, on another board or in its file. Your words are still here: look at the entry again")
     return text
 
 
-def put(name, entry, before=None, yes=True, new_words=True):
-    """Writes the entry, and with `new_words` as a version too. `yes`: the person said yes to these words. The caller holds the lock."""
+def put(name, entry, before=None, yes=True, new_words=True, updated=None):
+    """Writes the entry, and with `new_words` as a version too. `updated`: its last change, when this is none. `yes`: the person said yes to these words. The caller holds the lock."""
     set_aside_damaged()
     hashes, number, files = approved(), max(version_files(name), default=0), []
     if before is not None and hash_of(before) != hashes.get(name) and hash_of(before) not in [version["hash"] for version in versions(name)]:
         number += 1
         files.append((version_file(name, number), before))   # somebody wrote these in the file, and nothing of theirs is lost
     number += 1 if new_words else 0
-    text = composed(dict(entry, name=name, updated=now_text(), version=number))
+    text = composed(dict(entry, name=name, updated=updated or now_text(), version=number))
     if new_words:
         files.append((version_file(name, number), text))
     hashes.pop(name, None)
@@ -460,12 +469,12 @@ def still_true(name, base):
 
 
 def tie(name, team, base=None):
-    """The entry says to which card of the team it belongs (`team`: the fields of TEAM), or with empty ones to none. Its words stay, and so does the day of the last yes to them. `base`: refused when the
-    entry is another one by now."""
+    """The entry says to which card of the team it belongs (`team`: the fields of TEAM), or with empty ones to none. That is no change of the entry: its words, its times and what a page holds of it
+    (seen_as) stay. `base`: refused when the entry is another one by now."""
     with locked():
         before = unchanged(name, base) if base else text_of(name)
         entry = parsed(name, before)
-        return put(name, dict(entry, **team, trueOn=last_yes(entry)), before, approved().get(name) == hash_of(before), new_words=False)
+        return put(name, dict(entry, **team), before, approved().get(name) == hash_of(before), new_words=False, updated=entry["updated"])
 
 
 def lay_on_ice(name, base, on, project):

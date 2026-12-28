@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -300,6 +301,49 @@ class ShareTest(KnowledgeCase):
         self.until(lambda: self.entry(self.alice, entry["name"])["teamCard"] == shared)
         self.shares_change(self.alice, shared, text=SECOND)
         self.assertEqual((len(self.rows(self.blake)), self.shown(self.blake, shared)["text"]), (1, SECOND))
+
+    def test_the_boards_own_tie_takes_no_press_from_the_person(self):
+        """The page shows the entry while the board ties it to its card."""
+        entry = self.keeps(self.alice, **FINDING)
+        shared = self.on_the_hub_alone(entry)
+        self.until(lambda: self.entry(self.alice, entry["name"])["teamCard"] == shared)
+        now = self.entry(self.alice, entry["name"])
+        self.assertEqual([now[field] for field in ("hash", "updated", "confirmed")], [entry["hash"], entry["updated"], True])
+        words = dict(FINDING, text=SECOND)
+        saved = self.know(self.alice, action="save", name=entry["name"], base=entry["hash"], fields=words)["entry"]
+        self.assertEqual((saved["text"], saved["teamCard"]), (SECOND, shared))
+        self.know(self.alice, 409, action="save", name=entry["name"], base=entry["hash"], fields=words)   # other words are a change
+
+    def test_an_older_tie_is_not_written_over_the_one_of_a_share_under_way(self):
+        """The hub's pass looks for shared entries while a press, after a lost answer, brings the card to its second version."""
+        with mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.alice.river)}):
+            entry = board_knowledge.save(dict(FINDING), self.alice.project)
+            me, cards, passes = {"id": "alice", "name": "Alice"}, {}, []
+            link = mock.Mock(board_dir=self.alice.board_dir, **{"team_key.return_value": "team"})
+            shared = mock.Mock(link=link, cards=cards, gone={}, **{"me.return_value": "alice", "press_of.return_value": "press"})
+            knowledge = board_team_knowledge.TeamKnowledge(shared)
+            listing = board_knowledge.listing
+
+            def slowly():
+                found = listing()
+                time.sleep(0.4)
+                return found
+
+            def to_hub(act, press, **fields):
+                if act == "create":
+                    text, version = fields["text"].replace(WORD, LATER), 1
+                    cards[press] = {"card": {"id": press, "kind": "knowledge", "sort": "finding", "createdBy": me, "summary": {"version": 1, "title": "x", "text": text, "by": me, "at": "2026-12-28T10:00:00Z"}}}
+                    with mock.patch.object(board_team_knowledge.board_knowledge, "listing", slowly):
+                        passes.append(threading.Thread(target=knowledge.find_shared))
+                        passes[0].start()
+                        time.sleep(0.1)
+                else:
+                    cards[fields["card"]]["card"]["summary"].update(version=2, text=fields["text"])
+            shared.to_hub = to_hub
+            knowledge.share({"name": entry["name"], "base": entry["hash"]})
+            passes[0].join()
+            now = board_knowledge.read(entry["name"])
+            self.assertEqual((now["teamVersion"], now["teamWords"]), ("2", board_team_knowledge.mark_of(now)))
 
     def test_a_secret_and_an_entry_that_is_not_as_shown_do_not_go(self):
         entry = self.keeps(self.alice, **FINDING)
