@@ -353,11 +353,11 @@ STAND_IN = """
       folders: () => call("POST", "/api/files/folders", { page: true }),
       takeAway: (folder) => call("POST", "/api/files/takeaway", { page: true, folder }),
     },
-    // The ice box (board_ice.py): {action: "put", card}, or {action: "add", text, owner, area, press} for an idea. Take off
-    // ice is `reopen` without a text.
+    // The person's backlog (board_ice.py): {action: "put", card}, or {action: "add", text, owner, area, press} for an idea. Taking a card
+    // out is `reopen` without a text.
     ice: (body) => call("POST", "/api/ice", body),
     // The team's discussions (board_shared.py), one address per act: list, read, mark, create, line, withdraw, summary, close, open, delete, drop, people, ask, putaway
-    // (board_ask.py), suggest, accept, decline, takeback, link, unlink (board_links.py), put, ready, take, giveback, finish (board_backlog.py).
+    // (board_ask.py), suggest, accept, decline, takeback, link, unlink (board_links.py), put, ready, take, toteam (board_backlog.py).
     shared: (act, body) => call("POST", "/api/shared/" + act, Object.assign({ page: true }, body)),
     onShared(callback) { sharedListeners.push(callback); },
     // What the person keeps (board_keep.py): the drawer, or one entry whole by its name, and {action: keep, draft, save, drop, ice, unice}.
@@ -1715,10 +1715,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused(403, "only the person marks a card done, on the page. A session runs board.py finish")
             self.send_json(200, board_close.close(self.server.store, body))
         elif url.path == "/api/ice":
-            # Put on ice and the drawer's line for an idea, or board.py ice (`by` "session").
+            # Move to my backlog and the drawer's line for an idea, or board.py backlog (`by` "session").
             self.send_json(200, board_ice.act(self.server.store, body, page=body.get("by") != "session"))
         elif url.path == "/api/knowledge":
-            # Keep this, the drawer and board.py knowledge draft, get and used. Only a browser sends Origin, which `check_caller` compared with this page's address.
+            # Save as knowledge, the drawer and board.py knowledge draft, get and used. Only a browser sends Origin, which `check_caller` compared with this page's address.
             self.send_json(200, board_uses.act(self.server, body, person=body.get("page") is True and self.headers.get("Origin") is not None))
         elif url.path == "/api/acquire":
             ttl = body.get("ttl_ms")

@@ -210,7 +210,7 @@ def seen_by_the_person(body):
     """The entry in the words that the person had before them."""
     entry = board_knowledge.read(body.get("name"))
     if entry["hash"] != body.get("base"):
-        raise Refused(409, "This entry changed meanwhile. Look at it again")
+        raise Refused(409, "This item changed meanwhile. Look at it again")
     return entry
 
 

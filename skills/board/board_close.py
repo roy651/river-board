@@ -61,7 +61,7 @@ def why_not(store, card):
     if data.get("state") == "done":
         return "is done already"
     if data.get("archived"):
-        return "is on ice" if is_on_ice(data) else "is archived"
+        return "is in your backlog" if is_on_ice(data) else "is archived"
     if role == "recipient" or data.get("state") == "incoming":
         return "is a teammate's note: its own Done asks what to tell them"
     if role == "sender" and board_notes.still_waits(data):
