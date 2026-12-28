@@ -107,6 +107,9 @@ Source: <https://learn.chatgpt.com/docs/build-skills> (redirect of <https://deve
 - Codex reads user skills from `$HOME/.agents/skills`, and repository skills from `.agents/skills` in each folder from
   the current one up to the repository root. Symlinked skill folders are supported.
 - The person mentions a skill with `$<name>` or picks it with `/skills`.
+- Tried on 2026-12-28 with 0.180.0, a home folder of its own and a stand-in for the model service: a skill folder that appears in either place, also when `.agents/skills` was not there before, is in the next turn of a conversation
+  that runs. The app server says `skills/changed` and lists it with `skills/list`. A skill that goes, or changes, is not told to that conversation. In this try the text for the model had each skill's name and path, without the sentence, also for
+  Codex's own skills. Whether that is so with an account was not looked at.
 
 ## Plugins and marketplaces
 

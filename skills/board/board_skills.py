@@ -1,6 +1,6 @@
 """The person's recipes as skills of their agents: a copy of the recipe in the folders where Claude Code, Codex, Bob and Antigravity look for skills.
 
-Tried on 2026-12-28 (docs/agents): Claude Code reads its own folder, `skills` in ~/.claude or $CLAUDE_CONFIG_DIR, and .claude/skills in the project. Codex and Antigravity read
+Tried on 2026-12-28 (docs/reference.md, docs/agents): Claude Code reads its own folder, `skills` in ~/.claude or $CLAUDE_CONFIG_DIR, and .claude/skills in the project. Codex and Antigravity read
 ~/.agents/skills, and .agents/skills in the project. Bob reads all of these, and takes a name once. So PLACES are two. A running session sees a folder that appears.
 
 Those folders belong to other programs, and other people's skills lie in them. So:

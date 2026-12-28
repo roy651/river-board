@@ -24,6 +24,7 @@ The board says the first of these in four places: the installer, the connection 
 | Fact | Source |
 |---|---|
 | A plugin folder in `<project>/.agents/plugins/<name>/` loads by itself, with its hooks and skills, in `agy acp`, in `agy -p` and with no question about trust. A skill is listed under its own name, so the board's is `/board`. | L |
+| Skills are also read from `~/.agents/skills` (since 1.5.16) and from `.agents/skills` in the workspace, not from `.claude/skills`. In `agy acp` a skill folder that appears, changes or goes while a conversation runs is so in its next turn, also when `.agents/skills` was not there before. The model gets the name, the path and the sentence, and reads the file with its own tool. | 1.6.4 on 2026-12-28, with a home folder of its own and a stand-in for the model service; its changelog |
 | `hooks.json` in the plugin's root has `$schema` and `hooks`, an object of events, each a list of `{command, args}`. No other key is allowed. No shell reads the arguments. | S, V, L |
 | Such a plugin loads "while the enable-agent-plugins-spec and enable-agent-plugins-spec-1-1 flags are on". Google can turn that off. A turn the board runs then stops with "Install river-board's hooks", since nothing was handed over. | V |
 | Inputs: `hook_event_name`, `session_id`, `cwd`; UserPromptSubmit adds `prompt`, Stop `continuation_active`. No text of the turn. | S, L |

@@ -860,12 +860,50 @@ An entry is a folder with a file in the form of an [Agent Skill](https://agentsk
 `workspace` (the project's path), `tags`, `from-card`, `from-by`, `from-date` and `from-words`. `versions/` beside it holds every text you said yes to. `.approved.json` holds the hashes and
 `.drafts/` the drafts. Moving a project: open its entries under "Of other workspaces", press Change... and "This workspace". Drafts of a folder that is not there any more are shown in every drawer.
 
-API: `GET /api/knowledge` (the drawer; `?name=` one entry with its older versions; `?find=` those a session finds; `?compare=1`), `POST /api/knowledge {action: keep, draft, save, drop, ice, unice, delete, get, used, word or right}`. All but `draft`, `get`
+API: `GET /api/knowledge` (the drawer; `?name=` one entry with its older versions; `?find=` those a session finds; `?compare=1`), `POST /api/knowledge {action: keep, draft, save, drop, ice, unice, delete, true, putback, takeover, get, used, word or right}`. All but `draft`, `get`
 and `used` are taken from the page only.
+
+### A recipe as a skill of your agents
+
+A recipe has a tick, "All my agents get it as a skill", which is on for a new one. With your yes the board writes a copy of it where your agents look for skills, and each of their sessions sees its name and its sentence and opens it when it fits.
+
+| The recipe holds | Claude Code reads | Codex, Bob and Antigravity read |
+|---|---|---|
+| everywhere | `~/.claude/skills/<name>/SKILL.md` (or in `$CLAUDE_CONFIG_DIR`) | `~/.agents/skills/<name>/SKILL.md` |
+| in this workspace | `<project>/.claude/skills/<name>/SKILL.md` | `<project>/.agents/skills/<name>/SKILL.md` |
+
+Bob reads the folders of Claude Code too, and shows a name once. The form names the folders before you say yes. Tried on 2026-12-28 with Claude Code 2.1.358, Codex 0.180.0 and Antigravity 1.6.4 (which reads `~/.agents/skills` since 1.5.16): a session that runs sees a new skill
+with its next message. For Bob 2.2.0 this was read in its program, not tried.
+
+- **Only your yes writes a copy**, and only of exactly those words. When something else changes the recipe's file, the copies keep the words of your last yes until the next one. A draft writes nothing.
+- **On ice, deleted, without the tick or as another kind** its copies go, in every folder. A session that runs is told "No longer kept".
+- **The board writes over and takes out only what it wrote.** Its copy has the line `river-board: "<name>"` in its head, and the board keeps the hash of each in `~/.river-board/knowledge/.copies.json`.
+  - A copy that somebody changed stays as it is, and the drawer says "look at its skill". "Put mine back" writes your words again. "Take the change over" makes a draft of the change, which counts with your yes.
+  - When something else has the name in one of these folders, it is left alone. The form and the entry say so, and the agents that read there find the recipe in the list below. A new recipe gets a name that is free.
+  - Other files in the copy's folder stay.
+- **In a git repository** a line in `.git/info/exclude` keeps the copies of a workspace's recipe out of git. Your `.gitignore` is not touched. When git does not take the line, nothing is written, and the entry says so. Nothing goes through a link that leads out of the project, and nothing when the workspace is your home folder.
+- A recipe with a command that Claude Code would run by itself as soon as it opens the skill (an exclamation mark before a command in backticks) is refused with the tick.
+- An agent that has the recipe as a skill does not get it in the list too. One for the workspace counts only for sessions in the workspace's own folder.
+- The last line of a copy tells the agent how to say that it helped or was wrong. Opening a skill is not counted, since no agent tells the board.
+- Each skill costs its name and its sentence in every session. The drawer says how many there are.
+
+When you take River Board off with `--uninstall`, it names these skills before it asks, and takes them out. A changed one stays, and is named. Claude Code's own `claude plugin uninstall` runs nothing of River Board: before it, run `board.py knowledge skills --remove`. Without `--remove` the command names the copies.
+`init --undo` for one agent leaves them, since other agents read the same folders, and says so.
+
+A board for a try needs a home folder of its own (`HOME`), not only `RIVER_BOARD_HOME`: else its recipes go to your agents.
+
+### Old entries ask whether they are still true
+
+A finding that names a version or a date asks 30 days after your last yes, any other finding and a decision after 90, and a recipe after 90 days without use. Rules never ask. An entry that helped in the last 30 days, that asks for something else already or that lies on ice does not ask.
+
+- The question stands on the entry in the drawer: "Still true", which notes today as the day you confirmed it, "Change it", or "Old", which puts it on ice. The drawer's line says how many ask ("2 to confirm"), at most three at a time, the oldest first, and the morning digest has one line when there are any. No card gets an ask, no phone a push,
+  and no session is woken.
+- The list for a session shows the day of your last yes or "Still true".
+- Uses and "helped" are those on this board. "Still true" holds on all your boards.
 
 ### The list a session is given
 
-Every session of the workspace is given the list of your decisions, recipes and findings once, right after your rules: a line each, the one changed last first. It opens what it needs with `board.py knowledge get <name>`. The board does
+Every session of the workspace is given the list of your decisions, recipes and findings once, right after your rules: a line each, with the day you last said yes to it, the one changed last first. It opens what it needs with `board.py knowledge get <name>`. The board does
 not guess which entry fits a card.
 
 - Up to 50 entries stand there with title and sentence, more than 50 by title only, and at most 200. All of it takes at most 8,700 characters, counted as Claude Code counts them, an emoji as two. When that is not enough, every title comes first, then the
@@ -2383,6 +2421,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_notes.py` | The wait for an answer on the card a note was sent from, and the words of a tracking card: where each recipient stands, and how it ended |
 | `skills/board/board_passed.py` | What an agent sees of a teammate's words before and after you passed them on |
 | `skills/board/board_list.py`, `skills/board/board_uses.py` | The list of what the person kept, as a session is given it, and what became of each entry, with the search that runs unseen |
+| `skills/board/board_skills.py` | A recipe as a skill of the agents: the copies in the folders of other programs, whose the board writes over, and whose it leaves alone |
 | `skills/board/board_knowledge.py`, `skills/board/board_keep.py` | What the person keeps: the files, the yes for the exact words, the rules a session is given, and Keep this with the drawer (see Knowledge) |
 | `skills/board/board_items.py` | The readable id of an ask: its number, its letter, and finding an ask by it |
 | `skills/board/board.py` | The session's command line: reads, writes, the waiter, status, new cards, checks, snapshot, restore, the list of boards, join, and the board's sessions |
