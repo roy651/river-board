@@ -2405,10 +2405,8 @@ const PIN_MAX = 2000;
 function pinText(text) { return String(text == null ? "" : text).slice(0, PIN_MAX); }
 // Text with every space and line break taken out, to find a selected piece inside the text it was selected from.
 function squash(text) { return String(text).replace(/\s+/g, ""); }
-// The same without the marks that inlineText draws, since what a person selects on the page has none.
-function squashDrawn(text) { return squash(String(text).replace(/\[([^[\]]+)\]\(https?:\/\/[^\s]+?\)/gi, "$1").replace(/\*\*|`/g, "")); }
 function blockWords(b) {
-  if (b.t === "list") return (b.v || []).join(" ");
+  if (b.t === "list") return (b.v || []).join("\n");
   if (b.t === "table") { const { head, rows } = tableParts(b); return (head ? [head] : []).concat(rows).map(r => r.join(" ")).join(" "); }
   return blockText(b);
 }
@@ -2516,56 +2514,80 @@ function structured(text) {
   }
   return frag;
 }
-// One line of text with its inline marks, read from left to right:
-// - text between single backticks as fixed-width code, with no links, chips or converted times, when the first
-//   backtick starts the line or follows a space, "(", "[" or a quote (so a backtick inside a web address is not code);
-// - [text](address) with an http:// or https:// address as a link showing the text (the address may hold balanced
-//   parentheses); the text is shown as written;
-// - **text** as bold, the way GitHub reads it: the opening marks follow the start, a space or punctuation and come
-//   before a non-space; the closing marks, the first that fit, follow a non-space and come before the end, a space or
-//   punctuation. Neither sits in inline code, and the opening marks do not sit in a bare web address. The text inside
-//   is read the same way. A "**" with no closing marks stays text, and so does one that stands for folders in a path:
-//   one after a "/", and the pair around a "/name/" (src/**/a.py, **/dist/**).
-// The rest through richText. pathsAsChips: a path alone between backticks is a chip with Copy path, as in a card's blocks.
-function inlineText(line, pathsAsChips) {
-  // Each position is looked at a fixed number of times, so a long line full of "**" stays quick.
-  const codeStart = new Map(), inCode = new Uint8Array(line.length + 1), inUrl = new Uint8Array(line.length + 1);
-  for (const m of line.matchAll(/(^|[\s(["'“‘])`([^`]+)`/g)) {
-    const start = m.index + m[1].length, end = m.index + m[0].length;
-    codeStart.set(start, { end, text: m[2] }); inCode.fill(1, start, end);
+// The inline marks of one line, in their order: { at, end, code } for `code`, { at, end, href, shown } for [shown](href), and { at, end, bold } for a
+// "**" that opens (1) or closes (-1) bold. Any other "**" is no mark and stays as typed. Code comes after the start, a space, an opening bracket or quote, or "**".
+// Bold is read the way GitHub does it: the opening marks follow the start, a space or punctuation and come before a non-space, the closing ones the other way
+// round, and these take the nearest opening ones before them. Beyond that, what a "**" of a pattern of paths or of code can look like is no mark:
+// - in a word with "/**" or "**/", all but one at the word's start or end (src/**/a.py, {**/*.js,**/*.ts}) and the two of **a**/b;
+// - at such a word's start before a "/", when the word is a pattern by its other signs, or stands inside a text that is bold already;
+// - at such a word's end after a "/" (src/**), when it has nothing to close, or something later closes the same bold;
+// - f(**kwargs) and {**a, **b}.
+// This function is the same in board.html and mirror_page.html. Its tests cut it out by counting braces, so one in a pattern is \x7b or \x7d. Each character is looked at a fixed number of times, so a long line stays quick.
+function marksOf(line) {
+  const taken = new Uint8Array(line.length + 1), marks = [];
+  const codes = [...line.matchAll(/(^|\*\*|[\s(["'“‘])`([^`]+)`/g)].map(m => ({ at: m.index + m[1].length, end: m.index + m[0].length, code: m[2] }));
+  const links = [...line.matchAll(/\[([^[\]]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/gi)].map(m => ({ at: m.index, end: m.index + m[0].length, href: m[2], shown: m[1] }));
+  for (const mark of codes.concat(links).sort((a, b) => a.at - b.at)) if (!taken[mark.at]) { marks.push(mark); taken.fill(1, mark.at, mark.end); }
+  // In a bare address only a "**" at its end can be a mark, one that closes.
+  for (const m of line.matchAll(/https?:\/\/[^\s<>"'`。，؜‎‏‪-‮⁦-⁩]+/gi)) {
+    let end = m.index + m[0].length;
+    while (".,;:!?)]\x7d".includes(line[end - 1])) end--;
+    taken.fill(1, m.index, line.startsWith("**", end - 2) ? end - 2 : end);
   }
-  for (const m of line.matchAll(WORD)) if (/^https?:\/\//i.test(m[0])) inUrl.fill(1, m.index, m.index + m[0].length);
-  const edge = (ch) => ch === undefined || /[\s\p{P}\p{S}]/u.test(ch);  // the start or end, a space or punctuation
-  const space = (ch) => ch === undefined || /\s/.test(ch);                // the start or end, or a space
-  const opensAt = (at) => line.startsWith("**", at) && !inCode[at] && !inUrl[at] && edge(line[at - 1]) && line[at - 1] !== "/" && !space(line[at + 2]);
-  const closesAt = (at) => line.startsWith("**", at) && !inCode[at] && !space(line[at - 1]) && edge(line[at + 2]) && !(line[at - 1] === "/" && line[at + 2] === "/");
-  // nextClose[i]: the first position at or after i where closing marks fit, or -1.
-  const nextClose = new Int32Array(line.length + 4).fill(-1);
-  for (let at = line.length - 1; at >= 0; at--) nextClose[at] = closesAt(at) ? at : nextClose[at + 1];
-  // The mark that starts at `at`, as { end, node }, or null.
-  const markAt = (at) => {
-    const code = codeStart.get(at);
-    if (code) return { end: code.end, node: pathsAsChips && pathAtStart(code.text) === code.text ? pathChip(code.text) : el("code", "inline", code.text) };
-    if (line[at] === "[") {
-      const link = /\[([^[\]]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/iy;
-      link.lastIndex = at;
-      const written = link.exec(line);
-      if (written) return { end: at + written[0].length, node: webLink(written[2], written[1]) };
+  const edge = (ch) => !ch || /[\s\p{P}\p{S}]/u.test(ch), space = (ch) => !ch || /\s/.test(ch);  // both also at the start and the end of the line
+  const found = [];
+  for (const { 0: word, index: from } of line.matchAll(/\S+/g)) {
+    if (!word.includes("**")) continue;
+    const isPath = /\/\*\*|\*\*\//.test(word.replace(/([^\s/*])\*\*\/\*\*(?=[^\s/*])/g, "$1")), head = from + /^[("'“‘[\x7b]*/.exec(word)[0].length;
+    let tail = from + word.length;
+    while (tail > head && ")\"'”’]\x7d.,;:!?".includes(line[tail - 1])) tail--;
+    const runs = [...word.matchAll(/\*{2,}/g)].map(m => ({ at: from + m.index, end: from + m.index + m[0].length })), last = runs[runs.length - 1];
+    const isPattern = isPath && (/^["'\x7b]*["'\x7b]\*\*\//.test(word) || runs.some(run => run.at > head && run.end < tail) || line[last.at - 1] === "/" || (runs[0].at === head && /[*?\x7b[!(]/.test(line[runs[0].end + 1] || "")));
+    const leadsOff = line.startsWith("**/", head);
+    for (const { at, end } of runs) {
+      const before = line[at - 1], after = line[end], rest = line.slice(end, end + 61);
+      if (end - at > 3 || (taken[at] && taken[end - 1])) continue;
+      const leads = isPath && after === "/", ends = isPath && before === "/";
+      const opens = !taken[end - 1] && edge(before) && !space(after) && !/^\w+[)\]\x7d]/.test(rest) && !(/[(\x7b[,]/.test(before || "") && /^\w+,/.test(rest)) && (!isPath || (at === head && !(leads && isPattern)));
+      const closes = !taken[at] && !space(before) && edge(after) && !(/[,([\x7b<|=]/.test(before) && !space(after)) && (!isPath || (end === tail && !(leadsOff && isPattern)) || (!leadsOff && !ends && after === "/" && runs.length === 2 && at === last.at && runs[0].at === head));
+      if (opens || closes) found.push({ at, end, opens, closes, leads, ends, word: from, quoted: head > from, alone: runs.length > 1 && last.end === tail });
     }
-    if (!opensAt(at)) return null;
-    const close = nextClose[at + 3];
-    if (close === -1 || /^\/\S{0,200}\/$/.test(line.slice(at + 2, close))) return null;
-    const bold = el("strong"); bold.append(inlineText(line.slice(at + 2, close), pathsAsChips));
-    return { end: close + 2, node: bold };
-  };
-  const frag = document.createDocumentFragment(); let last = 0;
-  for (let at = 0; at < line.length; at++) {
-    const mark = markAt(at);
-    if (!mark) continue;
-    frag.append(richText(line.slice(last, at), true, true), mark.node);
-    last = mark.end; at = mark.end - 1;
   }
-  frag.append(richText(line.slice(last), true, true)); return frag;
+  let closesLater = false;
+  for (const run of found.slice().reverse()) {
+    run.closesLater = closesLater;
+    if (run.closes && !run.ends) closesLater = true; else if (run.opens && (!run.leads || run.alone)) closesLater = false;
+  }
+  const solid = new Int32Array(line.length + 1).fill(-1);  // the last character before each place that is no space and no punctuation
+  for (let at = 0; at < line.length; at++) solid[at + 1] = /[^\s\p{P}]/u.test(line[at]) ? at : solid[at];
+  const open = [];
+  for (const run of found) {
+    const from = open[open.length - 1], isPatternsEnd = run.ends && from && (run.closesLater || from.leads || (run.quoted && from.word < run.word));
+    if (run.closes && from && !isPatternsEnd && solid[run.at] >= from.end) { open.pop(); marks.push({ at: from.end - 2, end: from.end, bold: 1 }, { at: run.at, end: run.at + 2, bold: -1 }); }
+    else if (run.opens && !(run.leads && open.length && !run.alone)) open.push(run);
+  }
+  return marks.sort((a, b) => a.at - b.at);
+}
+// One line of text with its inline marks drawn (marksOf), the rest through richText. Code has no links, chips or converted times in it, and a link shows its words
+// as written. pathsAsChips: a path alone between backticks is a chip with Copy path, as in a card's blocks.
+function inlineText(line, pathsAsChips) {
+  const all = document.createDocumentFragment(); let box = all, last = 0, depth = 0;
+  for (const mark of marksOf(line)) {
+    box.append(richText(line.slice(last, mark.at), true, true)); last = mark.end;
+    if (mark.bold) {  // bold inside bold is drawn once
+      depth += mark.bold;
+      if (!depth) box = all; else if (mark.bold > 0 && depth === 1) { box = el("strong"); all.append(box); }
+    } else box.append(mark.href ? webLink(mark.href, mark.shown) : pathsAsChips && pathAtStart(mark.code) === mark.code ? pathChip(mark.code) : el("code", "inline", mark.code));
+  }
+  box.append(richText(line.slice(last), true, true)); return all;
+}
+// The words of a text as inlineText draws each of its lines, without the marks.
+function withoutMarks(text) {
+  return String(text).split("\n").map(line => {
+    let words = "", last = 0;
+    for (const mark of marksOf(line)) { words += line.slice(last, mark.at) + (mark.code || mark.shown || ""); last = mark.end; }
+    return words + line.slice(last);
+  }).join("\n");
 }
 // The person's reply to an item: the chosen option as written, then their own text with its structure.
 function replyText(choice, reply) {
@@ -5894,9 +5916,9 @@ function pinPlace(p) {
   const where = p.talk ? "the chat" : p.item ? "the item: " + (item && item.title || p.item) : typeof p.block === "number" ? "Summary, block " + (p.block + 1) : "the card";
   return p.from === "selection" ? "a selection in " + where : where;
 }
-// True while the pinned text is still where the pin says it came from. Blocks are rewritten, transcript lines are not.
+// True while the pinned text is still where the pin says it came from: a selection as it was typed there, or as it is drawn. Blocks are rewritten, transcript lines are not.
 function pinSourceHolds(s, p) {
-  const holds = (full, words) => p.from === "selection" ? squashDrawn(words).includes(squashDrawn(p.text)) : pinText(full) === p.text;
+  const holds = (full, words) => p.from === "selection" ? [words, withoutMarks(words)].some(text => squash(text).includes(squash(p.text))) : pinText(full) === p.text;
   if (p.talk) { const t = state.talk.find(x => x.id === p.talk); return !!t && (p.from === "selection" || pinText(t.text || "") === p.text); }
   if (p.item && !state.items.some(i => i.id === p.item)) return false;
   if (typeof p.block !== "number") return true;
@@ -8018,9 +8040,8 @@ function endsSentence(before) {
 // The structure marks of a text left out: fence lines, a leading "- ", "* " or "1. ", and backticks.
 function firstSentence(text) {
   const lines = String(text == null ? "" : text).split("\n").filter(line => !/^\s*`{3,}/.test(line));
-  // Backticks and bold marks go; a "**" pair counts as bold as inlineText reads it, so f(**kwargs) and src/**/a.py keep theirs.
-  const whole = lines.map(line => line.replace(/^\s*(?:[-*]|\d+[.)]) /, "")).join("\n").replace(/`/g, "")
-    .replace(/(^|(?!\/)[\s\p{P}\p{S}])\*\*(?=\S)(?!\/\S{0,200}\/\*\*)([^\n]*?\S)\*\*(?=$|[\s\p{P}\p{S}])/gmu, "$1$2").trim();
+  // What is drawn as code, a link or bold shows its words alone, and a backtick that is left goes.
+  const whole = withoutMarks(lines.map(line => line.replace(/^\s*(?:[-*]|\d+[.)]) /, "")).join("\n")).replace(/`/g, "").trim();
   let end = whole.length;
   for (const m of whole.matchAll(/[.!?](?=\s|$)|\n/g)) {
     if (m[0] === "\n") { end = m.index; break; }

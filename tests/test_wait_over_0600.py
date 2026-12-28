@@ -154,6 +154,89 @@ class WaitOverTest(WaitsTest):
         self.put("w2", "update", state="you")
         self.assertEqual(self.write({"op": "update", "collection": "streams", "doc_id": "w2", "data": {"state": "parked"}})[0], 400)
 
+    def go_on_asks(self):
+        return [(item["title"], item["options"], item["status"]) for item in self.on("items", "w2") if item.get("goOn")]
+
+    def test_a_park_left_early_is_over_and_its_date_never_comes_back(self):
+        park = {"state": "parked", "waitingOn": "the photographer", "atDue": "ask", "parkedBy": "you"}
+        for on_the_way in (["running"], ["idle"], ["you", "running"], ["you", "idle"]):
+            due = (datetime.now(timezone.utc) + timedelta(seconds=1.2)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+            self.put("w2", "update", due=due, dueHandled=None, **park)
+            for state in on_the_way:
+                self.put("w2", "update", state=state)
+            card = self.card("w2")
+            self.assertEqual([name for name in ("waitingOn", "due", "atDue", "dueHandled", "parkedBy") if name in card], [], on_the_way)
+            self.assertTrue(wait_until(lambda: due < moment(), 5))
+            self.write({"op": "set", "collection": "items", "doc_id": "send", "data": note_ask("w2")})
+            self.put("w2", "update", state="you")
+            self.sends_it()
+            self.assertEqual(self.card("w2")["state"], "idle", on_the_way)
+
+    def test_a_card_from_before_with_a_date_it_left_behind_forgets_it_at_its_next_ask(self):
+        old = {"no": 2, "title": "Release", "state": "running", "waitingOn": "the photographer", "due": moment(days=2), "atDue": "ask"}
+        self.assertEqual(self.call("POST", "/api/write", {"restore": True, "writes": [{"op": "set", "collection": "streams", "doc_id": "w2", "data": old}]})[0], 200)
+        self.write({"op": "set", "collection": "items", "doc_id": "send", "data": note_ask("w2")})
+        self.put("w2", "update", state="you")
+        self.sends_it()
+        self.assertEqual(self.card("w2")["state"], "idle")
+
+    def test_a_recurring_card_keeps_the_date_its_next_run_is_counted_from(self):
+        due = (datetime.now(timezone.utc) + timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.put("rec", no=5, title="Daily", state="parked", waitingOn="the next run", due=due, atDue="check", repeat={"every": "daily", "at": "09:00", "tz": "UTC"})
+        self.put("rec", "update", state="running")
+        self.assertEqual(self.card("rec")["due"], due)
+
+    def blocked_by_the_person(self):
+        self.assertEqual(self.call("POST", "/api/team/blockedby", {"card": "w2", "on": "w1"})[0], 200)
+        self.write({"op": "set", "collection": "items", "doc_id": "send", "data": note_ask("w2")})
+        self.put("w2", "update", state="you")
+
+    def test_a_card_the_person_blocked_asks_them(self):
+        self.blocked_by_the_person()
+        self.ok("finish", "w1", "--text", "Built")
+        self.put("w1", "update", state="done")
+        self.sends_it()
+        self.assertEqual((self.card("w2")["state"], self.go_on_asks()), ("you", [("W1 is finished. Go on with this card?", ["Go on", "Not now"], "open")]))
+        ask = next(doc["id"] for doc in self.call("GET", "/api/docs/items")[1]["docs"] if doc["data"].get("goOn"))
+        self.assertEqual(self.call("POST", "/api/write", {"writes": [{"op": "update", "collection": "items", "doc_id": ask, "data": {"status": "answered", "choice": "Go on"}}]})[0], 403)
+        self.assertEqual(self.call("POST", "/api/write", {"page": True, "writes": [{"op": "update", "collection": "items", "doc_id": ask, "data": {"status": "answered", "choice": "Go on", "repliedAt": moment()}}]})[0], 200)
+        event = self.woken()
+        self.assertEqual((event["choice"], event["unblocked"], event["by"]), ("Go on", True, "W1 Build"))
+
+    def test_the_persons_not_now_leaves_it_idle_and_a_finish_they_have_not_read_leaves_it_blocked(self):
+        self.blocked_by_the_person()
+        self.ok("finish", "w1", "--text", "Built")
+        self.sends_it()
+        self.assertEqual((self.card("w2")["state"], self.go_on_asks()), ("blocked", []))
+        self.write({"op": "set", "collection": "items", "doc_id": "send", "data": note_ask("w2")})
+        self.put("w2", "update", state="you")
+        self.put("w1", "update", state="done")
+        self.sends_it()
+        ask = next(doc["id"] for doc in self.call("GET", "/api/docs/items")[1]["docs"] if doc["data"].get("goOn"))
+        self.assertEqual(self.call("POST", "/api/write", {"page": True, "writes": [{"op": "update", "collection": "items", "doc_id": ask, "data": {"status": "answered", "choice": "Not now", "repliedAt": moment()}}]})[0], 200)
+        self.assertEqual((self.card("w2")["state"], self.item(ask)["status"]), ("idle", "closed"))
+
+    def test_keep_waiting_on_the_ask_that_told_of_the_end_asks_nothing_more(self):
+        self.assertEqual(self.call("POST", "/api/team/blockedby", {"card": "w2", "on": "w1"})[0], 200)
+        self.put("w1", "update", state="done")
+        self.assertEqual(self.item("unblock-w2")["options"], ["Unblock", "Keep waiting"])
+        self.assertEqual(self.call("POST", "/api/team/done", {"card": "w2"})[0], 200)
+        self.assertEqual((self.card("w2")["state"], self.go_on_asks()), ("blocked", []))
+
+    def test_a_blocker_that_was_deleted_leaves_a_question_not_silence(self):
+        for block in (lambda: self.with_the_person("w1"), self.blocked_by_the_person):
+            self.put("w1", no=1, title="Build", state="running", owner="beta")
+            self.put("w2", no=2, title="Release", state="running")
+            block()
+            self.ok("finish", "w1", "--text", "Built")
+            for doc in self.call("GET", "/api/docs/items")[1]["docs"]:
+                if doc["data"]["stream"] == "w1" or doc["data"].get("goOn"):
+                    self.write({"op": "delete", "collection": "items", "doc_id": doc["id"]})
+            self.assertEqual(self.write({"op": "delete", "collection": "streams", "doc_id": "w1"})[0], 200)
+            self.sends_it()
+            self.assertEqual((self.card("w2")["state"], self.go_on_asks()), ("you", [("The card it waited for is gone. Go on with this card?", ["Go on", "Not now"], "open")]))
+            self.assertIn(("claude", "ask", "The card it waited for is gone. Go on with this card?"), self.said("w2"))
+
     def test_nobody_parks_a_card_on_a_past_date_of_their_own(self):
         for before in ({"state": "running"}, {"state": "you"}, {"state": "you", "due": moment(hours=2)}):
             self.put("w2", no=2, title="Release", **before)

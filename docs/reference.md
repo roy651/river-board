@@ -825,9 +825,9 @@ text only waits for a run, a person or a time: idle means that nothing is planne
 
 A card that has such a wait of its own, `blockedBy` or a date with what it waits for, and comes to you for an ask goes back to blocked or parked when its last ask closes with a note
 sent, Got it or That is all, whether you or its session blocked it. While it is with you it counts as yours and not as blocked: in `status`, `check`, the digest, for the waiter and for teammates. When the wait ended
-meanwhile, it goes on as it would have while it was blocked: a card its session blocked runs, with a line in its Chat, and its session wakes with what you answered; one of a session the board runs
-asks you "Go on with this card?"; and one whose date has passed falls due. It is idle, and nobody wakes its session, when you blocked it yourself and that card is done, or when
-the other card is archived unfinished, gone or waits on this one.
+meanwhile, a card its session blocked runs, with a line in its Chat, and its session wakes with what you answered. You are asked "W12 is finished. Go on with this card?" (Go on, Not now) when you
+blocked it yourself, when the board runs its session, and, with "The card it waited for is gone", when the other card was deleted. A card whose date has passed falls due. It is idle when the other card
+is archived unfinished or waits on this one. A card that leaves parking for anything but such an ask loses the date and what it waited for, so an old date never comes back; a recurring card keeps its own.
 
 ## Finished cards
 

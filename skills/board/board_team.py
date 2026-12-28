@@ -125,7 +125,7 @@ INSIGHTS_TEAM_SECONDS = float(os.environ.get("RIVER_BOARD_TEAM_INSIGHTS_TEAM_SEC
 INSIGHTS_SECONDS = float(os.environ.get("RIVER_BOARD_TEAM_INSIGHTS_SECONDS", 1800))
 INSIGHTS_WEEKS = 8
 TRACK_PREFIX = "track-card-"   # + <member>-<card>: the tracker's card that follows a teammate's card
-UNBLOCK_PREFIX = "unblock-"    # + <card id>: the item that says what a blocked card waited on is done
+UNBLOCK_PREFIX = board_waits.UNBLOCK_PREFIX    # + <card id>: the item that says what a blocked card waited on is done
 ASK_PREFIX = "ask-"            # + <note id>: the card for a note that waits and was sent from no card
 THAT_IS_ALL = "That is all"    # the person's press on an answer they need nothing more on
 ANSWER_PREFIX = "reply-"       # + <note id>: the item with the answers on the card a note was sent from, or a card of answers
@@ -467,6 +467,7 @@ class TeamLink:
             store.on_write = self.cards_written
             store.busy = self.pending
             store.team_visibility = self.careful_visibility
+            store.teammates_end = self.teammates_end
 
     def start(self, joined=False):
         """Starts the receiver and the sender, once, and only when the board is on a team."""
@@ -2531,24 +2532,28 @@ class TeamLink:
         return [{"op": "update", "collection": "streams", "doc_id": card["id"], "data": dict({"state": self.at_rest(card), "readAt": at}, **touched(at))}]
 
     def at_rest(self, card):
-        """The state of a card that is the person's no more: the wait it had beside its ask, blocked by a card or parked until a date, as
-        far as that wait still stands, else idle. Nobody would wake a card that waits on one that is done or archived, or on one that waits on this one by now.
-        A card its session blocked, whose wait ended meanwhile, goes on in the write that calls it blocked (board_waits.ended_meanwhile), and one parked until a day that passed falls due."""
+        """The state of a card that is the person's no more: the wait it had beside its ask, blocked by a card or parked until a date, else idle.
+        One whose wait ended meanwhile goes on, or asks the person, in the write that calls it blocked (board_waits.is_back_in_wait), and one
+        whose date passed falls due. Nobody would wake a card that waits on an archived one, or on one that waits on this one by now."""
         data, blocked_by = card["data"], card["data"].get("blockedBy")
         if isinstance(blocked_by, dict) and str(data.get("blocked") or "").strip():
-            if blocked_by.get("by") == board_waits.SESSION and board_waits.has_ended(blocked_by, self.store.docs["streams"], self.store.docs["items"]):
-                over = False
-            elif blocked_by.get("member"):
-                form = self.cached_form(blocked_by["member"], blocked_by.get("card"))
-                over = form.get("state") == "done" if form else self.cache["members"] is not None
-            else:
-                other, ask = self.store.get("streams", blocked_by.get("card")), blocked_by.get("item")
-                over = other is None or bool(other["data"].get("archived")) or board_waits.is_finished(other, self.store.docs["items"].values()) \
-                    or board_waits.waits_in_a_loop(self.store.docs["streams"], self.store.docs["items"], card["id"], other["id"]) or bool(ask) and board_waits.is_settled(self.store.get("items", ask) or {"data": {"status": "closed"}})
+            streams, items = self.store.docs["streams"], self.store.docs["items"]
+            if board_waits.how_it_ended(self.store, blocked_by, streams, items):
+                if blocked_by.get("member"):
+                    self.queue_untrack(blocked_by["member"], blocked_by["card"], card["id"])
+                return "blocked"
+            other = streams.get(blocked_by.get("card"))
+            over = not blocked_by.get("member") and (bool(other["data"].get("archived")) or board_waits.waits_in_a_loop(streams, items, card["id"], other["id"]))
             return "idle" if over else "blocked"
         due = parse_utc(data.get("due")) if str(data.get("due")).endswith("Z") else None
         waits = str(data.get("waitingOn") or "").strip() and data.get("atDue") in ("check", "ask")  # what the store asks of a parked card
         return "parked" if waits and due and (due > datetime.now(timezone.utc) or data.get("dueHandled") != data["due"]) else "idle"
+
+    def teammates_end(self, blocked_by):
+        """How the wait on a teammate's card ended, in words, "" while it stands or while the board does not know the team's cards."""
+        form, name = self.cached_form(blocked_by["member"], blocked_by.get("card")), self.names.get(blocked_by["member"], blocked_by["member"])
+        ended = " is finished" if form and form.get("state") == "done" else " is no longer shared" if form is None and self.cache["members"] is not None else ""
+        return name + "'s " + str(blocked_by.get("label")) + ended if ended else ""
 
     def number(self, card, parent):
         """Gives a new card its number, in place: under `parent` when it has one (W<n>.<k>), else the next number.

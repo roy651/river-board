@@ -1383,7 +1383,7 @@ console.log(JSON.stringify([
         self.write({"op": "set", "collection": "streams", "doc_id": "s1", "data": {"title": "Times", "summary": "summary " + written, "blocks": blocks}})
         page = self.call("GET", "/", token="")[1].decode()
         card = self.call("GET", "/api/docs/streams/s1")[1]["data"]
-        names = ["richText", "rich", "inlineText", "renderBlocks", "codeBox", "copyButton", "pathAtStart", "trimUrl", "webLink", "pathChip", "blockText", "tableParts"]
+        names = ["richText", "rich", "marksOf", "inlineText", "renderBlocks", "codeBox", "copyButton", "pathAtStart", "trimUrl", "webLink", "pathChip", "blockText", "tableParts"]
         consts = [line for line in page.splitlines() if line.startswith(("const FILE_EXT", "const WORD", "const PATH_START"))]
         script = self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 const card = """ + json.dumps(card) + """;
@@ -1419,7 +1419,7 @@ function drawTeam() {}
     def structure_script(self, page=None):
         """The page's text helpers and its structured-text renderer, with the stand-in document."""
         page = PAGE.read_text() if page is None else page
-        names = ["richText", "rich", "structured", "inlineText", "codeBox", "copyButton", "pathAtStart", "trimUrl", "webLink",
+        names = ["richText", "rich", "structured", "marksOf", "inlineText", "withoutMarks", "codeBox", "copyButton", "pathAtStart", "trimUrl", "webLink",
                  "pathChip", "freshLine", "replyText", "splitChoice", "said", "firstSentence", "endsSentence", "chatOf", "chatLines", "chatEntries", "cardEntries", "chatEnd", "revealLine", "chatLinks", "chatMatches", "chatJump", "jumpInChat", "chatFind", "whoName", "structuredBox", "cardPart", "messageShare", "lineSections", "sectionMark", "leadingLabels", "messageBlocks", "namesCard", "keptAnswers"]
         consts = [line for line in page.splitlines() if line.startswith(("const FILE_EXT", "const WORD", "const PATH_START", "const LOG_LINE_MAX", "const CHAT_LAST", "const chats", "const BETWEEN_MESSAGES"))]
         return self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + self.TREE + self.TEAM_STUBS
