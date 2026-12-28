@@ -1,4 +1,4 @@
-"""Tests of faults with one team, mended in 0.59.2: the private tick that a whole write took away.
+"""Tests of faults with one team, mended in 0.59.2: the private tick that a whole write took away, and what stayed of a team that the board has left.
 
 Run from the plugin folder:
   python3 -m unittest discover -s tests -p test_team_faults_0592.py
@@ -7,11 +7,14 @@ Run from the plugin folder:
 import http.client
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from test_team import Board, board_environment
 import board_server
+import board_team
 
 PAST = {"private": True}  # with `privateBy` it is a private board's tick: test_private_boards_0600
 
@@ -121,6 +124,218 @@ class TickOverHttpTest(unittest.TestCase):
             self.write({"op": "update", "collection": "streams", "doc_id": "w1", "data": {"private": True}})
             self.assertNotIn("notes", self.write(clears, **more))
             self.assertIs(self.board.card("w1")["private"], False, more)
+
+
+class LinkCase(unittest.TestCase):
+    """The link of a board on a team, with a stand-in for the hub, as in test_private_stays_0590."""
+
+    def setUp(self):
+        self.board_dir = Path(tempfile.mkdtemp(prefix="team-faults-"))
+        self.asked, self.away = [], False
+        patched = mock.patch.object(board_team, "hub_request", self.request)
+        patched.start()
+        self.addCleanup(patched.stop)
+        self.joins()
+        self.starts()
+
+    def request(self, hub, token, method, path, body=None, timeout=10):
+        if self.away:
+            raise OSError("away")
+        self.asked.append((path, body))
+        return 200, {}
+
+    def joins(self, hub="http://127.0.0.1:9", token="secret.first"):
+        (self.board_dir / "team.json").write_text(json.dumps({"hub": hub, "token": token, "memberId": "alice", "name": "Alice", "role": "member", "team": "Platform"}))
+        (self.board_dir / "team_state.json").write_text(json.dumps({"lastSeq": 0, "visibility": "public", "sharing": {"answer": "all", "at": "x"}}))
+
+    def starts(self):
+        """The board's server as after a start."""
+        self.store = board_server.Store(self.board_dir / "data", self.board_dir / "board.json")
+        self.link = board_team.TeamLink(self.store, self.board_dir, lambda: 0)
+        self.link.names = {"blake": "Blake", "cara": "Cara"}
+
+    def put(self, card_id, op="set", **data):
+        self.store.write([{"op": op, "collection": "streams", "doc_id": card_id, "data": data}])
+
+    def card(self, card_id="w1"):
+        return self.store.get("streams", card_id)["data"]
+
+    def form(self, card_id="w1"):
+        """What the team is told of the card, or None."""
+        return self.link.judge(card_id, self.link.view())[2]
+
+    def waits_on_blake(self, card_id="w1", woken=True, seq=5, **more):
+        self.put(card_id, **dict({"no": 1, "title": "One", "state": "blocked", "blocked": "Waiting on Blake's W12", "blockedBy": {"member": "blake", "card": "w12", "label": "W12", "title": "Release"}}, **more))
+        if woken:
+            self.is_done(card_id, seq)
+
+    def is_done(self, card_id="w1", seq=5):
+        self.link.on_tracked({"seq": seq, "target": card_id, "member": "blake", "card": "w12", "why": "done", "head": {"label": "W12"}})
+
+
+class NamesTest(LinkCase):
+    """The board's own words of a colleague's card stay on a card as long as it waits."""
+
+    def test_they_go_when_the_wait_ends(self):
+        ends = {"its session goes on": lambda: self.put("w1", "update", state="running"), "Unblock": lambda: self.link.unblock({"card": "w1"}),
+                "blocked by another": lambda: (self.put("w2", no=2, title="Two"), self.link.blockedby({"card": "w1", "on": "w2"}))}
+        for name, end in ends.items():
+            for woken in (True, False):
+                with self.subTest(name, woken=woken):
+                    self.waits_on_blake(woken=woken, seq=len(self.store.docs["talk"]) + 10)
+                    self.assertIn("Blake's W12", json.dumps(self.form()))
+                    end()
+                    self.assertNotIn("Blake", json.dumps([self.card(), self.form()]))
+
+    def test_they_stay_while_it_waits_and_so_does_what_others_wrote(self):
+        self.waits_on_blake()
+        self.link.done({"card": "w1"})   # Keep waiting
+        self.assertEqual((self.card()["state"], self.card()["blocked"]), ("blocked", "Waiting on Blake's W12"))
+        self.put("w1", "update", state="running", news="Blake's W12 is done, so we ship", blocked="Blake")
+        self.assertEqual((self.card()["news"], self.card()["blocked"]), ("Blake's W12 is done, so we ship", "Blake"))
+
+    def test_none_goes_along_to_the_next_team(self):
+        self.waits_on_blake("w1")
+        self.waits_on_blake("w2", woken=False)
+        # From before this version: the wait is over, and the words are still there.
+        self.put("w3", no=3, title="Three", state="idle", news="Cara S. Reed's W7 is no longer shared", blocked="Waiting on Cara S. Reed's W7.2", archived=True, private=True)
+        self.put("w4", no=4, title="Four", state="idle", news="W3 is done")
+        self.link.leave()
+        self.assertNotRegex(json.dumps([doc["data"] for doc in self.store.docs["streams"].values()]), "Blake|Cara")
+        self.assertEqual((self.card("w4")["news"], self.card("w3")["private"]), ("W3 is done", True))
+
+
+class GivenTest(LinkCase):
+    """"Share anyway" and a public tick are given for one team."""
+
+    SECRET = "ghp_" + "a1B2" * 9   # made up
+
+    def status(self, card_id):
+        return self.link.judge(card_id, self.link.view())[0]
+
+    def next_team(self, visibility="public"):
+        self.link.leave()
+        self.joins("http://127.0.0.1:8", "another.first")
+        self.link.update_state(visibility=visibility)
+
+    def given(self):
+        self.store.write([{"op": "set", "collection": "streams", "doc_id": "held", "data": {"no": 1, "title": "One", "summary": self.SECRET}}, {"op": "set", "collection": "streams", "doc_id": "ticked", "data": {"no": 2, "title": "Two", "private": False}}], by_page=True)
+        self.assertEqual(self.status("held"), "held")
+        findings = [found["id"] for found in self.link.findings["held"]]
+        self.store.write([{"op": "update", "collection": "streams", "doc_id": "held", "data": {"shareAnyway": {"at": "x", "findings": findings}}}], by_page=True)
+        self.assertEqual((self.status("held"), self.status("ticked")), ("shared", "shared"))
+        return findings
+
+    def test_neither_counts_in_the_next_team(self):
+        self.given()
+        self.next_team("private")
+        self.assertEqual((self.status("ticked"), self.link.ticked_public()), ("excluded", []))
+        self.link.update_state(visibility="public")
+        self.assertEqual((self.status("held"), self.card("held")["summary"], self.status("ticked")), ("held", self.SECRET, "shared"))
+
+    def test_only_the_page_says_share_anyway(self):
+        findings = self.given()
+        self.next_team()
+        for restore in (False, True):   # a snapshot does not say for which team it was
+            self.store.write([{"op": "update", "collection": "streams", "doc_id": "held", "data": {"shareAnyway": {"at": "x", "findings": findings}, "title": "Again"}}], restore=restore)
+            self.assertEqual((self.status("held"), self.card("held")["title"]), ("held", "Again"))
+
+    def test_a_join_ends_what_an_older_version_left(self):
+        self.given()
+        self.waits_on_blake("w1")
+        (self.board_dir / "team.json").unlink()   # 0.59.1 left the team
+        answer = {"member": {"id": "alice", "name": "Alice", "role": "member"}, "token": "another.first", "team": {"name": "Next", "visibility": "private"}}
+        with mock.patch.object(board_team, "hub_request", lambda *given, **more: (200, answer)), mock.patch.object(self.link, "start"):
+            self.link.join("http://127.0.0.1:8/join/secret")
+        self.assertEqual((self.link.read_state()["ask"], self.link.ticked_public()), ("ticked", ["ticked"]))   # the person is asked about that one
+        self.link.update_state(visibility="public")
+        self.assertEqual((self.status("held"), "shareAnyway" in self.card("held"), "news" in self.card("w1")), ("held", False, False))
+
+    def test_on_one_team_both_go_on(self):
+        self.given()
+        self.put("held", "update", title="Another title")
+        self.put("ticked", "update", title="Another title")
+        self.assertEqual((self.status("held"), self.status("ticked"), self.card("ticked")["private"]), ("shared", "shared", False))
+
+
+class StoppedLeaveTest(LinkCase):
+    """The server is stopped at each step of a leave: the next start brings it to its end."""
+
+    TIE = {"id": "t1", "link": "work-1"}
+
+    def leaves_nothing(self):
+        cards = {doc["id"]: doc["data"] for doc in self.store.docs["streams"].values()}
+        self.assertEqual((set(cards), cards["w1"].get("teamCard"), "trackedBy" in cards["w1"], cards["w2"]["state"], self.store.docs["items"].get("asked")), ({"w1", "w2"}, None, False, "you", None))
+        files = {path.name for path in self.board_dir.rglob("*") if path.is_file() and path.name.startswith(("team", "outbox"))}
+        self.assertEqual(files - {"team_marks.json"}, set())
+        self.assertEqual([line["text"] for line in self.link.shared.marks()["left"]], ["Which one?"])   # the question nobody answered, for the person to copy
+
+    def full(self):
+        self.put("w1", no=1, title="Work", teamCard=self.TIE, trackedBy=["Blake"])
+        self.waits_on_blake("w2", woken=False)
+        self.store.write([{"op": "set", "collection": "streams", "doc_id": "discask-1", "data": {"title": "Asked", "team": {"role": "shared", "card": "t1"}}},
+                          {"op": "set", "collection": "items", "doc_id": "asked", "data": {"stream": "discask-1", "askedBy": "you", "status": "answered", "reply": "Which one?", "passed": [{"what": "title"}]}}])
+        for name in ("team_sent.json", "team_shared.json", "outbox.json"):
+            (self.board_dir / name).write_text("[]" if name != "team_shared.json" else "{}")
+        self.link.cache.update(teamName="Platform", members=[])
+        self.link.cache_path().write_text(json.dumps(self.link.cache))
+
+    def starts_again(self):
+        self.starts()
+        with mock.patch.object(threading.Thread, "start"):
+            self.link.start()
+        if self.link.team() is not None:
+            self.assertTrue(self.link.leaving())
+            self.link.finish_leave(self.link.team())
+
+    def test_at_every_step(self):
+        steps = [(self.link_part, name) for name in ("not_sent", "end_followers", "untie", "nobody_tracks", "forget_files", "read_cache")] + [(lambda: self.link.shared, name) for name in ("settle_removal", "forget", "said_changed")]
+        for whose, name in steps:
+            for when in ("before", "after"):
+                with self.subTest(name, when=when):
+                    self.setUp()
+                    self.full()
+                    real = getattr(whose(), name)
+
+                    def stopped(*given):
+                        if when == "after":
+                            real(*given)
+                        raise SystemExit
+                    with mock.patch.object(whose(), name, stopped), self.assertRaises(SystemExit):
+                        self.link.leave()
+                    self.starts_again()
+                    self.leaves_nothing()
+
+    def link_part(self):
+        return self.link
+
+    def test_one_that_0_59_1_was_stopped_in(self):
+        self.full()
+        (self.board_dir / "team.json").unlink()
+        self.starts_again()
+        cards = {doc["id"]: doc["data"] for doc in self.store.docs["streams"].values()}
+        self.assertEqual((set(cards), cards["w1"].get("teamCard"), "trackedBy" in cards["w1"]), ({"w1", "w2"}, None, False))
+        self.assertFalse((self.board_dir / "team_state.json").exists())
+
+    def test_a_board_on_a_team_keeps_everything(self):
+        self.full()
+        self.starts()
+        with mock.patch.object(threading.Thread, "start"):
+            self.link.start()
+        self.assertEqual((self.card("w1")["teamCard"], self.link.team()["memberId"], (self.board_dir / "team_state.json").exists()), (self.TIE, "alice", True))
+
+
+class ServerChangedTest(LinkCase):
+    def test_an_event_of_the_next_server_counts_once(self):
+        """Its first team is called as that of the server before, the member ids are the same, and so is the event's number."""
+        self.waits_on_blake()
+        self.link.leave()
+        self.joins("http://127.0.0.1:8", "another.first")
+        self.waits_on_blake()
+        self.assertEqual(self.card()["state"], "you")
+        self.link.done({"card": "w1"})   # Keep waiting
+        self.is_done()   # the server sends it again
+        self.assertEqual(self.card()["state"], "blocked")
 
 
 if __name__ == "__main__":

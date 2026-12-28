@@ -116,7 +116,7 @@ class SharingTest(unittest.TestCase):
         self.assertEqual(leaked, [])
         # Share anyway approves the findings shown, and only those: a second token added later holds the card again.
         status, _ = alice.call("POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": "w4",
-                                                                 "data": {"shareAnyway": {"at": "2026-12-17T23:00:00Z", "findings": [mark["findings"][0]["id"]]}}}]})
+                                                                 "data": {"shareAnyway": {"at": "2026-12-17T23:00:00Z", "findings": [mark["findings"][0]["id"]]}}}], "page": True})
         self.assertEqual(status, 200)
         self.assertTrue(wait_until(lambda: seen(bob, "alice") == ["w4"], SYNC), seen(bob, "alice"))
         other = "ghp_" + "Q7x2Lm9Pz4" * 3 + "Rt0Abc"
