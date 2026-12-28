@@ -2532,10 +2532,13 @@ class TeamLink:
 
     def at_rest(self, card):
         """The state of a card that is the person's no more: the wait it had beside its ask, blocked by a card or parked until a date, as
-        far as that wait still stands, else idle. Nobody would wake a card that waits on one that is done or archived, on one that waits on this one by now, or on a day that is past."""
+        far as that wait still stands, else idle. Nobody would wake a card that waits on one that is done or archived, or on one that waits on this one by now.
+        A card its session blocked, whose wait ended meanwhile, goes on in the write that calls it blocked (board_waits.ended_meanwhile), and one parked until a day that passed falls due."""
         data, blocked_by = card["data"], card["data"].get("blockedBy")
         if isinstance(blocked_by, dict) and str(data.get("blocked") or "").strip():
-            if blocked_by.get("member"):
+            if blocked_by.get("by") == board_waits.SESSION and board_waits.has_ended(blocked_by, self.store.docs["streams"], self.store.docs["items"]):
+                over = False
+            elif blocked_by.get("member"):
                 form = self.cached_form(blocked_by["member"], blocked_by.get("card"))
                 over = form.get("state") == "done" if form else self.cache["members"] is not None
             else:
@@ -2545,7 +2548,7 @@ class TeamLink:
             return "idle" if over else "blocked"
         due = parse_utc(data.get("due")) if str(data.get("due")).endswith("Z") else None
         waits = str(data.get("waitingOn") or "").strip() and data.get("atDue") in ("check", "ask")  # what the store asks of a parked card
-        return "parked" if waits and due and due > datetime.now(timezone.utc) else "idle"
+        return "parked" if waits and due and (due > datetime.now(timezone.utc) or data.get("dueHandled") != data["due"]) else "idle"
 
     def number(self, card, parent):
         """Gives a new card its number, in place: under `parent` when it has one (W<n>.<k>), else the next number.

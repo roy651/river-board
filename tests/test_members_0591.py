@@ -681,8 +681,8 @@ class OwnWaitTest(NotesCase):
         self.assertEqual(self.alice.card("a")["blockedBy"]["card"], "w12")
         self.assertEqual(self.sends("b", **parked), "parked")
         self.assertEqual(self.sends("c"), "idle")
+        self.assertEqual(self.sends("d", **dict(parked, due=ago(hours=1))), "parked")  # and falls due (test_wait_over_0600)
         # A wait that is over would hold the card for good.
-        self.assertEqual(self.sends("d", **dict(parked, due=ago(hours=1))), "idle")
         self.assertEqual(self.sends("e", **dict(parked, waitingOn="")), "idle")
         self.assertEqual(self.sends("f", blocked="Waiting on W99", blockedBy={"card": "w99", "label": "W99"}), "idle")
         self.write(self.alice, "streams", "w12", op="update", state="done")

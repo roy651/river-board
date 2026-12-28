@@ -1023,7 +1023,9 @@ class Store:
         # Only a write that sets the state to parked is checked, so the page's own writes and cards already parked
         # keep working.
         if collection == "streams" and not restore and write["data"].get("state") == "parked":
-            if not parkable(data) or iso_utc(data["due"]) <= datetime.now(timezone.utc):
+            # A card that was the person's goes back to the park it had, also when its date passed meanwhile: it then falls due.
+            goes_back = current and current["data"].get("state") == "you" and "due" not in write["data"] and data.get("dueHandled") != data.get("due")
+            if not parkable(data) or (iso_utc(data["due"]) <= datetime.now(timezone.utc) and not goes_back):
                 raise Refused(400, collection + "/" + doc_id + ": a parked card needs waitingOn (what it waits on), due (an ISO UTC time in the future, such as 2026-12-09T08:00:00Z) and atDue (check or ask)")
         # Likewise a write that sets the state to blocked: a blocked card names who or what it waits on.
         if collection == "streams" and not restore and write["data"].get("state") == "blocked" and not blocked_ok(data):
