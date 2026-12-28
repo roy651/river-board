@@ -6186,10 +6186,15 @@ document.addEventListener("keydown", (ev) => {
 // thousands of lines a drawing takes a quarter of a second, and three in a row held up what the person did next.
 const EVENTS_TOGETHER_MS = 30;
 let soonTimer = 0;
-// Not while the mouse button is down: a button drawn anew under it would lose the press (see discPressing).
-function renderSoon() { if (!soonTimer) soonTimer = setTimeout(() => { soonTimer = 0; if (discPressing) discLater = true; else render(); }, EVENTS_TOGETHER_MS); }
+function renderSoon() { if (!soonTimer) soonTimer = setTimeout(render, EVENTS_TOGETHER_MS); }
+// While the mouse button is down nothing is drawn, whoever asks: a button drawn anew under it would lose the press. It is drawn once the button is up.
+function pressEnds() { state.pressing = false; if (state.drawLater) { state.drawLater = false; renderSoon(); } }
+document.addEventListener("pointerdown", () => { state.pressing = true; }, true);
+for (const name of ["pointerup", "pointercancel", "dragend", "blur"]) window.addEventListener(name, (ev) => { if (name !== "blur" || ev.target === window) pressEnds(); }, true);
+document.addEventListener("pointermove", (ev) => { if (state.pressing && !ev.buttons) pressEnds(); }, { capture: true, passive: true });  // let go where the page hears nothing of it, as over a scroll bar
 function render() {
   clearTimeout(soonTimer); soonTimer = 0;
+  if (state.pressing) { state.drawLater = true; return; }
   if (dragging) return;  // the drop draws the page again
   drawnAt = Date.now();
   checkPanel();
@@ -10339,7 +10344,7 @@ async function readDiscs() {
   const names = discs.cards.reduce((n, s) => n + s.disc.named.length, 0);
   if (discKnownNames !== null && names > discKnownNames && alerts.on) chime(TEAM_TONES);
   discKnownNames = names;
-  if (JSON.stringify([discs.can, discs.cards, discs.refused, discs.left, discs.gone, discs.hubOk, discs.declines]) !== before) discRender();
+  if (JSON.stringify([discs.can, discs.cards, discs.refused, discs.left, discs.gone, discs.hubOk, discs.declines]) !== before) renderSoon();
 }
 // One discussion whole. `key` of its row changes with everything `read` gives.
 async function readDisc(s) {
@@ -10349,7 +10354,7 @@ async function readDisc(s) {
   try { discWhole[id] = Object.assign({ key }, await window.board.shared("read", { card: id })); }
   catch (e) { discWhole[id] = Object.assign({}, discWhole[id], { key, wrong: true }); setTimeout(() => { if (discWhole[id] && discWhole[id].wrong) { discWhole[id].key = ""; render(); } }, 3000); }
   finally { if (discReading[id] === key) delete discReading[id]; }
-  discRender();
+  renderSoon();
 }
 // The group of one: closed ones have their own. One that is closed while the person has it open stays where it was until they leave it.
 function discPlace(s) {
@@ -10386,11 +10391,6 @@ function markDiscRead(s) {
 }
 const markDiscs = () => { if (discOpen.size) for (const s of discCards()) if (discOpen.has(s.id)) markDiscRead(s); };
 for (const name of ["pointerup", "keyup", "pointermove", "scroll"]) document.addEventListener(name, markDiscs, { capture: true, passive: true });
-// What the server tells of a discussion is drawn once the mouse button is up again: a button drawn anew under it would lose the press.
-let discPressing = false, discLater = false;
-function discRender() { if (discPressing) discLater = true; else renderSoon(); }
-document.addEventListener("pointerdown", () => { discPressing = true; }, true);
-for (const name of ["pointerup", "pointercancel", "dragend", "blur"]) window.addEventListener(name, (ev) => { if (name === "blur" && ev.target !== window) return; discPressing = false; if (discLater) { discLater = false; renderSoon(); } }, true);
 
 function discName(person) { return person && person.id === myId() ? "You" : person && person.name || "Somebody"; }
 // The chat's lines, newest first, as chatLines gives a card's. What is on its way stands on top.

@@ -249,6 +249,16 @@ class AskPageTest(PageCase):
         a.click('([...document.querySelectorAll(".said.mine button")].find(b => b.textContent === "Post to the team"))',
                 during=lambda: (self.write(self.alice, "streams", "w12", op="update", news="Something"), a.until("state.streams.find(s => s.id === 'w12').news === 'Something'"), a.run("await new Promise(done => setTimeout(done, 300))")))
         self.reaches(self.blake, card, 2)
+        # Nor does a redraw that waits for nothing, such as the poll of the team, which comes every minute.
+        self.answers(self.asks(card)["asked"], "The loud one.")
+        a.until("document.querySelector('.said.mine')")
+        a.click('([...document.querySelectorAll(".said.mine button")].find(b => b.textContent === "Post to the team"))', during=lambda: a.run("render(); await loadTeam();"))
+        self.reaches(self.blake, card, 3)
+        # A button that went up where the page hears nothing of it, as over a scroll bar, freezes nothing.
+        a.run("state.pressing = true; render()")
+        self.assertTrue(a.run("return state.drawLater"))
+        a.browser.send("Input.dispatchMouseEvent", a.page, type="mouseMoved", x=300, y=300)
+        a.until("!state.pressing && !state.drawLater")
         # Nothing is held for longer than the press: what waited is drawn at once when the button is up.
         a.run("window.drawn = []; const real = checkPanel; checkPanel = () => { drawn.push(performance.now()); real(); }; for (const name of ['pointerdown', 'pointerup']) addEventListener(name, () => { window[name + 'At'] = performance.now(); }, true);")
         a.click("#tab-updates-disc-" + card, during=lambda: (self.write(self.alice, "streams", "w12", op="update", news="More"), a.until("state.streams.find(s => s.id === 'w12').news === 'More'"), a.run("await new Promise(done => setTimeout(done, 300))")))
