@@ -99,6 +99,7 @@ CACHE_FILE = "team_cache.json"  # in data/; its name in .gitignore matches it th
 TEAM_FILES = (TEAM_FILE, STATE_FILE, OUTBOX_FILE, QUARANTINE_FILE, SHARED_FILE, REMOVALS_FILE, SENT_FILE, RESTORED_FILE, CACHE_FILE, "team_cards/", "team_cards.json", "team_marks.json")  # the last three: board_shared.py
 FEATURES = "cards,shared,backlog"  # announced on the event stream, so the hub sends this board the team event, and those of discussions
 QUIET_SECONDS = float(os.environ.get("RIVER_BOARD_TEAM_QUIET_SECONDS", 5))  # cards go out after this long without a change ...
+COMPARE_LATER_SECONDS = 300  # after a put whose answer was lost: its bytes may reach the hub after a removal of the same card
 MOST_SECONDS = 30          # ... or this long after the first change, whichever comes first
 POST_CARDS_MAX = 512 * 1024
 MEMBER_CARDS_MAX = 2000
@@ -438,6 +439,7 @@ class TeamLink:
         self.last_dirty = 0.0
         self.reconcile_due = False           # compare every card with what the hub holds, then say reconciled
         self.perhaps_on_hub = set()          # cards the hub has or may get while the ledger holds no hash of them; under the store's lock
+        self.compare_later = None            # when to compare once more (time.monotonic()), after a put whose answer was lost
         self.over_before = set()             # the cards left out for the 2,000 cap at the last compare
         self.findings = {}                   # card id -> the secret check's open findings at its last judging
         self.hub_fields = set()              # the optional form keys the hub takes, from its hello at each full compare
@@ -462,6 +464,7 @@ class TeamLink:
             store.on_card_deleted = self.card_deleted
             store.on_write = self.cards_written
             store.busy = self.pending
+            store.team_visibility = self.careful_visibility
 
     def start(self, joined=False):
         """Starts the receiver and the sender, once, and only when the board is on a team."""
@@ -542,6 +545,14 @@ class TeamLink:
 
     def visibility(self):
         return "private" if self.read_state().get("visibility") == "private" else "public"
+
+    def careful_visibility(self):
+        """The team's default for a write of the store, which waits for no file: private when its file is in use."""
+        try:
+            with files_once():
+                return self.visibility()
+        except LocalFile:
+            return "private"
 
     def ticked_public(self):
         """The person's cards ticked public. A tick made for one team says nothing about the next: a join asks (ask
@@ -787,10 +798,12 @@ class TeamLink:
             self.update_state(leaving=True)  # nothing more is taken for this team
             self.not_sent()
             self.end_followers(self.team_name())
+            with self.store.lock:
+                self.perhaps_on_hub = set()  # of this team's hub: the next one gets no removal for them
         with self.outbox_lock, self.state_lock, self.share_lock:
             for name in (TEAM_FILE, STATE_FILE, OUTBOX_FILE, SHARED_FILE, REMOVALS_FILE, SENT_FILE, RESTORED_FILE):
                 (self.board_dir / name).unlink(missing_ok=True)
-            self.dirty, self.reconcile_due = {}, False
+            self.dirty, self.reconcile_due, self.compare_later = {}, False, None
             self.restore_unasked, self.unjudged, self.untracks, self.unwoken = False, set(), [], None
         with self.cache_lock:
             self.cache_path().unlink(missing_ok=True)
@@ -1454,11 +1467,14 @@ class TeamLink:
 
     def post_cards(self, team, body):
         """Posts puts and drops. Any failure, an answer lost on the way included, leaves the hub's copy unknown: the
-        next cycle compares every card with what the hub holds."""
+        next cycle compares every card with what the hub holds. A put may still arrive after that, so one more compare
+        follows some minutes later."""
         try:
             status, answer = hub_request(team["hub"], team["token"], "POST", "/api/cards", body, timeout=30)
-        except Exception:
+        except Exception as error:
             self.reconcile_due = True
+            if body.get("put") and not isinstance(error, NotReached):
+                self.compare_later = time.monotonic() + COMPARE_LATER_SECONDS
             raise
         if status == 401:
             self.mark_removed(401)
@@ -1474,30 +1490,55 @@ class TeamLink:
     def send_removals(self, team):
         """Posts the pending removals, first in every cycle, so a failing note never holds one back."""
         with self.link_lock:
-            ids = files_tried(self.removals)
-            if not ids or self.team() != team:
-                return
-            with self.store.lock:
-                docs = self.store.docs["streams"]
-                archived = [card_id for card_id in ids if card_id in docs and docs[card_id]["data"].get("archived") is True]
-            answer = self.post_cards(team, dict({"drop": ids}, **({"archived": archived} if archived else {})))
-            if answer is None:
-                return
+            if self.team() == team:
+                self.post_removals(team)
 
-            def keep():
-                with self.share_lock:
-                    private_write(self.board_dir / REMOVALS_FILE, [card_id for card_id in self.removals() if card_id not in ids])
-                    ledger = self.ledger()
-                    for card_id in ids:
-                        entry = ledger.get(card_id)
-                        if entry is None:
-                            continue
-                        if entry.get("status") == "shared":
-                            del ledger[card_id]
-                        else:
-                            ledger[card_id] = dict(entry, hash=None)
-                    private_write(self.board_dir / SHARED_FILE, ledger)
-            files_tried(keep)
+    def post_removals(self, team):
+        """The pending removals that still hold: the ids of the cards taken off the hub, or None when this member was removed. Called
+        with link_lock."""
+        ids = files_tried(self.removals_that_hold)
+        if not ids:
+            return []
+        with self.store.lock:
+            docs = self.store.docs["streams"]
+            archived = [card_id for card_id in ids if card_id in docs and docs[card_id]["data"].get("archived") is True]
+        answer = self.post_cards(team, dict({"drop": ids}, **({"archived": archived} if archived else {})))
+        if answer is None:
+            return None
+
+        def keep():
+            with self.share_lock:
+                private_write(self.board_dir / REMOVALS_FILE, [card_id for card_id in self.removals() if card_id not in ids])
+                ledger = self.ledger()
+                for card_id in ids:
+                    entry = ledger.get(card_id)
+                    if entry is None:
+                        continue
+                    if entry.get("status") == "shared":
+                        del ledger[card_id]
+                    else:
+                        ledger[card_id] = dict(entry, hash=None)
+                private_write(self.board_dir / SHARED_FILE, ledger)
+        files_tried(keep)
+        return ids
+
+    def removals_that_hold(self):
+        """The queue, without the cards that are shared again by now, such as one ticked private and back: those stay on the hub and are
+        looked at like any changed card. With the sharing question open every removal holds, since nothing would put the card again."""
+        with self.store.lock, self.share_lock:
+            ids = self.removals()
+            if not ids or not self.sharing_on():
+                return ids
+            view = self.view()
+            back = {card_id for card_id in ids if card_id in view["cards"] and self.judge(card_id, view)[0] == "shared"}
+            if back:
+                ids = [card_id for card_id in ids if card_id not in back]
+                private_write(self.board_dir / REMOVALS_FILE, ids)
+                now = time.monotonic()
+                for card_id in back:
+                    self.dirty.setdefault(card_id, now)
+                self.last_dirty = now
+            return ids
 
     def finish_leave(self, team):
         """The pending leave: the hub confirms (or says the member is gone), then the board forgets the team."""
@@ -1530,6 +1571,7 @@ class TeamLink:
         cards no longer shared are removed. From private to public the person is asked again: the switch never shares
         anything on its own."""
         visibility = "private" if visibility == "private" else "public"
+        ticked_public = self.ticked_public()  # before state_lock: a write's hook holds the store's lock and then takes state_lock
         with self.state_lock:
             before = self.visibility()
             if before == visibility:
@@ -1539,7 +1581,7 @@ class TeamLink:
                 changes.update(sharing=None, ask="join" if self.joining() else "public")
             elif self.read_state().get("ask") in ("join", "public"):
                 # On a private team only cards ticked public go out. After a join those ticks may be from another team.
-                ticked = self.joining() and bool(self.ticked_public())
+                ticked = self.joining() and bool(ticked_public)
                 changes.update(ask="ticked" if ticked else None, joining=ticked)
             self.update_state(**changes)
         if self.store is not None:
@@ -1551,6 +1593,8 @@ class TeamLink:
     def sync_cards(self, team):
         """Sends the cards that changed, or after a (re)connect every card: puts in batches of at most 512 KB, drops
         for cards that are no longer shared, then reconciled. The ledger follows the hub's answers."""
+        if self.compare_later is not None and time.monotonic() >= self.compare_later:
+            self.compare_later, self.reconcile_due = None, True
         full, self.reconcile_due = self.reconcile_due, False  # before the hub is asked, so that a request made meanwhile stays
         if full:
             try:
@@ -1675,8 +1719,19 @@ class TeamLink:
             batches[-1].append((card_id, form))
             size += bytes_
         waiting = [(batch, drops if index == 0 else []) for index, batch in enumerate(batches)]
-        left_here = False
+        left_here, first = False, True
         while waiting:
+            if not first:  # a card made private meanwhile does not wait for the rest of a long upload
+                gone = self.post_removals(team)
+                if gone is None:
+                    return
+                kept = files_tried(self.ledger) if gone else {}
+                for card_id in gone:
+                    if card_id in kept:
+                        ledger[card_id] = kept[card_id]
+                    else:
+                        ledger.pop(card_id, None)
+            first = False
             batch, batch_drops = waiting.pop(0)
             judged, batch = batch, self.still_shared(batch)
             left_here = left_here or len(batch) < len(judged)

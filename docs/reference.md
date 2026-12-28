@@ -2055,7 +2055,8 @@ taken), the morning digest card and its results, and every card under a private 
 card. A digest result stays home even when it is moved out of the digest card. Done cards are shared until archived.
 
 - Cards are public by default, the team's setting. A Private tick on the new-card form and a lock in each card's
-  title row keep a card off the hub; a private card keeps its children private too ("private through W20"). On a
+  title row keep a card off the hub; a private card keeps its children private too ("private through W20"). When that
+  card is deleted, or a child is moved away from it, the child gets a Private tick of its own, and a line in its chat says so. On a
   private team only cards ticked public are shared. Turning a card private removes it from the hub at once; the
   card shows "removal pending" until the hub confirms. What a teammate already saw cannot be unseen.
 - Nothing is shared until you answer once, on the team's tab: Share new cards only (your existing cards get the

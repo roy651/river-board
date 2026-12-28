@@ -10,6 +10,9 @@ plugin.json has no heading here.
 
 - **What you make private leaves the team, also while the board asks what to share.** A card that was just on its way to the team when a restored snapshot opened that question could stay in view until you answered. Now the board takes it away
   first. After a restart of the team's server your teammates see it go at once and not up to a minute later (this needs the new team server).
+- **A card under a private card stays private when the private one is deleted, or when it is moved away.** It gets its own Private tick, and a line in its chat says so. Before, the team could see it from then on.
+- A card ticked private and back at once no longer vanishes from the team. A card made private during a long upload leaves before the rest goes up.
+- The board no longer stops answering when the team's default is switched at the moment a snapshot is restored.
 
 ## 0.58.0 (2026-12-28)
 

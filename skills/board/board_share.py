@@ -73,6 +73,30 @@ def is_private(card, visibility):
     return visibility == "private"
 
 
+def private_above(card_id, cards, visibility):
+    """The ids of the cards above this one, nearest first, and the nearest of them that is private, or None."""
+    above, parent_id = [], cards[card_id].get("parent")
+    while isinstance(parent_id, str) and parent_id in cards and parent_id not in above and parent_id != card_id:
+        above.append(parent_id)
+        parent_id = cards[parent_id].get("parent")
+    return above, next((other for other in above if is_private(cards[other], visibility)), None)
+
+
+def left_open(before, after, visibility):
+    """{card id: the private card it was under} for each card that was private through that one alone and would now be shared, since
+    the private card was deleted, or is no longer above it. The highest such cards only: those under them stay private through them. Not
+    a card the same write ticks, nor one whose private parent was made public: that shares them on purpose."""
+    found = {}
+    for card_id, card in after.items():
+        if card_id not in before or card.get("team") is not None or is_run_result(card) or is_private(card, visibility) or card.get("private") != before[card_id].get("private"):
+            continue
+        hidden_by = private_above(card_id, before, visibility)[1]
+        above, still = private_above(card_id, after, visibility)
+        if hidden_by is not None and still is None and hidden_by not in above:
+            found[card_id] = hidden_by
+    return {card_id: hidden_by for card_id, hidden_by in found.items() if not set(private_above(card_id, after, visibility)[0]) & set(found)}
+
+
 def exclusion(card_id, cards, meta, visibility):
     """Why the card is not shared, or None. The card itself is left out when archived, a team note card, the digest
     card or private; any ancestor that is private, a team note card or the digest card leaves it out too. An archived
