@@ -322,6 +322,9 @@ STAND_IN = """
       server: () => call("GET", "/api/team/server"),
       pass: () => call("POST", "/api/team/pass", {}),
       close: (body) => call("POST", "/api/team/close", body),
+      // An admin takes a member out ({member}), and closes the team this board is on ({name}).
+      remove: (body) => call("POST", "/api/team/remove", Object.assign({ page: true }, body)),
+      closeOwn: (body) => call("POST", "/api/team/closeown", Object.assign({ page: true }, body)),
     },
     moveUnder: (card, parent) => call("POST", "/api/move-under", { card, parent }),
     // "Move to area...": {card, area (an entry's id) or session (its own area), subs} -> {moved, item}. A card that
@@ -1866,6 +1869,10 @@ class Handler(BaseHTTPRequestHandler):
             return team.set_role(body)
         if action in board_teams.ACTIONS:
             return board_teams.ACTIONS[action](team, body)
+        if action in board_teams.BY_THE_PERSON:
+            if body.get("page") is not True or self.headers.get("Origin") is None:
+                raise Refused(403, "only the person takes a member out or closes the team, on the board's page")
+            return board_teams.BY_THE_PERSON[action](team, body)
         raise Refused(404, "no such address")
 
     def content_length(self):

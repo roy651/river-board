@@ -584,7 +584,7 @@ class TeamTest(unittest.TestCase):
         self.assertEqual(bob.call("GET", "/api/ping")[1]["team"]["outbox"], 0)
 
     def test_a_removed_board_hears_so_in_the_team_view(self):
-        """The hub answers a removed member's roster request with 401: the Team view says the board was removed, not
+        """The hub answers a removed member's roster request with 401 and with who did it: the Team view says that, not
         that the hub did not answer."""
         self.joined("Alice")
         bob = self.joined("Bob")
@@ -593,7 +593,8 @@ class TeamTest(unittest.TestCase):
         self.hub.call("GET", "/api/hello")
         self.assertTrue(wait_until(lambda: bob.team_state() == "removed from the team", 20))
         status, team = bob.call("GET", "/api/team")
-        self.assertEqual((status, team["members"], team["rosterError"]), (200, None, "This board was removed from the team."))
+        self.assertEqual((status, team["members"], team["rosterError"]), (200, None, "Somebody at the server's machine removed you from Team. The cards on your own board stay. "
+                         "To come back you need a new invite from an admin, and are somebody new there. Leave, under Settings, makes this board free for another team."))
 
     def test_second_join_is_refused(self):
         alice = self.joined("Alice")

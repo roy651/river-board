@@ -90,7 +90,7 @@ class OpenTest(BoardsTest):
         self.assertNotIn("token", made)
         self.connected(board)
         team = self.team(board)
-        self.assertEqual((team["name"], team["server"], [m["name"] for m in team["members"]], team["link"]["sharing"]), ("Platform", {"owner": False}, ["Mia"], "asking"))
+        self.assertEqual((team["name"], team["server"], [m["name"] for m in team["members"]], team["link"]["sharing"]), ("Platform", {"owner": False, "ownerHere": None}, ["Mia"], "asking"))
         self.assertEqual(oct((board.board_dir / "team.json").stat().st_mode & 0o777), "0o600")
         other = self.board("Dan")
         self.assertEqual(self.refused(other, "/api/team/open", {"link": link, "team": "Again", "name": "Dan"})[0], 410)
@@ -100,7 +100,7 @@ class OpenTest(BoardsTest):
 
     def test_the_owners_part_and_the_rename(self):
         mia = self.opened("Mia", "Platform")
-        self.assertEqual(self.team(self.alice)["server"], {"owner": True})
+        self.assertEqual(self.team(self.alice)["server"], {"owner": True, "ownerHere": "alice"})
         teams = {row["name"]: row for row in self.ok(self.alice, "GET", "/api/team/server")["teams"]}
         self.assertEqual({name: row["members"] for name, row in teams.items()}, {"Team": 1, "Platform": 1})
         self.assertEqual(mia.call("GET", "/api/team/server")[0], 403)

@@ -100,6 +100,7 @@ MATRIX = {
     ("GET", "/api/invites"): [("/api/invites", None)],
     ("POST", "/api/invites"): [("/api/invites", {"name": "New"})],
     ("POST", "/api/remove"): [("/api/remove", {"member": "only-{other}"})],
+    ("POST", "/api/close"): [("/api/close", {"team": "{other_id}", "name": "Name of {other}"})],
     ("POST", "/api/role"): [("/api/role", {"member": "only-{other}", "admin": True})],
     ("POST", "/api/team"): [("/api/team", {"areas": ["Mine"], "visibility": "private", "name": "Mine"})],
     ("GET", "/api/teams"): [("/api/teams", None)],
@@ -374,7 +375,9 @@ class OpenAndCloseTest(ServerTest):
             self.assertEqual(self.call("GET", "/api/me", token=token)[0], 401)
         self.assertTrue(wait_until(lambda: not hub.streams.get("dan"), 5), "Dan's stream stayed open")
         kept = self.hub.root / "closed" / (team_id + "." + datetime.now(timezone.utc).strftime("%Y-%m-%d"))
-        self.assertEqual(tree(kept), before)
+        after = tree(kept)
+        self.assertEqual(set(after) - set(before), {"closing.json"})  # who closed it, for the boards that still come
+        self.assertEqual({path: after[path] for path in before}, before)
         # A request that was under way when the team was closed does not bring its folder back.
         for late in (lambda: river_hub.team_info(hub.data), lambda: hub.save_note({"id": "late"}), lambda: hub.emit("dan", {"type": "x"}),
                      lambda: hub.share({"id": "dan"}, {"put": [{"id": "w1", "card": shared("w1")}]}), lambda: river_hub.new_invite(hub.data, "X", "member")):
@@ -410,8 +413,8 @@ class OpenAndCloseTest(ServerTest):
     def test_the_owner_is_the_first_admin_and_is_not_removed(self):
         self.start()
         dan = self.hub.member("Dan", "admin")[1]
-        self.assertEqual(self.ok("GET", "/api/members", token=self.owner)["server"], {"owner": True})
-        self.assertEqual(self.ok("GET", "/api/members", token=dan)["server"], {"owner": False})
+        self.assertEqual(self.ok("GET", "/api/members", token=self.owner)["server"], {"owner": True, "ownerHere": "alice"})
+        self.assertEqual(self.ok("GET", "/api/members", token=dan)["server"], {"owner": False, "ownerHere": "alice"})
         status, answer = self.call("POST", "/api/remove", {"member": "alice"}, dan)
         self.assertEqual((status, answer["error"]), (409, "alice owns this server: give it to someone else first (river_hub.py owner)"))
         self.assertNotEqual(self.hub.command("remove", "alice").returncode, 0)

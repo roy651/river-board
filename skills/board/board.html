@@ -313,6 +313,7 @@ section { min-width: 0; }
 .item.team { border-left-color: var(--pink); }
 /* The forms of Move under... and the others of the Actions menu, and of the Team view. */
 .teamform { display: flex; flex-direction: column; gap: 8px; }
+.teamform > ul { margin: 0; padding-left: 20px; }
 select.line.teamunder { width: auto; max-width: min(40ch, 100%); padding: 4px 8px; }
 .teamtable td, .teamtable th { padding-right: 18px; }
 .presence { font-family: var(--mono); font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--idle-soft); color: var(--idle); }
@@ -4578,6 +4579,7 @@ function whoName(t) { return t.who === "claude" ? lineAgent(t) : t.who === "team
 // fetchedAt (its last good read of the hub) and hubOk. Null until the first answer, and on a page without the board's
 // server.
 let team = null, teamUnreadSince = 0;
+function offTeam(link) { return link.state === "removed from the team"; }  // an admin took the person out, or the team was closed
 function teamJoined() { return !!(team && team.link && team.link.state !== "not joined"); }
 // What the page holds of a team goes when the board leaves it or is on another: its invites and links, cards and numbers, and
 // the people picked in a form, whose ids may be other people's in the next team. What was typed stays. `teamKey` is the team
@@ -4595,7 +4597,7 @@ function teamChanged(link) {
   }
   if (before === undefined || before === key) return;
   leaveDiscs(before);
-  Object.assign(teamForm, { inviteName: "", inviteRole: "member", made: null, invites: null, choosing: null, area: "", areasError: "", rolesError: "" });
+  Object.assign(teamForm, { inviteName: "", inviteRole: "member", made: null, invites: null, choosing: null, area: "", areasError: "", rolesError: "" }, NOTHING_ENDS);
   Object.assign(teamView, { overview: null, all: null, panel: null, card: null, gone: "", track: null, waitOn: null, insights: undefined, insightsAt: null, decisions: "" });
   Object.assign(teamView.filter, { people: [], states: [], area: "", text: "", tracked: false, count: "" });
   Object.assign(serverForm, { rename: null, teams: null, error: "", made: null, closing: "", closeName: "" });
@@ -6793,7 +6795,7 @@ function reloadWaitsFor() {
       || changed(reminding) || changed(scheduling) || Object.keys(drafts).some(key => /^(blockedby|reopen):/.test(key) && draftInReach(key))) return "an open form";
   if (dragging || sendingNow.size || callsOpen || Date.now() - callEndedAt < RELOAD_LOOKS_MS) return "a write";
   // The Team page comes back on its tab, but at the top and without the card or the form that was open on it, or the link of a new invite or for a new team.
-  if (teamOn && (teamView.panel || teamForm.choosing || teamForm.made || serverForm.made || serverForm.closing || window.scrollY > 0)) return "the Team page";
+  if (teamOn && (teamView.panel || teamForm.choosing || teamForm.made || teamForm.removing || teamForm.closing || serverForm.made || serverForm.closing || window.scrollY > 0)) return "the Team page";
   // What its forms hold outlives a switch to the Board tab, but not a reload: a link not copied yet, the cards ticked while the sharing question is open, a phrase to track.
   const uncopied = [teamForm.made, serverForm.made].some(made => made && !made.copied), track = teamView.track;
   const ticked = !!team && !!team.link && team.link.sharing === "asking" && Object.values(teamForm.choosing || {}).some(Boolean);
@@ -6809,7 +6811,7 @@ function wordsNotSent() {
   const begun = (d) => !!d && !!(String(d.reply || "").trim() || d.choice || noteBegun(d) || (d.files || []).length || (d.notSent || []).length || d.uploading);
   const inBox = (key) => { const box = typeof key === "string" ? document.getElementById(key) : key; return !!box && box.getClientRects().length > 0 && !!box.value.trim(); };
   return Object.entries(drafts).some(([key, d]) => begun(d) && draftInReach(key)) || Object.values(sendingTo).some(f => f.text.trim() && !f.left) || !!newFormKept() || newStreamDraft.uploading > 0 || !!state.query
-    || Object.keys(planDrafts).length > 0 || [teamForm.link, teamForm.inviteName, teamForm.area, ...serverWords()].some(text => text.trim()) || [...typedBoxes].some(inBox);
+    || Object.keys(planDrafts).length > 0 || [teamForm.link, teamForm.inviteName, teamForm.area, teamForm.closeName, ...serverWords()].some(text => text.trim()) || [...typedBoxes].some(inBox);
 }
 // Whether the box of a draft can still be shown: its ask is open (or its answer is being changed), or its card is on the board.
 // The words of another one stay in `drafts`, also over a reload, but the page does not wait for them.
@@ -8955,6 +8957,7 @@ function drawTabs() {
     const cards = discCards(), news = cards.filter(s => s.disc.new && !s.disc.named.length).length, answered = cards.filter(s => askNews(s).length).length, wanted = cards.filter(s => wantsMe(s)).length, fresh = cards.filter(s => isEntry(s) && !s.disc.gone && s.disc.know.fresh && !s.disc.know.inbox).length;
     if (news || answered || wanted || fresh) { const dot = el("span", "newdot"); dot.title = [news && "New lines in " + plural(news, "discussion"), answered && "An answer of your agent in " + plural(answered, "discussion"), wanted && "A suggestion for you in " + plural(wanted, "discussion"), fresh && "New in the team's knowledge"].filter(Boolean).join(". "); dot.setAttribute("role", "img"); dot.setAttribute("aria-label", dot.title); t.append(dot); }
     if (team.link.sharing === "asking") { const mark = el("span", "askmark", "question"); mark.title = "What may the team see of your cards? The question is on this tab."; t.append(mark); }
+    if (offTeam(team.link)) { const mark = el("span", "askmark", "ended"); mark.title = team.rosterError || "You are not on this team any more."; t.append(mark); }
     t.classList.toggle("unreached", !!when);
     if (when) { t.title = "The team server does not answer since " + when + ". Usually the VPN."; t.setAttribute("aria-label", place.name + ". " + t.title); }
     const wrap = wrapped(t, place); wrap.className += " ofteam";
@@ -9735,7 +9738,10 @@ explainDialog.addEventListener("close", () => {
 // seconds; otherwise every minute, for Send to.... The presence calls say which view is open, so that the board's
 // server reads the hub every 15 seconds while the Team view shows.
 let teamOn = false;
-const teamForm = { link: "", inviteName: "", inviteRole: "member", made: null, invites: null, choosing: null, area: "", areasError: "", rolesError: "" };
+// `removing`: the member the admin is asked about, and `removed` the name of the last one taken out. `closing`: the question about closing the team is open,
+// `closeName` is what is typed in it. `endError`: why the last press on either did nothing.
+const NOTHING_ENDS = { removing: "", removed: "", closing: false, closeName: "", endError: "" };
+const teamForm = Object.assign({ link: "", inviteName: "", inviteRole: "member", made: null, invites: null, choosing: null, area: "", areasError: "", rolesError: "" }, NOTHING_ENDS);
 const TEAM_TABS = [["cards", "Cards"], ["people", "People"], ["insights", "Insights"], ["settings", "Settings"]];
 // What the Team page shows. `all`: every teammate's list forms by member id (null until read). `panel`: the card open in
 // the side panel, {member, id}, and `card` its whole form as the copy holds it. `track`: the open Track form {member,
@@ -9841,7 +9847,7 @@ function drawTeamTop() {
   if (!shown) { document.getElementById("teamTop").hidden = true; body.replaceChildren(); return; }
   const link = team.link, parts = [...statusParts(link)];
   if (link.sharing === "asking") parts.push(consentParts(link));
-  if (!state.query && state.loaded >= COLLECTIONS.length && !state.streams.some(s => !s.archived && onTeamTab(s) && teamPlace(s) === "inbox") && !discCards().some(s => isFresh(s) || isEntry(s) && !s.disc.gone && s.disc.know.inbox)) parts.push(el("div", "empty", "Nothing in the inbox. Notes from colleagues land here, and the answers to yours that have no card to go to."));
+  if (!offTeam(link) && !state.query && state.loaded >= COLLECTIONS.length && !state.streams.some(s => !s.archived && onTeamTab(s) && teamPlace(s) === "inbox") && !discCards().some(s => isFresh(s) || isEntry(s) && !s.disc.gone && s.disc.know.inbox)) parts.push(el("div", "empty", "Nothing in the inbox. Notes from colleagues land here, and the answers to yours that have no card to go to."));
   document.getElementById("teamTop").hidden = !parts.length && !unreachedWhen();
   body.replaceChildren(...parts);
 }
@@ -9906,6 +9912,7 @@ function leftDrafts() {
 // The question before Leave: what stops, what stays and what ends. The last admin and the server's owner are told what
 // goes with them: the hub lets them leave.
 function leaveQuestion(link) {
+  if (offTeam(link)) return "Leave " + teamName(link) + "?\n\nYou are not on it any more. This board forgets the team, and is free for another one. The notes you got and your own cards stay on it." + unpostedWords(0) + knowledgeLeft();
   const others = (team.members || []).filter(m => m.id !== link.memberId && isAdmin(m));
   const last = isAdmin(link) && Array.isArray(team.members) && !others.length;
   const follows = state.streams.filter(s => s.team && (["sender", "asked"].includes(s.team.role) || s.team.track) && s.state !== "done" && !s.archived).length;
@@ -9927,7 +9934,7 @@ function unpostedWords(onTheirWay) {
 function linkParts(link) {
   const line = el("div", "row"); line.id = "teamLinkLine";
   line.append(el("span", null, teamName(link) + " on " + link.hub + ", as " + link.name + (roleWords(link) ? " (" + roleWords(link) + ")" : "")),
-    el("span", "presence " + (link.state === "connected" ? "online" : "idle"), link.state));
+    el("span", "presence " + (link.state === "connected" ? "online" : "idle"), offTeam(link) ? "ended" : link.state));
   if (link.outbox) line.append(el("span", "wait", link.outbox + " waiting to go out"));
   if (!link.leaving) {
     const leave = el("button", null, "Leave");
@@ -10672,8 +10679,9 @@ function decisionParts(decisions) {
 
 // The Settings tab: the link line, this board's sharing, and for an admin the team's default, invites and areas.
 function settingsParts(link) {
+  if (offTeam(link)) return linkParts(link);
   const parts = [...linkParts(link), ...yourSharingParts(link)];
-  if (isAdmin(link)) parts.push(...renameParts(link), ...defaultParts(link), ...rolesParts(), ...adminParts(), ...areasParts());
+  if (isAdmin(link)) parts.push(...renameParts(link), ...defaultParts(link), ...rolesParts(), ...adminParts(), ...areasParts(), ...closeParts(link));
   return parts.concat(serverParts());
 }
 // This board's cards the hub does not hold as they stand: held back, too large, refused, over the cap, or waiting
@@ -10740,16 +10748,86 @@ function rolesParts() {
     parts.push(el("div", "hint", "Setting who is admin or manager needs a hub of river-board 0.40.0 or newer."));
     return parts;
   }
-  parts.push(plainTable("teamRoles", ["Name", "Admin", "Manager"], members.map(m => [m.name + (m.id === myId() ? " (you)" : ""), ...["admin", "manager"].map(key => {
+  parts.push(plainTable("teamRoles", ["Name", "Admin", "Manager", ""], members.map(m => [m.name + (m.id === myId() ? " (you)" : ""), ...["admin", "manager"].map(key => {
     const tick = el("input"); tick.type = "checkbox"; tick.checked = m[key]; tick.dataset.role = key; tick.id = "role-" + key + "-" + m.id;
     tick.setAttribute("aria-label", m.name + " is " + key);
     tick.addEventListener("change", () => saveRole(m.id, key, tick));
     return cell(tick);
-  })])));
+  }), removeCell(m)])));
   [...parts[1].querySelectorAll("tr")].slice(1).forEach((row, n) => { row.dataset.member = members[n].id; });
   if (teamForm.rolesError) { const why = el("div", "err", teamForm.rolesError); why.id = "teamRolesError"; parts.push(why); }
+  parts.push(...removeParts(members));
   parts.push(el("div", "hint", "An admin keeps these settings. A manager sees the numbers per person: Insights, the waits of others and the work on teammates' cards. Everyone sees the team's totals."));
   return parts;
+}
+// An admin takes somebody out of the team: the button beside the name, and the question with what happens. Leave is there for oneself.
+function removeCell(m) {
+  if (m.id === myId()) return "";
+  if (team.server && team.server.ownerHere === m.id) {
+    const why = el("span", "hint", "owns the server"); why.title = m.name + " owns this server and cannot be removed. Somebody else is made its owner first, on the server's machine.";
+    return cell(why);
+  }
+  const b = el("button", "small", "Remove..."); b.id = "remove-" + m.id; b.setAttribute("aria-label", "Remove " + m.name + " from the team");
+  b.addEventListener("click", () => { Object.assign(teamForm, NOTHING_ENDS, { removing: m.id }); render(); showForm("memberRemove", "memberRemoveNo"); });
+  return cell(b);
+}
+// Brings an opened question into view, with the keyboard on the button or box in it.
+function showForm(id, first) { const form = document.getElementById(id); if (form) { form.scrollIntoView({ block: "nearest" }); focusFirst(first); } }
+function removeParts(members) {
+  const f = teamForm, m = members.find(one => one.id === f.removing);
+  if (!m) {
+    if (!f.removed) return [];
+    const done = el("div", "hint", f.removed + " is off the team."); done.id = "memberRemoved"; done.tabIndex = -1; done.setAttribute("role", "status"); return [done];
+  }
+  const form = el("div", "teamform"), list = el("ul"), row = el("div", "row"), go = el("button", "primary", "Remove " + m.name), cancel = el("button", null, "Cancel");
+  const taken = discs.cards.filter(s => isBacklog(s) && s.disc.state === "taken" && s.disc.taker && s.disc.taker.id === m.id).length;
+  form.id = "memberRemove"; form.setAttribute("role", "group"); form.setAttribute("aria-label", "Remove " + m.name + " from the team"); go.id = "memberRemoveGo"; cancel.id = "memberRemoveNo"; go.disabled = sendingNow.has("team-end");
+  for (const line of ["Their board leaves the team at once, and says that you removed them.",
+    (m.cards ? "Their " + plural(m.cards, "shared card") + " and the notes to them go" : "The notes to them go") + " from the team. Whoever waits for them, or for a card of theirs, is told.",
+    "What they wrote on the team's cards stays, with their name." + (taken ? " " + plural(taken, "card") + " of the backlog that they have " + (taken === 1 ? "is" : "are") + " ready again." : ""),
+    "The cards on their own board stay with them, and so does their own knowledge.",
+    "They can come back with a new invite, as somebody new."]) list.append(el("li", null, line));
+  go.addEventListener("click", () => endCall("remove", { member: m.id }, go, () => Object.assign(f, NOTHING_ENDS, { removed: m.name })));
+  cancel.addEventListener("click", () => { Object.assign(f, NOTHING_ENDS); render(); focusFirst("remove-" + m.id); });
+  row.append(go, cancel); form.append(el("div", null, "Remove " + m.name + " from " + teamName(team.link) + "?"), list, ...endError(), row);
+  return [form];
+}
+function endError() { if (!teamForm.endError) return []; const why = el("div", "err", teamForm.endError); why.id = "teamEndError"; why.setAttribute("role", "alert"); return [why]; }
+// Removing somebody and closing the team need the hub's answer: without it nothing waits here to go out later. The list is drawn from what the hub says then.
+async function endCall(action, body, button, done) {
+  await sendOnce("team-end", async () => {
+    button.disabled = true; teamForm.endError = "";
+    try { await window.board.team[action](body); done(); }
+    catch (e) {
+      const why = String(e && e.message || "unknown error");
+      teamForm.endError = why.startsWith("the hub did not answer") ? "The team's server did not answer. Nothing waits here to be sent later: press again once it answers." : "The server refused: " + why + ".";
+    }
+    await loadTeam();
+  });
+  focusFirst(...(teamForm.endError ? ["memberRemoveGo", "teamCloseGo"] : ["memberRemoved"]), "teamTab-settings");
+}
+// An admin closes the team this board is on. The hub refuses it for the team of the server's owner, so the button says so before.
+function closeParts(link) {
+  const f = teamForm, name = teamName(link), head = el("div", "sub", "Close this team"), hint = (text) => { const e = el("div", "hint", text); e.id = "teamCloseWhy"; return e; };
+  if (!team.server || team.server.ownerHere === undefined) return [head, hint("To close the team from here, its server needs river-board 0.59.1 or newer. Whoever runs the server updates it.")];
+  const open = el("button", null, "Close this team..."), row = el("div", "row"), owner = team.server.ownerHere; open.id = "teamClose"; row.append(open);
+  if (owner) {
+    open.disabled = true;
+    return [head, row, hint((owner === myId() ? "You own this server" : (memberName(owner) + " owns this server")) + ", and the owner's team stays open. The members can leave it. Or a member of another team is made the owner first, on the server's machine (river_hub.py owner).")];
+  }
+  open.addEventListener("click", () => { Object.assign(f, NOTHING_ENDS, { closing: true }); render(); showForm("teamCloseForm", "teamCloseName"); });
+  if (!f.closing) return [head, row];
+  const form = el("div", "teamform"), list = el("ul"), buttons = el("div", "row"), go = el("button", "primary", "Close the team"), cancel = el("button", null, "Cancel"), count = (team.members || []).length;
+  const box = typedBox("teamCloseName", f, "closeName", name, "The name of the team to close"), ready = () => { go.disabled = f.closeName.trim() !== name || sendingNow.has("team-end"); };
+  form.id = "teamCloseForm"; form.setAttribute("role", "group"); form.setAttribute("aria-label", "Close " + name); go.id = "teamCloseGo"; box.classList.add("remindwait"); box.addEventListener("input", ready); ready();
+  for (const line of [(count === 1 ? "You are" : "You and " + plural(count - 1, "other member") + " are") + " off the team at once, and every board says that you closed it.",
+    "The team's discussions, backlog, knowledge, notes and shared cards are gone for everybody.",
+    "The cards on everybody's own board stay. Whoever uses an entry of the team's knowledge is asked whether to keep it.",
+    "The server keeps the team's files for 30 days. Until then its owner can bring the team back, and everybody needs a new invite then. After that they are deleted."]) list.append(el("li", null, line));
+  go.addEventListener("click", () => endCall("closeOwn", { name: f.closeName.trim() }, go, () => Object.assign(f, NOTHING_ENDS)));
+  cancel.addEventListener("click", () => { Object.assign(f, NOTHING_ENDS); render(); focusFirst("teamClose"); });
+  buttons.append(box, go, cancel); form.append(el("div", null, "Close " + name + "?"), list, ...endError(), el("div", null, "To close it, type its name."), buttons);
+  return [head, form];
 }
 async function saveRole(member, key, tick) {
   tick.disabled = true;
@@ -11783,7 +11861,8 @@ function isMine(s) { return isBacklog(s) && !!s.disc.taker && s.disc.taker.id ==
 function workCardOf(s) { return state.streams.find(c => c.teamCard && c.teamCard.id === s.disc.id); }
 // Whether the page asks its person "Give it back?": they have it, and their work card is gone, or in the archive unfinished. The team hears nothing of that until they answer.
 function backlogAsks(s) {
-  if (!isMine(s) || s.disc.state !== "taken" || sendingNow.has("work:" + s.id)) return false;
+  // Not before the board's cards are read, nor while the board makes the work card, for this window or another.
+  if (!isMine(s) || s.disc.state !== "taken" || sendingNow.has("work:" + s.id) || s.disc.making || state.loaded < COLLECTIONS.length) return false;
   const work = workCardOf(s);
   return !work || !!work.archived && !work.onIce && work.state !== "done";
 }

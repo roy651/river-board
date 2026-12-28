@@ -18,11 +18,11 @@ reads members and invites from their files at every request. They speak of the f
 One server holds several teams, each in a folder of its own, teams/<team id>/, with its own Hub and lock (see "Several
 teams on one server"). A token names its team, `<secret>.<team id>`; one without a dot is of the first team, whose id is
 "first". `owner` says which member owns the server: the owner sees the list of teams, hands out the one-time links that
-open a new one, and closes one. The data folder of a hub before 0.48.0 is moved at the first start;
+open a new one, and closes one. An admin closes their own team, but for the team the owner is on. The data folder of a hub before 0.48.0 is moved at the first start;
 `--dry-run-move` says what that would do.
 
 A member holds two permissions, neither, one or both. `admin`: the team's settings (invites, removals, the default, the
-areas, and people's permissions). `manager`: the numbers per person, that is Insights' row per person, the waits of
+areas, people's permissions, and closing the team). `manager`: the numbers per person, that is Insights' row per person, the waits of
 others, and the `work` counts on a card (commits, lines, reviews, the last test line). Everyone gets the team's
 totals and their own row. A member file from before 0.40.0 has only `role`: its admin holds both. `role` stays written, "admin" or
 "member", for older boards. The hub keeps at least one admin: it refuses to take the last one's permission or to remove
@@ -34,7 +34,8 @@ its last number in events/<id>.seq), the answers already given per member to eac
 (clients/<id>.json), the latest version of each card a member shares (cards/<member id>/<card id>.json) and a line per
 change of a member's shared cards in the last 190 days (changes/<id>.jsonl). A removed member leaves a tombstone,
 removed/<id>.json, and its event log, change log and client ids move beside it: its id is never given again. Its
-shared cards are deleted. Tokens are never stored: a member and an invite keep only the SHA-256 of their token.
+shared cards are deleted. Tokens are never stored: a member, a tombstone and an invite keep only the SHA-256 of their token.
+A token that was good and is not any more gets a 401 with `gone` {why, by, at}: removed, left, or closed (with `until`).
 
 Shared cards: a member's board sends its cards' shared forms with POST /api/cards (puts and drops, keyed by card id,
 so a resend changes nothing) and asks what the hub holds with GET /api/cards/mine. Teammates read them with
@@ -246,6 +247,10 @@ def new_stamp():
     return secrets.token_hex(8)
 
 
+UNKNOWN_TOKEN = "unknown or revoked member token"
+ADMINS_ONLY = "only an admin may do this"
+
+
 class Refused(Exception):
     """A request the hub does not do. `more`: what the answer carries beside `error`."""
 
@@ -276,6 +281,15 @@ def permission_fields(admin, manager):
 
 def role_words(record):
     return ", ".join(key for key in PERMISSIONS if record.get(key)) or "member"
+
+
+def still_admin(data, member):
+    """Refuses a member who was removed, or is no admin any more, since the request came in. Called with the hub's lock held."""
+    now = next((m for m in members(data) if m["id"] == member["id"] and not is_removed(data, m["id"])), None)
+    if now is None:
+        raise Refused(401, UNKNOWN_TOKEN)
+    if not now["admin"]:
+        raise Refused(403, ADMINS_ONLY)
 
 
 def keep_an_admin(data, member_id):
@@ -362,16 +376,18 @@ def public_invite(invite):
     return {key: invite.get(key) for key in ("id", "name", "role", "admin", "manager", "createdAt", "expiresAt", "usedAt")}
 
 
-def remove_member(data, member_id):
+def remove_member(data, member_id, by=None, left=False):
     """Revokes a member: a tombstone keeps its id from being given again, its file goes, and its event log, change log
     and client ids move beside the tombstone. The running hub finishes the removal at its next request
-    (Hub.settle_removed)."""
-    path = data / "members" / (member_id + ".json")
-    if not ID_SAFE.fullmatch(member_id or "") or not path.is_file():
+    (Hub.settle_removed). The tombstone keeps who did it (`by`, a person, or None for the command; `left` when the
+    member left) and the hash of the token, so that the board which comes with that token is told (removal_of)."""
+    if not isinstance(member_id, str) or not ID_SAFE.fullmatch(member_id) or not (data / "members" / (member_id + ".json")).is_file():
         raise Refused(404, "no member " + str(member_id))
+    path = data / "members" / (member_id + ".json")
     member = read_json(path, {}) or {}
     removed = data / "removed"
-    write_json(removed / (member_id + ".json"), {"id": member_id, "name": member.get("name"), "removedAt": now_text(), "settled": False})
+    write_json(removed / (member_id + ".json"), {"id": member_id, "name": member.get("name"), "removedAt": now_text(), "settled": False,
+                                                 "by": by, "left": left, "tokenHash": member.get("tokenHash")})
     path.unlink()
     features = data / "features" / (member_id + ".json")
     if features.exists():
@@ -382,6 +398,18 @@ def remove_member(data, member_id):
                      (data / "clients" / (member_id + ".json"), removed / (member_id + ".clients.json"))):
         if old.exists():
             os.replace(old, new)
+
+
+def holder_of(folder, wanted):
+    """The member file or tombstone in this folder that holds the hash of a token, or None."""
+    records = (read_json(path) for path in folder.glob("*.json"))
+    return next((record for record in records if isinstance(record, dict) and hmac.compare_digest(str(record.get("tokenHash") or ""), wanted)), None)
+
+
+def removal_of(data, wanted):
+    """What a board is told whose member was removed, or left: {why, by, at}, or None when nobody of them had this token."""
+    found = holder_of(data / "removed", wanted)
+    return {"why": "left" if found.get("left") else "removed", "by": found.get("by"), "at": found.get("removedAt")} if found else None
 
 
 def is_removed(data, member_id):
@@ -1115,7 +1143,7 @@ class Hub:
         with self.lock:
             # Checked again under the lock: a put racing a removal is refused once the removal is in.
             if not self.is_current(member_id):
-                raise Refused(401, "unknown or revoked member token")
+                raise Refused(401, UNKNOWN_TOKEN)
             held = self.cards.setdefault(member_id, {})
             folder = self.data / "cards" / member_id
             # A board's full upload (it connects, joins or turns sharing on) seeds the change log: those lines are
@@ -1897,7 +1925,7 @@ class TeamCards:
         def deliver():
             # Checked again under the lock: a press racing a removal is refused once the removal is in.
             if not self.hub.is_current(member["id"]):
-                raise Refused(401, "unknown or revoked member token")
+                raise Refused(401, UNKNOWN_TOKEN)
             try:
                 canonical(body)
             except UnicodeEncodeError:
@@ -2488,6 +2516,8 @@ PASS_END = ".open"
 CLOSED_NAME = re.compile(r"[a-z0-9]{1,16}\.(\d{4}-\d{2}-\d{2})")
 TEAMS_MAX = 20             # teams open at once
 CLOSED_DAYS = 30           # how long a closed team's folder is kept
+OWNERS_TEAM_STAYS = ". Its members can leave it. Or a member of another team is made the owner first, on the server's machine (river_hub.py owner)"
+CLOSING = "closing.json"   # in a closed team's folder: {at, by}, where `by` is the admin who closed it, or null for the owner of the server
 NAME_MAX = 60              # characters of a team's name and of a person's
 FAILED_MAX = 30            # unknown tokens, invites and passes from one address in FAILED_SECONDS; then it is refused
 FAILED_SECONDS = 600
@@ -2545,6 +2575,7 @@ ROUTES = {
     ("GET", "/api/invites"): "admin",
     ("POST", "/api/invites"): "admin",
     ("POST", "/api/remove"): "admin",
+    ("POST", "/api/close"): "admin",
     ("POST", "/api/role"): "admin",
     ("POST", "/api/team"): "admin",
     ("GET", "/api/teams"): "owner",
@@ -2829,6 +2860,29 @@ class Teams:
         with self.failed_lock:
             self.known.add((address, token_hash(token)))
 
+    def gone(self, token):
+        """Why a token is good no more, for the board that comes with it: its member was removed, or its team was closed (`until`: the
+        last day it can be brought back). None for a token no member ever had: a stranger is told nothing."""
+        secret, dot, team_id = (token or "").rpartition(".")
+        team_id, wanted = team_id if dot else FIRST_TEAM, token_hash(token or "")
+        if not secret and dot or not token or not TEAM_ID.fullmatch(team_id):
+            return None
+        hub = self.hubs.get(team_id)
+        removed = removal_of(hub.data, wanted) if hub else None
+        if removed:
+            return removed
+        for folder in sorted((self.root / "closed").glob(team_id + ".*"), reverse=True):
+            closed_on = as_date(folder.name[len(team_id) + 1:]) if CLOSED_NAME.fullmatch(folder.name) else None
+            if closed_on is None:
+                continue
+            if holder_of(folder / "members", wanted):
+                closing = read_json(folder / CLOSING, {}) or {}
+                return {"why": "closed", "by": closing.get("by"), "at": closing.get("at"), "until": (closed_on + timedelta(days=CLOSED_DAYS)).isoformat()}
+            removed = removal_of(folder, wanted)
+            if removed:
+                return removed
+        return None
+
     # The owner.
 
     def is_owner(self, team_id, member_id):
@@ -2914,24 +2968,35 @@ class Teams:
                 raise
         return {"member": {key: member[key] for key in ("id", "name", "role")}, "token": token, "team": team_info(folder)}
 
-    def close(self, team_id, name):
-        """POST /api/teams/close: the owner closes a team, and names it to say so. Its tokens stop at once, and its
-        folder is kept, renamed, for CLOSED_DAYS."""
+    def owner_on(self, team_id):
+        """The id of the member who owns the server when they are on this team, else None."""
+        owner = server_owner(self.root)
+        return owner.get("member") if owner.get("team") == team_id else None
+
+    def close(self, team_id, name, admin=None):
+        """Closes a team, whose name says that it is meant. POST /api/teams/close: the owner of the server closes another team.
+        POST /api/close: an admin (`admin`) closes their own. Its tokens stop at once, and its folder is kept, renamed, for
+        CLOSED_DAYS. In it CLOSING says who closed it, for the boards that still come with a token of it (gone)."""
         with self.lock:
             hub = self.hubs.get(team_id) if isinstance(team_id, str) else None
             if hub is None:
-                raise Refused(404, "no such team")
-            if server_owner(self.root).get("team") == team_id:
-                raise Refused(409, "the owner of this server is on this team: it cannot be closed")
-            if not isinstance(name, str) or name.split() != str(team_info(hub.data).get("name")).split():
-                raise Refused(409, "that is not the team's name: nothing was closed")
+                raise Refused(401, UNKNOWN_TOKEN) if admin else Refused(404, "no such team")
+            if self.owner_on(team_id):
+                raise Refused(409, "the owner of this server is on this team: it cannot be closed" + (OWNERS_TEAM_STAYS if admin else ""))
             (self.root / "closed").mkdir(exist_ok=True)
             with hub.lock:
+                if admin:
+                    still_admin(hub.data, admin)
+                if not isinstance(name, str) or name.split() != str(team_info(hub.data).get("name")).split():
+                    raise Refused(409, "that is not the team's name: nothing was closed")
+                at = now_text()
+                write_json(hub.data / CLOSING, {"at": at, "by": person(admin) if admin else None})
                 hub.closed = True  # first: a request under way that finds the folder gone is told so (Handler.safely)
                 try:
-                    os.replace(hub.data, self.root / "closed" / (team_id + "." + now_text()[:10]))
+                    os.replace(hub.data, self.root / "closed" / (team_id + "." + at[:10]))
                 except OSError:
                     hub.closed = False
+                    (hub.data / CLOSING).unlink(missing_ok=True)
                     raise
                 del self.hubs[team_id]
                 for streams in hub.streams.values():
@@ -3009,12 +3074,17 @@ class Handler(BaseHTTPRequestHandler):
             route(urlparse(self.path))
         except Refused as refusal:
             self.close_connection = True  # a body left unread must not be read as the next request
-            self.send_json(refusal.status, dict({"error": str(refusal)}, **refusal.more))
+            self.send_json(refusal.status, dict({"error": str(refusal)}, **refusal.more, **self.why_gone(refusal.status)))
         except FileNotFoundError:
             if self.hub is None or not self.hub.closed:
                 raise
             self.close_connection = True  # the team was closed while this request was under way: its folder is gone
-            self.send_json(401, {"error": "unknown or revoked member token"})
+            self.send_json(401, dict({"error": UNKNOWN_TOKEN}, **self.why_gone(401)))
+
+    def why_gone(self, status):
+        """{gone} beside a 401 for a token that was a member's: the board says to its person who took them out, or closed the team."""
+        gone = self.server.teams.gone(self.headers.get("X-River-Token")) if status == 401 else None
+        return {"gone": gone} if gone else {}
 
     def enter(self, method, path):
         """The member who asks, checked against the route's row in ROUTES before the body is read; None on a route
@@ -3029,11 +3099,12 @@ class Handler(BaseHTTPRequestHandler):
         teams.check_address(address, token)
         member = member_by_token(self.hub.data, token) if self.hub is not None else None
         if member is None:
-            teams.count_failed(address)
-            raise Refused(401, "unknown or revoked member token")
+            if not teams.gone(token):  # one that was good is no guess: the boards of a closed team do not lock out their address
+                teams.count_failed(address)
+            raise Refused(401, UNKNOWN_TOKEN)
         teams.passed(address, token)
         if access == "admin" and not member["admin"]:
-            raise Refused(403, "only an admin may do this")
+            raise Refused(403, ADMINS_ONLY)
         if access in ("owner", "owner or pass") and not teams.is_owner(self.hub.id, member["id"]):
             raise Refused(403, "only the owner of this server may do this")
         return member
@@ -3059,8 +3130,10 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/me":
             self.send_json(200, {key: member.get(key) for key in ("id", "name", "timeZone", "role", "admin", "manager", "joinedAt")})
         elif url.path == "/api/members":
-            # `server`: whether this member owns the server. A hub before 0.48.0 sends none, and knows no rename.
-            self.send_json(200, {"team": team_info(data), "members": hub.roster(member), "server": {"owner": self.server.teams.is_owner(hub.id, member["id"])}})
+            # `server`: whether this member owns the server, and which member of this team does (`ownerHere`, or null). A hub before 0.48.0 sends
+            # none, and knows no rename. One before 0.59.1 sends no `ownerHere`, and lets no admin close their team.
+            owner = self.server.teams.owner_on(hub.id)
+            self.send_json(200, {"team": team_info(data), "members": hub.roster(member), "server": {"owner": owner == member["id"], "ownerHere": owner}})
         elif url.path == "/api/invites":
             invites = [read_json(path) for path in sorted((data / "invites").glob("*.json"))]
             self.send_json(200, {"invites": [public_invite(i) for i in invites if isinstance(i, dict)]})
@@ -3125,11 +3198,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         if url.path == "/api/remove":
             with hub.lock:
+                still_admin(data, member)
                 keep_an_admin(data, body.get("member"))
                 keep_the_owner(self.server.teams.root, hub.id, body.get("member"))
-                remove_member(data, body.get("member"))
+                remove_member(data, body.get("member"), person(member))
             hub.settle_removed()
             self.send_json(200, {"removed": body.get("member")})
+            return
+        if url.path == "/api/close":
+            self.send_json(200, self.server.teams.close(hub.id, body.get("name"), member))
             return
         if url.path == "/api/role":
             wanted = {key: body[key] for key in PERMISSIONS if key in body}
@@ -3169,7 +3246,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, hub.shared.press(member, url.path[len("/api/shared/"):], body))
         elif url.path == "/api/leave":
             with hub.lock:
-                remove_member(data, member["id"])
+                remove_member(data, member["id"], left=True)
             hub.settle_removed()
             self.send_json(200, {"left": member["id"]})
         elif url.path == "/api/passes":
