@@ -107,9 +107,9 @@ def hooks_path():
     return codex_home() / "hooks.json"
 
 
-def skills_folder():
-    """The folder Codex reads the person's skills from."""
-    return Path.home() / ".agents" / "skills"
+def skills_folder(project=None):
+    """The folder Codex reads the person's skills from, or those of a project."""
+    return (Path.home() if project is None else Path(project)) / ".agents" / "skills"
 
 
 def settings_path():

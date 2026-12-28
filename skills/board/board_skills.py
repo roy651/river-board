@@ -1,7 +1,7 @@
 """The person's recipes as skills of their agents: a copy of the recipe in the folders where Claude Code, Codex, Bob and Antigravity look for skills.
 
-Tried on 2026-12-28 (docs/reference.md, docs/agents): Claude Code reads its own folder, `skills` in ~/.claude or $CLAUDE_CONFIG_DIR, and .claude/skills in the project. Codex and Antigravity read
-~/.agents/skills, and .agents/skills in the project. Bob reads all of these, and takes a name once. So PLACES are two. A running session sees a folder that appears.
+Each agent's module says which folder that is (skills_folder): Claude Code has its own, and the other three read the same one, in the home folder and in a project (docs/reference.md has what was
+tried). A running session sees a skill that appears.
 
 Those folders belong to other programs, and other people's skills lie in them. So:
 
@@ -21,6 +21,7 @@ import os
 import re
 from pathlib import Path
 
+import agent
 import board_git
 import board_knowledge
 import board_platform
@@ -28,7 +29,6 @@ from board_cards import Refused
 
 MARK = "river-board"          # in the head of a copy, under `metadata`: the name of the entry it is a copy of
 RECORD = ".copies.json"       # beside the entries: {entry: {path: [hash of the file, `words` of the entry it was made from]}}
-PLACES = (("claude", "Claude Code", ".claude"), ("agents", "Codex, Bob and Antigravity", ".agents"))
 SAY = ("river-board: this is a recipe of the person you work for, in the words they said yes to. When it helped you, or was wrong, say so once: board.py knowledge used {name} --helped, or --wrong --why "
        "\"<what is wrong>\" . board.py is the script that your board skill names. A change belongs on the board, not in this file.")
 # Claude Code runs what stands like this in a skill as a command when it opens the skill, before anybody reads it.
@@ -37,10 +37,16 @@ RUNS_BY_ITSELF = re.compile(r"!`|^\s*(?:```|~~~)+\s*!", re.M)
 
 # Where the copies go.
 
-def folder_of(key, scope, workspace):
-    if scope == "workspace":
-        return Path(workspace) / dict((key, folder) for key, _, folder in PLACES)[key] / "skills"
-    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "skills" if key == "claude" else Path.home() / ".agents" / "skills"
+def folders(project=None):
+    """[(folder, who reads it)] of the person's skills, or of a project's."""
+    readers = {}
+    for adapter in agent.AGENTS.values():
+        readers.setdefault(adapter.skills_folder(project), []).append(adapter.SHORT_NAME)
+    return [(folder, " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))) for folder, names in readers.items()]
+
+
+def project_of(entry):
+    return entry["workspace"] if entry["scope"] == "workspace" else None
 
 
 def why_not(scope, workspace, folder):
@@ -64,21 +70,16 @@ def shown(path, scope="", workspace=""):
 
 
 def places(scope, workspace):
-    """[{key, agents, folder, why}] for the form: whose agents read which folder, and why nothing goes there, else ""."""
-    folders = [(key, agents, folder_of(key, scope, workspace)) for key, agents, _ in PLACES]
-    return [{"key": key, "agents": agents, "folder": shown(folder, scope, workspace), "why": why_not(scope, workspace, folder)} for key, agents, folder in folders]
-
-
-def place_of(agent_name):
-    return "claude" if agent_name == "claude" else "agents"
+    """[{agents, folder, why}] for the form: which agents read which folder, and why nothing goes there, else ""."""
+    return [{"agents": agents, "folder": shown(folder, scope, workspace), "why": why_not(scope, workspace, folder)} for folder, agents in folders(workspace if scope == "workspace" else None)]
 
 
 def names_taken(scope, workspace):
     """The names in these folders, whoever's they are: a new recipe takes none of them."""
     found = set(record())   # a copy that stayed there without its entry
-    for key, _, _ in PLACES:
+    for folder, _ in folders(workspace if scope == "workspace" else None):
         try:
-            found |= {path.name for path in folder_of(key, scope, workspace).iterdir()}
+            found |= {path.name for path in folder.iterdir()}
         except OSError:
             pass   # there is no such folder yet
     return found
@@ -155,8 +156,7 @@ def is_wanted(entry):
 
 def targets(entry):
     """[(path of the copy, who reads it, why not)] of a recipe that is to be a skill."""
-    found = [(folder_of(key, entry["scope"], entry["workspace"]), agents) for key, agents, _ in PLACES]
-    return [(folder / entry["name"] / board_knowledge.FILE, agents, why_not(entry["scope"], entry["workspace"], folder)) for folder, agents in found]
+    return [(folder / entry["name"] / board_knowledge.FILE, agents, why_not(entry["scope"], entry["workspace"], folder)) for folder, agents in folders(project_of(entry))]
 
 
 def copies_of(entry, held=None):
@@ -179,7 +179,8 @@ def copies_of(entry, held=None):
 
 
 def readers(path):
-    return PLACES[0][1] if Path(path).parents[2].name != PLACES[1][2] else PLACES[1][1]
+    path = Path(path)
+    return next((agents for project in (None, path.parents[3]) for folder, agents in folders(project) if folder == path.parents[1]), "your agents")
 
 
 def is_everywhere(copies):
@@ -188,13 +189,13 @@ def is_everywhere(copies):
     return bool(states) and set(states) == {"here"}
 
 
-def skills_of(entries, project, agent_name, folder):
+def skills_of(entries, project, adapter, folder):
     """The names of the recipes that a session of this agent in this folder has as skills, with the words of now. One for the workspace counts only in the workspace's own
     folder: which folders above theirs the agents look into differs."""
     held, found = record(), set()
     for entry in entries:
         if is_wanted(entry) and entry["confirmed"] and board_knowledge.holds_in(entry, project) and (entry["scope"] == "me" or board_knowledge.workspace_of(folder) == entry["workspace"]):
-            path = folder_of(place_of(agent_name), entry["scope"], entry["workspace"]) / entry["name"] / board_knowledge.FILE
+            path = adapter.skills_folder(project_of(entry)) / entry["name"] / board_knowledge.FILE
             if look(entry["name"], path, held.get(entry["name"]) or {}, entry)[0] == "here":
                 found.add(entry["name"])
     return found
@@ -265,7 +266,7 @@ def remove(path):
     path.unlink()
     with contextlib.suppress(OSError):
         path.parent.rmdir()   # not when somebody put a file beside it, which stays
-    if path.parents[1] not in [folder_of(key, "me", "") for key, _, _ in PLACES]:
+    if path.parents[1] not in [folder for folder, _ in folders()]:
         with contextlib.suppress(OSError):
             board_git.let_in(path.parents[3], path.relative_to(path.parents[3]).as_posix())
 

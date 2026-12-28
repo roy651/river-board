@@ -39,7 +39,7 @@ SID = "019b2a6e-7c1d-7b52-9a40-3f2e8d1c5a77"
 # hooks, doctor and init). Every adapter has each one (tests/test_agent_bob.py checks Bob's).
 CONTRACT = ["NAME", "DISPLAY_NAME", "INSTALL_HINT", "REPLIES_THROUGH_HOOKS", "STOP_CONTINUES", "METERS_UNAVAILABLE", "in_session", "session_id",
             "resume_command",
-            "project_dir", "plugin_option", "river_board_folder", "settings_path", "project_settings_paths", "installs",
+            "project_dir", "plugin_option", "skills_folder", "river_board_folder", "settings_path", "project_settings_paths", "installs",
             "published_source", "hook_session", "turn_from_hook", "hook_output", "hooks_check", "cli_executable",
             "explain_executable", "explain_command", "explain_environment", "phone_push", "PUSH_TOOL",
             "background_commands", "stop_block", "resume_context", "typed_turn", "SHORT_NAME", "LETTERS", "DRIVE_COMMAND", "RUNS_FROM_CLONE", "BOARD_COMMAND", "FIRST_STEPS",

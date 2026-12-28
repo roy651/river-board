@@ -139,7 +139,7 @@ class CopiesTest(SkillsCase):
         self.ice()
         self.assertEqual((self.claude.read_text(), self.agents.exists()), (theirs, False))
         [left] = board_skills.copies_of(board_knowledge.read(NAME))
-        self.assertEqual((left["state"], left["stray"], left["folder"], left["agents"]), ("changed", True, "~/.claude/skills", "Claude Code"))
+        self.assertEqual((left["state"], left["stray"], left["folder"], left["agents"]), ("changed", True, "~/.claude/skills", "Claude"))
         board_knowledge.delete(NAME, board_knowledge.read(NAME)["hash"])
         board_skills.settle(NAME)
         self.assertEqual((self.claude.read_text(), board_skills.orphans(board_knowledge.listing())), (theirs, ["~/.claude/skills/" + NAME]))
@@ -200,6 +200,16 @@ class CopiesTest(SkillsCase):
         self.ice()
         self.assertIn("Avery's own", self.claude.read_text())
 
+    def test_a_copy_that_somebody_keeps_elsewhere_and_links_is_theirs(self):
+        entry, theirs = self.save(), self.other / NAME
+        self.claude.parent.rename(theirs)
+        self.claude.parent.symlink_to(theirs, target_is_directory=True)
+        before = (theirs / "SKILL.md").read_text()
+        self.assertEqual(self.states()["~/.claude/skills"], "taken")
+        self.save(name=NAME, base=entry["hash"], text="New steps.")
+        self.ice()
+        self.assertEqual(((theirs / "SKILL.md").read_text(), self.claude.parent.is_symlink()), (before, True))
+
     def test_the_mark_and_the_hash_are_both_needed(self):
         self.save()
         text = self.claude.read_text()
@@ -218,6 +228,16 @@ class CopiesTest(SkillsCase):
     def test_a_new_recipe_takes_no_name_that_is_in_use_there(self):
         (self.person / ".agents" / "skills" / NAME).mkdir(parents=True)
         self.assertEqual((self.save()["name"], self.save(title="Other")["name"]), (NAME + "-2", "other"))
+
+    def test_one_folder_for_all_by_a_link_of_the_persons_own(self):
+        (self.person / ".agents" / "skills").mkdir(parents=True)
+        (self.person / ".claude").mkdir()
+        (self.person / ".claude" / "skills").symlink_to(self.person / ".agents" / "skills", target_is_directory=True)
+        entry = self.save()
+        self.assertEqual((self.states(), self.problems), ({"~/.claude/skills": "here", "~/.agents/skills": "here"}, []))
+        self.save(name=NAME, base=entry["hash"], text="New steps.")
+        self.assertEqual(set(self.states().values()), {"here"})
+        self.assertEqual((self.ice(), self.both(), (self.person / ".claude" / "skills").is_symlink()), ([], [False, False], True))
 
     def test_claude_codes_own_folder_moves_with_its_variable(self):
         moved = self.other / "claude-home"

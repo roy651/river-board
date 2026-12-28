@@ -364,7 +364,7 @@ def skills_here(folder, at):
     import agent
     import board_list
     import board_skills
-    return board_skills.skills_of(board_list.listed(folder), folder, agent.current().NAME, at)
+    return board_skills.skills_of(board_list.listed(folder), folder, agent.current(), at)
 
 
 LIST_ENDING = ".list.json"

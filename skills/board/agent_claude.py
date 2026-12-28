@@ -78,6 +78,13 @@ def river_board_folder():
     return Path.home() / ".claude" / "river-board"
 
 
+def skills_folder(project=None):
+    """The folder Claude Code reads the person's skills from, or those of a project. Tried with 2.1.358."""
+    if project is not None:
+        return Path(project) / ".claude" / "skills"
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "skills"
+
+
 def settings_path():
     """The person's Claude Code settings, whose statusLine meters-setup points at the meters script."""
     return Path.home() / ".claude" / "settings.json"

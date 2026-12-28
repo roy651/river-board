@@ -17,7 +17,7 @@ import board_knowledge
 import board_skills
 
 USES = {"opened": 0, "helped": 0, "wrong": 0, "last": "", "yours": None, "asks": [], "said": []}
-BOTH = "The board writes a copy to ~/.claude/skills for Claude Code and ~/.agents/skills for Codex, Bob and Antigravity."
+BOTH = "The board writes a copy to ~/.claude/skills for Claude and ~/.agents/skills for Codex, Bob and Antigravity."
 
 
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
@@ -43,7 +43,7 @@ type(byId("knowSentence"), "How it is packed."); answerKnow = () => ({ entry: { 
 result.sent = sentKnow[0].fields.skill; result.said = inside().slice(0, 90); finish(result);
 """ % self.recipe()["name"])
         self.assertEqual((result["rule"], result["here"][0], result["me"].startswith(BOTH)), (False, True, True))
-        self.assertIn(".claude/skills for Claude Code and .agents/skills for Codex, Bob and Antigravity, in this project.", result["here"][1])
+        self.assertIn(".claude/skills for Claude and .agents/skills for Codex, Bob and Antigravity, in this project.", result["here"][1])
         self.assertNotIn("~", result["here"][1])
         self.assertIn("stand in every session of these agents, in all projects", result["me"])
         self.assertEqual(result["off"], [False, "Without the tick a session finds it in its list.", "knowSkillTick"])
@@ -72,7 +72,7 @@ knowTyped.new = { title: "T", description: "S", text: "", tags: "", kind: "recip
         (self.shop / ".agents").symlink_to(self.other, target_is_directory=True)
         result = self.look("""await click("know-%s"); await click("knowEdit"); const result = { me: where() }; await inForm("#knowscope-workspace"); finish(Object.assign(result, { here: where() }));""" % NAME)
         self.assertIn("The board writes a copy to ~/.agents/skills for Codex, Bob and Antigravity.", result["me"])
-        self.assertIn("The name " + NAME + " is taken in ~/.claude/skills by something that is not the board’s. That stays as it is, and Claude Code finds the recipe in the list", result["me"])
+        self.assertIn("The name " + NAME + " is taken in ~/.claude/skills by something that is not the board’s. That stays as it is, and Claude finds the recipe in the list", result["me"])
         self.assertIn("Nothing goes to .agents/skills for Codex, Bob and Antigravity: it leads out of the project.", result["here"])
 
 
@@ -81,7 +81,7 @@ class EntryTest(SkillsPageCase):
         self.recipe()
         result = self.look("""const result = { row: words("know-%s").includes("skill"), drawer: words("knowSkills") }; await click("know-%s"); await wait(20); result.line = words("knowSkill"); await click("knowDelete"); result.asks = words("knowAskDelete"); finish(result);""" % (NAME, NAME))
         self.assertEqual((result["row"], result["drawer"]), (True, "1 recipe is a skill of your agents. Its name and its sentence stand in every session."))
-        self.assertEqual(result["line"], "A skill of Claude Code in ~/.claude/skills and Codex, Bob and Antigravity in ~/.agents/skills.")
+        self.assertEqual(result["line"], "A skill of Claude in ~/.claude/skills and Codex, Bob and Antigravity in ~/.agents/skills.")
         self.assertIn("Its skills go too.", result["asks"])
 
     def test_a_changed_copy_offers_both_ways_and_names_what_was_seen(self):
@@ -95,7 +95,7 @@ answerKnow = () => ({ draft: %s }); await click("knowOver-0"); result.form = [va
 """ % (NAME, NAME, json.dumps(draft), NAME))
         seen = {"name": NAME, "path": str(path), "seen": board_knowledge.hash_of(path.read_text())}
         self.assertEqual((result["mark"], result["first"], result["sent"], result["form"]), (True, "knowCopy-0", [dict(seen, action="putback"), dict(seen, action="takeover")], ["Theirs", True]))
-        self.assertEqual(result["asks"], "Somebody changed the skill in ~/.claude/skills (Claude Code). The board does not write over that.Put mine backTake the change over")
+        self.assertEqual(result["asks"], "Somebody changed the skill in ~/.claude/skills (Claude). The board does not write over that.Put mine backTake the change over")
         self.assertIn("The skill in ~/.claude/skills stays, since somebody changed it.", result["deletes"])
 
     def test_words_without_a_yes_offer_no_press_on_the_copies(self):
@@ -103,8 +103,9 @@ answerKnow = () => ({ draft: %s }); await click("knowOver-0"); result.form = [va
         file = self.file(NAME)
         file.write_text(file.read_text().replace("One line each.", "Two lines each."))
         result = self.look("""await click("know-%s"); finish({ text: inside(), presses: [...dialog.querySelectorAll('[id^="knowPut-"], [id^="knowOver-"]')].length });""" % NAME)
-        self.assertIn("The skill in ~/.claude/skills (Claude Code) keeps the words of your last yes until you say yes to these.", result["text"])
+        self.assertIn("The skill in ~/.claude/skills (Claude) keeps the words of your last yes until you say yes to these.", result["text"])
         self.assertEqual(result["presses"], 0)
+        self.assertIn("With your yes all your agents get it as a skill, in these words.", result["text"])   # somebody could have put the tick into the file
 
     def test_one_that_is_gone_or_should_be_gone_has_its_press(self):
         self.recipe()

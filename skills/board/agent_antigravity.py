@@ -29,6 +29,7 @@ import subprocess
 from pathlib import Path
 
 import agent_claude
+import agent_codex
 import board_platform
 
 NAME = "antigravity"
@@ -364,3 +365,8 @@ def signed_in():
     """True or False, or None when Antigravity does not say: the exit code of `agy login --status`, whose words are not read."""
     done = agent_claude.quiet_run([cli_executable() or "agy", "login", "--status"])
     return {0: True, 1: False}.get(done.returncode) if done else None
+
+
+def skills_folder(project=None):
+    """Antigravity reads the same folders as Codex, since 1.5.16 (docs/agents/antigravity.md)."""
+    return agent_codex.skills_folder(project)
