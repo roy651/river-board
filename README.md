@@ -148,6 +148,9 @@ that owns the card.
 
 - **Each board remembers where you were**: the card, its tab and the scroll, in this window, also after a reload.
 
+- **Links and Back.** W20.10 and W20.10-D23 in a text open that card or that ask, and the browser's Back leads to where you were. A small pencil on a closed card says that it
+  holds text you have not sent. See [Links between cards, and Back](docs/reference.md#links-between-cards-and-back).
+
 - **Board search.** A search box in the header shows only the cards whose title, summary, text, items or talk
   lines hold your words, and where each matched. Include archived adds the archive. See
   [Board search](docs/reference.md#board-search).

@@ -88,6 +88,9 @@ check off there.
   state, its board and the date, and, when it has one, its parent (a result's recurring card). A long title is cut; hover it, or open the card, for all of it. "your move · 2" says
   that two questions wait for you. The row under the chips is the place of relations between cards.
 - **Rename a card**: the pencil after a card's title lets you change the title on the page. Its number stays.
+- **Text you have not sent**: a closed card has a small pencil beside its number while one of its boxes, or a form of its Actions menu, holds text or
+  files of yours that did not go out. A press on the card opens it at that text. A discussion and a card of the team backlog have it too. A choice alone is no text, and a form that
+  opened with words of the card counts once you changed them.
 - **Card numbers**: every card has a number, W1, W2 and so on, given once and never reused. Say "merge W3 into W7"
   and Claude knows which cards you mean. A click on the number copies it. A result card of a recurring card is
   numbered under it: W57.1, W57.2.
@@ -724,13 +727,24 @@ Each ask has an id: its card's label, a letter (D decision, A action, Q question
 counts the asks and notes of that card, such as W20.10-D23. A number is never given twice on a card. It stays when the kind
 changes or the card gets another label; an ask put on another card can get a new one there. The page shows the id before
 the ask's title and in the Chat, and a click copies it. To open an ask, type its id in the search box and press Enter, or
-put it in the address: `http://127.0.0.1:<port>/#W20.10-D23`. Both also open an ask on an archived card.
+put it in the address: `http://127.0.0.1:<port>/#W20.10-D23`. Both also open an ask on an archived card. `#W20.10` in the address opens the card.
 
 `board.py set`, `update` and `batch` answer with it as `ask`, and `status`, `check`, `push-text` and the waiter give it.
 `get`, `update`, `push-text`, a batch's updates and deletes and the `item` of a chat line take it; `set` refuses it, since
 it would replace that ask. The phone page, the morning digest and the team's decision log show it. An existing board's asks
 are numbered once, at the first start of 0.41.0, in the order they were made. `meta/itemNumbers` keeps the highest number of
 each card.
+
+## Links between cards, and Back
+
+A name of a card or an ask in a text, such as W20.10 or W20.10-D23, is a link to it: in the chat, the summary, the asks and their answers, the log, the digest, discussions, knowledge
+and the chat's position Session. It is one only when that card or ask is there, and also when it is archived, settled or in your backlog. A card's own name on itself is no link, and neither is a name in code, in a
+path, in a web address, in a text to copy or in a card's head. In a colleague's words W12 is a card of theirs, so there only "Bob's W12", with your name, leads to your card. Avery's W12 is a link in the
+[written overview](#written-overview). A text you copy has the names as plain words.
+
+The browser's Back and Forward, their keys and the mouse's button lead through the places you were at: a card you opened or that a link, the search or an address led to, an ask, a tab, a discussion, the team's page. Each comes back as
+you left it, with its scroll. Closing a card, a card's own tabs, a menu and typing are no step, and a walk through the list with the arrow keys is one. What you typed and did not send stays. This holds over a reload of the
+window, for the last 50 steps. In the installed app, which has no Back button, an arrow stands beside the search while there is a step back.
 
 ## Layout choices and Chat
 

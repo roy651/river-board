@@ -444,6 +444,9 @@ button.famlink:hover { text-decoration: underline; }
 .oneline > .titletext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oneline > .titletail { flex: none; }
 .numbered { flex: none; display: inline-flex; gap: 8px; align-items: center; height: 24px; }
+/* On a closed card whose boxes hold text that was not sent. */
+.wordspen { flex: none; display: inline-flex; color: var(--accent); }
+.wordspen svg { width: 14px; height: 14px; }
 .newdot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 /* The chips' row: the pills and the other small parts, which go under each other where they do not fit, and the date at the right. */
 .chiprow { display: flex; gap: 0 10px; align-items: baseline; min-width: 0; }
@@ -583,6 +586,8 @@ button.pill:hover { text-decoration: underline; }
   .splitrow .rowdot { position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; }
   .splitrow:has(.wno) .rowtitle, .splitrow .wnoW, .splitrow .newdot { display: none; }
   .splitrow .titlearchive { display: none; }
+  .splitrow .wordspen { position: absolute; right: 1px; bottom: 1px; }
+  .splitrow .wordspen svg { width: 10px; height: 10px; }
   .splitrow .numbered { height: auto; }
   .splitrow .wno { color: var(--state-c); border: 0; padding: 0; font-size: 11px; line-height: 16.5px; }
   .splitrow .rowtitle { line-height: 16.5px; }
@@ -799,8 +804,8 @@ details.fold > .stack { margin-top: 10px; }
 .logrow time, .logwho { color: var(--muted); }
 .logrow .wno { margin: 0; cursor: pointer; justify-self: start; }
 .logtxt { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-button.logtxt { border: 0; border-radius: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; }
-button.logtxt:hover { color: var(--accent); }
+button.logtxt, .logpart { border: 0; border-radius: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; }
+button.logtxt:hover, .logpart:hover { color: var(--accent); }
 .check { display: flex; gap: 8px; align-items: center; font-size: 13px; cursor: pointer; }
 .check input { margin: 0; accent-color: var(--accent); }
 /* An ask's row of action buttons stays in view at the bottom edge while the rest of a long ask is scrolled, above the
@@ -1011,6 +1016,7 @@ mark.hit { background: var(--warn-soft); color: inherit; }
 .linkbtn { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; font-size: 13px; align-self: flex-start; }
 .linkbtn:hover { border-color: transparent; }
 a { color: var(--accent); overflow-wrap: anywhere; }
+.namelink { white-space: nowrap; }
 .pathchip { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; padding: 0 2px 0 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
 .pathchip code { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
 .pathchip :is(button, .openfile) { font-size: 11px; padding: 0 6px; border: 0; background: none; color: var(--muted); }
@@ -1164,6 +1170,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
       <div class="clock" id="clock" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span id="changedAt"></span></div>
       <div class="meters" id="meters"></div>
       <div class="tools" id="tools">
+        <button type="button" class="iconbtn" id="stepBack" title="Back" aria-label="Back" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
         <span class="headsearch" id="headSearch">
           <button type="button" class="iconbtn searchopen" id="searchOpen" title="Search the board" aria-label="Search the board"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
           <input class="line" id="boardSearch" type="search" placeholder="Search (press /)" aria-label="Search the board" autocomplete="off" spellcheck="false">
@@ -1386,7 +1393,7 @@ const drafts = {};          // key -> { reply, choice, files }
 const editing = new Set();  // sent items the operator reopened
 // What was typed and not sent yet, kept in this window so that a reload does not lose it (KEPT_DRAFTS). Not what only holds
 // while the page is open: an upload under way, a call that waits.
-const KEPT_DRAFTS = "board-drafts", DRAFT_FIELDS = ["reply", "choice", "files", "note", "to", "waits", "draft", "changed", "inTeam", "under", "place", "open", "proposal", "sentAs", "pressId", "sentBefore", "notSent", "back", "whom", "toName", "toPeople", "shown", "withNote", "expect", "box", "title", "version", "was", "suggest", "from", "kind", "entry", "saw", "sawAt", "choiceOfState", "private", "noChat", "session", "toAgent", "unanswered"];
+const KEPT_DRAFTS = "board-drafts", DRAFT_FIELDS = ["reply", "choice", "files", "note", "to", "waits", "draft", "changed", "inTeam", "under", "place", "open", "proposal", "sentAs", "pressId", "sentBefore", "notSent", "back", "whom", "toName", "toPeople", "shown", "withNote", "expect", "box", "title", "version", "was", "wasTitle", "suggest", "from", "kind", "entry", "saw", "sawAt", "choiceOfState", "private", "noChat", "session", "toAgent", "unanswered"];
 function keepDrafts() {
   const fields = (d) => Object.fromEntries(DRAFT_FIELDS.filter(k => d[k] !== undefined).map(k => [k, d[k]]));
   const typed = {}, kept = (d) => Object.assign(fields(d), d.more ? { more: Object.fromEntries(Object.entries(d.more).map(([n, note]) => [n, fields(note)])) } : {});
@@ -2270,6 +2277,91 @@ function richText(text, withChips, withTimes) {
   frag.append(plain(s.slice(last))); return frag;
 }
 function rich(tag, cls, text) { const e = el(tag, cls); e.append(richText(text, true, true)); return e; }
+
+// The names of cards and asks in a text, W20.45 and W110-D1, as [{ at, name }]. Not one inside a longer word (W12-fix, W12.md), a path or an address, and not one
+// that was cut. A word with "/" counts only when it holds nothing but names (W12/W13).
+const NAME = "W\\d+(?:\\.\\d+)?(?:-[A-VX-Z]?\\d+)?", ONLY_NAME = new RegExp("^[^\\p{L}\\p{N}\\\\]*" + NAME + "(?:['’]s)?[^\\p{L}\\p{N}\\\\]*$", "u");
+const GOES_ON_BEFORE = /[\p{L}\p{N}_.@$%&=?~`/-]$|[^\s("'[]#$/u, GOES_ON_AFTER = /^(?:[\p{L}\p{N}_@~$%=#…`]|\.[\p{L}\p{N}_]|-(?!W\d)[\p{L}\p{N}_])/u;
+function namesIn(text) {
+  const found = [];
+  if (!/W\d/.test(text)) return found;
+  for (const word of text.matchAll(/\S+/g)) {
+    const whole = word[0];
+    if (!/W\d/.test(whole) || (/[/\\]/.test(whole) && !whole.split("/").every(part => ONLY_NAME.test(part)))) continue;
+    let end = -1;  // of the name before, for W12-W14 and W12/W14
+    for (const { 0: name, index } of whole.matchAll(new RegExp(NAME, "g"))) {
+      const next = index + name.length, joined = index === end + 1 && "-/".includes(whole[end]);
+      if ((!joined && GOES_ON_BEFORE.test(whole.slice(Math.max(0, index - 2), index))) || GOES_ON_AFTER.test(whole.slice(next, next + 3))) continue;
+      found.push({ at: word.index + index, name }); end = next;
+    }
+  }
+  return found;
+}
+// Whose a name is by the words before it: the member in "Avery's W12" and in "Avery: W12", as the digest writes it, {} for somebody the page does not know, null when
+// no owner is named.
+function ownerBefore(before) {
+  const [, words, mark] = /^(.*)(['’]s|:)\s+["'“‘([]*$/su.exec(before) || [];
+  if (words === undefined) return null;
+  const known = (team && team.members || []).filter(m => words.endsWith(m.name)).sort((a, b) => b.name.length - a.name.length)[0];
+  return known || (mark !== ":" && (!words || /(?:^|[^\p{L}\p{N}])\p{Lu}\S*$/u.test(words)) ? {} : null);
+}
+// The person's own card and ask that a name stands for, archived and settled ones too: { card, ask }, or null.
+function cardOrAsk(name) {
+  const [, label, n] = /^(W[\d.]+)(?:-[A-Z]?(\d+))?$/i.exec(name) || [], card = label && state.streams.find(s => hasNumber(s) && cardLabel(s) === label.toUpperCase());
+  const ask = card && n !== undefined ? state.items.find(i => i.stream === card.id && i.n === Number(n)) : null;
+  return card && (n === undefined || ask) ? { card, ask } : null;
+}
+// Makes each name of a card or an ask under `root` a link to it, after the texts are drawn, so that only what is on the page is read. A card's own name on itself is
+// none, nor is a name in code, in a text to copy, or in a card's head and a button, whose press does something else. In a colleague's words a name means a card of
+// theirs, so there it leads somewhere only as "<the person>'s W12". `own`: the card the texts are on, where `root` is not on the page yet. Gives how many it made.
+function markTheirs(node) { node.dataset.theirs = ""; return node; }  // the words under it are a colleague's
+const NO_NAMES = "a, button, code, pre, textarea, select, summary, .codebox, .pathchip, .steps, .wno, .stream-head, .tabs", WHOSE = ".said, .item, [data-theirs]";
+function linkNames(root, own) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+    (node) => node.nodeType === Node.TEXT_NODE ? (/W\d/.test(node.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) : node.matches(NO_NAMES) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP);
+  const texts = [], leadsTo = new Map(), times = {}; let made = 0;
+  while (walker.nextNode()) texts.push(walker.currentNode);
+  for (const node of texts) {
+    const text = node.data, whose = node.parentElement.closest(WHOSE), theirs = !!whose && whose.matches(".team, [data-theirs]"), on = node.parentElement.closest(".stream"), here = own || on && on.dataset.stream;
+    const parts = []; let last = 0;
+    for (const { at, name } of namesIn(text)) {
+      const near = text.slice(Math.max(0, at - 80), at), before = near.trim() ? near : ((node.previousSibling || node.parentElement.previousSibling || {}).textContent || "").slice(-80) + near, owner = ownerBefore(before);
+      if (owner ? !owner.id || owner.id !== myId() : theirs) continue;
+      if (!leadsTo.has(name)) leadsTo.set(name, cardOrAsk(name));
+      const to = leadsTo.get(name);
+      if (!to || (!to.ask && to.card.id === here)) continue;
+      const place = node.parentElement.closest("[id]"), id = "name-" + (place ? place.id : "") + "-" + name; times[id] = (times[id] || 0) + 1;
+      parts.push(text.slice(last, at), nameLink(name, to, id + "-" + times[id])); last = at + name.length;
+    }
+    if (!parts.length) continue;
+    made += parts.length / 2; node.replaceWith(...parts, text.slice(last));
+  }
+  return made;
+}
+// A real link: with Cmd, Ctrl or the middle button the browser opens the board at that place in a new tab (see jumpToHash).
+function nameLink(name, { card, ask }, id) {
+  const a = el("a", "namelink", name); a.id = id; a.href = "#" + (ask ? askId(ask, card) : cardLabel(card)); a.title = String((ask || card).title || "");
+  a.addEventListener("click", (ev) => {
+    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    ev.preventDefault(); ev.stopPropagation();
+    if (knowDialog.open) { if (sendingNow.has("knowledge")) return; knowBack = ""; closeKnow(); }
+    goToNamedPlace({ card: state.streams.find(s => s.id === card.id), ask: ask && state.items.find(i => i.id === ask.id) });
+  });
+  return a;
+}
+function goToNamedPlace({ card, ask }) {
+  if (ask) jumpToAsk(ask);
+  else if (card) goAsStep(() => { if (teamOn) showTeamPage(false); openCard(card); }, "card " + card.id);
+}
+// A text copied from the page has the names as plain words: the address of a link leads to this board alone.
+document.addEventListener("copy", (ev) => {
+  const sel = getSelection(), range = sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null, copied = range && range.cloneContents(), within = range && elementOf(range.commonAncestorContainer);
+  if (!copied || !(copied.querySelector(".namelink") || within && within.closest(".namelink"))) return;
+  for (const link of copied.querySelectorAll(".namelink")) link.replaceWith(link.textContent);
+  for (const button of copied.querySelectorAll("button")) button.remove();
+  const box = el("div"); box.append(copied);
+  ev.clipboardData.setData("text/plain", sel.toString()); ev.clipboardData.setData("text/html", box.innerHTML); ev.preventDefault();
+});
 // An element holding text with its times shown in the chosen zone, for text shown without links or chips.
 function timed(tag, cls, text) { const e = el(tag, cls); e.append(zoneTimes(text)); return e; }
 
@@ -2629,6 +2721,7 @@ function renderBlocks(blocks, owner) {
       node.append(t);
     }
     if (!node) return;
+    if (b.theirs) markTheirs(node);
     if (!owner) { box.append(node); return; }
     const source = owner.item ? { from: "block", item: owner.item, block: index } : { from: "block", block: index };
     // A pin from this block keeps the block's type, so the Pins tab can draw it the way the block is drawn.
@@ -3010,14 +3103,16 @@ function askNamed(text) {
 function jumpToAsk(item) {
   personActed();  // a link wins over where the person was
   const s = state.streams.find(x => x.id === item.stream), line = item.askedBy === "you" ? state.talk.find(t => t.stream === s.id && lineItem(t) === item) : null;
-  if (teamOn) showTeamPage(false);
-  revealCard(s.id);
-  expanded[s.id] = true; chooseCard(s.id);
-  if (s.archived) openDrawer(s);
-  goToSource(s, line ? { talk: line.id } : { item: item.id }, "jumpmark");
-  showRow(s.id);
+  goAsStep(() => {
+    if (teamOn) showTeamPage(false);
+    revealCard(s.id);
+    expanded[s.id] = true; chooseCard(s.id);
+    if (s.archived) openDrawer(s);
+    goToSource(s, line ? { talk: line.id } : { item: item.id }, "jumpmark");
+    showRow(s.id);
+  }, "ask " + item.id);
 }
-// #W20.10-D23 in the address jumps to that ask. The address then goes back to the board's own, so the same link works
+// #W20.10-D23 in the address jumps to that ask, and #W20.10 to that card. The address then goes back to the board's own, so the same link works
 // again.
 function jumpToHash() {
   const wanted = location.hash.slice(1), card = /^card-(.+)$/.exec(wanted);
@@ -3027,10 +3122,10 @@ function jumpToHash() {
     if (s) { if (teamOn) showTeamPage(false); openCard(s); }
     return;
   }
-  if (!/^W\d+(\.\d+)?-[A-Z]?\d+$/i.test(wanted)) return;
-  const item = askNamed(wanted);
+  if (!/^W\d+(\.\d+)?(-[A-Z]?\d+)?$/i.test(wanted)) return;
+  const place = cardOrAsk(wanted);
   showHash();
-  if (item) jumpToAsk(item); else sayBriefly("No ask " + wanted + " on this board.");
+  if (place) goToNamedPlace(place); else sayBriefly("No " + (wanted.includes("-") ? "ask " : "card ") + wanted + " on this board.");
 }
 // The asks with one button, Read (see board_items.is_read_ask): the morning digest's, and the one of a card its session
 // finished. The board's server then closes it and moves the card to done, and no session wakes.
@@ -3349,6 +3444,62 @@ function unsent(s) {
   const own = ["ask:", "team:", "tell:", "reopen:"].map(kind => kind + s.id), items = state.items.filter(i => i.stream === s.id).flatMap(i => [i.id, "team:" + i.id]);
   return own.concat(items).some(key => begun(drafts[key])) || s.id in renaming;
 }
+// Where text or files stand that the person has not sent, by card, for the pencil on a closed card and the way to them: { tab: the card's tab that has them ("" for
+// any), box: the element, panel: the form of the Actions menu }. The first place found of each card. Only what can still be sent: a form that the card offers no more is not
+// drawn. A form that began with words of the card counts once they were changed.
+function unsentTexts() {
+  const found = new Map(), put = (id, box, tab = "", panel = "") => { if (!found.has(id)) found.set(id, { box, tab, panel }); };
+  const card = (id) => state.streams.find(s => s.id === id);
+  for (const [key, d] of Object.entries(drafts)) {
+    if (!d || d.sending) continue;
+    const [, kind, id] = /^(ask|team|tell|reopen|toteam|out|work|sum|say):(.+)$/s.exec(key) || [null, "", key];
+    if (!holdsText(d, kind ? null : id)) continue;
+    const disc = DISC_DRAFT.test(key), s = disc || !kind ? null : card(id);
+    if (!kind) {
+      const item = state.items.concat(state.asked.items).find(i => i.id === id); if (!item || item.status !== "open" && !(item.status === "answered" && editing.has(id))) continue;
+      const asked = state.asked.streams.find(c => c.id === item.stream), note = [d, ...Object.values(d.more || {})].findIndex(changedNote);
+      put(asked ? DISC + (asked.team || {}).card : item.stream, note < 0 || holdsText(Object.assign({}, d, { note: undefined, more: {} }), id) ? "reply-" + id : "note-" + id + (note ? "/" + Object.keys(d.more)[note - 1] : ""), asked ? "talk" : "needs");
+    }
+    else if (disc) {
+      if (kind === "ask") put(id, "ask-" + id);
+      else if (kind === "sum") put(id, "sumtext-" + id, "updates");
+      else if (kind === "say") put(id.split(" ")[0], "saytext-" + id.split(" ")[1], "talk");
+      else { const c = (discCard(id) || {}).disc; if (c) put(id, "head-" + id, "", c.gone ? "" : kind === "out" ? "discclose" : c.kind === "backlog" ? "tomyboard" : "discwork"); }
+    }
+    else if (!s) continue;
+    else if (kind === "ask") { if (s.state !== "incoming") put(id, "ask-" + id); }
+    else if (kind === "team") { if (s.state === "incoming") put(id, "teamtext-" + id, "needs"); else put(id, "ask-" + id); }  // the box has the words of a note that was made a card
+    else if (kind === "tell" ? takenNote(s) : kind === "reopen" ? canReopen(s) : toTeamAction(s).some(b => !b.disabled)) put(id, "", "", kind);
+  }
+  for (const [id, r] of Object.entries(reminding)) if (r.waitingOn.trim() && r.waitingOn !== JSON.parse(r.was).waitingOn) put(id, "remind-wait-" + id);
+  for (const [id, title] of Object.entries(renaming)) if (title.trim() && title !== (card(id) || {}).title) put(id, "rename-" + id);
+  return found;
+}
+// Whether a draft has words or files of the person's. A choice alone is none. `asked`: the ask it answers, whose answer that went out may stand in the box to be changed.
+function holdsText(d, asked) {
+  const typed = (words, was) => !!String(words || "").trim() && words !== was, item = asked && editing.has(asked) ? state.items.find(i => i.id === asked) : null;
+  const files = (d.files || []).length > 0 && !(item && JSON.stringify(d.files) === JSON.stringify(item.files || []));
+  return typed(d.reply, item ? item.reply : d.was) || (d.wasTitle !== undefined && typed(d.title, d.wasTitle)) || files || d.uploading > 0 || (d.notSent || []).length > 0 || [d, ...Object.values(d.more || {})].some(changedNote);
+}
+// Whether the person changed the note an ask holds: `draft` has its own words (see draftKey).
+function changedNote(d) { return d.note !== undefined && !!d.note.trim() && !(d.draft && JSON.parse(d.draft)[0] === d.note); }
+let unsentOn = new Map();  // what unsentTexts gave for this drawing
+function unsentPen(id, isOpen) {
+  if (isOpen || !unsentOn.has(id)) return [];
+  const pen = el("span", "wordspen"); pen.append(penIcon()); pen.title = "Unsent text"; pen.setAttribute("role", "img"); pen.setAttribute("aria-label", pen.title);
+  return [pen];
+}
+// A press on a card with a pencil opens it where the text is: `draw` opens the card, after its tab was chosen.
+function openAtUnsent(id, draw, byKey) {
+  const at = unsentOn.get(id);
+  if (at && at.tab) tabs[id] = at.tab;
+  draw();
+  if (!at) return;
+  // The form of the Actions menu opens after this press, which would close it.
+  if (at.panel) { if (!byKey) setTimeout(() => { const s = state.streams.find(x => x.id === id) || discCard(id); if (s) openPanel(s, at.panel); }, 0); return; }
+  const box = document.getElementById(at.box), r = box && box.getBoundingClientRect(), pane = cardPane();
+  if (box && (r.top < cardsTop(pane) || r.bottom > cardsBottom(pane))) scrollToTarget(box);
+}
 // Out of sight: the card's own group is folded, and there are words on it.
 function wouldHide(s) { return isFolded(ownPlace(s)) && unsent(s); }
 // Before a drawing: which cards stay where they were drawn. `inHand`: the card the person types in or has the focus in. It stays
@@ -3631,7 +3782,7 @@ function markBlocked(s, head, title) {
 function blockerOf(s) {
   const by = s.blockedBy;
   if (!by || typeof by !== "object") return null;
-  if (by.member) return { name: memberName(by.member) + "'s " + (by.label || "card"), title: by.title, open: () => { openTeamCard(by.member, by.card); showTeamPage(true); } };
+  if (by.member) return { name: memberName(by.member) + "'s " + (by.label || "card"), title: by.title, open: () => openTeamCard(by.member, by.card) };
   const card = state.streams.find(c => c.id === by.card), item = by.item && state.items.find(i => i.id === by.item);
   if (!card || (by.item && !item)) return null;
   return { name: item ? askId(item) || by.label : hasNumber(card) ? cardLabel(card) : card.title, title: by.title, open: () => item ? jumpToAsk(item) : openCard(card) };
@@ -4556,10 +4707,15 @@ function openPanel(s, kind) {
 }
 function closePanel(focus) {
   if (!panel) return;
-  const id = panel.id, told = drafts["tell:" + id];
-  if (panel.kind === "tell" && told && !told.reply.trim() && !told.sending) delete drafts["tell:" + id];
-  panel = null; render();
+  const id = panel.id;
+  dropPanel(); render();
   if (focus) focusFirst("actions-" + id);
+}
+function dropPanel() {
+  if (!panel) return;
+  const key = "tell:" + panel.id, told = drafts[key];
+  if (panel.kind === "tell" && told && !told.reply.trim() && !told.sending) delete drafts[key];
+  panel = null;
 }
 // The panel of a card that is gone, or that another way moved to another area, is not drawn again.
 function checkPanel() {
@@ -4706,8 +4862,8 @@ function underSelect(s, value, changed) {
 function aboutLink(about) {
   const b = el("button", "small", about.mine ? "Open your " + (about.label || "card") : "Open " + (about.memberName || about.member) + "'s " + (about.label || "card") + " on the team's page");
   b.addEventListener("click", () => {
-    if (about.mine) { revealCard(about.card); expanded[about.card] = true; chooseCard(about.card); showTeamPage(false); }
-    else { openTeamCard(about.member, about.card); showTeamPage(true); }
+    if (about.mine) goAsStep(() => { revealCard(about.card); expanded[about.card] = true; chooseCard(about.card); showTeamPage(false); }, "card " + about.card);
+    else openTeamCard(about.member, about.card);
   });
   const row = el("div", "row"); row.append(b); return row;
 }
@@ -5711,6 +5867,7 @@ function turnNode(s, turn, before) {
   node.drawnParts = parts.map(([partKey, draw], n) => [partKey, kept[n] && kept[n][0] === partKey ? kept[n][1] : draw()]);
   node.drawnKey = key;
   settleNodes(node, [el("div", "sesstime", when), ...node.drawnParts.map(part => part[1])]);
+  linkNames(node, s.id);
   return node;
 }
 
@@ -6001,10 +6158,11 @@ function pinsFace(s) {
   if (!mine.length) face.append(el("div", "empty", state.canWrite && !state.pinsRefused ? "No pins yet. Use the pin beside a block or a chat line, or select text in the card and press Pin selection." : "No pins on this card."));
   for (const p of mine) {
     const holds = pinSourceHolds(s, p);
-    const box = el("div", "pin"); box.append(pinBody(s, p, holds));
+    const box = el("div", "pin"), line = p.talk && state.talk.find(t => t.id === p.talk), from = p.item && state.items.find(i => i.id === p.item), block = pinnedBlock(s, p); box.append(pinBody(s, p, holds));
+    if (line && line.who === "team" || from && from.askedBy === "team" || block && block.theirs) markTheirs(box);
     box.append(el("div", "wait", "Pinned " + showTime(p.at, "stamp") + " " + zoneLabel(logTime(p.at)) + ", from " + pinPlace(p) + (holds ? "" : ". The source has changed since.")));
     const row = el("div", "row");
-    if (holds) { const go = el("button", "small", "Go to source"); go.addEventListener("click", () => goToSource(s, p)); row.append(go); }
+    if (holds) { const go = el("button", "small", "Go to source"); go.addEventListener("click", () => goAsStep(() => goToSource(s, p), "pin " + p.id)); row.append(go); }
     if (state.canWrite && !state.pinsRefused) { const un = el("button", "small", "Unpin"); un.addEventListener("click", () => unpin(p, un)); row.append(un); }
     if (row.children.length) box.append(row);
     face.append(box);
@@ -6150,7 +6308,7 @@ const ADDRESS_SHOWN = 80, OTHER_LINKS_OPEN = 5, PATHS_OPEN = 10;  // an artifact
 function shortAddress(href) { return href.length <= ADDRESS_SHOWN ? href : href.slice(0, 44) + "…" + href.slice(45 - ADDRESS_SHOWN); }
 function artifactsFace(s, things) {
   const face = el("div", "face");
-  const jump = (place) => s.disc ? goToDiscSource(s, place) : place.item ? jumpToAsk(state.items.find(i => i.id === place.item)) : goToSource(s, place, "jumpmark");
+  const jump = (place) => place.item ? jumpToAsk(state.items.find(i => i.id === place.item)) : goAsStep(() => s.disc ? goToDiscSource(s, place) : goToSource(s, place, "jumpmark"), "source " + s.id + " " + JSON.stringify(place));
   const pathThing = (path, key) => { const chip = pathChip(path); fileButton(s, chip, "openthing-" + s.id + "-" + key); return chip; };
   const row = ({ key, file, path, href, words, around, who, at, place }) => {
     const li = el("li"), from = el("div", "wait"), where = place.talk ? "in the chat" : place.item ? "in " + (askId(state.items.find(i => i.id === place.item)) || "an ask") : "in Summary";
@@ -6441,6 +6599,7 @@ function renderStream(s, inPane) {
   if (s.disc) return renderDisc(s, inPane);
   const f = facts(s);
   const card = el("div", "stream" + frameClasses(s, f)); card.dataset.stream = s.id;
+  if (s.team && s.team.track) markTheirs(card);
   const isOpen = inPane || expanded[s.id] === true;  // every card starts closed; only an explicit choice opens it
   // While the title is being edited the head is a plain block, since a text box inside a button does not take
   // clicks in every browser, and a click in it must not open or close the card.
@@ -6465,7 +6624,7 @@ function renderStream(s, inPane) {
     if (!s.archived && state.canWrite) tail.append(titlePencil(s));
   }
   const top = el("span", "toprow"), chips = el("span", "chips"), chipRow = el("span", "chiprow"), related = relationsRow(s);
-  top.append(title, numberedParts(f, ...(hasNumber(s) ? [numberChip(s)] : [])));
+  top.append(title, numberedParts(f, ...unsentPen(s.id, isOpen), ...(hasNumber(s) ? [numberChip(s)] : [])));
   chips.append(...cardPills(s, f, true), ...workerChip(s), ...deadlineMark(s), ...areaChip(s), ...shareMarks(s));
   if (s.formerNo) { const was = el("span", "wasno", "was " + s.formerNo); was.title = "Moved under another card; it was " + s.formerNo; chips.append(was); }
   chipRow.append(chips, el("span", "stream-meta", stamp(s)));
@@ -6486,7 +6645,7 @@ function renderStream(s, inPane) {
   // A parent's line of its children: on a closed card at the end of the head, on an open one under the summary.
   const children = childLine(s);
   if (children && !isOpen) head.append(children);
-  if (!editingTitle && !inPane) head.addEventListener("click", (ev) => { if (ev.target.closest("button.pill, .wno, .titlepen, .grip, .parkline, .waitline button, .famlink, .workline, .searchjump, .searchmore")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
+  if (!editingTitle && !inPane) head.addEventListener("click", (ev) => { if (ev.target.closest("button.pill, .wno, .titlepen, .grip, .parkline, .waitline button, .famlink, .workline, .searchjump, .searchmore")) return; pressHead(s, isOpen); });
   card.append(head);
   if (!isOpen) { forgetAsked(s.id); return card; }
   head.className += " stick";
@@ -6518,6 +6677,11 @@ function renderStream(s, inPane) {
   if (note && !inTop) card.append(note);
   askForFiles(s, f.newest, things.named, inSession ? [] : offerFiles(s, face), inPane);
   return card;
+}
+// A press on a card's head in the stacked view. Opening goes somewhere, closing does not.
+function pressHead(s, isOpen) {
+  if (isOpen) { expanded[s.id] = false; render(); return; }
+  goAsStep(() => openAtUnsent(s.id, () => { expanded[s.id] = true; render(); if (tabs[s.id] === "talk") showNewest(s.id); }));
 }
 // The row of an open card's tabs, each [key, label, count, whether it needs the person], with `tab` chosen.
 function cardTabBar(s, shownTabs, tab) {
@@ -6668,8 +6832,9 @@ function centredScroll(scrollY, top, height, viewHeight, headBottom) {
 // Inside an open card, the card's sticky title row, tab row, chat search row and note box cover part of the window too. A target on a
 // tab that just turned is measured once the turn is over, since the turn's 3D transform moves it on screen.
 function scrollToTarget(target) {
-  const face = target.closest(".face");
+  const face = target.closest(".face"), at = stepNumber;
   Promise.allSettled(face && face.getAnimations ? face.getAnimations().map(a => a.finished) : []).then(() => {
+    if (at !== stepNumber) return;  // the person went back meanwhile
     if (!target.isConnected) target = target.id && document.getElementById(target.id);  // drawn anew meanwhile
     if (!target) return;
     const r = target.getBoundingClientRect(), card = target.closest(".stream"), pane = cardPane();
@@ -6795,10 +6960,12 @@ function searchLine(s, hits) {
 // marked for a few seconds. A match in the card's label, title, summary, news, Next, Blocked on or Waiting on opens
 // the card at its head.
 function jumpToMatch(s, hit) {
-  expanded[s.id] = true; chooseCard(s.id);
   const at = hit.kind === "talk" ? { talk: hit.talk } : hit.kind === "block" ? { block: hit.block } : hit.item ? { item: hit.item } : {};
-  goToSource(s, at, "jumpmark");
-  showRow(s.id);
+  goAsStep(() => {
+    expanded[s.id] = true; chooseCard(s.id);
+    goToSource(s, at, "jumpmark");
+    showRow(s.id);
+  }, "match " + s.id);
 }
 // While a search is on, the board shows the matching cards, in its own order and groups. Done cards show when they
 // match. With "Include archived" the archive's matches, and those on ice, follow the open ones in their state's group; the
@@ -6833,7 +7000,7 @@ searchBox.addEventListener("compositionend", searchChanged);
 function openSearchedAsk() {
   const ask = askNamed(searchBox.value);
   if (!ask) return false;
-  searchBox.value = ""; searchChanged(); searchBox.blur(); jumpToAsk(ask);
+  goAsStep(() => { searchBox.value = ""; searchChanged(); searchBox.blur(); jumpToAsk(ask); }, "ask " + ask.id);
   return true;
 }
 document.getElementById("searchAsk").addEventListener("click", openSearchedAsk);
@@ -6898,6 +7065,7 @@ function render() {
   const err = document.getElementById("err"); err.hidden = !state.error; err.textContent = state.error;
   const sb = document.getElementById("streams");
   let fellBack = false;
+  unsentOn = unsentTexts();
   if (state.loaded < COLLECTIONS.length && !state.error) sb.replaceChildren(el("div", "empty", "Loading the board…"));
   else {
     const tab = shownTab = chosenTab();
@@ -6916,6 +7084,7 @@ function render() {
     const anyLive = state.streams.some(x => !x.archived);
     if (!live.length && !state.error && !sb.children.length && (state.query || !isTeamKey(tab))) sb.append(!state.query && tab !== null ? noCardOnTab(tab) : el("div", "empty", state.query ? "No card matches the search." : anyLive ? "No work streams on this board." : noCardsYet()));
   }
+  for (const id of ["streams", "archive", "ice"]) linkNames(document.getElementById(id));
   discsDrawn(); showNewDisc();
   drawKnowledge();
   drawFirstSteps();
@@ -8067,7 +8236,7 @@ function firstSentence(text) {
 }
 function logEntries() {
   const cards = new Map(state.streams.map(s => [s.id, s]));
-  const fromTalk = state.talk.map(t => ({ key: "t-" + t.id, at: t.at, text: t.text, who: whoName(t), card: cards.get(t.stream) || null }));
+  const fromTalk = state.talk.map(t => ({ key: "t-" + t.id, at: t.at, text: t.text, who: whoName(t), card: cards.get(t.stream) || null, theirs: t.who === "team" }));
   const fromLog = state.log.map(l => ({ key: "l-" + l.id, at: l.at, text: l.text, who: "", card: null }));
   const all = fromTalk.concat(fromLog);
   for (const e of all) e.time = logTime(e.at);
@@ -8077,12 +8246,14 @@ function logEntries() {
 // Opens the card a log line belongs to: expands it (in split view, chooses it), opens the archive when the card is
 // archived, and scrolls to it. In split view the list stays where it is, so the Log at its end stays in view.
 function openFromLog(s) {
-  revealCard(s.id);
-  expanded[s.id] = true; chooseCard(s.id);
-  if (s.archived) openDrawer(s);
-  render();
-  // In split view the pane kept the scroll of the card it showed before: the new card starts at its top.
-  if (cardPane()) showChosen(s.id);
+  goAsStep(() => {
+    revealCard(s.id);
+    expanded[s.id] = true; chooseCard(s.id);
+    if (s.archived) openDrawer(s);
+    render();
+    // In split view the pane kept the scroll of the card it showed before: the new card starts at its top.
+    if (cardPane()) showChosen(s.id);
+  }, "card " + s.id);
   const head = document.getElementById("head-" + s.id);
   if (head) { head.classList.add("flash"); scrollToTarget(head); }
 }
@@ -8092,10 +8263,19 @@ function logRow(e) {
   row.title = isNaN(e.time) && e.at ? e.at + "\n" + full : full;
   row.append(el("time", null, showTime(e.time, "time")));
   const chip = e.card && hasNumber(e.card) ? el("span", "wno", cardLabel(e.card)) : el("span");
-  const text = timed(e.card ? "button" : "span", "logtxt", firstSentence(full));
-  text.id = "log-" + e.key;  // a stable id, so render() gives focus back after a live update
-  if (e.card) for (const target of [chip, text]) target.addEventListener("click", () => openFromLog(e.card));
-  row.append(chip, el("span", "logwho", e.who), text);
+  const text = timed("span", "logtxt", firstSentence(full)), line = el(e.card ? "button" : "span", "logtxt"), opens = [chip];
+  text.id = line.id = "log-" + e.key;  // a stable id, so render() gives focus back after a live update
+  if (e.theirs) markTheirs(text);
+  const hasNames = linkNames(text, e.card && e.card.id);
+  if (!hasNames) { line.append(...text.childNodes); opens.push(line); }
+  else {  // a line opens its card, and a name in it what it names: the words around the name are buttons then
+    if (e.card) for (const node of [...text.childNodes]) if (node.className !== "namelink" && node.textContent) {
+      const b = el("button", "logpart"); node.replaceWith(b); b.append(node); opens.push(b);
+      if (opens.length > 2) b.tabIndex = -1; else b.id = "logopen-" + e.key;
+    }
+  }
+  if (e.card) for (const target of opens) target.addEventListener("click", () => openFromLog(e.card));
+  row.append(chip, el("span", "logwho", e.who), hasNames ? text : line);
   return row;
 }
 function logDay(day, label, rows, isToday) {
@@ -8461,10 +8641,10 @@ function pickSelected(ids, chosen, before = []) {
 }
 function chooseCard(id) { letGo(id); chosenId = id; keepChoice("board-split-selected", id); }
 // Another card opens at its top, or at its newest line when it was left on Chat, as a card opened in the stacked view.
-function selectCard(id) {
-  const changed = id !== chosenId;
-  chooseCard(id); render();
-  if (changed) showChosen(id);
+// `walk`: by the arrow keys, from card to card.
+function selectCard(id, walk) {
+  if (id === chosenId) { chooseCard(id); render(); return; }
+  goAsStep(() => openAtUnsent(id, () => { chooseCard(id); render(); showChosen(id); }, walk), "", walk);
 }
 function showChosen(id) { const pane = cardPane(); if (pane) pane.scrollTop = 0; if (tabs[id] === "talk") showNewest(id); }
 // A row of the list, with the rows of a card's head (see renderStream): the title, the archive button of a done card, and at the right
@@ -8478,7 +8658,7 @@ function listRow(s) {
   const top = el("span", "toprow"), chips = el("span", "chips"), chipRow = el("span", "chiprow"), related = relationsRow(s);
   top.append(el("span", "rowtitle", s.title || s.id));
   if (s.state === "done" && !s.archived && state.canWrite) top.append(titleArchive(s));
-  const number = [];
+  const number = unsentPen(s.id, s.id === chosenId);
   // Shown only when the list is narrow, where the pill is hidden: the card has an open ask.
   if (f.open.length) number.push(el("span", "rowdot"));
   if (hasNumber(s)) { const no = el("span", "wno"); no.append(el("span", "wnoW", "W"), cardLabel(s).slice(1)); number.push(no); }
@@ -8867,6 +9047,9 @@ async function showEntry(name, said = "", focus = "knowClose") {
   const change = (action) => async () => { await knowCall({ action, name, base: entry.hash }); await readKnowledge(); await again(); };
   knowParts(body, [...(entry.confirmed || entry.why === "unreadable" ? [] : [knowButton("knowYes", "Yes, keep these words", "primary", async () => { await knowCall({ action: "save", name, base: entry.hash, fields: Object.assign({}, entry, { skill: undefined }), elsewhere: !entry.here }); await readKnowledge(); await again(); })]),
     knowButton("knowEdit", "Change...", null, () => formOf(entry, entry)), ...(mayShare(entry) ? [knowButton("knowShare", "Share with the team...", null, () => shareView(entry))] : []), knowButton("knowIce", entry.onIce ? "Use it again" : "Stop using it", null, change(entry.onIce ? "unice" : "ice")), knowButton("knowDelete", "Delete...", null, () => askDelete(entry, versions.length)), knowButton("knowClose", "Close", null, closeKnow)]);
+  const text = document.getElementById("knowBody"), isElsewhere = entry.here === false || !!entry.fromWorkspace && entry.fromWorkspace !== know.workspace;  // names of another board's cards
+  if (entry.teamFrom || isElsewhere) markTheirs(text); else delete text.dataset.theirs;
+  linkNames(text);
   focusFirst(focus, "knowClose");
 }
 // Deleting takes the older versions along, so that what was kept by mistake is gone. "Stop using it" (`onIce`) is the usual way.
@@ -9127,7 +9310,7 @@ document.getElementById("splitList").addEventListener("keydown", (ev) => {
   const rows = [...ev.currentTarget.querySelectorAll(".splitrow")].filter(r => r.getClientRects().length);
   const next = rows[rows.findIndex(r => r.dataset.stream === chosenId) + step];
   if (!next) return;
-  selectCard(next.dataset.stream);
+  selectCard(next.dataset.stream, "keys");
   const row = document.getElementById("row-" + chosenId);
   if (row) { row.focus({ preventScroll: true }); showRow(chosenId); }
 });
@@ -9231,7 +9414,14 @@ const SETTLES_MS = 5000;  // how long after a load a chat's full texts, the font
 function keepPlace() {
   clearTimeout(placeTimer); placeTimer = 0; scrolled = false;
   if (cameBackTo !== "" || teamOn || dragging || state.query) return;
-  const key = chosenTab() || ALL_TABS, place = wasAt[key] || (wasAt[key] = {}), pane = cardPane();
+  const key = chosenTab() || ALL_TABS, place = wasAt[key] || (wasAt[key] = {});
+  notePlace(place);
+  const known = new Set(allTabs().map(t => t.key).concat(ALL_TABS));
+  for (const other of Object.keys(wasAt)) if (state.loaded >= COLLECTIONS.length && !known.has(other) && (team || !other.startsWith(TEAM_TAB))) delete wasAt[other];
+  keepHere(PLACES_KEPT, JSON.stringify(wasAt));
+}
+function notePlace(place) {
+  const pane = cardPane();
   if (pane) {
     place.card = chosenId; place.next = listed.slice(listed.indexOf(chosenId) + 1).slice(0, 30);
     place.list = Math.round(document.getElementById("splitList").scrollTop); place.pane = Math.round(pane.scrollTop);
@@ -9240,9 +9430,6 @@ function keepPlace() {
     place.page = Math.round(window.scrollY);
     place.open = Object.fromEntries(state.streams.concat(discCards()).filter(s => expanded[s.id] && inTab(s, chosenTab())).map(s => [s.id, drawnTab[s.id] || ""]));
   }
-  const known = new Set(allTabs().map(t => t.key).concat(ALL_TABS));
-  for (const other of Object.keys(wasAt)) if (state.loaded >= COLLECTIONS.length && !known.has(other) && (team || !other.startsWith(TEAM_TAB))) delete wasAt[other];
-  keepHere(PLACES_KEPT, JSON.stringify(wasAt));
 }
 function keepPlaceSoon() { if (!placeTimer) placeTimer = setTimeout(keepPlace, PLACE_SAVED_MS); }
 let scrolled = false;  // since the last note
@@ -9276,9 +9463,11 @@ function scrollBackTo(key) {
 }
 // A press on a tab.
 function goToTab(key) {
-  personActed(); keepPlace(); chooseTab(key); putCardsBack(key);
-  if (teamOn) showTeamPage(false); else render();
-  scrollBackTo(key);
+  goAsStep(() => {
+    personActed(); keepPlace(); chooseTab(key); putCardsBack(key);
+    if (teamOn) showTeamPage(false); else render();
+    scrollBackTo(key);
+  });
 }
 // Once the board is read, and again when the sessions' names come in later and change the tab that shows.
 function comeBack() {
@@ -9288,12 +9477,133 @@ function comeBack() {
   putCardsBack(key === ALL_TABS ? null : key); render(); scrollBackTo(key);
 }
 // Every drawing right after a load, and the fonts arriving, go back to that scroll, until the person's first act.
-function settlePlace() { if (cameBackTo && Date.now() - cameBackAt < SETTLES_MS) scrollBackTo(chosenTab()); }
+function settlePlace() { if (steppedTo) { if (Date.now() < steppedTo.until) settleStep(); else steppedTo = null; } else if (cameBackTo && Date.now() - cameBackAt < SETTLES_MS) scrollBackTo(chosenTab()); }
 if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => requestAnimationFrame(settlePlace));
 // From the person's first act on, the page follows them.
-function personActed() { scrollTurn++; if (cameBackTo !== null) cameBackTo = ""; }
+function personActed() { scrollTurn++; steppedTo = null; if (cameBackTo !== null) cameBackTo = ""; }
 for (const name of ["pointerdown", "keydown", "wheel"]) document.addEventListener(name, personActed, { capture: true, passive: true });
 try { history.scrollRestoration = "manual"; } catch (e) {}
+
+// Back and Forward: each place the person goes to on the board, by a link, a tab, the search or a press on a card, is an entry in the browser's history, so
+// its buttons, their keys and the mouse's button lead through them. An entry knows its number, `step`, and the first one of the same visit, `first`: only between
+// them does Back stay on the board. What was shown at a step is noted as the person leaves it, here in the page, and with the page's end in the window (STEPS_KEPT).
+const STEPS_KEPT = "board-steps", STEPS_MOST = 50, STEP_SETTLES_MS = 1500;
+const steps = new Map();  // number of a step -> what was shown there (see placeNow)
+let stepAt = null, lastStep = 0, stepNumber = 0, going = false, addressWaits = false, steppedTo = null, isOtherStep = false;  // stepAt: the entry shown now. stepNumber: counts what Back and Forward did
+function placeNow() {
+  const key = chosenTab(), at = Object.assign({}, wasAt[key || ALL_TABS]), pane = cardPane(), focused = document.activeElement;
+  if (!teamOn) notePlace(at);
+  const reading = teamOn ? null : chatInView(pane), anchor = teamOn || pane || reading ? null : readingAnchor();
+  return { key, at, query: state.query, split: !!pane, y: Math.round(window.scrollY), team: teamOn ? { tab: teamView.tab, panel: teamView.panel } : null,
+    seen: reading || (anchor ? [{ card: anchor.id, top: anchor.top }] : []), focus: focused && focused.id && !focused.matches(TEXT_BOX) ? focused.id : "" };
+}
+// The place in short: two of the same are one place, wherever the page is scrolled to.
+function whereNow() {
+  const key = chosenTab();
+  return JSON.stringify(teamOn ? [teamView.tab, teamView.panel] : [key, splitShown() ? chosenId : state.streams.concat(discCards()).filter(s => expanded[s.id] && inTab(s, key)).map(s => s.id)]);
+}
+// Goes somewhere, with a step back to here. `target` names what a link leads to: the same card at another line is another place. The steps of one `walk`
+// (the arrow keys through the list) count as one.
+function goAsStep(go, target = "", walk = "") {
+  if (going || !stepAt) return go();
+  const from = placeNow(), before = whereNow();
+  dropPanel(); actionsOpen = "";
+  going = true;
+  try { return go(); }
+  finally {
+    going = false;
+    const same = whereNow() === before && (!target || target === stepAt.target);
+    if (same || (walk && walk === stepAt.walk)) { if (addressWaits) showHash(); }
+    else {
+      addressWaits = false;
+      steps.set(stepAt.step, from);
+      const next = { step: lastStep + 1, first: stepAt.first, target, walk };
+      try { history.pushState(next, "", pageAddress()); lastStep++; stepAt = next; } catch (e) {}  // a browser can refuse one when there were very many
+      drawStepBack();
+    }
+  }
+}
+// The same without a step: what an address leads to is the place of its own entry.
+function goWithoutStep(go) {
+  if (going) return go();
+  going = true;
+  try { return go(); } finally { going = false; if (addressWaits) showHash(); }
+}
+// The page was opened, or an address was typed over the board's: the browser's entry gets its number.
+function takeEntry(first) {
+  stepAt = { step: ++lastStep, first: first || lastStep, target: "", walk: "" };
+  try { history.replaceState(stepAt, "", location.href); } catch (e) {}
+  drawStepBack();
+}
+// Shows a place again. Nothing typed goes: words in a box, a form or the knowledge dialog are kept, and stand there when it is opened again.
+function goToStep(place) {
+  personActed(); keepPlace(); stepNumber++; jumpMark = null; chatGoal = null;
+  dropPanel(); actionsOpen = "";
+  for (const open of document.querySelectorAll("dialog[open]")) {
+    if (open === knowDialog) { if (!sendingNow.has("knowledge")) { knowBack = ""; closeKnow(); } }
+    else if (![...open.querySelectorAll(TEXT_BOX)].some(box => box.value.trim())) open.close();
+  }
+  const key = place.key === null || allTabs().some(t => t.key === place.key) ? place.key : null, shown = place.at.card && state.streams.find(s => s.id === place.at.card);
+  wasAt[key || ALL_TABS] = Object.assign({}, place.at);
+  chooseTab(key); putCardsBack(key);
+  if (place.split && shown && shown.archived) openDrawer(shown);
+  if (place.split && place.at.card && !(viewChoice === "split" && splitFits())) expanded[place.at.card] = true;  // the window got narrow since
+  if (state.query !== place.query) { searchBox.value = place.query; searchChanged(); }
+  if (place.team) {
+    if (JSON.stringify(teamView.panel) !== JSON.stringify(place.team.panel)) Object.assign(teamView, { panel: place.team.panel, card: null, gone: "" });
+    showTeamPage(true, place.team.tab);
+    if (teamView.panel) loadTeamCard().then(render);
+  } else if (teamOn) showTeamPage(false); else render();
+  steppedTo = { place, until: Date.now() + STEP_SETTLES_MS };
+  const focused = place.focus && document.getElementById(place.focus);
+  if (focused) focused.focus({ preventScroll: true });
+  settleStep();
+  // The heights of a card's sticky parts move the text once more, as after a tab (see scrollBackTo).
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (steppedTo && steppedTo.place === place) settleStep(); }));
+}
+function settleStep() {
+  const { place } = steppedTo, pane = cardPane(), at = place.at;
+  if (pane) { document.getElementById("splitList").scrollTop = at.list || 0; pane.scrollTop = chosenId === at.card ? at.pane || 0 : 0; }
+  else window.scrollTo(0, place.y);
+  if (place.team || place.split !== !!pane) { if (!place.team && at.card) showCardTop(at.card); return; }
+  // What was read stands where it stood, also when something came in above it or a group was opened.
+  const find = (e) => e.card ? liveCards().find(c => c.dataset.stream === e.card) : document.getElementById(e.id), there = place.seen.find(find);
+  const moved = there ? find(there).getBoundingClientRect().top - there.top : 0;
+  if (Math.abs(moved) >= 1) scrollCards(pane, moved);
+  if (chosenId && sessionShown(chosenId)) sessions[chosenId].following = atEnd(chosenId);
+}
+function showCardTop(id) { const card = cardPane() ? null : liveCards().find(c => c.dataset.stream === id); if (card) window.scrollBy(0, card.getBoundingClientRect().top - headerBottom()); }
+window.addEventListener("popstate", (ev) => {
+  if (!stepAt || state.loaded < COLLECTIONS.length) { if (ev.state && ev.state.step) stepAt = ev.state; return; }
+  steps.set(stepAt.step, placeNow());
+  if (!(ev.state && ev.state.step)) { steppedTo = null; takeEntry(stepAt.first); return; }  // the "hashchange" that follows goes there
+  stepAt = ev.state; drawStepBack();
+  if (steps.has(stepAt.step)) goToStep(steps.get(stepAt.step));
+});
+window.addEventListener("pagehide", () => {
+  if (state.loaded < COLLECTIONS.length) return;
+  steps.set(stepAt.step, placeNow());
+  try { sessionStorage.setItem(STEPS_KEPT, JSON.stringify({ last: lastStep, at: stepAt.step, steps: [...steps].slice(-STEPS_MOST) })); } catch (e) {}
+});
+// The board installed as an app has no Back button of the browser's: the arrow beside the search is it, while there is a step back.
+const asApp = window.matchMedia("(display-mode: standalone), (display-mode: window-controls-overlay)"), stepBack = document.getElementById("stepBack");
+function drawStepBack() {
+  const off = !(asApp.matches || navigator.standalone === true) || stepAt.step <= stepAt.first;
+  if (stepBack.hidden === off) return;
+  stepBack.hidden = off; fitHeader();
+}
+stepBack.addEventListener("click", () => history.back());
+if (asApp.addEventListener) asApp.addEventListener("change", drawStepBack);
+// The entry the page was opened on. After a reload it has its number already. When the browser came back to another entry than the one shown last, that one's place shows.
+(() => {
+  let kept = {};
+  try { kept = JSON.parse(sessionStorage.getItem(STEPS_KEPT)) || {}; } catch (e) {}
+  for (const [step, place] of kept.steps || []) steps.set(step, place);
+  const here = history.state && history.state.step ? history.state : null;
+  lastStep = Math.max(kept.last || 0, here ? here.step : 0);
+  if (here) { stepAt = here; drawStepBack(); } else takeEntry();
+  isOtherStep = !!kept.at && kept.at !== stepAt.step && steps.has(stepAt.step);
+})();
 // Each tab has its name and counts its cards on the board that need the person, and shows nothing at 0. A session's own tab has the
 // session's marks too, in red ("not listening"). All else about it is behind its i (drawPlacePanel).
 function drawTabs() {
@@ -9858,13 +10168,13 @@ newForm.addEventListener("submit", (ev) => {
     try {
       const earlier = await madeWithoutAnswer(press);
       if (earlier) {
-        showNewCard(earlier); clearSendFailure();
+        goAsStep(() => showNewCard(earlier), "card " + earlier); clearSendFailure();
         sayBelow("The card was made at your first press, as the form was then. What you changed is still in the form: change the card, or press again for a second one.");
         return;
       }
       const { id, again } = await sendNewStream(title, text, recurring, newStreamDraft.files, press);
       newStreamDraft.unanswered = null; newStreamDraft.sentAs = null;
-      showNewCard(id); clearSendFailure();
+      goAsStep(() => showNewCard(id), "card " + id); clearSendFailure();
       if (again) sayBelow("The card was made already at your first press.");
       if (newCardNow() !== said) return;  // typed on meanwhile: the form stays, for another card
       clearNewForm(); keepDrafts();
@@ -10150,15 +10460,18 @@ function hashTab() {
 async function openTeamAddress(where) {
   if (where !== "inbox") { showTeamPage(true, where); return; }
   if (!team) await loadTeam();
-  if (teamJoined()) { openInbox(); showHash(); } else showTeamPage(true);
+  if (teamJoined()) goWithoutStep(openInbox); else showTeamPage(true);
 }
 function openInbox() { if (teamTab()) goToTab(teamTab().key); }
-// The hash follows the view without a history entry for each tab: #team/<tab> on the Team view, none on the Board.
+// The hash follows the view: #team/<tab> on the Team view, none on the Board.
 function showHash() {
-  try { history.replaceState(null, "", teamOn ? "#team/" + teamView.tab : location.pathname + location.search); } catch (e) {}
+  if (going) { addressWaits = true; return; }  // the entry of the new place comes first, see goAsStep
+  addressWaits = false;
+  try { history.replaceState(stepAt, "", pageAddress()); } catch (e) {}
 }
+function pageAddress() { return location.pathname + location.search + (teamOn ? "#team/" + teamView.tab : ""); }
 function chooseTeamTab(tab) {
-  teamView.tab = tab; showHash(); render();
+  goAsStep(() => { teamView.tab = tab; showHash(); render(); });
   teamRefresh();
 }
 
@@ -10194,8 +10507,10 @@ function teamRefresh() {
   if (teamView.tab === "settings" && ownsServer()) loadServer();
 }
 function openTeamCard(member, id) {
-  teamView.tab = "cards"; teamView.panel = { member, id }; teamView.card = null; teamView.gone = ""; teamView.track = null; teamView.waitOn = null;
-  showHash(); render();
+  goAsStep(() => {
+    teamView.tab = "cards"; teamView.panel = { member, id }; teamView.card = null; teamView.gone = ""; teamView.track = null; teamView.waitOn = null;
+    if (teamOn) { showHash(); render(); } else showTeamPage(true);
+  });
   loadTeamCard().then(render);
 }
 
@@ -10771,7 +11086,7 @@ function teamCardView(member, name) {
   }
   if (mine) {
     const board = el("button", null, "Open on the Board");
-    board.addEventListener("click", () => { revealCard(c.id); expanded[c.id] = true; chooseCard(c.id); showTeamPage(false); });
+    board.addEventListener("click", () => goAsStep(() => { revealCard(c.id); expanded[c.id] = true; chooseCard(c.id); showTeamPage(false); }, "card " + c.id));
     const row = el("div", "row"); row.append(board, close); box.append(row);
     return box;
   }
@@ -10996,17 +11311,18 @@ function writtenOverview() {
   box.append(list);
   return box;
 }
-// A text with the card labels in it as links to those cards. A label that names no card, or several teammates' cards,
+// A text with the card labels in it as links to those cards, and with the person's own asks. A label that names no card, or several teammates' cards,
 // stays text.
 function linkLabels(text) {
   const out = document.createDocumentFragment(); let last = 0;
-  // A bracket before the label and the punctuation after it stay on the link's line.
-  for (const m of text.matchAll(/(\(?)\b(W\d+(?:\.\d+)?)\b([).,;:]*)/g)) {
-    const open = labelTarget(text.slice(0, m.index), m[2]);
+  for (const { at, name } of namesIn(text)) {
+    const open = labelTarget(text.slice(0, at), name);
     if (!open) continue;
-    const link = el("button", "linkbtn", m[2]), piece = el("span", "labelled"); link.addEventListener("click", open);
-    piece.append(m[1], link, m[3]);
-    out.append(text.slice(last, m.index), piece); last = m.index + m[0].length;
+    // A bracket before the name and the punctuation after it stay on the link's line.
+    const start = text[at - 1] === "(" && at > last ? at - 1 : at, end = at + name.length + /^[).,;:]*/.exec(text.slice(at + name.length))[0].length;
+    const link = el("button", "linkbtn", name), piece = el("span", "labelled"); link.addEventListener("click", open);
+    piece.append(text.slice(start, at), link, text.slice(at + name.length, end));
+    out.append(text.slice(last, start), piece); last = end;
   }
   out.append(text.slice(last));
   return out;
@@ -11016,8 +11332,8 @@ function labelTarget(before, label) {
   const cardsOf = (m) => ((teamView.all || {})[m.id] || []).filter(c => c.label === label).map(c => () => openTeamCard(m.id, c.id));
   const owner = others.find(m => before.endsWith(m.name + "'s ") || before.endsWith(m.name + "’s "));
   if (owner) return cardsOf(owner)[0] || null;
-  const mine = state.streams.find(s => hasNumber(s) && cardLabel(s) === label);
-  if (mine) return () => { showTeamPage(false); openCard(mine); };
+  const mine = cardOrAsk(label);
+  if (mine) return () => goToNamedPlace(mine);
   const theirs = others.flatMap(cardsOf);
   return theirs.length === 1 ? theirs[0] : null;
 }
@@ -11262,11 +11578,15 @@ function showTeamPage(on, tab) {
   if (teamOn) { loadTeam(); if (team && team.link && isAdmin(team.link)) loadInvites(); }
 }
 // The way in, from the i on the team's tab and from the + menu, and the way back to where the person was.
-function openTeamPage() { keepPlace(); showTeamPage(true); if (teamJoined()) focusFirst("teamHead"); }
-function leaveTeamPage() { showTeamPage(false); scrollBackTo(chosenTab()); }
+function openTeamPage() { keepPlace(); goAsStep(() => showTeamPage(true)); if (teamJoined()) focusFirst("teamHead"); }
+function leaveTeamPage() { goAsStep(() => showTeamPage(false)); scrollBackTo(chosenTab()); }
 document.getElementById("teamBack").addEventListener("click", leaveTeamPage);
-// A #team/<tab> or #W20.10-D23 address typed or pasted while the page is open opens that tab or that ask.
-window.addEventListener("hashchange", () => { const tab = hashTab(); if (tab && window.board && window.board.team) openTeamAddress(tab); else jumpToHash(); });
+// A #team/<tab>, #W20.10 or #W20.10-D23 address typed or pasted while the page is open opens that tab, card or ask.
+window.addEventListener("hashchange", () => {
+  if (steppedTo) return;  // Back or Forward, which has shown that entry's place
+  if (!(history.state && history.state.step)) takeEntry(stepAt.first);
+  const tab = hashTab(); if (tab && window.board && window.board.team) openTeamAddress(tab); else goWithoutStep(jumpToHash);
+});
 // A board that shares reads the link every 15 seconds too, so its cards' sharing marks stay current.
 setInterval(() => { if (teamOn || !team || teamUnreadSince || sharingShown()) loadTeam(); }, 15000);
 setInterval(() => { if (!teamOn && !teamUnreadSince && !sharingShown()) loadTeam(); }, 60000);
@@ -11409,7 +11729,7 @@ function discPills(s, leads) {
 function discRow(s) {
   const row = el("button", "splitrow disc" + discFrame(s)), top = el("span", "toprow"), chips = el("span", "chips"), chipRow = el("span", "chiprow"); row.id = "row-" + s.id; row.dataset.stream = s.id;
   if (s.id === chosenId) row.setAttribute("aria-current", "true");
-  top.append(el("span", "rowtitle", s.title), numberedParts({ unread: s.disc.new || s.disc.named.length || askNews(s).length || isFresh(s) }));
+  top.append(el("span", "rowtitle", s.title), numberedParts({ unread: s.disc.new || s.disc.named.length || askNews(s).length || isFresh(s) }, ...unsentPen(s.id, s.id === chosenId)));
   chips.append(...discPills(s)); chipRow.append(chips, el("span", "stream-meta rowstamp", stamp(s)));
   row.append(top, chipRow);
   row.title = [s.title, isEntry(s) && !s.disc.gone && s.disc.know.sentence, s.disc.outcome && s.disc.state === "closed" ? "What came out: " + s.disc.outcome : ""].filter(Boolean).join("\n");
@@ -11418,10 +11738,10 @@ function discRow(s) {
 }
 // Opens a discussion at the first line that names the person and that they have not seen.
 async function goToNamed(id) {
-  expanded[id] = true; chooseCard(id); tabs[id] = "talk"; render();
-  const s = discCard(id); if (!s) return;
+  goAsStep(() => { expanded[id] = true; chooseCard(id); tabs[id] = "talk"; render(); }, "named " + id);
+  const s = discCard(id), at = stepNumber; if (!s) return;
   if (!discWhole[s.disc.id] || discWhole[s.disc.id].key !== s.disc.key) await readDisc(s);
-  if (s.disc.named.length) goToDiscSource(s, { talk: String(s.disc.named[0]) });
+  if (at === stepNumber && s.disc.named.length) goToDiscSource(s, { talk: String(s.disc.named[0]) });
 }
 // What is left of a discussion that was deleted while the person wrote there.
 function goneDisc(s, inPane) {
@@ -11462,12 +11782,12 @@ function renderDisc(s, inPane) {
   const head = el(inPane ? "div" : "button", "stream-head" + (gutter ? " gutter" : "")); head.id = "head-" + s.id; head.setAttribute("aria-expanded", String(isOpen));
   const title = el("span", "stream-title" + (inPane ? " panetitle" : "") + (isOpen ? "" : " oneline")), top = el("span", "toprow"), chips = el("span", "chips"), chipRow = el("span", "chiprow");
   title.title = s.title; title.append(isOpen ? s.title : el("span", "titletext", s.title));
-  top.append(title, numberedParts({ unread: c.new || c.named.length || askNews(s).length || isFresh(s) }));
+  top.append(title, numberedParts({ unread: c.new || c.named.length || askNews(s).length || isFresh(s) }, ...unsentPen(s.id, isOpen)));
   chips.append(...discPills(s, true)); chipRow.append(chips, el("span", "stream-meta", stamp(s)));
   head.append(top, chipRow);
   if (c.state === "closed" && c.outcome) head.append(el("span", "stream-line", "What came out: " + c.outcome));
   if (isEntry(s) && !isOpen && c.know.sentence) head.append(el("span", "stream-line", c.know.sentence));
-  if (!inPane) head.addEventListener("click", (ev) => { if (ev.target.closest("button.pill")) return; expanded[s.id] = !isOpen; render(); if (!isOpen && tabs[s.id] === "talk") showNewest(s.id); });
+  if (!inPane) head.addEventListener("click", (ev) => { if (!ev.target.closest("button.pill")) pressHead(s, isOpen); });
   card.append(head);
   if (!isOpen) return card;
   head.className += " stick";
@@ -11487,6 +11807,8 @@ function renderDisc(s, inPane) {
   const scene = el("div", "scene"), face = !(whole && whole.card) ? el("div", "face") : tab === "talk" ? discChat(s, whole) : tab === "artifacts" ? artifactsFace(s, things) : isEntry(s) ? entryFace(s, whole) : discSummary(s, whole);
   if (!(whole && whole.card)) face.append(el("div", "empty", whole && whole.wrong ? "This " + discWord(s) + " could not be read. The board tries again." : "Reading the " + discWord(s) + "…"));
   if (flipId === s.id) { face.classList.add("flip"); flipId = ""; }
+  // Each line of the chat says its writer. On the other tabs the words are those of whoever wrote the summary.
+  if (whole && whole.card && tab !== "talk" && (tab === "artifacts" || (whole.card.summary.by || {}).id !== myId())) markTheirs(face);
   scene.append(face);
   const box = state.canWrite ? discBox(s, tab === "talk") : null;
   card.append(...(tab === "talk" ? [box, scene] : [scene, box]).filter(Boolean));
@@ -11505,13 +11827,13 @@ function discSummary(s, whole) {
   else face.append(el("div", "empty", c.leads ? "No summary yet. It says what this is about, and later what was said, for somebody who did not read the chat." : "No summary yet. " + who + " writes it."));
   if (c.leads && state.canWrite) {
     const row = el("div", "row"), edit = el("button", null, written ? "Edit the summary" : "Write the summary"); edit.id = "sumedit-" + s.id;
-    edit.addEventListener("click", () => { drafts["sum:" + s.id] = { reply: discText(summary.blocks), was: discText(summary.blocks), title: summary.title, version: summary.version, open: true, files: [] }; render(); focusFirst("sumtext-" + s.id); });
+    edit.addEventListener("click", () => { drafts["sum:" + s.id] = { reply: discText(summary.blocks), was: discText(summary.blocks), title: summary.title, wasTitle: summary.title, version: summary.version, open: true, files: [] }; render(); focusFirst("sumtext-" + s.id); });
     row.append(edit); face.append(row);
   } else {
     face.append(...mySuggestion(s, whole));
     if (state.canWrite) {
       const row = el("div", "row"), suggest = el("button", null, "Suggest a change"); suggest.id = "sumedit-" + s.id;
-      suggest.addEventListener("click", () => { drafts["sum:" + s.id] = { reply: discText(summary.blocks), was: discText(summary.blocks), title: summary.title, version: summary.version, suggest: true, open: true, files: [] }; render(); focusFirst("sumtext-" + s.id); });
+      suggest.addEventListener("click", () => { drafts["sum:" + s.id] = { reply: discText(summary.blocks), was: discText(summary.blocks), title: summary.title, wasTitle: summary.title, version: summary.version, suggest: true, open: true, files: [] }; render(); focusFirst("sumtext-" + s.id); });
       row.append(suggest); face.append(row);
     }
     if (written && owner) face.append(el("div", "hint", who + " edits the summary" + (isBacklog(s) ? "" : ", and closes the discussion") + ". After a week without a sign of " + who + " everybody can."));
@@ -11907,12 +12229,14 @@ function postNewDisc(anyway) {
 // Goes to a discussion on the team's tab and opens it on its chat.
 function showDisc(id, tab = "talk") {
   if (!teamTab()) return;
-  if (teamOn) showTeamPage(false);
-  if (state.query) { searchBox.value = ""; searchChanged(); }
-  if (chosenTab() !== teamTab().key) { personActed(); keepPlace(); chooseTab(teamTab().key); putCardsBack(teamTab().key); }
-  const s = discCard(id); if (!s) { render(); return; }
-  openedStates.add(discPlace(s)); expanded[id] = true; chooseCard(id); tabs[id] = tab; render();
-  if (splitShown()) showRow(id); else scrollToTarget(document.getElementById("head-" + id));
+  goAsStep(() => {
+    if (teamOn) showTeamPage(false);
+    if (state.query) { searchBox.value = ""; searchChanged(); }
+    if (chosenTab() !== teamTab().key) { personActed(); keepPlace(); chooseTab(teamTab().key); putCardsBack(teamTab().key); }
+    const s = discCard(id); if (!s) { render(); return; }
+    openedStates.add(discPlace(s)); expanded[id] = true; chooseCard(id); tabs[id] = tab; render();
+    if (splitShown()) showRow(id); else scrollToTarget(document.getElementById("head-" + id));
+  }, "card " + id);
 }
 document.getElementById("addDisc").addEventListener("click", () => { showAddMenu(false); openNewDisc(); });
 document.getElementById("addBacklog").addEventListener("click", () => { showAddMenu(false); openNewDisc("backlog"); });
@@ -12115,7 +12439,7 @@ function partsBox(title, titleChanged, parts, changed) {
 function suggestionBox(s, whole, one) {
   const { summary } = whole.card, moved = one.version !== summary.version, h = discAskDraft(s, one.id), key = "suggestion:" + one.id, box = el("div", "suggestion stack"), row = el("div", "row"); box.id = "suggestion-" + one.id;
   const now = summaryParts(summary.blocks), theirs = summaryParts(one.blocks), [was, is] = changedParts(now, theirs), title = one.title || summary.title, pair = el("div", "twotexts");
-  for (const [words, part] of [["Now", partsBox(summary.title, title !== summary.title, now, was)], [one.by.name + "'s", partsBox(title, title !== summary.title, theirs, is)]]) { const side = el("div", "stack"); part.id = "sugtext-" + pair.childNodes.length + "-" + one.id; side.append(el("div", "sub", words), part); pair.append(side); }
+  for (const [words, part] of [["Now", partsBox(summary.title, title !== summary.title, now, was)], [one.by.name + "'s", partsBox(title, title !== summary.title, theirs, is)]]) { const side = el("div", "stack"); part.id = "sugtext-" + pair.childNodes.length + "-" + one.id; if (words !== "Now") markTheirs(part); side.append(el("div", "sub", words), part); pair.append(side); }
   const call = (act, body) => sendOnce(key, async () => {
     h.wrong = ""; render();
     try { await window.board.shared(act, Object.assign({ card: s.disc.id, suggestion: one.id, press: pressId(h, act + JSON.stringify(body)) }, body)); clearSendFailure(); await readDiscs(); }
@@ -12165,7 +12489,7 @@ function discWorkCards(s, whole) {
     if (link.id.startsWith("backlog-")) { list.append(backlogRow(s, link)); continue; }
     const mine = link.member.id === myId(), own = mine && state.streams.find(c => c.teamCard && c.teamCard.link === link.id), label = own ? cardLabel(own) : link.label, title = own ? own.title : link.title, li = el("li"), h = discAskDraft(s, link.id);
     const words = title ? [label, title].filter(Boolean).join(" ") : mine ? "a card of yours" : "a card of " + link.member.name + "'s", look = workLook(link.state);
-    const open = own ? () => openCard(own) : !mine && link.card ? () => { openTeamCard(link.member.id, link.card); showTeamPage(true); } : null, name = el(open ? "button" : "span", open ? "linkbtn" : null, words);
+    const open = own ? () => openCard(own) : !mine && link.card ? () => openTeamCard(link.member.id, link.card) : null, name = el(open ? "button" : "span", open ? "linkbtn" : null, words);
     if (open) { name.id = "opencard-" + link.id; name.addEventListener("click", open); }
     li.append(el("span", "pill " + look, workWords(link.state, link.member)), name);
     if (title) li.append(el("span", "wait", mine ? link.private ? "yours, the team sees only how it stands" : "yours" : link.member.name + "'s"));
@@ -12187,7 +12511,7 @@ function seenOfCard(isPrivate) { return !sharingShown() || team.link.sharing ===
 async function linkCard(s, work, h) { await window.board.shared("link", { card: s.disc.id, work, press: pressId(h, "link " + work) }); }
 // An ordinary card out of a discussion. Its agent gets what the person types here and nothing else of it.
 function discWorkForm(s) {
-  const key = "work:" + s.id, d = drafts[key] || (drafts[key] = { reply: "", title: s.title.slice(0, 90), files: [], open: true }), form = el("div", "teamform foragent"), title = el("input", "line"), text = el("textarea"), row = el("div", "row"), places = boardTabs();
+  const key = "work:" + s.id, d = drafts[key] || (drafts[key] = { reply: "", title: s.title.slice(0, 90), wasTitle: s.title.slice(0, 90), files: [], open: true }), form = el("div", "teamform foragent"), title = el("input", "line"), text = el("textarea"), row = el("div", "row"), places = boardTabs();
   const toBacklog = d.place === "backlog", place = places.find(p => p.key === d.place) || places[0], session = place ? place.session : listening.home, agent = agentName(session), yes = el("button", "primary", toBacklog ? "Put it in the team backlog" : "Send to " + agent), no = el("button", null, "Cancel");
   const isPrivate = privateTick(d);
   form.setAttribute("role", "group"); form.setAttribute("aria-label", "Make a work card");
@@ -12343,7 +12667,7 @@ async function putInBacklog(s, d, key, anyway) {
 function toMyBoardForm(s) {
   const key = "work:" + s.id, whole = discWhole[s.disc.id], summary = whole && whole.card && whole.card.summary, form = el("div", "teamform foragent"); form.setAttribute("role", "group"); form.setAttribute("aria-label", "Move to my board");
   if (!summary) { form.append(el("div", "empty", "Reading the card…")); return form; }
-  const d = drafts[key] || (drafts[key] = { reply: "", title: s.title.slice(0, 90), files: [], open: true }), title = el("input", "line"), text = el("textarea"), row = el("div", "row"), places = boardTabs(), place = places.find(p => p.key === d.place) || places[0], session = place ? place.session : listening.home, agent = agentName(session), isPrivate = privateTick(d);
+  const d = drafts[key] || (drafts[key] = { reply: "", title: s.title.slice(0, 90), wasTitle: s.title.slice(0, 90), files: [], open: true }), title = el("input", "line"), text = el("textarea"), row = el("div", "row"), places = boardTabs(), place = places.find(p => p.key === d.place) || places[0], session = place ? place.session : listening.home, agent = agentName(session), isPrivate = privateTick(d);
   // The text is the one the person read when they opened the form. Another one goes along only after they looked and ticked again.
   if (d.version === undefined) d.version = summary.version;
   const changed = d.version !== summary.version && !d.noChat, give = !d.noChat && !changed, yes = el("button", "primary"), no = el("button", null, "Cancel"), hint = el("div", "hint");
@@ -12396,7 +12720,7 @@ function fromTeamParts(s) {
     }));
     if (!came.passedOn && state.canWrite) row.append(give); parts.push(row);
   }
-  if (lines.length) parts.push(fold("fromteam-" + s.id, "From the team backlog: " + plural(lines.length, "line") + " of its chat", lines.map(line => said(line.by + " · " + showTime(line.at, "stamp") + " " + zoneLabel(logTime(line.at)), line.text))));
+  if (lines.length) parts.push(fold("fromteam-" + s.id, "From the team backlog: " + plural(lines.length, "line") + " of its chat", lines.map(line => markTheirs(said(line.by + " · " + showTime(line.at, "stamp") + " " + zoneLabel(logTime(line.at)), line.text)))));
   return parts;
 }
 
@@ -12414,7 +12738,7 @@ function toTeamAction(s) {
 }
 function toTeamForm(s) {
   const key = "toteam:" + s.id, agent = cardAgent(s.id), first = [/^(Opened by you|Moved from the team backlog)\./.test(s.summary || "") ? "" : s.summary, discText(s.blocks || [])].filter(Boolean).join("\n\n");
-  const d = drafts[key] || (drafts[key] = { reply: first, title: s.title || "", files: [], open: true }), form = el("div", "teamform foragent"), title = el("input", "line"), text = el("textarea"), row = el("div", "row"), yes = el("button", "primary", "Move to the team backlog"), no = el("button", null, "Cancel"), secret = privateBy(s), why = whyNotToTeam(s);
+  const d = drafts[key] || (drafts[key] = { reply: first, was: first, title: s.title || "", wasTitle: s.title || "", files: [], open: true }), form = el("div", "teamform foragent"), title = el("input", "line"), text = el("textarea"), row = el("div", "row"), yes = el("button", "primary", "Move to the team backlog"), no = el("button", null, "Cancel"), secret = privateBy(s), why = whyNotToTeam(s);
   form.setAttribute("role", "group"); form.setAttribute("aria-label", "Move to the team backlog");
   title.id = "toteamtitle-" + s.id; title.type = "text"; title.maxLength = 200; title.value = d.title; title.setAttribute("aria-label", "Title"); title.addEventListener("input", () => { d.title = title.value; ready(); });
   text.id = "toteamtext-" + s.id; text.rows = 5; text.value = d.reply; text.placeholder = "What it is about, for whoever does it"; text.setAttribute("aria-label", text.placeholder); text.addEventListener("input", () => { d.reply = text.value; }); noFilesHere(text);
@@ -12485,7 +12809,7 @@ function newEntriesLine() {
   b.addEventListener("click", () => {
     Object.assign(entryFilter, { sort: "", tag: "", find: "" }); openedStates.add("teamknow"); if (isFolded("teamknow")) setFolded("teamknow", false);
     const first = newEntries()[0]; render(); if (!first) return;
-    if (splitShown()) { selectCard(first.id); showRow(first.id); } else { scrollToTarget(document.getElementById("head-" + first.id)); focusFirst("head-" + first.id); }
+    if (splitShown()) { selectCard(first.id); showRow(first.id); } else goAsStep(() => { scrollToTarget(document.getElementById("head-" + first.id)); focusFirst("head-" + first.id); }, "new " + first.id);
   });
   return [b];
 }
@@ -12719,7 +13043,7 @@ function entryForm(s, whole, d) {
 function entrySuggestion(s, whole, one) {
   const { present, suggestions } = whole.know, theirs = suggestions[one.id], moved = one.version !== present.version, h = discAskDraft(s, one.id), key = "suggestion:" + one.id, box = el("div", "suggestion stack"), row = el("div", "row"), pair = el("div", "twotexts"); box.id = "suggestion-" + one.id;
   if (!theirs) return box;
-  for (const [words, text] of [["Now", entryText(present, theirs, 0)], [one.by.name + "'s", entryText(theirs, present)]]) { const side = el("div", "stack"), part = el("div", "present parts"); part.id = "sugtext-" + pair.childNodes.length + "-" + one.id; part.append(text); side.append(el("div", "sub", words), part); pair.append(side); }
+  for (const [words, text] of [["Now", entryText(present, theirs, 0)], [one.by.name + "'s", entryText(theirs, present)]]) { const side = el("div", "stack"), part = el("div", "present parts"); part.id = "sugtext-" + pair.childNodes.length + "-" + one.id; if (words !== "Now") markTheirs(part); part.append(text); side.append(el("div", "sub", words), part); pair.append(side); }
   const call = (act, body) => sendOnce(key, async () => {
     h.wrong = ""; render();
     try { await window.board.shared(act, Object.assign({ card: s.disc.id, suggestion: one.id, press: pressId(h, act + JSON.stringify(body)) }, body)); clearSendFailure(); await readDiscs(); const now = discCard(s.id); if (now) await readDisc(now); entryAgain(s); }
@@ -12851,7 +13175,8 @@ function start() {
     if (state.loaded >= COLLECTIONS.length) { clearTimeout(timer); if (state.error.startsWith("The board")) state.error = ""; }
     if (last || state.loaded < COLLECTIONS.length) render(); else renderSoon();
     if (last) comeBack();
-    if (last) jumpToHash();  // an ask named in the address the page was opened with
+    if (last && isOtherStep) goToStep(steps.get(stepAt.step));
+    if (last) goWithoutStep(jumpToHash);  // a card or an ask named in the address the page was opened with
   }, e => {
     // The server-down text already points to /board: a stream error while it shows leaves it in place.
     if (state.error === SERVER_DOWN) return;
