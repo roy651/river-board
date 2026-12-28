@@ -6,8 +6,11 @@ Run from the plugin folder:
 """
 
 import json
+import subprocess
 import unittest
+from unittest import mock
 
+import test_hub
 from test_discussions_link_0580 import DiscussionCase, press
 from test_notes_clear_0550 import SECRET
 
@@ -148,15 +151,15 @@ class WorkCardTest(TwoBoards):
         self.linked()
         self.hub.stop()
         self.until(lambda: not self.ask_board(self.alice, "list")["hubOk"], 30)
-        for state in ("running", "blocked", "running"):
-            self.write(self.alice, "streams", "w12", op="update", state=state, blocked="Waiting on W3")
         waiting = lambda: [entry["body"]["state"] for entry in json.loads((self.alice.board_dir / "outbox.json").read_text()) if entry["path"].endswith("/link")]
-        self.until(lambda: waiting() == ["running"])  # one, the last
+        for state in ("running", "blocked", "you"):
+            self.write(self.alice, "streams", "w12", op="update", state=state, blocked="Waiting on W3")
+            self.until(lambda: waiting() == [state])  # one, the last
         self.write(self.alice, "streams", "other", no=22, title="Other", state="idle")
         self.acts(self.alice, "link", 502, work="other")  # a new tie needs the hub at once
         self.assertNotIn("teamCard", self.alice.card("other"))
         self.hub.restart()
-        self.until(lambda: self.links() and self.links()[0]["state"] == "running", 40)
+        self.until(lambda: self.links() and self.links()[0]["state"] == "you", 40)
         self.until(lambda: waiting() == [])
 
     def test_a_change_while_the_board_was_stopped_or_restored_is_told_at_the_start(self):
@@ -223,6 +226,34 @@ class WorkCardTest(TwoBoards):
         self.assertEqual(self.alice.cli("set", "streams", "w12", "--data", json.dumps({"no": 12, "title": "Web shop", "state": "running"})).returncode, 0)
         self.assertEqual((self.alice.card("w12")["teamCard"], link["id"]), (tie, tie["link"]))
         self.stands("running")
+
+
+class OlderHubTest(TwoBoards):
+    """The team's server is still 0.58.0, taken from this repository's history."""
+
+    def setUp(self):
+        old = subprocess.run(["git", "-C", str(test_hub.HUB.parent), "show", "dcaf0fa:./river_hub.py"], capture_output=True)
+        self.assertEqual(old.returncode, 0, old.stderr)
+        import shutil, tempfile
+        from pathlib import Path
+        folder = Path(tempfile.mkdtemp(prefix="hub-0580-"))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        (folder / "river_hub.py").write_bytes(old.stdout)
+        older = mock.patch.object(test_hub, "HUB", folder / "river_hub.py")
+        older.start()
+        self.addCleanup(older.stop)
+        super().setUp()
+
+    def test_all_but_no_thanks_works(self):
+        self.assertFalse(self.ask_board(self.alice, "list")["declines"])
+        self.acts(self.blake, "suggest", text="The calm one.", version=1)
+        self.until(lambda: self.whole(self.alice)["suggestions"])
+        one = self.whole(self.alice)["suggestions"][0]
+        self.acts(self.alice, "decline", 404, suggestion=one["id"])
+        self.acts(self.alice, "accept", suggestion=one["id"], version=1)
+        self.acts(self.alice, "link", work="w12")
+        self.write(self.alice, "streams", "w12", op="update", state="running")
+        self.until(lambda: [link["state"] for link in self.whole(self.blake)["links"]] == ["running"])
 
 
 if __name__ == "__main__":

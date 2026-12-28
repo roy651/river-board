@@ -145,23 +145,22 @@ class AskPageTest(PageCase):
         card = self.talk()
         a = self.page(self.alice, "alice")
         self.open(card, a)
-        a.run("""window.calls = []; window.fails = true; const real = window.board.shared; window.board.shared = (act, body) => { calls.push(act); if (act === "ask" && fails) return Promise.reject(Object.assign(new Error("no answer"), { noAnswer: true })); return real(act, body); };""")
+        a.run("""window.calls = []; const real = window.board.shared; window.board.shared = (act, body) => { calls.push([act, body.text || ""]); if (act !== "ask" || window.works) return real(act, body);
+return new Promise((done, fail) => { window.breakOff = () => fail(Object.assign(new Error("no answer"), { noAnswer: true })); }); };""")
         a.click("#ask-disc-" + card)
         a.type(QUESTION)
         a.press("Ask Claude")
-        a.until('document.querySelector("#ask-disc-%s").value' % card)
-        a.type(" Or both?")  # now another question stands in the box, and the first above it
-        a.press("Ask Claude")
-        a.until('document.querySelector("[id^=notsent-]") || document.querySelector("#ask-disc-%s").value' % card)
-        a.run("fails = false")
+        a.until("window.breakOff")
         a.click("#ask-disc-" + card)
-        a.press("Ask Claude")
+        a.type("Words for the team")  # she writes on, and then the question comes back: it stands above the box
+        a.run("breakOff(); window.works = true")
+        a.until('document.querySelector("[id^=notsent-]")')
+        self.assertIn("You, not sent to Claude", a.run('return document.querySelector("[id^=notsent-]").textContent'))
+        a.press("Send again")
         a.until("document.querySelector('.said.mine')")
-        if a.run('return !!document.querySelector("[id^=notsent-]")'):
-            a.press("Send again")
-        a.run("await new Promise(done => setTimeout(done, 500))")
-        self.assertEqual([act for act in a.run("return calls") if act == "line"], [])
-        self.assertEqual(len(self.texts(self.alice, card)), 1)
+        self.assertEqual([call for call in a.run("return calls") if call[0] in ("ask", "line")], [["ask", QUESTION]] * 2)
+        self.assertEqual(a.run('return document.querySelector("#ask-disc-%s").value' % card), "Words for the team")
+        self.assertEqual((len(self.texts(self.alice, card)), len(self.ask_cards())), (1, 1))
 
     def test_a_question_of_the_agents_is_answered_there(self):
         card = self.talk()
@@ -299,6 +298,21 @@ class WorkCardPageTest(PageCase):
         a.press("Take it off")
         b.until('!document.querySelector("#workcards-disc-%s")' % card)
         self.until(lambda: self.alice.card("own").get("teamCard") is None)
+
+    def test_the_forms_are_whole_in_a_low_and_in_a_narrow_window(self):
+        card = self.talk()
+        for view, width, height in (("stacked", 1280, 480), ("split", 1280, 480), ("stacked", 400, 480)):
+            for entry in ("Make a work card...", "Link a card of mine..."):
+                with self.subTest(view=view, width=width, entry=entry):
+                    a = self.page(self.alice, "alice", width=width, height=height)
+                    self.open(card, a, view)
+                    a.click("#actions-disc-" + card)
+                    a.press(entry)
+                    self.assertEqual(a.run("""await new Promise(done => setTimeout(done, 100)); const p = document.getElementById("panel-disc-%s"), r = p.getBoundingClientRect(), pane = cardPane();
+return [r.top >= (pane ? pane.getBoundingClientRect().top : headerBottom()) - 1, r.bottom <= innerHeight + 1, r.left >= 0 && r.right <= innerWidth, p.scrollWidth <= p.clientWidth];""" % card), [True] * 4)
+                    a.press("Cancel")  # the last button can be reached
+                    a.until("!panel")
+                    self.close(a)
 
     def test_a_card_that_could_not_be_linked_is_made_and_it_says_so(self):
         card = self.talk()
