@@ -17,7 +17,7 @@ import sys
 import tempfile
 import types
 import unittest
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest import mock
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "board"
@@ -325,6 +325,33 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(result.stdout.strip(), str(len(list(SKILL.glob("*.py")))) + " imported")
 
 
+class HeldTest(unittest.TestCase):
+    """A rename or a removal while another program has a file open."""
+
+    def refused(self, times, winerror=32):
+        def step():
+            self.tries += 1
+            if self.tries <= times:
+                error = PermissionError(13, "in use")
+                error.winerror = winerror
+                raise error
+            return "done"
+        self.tries = 0
+        return step
+
+    def test_it_is_tried_again_on_windows_only_and_with_an_end(self):
+        with on_windows(), mock.patch.object(board_platform.time, "sleep"):
+            self.assertEqual(board_platform.patiently(self.refused(3)), "done")
+            with self.assertRaises(PermissionError):
+                board_platform.patiently(self.refused(3, winerror=1))
+            self.assertEqual(self.tries, 1)
+            with mock.patch.object(board_platform, "HELD_SECONDS", 0), self.assertRaises(PermissionError):
+                board_platform.patiently(self.refused(1000000))
+        with self.assertRaises(PermissionError):
+            board_platform.patiently(self.refused(1))
+        self.assertEqual(self.tries, 1)
+
+
 class CommandsTest(unittest.TestCase):
     """The commands River Board writes into Bob's hooks and tells people, on Windows."""
 
@@ -353,6 +380,20 @@ class CommandsTest(unittest.TestCase):
         with mock.patch.object(os, "name", "posix"):
             self.assertTrue(agent_bob.runs_copy('python3 "/a/board_hooks.py" stop --agent bob', "/a/board_hooks.py", "stop"))
             self.assertFalse(agent_bob.runs_copy('python "/a/board_hooks.py" stop --agent bob', "/a/board_hooks.py", "stop"))
+
+    def test_what_starts_python_in_the_shell(self):
+        here, elsewhere = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
+        for places, name in (({"python3": elsewhere, "python": here}, "python"), ({"python": elsewhere, "py": elsewhere}, "py"), ({"python": elsewhere}, "python"), ({}, "python")):
+            which = lambda name: str(places[name] / (name + ".exe")) if name in places else None
+            with self.subTest(name), mock.patch.object(sys, "executable", str(here / "python.exe")), mock.patch.object(board_platform.shutil, "which", which), on_windows():
+                self.assertEqual(board_platform.python_name(), name)
+
+    def test_words_are_quoted_for_powershell_and_git_bash(self):
+        words = {"--project": "--project", "a b": '"a b"', "Avery O'Brien": '"Avery O\'Brien"', "$HOME x": "'$HOME x'", "C:\\x": '"C:\\x"'}
+        with on_windows():
+            self.assertEqual({word: board_platform.typed(word) for word in words}, words)
+            self.assertEqual(board_platform.typed(PureWindowsPath("C:\\Users\\Avery O'Brien\\board.py")), '"C:/Users/Avery O\'Brien/board.py"')
+        self.assertEqual(board_platform.typed("Avery O'Brien"), "'Avery O'\"'\"'Brien'")
 
     def test_a_hook_that_an_earlier_version_wrote_names_its_copy(self):
         found = board_init.COPY_NAMED.search('python3 "' + self.HOOKS.replace("\\", "\\\\") + '" stop --agent bob')

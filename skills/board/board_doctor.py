@@ -239,7 +239,7 @@ def hook_fix(adapter, event, server_answers, untrusted=""):
     general trust hint."""
     fix = "Start a new session in this project."
     if not server_answers:
-        fix = "Start the board's server (" + board_platform.python_name() + " " + board_platform.typed(BOARD_SCRIPT) + " start), then start a new session in this project."
+        fix = "Start the board's server (" + board_platform.command_line(BOARD_SCRIPT, "start") + "), then start a new session in this project."
     if untrusted:
         fix = adapter.DISPLAY_NAME + " runs no hooks in a folder that is not trusted. " + untrusted + " " + fix
     elif adapter.REPLIES_THROUGH_HOOKS:
@@ -289,7 +289,7 @@ def seen_line(adapter, event, seen, sid, now, server_answers=True, untrusted="",
 
 def server_line(answer, version):
     if answer is None:
-        return line("server", "problem", "not answering", "Run: " + board_platform.python_name() + " " + board_platform.typed(BOARD_SCRIPT) + " start")
+        return line("server", "problem", "not answering", "Run: " + board_platform.command_line(BOARD_SCRIPT, "start"))
     return line("server", "ok", "answering (version " + str(answer.get("version")) + ", " + str(answer.get("pages")) + " page(s) open)"
                 + ("" if answer.get("version") == version else "; this plugin is " + version + ", the next board.py command restarts it"))
 
@@ -313,7 +313,7 @@ def waiter_line(adapter, answer, session, now=None):
         return line("waiter", "info", "between replies: the waiter of session " + session + " was heard at "
                     + heard.isoformat(timespec="seconds").replace("+00:00", "Z") + " and restarts after each wake")
     return line("waiter", "problem", "no waiter listens for session " + str(session or "(no name)"),
-                "In the session, start python3 " + str(BOARD_SCRIPT) + " wait --session " + str(session or "<name>") + " as a background command (the skill's Wake-up).")
+                "In the session, start " + board_platform.command_line(BOARD_SCRIPT) + " wait --session " + str(session or "<name>") + " as a background command (the skill's Wake-up).")
 
 
 def explain_line(answer):

@@ -54,10 +54,16 @@ find_python() {
       return
       ;;
   esac
+  # -X utf8: the path can have letters that the machine's old code page has not. A Python that is too old is taken for the sentence only.
+  old=''
   for name in python3 python py; do
-    python=$("$name" -c 'import sys; sys.stdout.write(sys.executable.replace(chr(92), "/"))' 2>/dev/null </dev/null) && [ -n "$python" ] && return
+    if python=$("$name" -X utf8 -c 'import sys; sys.stdout.write(sys.executable.replace(chr(92), "/")); sys.exit(sys.version_info < (3, 9))' 2>/dev/null </dev/null) && [ -n "$python" ]; then
+      return
+    fi
+    old=${old:-$python}
   done
-  return 1
+  python=$old
+  [ -n "$python" ]
 }
 
 # within <seconds> <command>: ends a command that takes longer.
@@ -131,6 +137,7 @@ main() {
   # A Python for Windows cannot open /dev/tty. There the terminal is its standard input, and the link comes in its environment, which
   # only the person's own programs can read. The installer takes it out before it starts anything.
   if [ -n "$windows" ] && (: </dev/tty) 2>/dev/null; then
+    while read -r -t 0.1 _; do :; done </dev/tty  # what was typed while it fetched is no answer to the question
     RIVER_BOARD_LINK=$link "$python" -B "$temporary/copy/$installer" --archive "$temporary/copy.tar.gz" --terminal "$@" </dev/tty
     return
   fi

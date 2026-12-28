@@ -29,7 +29,6 @@ import os
 import queue
 import re
 import secrets
-import shlex
 import signal
 import string
 import sys
@@ -599,7 +598,7 @@ def published_and_clone(project):
     if board_updates.install_record(PLUGIN_ROOT).get("source") == board_updates.SOURCE:
         commands = [board_updates.install_line(Path(folder), project, adapter.NAME)]
     else:
-        commands = ["git -C " + shlex.quote(folder) + " pull", "python3 " + shlex.quote(str(script)) + " init --agent " + adapter.NAME + " --yes"]
+        commands = ["git -C " + board_platform.typed(Path(folder)) + " pull", board_platform.command_line(script, "init", "--agent", adapter.NAME, "--yes")]
     return board_updates.published_at(base), {"folder": folder, "version": plugin_version(), "commands": commands}
 
 

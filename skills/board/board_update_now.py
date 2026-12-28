@@ -220,10 +220,13 @@ def start_board(project, plugin):
 
 def update_app(project, version):
     command = app_command(project, agents_of_app(project)[0])
-    with tempfile.TemporaryDirectory(prefix="river-board-update-") as folder:
+    folder = tempfile.mkdtemp(prefix="river-board-update-")
+    try:
         if board_platform.windows():  # it moves no folder in which a file is open, and sh has the script open to the end
             command[1] = shutil.copy(command[1], folder)
         run(command, project, dict(os.environ, RIVER_BOARD_SOURCE=source()))
+    finally:
+        board_platform.remove_tree(folder, ignore_errors=True)
     return manifest_version(PLUGIN_ROOT)
 
 

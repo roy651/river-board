@@ -17,11 +17,15 @@ import subprocess
 import sys
 import time
 import webbrowser
-from pathlib import Path
+from pathlib import Path, PurePath
 
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 STILL_ACTIVE = 259
 ERROR_ACCESS_DENIED = 5
+ERROR_SHARING_VIOLATION = 32
+GENERIC_READ = 0x80000000
+OPEN_EXISTING = 3
+FILE_FLAG_BACKUP_SEMANTICS = 0x2000000   # without it a folder cannot be opened
 TH32CS_SNAPPROCESS = 0x2
 INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 REPLACE_TRIES = 20
@@ -103,6 +107,8 @@ def kernel32():
     library.Process32FirstW.restype = wintypes.BOOL
     library.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
     library.Process32NextW.restype = wintypes.BOOL
+    library.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    library.CreateFileW.restype = wintypes.HANDLE
     return library
 
 
@@ -424,17 +430,40 @@ def path_in_hook(text):
 
 def python_name():
     """What starts Python in the person's shell, for a command the board tells them or their agent. On Windows `python3` is often only
-    a stand-in that opens the Microsoft Store, so a name counts there when it leads to the Python that runs this."""
+    a stand-in that opens the Microsoft Store, so a name counts there when it leads to the Python that runs this. Without such a name it
+    is `py`, or `python` where there is no `py`, as with pyenv or the Python of the Microsoft Store."""
     if not windows():
         return "python3"
-    here = os.path.dirname(sys.executable)
-    names = [name for name in ("python3", "python") if os.path.dirname(shutil.which(name) or "") == here]
-    return names[0] if names else "py"
+    return next((name for name in ("python3", "python") if leads_here(name)), "py" if shutil.which("py") else "python")
 
 
-def typed(path):
-    """A path in such a command, in quotes where it needs them. On Windows with forward slashes, since Git Bash drops a backslash."""
-    return shlex.quote(str(path).replace("\\", "/") if windows() else str(path))
+def leads_here(name):
+    """Whether the name starts a program in the folder of the Python that runs this."""
+    found = shutil.which(name)
+    try:
+        return bool(found) and os.path.samefile(os.path.dirname(found), os.path.dirname(sys.executable))
+    except OSError:
+        return False
+
+
+PLAIN = re.compile(r"[A-Za-z0-9_+=:./-]+")   # what neither PowerShell nor Git Bash reads as more than letters
+
+
+def typed(word):
+    """A word or a path in such a command, in quotes where it needs them. On Windows the quotes are those that PowerShell, cmd and Git Bash all
+    take, which an apostrophe in a name does not end, and a path has forward slashes, since Git Bash drops a backslash."""
+    if not windows():
+        return shlex.quote(str(word))
+    text = str(word).replace("\\", "/") if isinstance(word, PurePath) else str(word)
+    if PLAIN.fullmatch(text):
+        return text
+    mark = "'" if re.search(r'["$`]', text) and "'" not in text else '"'
+    return mark + text + mark
+
+
+def command_line(*words):
+    """Python with these words, a script first, as somebody types it."""
+    return " ".join([python_name(), *map(typed, words)])
 
 
 def git_sh():
@@ -446,13 +475,55 @@ def git_sh():
     return next((str(place) for place in places if place.is_file()), "sh")
 
 
+HELD_SECONDS = 5   # how long a rename or a removal waits for another program to close a file
+HELD_ERRORS = (5, 32, 145)   # access denied, in use by another process, and a folder that is not empty yet
+
+
+def patiently(step, *arguments, **named):
+    """Runs a rename or a removal of a file or a folder. Windows does neither while any program has a file there open, as a virus scanner
+    has a new one for a moment. So there it is tried again for HELD_SECONDS, and then the error stands (see held_file)."""
+    end = time.monotonic() + HELD_SECONDS
+    while True:
+        try:
+            return step(*arguments, **named)
+        except OSError as error:
+            if not windows() or getattr(error, "winerror", None) not in HELD_ERRORS or time.monotonic() > end:
+                raise
+        time.sleep(REPLACE_PAUSE)
+
+
 def remove_tree(folder, ignore_errors=False):
     """shutil.rmtree. Windows removes no file that is read-only, as those in a .git folder are, so there each is made writable first."""
     if windows():
         for path in Path(folder).rglob("*"):
             with contextlib.suppress(OSError):
                 path.chmod(0o666)
-    shutil.rmtree(folder, ignore_errors=ignore_errors)
+    try:
+        patiently(shutil.rmtree, folder)
+    except OSError:
+        if not ignore_errors:
+            raise
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def held_file(place):
+    """Windows only: the first file or folder in this place that another program has open now, or None. To ask for one that nobody else has open
+    is refused there while somebody has."""
+    place = Path(place)
+    try:
+        inside = sorted(place.rglob("*")) if place.is_dir() else []
+    except OSError:
+        inside = []
+    return next((path for path in [*inside, place] if is_held(path)), None) if windows() else None
+
+
+def is_held(path):
+    library = kernel32()
+    handle = library.CreateFileW(str(path), GENERIC_READ, 0, None, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, None)   # 0: shared with nobody
+    if handle != INVALID_HANDLE_VALUE:
+        library.CloseHandle(handle)
+        return False
+    return last_error() == ERROR_SHARING_VIOLATION
 
 
 def open_in_browser(url):

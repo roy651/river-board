@@ -452,6 +452,7 @@ Tried on a Windows machine with a stand-in for IBM Bob, not with Bob itself. The
 - Bob's hooks start with the Python that ran the installer, since `python3` is often missing there. After you changed Python, run the line again.
 - The command is `~/.river-board/bin/river-board.cmd`, in Git Bash or PowerShell. There is no icon and no link in `~/.local/bin`.
 - The invite link of `--join` goes from `install.sh` to the installer in the environment, not over the standard input, which is the terminal there.
+- A name between two percent signs that is also a variable, such as `%OS%`, in the path of your home folder: Bob's hooks do not run there, since `cmd` puts the variable's value in its place.
 - Session meters are not available. The morning digest goes by UTC, since the board does not read Windows' own time zone.
 
 ### First steps

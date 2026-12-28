@@ -145,7 +145,7 @@ def make_command(plugin):
         beside = path.with_name(NAME + "." + str(os.getpid()))
         beside.write_text(script_text(plugin), encoding="utf-8")
         beside.chmod(0o755)
-        beside.replace(path)
+        board_platform.replace(beside, path)
     except OSError:
         return
     if links() and not is_ours(link):
@@ -275,9 +275,9 @@ def made(plugin):
 def take_away(path):
     """Removes a file, a folder, or a link. What a link leads to stays."""
     if path.is_dir() and not path.is_symlink():
-        shutil.rmtree(path)
+        board_platform.remove_tree(path)
     else:
-        path.unlink(missing_ok=True)
+        board_platform.patiently(path.unlink, missing_ok=True)   # on Windows the start page's server, which just ended, can hold its files a moment longer
 
 
 def remove():

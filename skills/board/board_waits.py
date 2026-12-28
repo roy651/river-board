@@ -468,7 +468,7 @@ def check_done(store, writes, said_so=False):
             continue
         name = name_of(card) if card else "the new card"
         # The whole path: the session may run an older copy of board.py, which does not know the command.
-        script = board_platform.python_name() + " \"" + str(Path(__file__).resolve().with_name("board.py")) + "\""
+        script = board_platform.python_name() + " " + board_platform.quoted_for_hooks(Path(__file__).resolve().with_name("board.py"))
         command = script + " finish " + str(write.get("doc_id") or "<card>") + " --text \"<the result in one line>\""
         if card and role_of(card) == "recipient":
             raise Refused(403, name + " is a teammate's note: only the person finishes it, since the sender hears of it. Run " + command + ": the page asks them what to tell the sender")

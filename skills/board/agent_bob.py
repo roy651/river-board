@@ -358,7 +358,7 @@ def hooks_check(project, hooks_script):
     folder trust check (more_checks)."""
     folder, wanted = plugin_folder(), plugin_files(hooks_script)
     hooks_file, skill = folder / "hooks" / "hooks.json", folder / "skills" / "board" / "SKILL.md"
-    fix = "Run: " + board_platform.python_name() + " " + board_platform.typed(Path(hooks_script).with_name("board.py")) + " init --agent bob --yes"
+    fix = "Run: " + board_platform.command_line(Path(hooks_script).with_name("board.py"), "init", "--agent", "bob", "--yes")
     if not is_river_board_plugin(folder):
         return False, "no river-board plugin in " + str(folder) + " (its plugin.json is missing or names another plugin)", fix
     config = agent_claude.read_json(hooks_file)
