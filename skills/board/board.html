@@ -7963,7 +7963,7 @@ function oldBox(entry, press) {
 function skillsHere(entry) { return (entry.copies || []).filter(copy => copy.state === "here"); }
 function skillLines(live) {
   const n = live.filter(e => skillsHere(e).length).length, orphans = know.skills && know.skills.orphans || [], lines = [];
-  if (n) { const line = el("div", "wait", (n === 1 ? "1 recipe is a skill" : n + " recipes are skills") + " of your agents. The name and the sentence of each stand in every session."); line.id = "knowSkills"; lines.push(line); }
+  if (n) { const line = el("div", "wait", n === 1 ? "1 recipe is a skill of your agents. Its name and its sentence stand in every session." : n + " recipes are skills of your agents. The name and the sentence of each stand in every session."); line.id = "knowSkills"; lines.push(line); }
   if (orphans.length) { const line = el("div", "warnbox", "Of a recipe that is gone, a skill stayed, since somebody changed it or it could not be removed: " + andWords(orphans) + ". Your agents go on reading it until you take it away."); line.id = "knowOrphans"; lines.push(line); }
   return lines;
 }
@@ -7976,8 +7976,9 @@ const COPY_WORDS = {
   no: (at, copy) => "There is no skill in " + at + ": " + copy.why + ".",
   left: (at) => "The skill in " + at + " should be gone, and could not be removed.",
 };
+// The lines of an entry about its copies (`parts`), and above its words the ones with something to press (`asks`).
 function copyParts(entry) {
-  const here = skillsHere(entry), parts = [];
+  const here = skillsHere(entry), parts = [], asks = [];
   if (here.length) { const line = el("div", "wait", "A skill of " + andWords(here.map(copy => copy.agents + " in " + copy.folder)) + "."); line.id = "knowSkill"; parts.push(line); }
   (entry.copies || []).forEach((copy, n) => {
     if (!COPY_WORDS[copy.state]) return;
@@ -7988,20 +7989,19 @@ function copyParts(entry) {
       const answer = await knowCall(Object.assign({ action: "putback" }, body)); await readKnowledge(); await showEntry(entry.name, (answer.problems || []).join(" "));
     }));
     if (copy.state === "changed") row.append(knowButton("knowOver-" + n, "Take the change over", "small", async () => { const answer = await knowCall(Object.assign({ action: "takeover" }, body)); await readKnowledge(); showDraft(answer.draft); }));
-    if (row.children.length) box.append(row);
-    parts.push(box);
+    if (row.children.length) { box.append(row); asks.push(box); } else { box.className = "wait"; parts.push(box); }
   });
-  return parts;
+  return { parts, asks };
 }
 function skillField(f, write) {
   const box = el("div", "knowfield"), label = el("label", "check"), tick = el("input"), at = f.scope === "me" ? know.skills.me : know.skills.workspace, entry = know.entries.find(e => e.name === knowOpen.name) || {}, inOther = f.scope === "other";
   tick.type = "checkbox"; tick.id = "knowSkillTick"; tick.checked = !!f.skill; tick.addEventListener("change", () => { write("skill", tick.checked); drawForm(); focusFirst("knowSkillTick"); });
   label.append(tick, " All my agents get it as a skill"); box.append(label);
-  const lines = [], goes = at.filter(one => !one.why), taken = inOther ? [] : at.filter(one => ((entry.taken || {})[f.scope] || []).includes(one.folder));
+  const lines = [], taken = inOther ? [] : at.filter(one => ((entry.taken || {})[f.scope] || []).includes(one.folder)), goes = at.filter(one => !one.why && !taken.includes(one));
   if (!f.skill) lines.push("Without the tick a session finds it in its list." + ((entry.copies || []).length ? " The skills that are there now go with your yes." : ""));
   else {
     if (inOther) lines.push("The board writes a copy into the folders for skills of that project.");
-    else if (goes.length) lines.push("The board writes a copy to " + andWords(goes.map(one => one.folder + " for " + one.agents)) + (f.scope === "me" ? "." : ", both in this project." + (know.skills.git ? " A line in .git/info/exclude keeps it out of git." : "")));
+    else if (goes.length) lines.push("The board writes a copy to " + andWords(goes.map(one => one.folder + " for " + one.agents)) + (f.scope === "me" ? "." : ", in this project." + (know.skills.git ? " A line in .git/info/exclude keeps it out of git." : "")));
     lines.push(...(inOther ? [] : at.filter(one => one.why).map(one => "Nothing goes to " + one.folder + " for " + one.agents + ": " + one.why + ". It stands in the list of a session instead.")));
     lines.push(...taken.map(one => "The name " + entry.name + " is taken in " + one.folder + " by something that is not the board\u2019s. That stays as it is, and " + one.agents + " " + (one.agents.includes(" and ") ? "find" : "finds") + " the recipe in the list of a session."));
     lines.push("Its name and its sentence then stand in every session " + (f.scope === "me" ? "of these agents, in all projects." : "of these agents here."));
@@ -8094,7 +8094,7 @@ async function showEntry(name, said = "", focus = "knowClose") {
   if (entry.onIce) body.unshift(el("div", "wait", "On ice since " + entry.onIce.slice(0, 10) + ". No session finds it" + (entry.kind === "rule" ? ", and the rule does not hold." : ".")));
   const press = (body, id) => async () => { await knowCall(Object.assign({ name, base: entry.hash }, body)); await readKnowledge(); await showEntry(name, "", id); };
   if (entry.uses) body.push(...becameParts(entry, press));
-  body.push(...copyParts(entry));
+  const copies = copyParts(entry); body.push(...copies.parts); body.unshift(...copies.asks);
   if (isDoubted(entry)) body.unshift(doubtBox(entry, press));
   else if ((know.entries.find(e => e.name === name) || {}).old) body.unshift(oldBox(entry, press));
   if (said) { const line = el("div", "wait", said); line.setAttribute("role", "status"); body.unshift(line); }
@@ -8112,7 +8112,7 @@ async function showEntry(name, said = "", focus = "knowClose") {
 // Deleting takes the older versions along, so that what was kept by mistake is gone. On ice is the usual way.
 function askDelete(entry, older) {
   const ask = el("div", "warnbox", "Delete \u201c" + called(entry) + "\u201d for good" + (older ? ", with its " + plural(older, "older version") : "") + "? Nothing can bring it back. An entry that is only old can lie on ice instead."
-    + (entry.copies || []).filter(copy => copy.state === "changed").map(copy => " The skill in " + copy.folder + " stays, since somebody changed it.").join("")); ask.id = "knowAskDelete";
+    + (skillsHere(entry).length ? " Its skills go too." : "") + (entry.copies || []).filter(copy => copy.state === "changed").map(copy => " The skill in " + copy.folder + " stays, since somebody changed it.").join("")); ask.id = "knowAskDelete";
   knowLook++;
   knowParts([ask], [knowButton("knowDeleteYes", "Delete for good", "primary", async () => { await knowCall({ action: "delete", name: entry.name, base: entry.hash }); delete knowTyped["entry:" + entry.name]; keepAllTyped(); await readKnowledge(); knowBack = "knowNew"; closeKnow(); }), knowButton("knowDeleteNo", "Keep it", null, () => showEntry(entry.name))]);
   focusFirst("knowDeleteNo");
